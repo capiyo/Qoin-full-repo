@@ -2032,6 +2032,44 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_position_hard_risk_is_dimension_independent_and_fails_closed() {
+        let position = DynamicPositionRecord {
+            position_id: "risk-position".to_owned(),
+            session_id: "risk-session".to_owned(),
+            venue: "venue".to_owned(),
+            symbol: "instrument".to_owned(),
+            status: PositionStatus::Open,
+            side: PositionSide::Long,
+            execution_mode: "decision_only".to_owned(),
+            entry_price: 100.0,
+            last_mark_price: 100.0,
+            size: 1.0,
+            entry_score: 0.8,
+            schema_fingerprint: "risk-schema".to_owned(),
+            entry_features: vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
+            entry_snapshot: vec![],
+            opened_at_ms: 1_000,
+            stop_loss_bps: 50.0,
+            max_hold_ms: 60_000,
+            exit_price: None,
+            exit_snapshot: None,
+            exit_reason: None,
+            realized_pnl: None,
+            closed_at_ms: None,
+        };
+        let risk = PositionRiskConfig {
+            stop_loss_bps: 50.0,
+            max_hold_ms: 60_000,
+            max_daily_loss_bps: 500.0,
+            max_relationship_angle_radians: 1.0,
+            position_size: 1.0,
+        };
+        assert_eq!(dynamic_hard_risk_exit_reason(&position, 99.0, 2_000, Some(0.0), &risk).unwrap(), Some(ExitReason::HardRisk));
+        assert_eq!(dynamic_hard_risk_exit_reason(&position, 100.0, 62_000, Some(0.0), &risk).unwrap(), Some(ExitReason::HardRisk));
+        assert!(dynamic_hard_risk_exit_reason(&position, 100.0, 2_000, None, &risk).is_err());
+    }
+
+    #[test]
     fn adaptive_position_rejects_mixed_schema_or_dimension_snapshots() {
         let window = DynamicPositionWindow {
             schema_fingerprint: "schema-a".to_owned(),
