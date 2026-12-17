@@ -203,7 +203,13 @@ pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner
  let accounts=result.get("ctidTraderAccount").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
  let expected_live=p.ctrader_environment=="live";
  let found=accounts.iter().any(|account|account.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string())).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).as_deref()==Some(account_id)&&account.get("isLive").and_then(serde_json::Value::as_bool).unwrap_or(expected_live)==expected_live);
- if found{Ok(())}else{Err(StatusCode::UNAUTHORIZED)}
+ if !found{return Err(StatusCode::UNAUTHORIZED);}
+ let account_numeric=account_id.parse::<u64>().map_err(|_|StatusCode::BAD_REQUEST)?;
+ let account_auth=serde_json::json!({"clientMsgId":"funspot-account-auth","payloadType":2102,"payload":{"ctidTraderAccountId":account_numeric,"accessToken":access_token}});
+ socket.send(Message::Text(account_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let account_result=ctrader_receive_payload(&mut socket,2103).await?;
+ let authorized_id=account_result.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64);
+ if authorized_id==Some(account_numeric){Ok(())}else{Err(StatusCode::UNAUTHORIZED)}
 }
 async fn discover_ig_accounts(s:&AppState,owner_uid:&str)->Result<Json<serde_json::Value>,StatusCode>{
  let token=access_token(s,owner_uid,"ig").await?;
