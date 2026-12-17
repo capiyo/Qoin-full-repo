@@ -633,6 +633,7 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
         raise RuntimeError("MT5 returned invalid volume metadata") from error
     if (not quantity.is_finite() or not minimum_volume.is_finite()
             or not maximum_volume.is_finite() or not step.is_finite()
+            or minimum_volume <= 0 or maximum_volume < minimum_volume
             or quantity < minimum_volume or quantity > maximum_volume
             or step <= 0):
         raise ValueError("quantity is outside finite broker volume limits")
