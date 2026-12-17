@@ -294,13 +294,9 @@ impl BrokerAdapter for IgBrokerAdapter {
         }
         let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
         let snapshot = payload.get("snapshot").ok_or_else(|| ContractError::Broker("IG market response omitted quote snapshot".into()))?;
-        let bid = snapshot.get("bid").and_then(serde_json::Value::as_str)
-            .and_then(|value| Decimal::from_str(value).ok())
-            .or_else(|| snapshot.get("bid").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain))
+        let bid = Self::parse_price(snapshot.get("bid"))
             .ok_or_else(|| ContractError::Unsupported("IG bid quote is unavailable".into()))?;
-        let ask = snapshot.get("offer").and_then(serde_json::Value::as_str)
-            .and_then(|value| Decimal::from_str(value).ok())
-            .or_else(|| snapshot.get("ask").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain))
+        let ask = Self::parse_price(snapshot.get("offer").or_else(|| snapshot.get("ask")))
             .ok_or_else(|| ContractError::Unsupported("IG offer quote is unavailable".into()))?;
         let timestamp = Self::snapshot_timestamp(snapshot)
             .ok_or_else(|| ContractError::Unsupported("IG quote timestamp is unavailable".into()))?;
