@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -961,31 +961,6 @@ export function BrokerCollectionPanel() {
       <div className="broker-allocation-controls"><label htmlFor="qoin-allocation-currency">Portfolio currency</label><select id="qoin-allocation-currency" value={currency} onChange={(event)=>setCurrency(event.target.value)}><option>USD</option><option>EUR</option><option>GBP</option><option>KES</option><option>USDT</option></select><label htmlFor="qoin-allocation-capital">Portfolio notional · {currency}</label><input id="qoin-allocation-capital" inputMode="decimal" value={capital} onChange={(event)=>setCapital(event.target.value)} aria-invalid={!valid}/><div className="broker-allocation-result"><span>Selected venue preferences</span><strong>{selected.length}</strong><span>Illustrative equal-split target per selected venue · {currency}</span><strong>{perAccount==null?"—":perAccount.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div></div>
       <p className="broker-allocation-footnote">{selected.length===0?"Select a provider to save a connection preference. No broker accounts are connected yet.":selected.length===1?"One venue preference selected. Account linking and backend eligibility checks are still required.":"Equal target is calculated before broker quantity-step rounding. The backend must reject the complete plan if any selected account fails minimums, margin, risk or readiness checks."} Every selected account must pass the same readiness, sizing, margin and aggregate-risk checks before a complete equal-share plan can proceed; a failed target blocks the whole plan and its share is never reassigned. Signed-in broker preferences are saved to the user profile; the selected provider IDs are also sent to the backend readiness API. This is not an order submission.</p>
     </div>
-  </section>;
-}
-
-function LiveFundingStatus({ authenticated, onRequireAuth }: { authenticated: boolean; onRequireAuth: () => void }) {
-  const [balanceKes, setBalanceKes] = useState<number | null>(null);
-  useEffect(() => {
-    if (!authenticated) {
-      setBalanceKes(null);
-      return;
-    }
-    let active = true;
-    const refresh = () => {
-      void getQoinWalletBalance().then((wallet) => {
-        if (active) setBalanceKes(wallet.balance_kes);
-      }).catch(() => {
-        if (active) setBalanceKes(null);
-      });
-    };
-    refresh();
-    const timer = window.setInterval(refresh, 10000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [authenticated]);
-  return <section className="live-funding-status" aria-label="Funspot wallet">
-    <div><strong>Funspot wallet</strong><span>{authenticated && balanceKes !== null ? "KES " + balanceKes.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</span></div>
-    {!authenticated ? <button className="secondary-button" onClick={onRequireAuth}>Sign in</button> : null}
   </section>;
 }
 
@@ -1966,7 +1941,6 @@ export default function App() {
 
       </header>
       )}
-      {selected && selectedMode === "live" ? <LiveFundingStatus authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to view your Funspot wallet and live account eligibility.")} /> : null}
       {authPromptOpen && !qoinUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelAuthenticationPrompt(); }}>
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
           <div className="qoin-auth-sheet-handle" aria-hidden="true" />
