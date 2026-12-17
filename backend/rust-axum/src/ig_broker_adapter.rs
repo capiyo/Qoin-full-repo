@@ -144,6 +144,7 @@ impl IgBrokerAdapter {
         Some((epic,bid,ask,timestamp))
     }
 
+    #[cfg(test)]
     fn parse_stream_update(line:&str,account_id:&str,epics:&[String])->Option<BrokerQuote>{
         let (epic,Some(bid),Some(ask),Some(observed_at_ms))=Self::parse_stream_update_parts(line,epics)? else{return None;};
         if ask<bid{return None;}
