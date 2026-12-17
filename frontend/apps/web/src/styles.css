@@ -4083,3 +4083,55 @@ html, body, #root, #root * {
     grid-auto-rows: minmax(min-content, auto);
   }
 }
+
+
+/* Compact global market search in the main navigation. */
+.qoin-shell .topbar-main-row { gap: 16px; }
+.qoin-shell .funspot-navbar-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: clamp(150px, 23vw, 270px);
+  height: 34px;
+  min-width: 0;
+  margin: 0 auto 0 18px;
+  padding: 0 10px;
+  border: 1px solid #2b3139;
+  border-radius: 8px;
+  background: #181a20;
+  color: #848e9c;
+}
+.qoin-shell .funspot-navbar-search > span { flex: none; font-size: 19px; line-height: 1; }
+.qoin-shell .funspot-navbar-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #eaecef;
+  font-size: 12px;
+}
+.qoin-shell .funspot-navbar-search input::placeholder { color: #848e9c; }
+.qoin-shell .funspot-navbar-search input::-webkit-search-cancel-button { cursor: pointer; }
+.qoin-shell .funspot-navbar-search kbd {
+  flex: none;
+  padding: 2px 4px;
+  border: 1px solid #363c45;
+  border-radius: 4px;
+  color: #848e9c;
+  font: 9px ui-sans-serif, system-ui, sans-serif;
+}
+@media (max-width: 650px) {
+  .qoin-shell .topbar-main-row { gap: 8px; }
+  .qoin-shell .funspot-navbar-search {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 90px;
+    margin: 0 4px;
+    height: 32px;
+    padding: 0 7px;
+  }
+  .qoin-shell .funspot-navbar-search kbd { display: none; }
+  .qoin-shell .funspot-navbar-search input { font-size: 11px; }
+}
