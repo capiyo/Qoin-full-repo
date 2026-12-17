@@ -293,7 +293,7 @@ impl BrokerAdapter for IgBrokerAdapter {
         if let Some(quote)=self.quote_cache.read().await.get(&cache_key).cloned(){
             let now_ms=chrono::Utc::now().timestamp_millis();
             if quote.observed_at_ms>0&&quote.observed_at_ms<=now_ms+5_000
-                &&now_ms.saturating_sub(quote.observed_at_ms)<=5_000{return Ok(quote);}
+                &&now_ms.saturating_sub(quote.observed_at_ms)<=30_000{return Ok(quote);}
         }
         let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
         let snapshot = payload.get("snapshot").ok_or_else(|| ContractError::Broker("IG market response omitted quote snapshot".into()))?;
