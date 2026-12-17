@@ -417,6 +417,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         owner_uid: &str,
         account_id: &str,
         _environment: &BrokerEnvironment,
+        _database: &mongodb::Database,
     ) -> Result<(), ContractError> {
         self.authorize_account(owner_uid, account_id).await.map(|_| ())
     }
