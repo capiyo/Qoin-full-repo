@@ -1424,6 +1424,11 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 "co_moment": learner.co_moment,
                 "pair_counts": learner.pair_counts,
                 "learned_relationship_weights": learner.correlation_matrix(),
+                "latest_attention_weights": decisions.iter().rev().find_map(|decision| {
+                    decision.adaptive_mechanics.as_ref()
+                        .and_then(|mechanics| mechanics.get("attention"))
+                        .cloned()
+                }),
             })
         });
     Ok(StatePacedBacktestResult {
