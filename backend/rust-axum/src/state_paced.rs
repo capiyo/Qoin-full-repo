@@ -1054,7 +1054,9 @@ impl<const D: usize> SessionState<D> {
                 || position.venue != self.venue
                 || position.symbol != self.symbol
                 || position.position_id.trim().is_empty()
-                || position.s_entry.len() != D
+                || !(position.s_entry.len() == D
+                    || self.adaptive_ring.as_ref().is_some_and(|ring|
+                        position.s_entry.len() <= ring.dimension_count && ring.dimension_count > 0))
                 || position.s_entry.iter().any(|value| !value.is_finite())
                 || !position.entry_price.is_finite()
                 || position.entry_price <= 0.0
@@ -1292,6 +1294,65 @@ pub fn position_from_entry(
         entry_score: signal.score,
         s_entry: learned_state.to_vec(),
         entry_snapshot: entry_snapshot.to_vec(),
+        opened_at_ms: window_end_ms,
+        stop_loss_bps: risk.stop_loss_bps,
+        max_hold_ms: risk.max_hold_ms,
+        exit_price: None,
+        exit_snapshot: None,
+        exit_reason: None,
+        realized_pnl: None,
+        closed_at_ms: None,
+    })
+}
+
+/// Adaptive entry constructor. The risk/settlement record remains wire-compatible
+/// with V1, but its state vector contains only observed adaptive features and
+/// does not fabricate a seven-element feature snapshot.
+pub fn position_from_adaptive_entry(
+    session_id: &str,
+    venue: &str,
+    symbol: &str,
+    window_end_ms: i64,
+    model_version: &str,
+    signal: &Signal,
+    mark_price: f64,
+    observed_features: &[f64],
+    risk: &PositionRiskConfig,
+) -> Result<PositionRecord<7>, &'static str> {
+    if !risk.validate()
+        || session_id.trim().is_empty()
+        || venue.trim().is_empty()
+        || symbol.trim().is_empty()
+        || window_end_ms <= 0
+        || model_version.trim().is_empty()
+        || !mark_price.is_finite()
+        || mark_price <= 0.0
+        || !signal.score.is_finite()
+        || observed_features.is_empty()
+        || observed_features.len() > 128
+        || observed_features.iter().any(|value| !value.is_finite())
+    {
+        return Err("adaptive position features or risk configuration are invalid");
+    }
+    let side = match signal.decision {
+        EngineDecision::Buy => PositionSide::Long,
+        EngineDecision::Sell => PositionSide::Short,
+        _ => return Err("only adaptive BUY or SELL decisions can open a position"),
+    };
+    Ok(PositionRecord {
+        position_id: deterministic_position_id(session_id, window_end_ms, model_version),
+        session_id: session_id.to_owned(),
+        venue: venue.trim().to_ascii_lowercase(),
+        symbol: symbol.trim().to_ascii_uppercase(),
+        status: PositionStatus::Open,
+        side,
+        execution_mode: "decision_only".to_owned(),
+        entry_price: mark_price,
+        last_mark_price: mark_price,
+        size: risk.position_size,
+        entry_score: signal.score,
+        s_entry: observed_features.to_vec(),
+        entry_snapshot: Vec::new(),
         opened_at_ms: window_end_ms,
         stop_loss_bps: risk.stop_loss_bps,
         max_hold_ms: risk.max_hold_ms,
