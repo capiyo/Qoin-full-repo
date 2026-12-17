@@ -79,6 +79,7 @@ provider_adapter!(BinanceUsdmAdapter, "binance_usdm");
 provider_adapter!(BinanceCoinmAdapter, "binance_coinm");
 provider_adapter!(BinanceSpotAdapter, "binance_spot");
 provider_adapter!(CoinbaseAdvancedTradeAdapter, "coinbase_advanced_trade");
+provider_adapter!(CTraderAdapter, "ctrader");
 provider_adapter!(KrakenSpotAdapter, "kraken_spot");
 provider_adapter!(BybitAdapter, "bybit");
 provider_adapter!(OkxAdapter, "okx");
@@ -109,8 +110,8 @@ provider_adapter!(FpMarketsAdapter, "fp_markets");
 provider_adapter!(AvaTradeKenyaAdapter, "ava_trade_kenya");
 
 /// Stable list used by tests and readiness diagnostics; this is not a live registry.
-pub const PROVIDER_ADAPTER_IDS: [&str; 32] = [
-    "binance_coinm", "binance_spot", "binance_usdm", "coinbase_advanced_trade", "kraken_spot", "bybit", "okx",
+pub const PROVIDER_ADAPTER_IDS: [&str; 33] = [
+    "binance_coinm", "binance_spot", "binance_usdm", "coinbase_advanced_trade", "ctrader", "kraken_spot", "bybit", "okx",
     "bitget", "gate_io", "kucoin", "deribit", "hyperliquid", "oanda", "ig",
     "fxcm", "capital_com", "deriv", "xtb", "pepperstone", "ic_markets",
     "forex_com", "cmc_markets", "hfm", "xm", "exness", "fxpesa", "fxtm",
@@ -123,7 +124,7 @@ mod tests {
 
     #[test]
     fn skeleton_directory_covers_all_thirty_two_catalogue_ids_without_claiming_readiness() {
-        assert_eq!(PROVIDER_ADAPTER_IDS.len(), 32);
+        assert_eq!(PROVIDER_ADAPTER_IDS.len(), 33);
         let unique: std::collections::HashSet<_> = PROVIDER_ADAPTER_IDS.iter().copied().collect();
         assert_eq!(unique.len(), 32);
         assert!(PROVIDER_ADAPTER_IDS.iter().all(|id| !id.trim().is_empty()));
