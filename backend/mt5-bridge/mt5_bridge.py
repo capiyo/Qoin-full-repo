@@ -147,6 +147,18 @@ def require_terminal():
     return mt5
 
 
+def active_provider_ids(account):
+    if account is None or not getattr(account, "server", None):
+        return []
+    login = str(account.login)
+    server = str(account.server)
+    return sorted(
+        broker_id for broker_id in SUPPORTED_BROKERS
+        if login in {str(value) for value in ACCOUNT_MAP.get(broker_id, [])}
+        and server in {str(value) for value in SERVER_MAP.get(broker_id, [])}
+    )
+
+
 def account_for(broker_id: str, account_id: str):
     allowed = ACCOUNT_MAP.get(broker_id, [])
     if str(account_id) not in {str(value) for value in allowed}:
@@ -162,6 +174,9 @@ def account_for(broker_id: str, account_id: str):
         raise RuntimeError("MT5 terminal has no connected trade server")
     if str(account.server) not in expected_servers:
         raise PermissionError("active MT5 trade server does not match the configured broker server allowlist")
+    matched_providers = active_provider_ids(account)
+    if matched_providers != [broker_id]:
+        raise PermissionError("active MT5 account/server identity is ambiguous or assigned to another broker")
     return terminal, account
 
 
@@ -1352,13 +1367,8 @@ class Handler(BaseHTTPRequestHandler):
                     idempotency_store_ready = True
                 except Exception:
                     idempotency_store_ready = False
-                active_providers = [
-                    broker_id for broker_id in SUPPORTED_BROKERS
-                    if account
-                    and str(account.login) in {str(value) for value in ACCOUNT_MAP.get(broker_id, [])}
-                    and str(account.server) in {str(value) for value in SERVER_MAP.get(broker_id, [])}
-                ]
-                ready = bool(terminal_info and terminal_info.connected and account and idempotency_store_ready and active_providers)
+                active_providers = active_provider_ids(account)
+                ready = bool(terminal_info and terminal_info.connected and account and idempotency_store_ready and len(active_providers) == 1)
                 self.send_json(200 if ready else 503, {
                     "service":"qoin-mt5-bridge","mt5_package":True,"ready":ready,
                     "terminal_connected":bool(terminal_info and terminal_info.connected),
