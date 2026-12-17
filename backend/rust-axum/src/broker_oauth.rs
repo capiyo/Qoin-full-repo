@@ -43,6 +43,7 @@ fn default_access_token_field()->String{"access_token".into()}
 fn default_refresh_token_field()->String{"refresh_token".into()}
 fn default_expires_in_field()->String{"expires_in".into()}
 fn default_ctrader_environment()->String{"live".into()}
+fn json_scalar_string(value:&serde_json::Value)->Option<String>{value.as_str().map(str::to_owned).or_else(||value.as_i64().map(|v|v.to_string())).or_else(||value.as_u64().map(|v|v.to_string()))}
 fn registry()->Result<Registry,StatusCode>{
  let raw=std::env::var("QOIN_BROKER_OAUTH_PROVIDERS").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if raw.len()>64*1024{return Err(StatusCode::SERVICE_UNAVAILABLE);}
@@ -419,12 +420,12 @@ pub(crate) async fn discover_accounts(State(s):State<AppState>,headers:HeaderMap
  let name_path=p.account_name_path.as_deref().unwrap_or("/name");
  let mut items=Vec::new();
  for row in rows{
-   let Some(id)=row.pointer(id_path).and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()&&v.len()<=128) else{continue;};
-   let name=row.pointer(name_path).and_then(serde_json::Value::as_str).unwrap_or(id);
+   let Some(id)=row.pointer(id_path).and_then(json_scalar_string).filter(|v|!v.is_empty()&&v.len()<=128) else{continue;};
+   let name=row.pointer(name_path).and_then(json_scalar_string).unwrap_or_else(||id.clone());
    let account_type=p.account_type_path.as_deref().and_then(|path|row.pointer(path)).and_then(serde_json::Value::as_str).unwrap_or("unknown");
    let currency=p.account_currency_path.as_deref().and_then(|path|row.pointer(path)).and_then(serde_json::Value::as_str).unwrap_or("");
    s.broker_accounts.update_one(
-     doc!{"owner_uid":&owner_uid,"broker_id":&q.broker_id,"account_id":id},
+     doc!{"owner_uid":&owner_uid,"broker_id":&q.broker_id,"account_id":&id},
      doc!{"$setOnInsert":{"owner_uid":&owner_uid,"broker_id":&q.broker_id,"account_id":id,"account_name":name,"account_type":account_type,"base_currency":currency,"status":"pending_verification","trading_enabled":false,"source":"broker_oauth_account_discovery","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"updated_at":DateTime::now()}},
      mongodb::options::UpdateOptions::builder().upsert(true).build()
    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
