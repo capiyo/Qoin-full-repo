@@ -444,7 +444,7 @@ pub(crate) async fn get_live_positions(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
         }
     }
-    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, &account_id).await;
     if !credentials_authorized {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
     }
