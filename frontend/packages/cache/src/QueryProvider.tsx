@@ -1,24 +1,34 @@
 import type { ReactNode } from "react";
+import { useEffect } from "react";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import type { Persister } from "@tanstack/query-persist-client-core";
-import { useEffect } from "react";
-import { qoinQueryClient, qoinDehydrateOptions, subscribeToQoinCacheBoundary } from "./queryClient";
+import {
+  qoinQueryClient,
+  qoinDehydrateOptions,
+  subscribeToQoinCacheBoundary,
+  setQoinCachePersister,
+} from "./queryClient";
 
-const DAY = 24 * 60 * 60 * 1000;
+const MAX_AGE = 24 * 60 * 60 * 1000;
 
 export function QoinQueryProvider({ children, persister }: { children: ReactNode; persister: Persister }) {
-  useEffect(() => subscribeToQoinCacheBoundary(qoinQueryClient, persister), [persister]);
+  // Keep the cache boundary registered before children mount, so logout can
+  // synchronously reach the correct encrypted persister.
+  setQoinCachePersister(persister);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToQoinCacheBoundary();
+    return () => { unsubscribe(); };
+  }, [persister]);
+
   return (
     <PersistQueryClientProvider
       client={qoinQueryClient}
       persistOptions={{
         persister,
-        maxAge: DAY,
+        maxAge: MAX_AGE,
         buster: "qoin-cache-v1",
         dehydrateOptions: qoinDehydrateOptions,
-      }}
-      onSuccess={() => {
-        // Mutations are deliberately not persisted; there is nothing to replay.
       }}
     >
       {children}
