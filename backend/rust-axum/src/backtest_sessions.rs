@@ -937,7 +937,7 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
-    use super::validate_checkpoint_result;
+    use super::{compare_phase_weight_snapshots, phase_elapsed_ms, validate_checkpoint_result};
     use serde_json::json;
 
     fn valid_result() -> serde_json::Value {
