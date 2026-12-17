@@ -87,77 +87,20 @@ try {
         } elseif ($SettingsText -notmatch [regex]::Escape("require.resolve('@react-native/gradle-plugin/package.json', { paths: [require.resolve('react-native/package.json')] })")) {
             Stop-Build "Cannot locate the React Native Gradle plugin includeBuild statement in settings.gradle."
         }
-        $SettingsText = [regex]::Replace($SettingsText, '(?m)^includeBuild\(new File\(\["node", "--print", "require\.resolve\(''@react-native/gradle-plugin/package\.json'', \{ paths: \[require\.resolve\(''react-native/package\.json''\)\] \} \)?"\]\.execute\(null, rootDir\)\.text\.trim\(\)\)\.getParentFile\(\)\)\s*
-        if (-not (Test-Path $GradleWrapper)) { Stop-Build "Gradle wrapper not found: $GradleWrapper" }
-
-        @'
-allprojects {
-    afterEvaluate { p ->
-        if (p.plugins.hasPlugin("com.android.application")) {
-            def androidExt = p.extensions.findByName("android")
-            if (androidExt != null) {
-                def env = System.getenv()
-                def store = env.get("FUTURE_ANDROID_KEYSTORE")
-                def storePass = env.get("FUTURE_ANDROID_KEYSTORE_PASSWORD")
-                def alias = env.get("FUTURE_ANDROID_KEY_ALIAS")
-                def keyPass = env.get("FUTURE_ANDROID_KEY_PASSWORD")
-                if (!(store && storePass && alias && keyPass)) throw new GradleException("Funspot release signing environment is incomplete.")
-                def signing = androidExt.signingConfigs.findByName("funspotRelease")
-                if (signing == null) signing = androidExt.signingConfigs.create("funspotRelease")
-                signing.storeFile = new File(store)
-                signing.storePassword = storePass
-                signing.keyAlias = alias
-                signing.keyPassword = keyPass
-                androidExt.buildTypes.getByName("release").signingConfig = signing
+        $SettingsLines = $SettingsText -split "`r?`n"
+        $KeptPluginInclude = $false
+        $FilteredSettingsLines = foreach ($Line in $SettingsLines) {
+            if ($Line -match "includeBuild.*@react-native/gradle-plugin") {
+                if (-not $KeptPluginInclude) {
+                    $KeptPluginInclude = $true
+                    $Line
+                }
+            } else {
+                $Line
             }
         }
-    }
-}
-'@ | ForEach-Object { [System.IO.File]::WriteAllText($GradleInit, $_ + [Environment]::NewLine, ([System.Text.UTF8Encoding]::new($false))) }
-
-        Write-Host "--- Gradle release build ---" -ForegroundColor Cyan
-        Push-Location $AndroidDir
-        try {
-            & $GradleWrapper --no-daemon -I $GradleInit :app:assembleRelease
-            if ($LASTEXITCODE -ne 0) { Stop-Build "Gradle assembleRelease failed (exit $LASTEXITCODE)." }
-        }
-        finally { Pop-Location }
-    }
-    finally { Pop-Location }
-
-    $BuiltApk = Join-Path $AndroidDir "app\build\outputs\apk\release\app-release.apk"
-    if (-not (Test-Path $BuiltApk)) { Stop-Build "Build did not produce app-release.apk." }
-    $BuildTools = Join-Path $SdkRoot "build-tools"
-    $Aapt = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "aapt.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($Aapt) {
-        $Badging = (& $Aapt dump badging $BuiltApk 2>&1) -join [Environment]::NewLine
-        if ($Badging -notmatch ("package: name='" + [regex]::Escape($PackageId) + "'")) { Stop-Build "APK package ID verification failed. Expected $PackageId." }
-    }
-    Copy-Item $BuiltApk $FinalApk -Force
-    $ApkSigner = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "apksigner.bat" } | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($ApkSigner) {
-        & $ApkSigner verify --verbose $FinalApk
-        if ($LASTEXITCODE -ne 0) { Stop-Build "APK signature verification failed." }
-    }
-    $Result = Get-Item $FinalApk
-    Write-Host "SUCCESS: Funspot APK created." -ForegroundColor Green
-    Write-Host "APK: $($Result.FullName)"
-    Write-Host ("Size: {0:N2} MB" -f ($Result.Length / 1MB))
-}
-catch {
-    Write-Host "BUILD FAILED: $($_.Exception.Message)" -ForegroundColor Red
-    exit 1
-}
-finally {
-    Remove-Item Env:FUTURE_ANDROID_KEYSTORE -ErrorAction SilentlyContinue
-    Remove-Item Env:FUTURE_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
-    Remove-Item Env:FUTURE_ANDROID_KEY_ALIAS -ErrorAction SilentlyContinue
-    Remove-Item Env:FUTURE_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
-    if ($Bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr) }
-    if ($SecurePassword) { $SecurePassword.Dispose() }
-    $PlainPassword = $null
-}
-, '')
+        if (-not $KeptPluginInclude) { Stop-Build "React Native Gradle plugin includeBuild statement was not found." }
+        $SettingsText = $FilteredSettingsLines -join [Environment]::NewLine
         [System.IO.File]::WriteAllText($SettingsFile, $SettingsText, ([System.Text.UTF8Encoding]::new($false)))
         Write-Host "Patched Expo settings.gradle for pnpm React Native plugin resolution."
 
