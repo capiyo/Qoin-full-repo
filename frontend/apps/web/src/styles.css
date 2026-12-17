@@ -4671,3 +4671,53 @@ html, body, #root, #root * {
     border-radius: 18px 18px 0 0 !important;
   }
 }
+
+
+/* Slide desktop modal panels upward from below the viewport into their
+   anchored lower-half workspace. Keep the motion on the panel itself so
+   the originating column stays fixed. */
+@media (min-width: 1100px) {
+  body > [data-modal-zone="archive"] > .qoin-chart-sheet,
+  body > [data-modal-zone="archive"] > .funspot-history-sheet,
+  body > .qoin-vector-modal-backdrop > *,
+  body > .qoin-mechanics-backdrop > *,
+  body > [data-modal-zone="mechanics"] > *,
+  body > [data-modal-zone="profile"] > *,
+  body > .qoin-profile-backdrop > * {
+    animation: funspot-desktop-sheet-rise 460ms cubic-bezier(.22, 1, .36, 1) both;
+    will-change: transform, opacity;
+  }
+
+  body > [data-modal-zone="archive"],
+  body > .qoin-vector-modal-backdrop,
+  body > .qoin-mechanics-backdrop,
+  body > [data-modal-zone="mechanics"],
+  body > [data-modal-zone="profile"],
+  body > .qoin-profile-backdrop {
+    animation: funspot-desktop-zone-fade 220ms ease-out both;
+  }
+}
+
+@keyframes funspot-desktop-sheet-rise {
+  from { transform: translate3d(0, 105%, 0); opacity: .72; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+
+@keyframes funspot-desktop-zone-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @media (min-width: 1100px) {
+    body > [data-modal-zone="archive"] > .qoin-chart-sheet,
+    body > [data-modal-zone="archive"] > .funspot-history-sheet,
+    body > .qoin-vector-modal-backdrop > *,
+    body > .qoin-mechanics-backdrop > *,
+    body > [data-modal-zone="mechanics"] > *,
+    body > [data-modal-zone="profile"] > *,
+    body > .qoin-profile-backdrop > * {
+      animation: none !important;
+    }
+  }
+}
