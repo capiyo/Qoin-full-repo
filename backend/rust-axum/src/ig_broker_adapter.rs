@@ -8,7 +8,7 @@ use crate::broker_contract::{
 };
 use async_trait::async_trait;
 use mongodb::bson::doc;
-use rust_decimal::Decimal;
+use rust_decimal::{prelude::FromPrimitive, Decimal};
 use std::str::FromStr;
 
 static IG_ACCOUNT_SESSION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -59,7 +59,7 @@ impl IgBrokerAdapter {
             || !epic.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._".contains(&byte)) {
             return Err(ContractError::InvalidInstrument("invalid IG market epic".into()));
         }
-        self.get_for_account(owner_uid, account_id, &format!("/markets/{epic}"), "3", &[]).await
+        self.get_for_account(owner_uid, account_id, &format!("/markets/{epic}"), "4", &[]).await
     }
 
     async fn selected_account_currency(&self, owner_uid: &str, account_id: &str)
@@ -120,7 +120,9 @@ impl BrokerAdapter for IgBrokerAdapter {
 
     async fn discover_instruments(&self, owner_uid: &str, account_id: &str)
         -> Result<Vec<String>, ContractError> {
-        self.authorize_account(owner_uid, account_id, &crate::broker_env::BrokerEnvironment::default()).await?;
+        let environment = crate::broker_env::BrokerEnvironment::from_env()
+            .map_err(|_| ContractError::InvalidAccount("broker environment configuration is invalid".into()))?;
+        self.authorize_account(owner_uid, account_id, &environment).await?;
         let categories = self.get_for_account(owner_uid, account_id, "/categories", "1", &[]).await?;
         let categories = categories.get("categories").and_then(serde_json::Value::as_array)
             .ok_or_else(|| ContractError::Broker("IG category response omitted categories".into()))?;
@@ -164,7 +166,9 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
 
     async fn instrument_spec(&self, owner_uid:&str, account_id:&str, instrument_id:&str) -> Result<InstrumentSpec,ContractError> {
-        self.authorize_account(owner_uid, account_id, &crate::broker_env::BrokerEnvironment::default()).await?;
+        let environment = crate::broker_env::BrokerEnvironment::from_env()
+            .map_err(|_| ContractError::InvalidAccount("broker environment configuration is invalid".into()))?;
+        self.authorize_account(owner_uid, account_id, &environment).await?;
         let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
         let instrument = payload.get("instrument").ok_or_else(|| ContractError::Broker("IG market response omitted instrument metadata".into()))?;
         let instrument_type = instrument.get("type").and_then(serde_json::Value::as_str).unwrap_or_default();
@@ -234,7 +238,9 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
 
     async fn latest_quote(&self, owner_uid:&str, account_id:&str, instrument_id:&str) -> Result<BrokerQuote,ContractError> {
-        self.authorize_account(owner_uid, account_id, &crate::broker_env::BrokerEnvironment::default()).await?;
+        let environment = crate::broker_env::BrokerEnvironment::from_env()
+            .map_err(|_| ContractError::InvalidAccount("broker environment configuration is invalid".into()))?;
+        self.authorize_account(owner_uid, account_id, &environment).await?;
         let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
         let snapshot = payload.get("snapshot").ok_or_else(|| ContractError::Broker("IG market response omitted quote snapshot".into()))?;
         let bid = snapshot.get("bid").and_then(serde_json::Value::as_str)
@@ -248,7 +254,7 @@ impl BrokerAdapter for IgBrokerAdapter {
         let timestamp = snapshot.get("updateTimestampUTC").and_then(serde_json::Value::as_i64)
             .map(|seconds| seconds.saturating_mul(1_000))
             .filter(|value| *value > 0)
-            .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+            .ok_or_else(|| ContractError::Unsupported("IG quote timestamp is unavailable".into()))?;
         if bid <= Decimal::ZERO || ask < bid {
             return Err(ContractError::InvalidInstrument("IG returned an invalid bid/offer market".into()));
         }
