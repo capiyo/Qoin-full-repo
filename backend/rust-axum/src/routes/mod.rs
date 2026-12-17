@@ -11,6 +11,7 @@ fn scanner_account_filter(
 ) -> Result<Document, &'static str> {
     let mut filter = doc! {
         "owner_uid": owner_uid,
+        "account_type": "live",
         "status": "active",
         "trading_enabled": true,
         "broker_id": { "$in": selected_broker_ids.to_vec() }
