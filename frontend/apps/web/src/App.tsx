@@ -1145,6 +1145,28 @@ export default function App() {
   const [commentsTarget,setCommentsTarget]=useState<{id:string;symbol:string;name:string}|null>(null);
   const [commentDraft,setCommentDraft]=useState("");
   useEffect(() => {
+    if (!accountOpen && !profileOpen) return;
+    const closeMenus = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(".account-menu") || target.closest(".avatar")) return;
+      setAccountOpen(false);
+      setProfileOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAccountOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", closeMenus, true);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeMenus, true);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [accountOpen, profileOpen]);
+  useEffect(() => {
     if (!commentsTarget) return;
     const previousOverflow = document.body.style.overflow;
     const previousOverscroll = document.body.style.overscrollBehavior;
