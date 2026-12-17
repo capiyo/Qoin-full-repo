@@ -31,7 +31,47 @@ services:
       - key: QOIN_EXECUTION_TOKEN
         generateValue: true
       - key: QOIN_LIVE_EXECUTION_APPROVED
+        value: "true"
+      - key: QOIN_TRADING_MODE
+        value: live
+      - key: QOIN_LIVE_TRADING_CONFIRM
+        value: "true"
+      - key: QOIN_LIVE_MIN_WALLET_KES
+        value: "0"
+      - key: QOIN_REQUIRE_BROKER_FUNDING_CONFIRMATION
         value: "false"
+      - key: QOIN_OWNER_PORTFOLIO_RISK_LOCK_ENABLED
+        value: "false"
+      - key: QOIN_RISK_ENFORCE_LOCAL_MARGIN_PREFLIGHT
+        value: "false"
+      - key: QOIN_RISK_MAX_RISK_FRACTION
+        value: "1"
+      - key: QOIN_RISK_MAX_ORDER_NOTIONAL_FRACTION
+        value: "1"
+      - key: QOIN_RISK_MAX_GROSS_LEVERAGE
+        value: "1000"
+      - key: QOIN_RISK_MAX_DAILY_LOSS_FRACTION
+        value: "1"
+      - key: QOIN_RISK_MAX_OPEN_POSITIONS
+        value: "1000"
+      - key: QOIN_RISK_MAX_MARKET_DATA_AGE_MS
+        value: "5000"
+      - key: QOIN_RISK_MAX_SPREAD_BPS
+        value: "1000"
+      - key: QOIN_BINANCE_USDM_ENVIRONMENT
+        value: testnet
+      - key: QOIN_BINANCE_USDM_RECV_WINDOW_MS
+        value: "5000"
+      - key: QOIN_BINANCE_USDM_LEVERAGE
+        value: "1"
+      - key: QOIN_BINANCE_USDM_MARGIN_TYPE
+        value: ISOLATED
+      - key: QOIN_BROKER_BINANCE_USDM_API_KEY
+        sync: false
+      - key: QOIN_BROKER_BINANCE_USDM_API_SECRET
+        sync: false
+      - key: QOIN_BROKER_BINANCE_USDM_ACCOUNT_IDS
+        sync: false
       - key: QOIN_LEDGER_MAINTENANCE_TOKEN
         generateValue: true
       - key: QOIN_SET_RELATION_LEDGER_WRITES_ENABLED
