@@ -9586,7 +9586,7 @@ pub(crate) async fn start_scanner(
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Trading Settings must include at least one broker, instrument and learning phase."})));
     }
     let scope = saved_preferences.get_str("scanner_instrument_scope").unwrap_or("selected_only");
-    let selected_account_ids = saved_preferences.get_array("selected_account_ids").cloned();
+    let selected_account_ids = saved_preferences.get_array("selected_account_ids").ok().cloned();
     if selected_account_ids.as_ref().is_some_and(|ids| ids.is_empty()) {
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Select at least one connected broker account, or remove the account filter to use all selected broker accounts."})));
     }
