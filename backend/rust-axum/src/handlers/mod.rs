@@ -3854,25 +3854,41 @@ pub(crate) async fn ingest(
                                                     ).ok();
                                                 }
                                                 if let Some(ring) = session.adaptive_ring.as_mut() {
-                                                    let summary = crate::state_paced::DynamicWindowSummary {
-                                                        schema_version: crate::state_paced::WINDOW_SCHEMA_VERSION,
-                                                        schema_fingerprint: schema.schema_fingerprint.clone(),
-                                                        dimension_count: dimensions,
-                                                        n: 1,
-                                                        mean: values.iter().map(|value| value.unwrap_or(0.0)).collect(),
-                                                        co_moment: vec![0.0; dimensions.saturating_mul(dimensions)],
-                                                        buy_pressure: u64::from(event.side.as_deref() == Some("buy")),
-                                                        sell_pressure: u64::from(event.side.as_deref() == Some("sell")),
-                                                        window_start_ms: adaptive_snapshot.window_start_ms,
-                                                        window_end_ms: adaptive_snapshot.event_time_cutoff_ms.saturating_add(1),
-                                                        first_observation_ms: Some(adaptive_snapshot.event_time_cutoff_ms),
-                                                        last_observation_ms: Some(adaptive_snapshot.event_time_cutoff_ms),
-                                                        max_feed_gap_ms: 0,
-                                                        valid: complete && adaptive_snapshot.variables.iter().all(|observation|
+                                                    let mut dynamic_accumulator = match crate::state_paced::DynamicMomentAccumulator::new(
+                                                        schema.schema_fingerprint.clone(),
+                                                        dimensions,
+                                                        adaptive_snapshot.window_start_ms,
+                                                        adaptive_snapshot.event_time_cutoff_ms.saturating_add(1),
+                                                    ) {
+                                                        Ok(value) => value,
+                                                        Err(error) => {
+                                                            tracing::error!(error=%error,
+                                                                instrument_id=%definition.instrument_id,
+                                                                "adaptive dynamic accumulator initialization failed");
+                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                            continue;
+                                                        }
+                                                    };
+                                                    if complete {
+                                                        let values = values.into_iter().flatten().collect::<Vec<_>>();
+                                                        if let Err(error) = dynamic_accumulator.update(
+                                                            adaptive_snapshot.event_time_cutoff_ms,
+                                                            &values,
+                                                            side,
+                                                        ) {
+                                                            tracing::warn!(error=%error,
+                                                                instrument_id=%definition.instrument_id,
+                                                                "adaptive dynamic observation rejected");
+                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                        }
+                                                    }
+                                                    session.adaptive_in_progress = Some(dynamic_accumulator.checkpoint());
+                                                    let mut summary = dynamic_accumulator.summary(1, config.max_feed_gap_ms);
+                                                    summary.valid = summary.valid && complete
+                                                        && adaptive_snapshot.variables.iter().all(|observation|
                                                             observation.event_time_ms <= adaptive_snapshot.event_time_cutoff_ms
                                                                 && observation.available_at_ms <= adaptive_snapshot.event_time_cutoff_ms
-                                                        ),
-                                                    };
+                                                        );
                                                     if let Err(error) = ring.push(summary) {
                                                         tracing::warn!(error=%error,
                                                             instrument_id=%definition.instrument_id,
