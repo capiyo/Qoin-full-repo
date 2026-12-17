@@ -3465,10 +3465,8 @@ pub(crate) async fn run(){
         }
     }
     // Exness MT5 accounts use the same account-scoped MT5 bridge as every other
-    // MT5 broker. Do not also register the direct Exness Trader API adapter under
-    // the same broker ID: one broker ID must resolve to exactly one execution path.
-    // Non-MT5 Exness account support remains a separate future capability, not an
-    // implicit fallback that could route an MT5 account to the wrong API.
+    // MT5 broker. Exness has no separate execution adapter; all Exness MT5 orders
+    // resolve through this shared broker connection path.
     broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
         db.clone(), http_client.clone()
     ))).expect("IG broker adapter registration must be unique");
