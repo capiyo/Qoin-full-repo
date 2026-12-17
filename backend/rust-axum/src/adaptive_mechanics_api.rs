@@ -270,16 +270,20 @@ pub(super) async fn observe(
     } else {
         0
     };
+    let lifecycle_schema_document = mongodb::bson::to_document(&schema)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     schemas.update_one(
         lifecycle_filter,
         doc! { "$set": {
+            "schema_version": 3_i32,
+            "schema": lifecycle_schema_document,
             "lifecycle_status": lifecycle_status,
             "lifecycle_reason": &decision.reason,
             "last_coverage": decision.coverage,
             "last_observed_at_ms": now_ms,
             "updated_at_ms": now_ms,
         }},
-        None,
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
     ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if previous_status != lifecycle_status || superseded > 0 {
         let events = state.database.collection::<Document>("adaptive_mechanics_lifecycle_events");
