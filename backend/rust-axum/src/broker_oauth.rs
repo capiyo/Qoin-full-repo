@@ -2,13 +2,13 @@
 //! Provider configuration is deployment-owned JSON in QOIN_BROKER_OAUTH_PROVIDERS.
 //! OAuth tokens are encrypted at rest with QOIN_BROKER_OAUTH_TOKEN_KEY (base64 32-byte key).
 use axum::{extract::{Query,State},http::{HeaderMap,StatusCode},Json};
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD,Engine as _};
+use base64::{engine::general_purpose::{STANDARD,URL_SAFE_NO_PAD},Engine as _};
 use mongodb::bson::{doc,DateTime,Document};
 use rand::{rngs::OsRng,RngCore};
 use serde::{Deserialize,Serialize};
 use sha2::{Digest,Sha256};
-use std::{collections::HashMap,time::{SystemTime,UNIX_EPOCH}};
-use crate::{AppState,qoin_auth,qoin_identity};
+use std::collections::HashMap;
+use crate::{AppState,qoin_auth};
 
 #[derive(Clone,Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,23 +67,24 @@ pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQue
  if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}else{form.push(("client_secret",p.client_secret.as_str()));request=s.http_client.post(&p.token_url).form(&form);}
  let response=request.send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  if !response.status().is_success(){tracing::warn!(broker_id=%broker,status=%response.status(),"broker OAuth token exchange rejected");return Err(StatusCode::BAD_GATEWAY);}
- let mut token:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let token:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let access=token.get("access_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
  let refresh=token.get("refresh_token").and_then(|v|v.as_str()).map(str::to_owned);
  let token_type=token.get("token_type").and_then(|v|v.as_str()).unwrap_or("Bearer").to_owned();
+ let refresh_available=refresh.is_some();
  let expires_in=token.get("expires_in").and_then(|v|v.as_i64()).unwrap_or(3600).clamp(60,31_536_000);
  let key_raw=std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- let key=URL_SAFE_NO_PAD.decode(key_raw).or_else(|_|base64::engine::general_purpose::STANDARD.decode(std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY").unwrap_or_default())).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let key=URL_SAFE_NO_PAD.decode(&key_raw).or_else(|_|STANDARD.decode(&key_raw)).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if key.len()!=32{return Err(StatusCode::SERVICE_UNAVAILABLE);}
  use aes_gcm::{aead::{Aead,KeyInit},Aes256Gcm,Nonce};
  let cipher=Aes256Gcm::new_from_slice(&key).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let mut nonce_bytes=[0u8;12];OsRng.fill_bytes(&mut nonce_bytes);
- let plaintext=serde_json::to_vec(&serde_json::json!({"access_token":access,"refresh_token":refresh,"token_type":token_type,"provider_token":token})).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+ let plaintext=serde_json::to_vec(&serde_json::json!({"access_token":access,"refresh_token":refresh,"token_type":token_type})).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
  let ciphertext=cipher.encrypt(Nonce::from_slice(&nonce_bytes),plaintext.as_ref()).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
- token=serde_json::Value::Null;
+
  let connections=s.database.collection::<Document>("broker_oauth_connections");
  connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker},doc!{"$set":{"owner_uid":&owner_uid,"broker_id":&broker,"encrypted_tokens":URL_SAFE_NO_PAD.encode(ciphertext),"nonce":URL_SAFE_NO_PAD.encode(nonce_bytes),"token_encryption":"AES-256-GCM","expires_at_ms":now_ms()+expires_in*1000,"status":"authorized","updated_at":DateTime::now()},"$setOnInsert":{"created_at":DateTime::now()}},Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- Ok(Json(serde_json::json!({"connected":true,"broker_id":broker,"token_expires_at_ms":now_ms()+expires_in*1000,"refresh_token_available":pending_refresh_available(&connections,&owner_uid,&broker).await})))
+ Ok(Json(serde_json::json!({"connected":true,"broker_id":broker,"token_expires_at_ms":now_ms()+expires_in*1000,"refresh_token_available":refresh_available})))
 }
 async fn pending_refresh_available(c:&mongodb::Collection<Document>,owner:&str,broker:&str)->bool{
  let _=(c,owner,broker); false
@@ -97,6 +98,6 @@ pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap)->Result<Jso
 pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<StartQuery>)->Result<Json<serde_json::Value>,StatusCode>{
  let (owner_uid,_)=owner(&s,&headers).await?;if !valid_id(&q.broker_id){return Err(StatusCode::BAD_REQUEST);}
  let c=s.database.collection::<Document>("broker_oauth_connections");
- c.update_one(doc!{"owner_uid":owner_uid,"broker_id":&q.broker_id},doc!{"$set":{"status":"revoked","encrypted_tokens":bson::Bson::Null,"nonce":bson::Bson::Null,"revoked_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ c.update_one(doc!{"owner_uid":owner_uid,"broker_id":&q.broker_id},doc!{"$set":{"status":"revoked","encrypted_tokens":mongodb::bson::Bson::Null,"nonce":mongodb::bson::Bson::Null,"revoked_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  Ok(Json(serde_json::json!({"revoked":true,"broker_id":q.broker_id})))
 }
