@@ -560,6 +560,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn exness_is_routed_through_the_shared_mt5_bridge() {
+        assert_eq!(supported_mt5_id("Exness"), Some("exness"));
+        assert_eq!(supported_mt5_id(" exness "), Some("exness"));
+        assert_eq!(supported_mt5_id("unknown_broker"), None);
+    }
+
+    #[test]
     fn mt5_symbols_and_account_paths_are_strictly_bounded() {
         assert!(Mt5BridgeAdapter::symbol_suffix("EURUSD.a", "quote").is_ok());
         assert_eq!(Mt5BridgeAdapter::symbol_from_instrument_id("forex:EURUSD").unwrap(), "EURUSD");
@@ -609,6 +616,7 @@ pub(crate) struct Mt5InstrumentQuery {
 
 pub(crate) fn supported_mt5_id(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
+        "exness" => Some("exness"),
         "hfm" => Some("hfm"),
         "xm" => Some("xm"),
         "fxpesa" => Some("fxpesa"),
