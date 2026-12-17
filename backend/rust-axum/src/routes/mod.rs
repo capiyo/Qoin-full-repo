@@ -151,7 +151,9 @@ async fn ingest_broker_account_quote_into_engine(
     let now_ms = chrono::Utc::now().timestamp_millis();
     if !broker_quote_is_fresh_at(quote.observed_at_ms, now_ms)
         || spec.validate().is_err()
-        || quote.broker_id != broker_id
+        || !spec.broker_id.eq_ignore_ascii_case(broker_id)
+        || !spec.venue_id.eq_ignore_ascii_case(broker_id)
+        || !quote.broker_id.eq_ignore_ascii_case(broker_id)
         || quote.instrument_id != spec.instrument_id
         || quote.bid <= Decimal::ZERO
         || quote.ask < quote.bid
@@ -194,9 +196,13 @@ async fn ingest_broker_account_quote_into_engine(
     ).await.into_response();
     if !registered.status().is_success() { return false; }
 
-    let bid = quote.bid.to_string().parse::<f64>().unwrap_or(0.0);
-    let ask = quote.ask.to_string().parse::<f64>().unwrap_or(0.0);
-    let midpoint = (bid + ask) / 2.0;
+    let Ok(bid) = quote.bid.to_string().parse::<f64>() else { return false; };
+    let Ok(ask) = quote.ask.to_string().parse::<f64>() else { return false; };
+    if !bid.is_finite() || !ask.is_finite() || bid <= 0.0 || ask < bid {
+        return false;
+    }
+    let midpoint = bid + (ask - bid) / 2.0;
+    if !midpoint.is_finite() || midpoint <= 0.0 { return false; }
     let event = MarketEvent {
         event_id: format!("broker_quote:{}:{}:{}:{}:{}", broker_id, native_symbol,
             quote.observed_at_ms, bid, ask),
