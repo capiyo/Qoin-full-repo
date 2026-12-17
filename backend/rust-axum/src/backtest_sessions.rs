@@ -37,8 +37,10 @@ pub(crate) async fn start(
     let duration_ms = duration_minutes * 60 * 1_000;
     let checkpoint_interval_ms = duration_ms / CHECKPOINTS;
     let provider = input.provider.trim().to_ascii_lowercase();
-    if !matches!(provider.as_str(), "binance_usdm" | "binance_spot" | "exness" | "mt5") {
-        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"unsupported historical stream provider"})));
+    if !matches!(provider.as_str(), "binance_usdm" | "exness" | "mt5") {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"unsupported historical stream provider; Binance Spot remains unavailable until its canonical CryptoSpot seven-variable live-parity profile is implemented"
+        })));
     }
     let Some(from_ms) = input.request.get("from_ms").and_then(serde_json::Value::as_i64) else {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.from_ms is required"})));
@@ -318,8 +320,18 @@ async fn run_session(
         let cutoff = if checkpoint == checkpoint_count { to_ms } else {
             from_ms.saturating_add(((to_ms-from_ms) as i128 * checkpoint as i128 / CHECKPOINTS as i128) as i64)
         };
+        // Rebuild each checkpoint from the ORIGINAL historical start through this
+        // checkpoint's cutoff. This is intentional: the state-paced runner rebuilds
+        // its rolling windows and adaptive relationship learner in strict event-time
+        // order, so every checkpoint contains cumulative learning from all prior
+        // historical observations. Advancing from the previous cutoff would reset
+        // warm-up and discard earlier learner evidence. Full-prefix replay is
+        // deterministic and lets a recovered worker reconstruct the same state.
         let mut checkpoint_request = request.clone();
-        if let Some(object) = checkpoint_request.as_object_mut() { object.insert("to_ms".into(),serde_json::json!(cutoff)); }
+        if let Some(object) = checkpoint_request.as_object_mut() {
+            object.insert("from_ms".into(), serde_json::json!(from_ms));
+            object.insert("to_ms".into(), serde_json::json!(cutoff));
+        }
         let mut checkpoint_headers = headers.clone();
         if checkpoint == CHECKPOINTS {
             checkpoint_headers.insert("x-qoin-backtest-persist-fills", axum::http::HeaderValue::from_static("true"));
