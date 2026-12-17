@@ -11,7 +11,7 @@ its HTTPS JSON contract; no broker password is stored in Qoin.
 - Remote binding requires a TLS certificate and private key.
 - Set `QOIN_MT5_BRIDGE_TOKEN` to a random secret of at least 32 characters.
 - Set `QOIN_MT5_ACCOUNT_MAP` to a JSON mapping of broker IDs to explicitly allowed
-  MT5 login IDs, e.g. `{"exness":["123456"],"hfm":["234567"]}`.
+  MT5 login IDs, e.g. `{"exness":["123456"]}`. The configured account must be the one currently logged in to this terminal.
 - The active terminal login must match the requested account ID on every request.
 - Run one bridge process/terminal per account. Set `QOIN_MT5_TERMINAL_PATH` when more than one terminal is installed. MT5's Python API uses the active terminal session; it cannot safely multiplex unrelated terminal logins.
 - Configure `QOIN_MONGODB_URI` and `QOIN_MONGODB_DATABASE` on the bridge host.
@@ -38,7 +38,7 @@ $env:QOIN_MONGODB_URI = "<restricted-MongoDB-connection-URI>"
 $env:QOIN_MONGODB_DATABASE = "qoin"
 $env:QOIN_MT5_IDEMPOTENCY_COLLECTION = "mt5_order_idempotency"
 $env:QOIN_MT5_BRIDGE_TOKEN = "<random-32+-character-secret>"
-$env:QOIN_MT5_ACCOUNT_MAP = '{"exness":["123456"],"hfm":["234567"]}'
+$env:QOIN_MT5_ACCOUNT_MAP = '{"exness":["123456"]}'
 $env:QOIN_MT5_TERMINAL_PATH = "C:\Program Files\MetaTrader 5\terminal64.exe"
 
 # Locate the old bridge journal first. The previous bridge used
