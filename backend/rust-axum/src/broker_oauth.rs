@@ -456,9 +456,11 @@ pub(crate) async fn ctrader_quote_stream(
          if kind==2142{return Err(StatusCode::BAD_GATEWAY);}
          if kind==2131{
            let payload=value.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+           let event_account=payload.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64)
+             .or_else(||payload.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).and_then(|v|v.parse::<u64>().ok()));
            let symbol_id=payload.get("symbolId").and_then(serde_json::Value::as_i64)
              .or_else(||payload.get("symbolId").and_then(serde_json::Value::as_str).and_then(|v|v.parse::<i64>().ok()));
-           if symbol_id.is_some_and(|id|active.contains(&id)){
+           if event_account==Some(account_numeric)&&symbol_id.is_some_and(|id|active.contains(&id)){
              quotes.send(payload).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
            }
          }
