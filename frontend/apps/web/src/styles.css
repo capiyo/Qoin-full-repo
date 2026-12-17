@@ -4201,3 +4201,30 @@ html, body, #root, #root * {
   min-height: 100% !important;
   align-items: stretch !important;
 }
+
+
+/* Desktop profile data is shown as a vertical read-only list. */
+.desktop-profile-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+.desktop-profile-details > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--qoin-divider);
+}
+.desktop-profile-details > div > span {
+  color: var(--qoin-muted);
+  font-size: 10px;
+}
+.desktop-profile-details > div > strong {
+  overflow-wrap: anywhere;
+  color: var(--qoin-text);
+  font-size: 12px;
+  font-weight: 600;
+}
