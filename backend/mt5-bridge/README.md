@@ -43,6 +43,7 @@ $env:QOIN_MONGODB_DATABASE = "qoin"
 $env:QOIN_MT5_IDEMPOTENCY_COLLECTION = "mt5_order_idempotency"
 $env:QOIN_MT5_BRIDGE_TOKEN = "<random-32+-character-secret>"
 $env:QOIN_MT5_ACCOUNT_MAP = '{"exness":["123456"]}'
+$env:QOIN_MT5_SERVER_MAP = '{"exness":["REPLACE_WITH_EXACT_MT5_SERVER_NAME"]}'
 $env:QOIN_MT5_TERMINAL_PATH = "C:\Program Files\MetaTrader 5\terminal64.exe"
 
 # Locate the old bridge journal first. The previous bridge used
