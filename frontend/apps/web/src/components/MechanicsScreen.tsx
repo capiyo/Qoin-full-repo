@@ -599,17 +599,6 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     ? domains.filter(domain => adaptiveNames.includes(domain.key))
     : domains;
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
-  const mainstreamMetrics = visibleDomains.map((domain) => {
-    const influence = featureValue(visibleDecision, domain.key, mechanicsMarket);
-    const peerAttentionValues = visibleDomains
-      .filter((peer) => peer.key !== domain.key)
-      .map((peer) => featureAttention(visibleDecision, domain.key, peer.key, mechanicsMarket))
-      .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
-    const peerAttention = peerAttentionValues.length
-      ? peerAttentionValues.reduce((sum, value) => sum + value, 0) / peerAttentionValues.length
-      : undefined;
-    return { name: domain.name, influence, attention: peerAttention };
-  });
   const activeDomainIndex = selectedDomain == null ? null : Math.min(selectedDomain, Math.max(0, visibleDomains.length - 1));
   const activeDomain = activeDomainIndex == null ? null : visibleDomains[activeDomainIndex];
   useEffect(() => {
