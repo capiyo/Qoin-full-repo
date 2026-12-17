@@ -349,7 +349,7 @@ pub(crate) async fn ctrader_market_data_batch(
      let event=ctrader_receive_payload(&mut socket,event_type).await?;
      if let Some(object)=event.as_object(){
        for (key,value) in object {
-         if matches!(key.as_str(),"symbolId"|"timestamp"|"bid"|"ask") {
+         if matches!(key.as_str(),"ctidTraderAccountId"|"symbolId"|"timestamp"|"bid"|"ask") {
            merged.insert(key.clone(),value.clone());
          }
        }
