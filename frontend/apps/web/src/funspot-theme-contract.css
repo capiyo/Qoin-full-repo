@@ -224,3 +224,104 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
     display: none !important;
   }
 }
+
+
+/* Desktop Archive cards: fill the middle pane cleanly without clipping or
+   forcing horizontal scrolling at common laptop and wide-monitor widths. */
+@media (min-width: 1100px) {
+  #root .qoin-workspace > .desktop-archive-column {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    padding: 18px clamp(12px, 1.15vw, 22px) 28px;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+  #root .desktop-archive-column > .desktop-archive-list {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    box-sizing: border-box;
+  }
+  #root .desktop-archive-list > .funspot-market-chat-card {
+    display: block;
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    border-radius: 12px;
+  }
+  #root .desktop-archive-list .funspot-market-chat-card *,
+  #root .desktop-archive-list .funspot-market-chat-card *::before,
+  #root .desktop-archive-list .funspot-market-chat-card *::after {
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  #root .desktop-archive-list .market-card-content {
+    width: 100%;
+    min-width: 0;
+    padding: clamp(12px, 1.05vw, 18px);
+    gap: 12px;
+  }
+  #root .desktop-archive-list .market-card-meta,
+  #root .desktop-archive-list .market-card-identity,
+  #root .desktop-archive-list .market-card-secondary,
+  #root .desktop-archive-list .market-card-result,
+  #root .desktop-archive-list .market-card-activity,
+  #root .desktop-archive-list .market-card-footer-top,
+  #root .desktop-archive-list .market-card-actions {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #root .desktop-archive-list .market-card-name,
+  #root .desktop-archive-list .market-card-preview-copy,
+  #root .desktop-archive-list .market-card-comment-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #root .desktop-archive-list .market-card-secondary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 12px;
+  }
+  #root .desktop-archive-list .market-card-preview p {
+    margin: 4px 0 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  #root .desktop-archive-list .market-card-result {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  #root .desktop-archive-list .market-card-result > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #root .desktop-archive-list .market-card-footer {
+    width: 100%;
+    min-width: 0;
+    padding: 10px clamp(12px, 1.05vw, 18px) 12px;
+  }
+  #root .desktop-archive-list .market-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+  #root .desktop-archive-list .market-card-action {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+  }
+}
