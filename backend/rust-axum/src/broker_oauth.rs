@@ -340,7 +340,26 @@ pub(crate) async fn ctrader_market_data_batch(
    results.push(ctrader_receive_payload(&mut socket,response_type).await?);
  }
  if let Some(event_type)=followup_event_type {
-   results.push(ctrader_receive_payload(&mut socket,event_type).await?);
+   // Spot bid and ask are independently optional in the official protocol.
+   // Merge incremental updates for this single-symbol fallback subscription.
+   let mut merged=serde_json::Map::new();
+   let mut have_bid=false;
+   let mut have_ask=false;
+   for _ in 0..20 {
+     let event=ctrader_receive_payload(&mut socket,event_type).await?;
+     if let Some(object)=event.as_object(){
+       for (key,value) in object {
+         if matches!(key.as_str(),"symbolId"|"timestamp"|"bid"|"ask") {
+           merged.insert(key.clone(),value.clone());
+         }
+       }
+       have_bid=merged.get("bid").is_some_and(|value|!value.is_null());
+       have_ask=merged.get("ask").is_some_and(|value|!value.is_null());
+       if have_bid&&have_ask{break;}
+     }
+   }
+   if !have_bid||!have_ask{return Err(StatusCode::BAD_GATEWAY);}
+   results.push(serde_json::Value::Object(merged));
  }
  Ok(results)
 }
