@@ -7,6 +7,9 @@ use zeroize::Zeroize;
 const PROVIDERS: &[&str] = &[
     "binance_spot", "binance_usdm", "binance_coinm", "coinbase_advanced_trade", "kraken_spot", "bybit", "okx",
     "bitget", "gate_io", "kucoin", "deribit", "hyperliquid", "oanda", "ig",
+    "fxcm", "capital_com", "deriv", "xtb", "pepperstone", "ic_markets",
+    "forex_com", "cmc_markets", "hfm", "xm", "exness", "fxpesa", "fxtm",
+    "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya",
 ];
 
 #[derive(Default)]
