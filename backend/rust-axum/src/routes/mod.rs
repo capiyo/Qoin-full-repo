@@ -3464,10 +3464,11 @@ pub(crate) async fn run(){
                 .expect("Binance Spot adapter registration must be unique");
         }
     }
-    // Exness uses owner-scoped encrypted credentials and its native Trader API.
-    broker_registry.register(Arc::new(crate::exness_broker_adapter::ExnessBrokerAdapter::new(
-        db.clone()
-    ))).expect("Exness broker adapter registration must be unique");
+    // Exness MT5 accounts use the same account-scoped MT5 bridge as every other
+    // MT5 broker. Do not also register the direct Exness Trader API adapter under
+    // the same broker ID: one broker ID must resolve to exactly one execution path.
+    // Non-MT5 Exness account support remains a separate future capability, not an
+    // implicit fallback that could route an MT5 account to the wrong API.
     broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
         db.clone(), http_client.clone()
     ))).expect("IG broker adapter registration must be unique");
