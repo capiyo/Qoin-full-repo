@@ -2212,9 +2212,10 @@ pub(crate) async fn get_connection(
         "api_limits":limits,
         "instrument_count":instruments.len(),
         "instruments":instruments,
-        "execution_adapter_available":true,
+        "execution_adapter_available":false,
+        "native_order_operations_available":true,
         "live_dispatch_enabled":false,
-        "note":"Native signed Exness market-position adapter is registered when credentials are configured. Live dispatch remains blocked by the independent release approval, account readiness and operator kill-switch gates."
+        "note":"Native signed Exness order, close and amendment API methods exist, but the generic broker execution adapter is not yet registered. This account connection is not live-trading ready."
     })))
 }
 
