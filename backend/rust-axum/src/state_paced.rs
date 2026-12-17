@@ -577,7 +577,6 @@ pub enum FlowSide {
     Neutral,
 }
 
-#[derive(Debug, Clone, PartialEq)]
 /// Runtime-dimension rolling moments for discovered Mechanics schemas.
 /// Unlike the V1 const-generic accumulator, its dimension is fixed by the
 /// discovered schema fingerprint and validated on every restore/update.
@@ -749,6 +748,7 @@ impl DynamicMomentAccumulator {
     }
 }
 
+#[derive(Clone)]
 pub struct MomentAccumulator<const D: usize> {
     pub n: u64,
     pub mean: Vec<f64>,
