@@ -1808,6 +1808,26 @@ fn spawn_scanner_worker(state: AppState) {
                                         return None;
                                     }
                                 }
+                                // Resolve the account's provider-native instrument key from
+                                // the exact fresh quote that produced this canonical engine symbol.
+                                // cTrader uses numeric symbol IDs and IG uses epics; neither may
+                                // receive the engine's namespaced display symbol.
+                                let account_quotes: Collection<Document> =
+                                    state.database.collection("broker_account_market_quotes");
+                                let account_quote = match account_quotes.find_one(doc! {
+                                    "owner_uid": &owner_uid,
+                                    "broker_id": &broker_id,
+                                    "account_id": &account_id,
+                                    "engine_symbol": &native_symbol,
+                                    "observed_at_ms": { "$gte": cache_now_ms.saturating_sub(30_000_i64), "$lte": cache_now_ms + 5_000_i64 }
+                                }, None).await {
+                                    Ok(Some(document)) => document,
+                                    _ => return None,
+                                };
+                                let provider_instrument_id = match account_quote.get_str("instrument_id") {
+                                    Ok(value) if !value.trim().is_empty() => value.to_owned(),
+                                    _ => return None,
+                                };
                                 let semaphore = match provider_semaphores.get(&broker_id) {
                                     Some(value) => value.clone(),
                                     None => return None,
@@ -1825,9 +1845,9 @@ fn spawn_scanner_worker(state: AppState) {
                                     async {
                                         tokio::join!(
                                             adapter.account_snapshot(&owner_uid, &account_id),
-                                            adapter.instrument_spec(&owner_uid, &account_id, &native_symbol),
-                                            adapter.latest_quote(&owner_uid, &account_id, &native_symbol),
-                                            adapter.commission_schedule(&owner_uid, &account_id, &native_symbol),
+                                            adapter.instrument_spec(&owner_uid, &account_id, &provider_instrument_id),
+                                            adapter.latest_quote(&owner_uid, &account_id, &provider_instrument_id),
+                                            adapter.commission_schedule(&owner_uid, &account_id, &provider_instrument_id),
                                         )
                                     },
                                 ).await;
