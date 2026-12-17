@@ -29,3 +29,40 @@
     padding-right: 5px !important;
   }
 }
+
+/* Backtest sheet: fit its actual content instead of reserving half the viewport.
+   The body stays bottom-anchored; long forms/results scroll inside the sheet. */
+body > .funspot-history-backdrop > .funspot-history-sheet,
+body > [data-modal-zone="archive"] > .funspot-history-sheet {
+  display: flex !important;
+  flex: 0 1 auto !important;
+  flex-direction: column !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: min(88dvh, 900px) !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+body > .funspot-history-backdrop > .funspot-history-sheet > .funspot-history-sheet-content,
+body > [data-modal-zone="archive"] > .funspot-history-sheet > .funspot-history-sheet-content {
+  flex: 0 1 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: calc(min(88dvh, 900px) - 112px) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+
+@media (min-width: 1100px) {
+  body > [data-modal-zone="archive"] > .funspot-history-sheet {
+    height: auto !important;
+    max-height: min(88dvh, 900px) !important;
+    min-height: 0 !important;
+    bottom: 0 !important;
+  }
+
+  body > [data-modal-zone="archive"] > .funspot-history-sheet > .funspot-history-sheet-content {
+    max-height: calc(min(88dvh, 900px) - 112px) !important;
+  }
+}
