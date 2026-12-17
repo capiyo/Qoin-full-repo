@@ -217,9 +217,15 @@ async fn refresh_broker_account_instrument_quotes(
         quote_symbols.truncate(max_instruments);
     }
 
+    // Pull native batch snapshots for venues that expose account-scoped REST
+    // market batches, then maintain persistent subscriptions where supported.
+    if let Err(error) = adapter.refresh_quote_batch(owner_uid, account_id, &quote_symbols).await {
+        tracing::debug!(owner_uid, broker_id, account_id, error=%error,
+            "native account quote batch unavailable; falling back to per-instrument quote capability");
+    }
     // Reconcile the bounded account quote window with provider-native streams
-    // before requesting fresh quotes. Exness updates one account WebSocket's
-    // symbol set dynamically; unsupported adapters return an explicit error.
+    // before requesting fresh quotes. Exness and cTrader update account streams
+    // dynamically; unsupported adapters fall back to their native quote method.
     if let Err(error) = adapter.ensure_quote_streams(owner_uid, account_id, &quote_symbols).await {
         tracing::debug!(owner_uid, broker_id, account_id, error=%error,
             "native account quote subscription unavailable; using adapter quote capability");
