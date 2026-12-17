@@ -349,7 +349,10 @@ pub(super) async fn observe(
             "observations_after_update": relationships.observations,
             "variable_count": schema.variables.len(),
             "schema_fingerprint": schema.schema_fingerprint,
-            "last_window_end_ms": relationships.last_window_end_ms
+            "last_window_end_ms": relationships.last_window_end_ms,
+            "lifecycle_status": lifecycle_status,
+            "lifecycle_reason": decision.reason,
+            "superseded_schema_count": superseded
         },
         "raw_market_data_persisted": false,
         "execution_authorized": false
