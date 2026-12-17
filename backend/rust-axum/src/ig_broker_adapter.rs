@@ -9,7 +9,7 @@ use crate::broker_contract::{
 use async_trait::async_trait;
 use mongodb::bson::doc;
 use rust_decimal::{prelude::FromPrimitive, Decimal};
-use std::{collections::HashMap, str::FromStr, sync::Arc, time::Duration};
+use std::{collections::HashMap, str::FromStr, sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
@@ -25,6 +25,7 @@ fn ig_next_reconnect_delay(current: Duration) -> Duration {
 
 struct IgStreamTask {
     symbols: tokio::sync::watch::Sender<Vec<String>>,
+    last_requested_ms: Arc<AtomicI64>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -149,9 +150,13 @@ impl IgBrokerAdapter {
         account_id: String,
         mut symbols_rx: tokio::sync::watch::Receiver<Vec<String>>,
         cache: IgQuoteCache,
+        last_requested_ms: Arc<AtomicI64>,
     ) {
+        let mut liveness=tokio::time::interval(Duration::from_secs(30));
         let mut retry = Duration::from_secs(1);
         loop {
+            let now_ms=chrono::Utc::now().timestamp_millis();
+            if now_ms.saturating_sub(last_requested_ms.load(Ordering::Relaxed))>120_000{return;}
             let mut epics = symbols_rx.borrow().clone();
             epics.sort(); epics.dedup();
             if epics.is_empty() { return; }
@@ -248,6 +253,12 @@ impl IgBrokerAdapter {
                         changed = symbols_rx.changed() => {
                             if changed.is_err() { return Ok(()); }
                             break;
+                        }
+                        _ = liveness.tick() => {
+                            let now_ms=chrono::Utc::now().timestamp_millis();
+                            if now_ms.saturating_sub(last_requested_ms.load(Ordering::Relaxed))>120_000{
+                                return Ok(());
+                            }
                         }
                         message = socket.next() => {
                             let Some(message) = message else { break; };
@@ -436,9 +447,11 @@ impl BrokerAdapter for IgBrokerAdapter {
             .await.map_err(|_| ContractError::Broker("IG owner/account mapping lookup failed".into()))?;
         if linked.is_none() { return Err(ContractError::InvalidAccount("IG account is not linked to this owner".into())); }
         let key=(owner_uid.to_owned(),account_id.to_owned());
+        let now_ms=chrono::Utc::now().timestamp_millis();
         let mut streams=self.streams.lock().await;
         if let Some(existing)=streams.get(&key) {
             if !existing.task.is_finished() {
+                existing.last_requested_ms.store(now_ms,Ordering::Relaxed);
                 if ig_subscription_changed(existing.symbols.borrow().as_slice(), &epics) {
                     existing.symbols.send_replace(epics);
                 }
@@ -449,10 +462,12 @@ impl BrokerAdapter for IgBrokerAdapter {
         let (symbols_tx,symbols_rx)=tokio::sync::watch::channel(epics);
         let database=self.database.clone(); let http_client=self.http_client.clone();
         let owner=owner_uid.to_owned(); let account=account_id.to_owned(); let cache=self.quote_cache.clone();
+        let last_requested_ms=Arc::new(AtomicI64::new(now_ms));
+        let stream_liveness=last_requested_ms.clone();
         let task=tokio::spawn(async move {
-            Self::run_account_stream(database,http_client,owner,account,symbols_rx,cache).await;
+            Self::run_account_stream(database,http_client,owner,account,symbols_rx,cache,stream_liveness).await;
         });
-        streams.insert(key,IgStreamTask{symbols:symbols_tx,task});
+        streams.insert(key,IgStreamTask{symbols:symbols_tx,last_requested_ms,task});
         Ok(())
     }
 
