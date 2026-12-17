@@ -144,9 +144,7 @@ fn build_aggregate_risk_request(
         .ok_or_else(|| "aggregate parent notional arithmetic overflow".to_string())?;
     let maximum_loss = if order.reduce_only {
         Decimal::ZERO
-    } else {
-        let stop = preflight.protective_stop_price
-            .ok_or_else(|| "a native protective stop is required for aggregate risk approval".to_string())?;
+    } else if let Some(stop) = preflight.protective_stop_price {
         let stop_distance = match order.side {
             crate::broker_contract::OrderSide::Buy if stop > Decimal::ZERO && stop < entry_price =>
                 entry_price.checked_sub(stop),
@@ -158,10 +156,12 @@ fn build_aggregate_risk_request(
             .checked_mul(quantity_exposure)
             .and_then(|value| value.checked_mul(instrument.price_currency_to_account_rate))
             .ok_or_else(|| "aggregate stop-loss arithmetic overflow".to_string())?
+    } else {
+        Decimal::ZERO
     };
     let market_data_observed_at_ms = quote.observed_at_ms.min(instrument.conversion_rate_observed_at_ms);
     if parent_notional <= Decimal::ZERO
-        || (!order.reduce_only && maximum_loss <= Decimal::ZERO)
+        || maximum_loss < Decimal::ZERO
         || market_data_observed_at_ms <= 0
     {
         return Err("aggregate order risk inputs are incomplete".into());
@@ -1974,12 +1974,13 @@ mod tests {
     }
 
     #[test]
-    fn aggregate_risk_request_rejects_missing_or_wrong_side_protective_stop() {
+    fn aggregate_risk_request_allows_no_stop_but_rejects_a_wrong_side_stop() {
         let now_ms = 100_000;
         let (order, mut preflight, instrument, quote) = aggregate_risk_fixtures(now_ms);
 
         preflight.protective_stop_price = None;
-        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+        let request = build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).unwrap();
+        assert_eq!(request.maximum_loss_at_stop_portfolio, Decimal::ZERO);
 
         preflight.protective_stop_price = Some(Decimal::new(111, 2));
         assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
