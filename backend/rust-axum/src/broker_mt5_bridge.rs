@@ -268,7 +268,7 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             market_orders: true,
             limit_orders: true,
             stop_orders: true,
-            stop_limit_orders: false,
+            stop_limit_orders: true,
             native_protective_orders: true,
             // The provider-neutral MT5 bridge implements and journals pending-order amendments.
             amend_orders: true,
