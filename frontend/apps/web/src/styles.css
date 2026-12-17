@@ -4721,3 +4721,73 @@ html, body, #root, #root * {
     }
   }
 }
+
+
+/* Shared modal entrance across web, mobile and desktop/Tauri. Animate the
+   sheet/panel with the independent CSS translate property so existing centering
+   transforms and platform-specific geometry remain intact. */
+.qoin-chart-sheet,
+.funspot-history-sheet,
+.vector-modal,
+.mechanics-modal,
+.auth-dialog,
+.qoin-comments-surface,
+.qoin-mechanics-sheet,
+.qoin-mechanics-info-sheet,
+.backtest-mechanics-dialog,
+.qoin-profile-backdrop > *,
+.archive-commentary-backdrop > *,
+.instrument-route-backdrop > * {
+  animation: funspot-modal-rise 460ms cubic-bezier(.22, 1, .36, 1) both;
+  will-change: translate, opacity;
+}
+
+.qoin-chart-sheet-backdrop,
+.funspot-history-backdrop,
+.modal-backdrop,
+.instrument-route-backdrop,
+.auth-overlay,
+.qoin-comments-backdrop,
+.archive-commentary-backdrop,
+.qoin-mechanics-backdrop,
+.backtest-mechanics-overlay,
+.qoin-profile-backdrop {
+  animation: funspot-modal-overlay-in 200ms ease-out both;
+}
+
+@keyframes funspot-modal-rise {
+  from { translate: 0 105%; opacity: .72; }
+  to { translate: 0 0; opacity: 1; }
+}
+
+@keyframes funspot-modal-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qoin-chart-sheet,
+  .funspot-history-sheet,
+  .vector-modal,
+  .mechanics-modal,
+  .auth-dialog,
+  .qoin-comments-surface,
+  .qoin-mechanics-sheet,
+  .qoin-mechanics-info-sheet,
+  .backtest-mechanics-dialog,
+  .qoin-profile-backdrop > *,
+  .archive-commentary-backdrop > *,
+  .instrument-route-backdrop > *,
+  .qoin-chart-sheet-backdrop,
+  .funspot-history-backdrop,
+  .modal-backdrop,
+  .instrument-route-backdrop,
+  .auth-overlay,
+  .qoin-comments-backdrop,
+  .archive-commentary-backdrop,
+  .qoin-mechanics-backdrop,
+  .backtest-mechanics-overlay,
+  .qoin-profile-backdrop {
+    animation: none !important;
+  }
+}
