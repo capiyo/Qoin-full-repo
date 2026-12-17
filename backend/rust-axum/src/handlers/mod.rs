@@ -3826,6 +3826,55 @@ pub(crate) async fn ingest(
                                         Err("live adaptive Mechanics requires exact five-minute windows".to_owned())
                                     } {
                                         Ok((schema, adaptive_snapshot)) => {
+                                            // Keep adaptive window history in a runtime-dimensional,
+                                            // schema-fingerprinted ring. The legacy V1 ring remains
+                                            // only for old persisted position/diagnostic records.
+                                            if !schema.variables.is_empty() {
+                                                let dimensions = schema.variables.len();
+                                                let values = schema.variables.iter().map(|definition| {
+                                                    adaptive_snapshot.variables.iter()
+                                                        .find(|observation| observation.key == definition.key)
+                                                        .and_then(|observation| observation.value)
+                                                }).collect::<Vec<_>>();
+                                                let complete = values.iter().all(Option::is_some);
+                                                if session.adaptive_ring.as_ref().is_none_or(|ring|
+                                                    ring.schema_fingerprint != schema.schema_fingerprint
+                                                        || ring.dimension_count != dimensions
+                                                ) {
+                                                    session.adaptive_ring = crate::state_paced::DynamicWindowRing::new(
+                                                        config.ring_capacity.max(1),
+                                                        schema.schema_fingerprint.clone(),
+                                                        dimensions,
+                                                    ).ok();
+                                                }
+                                                if let Some(ring) = session.adaptive_ring.as_mut() {
+                                                    let summary = crate::state_paced::DynamicWindowSummary {
+                                                        schema_version: crate::state_paced::WINDOW_SCHEMA_VERSION,
+                                                        schema_fingerprint: schema.schema_fingerprint.clone(),
+                                                        dimension_count: dimensions,
+                                                        n: 1,
+                                                        mean: values.iter().map(|value| value.unwrap_or(0.0)).collect(),
+                                                        co_moment: vec![0.0; dimensions.saturating_mul(dimensions)],
+                                                        buy_pressure: u64::from(event.side.as_deref() == Some("buy")),
+                                                        sell_pressure: u64::from(event.side.as_deref() == Some("sell")),
+                                                        window_start_ms: adaptive_snapshot.window_start_ms,
+                                                        window_end_ms: adaptive_snapshot.window_start_ms.saturating_add(config.window_ms),
+                                                        first_observation_ms: Some(adaptive_snapshot.event_time_cutoff_ms),
+                                                        last_observation_ms: Some(adaptive_snapshot.event_time_cutoff_ms),
+                                                        max_feed_gap_ms: 0,
+                                                        valid: complete && adaptive_snapshot.variables.iter().all(|observation|
+                                                            observation.event_time_ms <= adaptive_snapshot.event_time_cutoff_ms
+                                                                && observation.available_at_ms <= adaptive_snapshot.event_time_cutoff_ms
+                                                        ),
+                                                    };
+                                                    if let Err(error) = ring.push(summary) {
+                                                        tracing::warn!(error=%error,
+                                                            instrument_id=%definition.instrument_id,
+                                                            "adaptive dynamic window history rejected");
+                                                        market_mechanics_action = Some("WAIT".to_owned());
+                                                    }
+                                                }
+                                            }
                                             let adaptive_states: Collection<Document> =
                                                 s.database.collection("adaptive_mechanics_runtime_states");
                                             let state_filter = doc! {
