@@ -4266,3 +4266,44 @@ html, body, #root, #root * {
 @media (max-width: 650px) { .qoin-shell .topbar-main-row > .header-broker-access { display: none !important; } }
 
 
+
+
+/* Compact desktop profile rail; give Archive more room and make its controls
+   slightly easier to hit without oversized buttons or extra column gaps. */
+@media (min-width: 1100px) {
+  html[data-qoin-platform="desktop"] .workspace.qoin-workspace:not(.research-route-active) {
+    grid-template-columns: minmax(190px, .58fr) minmax(400px, 1.22fr) minmax(380px, 1.2fr) !important;
+    column-gap: 0 !important;
+  }
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-profile-column {
+    padding: 18px 12px !important;
+    gap: 16px !important;
+  }
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-archive-column {
+    padding: 14px 12px 24px !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-identity {
+    gap: 9px;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-avatar {
+    flex-basis: 42px;
+    width: 42px;
+    height: 42px;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-details > div {
+    padding: 9px 0;
+  }
+  html[data-qoin-platform="desktop"] .desktop-archive-column .archive-card-face-switch {
+    gap: 7px;
+  }
+  html[data-qoin-platform="desktop"] .desktop-archive-column .archive-card-face-switch > button {
+    min-height: 32px;
+    padding: 7px 11px;
+    font-size: 9px;
+  }
+  html[data-qoin-platform="desktop"] .desktop-archive-column .qoin-mechanics-action {
+    min-height: 31px;
+    padding: 7px 11px;
+    font-size: 9px;
+  }
+}
