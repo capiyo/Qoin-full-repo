@@ -4014,3 +4014,29 @@ html, body, #root, #root * {
     height: 0;
   }
 }
+
+
+/* Compact Binance-style guest/member profile */
+.funspot-profile-page{width:min(100%,900px);margin:0 auto;padding:18px 20px 32px;gap:12px}
+.funspot-profile-page .account-page-heading{margin-bottom:2px;align-items:center}
+.funspot-profile-page .account-page-heading h1{font-size:23px;letter-spacing:-.04em;margin:2px 0}
+.funspot-profile-page .account-page-heading p:not(.eyebrow){font-size:12px;color:var(--muted,#848e9c);margin:3px 0}
+.funspot-profile-page .account-page-card{padding:15px 16px;border-radius:12px}
+.funspot-profile-hero{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.funspot-profile-hero .account-page-identity{align-items:center;gap:13px}
+.funspot-profile-hero .account-page-avatar{width:54px;height:54px;min-width:54px;border-radius:50%;font-size:21px;background:#f0b90b;color:#111}
+.funspot-profile-name h2{font-size:17px;margin:0 0 3px}
+.funspot-profile-name p{font-size:12px;color:var(--muted,#848e9c);margin:0 0 7px}
+.funspot-profile-name>span{display:inline-flex;font-size:9px;letter-spacing:.08em;font-weight:700;padding:4px 7px;border-radius:4px}
+.profile-status-guest{background:rgba(240,185,11,.13);color:#f0b90b}
+.profile-status-member{background:rgba(14,203,129,.12);color:#0ecb81}
+.funspot-profile-join{border:0;border-radius:6px;background:#f0b90b;color:#111;font-size:12px;font-weight:700;padding:9px 15px;cursor:pointer}
+.funspot-profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.funspot-profile-card .eyebrow{margin:0 0 9px;font-size:10px}
+.funspot-profile-detail{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid rgba(132,142,156,.13);font-size:12px}
+.funspot-profile-detail span{color:var(--muted,#848e9c)}
+.funspot-profile-detail strong{text-align:right;font-size:12px;font-weight:600;color:var(--text,#eaecef)}
+.funspot-profile-guest-note{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.funspot-profile-guest-note strong{font-size:13px}
+.funspot-profile-guest-note p{font-size:11px;line-height:1.5;color:var(--muted,#848e9c);margin:4px 0 0;max-width:520px}
+@media(max-width:700px){.funspot-profile-page{padding:12px 12px 24px}.funspot-profile-grid{grid-template-columns:1fr}.funspot-profile-hero{align-items:flex-start}.funspot-profile-hero .account-page-identity{gap:10px}.funspot-profile-hero .account-page-avatar{width:46px;height:46px;min-width:46px}.funspot-profile-join{padding:8px 10px;font-size:11px}.funspot-profile-guest-note{align-items:flex-start;flex-direction:column}}
