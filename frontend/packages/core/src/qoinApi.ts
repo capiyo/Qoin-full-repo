@@ -499,6 +499,21 @@ export function getQoinBrokerCatalogue(): Promise<QoinBrokerCatalogue> {
 
 
 
+
+/** Starts the configured official OAuth authorization-code + PKCE flow for a broker. */
+export async function startQoinBrokerOAuth(brokerId: string): Promise<{authorization_url:string;state_expires_at_ms:number;broker_id:string}> {
+  if (!/^[a-z0-9_-]{1,64}$/.test(brokerId)) throw new Error("Invalid broker identifier");
+  return authenticatedQoinRequest("/api/v1/broker-oauth/start?broker_id="+encodeURIComponent(brokerId));
+}
+/** Lists broker OAuth grants without exposing access or refresh tokens. */
+export function getQoinBrokerOAuthConnections(): Promise<{items:Array<{broker_id:string;status:string;expires_at_ms:number}>}> {
+  return authenticatedQoinRequest("/api/v1/broker-oauth/connections");
+}
+/** Revokes the local grant and deletes its encrypted token material. */
+export function revokeQoinBrokerOAuth(brokerId:string):Promise<{revoked:boolean;broker_id:string}> {
+  return authenticatedQoinRequest("/api/v1/broker-oauth/revoke?broker_id="+encodeURIComponent(brokerId),{method:"POST",body:JSON.stringify({})});
+}
+
 export type QoinBrokerAccount = {
   account_id: string;
   broker_id: string;
