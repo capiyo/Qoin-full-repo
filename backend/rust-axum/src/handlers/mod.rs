@@ -1795,7 +1795,6 @@ pub(crate) async fn submit_live_order(
     if !execution_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"})));
     }
-    let live_release_approved = live_execution_release_approved();
     // The scanner may enter this same guarded order pipeline only through a
     // server-side service credential. This branch is confined to this handler;
     // ordinary user requests still require the verified identity token.
