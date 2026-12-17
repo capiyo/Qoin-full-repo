@@ -49,6 +49,27 @@ impl CTraderBrokerAdapter {
         value.and_then(|v|v.as_u64().or_else(||v.as_str().and_then(|s|s.parse::<u64>().ok())))
     }
 
+    fn is_currency_code(value:&str)->bool{
+        matches!(value,
+            "AED"|"AFN"|"ALL"|"AMD"|"ANG"|"AOA"|"ARS"|"AUD"|"AWG"|"AZN"|
+            "BAM"|"BBD"|"BDT"|"BGN"|"BHD"|"BIF"|"BMD"|"BND"|"BOB"|"BRL"|
+            "BSD"|"BTN"|"BWP"|"BYN"|"BZD"|"CAD"|"CDF"|"CHF"|"CLP"|"CNY"|
+            "COP"|"CRC"|"CUP"|"CVE"|"CZK"|"DJF"|"DKK"|"DOP"|"DZD"|"EGP"|
+            "ERN"|"ETB"|"EUR"|"FJD"|"FKP"|"GBP"|"GEL"|"GHS"|"GIP"|"GMD"|
+            "GNF"|"GTQ"|"GYD"|"HKD"|"HNL"|"HTG"|"HUF"|"IDR"|"ILS"|"INR"|
+            "IQD"|"IRR"|"ISK"|"JMD"|"JOD"|"JPY"|"KES"|"KGS"|"KHR"|"KMF"|
+            "KPW"|"KRW"|"KWD"|"KYD"|"KZT"|"LAK"|"LBP"|"LKR"|"LRD"|"LSL"|
+            "LYD"|"MAD"|"MDL"|"MGA"|"MKD"|"MMK"|"MNT"|"MOP"|"MRU"|"MUR"|
+            "MVR"|"MWK"|"MXN"|"MYR"|"MZN"|"NAD"|"NGN"|"NIO"|"NOK"|"NPR"|
+            "NZD"|"OMR"|"PAB"|"PEN"|"PGK"|"PHP"|"PKR"|"PLN"|"PYG"|"QAR"|
+            "RON"|"RSD"|"RUB"|"RWF"|"SAR"|"SBD"|"SCR"|"SDG"|"SEK"|"SGD"|
+            "SHP"|"SLE"|"SOS"|"SRD"|"SSP"|"STN"|"SVC"|"SYP"|"SZL"|"THB"|
+            "TJS"|"TMT"|"TND"|"TOP"|"TRY"|"TTD"|"TWD"|"TZS"|"UAH"|"UGX"|
+            "USD"|"UYU"|"UZS"|"VES"|"VND"|"VUV"|"WST"|"XAF"|"XCD"|"XOF"|
+            "XPF"|"YER"|"ZAR"|"ZMW"|"ZWL"|"CNH"
+        )
+    }
+
     async fn symbol_metadata(
         &self, owner_uid:&str, account_id:&str, symbol_id:i64,
     )->Result<(serde_json::Value,serde_json::Value,serde_json::Value,serde_json::Value),ContractError>{
@@ -194,9 +215,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             .and_then(|asset|asset.get("name").and_then(serde_json::Value::as_str)).map(str::to_owned);
         let base=asset_name(base_id).ok_or_else(||ContractError::Unsupported("cTrader base asset metadata is unavailable".into()))?;
         let quote=asset_name(quote_id).ok_or_else(||ContractError::Unsupported("cTrader quote asset metadata is unavailable".into()))?;
-        if base.len()!=3||quote.len()!=3
-            ||!base.bytes().all(|value|value.is_ascii_uppercase())
-            ||!quote.bytes().all(|value|value.is_ascii_uppercase()){
+        if !Self::is_currency_code(&base)||!Self::is_currency_code(&quote){
             return Err(ContractError::Unsupported("cTrader non-FX instrument class is not yet normalized".into()));
         }
         let deposit_id=Self::integer(trader.get("depositAssetId"))
