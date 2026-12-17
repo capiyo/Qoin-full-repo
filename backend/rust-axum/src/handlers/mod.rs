@@ -1894,6 +1894,13 @@ pub(crate) async fn submit_live_order_for_owner(
             "error":error.to_string(),"broker_id":broker_id,"dispatch_started":false
         }))),
     };
+    if !crate::providers::descriptor(&broker_id).is_some_and(|provider| provider.live_ready) {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"provider is registered for discovery but has not passed live-execution conformance",
+            "broker_id":broker_id,
+            "dispatch_started":false
+        })));
+    }
     if !adapter.broker_id().eq_ignore_ascii_case(&broker_id) {
         return (StatusCode::CONFLICT, Json(serde_json::json!({
             "error":"resolved adapter identity mismatch","dispatch_started":false
