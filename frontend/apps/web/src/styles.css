@@ -2177,6 +2177,39 @@ body,
   border-color: transparent !important;
 }
 
+/* State-paced backtest setup and in-place running state. */
+.qoin-shell .backtest-state-paced,
+.vector-modal .backtest-state-paced,
+.instrument-page .backtest-state-paced {
+  display:grid;
+  gap:14px;
+  min-width:0;
+  color:var(--qoin-text);
+}
+.backtest-state-paced h3{margin:0;color:var(--qoin-text);font-size:14px}
+.backtest-state-paced .backtest-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:11px;align-items:end}
+.backtest-state-paced .backtest-fields label{display:grid;gap:6px;min-width:0;color:var(--qoin-muted);font-size:10px;font-weight:650}
+.backtest-state-paced .backtest-fields input,
+.backtest-state-paced .backtest-fields select{width:100%;min-width:0;min-height:39px;padding:8px 10px;border:1px solid var(--qoin-divider);border-radius:9px;background:#0B0E11;color:var(--qoin-text);color-scheme:dark;font:inherit}
+.backtest-state-paced .backtest-fields small{color:var(--qoin-muted);font-size:9px;line-height:1.45}
+.backtest-running-summary{display:grid;gap:5px;padding:10px 0;border-left:2px solid #F0B90B;padding-left:12px;color:var(--qoin-text)}
+.backtest-running-summary strong{font-size:13px}
+.backtest-running-summary p,.backtest-running-summary small{margin:0;color:var(--qoin-muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.backtest-progress-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--qoin-muted);font-size:10px}
+.backtest-progress-heading strong{color:#F0B90B;font-variant-numeric:tabular-nums}
+.backtest-state-paced progress{display:block;width:100%;height:7px;overflow:hidden;border:0;border-radius:99px;background:#252A31;accent-color:#F0B90B}
+.backtest-state-paced .backtest-metrics>div{background:transparent;border:0;border-radius:0;border-bottom:1px solid var(--qoin-divider);padding:9px 4px}
+.backtest-state-paced .backtest-metrics span{color:var(--qoin-muted)}
+.backtest-state-paced .backtest-metrics strong{color:var(--qoin-text);overflow-wrap:anywhere}
+.backtest-state-paced .backtest-session-progress{display:grid;gap:11px}
+.backtest-state-paced .backtest-checkpoint-list{display:grid;gap:8px;margin:0;padding-left:20px;color:var(--qoin-muted);font-size:10px}
+.backtest-state-paced .backtest-checkpoint-list li{padding:4px 0}
+.backtest-state-paced .backtest-checkpoint-list strong{margin-left:8px;color:var(--qoin-text)}
+.backtest-state-paced .backtest-checkpoint-list small{display:block;margin-top:3px;line-height:1.5}
+.backtest-state-paced .backtest-results-scroll{max-width:100%;overflow:auto}
+.backtest-state-paced .backtest-results-scroll table{min-width:780px}
+@media(max-width:640px){.backtest-state-paced .backtest-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.backtest-state-paced .backtest-fields label{font-size:9px}.backtest-state-paced .backtest-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 /* Give historical backtesting charts enough vertical room to read price movement. */
 .qoin-shell .qoin-historical-chart-frame,
 .vector-modal .qoin-historical-chart-frame,
