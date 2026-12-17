@@ -194,6 +194,9 @@ pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner
  let request=serde_json::json!({"clientMsgId":"funspot-adapter-accounts","payloadType":2149,"payload":{"accessToken":access_token}});
  socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let result=ctrader_receive_payload(&mut socket,2150).await?;
+ let scope=result.get("permissionScope");
+ let trade_scope=scope.and_then(serde_json::Value::as_i64)==Some(1)||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_TRADE");
+ if !trade_scope{return Err(StatusCode::UNAUTHORIZED);}
  let accounts=result.get("ctidTraderAccount").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
  let found=accounts.iter().any(|account|account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).as_deref()==Some(account_id));
  if found{Ok(())}else{Err(StatusCode::UNAUTHORIZED)}
