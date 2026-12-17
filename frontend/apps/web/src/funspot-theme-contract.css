@@ -739,3 +739,36 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
     pointer-events: auto !important;
   }
 }
+
+/* Archive card "Sample only" typography parity for every textual navbar item.
+   Native Text resolves this to DMSans_700Bold; web uses the same DM Sans face.
+   Keep the icon-only floating navigation geometry and all interactions unchanged. */
+#root .qoin-shell > .topbar > .brand,
+#root .qoin-shell > .topbar .desktop-header-navigation .desktop-header-nav-item,
+#root .qoin-shell > .topbar .header-broker-count,
+#root .qoin-shell > .topbar .header-broker-names button,
+#root .qoin-shell > .topbar .funspot-navbar-search input,
+#root .qoin-shell > .topbar .topbar-right button:not(.avatar):not(.header-notifications),
+#root .qoin-shell > .topbar .market-scan-toggle {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: normal !important;
+}
+#root .qoin-shell > .topbar .header-broker-count,
+#root .qoin-shell > .topbar .header-broker-names button {
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar .header-broker-count,
+  #root .qoin-shell > .topbar .header-broker-names button,
+  #root .qoin-shell > .topbar .funspot-navbar-search input {
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0 !important;
+    line-height: normal !important;
+  }
+}
