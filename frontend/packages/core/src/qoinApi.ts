@@ -1596,6 +1596,8 @@ export type QoinValidatedOpportunityResponse = {
 };
 export type QoinTradingPreferences = {
   selected_broker_ids: string[];
+  /** Exact broker_id:account_id keys selected for scanner account isolation. */
+  selected_account_ids?: string[];
   selected_instruments: string[];
   phase_durations_minutes: number[];
   phase_count?: number;

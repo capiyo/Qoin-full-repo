@@ -9278,12 +9278,17 @@ fn validate_trading_preferences(input: &TradingPreferencesInput) -> Result<(), &
         return Err("scanner_instrument_scope must be selected_only or discover_more.");
     }
     if input.selected_account_ids.as_ref().is_some_and(|ids| {
+        let mut unique = HashSet::new();
         ids.is_empty() || ids.len() > 50 || ids.iter().any(|id| {
-            id.trim().is_empty() || id.len() > 128
-                || id.chars().any(char::is_control)
+            let Some((broker_id, account_id)) = id.split_once(':') else { return true; };
+            broker_id.is_empty() || broker_id.len() > 64
+                || !broker_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+                || account_id.trim().is_empty() || account_id.len() > 128
+                || account_id.chars().any(char::is_control)
+                || !unique.insert(id)
         })
     }) {
-        return Err("Select between 1 and 50 valid connected broker accounts, or omit the account filter.");
+        return Err("Select between 1 and 50 unique broker:account subaccounts.");
     }
     Ok(())
 }
@@ -9363,12 +9368,17 @@ pub(crate) async fn put_trading_preferences(
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Every selected broker must have an active, trading-enabled account linked to this user."})));
     }
     if input.selected_account_ids.as_ref().is_some_and(|ids| {
-        ids.iter().any(|id| !authorized_accounts.iter().any(|(broker_id, authorized_id)| {
-            authorized_id == id && input.selected_broker_ids.iter()
-                .any(|selected| selected.trim().eq_ignore_ascii_case(broker_id))
-        }))
+        ids.iter().any(|id| {
+            let Some((selected_broker, selected_account)) = id.split_once(':') else { return true; };
+            authorized_accounts.iter().filter(|(broker_id, authorized_id)| {
+                broker_id.eq_ignore_ascii_case(selected_broker)
+                    && authorized_id == selected_account
+                    && input.selected_broker_ids.iter()
+                        .any(|selected| selected.trim().eq_ignore_ascii_case(broker_id))
+            }).count() != 1
+        })
     }) {
-        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Every selected account must be active, trading-enabled and linked to this user."})));
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Every selected broker:account pair must resolve to exactly one active, trading-enabled account linked to this user."})));
     }
     let now_ms = chrono::Utc::now().timestamp_millis();
     let preferences: Collection<Document> = s.database.collection("trading_preferences");
@@ -9447,6 +9457,23 @@ mod trading_preferences_validation_tests {
         assert!(validate_trading_preferences(&input).is_err());
         let mut input = valid();
         input.phase_durations_minutes.clear();
+        assert!(validate_trading_preferences(&input).is_err());
+    }
+
+    #[test]
+    fn accepts_exact_broker_account_keys() {
+        let mut input = valid();
+        input.selected_account_ids = Some(vec!["oanda:account-123".into()]);
+        assert!(validate_trading_preferences(&input).is_ok());
+    }
+
+    #[test]
+    fn rejects_ambiguous_plain_account_ids_and_duplicate_keys() {
+        let mut input = valid();
+        input.selected_account_ids = Some(vec!["12345".into()]);
+        assert!(validate_trading_preferences(&input).is_err());
+        let mut input = valid();
+        input.selected_account_ids = Some(vec!["oanda:12345".into(), "oanda:12345".into()]);
         assert!(validate_trading_preferences(&input).is_err());
     }
 

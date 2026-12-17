@@ -517,6 +517,41 @@ pub(crate) async fn ctrader_market_data_request(
 
 /// Returns a provider access token to a trusted backend adapter. Expiring grants
 /// are refreshed server-side and the rotated token set is re-encrypted before use.
+/// Obtain short-lived CST/XST tokens for the official IG Lightstreamer feed.
+pub(crate) async fn ig_stream_credentials(
+    database: &mongodb::Database, http_client: &reqwest::Client,
+    owner_uid: &str, account_id: &str,
+) -> Result<(String, String, String), StatusCode> {
+    let linked = database.collection::<Document>("broker_accounts")
+        .find_one(doc! { "owner_uid": owner_uid, "broker_id": "ig", "account_id": account_id, "oauth_authorized": true }, None)
+        .await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if linked.is_none() { return Err(StatusCode::UNAUTHORIZED); }
+    let token = access_token_for(database, http_client, owner_uid, "ig").await?;
+    let (api_key, base) = ig_session_api_context(database, owner_uid).await?;
+    let response = http_client.get(format!("{}/session?fetchSessionTokens=true", base.trim_end_matches('/')))
+        .header("X-IG-API-KEY", api_key)
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Version", "1")
+        .header("Accept", "application/json; charset=UTF-8")
+        .send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if !response.status().is_success() { return Err(StatusCode::UNAUTHORIZED); }
+    let cst = response.headers().get("CST").and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty() && value.len() <= 4096)
+        .ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
+    let xst = response.headers().get("X-SECURITY-TOKEN").and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty() && value.len() <= 4096)
+        .ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
+    let payload: serde_json::Value = response.json().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let endpoint = payload.get("lightstreamerEndpoint").and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty() && value.len() <= 2048).ok_or(StatusCode::BAD_GATEWAY)?;
+    let parsed = url::Url::parse(endpoint).map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if !matches!(parsed.scheme(), "https" | "wss") || parsed.host_str().is_none()
+        || !parsed.username().is_empty() || parsed.password().is_some()
+        || parsed.query().is_some() || parsed.fragment().is_some()
+    { return Err(StatusCode::BAD_GATEWAY); }
+    Ok((endpoint.to_owned(), cst, xst))
+}
+
 pub(crate) async fn ig_session_api_context(database:&mongodb::Database,owner_uid:&str)->Result<(String,String),StatusCode>{
  let record=database.collection::<Document>("broker_oauth_connections").find_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","status":"authorized"},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
  let nonce=URL_SAFE_NO_PAD.decode(record.get_str("nonce").map_err(|_|StatusCode::UNAUTHORIZED)?).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;

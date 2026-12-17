@@ -1,7 +1,7 @@
-//! IG REST session-v3 adapter boundary.
+//! IG session-v3 account discovery and native Lightstreamer price-stream adapter.
 //!
-//! Read-only market discovery and pricing use IG's account-enabled categories,
-//! market details and selected-account session context. Execution remains fail-closed.
+//! Streaming sessions use short-lived CST/XST tokens derived from the encrypted
+//! OAuth grant. Execution remains fail-closed.
 use crate::broker_contract::{
     AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
     BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
@@ -9,19 +9,39 @@ use crate::broker_contract::{
 use async_trait::async_trait;
 use mongodb::bson::doc;
 use rust_decimal::{prelude::FromPrimitive, Decimal};
-use std::{collections::HashMap, str::FromStr, sync::Arc};
+use std::{collections::HashMap, str::FromStr, sync::Arc, time::Duration};
+use futures_util::{SinkExt, StreamExt};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 type IgQuoteCache = Arc<tokio::sync::RwLock<HashMap<(String,String,String),BrokerQuote>>>;
+
+fn ig_subscription_changed(current: &[String], desired: &[String]) -> bool {
+    current != desired
+}
+
+fn ig_next_reconnect_delay(current: Duration) -> Duration {
+    (current * 2).min(Duration::from_secs(30))
+}
+
+struct IgStreamTask {
+    symbols: tokio::sync::watch::Sender<Vec<String>>,
+    task: tokio::task::JoinHandle<()>,
+}
 
 pub struct IgBrokerAdapter {
     database: mongodb::Database,
     http_client: reqwest::Client,
     quote_cache: IgQuoteCache,
+    streams: Arc<tokio::sync::Mutex<HashMap<(String,String),IgStreamTask>>>,
 }
 
 impl IgBrokerAdapter {
     pub fn new(database: mongodb::Database, http_client: reqwest::Client) -> Self {
-        Self { database, http_client, quote_cache:Arc::new(tokio::sync::RwLock::new(HashMap::new())) }
+        Self {
+            database, http_client,
+            quote_cache:Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            streams:Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        }
     }
 
     async fn get_for_account(
@@ -79,6 +99,192 @@ impl IgBrokerAdapter {
             .or_else(||snapshot.get("updateTimeUTC").and_then(serde_json::Value::as_str)
                 .and_then(|value|chrono::DateTime::parse_from_rfc3339(value).ok())
                 .map(|value|value.timestamp_millis()))
+    }
+
+    fn lightstreamer_endpoint(raw: &str) -> Result<String, ContractError> {
+        let mut parsed = url::Url::parse(raw)
+            .map_err(|_| ContractError::Broker("IG streaming endpoint is invalid".into()))?;
+        if parsed.scheme() == "https" {
+            parsed.set_scheme("wss").map_err(|_| ContractError::Broker("IG streaming endpoint scheme is invalid".into()))?;
+        }
+        if parsed.scheme() != "wss" || parsed.host_str().is_none()
+            || !parsed.username().is_empty() || parsed.password().is_some()
+            || parsed.query().is_some() || parsed.fragment().is_some()
+        {
+            return Err(ContractError::Broker("IG streaming endpoint must be a trusted WSS URL".into()));
+        }
+        if parsed.path().trim_end_matches('/').is_empty() { parsed.set_path("/lightstreamer"); }
+        Ok(parsed.to_string())
+    }
+
+    fn encode_ls_params(pairs: &[(&str, String)]) -> String {
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        for (key, value) in pairs { serializer.append_pair(key, value); }
+        serializer.finish()
+    }
+
+    fn parse_stream_update(line: &str, account_id: &str, epics: &[String]) -> Option<BrokerQuote> {
+        let mut parts = line.splitn(4, ',');
+        if parts.next()? != "U" || parts.next()? != "1" { return None; }
+        let item_index = parts.next()?.parse::<usize>().ok()?;
+        if item_index == 0 { return None; }
+        let epic = epics.get(item_index - 1)?;
+        let fields = parts.next()?.split('|').collect::<Vec<_>>();
+        if fields.len() < 3 { return None; }
+        let bid = Decimal::from_str(fields[0]).ok().filter(|value| *value > Decimal::ZERO)?;
+        let ask = Decimal::from_str(fields[1]).ok().filter(|value| *value >= bid)?;
+        let observed_at_ms = fields[2].parse::<i64>().ok().filter(|value| *value > 0)?;
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        if observed_at_ms > now_ms + 5_000 || now_ms.saturating_sub(observed_at_ms) > 30_000 { return None; }
+        Some(BrokerQuote {
+            broker_id: "ig".into(), account_id: account_id.to_owned(),
+            instrument_id: epic.clone(), bid, ask, observed_at_ms,
+        })
+    }
+
+    async fn run_account_stream(
+        database: mongodb::Database,
+        http_client: reqwest::Client,
+        owner_uid: String,
+        account_id: String,
+        mut symbols_rx: tokio::sync::watch::Receiver<Vec<String>>,
+        cache: IgQuoteCache,
+    ) {
+        let mut retry = Duration::from_secs(1);
+        loop {
+            let mut epics = symbols_rx.borrow().clone();
+            epics.sort(); epics.dedup();
+            if epics.is_empty() { return; }
+            if epics.len() > 100 {
+                tracing::warn!(owner_uid=%owner_uid,account_id=%account_id,count=epics.len(),
+                    "IG account stream exceeds the documented subscription limit");
+                return;
+            }
+            let credentials = crate::broker_oauth::ig_stream_credentials(
+                &database, &http_client, &owner_uid, &account_id,
+            ).await;
+            let (raw_endpoint, cst, xst) = match credentials {
+                Ok(values) => values,
+                Err(status) => {
+                    tracing::warn!(owner_uid=%owner_uid,account_id=%account_id,status=%status,
+                        "IG streaming credentials could not be renewed");
+                    tokio::select! {
+                        _ = tokio::time::sleep(retry) => {},
+                        changed = symbols_rx.changed() => if changed.is_err() { return; },
+                    }
+                    retry = ig_next_reconnect_delay(retry);
+                    continue;
+                }
+            };
+            let endpoint = match Self::lightstreamer_endpoint(&raw_endpoint) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::warn!(account_id=%account_id,error=%error,"IG Lightstreamer endpoint rejected");
+                    return;
+                }
+            };
+            let (mut socket, _) = match connect_async(&endpoint).await {
+                Ok(connection) => connection,
+                Err(error) => {
+                    tracing::warn!(owner_uid=%owner_uid,account_id=%account_id,error=%error,
+                        "IG Lightstreamer WebSocket connection failed");
+                    tokio::select! {
+                        _ = tokio::time::sleep(retry) => {},
+                        changed = symbols_rx.changed() => if changed.is_err() { return; },
+                    }
+                    retry = (retry * 2).min(Duration::from_secs(30));
+                    continue;
+                }
+            };
+            let session_result = async {
+                socket.send(Message::Text("wsok\r\n".into())).await
+                    .map_err(|_| "Lightstreamer handshake send failed")?;
+                let handshake = tokio::time::timeout(Duration::from_secs(5), socket.next()).await
+                    .map_err(|_| "Lightstreamer handshake timed out")?
+                    .ok_or("Lightstreamer handshake closed")?
+                    .map_err(|_| "Lightstreamer handshake failed")?;
+                if !matches!(handshake, Message::Text(ref value) if value.contains("wsok")) {
+                    return Err("Lightstreamer server rejected the WebSocket handshake");
+                }
+                let create = Self::encode_ls_params(&[
+                    ("LS_cid", "mgQkwtwdysogQz2BJ4Ji kOj2Bg".into()),
+                    ("LS_adapter_set", "LIGHTSTREAMER".into()),
+                    ("LS_user", account_id.clone()),
+                    ("LS_password", format!("CST-{cst}|XST-{xst}")),
+                ]);
+                socket.send(Message::Text(format!("create_session\r\n{create}\r\n").into())).await
+                    .map_err(|_| "Lightstreamer session creation send failed")?;
+                let mut session_id = None;
+                for _ in 0..20 {
+                    let message = tokio::time::timeout(Duration::from_secs(5), socket.next()).await
+                        .map_err(|_| "Lightstreamer session creation timed out")?
+                        .ok_or("Lightstreamer session closed before CONOK")?
+                        .map_err(|_| "Lightstreamer session response failed")?;
+                    if let Message::Text(text) = message {
+                        for line in text.lines() {
+                            if let Some(value) = line.strip_prefix("CONOK,") {
+                                session_id = value.split(',').next().filter(|id| !id.is_empty()).map(str::to_owned);
+                            }
+                            if line.starts_with("CONERR,") || line.starts_with("ERROR,") {
+                                return Err("Lightstreamer rejected the authenticated account session");
+                            }
+                        }
+                    }
+                    if session_id.is_some() { break; }
+                }
+                let session_id = session_id.ok_or("Lightstreamer did not confirm the session")?;
+                let items = epics.iter().map(|epic| format!("PRICE:{account_id}:{epic}")).collect::<Vec<_>>().join(" ");
+                let subscribe = Self::encode_ls_params(&[
+                    ("LS_reqId", "1".into()), ("LS_op", "add".into()), ("LS_subId", "1".into()),
+                    ("LS_group", items), ("LS_schema", "BIDPRICE1 ASKPRICE1 TIMESTAMP".into()),
+                    ("LS_data_adapter", "Pricing".into()), ("LS_mode", "MERGE".into()),
+                    ("LS_snapshot", "true".into()), ("LS_session", session_id),
+                ]);
+                socket.send(Message::Text(format!("control\r\n{subscribe}\r\n").into())).await
+                    .map_err(|_| "Lightstreamer subscription send failed")?;
+                retry = Duration::from_secs(1);
+                loop {
+                    tokio::select! {
+                        changed = symbols_rx.changed() => {
+                            if changed.is_err() { return Ok(()); }
+                            break;
+                        }
+                        message = socket.next() => {
+                            let Some(message) = message else { break; };
+                            match message {
+                                Ok(Message::Text(text)) => {
+                                    for line in text.lines() {
+                                        if let Some(quote) = Self::parse_stream_update(line, &account_id, &epics) {
+                                            cache.write().await.insert(
+                                                (owner_uid.clone(), account_id.clone(), quote.instrument_id.clone()), quote,
+                                            );
+                                        }
+                                        if line.starts_with("LOOP,") || line.starts_with("END,")
+                                            || line.starts_with("CONERR,") || line.starts_with("ERROR,")
+                                        { return Err("Lightstreamer session ended or requested a rebind"); }
+                                    }
+                                }
+                                Ok(Message::Ping(payload)) => {
+                                    socket.send(Message::Pong(payload)).await.map_err(|_| "Lightstreamer ping response failed")?;
+                                }
+                                Ok(Message::Close(_)) | Err(_) => break,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                Ok::<(), &'static str>(())
+            }.await;
+            if let Err(error) = session_result {
+                tracing::warn!(owner_uid=%owner_uid,account_id=%account_id,error,
+                    "IG account Lightstreamer session ended; reconnecting");
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(retry) => {},
+                changed = symbols_rx.changed() => if changed.is_err() { return; },
+            }
+            retry = (retry * 2).min(Duration::from_secs(30));
+        }
     }
 
     async fn selected_account_currency(&self, owner_uid: &str, account_id: &str)
@@ -156,7 +362,9 @@ impl BrokerAdapter for IgBrokerAdapter {
                 let instruments = payload.get("instruments").and_then(serde_json::Value::as_array)
                     .ok_or_else(|| ContractError::Broker("IG category instrument response omitted instruments".into()))?;
                 for instrument in instruments {
-                    if instrument.get("otcTradeable").and_then(serde_json::Value::as_bool) != Some(true) { continue; }
+                    if instrument.get("otcTradeable").and_then(serde_json::Value::as_bool) != Some(true)
+                        || instrument.get("streamingPricesAvailable").and_then(serde_json::Value::as_bool) != Some(true)
+                    { continue; }
                     let instrument_type=instrument.get("instrumentType").and_then(serde_json::Value::as_str).unwrap_or_default();
                     // Only include IG classes whose canonical metadata is normalized below.
                     if !matches!(instrument_type,"CURRENCIES"|"SHARES"){continue;}
@@ -212,6 +420,42 @@ impl BrokerAdapter for IgBrokerAdapter {
         Ok(())
     }
 
+    async fn ensure_quote_streams(
+        &self, owner_uid: &str, account_id: &str, instrument_ids: &[String],
+    ) -> Result<(), ContractError> {
+        let mut epics = instrument_ids.iter().map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty() && value.len() <= 30
+                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._".contains(&byte)))
+            .collect::<Vec<_>>();
+        epics.sort(); epics.dedup();
+        if epics.is_empty() || epics.len() > 100 {
+            return Err(ContractError::Unsupported("IG Lightstreamer supports 1 to 100 eligible epics in the scanner subscription window".into()));
+        }
+        let linked = self.database.collection::<mongodb::bson::Document>("broker_accounts")
+            .find_one(doc! { "owner_uid": owner_uid, "broker_id": "ig", "account_id": account_id, "oauth_authorized": true }, None)
+            .await.map_err(|_| ContractError::Broker("IG owner/account mapping lookup failed".into()))?;
+        if linked.is_none() { return Err(ContractError::InvalidAccount("IG account is not linked to this owner".into())); }
+        let key=(owner_uid.to_owned(),account_id.to_owned());
+        let mut streams=self.streams.lock().await;
+        if let Some(existing)=streams.get(&key) {
+            if !existing.task.is_finished() {
+                if ig_subscription_changed(existing.symbols.borrow().as_slice(), &epics) {
+                    existing.symbols.send_replace(epics);
+                }
+                return Ok(());
+            }
+        }
+        if let Some(previous)=streams.remove(&key) { previous.task.abort(); }
+        let (symbols_tx,symbols_rx)=tokio::sync::watch::channel(epics);
+        let database=self.database.clone(); let http_client=self.http_client.clone();
+        let owner=owner_uid.to_owned(); let account=account_id.to_owned(); let cache=self.quote_cache.clone();
+        let task=tokio::spawn(async move {
+            Self::run_account_stream(database,http_client,owner,account,symbols_rx,cache).await;
+        });
+        streams.insert(key,IgStreamTask{symbols:symbols_tx,task});
+        Ok(())
+    }
+
     async fn capabilities(&self, _owner_uid:&str, _account_id:&str, _instrument_id:&str) -> Result<BrokerCapabilities,ContractError> {
         Err(ContractError::Unsupported("IG live execution remains disabled until native instrument, margin, protective-order and reconciliation conformance is complete".into()))
     }
@@ -256,25 +500,16 @@ impl BrokerAdapter for IgBrokerAdapter {
                 .filter(|rate| *rate > Decimal::ZERO)
                 .ok_or_else(|| ContractError::Unsupported("IG quote-to-account currency conversion is unavailable".into()))?
         };
-        // IG minDealSize is expressed in dealing-rule POINTS/PERCENTAGE,
-        // not order quantity. Use the documented instrument lotSize as the
-        // conservative quantity increment and do not reinterpret stop rules.
-        let lot_size=instrument.get("lotSize").and_then(serde_json::Value::as_f64)
+        let min_size = payload.get("dealingRules").and_then(|value| value.get("minDealSize"))
+            .and_then(|value| value.get("value")).and_then(serde_json::Value::as_f64)
             .and_then(Decimal::from_f64_retain)
-            .filter(|value|*value>Decimal::ZERO)
-            .ok_or_else(||ContractError::Unsupported("IG instrument lot size is unavailable".into()))?;
-        let (quantity_unit,multiplier)=match instrument.get("unit").and_then(serde_json::Value::as_str).unwrap_or_default(){
-            "AMOUNT"=>(crate::broker_contract::QuantityUnit::BaseUnits,Decimal::ONE),
-            "SHARES"=>(crate::broker_contract::QuantityUnit::Shares,Decimal::ONE),
-            "CONTRACTS"=>{
-                let value=instrument.get("contractSize").and_then(serde_json::Value::as_str)
-                    .and_then(|value|Decimal::from_str(value).ok())
-                    .filter(|value|*value>Decimal::ZERO)
-                    .ok_or_else(||ContractError::Unsupported("IG contract size is unavailable".into()))?;
-                (crate::broker_contract::QuantityUnit::Contracts,value)
-            }
-            _=>return Err(ContractError::Unsupported("IG instrument quantity unit is not normalized".into())),
-        };
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Unsupported("IG minimum deal size is unavailable".into()))?;
+        let multiplier = instrument.get("contractSize").and_then(serde_json::Value::as_str)
+            .and_then(|value| Decimal::from_str(value).ok())
+            .or_else(|| instrument.get("lotSize").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain))
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Unsupported("IG contract multiplier is unavailable".into()))?;
         let factor = payload.get("snapshot").and_then(|value| value.get("decimalPlacesFactor"))
             .and_then(serde_json::Value::as_i64).filter(|value| *value > 0)
             .ok_or_else(|| ContractError::Unsupported("IG market tick precision is unavailable".into()))?;
@@ -286,9 +521,11 @@ impl BrokerAdapter for IgBrokerAdapter {
             instrument_id: instrument_id.to_owned(), broker_id: "ig".into(), venue_id: "ig".into(),
             broker_symbol: instrument_id.to_owned(), asset_class, base_currency,
             quote_currency: quote_currency.clone(), settlement_currency: quote_currency,
-            quantity_unit,
-            contract_multiplier: multiplier, tick_size, quantity_step: lot_size,
-            minimum_quantity: lot_size, minimum_notional: None,
+            quantity_unit: if asset_class == AssetClass::Equity {
+                crate::broker_contract::QuantityUnit::Shares
+            } else { crate::broker_contract::QuantityUnit::Lots },
+            contract_multiplier: multiplier, tick_size, quantity_step: min_size,
+            minimum_quantity: min_size, minimum_notional: None,
             price_currency_to_account_rate: conversion, conversion_rate_observed_at_ms: now_ms,
         };
         spec.validate()?;
@@ -300,7 +537,7 @@ impl BrokerAdapter for IgBrokerAdapter {
         if let Some(quote)=self.quote_cache.read().await.get(&cache_key).cloned(){
             let now_ms=chrono::Utc::now().timestamp_millis();
             if quote.observed_at_ms>0&&quote.observed_at_ms<=now_ms+5_000
-                &&now_ms.saturating_sub(quote.observed_at_ms)<=30_000{return Ok(quote);}
+                &&now_ms.saturating_sub(quote.observed_at_ms)<=5_000{return Ok(quote);}
         }
         let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
         let snapshot = payload.get("snapshot").ok_or_else(|| ContractError::Broker("IG market response omitted quote snapshot".into()))?;
@@ -330,3 +567,39 @@ impl BrokerAdapter for IgBrokerAdapter {
         Err(ContractError::Unsupported("IG order cancellation is not yet implemented".into()))
     }
 }
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    #[test]
+    fn ig_stream_endpoint_requires_secure_provider_host() {
+        let endpoint = IgBrokerAdapter::lightstreamer_endpoint("https://demo-apd.marketdatasystems.com").unwrap();
+        let parsed = url::Url::parse(&endpoint).unwrap();
+        assert_eq!(parsed.scheme(), "wss");
+        assert_eq!(parsed.path().trim_end_matches('/'), "/lightstreamer");
+        assert!(IgBrokerAdapter::lightstreamer_endpoint("http://localhost:8080").is_err());
+        assert!(IgBrokerAdapter::lightstreamer_endpoint("https://user:pass@example.com").is_err());
+    }
+
+    #[test]
+    fn ig_subscription_updates_are_idempotent_and_reconnect_backoff_is_capped() {
+        assert!(!ig_subscription_changed(&["EPIC-A".into()], &["EPIC-A".into()]));
+        assert!(ig_subscription_changed(&["EPIC-A".into()], &["EPIC-A".into(), "EPIC-B".into()]));
+        assert_eq!(ig_next_reconnect_delay(Duration::from_secs(1)), Duration::from_secs(2));
+        assert_eq!(ig_next_reconnect_delay(Duration::from_secs(20)), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn ig_price_updates_require_matching_item_and_provider_timestamp() {
+        let now=chrono::Utc::now().timestamp_millis();
+        let epics=vec!["IX.D.FTSE.IFM.IP".to_owned()];
+        let line=format!("U,1,1,8123.4|8123.6|{now}");
+        let quote=IgBrokerAdapter::parse_stream_update(&line,"account",&epics).unwrap();
+        assert_eq!(quote.account_id,"account");
+        assert_eq!(quote.instrument_id,"IX.D.FTSE.IFM.IP");
+        assert!(IgBrokerAdapter::parse_stream_update(&format!("U,1,2,1|2|{now}"),"account",&epics).is_none());
+        assert!(IgBrokerAdapter::parse_stream_update("U,1,1,2|1|0","account",&epics).is_none());
+    }
+}
+

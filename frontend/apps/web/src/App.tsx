@@ -1333,9 +1333,24 @@ export default function App() {
     if (page === "payments") setPaymentInitialMode(paymentMode);
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
     if (page === "settings") {
-      setTradingPreferencesStatus("Loading your saved trading settings…");
-      void getQoinTradingPreferences().then(saved => { setTradingPreferences(saved); setTradingPreferencesStatus("Settings loaded from your Funspot account."); })
-        .catch((error: unknown) => setTradingPreferencesStatus(error instanceof Error ? error.message : "Trading settings could not be loaded."));
+      setTradingPreferencesStatus("Loading your saved trading settings and authorized subaccounts…");
+      void Promise.all([getQoinTradingPreferences(), getQoinBrokerAccounts()]).then(([saved, brokerResult]) => {
+        const eligibleAccounts = brokerResult.items.filter(account =>
+          account.status === "active" && account.trading_enabled === true
+        );
+        setHeaderBrokerAccounts(brokerResult.items);
+        const selectedKeys = saved.selected_account_ids === undefined ? undefined
+          : saved.selected_account_ids.map(id => {
+              if (id.includes(":")) return id;
+              const matches = eligibleAccounts.filter(account => account.account_id === id);
+              return matches.length === 1 ? matches[0].broker_id + ":" + matches[0].account_id : "";
+            }).filter(Boolean);
+        setTradingPreferences({
+          ...saved,
+          selected_account_ids: selectedKeys ?? eligibleAccounts.map(account => account.broker_id + ":" + account.account_id),
+        });
+        setTradingPreferencesStatus("Settings loaded. Choose the exact connected subaccounts the scanner may use.");
+      }).catch((error: unknown) => setTradingPreferencesStatus(error instanceof Error ? error.message : "Trading settings could not be loaded."));
     }
   }
   function rememberCardMode(symbol: string, mode: InstrumentMode) {
@@ -1904,8 +1919,45 @@ export default function App() {
           <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Trading settings</h1><p>Choose the accounts, instruments and learning phases used by the trading engine and scanner.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
           {tradingPreferences ? <section className="account-page-card">
             <div><h2>Authorized brokers</h2><p>Only connected accounts with trading authorization can be selected.</p></div>
-            <div className="account-preference-list">{headerBrokerAccounts.filter(account => account.status === "active" && account.trading_enabled).map(account => <label className="account-preference-row" key={account.broker_id + ":" + account.account_id}><span><strong>{account.broker_id}</strong><small>{account.account_name || account.account_id}</small></span><input type="checkbox" checked={tradingPreferences.selected_broker_ids.includes(account.broker_id)} onChange={event => setTradingPreferences(current => current ? {...current,selected_broker_ids:event.target.checked ? [...new Set([...current.selected_broker_ids,account.broker_id])] : current.selected_broker_ids.filter(id=>id!==account.broker_id)} : current)} /></label>)}</div>
+            <div className="account-preference-list">{Array.from(new Set(headerBrokerAccounts.filter(account => account.status === "active" && account.trading_enabled).map(account => account.broker_id))).sort().map(brokerId => {
+              const brokerAccounts = headerBrokerAccounts.filter(account => account.broker_id === brokerId && account.status === "active" && account.trading_enabled);
+              const selectedIds = tradingPreferences.selected_account_ids ?? [];
+              const selectedForBroker = brokerAccounts.filter(account => selectedIds.includes(brokerId + ":" + account.account_id)).length;
+              return <label className="account-preference-row" key={brokerId}><span><strong>{brokerId}</strong><small>{selectedForBroker} of {brokerAccounts.length} authorized subaccounts selected</small></span><input type="checkbox" checked={tradingPreferences.selected_broker_ids.includes(brokerId)} onChange={event => setTradingPreferences(current => {
+                if (!current) return current;
+                const accountIds = current.selected_account_ids ?? [];
+                if (event.target.checked) return {
+                  ...current,
+                  selected_broker_ids: [...new Set([...current.selected_broker_ids, brokerId])],
+                  selected_account_ids: [...new Set([...accountIds, ...brokerAccounts.map(account => brokerId + ":" + account.account_id)])],
+                };
+                return {
+                  ...current,
+                  selected_broker_ids: current.selected_broker_ids.filter(id => id !== brokerId),
+                  selected_account_ids: accountIds.filter(id => !brokerAccounts.some(account => brokerId + ":" + account.account_id === id)),
+                };
+              })} /></label>;
+            })}</div>
             {!headerBrokerAccounts.some(account => account.status === "active" && account.trading_enabled) ? <p className="account-page-status">Connect and authorize a broker before selecting it here.</p> : null}
+          </section> : null}
+          {tradingPreferences ? <section className="account-page-card">
+            <h2>Exact broker subaccounts</h2>
+            <p>Only checked accounts are scanned. Selecting a broker above selects all eligible accounts; narrow the selection to individual subaccounts here.</p>
+            <div className="account-preference-list">{headerBrokerAccounts.filter(account => account.status === "active" && account.trading_enabled && tradingPreferences.selected_broker_ids.includes(account.broker_id)).map(account => {
+              const accountKey = account.broker_id + ":" + account.account_id;
+              return <label className="account-preference-row" key={accountKey}><span><strong>{account.account_name || account.account_id}</strong><small>{account.broker_id.toUpperCase()} · {account.account_type} · {account.account_id}</small></span><input type="checkbox" checked={(tradingPreferences.selected_account_ids ?? []).includes(accountKey)} onChange={event => setTradingPreferences(current => {
+                if (!current) return current;
+                const accountIds = current.selected_account_ids ?? [];
+                const nextIds = event.target.checked ? [...new Set([...accountIds, accountKey])] : accountIds.filter(id => id !== accountKey);
+                const hasBrokerAccount = headerBrokerAccounts.some(candidate => candidate.broker_id === account.broker_id && candidate.status === "active" && candidate.trading_enabled && nextIds.includes(candidate.broker_id + ":" + candidate.account_id));
+                return {
+                  ...current,
+                  selected_account_ids: nextIds,
+                  selected_broker_ids: hasBrokerAccount ? current.selected_broker_ids : current.selected_broker_ids.filter(id => id !== account.broker_id),
+                };
+              })} /></label>;
+            })}</div>
+            <p className="account-page-status">{(tradingPreferences.selected_account_ids ?? []).length} exact subaccounts selected.</p>
           </section> : null}
           {tradingPreferences ? <section className="account-page-card">
             <h2>Instruments</h2><p>Select the instruments the engine should use. Scanner discovery can optionally expand beyond this list.</p>
@@ -1922,7 +1974,7 @@ export default function App() {
             <label className="account-preference-row"><span><strong>Use scanner</strong><small>When enabled, scanner uses the selected brokers, instruments and phase durations.</small></span><input type="checkbox" checked={tradingPreferences.scanner_enabled} onChange={event=>setTradingPreferences(current=>current?{...current,scanner_enabled:event.target.checked}:current)}/></label>
             <label className="account-preference-row"><span><strong>Instrument coverage</strong><small>Choose whether scanner can discover additional instruments.</small></span><select value={tradingPreferences.scanner_instrument_scope} onChange={event=>setTradingPreferences(current=>current?{...current,scanner_instrument_scope:event.target.value as "selected_only"|"discover_more"}:current)}><option value="selected_only">Only my selected instruments</option><option value="discover_more">Discover additional instruments</option></select></label>
           </section> : null}
-          <section className="account-page-card"><div className="account-page-actions"><button className="primary-button" disabled={!tradingPreferences||tradingPreferencesSaving} onClick={()=>{if(!tradingPreferences)return;setTradingPreferencesSaving(true);setTradingPreferencesStatus("Saving settings to your account…");void saveQoinTradingPreferences(tradingPreferences).then(saved=>{setTradingPreferences(saved);setTradingPreferencesStatus("Trading settings saved to MongoDB.");}).catch((error:unknown)=>setTradingPreferencesStatus(error instanceof Error?error.message:"Could not save trading settings.")).finally(()=>setTradingPreferencesSaving(false));}}>{tradingPreferencesSaving?"Saving…":"Save trading settings"}</button></div><p className="account-page-status">{tradingPreferencesStatus}</p></section>
+          <section className="account-page-card"><div className="account-page-actions"><button className="primary-button" disabled={!tradingPreferences||tradingPreferencesSaving||(tradingPreferences.selected_account_ids ?? []).length===0} onClick={()=>{if(!tradingPreferences)return;setTradingPreferencesSaving(true);setTradingPreferencesStatus("Saving settings to your account…");void saveQoinTradingPreferences(tradingPreferences).then(saved=>{setTradingPreferences(saved);setTradingPreferencesStatus("Trading settings saved to MongoDB.");}).catch((error:unknown)=>setTradingPreferencesStatus(error instanceof Error?error.message:"Could not save trading settings.")).finally(()=>setTradingPreferencesSaving(false));}}>{tradingPreferencesSaving?"Saving…":"Save trading settings"}</button></div><p className="account-page-status">{tradingPreferencesStatus}</p></section>
         </main> : accountPage === "notifications" ? <main className="qoin-account-page">
         <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Notifications</h1><p>Research updates and important system events.</p></div><div className="account-page-actions"><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button><button className="primary-button" onClick={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}>Mark all read</button></div></div>
         <section className="account-page-card">

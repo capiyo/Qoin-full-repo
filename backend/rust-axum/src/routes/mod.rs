@@ -4,6 +4,68 @@ use crate::handlers::*;
 use rust_decimal::Decimal;
 
 
+fn scanner_account_filter(
+    owner_uid: &str,
+    selected_broker_ids: &[String],
+    selected_account_keys: Option<&[String]>,
+) -> Result<Document, &'static str> {
+    let mut filter = doc! {
+        "owner_uid": owner_uid,
+        "status": "active",
+        "trading_enabled": true,
+        "broker_id": { "$in": selected_broker_ids.to_vec() }
+    };
+    if let Some(keys) = selected_account_keys {
+        if keys.is_empty() { return Err("selected account list cannot be empty"); }
+        let mut unique = std::collections::HashSet::new();
+        let mut selected_accounts = Vec::with_capacity(keys.len());
+        for key in keys {
+            let (broker_id, account_id) = key.split_once(':')
+                .ok_or("selected account key must be broker_id:account_id")?;
+            if broker_id.is_empty() || account_id.is_empty()
+                || !selected_broker_ids.iter().any(|selected| selected.eq_ignore_ascii_case(broker_id))
+                || !unique.insert(key)
+            {
+                return Err("selected account key is invalid, duplicated, or belongs to an unselected broker");
+            }
+            selected_accounts.push(doc! { "broker_id": broker_id.to_ascii_lowercase(), "account_id": account_id });
+        }
+        filter.insert("$or", mongodb::bson::Bson::Array(
+            selected_accounts.into_iter().map(mongodb::bson::Bson::Document).collect()
+        ));
+    }
+    Ok(filter)
+}
+
+#[cfg(test)]
+mod scanner_account_filter_tests {
+    use super::scanner_account_filter;
+
+    #[test]
+    fn account_filter_keeps_same_account_id_isolated_by_broker() {
+        let brokers = vec!["ig".to_owned(), "ctrader".to_owned()];
+        let keys = vec!["ig:12345".to_owned(), "ctrader:12345".to_owned()];
+        let filter = scanner_account_filter("owner-a", &brokers, Some(&keys)).unwrap();
+        let clauses = filter.get_array("$or").unwrap();
+        assert_eq!(clauses.len(), 2);
+        let pairs = clauses.iter().map(|value| {
+            let document = value.as_document().unwrap();
+            (document.get_str("broker_id").unwrap(), document.get_str("account_id").unwrap())
+        }).collect::<Vec<_>>();
+        assert!(pairs.contains(&("ig", "12345")));
+        assert!(pairs.contains(&("ctrader", "12345")));
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+    }
+
+    #[test]
+    fn account_filter_rejects_malformed_duplicate_and_unselected_pairs() {
+        let brokers = vec!["ig".to_owned()];
+        assert!(scanner_account_filter("owner-a", &brokers, Some(&["12345".into()])).is_err());
+        assert!(scanner_account_filter("owner-a", &brokers, Some(&["ctrader:12345".into()])).is_err());
+        assert!(scanner_account_filter("owner-a", &brokers, Some(&["ig:1".into(), "ig:1".into()])).is_err());
+    }
+}
+
 /// Run scanner evidence tasks with a hard upper bound on in-flight futures.
 /// The provider semaphores used by the caller add a second, provider-specific cap.
 async fn run_bounded_scanner_tasks<T, R, F, Fut>(
@@ -299,43 +361,27 @@ async fn refresh_broker_account_instrument_quotes(
                 let Ok(quote_document) = mongodb::bson::to_document(&quote) else { return (symbol, false); };
                 let Ok(spec_document) = mongodb::bson::to_document(&spec) else { return (symbol, false); };
                 let engine_symbol = format!("{}_{}", spec.broker_symbol, broker.to_ascii_uppercase());
-                let update = doc! {
-                    "$set": {
-                        "owner_uid": &owner,
-                        "broker_id": &broker,
-                        "account_id": &account,
-                        "instrument_id": &symbol,
-                        "quote": quote_document,
-                        "instrument_spec": spec_document,
-                        "spec_updated_at_ms": spec_updated_at_ms,
-                        "observed_at_ms": quote.observed_at_ms,
-                        "updated_at_ms": observed_now
-                    },
-                    "$unset": {"engine_symbol": "", "engine_ingested_at_ms": ""}
-                };
+                let update = doc! { "$set": {
+                    "owner_uid": &owner,
+                    "broker_id": &broker,
+                    "account_id": &account,
+                    "instrument_id": &symbol,
+                    "engine_symbol": &engine_symbol,
+                    "quote": quote_document,
+                    "instrument_spec": spec_document,
+                    "spec_updated_at_ms": spec_updated_at_ms,
+                    "observed_at_ms": quote.observed_at_ms,
+                    "updated_at_ms": observed_now
+                }};
                 let stored = quotes.update_one(
-                    filter.clone(), update,
+                    filter, update,
                     Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
                 ).await.is_ok();
                 if stored {
                     let ingested = ingest_broker_account_quote_into_engine(
                         &state, &broker, &spec, &quote,
                     ).await;
-                    if ingested {
-                        let engine_marker = quotes.update_one(
-                            filter.clone(),
-                            doc! {"$set": {
-                                "engine_symbol": &engine_symbol,
-                                "engine_ingested_at_ms": quote.observed_at_ms
-                            }},
-                            None,
-                        ).await.is_ok();
-                        if !engine_marker {
-                            tracing::debug!(owner_uid=%owner, broker_id=%broker, account_id=%account,
-                                instrument=%symbol,
-                                "canonical quote ingested but account engine-symbol marker persistence failed");
-                        }
-                    } else {
+                    if !ingested {
                         tracing::debug!(owner_uid=%owner, broker_id=%broker, account_id=%account,
                             instrument=%symbol,
                             "fresh broker quote cached but canonical engine ingestion did not accept it");
@@ -1627,18 +1673,15 @@ fn spawn_scanner_worker(state: AppState) {
                 };
                 // Resolve only this owner's active broker accounts. The adapters perform
                 // authenticated, read-only provider calls; this worker never submits orders.
-                let mut account_filter = doc! {
-                    "owner_uid": &owner_uid,
-                    "status": "active",
-                    "trading_enabled": true,
-                    "broker_id": { "$in": &selected_broker_ids }
+                let account_filter = match scanner_account_filter(
+                    &owner_uid, &selected_broker_ids, selected_account_ids.as_deref(),
+                ) {
+                    Ok(filter) => filter,
+                    Err(error) => {
+                        tracing::warn!(owner_uid=%owner_uid,error, "scanner account selection rejected");
+                        continue;
+                    }
                 };
-                // When Settings contains selected_account_ids, never widen that
-                // selection to sibling accounts under the same broker. Legacy
-                // settings without this field retain broker-wide account behavior.
-                if let Some(account_ids) = selected_account_ids.as_ref() {
-                    account_filter.insert("account_id", doc! { "$in": account_ids });
-                }
                 let mut owner_accounts = match state.broker_accounts.find(
                     account_filter,
                     Some(FindOptions::builder().limit(50).build()),
@@ -1709,7 +1752,7 @@ fn spawn_scanner_worker(state: AppState) {
                                 if let Ok(symbol) = quote_document.get_str("engine_symbol") {
                                     let symbol = symbol.trim();
                                     if !symbol.is_empty() {
-                                        discovered_symbols.insert(symbol.to_owned());
+                                        discovered_symbols.insert(symbol.to_ascii_uppercase());
                                     }
                                 }
                             }
