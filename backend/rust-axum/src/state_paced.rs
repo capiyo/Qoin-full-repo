@@ -223,6 +223,88 @@ pub struct PositionRecord<const D: usize> {
     pub realized_pnl: Option<f64>,
     pub closed_at_ms: Option<i64>,
 }
+/// Schema-independent position snapshot used by adaptive Mechanics.
+/// Feature vectors and their provenance are stored as keyed observations, not
+/// padded/truncated into the legacy seven-force WindowSummary.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DynamicPositionWindow {
+    pub schema_fingerprint: String,
+    pub dimension_count: usize,
+    pub feature_keys: Vec<String>,
+    pub feature_values: Vec<Option<f64>>,
+    pub directional_contributions: Vec<f64>,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub observed_at_ms: i64,
+}
+
+impl DynamicPositionWindow {
+    pub fn validate(&self) -> bool {
+        !self.schema_fingerprint.trim().is_empty()
+            && self.dimension_count > 0
+            && self.feature_keys.len() == self.dimension_count
+            && self.feature_values.len() == self.dimension_count
+            && self.directional_contributions.len() == self.dimension_count
+            && self.feature_keys.iter().all(|key| !key.trim().is_empty())
+            && self.feature_keys.iter().collect::<std::collections::HashSet<_>>().len() == self.dimension_count
+            && self.feature_values.iter().flatten().all(|value| value.is_finite())
+            && self.directional_contributions.iter().all(|value| value.is_finite())
+            && self.window_end_ms > self.window_start_ms
+            && self.observed_at_ms >= self.window_start_ms
+            && self.observed_at_ms < self.window_end_ms
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DynamicPositionRecord {
+    pub position_id: String,
+    pub session_id: String,
+    pub venue: String,
+    pub symbol: String,
+    pub status: PositionStatus,
+    pub side: PositionSide,
+    pub execution_mode: String,
+    pub entry_price: f64,
+    pub last_mark_price: f64,
+    pub size: f64,
+    pub entry_score: f64,
+    pub schema_fingerprint: String,
+    pub entry_features: Vec<f64>,
+    pub entry_snapshot: Vec<DynamicPositionWindow>,
+    pub opened_at_ms: i64,
+    pub stop_loss_bps: f64,
+    pub max_hold_ms: i64,
+    pub exit_price: Option<f64>,
+    pub exit_snapshot: Option<Vec<DynamicPositionWindow>>,
+    pub exit_reason: Option<ExitReason>,
+    pub realized_pnl: Option<f64>,
+    pub closed_at_ms: Option<i64>,
+}
+
+impl DynamicPositionRecord {
+    pub fn validate(&self) -> bool {
+        !self.position_id.trim().is_empty()
+            && !self.session_id.trim().is_empty()
+            && !self.schema_fingerprint.trim().is_empty()
+            && self.entry_price.is_finite() && self.entry_price > 0.0
+            && self.last_mark_price.is_finite() && self.last_mark_price > 0.0
+            && self.size.is_finite() && self.size > 0.0
+            && self.entry_score.is_finite()
+            && self.stop_loss_bps.is_finite() && self.stop_loss_bps > 0.0
+            && self.max_hold_ms > 0
+            && !self.entry_features.is_empty()
+            && self.entry_features.iter().all(|value| value.is_finite())
+            && self.entry_snapshot.iter().all(|window| window.validate()
+                && window.schema_fingerprint == self.schema_fingerprint
+                && window.feature_values.len() == self.entry_features.len())
+            && self.exit_snapshot.as_ref().is_none_or(|windows| windows.iter().all(|window|
+                window.validate() && window.schema_fingerprint == self.schema_fingerprint
+                    && window.feature_values.len() == self.entry_features.len()))
+            && self.exit_price.is_none_or(|value| value.is_finite() && value > 0.0)
+            && self.realized_pnl.is_none_or(f64::is_finite)
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PositionSide {
