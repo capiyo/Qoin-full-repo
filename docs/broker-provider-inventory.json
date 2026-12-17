@@ -164,22 +164,6 @@
       "live_ready": false
     },
     {
-      "id": "pepperstone",
-      "name": "Pepperstone",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
-      "id": "ic_markets",
-      "name": "IC Markets",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
       "id": "forex_com",
       "name": "FOREX.com",
       "catalogue_execution_status": "adapter_scaffolded",
@@ -196,83 +180,11 @@
       "live_ready": false
     },
     {
-      "id": "hfm",
-      "name": "HFM",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
-      "id": "xm",
-      "name": "XM",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
       "id": "exness",
       "name": "Exness",
       "catalogue_execution_status": "native_execution_adapter_available",
       "selectable": true,
       "implementation_class": "native_adapter_limited",
-      "live_ready": false
-    },
-    {
-      "id": "fxpesa",
-      "name": "FXPesa / EGM Securities",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
-      "id": "fxtm",
-      "name": "FXTM",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
-      "id": "windsor",
-      "name": "Windsor Brokers",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
-      "id": "ingot_ke",
-      "name": "INGOT Kenya",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
-      "id": "admirals",
-      "name": "Admirals",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
-      "id": "fp_markets",
-      "name": "FP Markets",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
-      "live_ready": false
-    },
-    {
-      "id": "ava_trade_kenya",
-      "name": "AvaTrade Kenya",
-      "catalogue_execution_status": "mt5_bridge_available",
-      "selectable": true,
-      "implementation_class": "shared_mt5_bridge_conditional",
       "live_ready": false
     }
   ],
@@ -340,7 +252,7 @@
         "KE"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "API availability",
@@ -394,11 +306,11 @@
         "KE:entity_and_eligibility_to_confirm"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "exact Kenya contracting entity and CMA permissions",
-        "approved MT4/MT5 bridge or API access",
+        "approved broker bridge/API bridge or API access",
         "account and instrument discovery",
         "lot minimums, fees and margin"
       ]
@@ -411,7 +323,7 @@
         "KE:entity_and_eligibility_to_confirm"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "contracting entity",
@@ -429,7 +341,7 @@
         "KE:entity_and_eligibility_to_confirm"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "contracting entity",
@@ -448,7 +360,7 @@
         "KE:entity_and_eligibility_to_confirm"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "contracting entity",
@@ -466,7 +378,7 @@
         "KE:entity_and_eligibility_to_confirm"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "contracting entity",
@@ -484,7 +396,7 @@
         "KE:entity_and_eligibility_to_confirm"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "contracting entity",
@@ -556,7 +468,7 @@
         "KE:entity_and_eligibility_to_confirm"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "contracting entity",
@@ -574,11 +486,11 @@
         "KE:entity_and_eligibility_to_confirm"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "Kenya contracting entity and regulatory permissions",
-        "approved MT4/MT5 bridge/API access",
+        "approved broker bridge/API bridge/API access",
         "account and instrument discovery",
         "fees, lot minimums and margin"
       ]
@@ -591,7 +503,7 @@
         "KE:entity_and_eligibility_to_confirm"
       ],
       "configured_status": "implemented",
-      "implementation_class": "shared_mt5_bridge_conditional_or_exness_native",
+      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
       "live_ready": false,
       "verification_required": [
         "Kenya contracting entity and regulatory permissions",
