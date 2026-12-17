@@ -241,6 +241,88 @@ async fn run_provider(
     Ok(value)
 }
 
+/// Compare each independently persisted learner phase with the previous
+/// successful phase. Relationship matrices are never averaged or overwritten:
+/// every phase remains available for audit and walk-forward validation.
+fn compare_phase_weight_snapshots(
+    checkpoints: &[serde_json::Value],
+    current_snapshot: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    let mut phases = checkpoints.iter()
+        .filter(|item| item.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
+        .filter_map(|item| item.get("learning_snapshot").filter(|value| value.is_object()))
+        .collect::<Vec<_>>();
+    if let Some(snapshot) = current_snapshot.filter(|value| value.is_object()) {
+        phases.push(snapshot);
+    }
+
+    let mut comparisons = Vec::new();
+    let mut all_stable = phases.len() >= 2;
+    let mut minimum_sample_coverage: f64 = 1.0;
+    for (index, pair) in phases.windows(2).enumerate() {
+        let left = pair[0];
+        let right = pair[1];
+        let same_schema = left.get("schema_fingerprint") == right.get("schema_fingerprint");
+        let left_matrix = left.get("learned_relationship_weights").and_then(serde_json::Value::as_array);
+        let right_matrix = right.get("learned_relationship_weights").and_then(serde_json::Value::as_array);
+        let left_counts = left.get("pair_counts").and_then(serde_json::Value::as_array);
+        let right_counts = right.get("pair_counts").and_then(serde_json::Value::as_array);
+        let mut absolute_deltas = Vec::new();
+        let mut supported_pairs = 0usize;
+        let mut total_pairs = 0usize;
+        if same_schema {
+            if let (Some(a), Some(b), Some(ac), Some(bc)) = (left_matrix, right_matrix, left_counts, right_counts) {
+                if a.len() == b.len() && ac.len() == bc.len() {
+                    for row in 0..a.len() {
+                        let (Some(ar), Some(br)) = (a[row].as_array(), b[row].as_array()) else { continue };
+                        if ar.len() != br.len() { continue; }
+                        for col in 0..ar.len() {
+                            total_pairs += 1;
+                            let count_a = ac.get(row * ar.len() + col).and_then(serde_json::Value::as_u64).unwrap_or(0);
+                            let count_b = bc.get(row * ar.len() + col).and_then(serde_json::Value::as_u64).unwrap_or(0);
+                            if count_a >= 2 && count_b >= 2 {
+                                supported_pairs += 1;
+                                if let (Some(x), Some(y)) = (ar[col].as_f64(), br[col].as_f64()) {
+                                    if x.is_finite() && y.is_finite() {
+                                        absolute_deltas.push((x-y).abs());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let sample_coverage = if total_pairs == 0 { 0.0 } else { supported_pairs as f64 / total_pairs as f64 };
+        minimum_sample_coverage = minimum_sample_coverage.min(sample_coverage);
+        let mean_absolute_drift = if absolute_deltas.is_empty() { 1.0 }
+            else { absolute_deltas.iter().sum::<f64>() / absolute_deltas.len() as f64 };
+        let max_absolute_drift = absolute_deltas.iter().copied().fold(1.0_f64.min(0.0), f64::max);
+        let stable = same_schema && sample_coverage >= 0.80 && mean_absolute_drift <= 0.15;
+        all_stable &= stable;
+        comparisons.push(serde_json::json!({
+            "from_phase": index + 1,
+            "to_phase": index + 2,
+            "same_schema": same_schema,
+            "compared_relationships": absolute_deltas.len(),
+            "sample_coverage": sample_coverage,
+            "mean_absolute_relationship_drift": mean_absolute_drift,
+            "max_absolute_relationship_drift": max_absolute_drift,
+            "stable": stable
+        }));
+    }
+    serde_json::json!({
+        "comparison_version": 1,
+        "phase_count": phases.len(),
+        "comparisons": comparisons,
+        "minimum_sample_coverage": if phases.len() < 2 { 0.0 } else { minimum_sample_coverage },
+        "weights_stable": all_stable,
+        // Stability is necessary, not sufficient. This session does not provide
+        // an untouched holdout set or independent approval to promote weights.
+        "live_promotion": "blocked_until_independent_out_of_sample_validation"
+    })
+}
+
 fn compact_result(value: &serde_json::Value) -> serde_json::Value {
     let mut result = value.clone();
     if let Some(object) = result.as_object_mut() {
@@ -356,11 +438,15 @@ async fn run_session(
                 let valid_windows = value.get("valid_windows").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let fills = value.pointer("/execution/fills_total").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let pnl = value.pointer("/execution/net_pnl").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let learning_snapshot = value.get("adaptive_learning_snapshot").cloned();
+                let weight_comparison = compare_phase_weight_snapshots(&checkpoints, learning_snapshot.as_ref());
                 checkpoints.push(serde_json::json!({
                     "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
                     "status":"evaluated","run_id":run_id,"events_processed":events,
                     "windows_processed":windows,"valid_windows":valid_windows,
-                    "simulated_fills":fills,"net_pnl":pnl
+                    "simulated_fills":fills,"net_pnl":pnl,
+                    "learning_snapshot":learning_snapshot,
+                    "weight_comparison":weight_comparison
                 }));
                 latest_result = result;
             }
@@ -403,6 +489,11 @@ async fn run_session(
             doc!{"$set":{
             "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add((checkpoint+1)*checkpoint_interval_ms) } else { started+duration_ms },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
+            "phase_weight_comparison":if checkpoint==checkpoint_count {
+                compare_phase_weight_snapshots(&checkpoints, None)
+            } else {
+                compare_phase_weight_snapshots(&checkpoints, None)
+            },
             "status":if checkpoint==checkpoint_count {"completed"} else {"running"},
             "active_owner_uid":if checkpoint==checkpoint_count {mongodb::bson::Bson::Null} else {mongodb::bson::Bson::String(owner_uid.clone())},
             "worker_lease_expires_at_ms":completed_at+90*1_000
@@ -527,6 +618,26 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
         .and_then(serde_json::Value::as_bool);
     let finite_metric = |name: &str| execution.and_then(|item| item.get(name))
         .and_then(serde_json::Value::as_f64).is_some_and(f64::is_finite);
+    let learning_snapshot = value.get("adaptive_learning_snapshot").and_then(serde_json::Value::as_object);
+    let snapshot_valid = learning_snapshot.is_some_and(|snapshot| {
+        let keys = snapshot.get("variable_keys").and_then(serde_json::Value::as_array);
+        let matrix = snapshot.get("learned_relationship_weights").and_then(serde_json::Value::as_array);
+        let counts = snapshot.get("pair_counts").and_then(serde_json::Value::as_array);
+        let means = snapshot.get("pair_means_left").and_then(serde_json::Value::as_array);
+        let n = keys.map(Vec::len).unwrap_or(0);
+        n > 0 && n <= 128
+            && matrix.is_some_and(|rows| rows.len() == n && rows.iter().all(|row| {
+                row.as_array().is_some_and(|values| values.len() == n && values.iter().all(|v| {
+                    v.as_f64().is_some_and(f64::is_finite)
+                }))
+            }))
+            && counts.is_some_and(|values| values.len() == n*n)
+            && means.is_some_and(|values| values.len() == n*n && values.iter().all(|v| {
+                v.as_f64().is_some_and(f64::is_finite)
+            }))
+            && snapshot.get("schema_fingerprint").and_then(serde_json::Value::as_str).is_some_and(|v| !v.is_empty())
+            && snapshot.get("observations").and_then(serde_json::Value::as_u64).is_some()
+    });
     let fills_total = execution.and_then(|item| item.get("fills_total"))
         .and_then(serde_json::Value::as_u64);
     let trade_count = execution.and_then(|item| item.get("trade_count"))
@@ -537,7 +648,7 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
         || valid_windows.is_none_or(|count| count == 0)
         || valid_windows.zip(windows_processed).is_some_and(|(valid, total)| valid > total)
         || !simulated_only || orders_submitted != Some(false)
-        || fills_total.is_none() || trade_count.is_none()
+        || fills_total.is_none() || trade_count.is_none() || !snapshot_valid
         || !["net_pnl", "final_equity", "net_return_pct", "max_drawdown_pct"]
             .iter().all(|metric| finite_metric(metric))
     {
