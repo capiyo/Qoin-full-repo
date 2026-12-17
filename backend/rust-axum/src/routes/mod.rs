@@ -1709,7 +1709,7 @@ fn spawn_scanner_worker(state: AppState) {
                                 if let Ok(symbol) = quote_document.get_str("engine_symbol") {
                                     let symbol = symbol.trim();
                                     if !symbol.is_empty() {
-                                        discovered_symbols.insert(symbol.to_ascii_uppercase());
+                                        discovered_symbols.insert(symbol.to_owned());
                                     }
                                 }
                             }
