@@ -34,6 +34,15 @@ _MONGO_CLIENT = None
 _ORDER_KEYS = None
 _ORDER_MODIFICATION_KEYS = None
 
+# Keep this allowlist aligned with broker_env::PROVIDERS and the Rust MT5 adapter.
+# Catalogue membership alone never authorizes an account; ACCOUNT_MAP remains
+# the per-host login allowlist and account_for verifies the active terminal login.
+SUPPORTED_BROKERS = frozenset({
+    "exness", "hfm", "xm", "fxpesa", "fxtm", "pepperstone",
+    "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets",
+    "ava_trade_kenya",
+})
+
 
 def now_ms() -> int:
     return time.time_ns() // 1_000_000
@@ -1275,7 +1284,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(404, {"error":"not_found"}); return
             account_id = parts[2]
             broker_id = self.headers.get("X-Qoin-Broker-ID", "").strip().lower()
-            if broker_id not in ("hfm","xm","fxpesa","fxtm"):
+            if broker_id not in SUPPORTED_BROKERS:
                 self.send_json(403, {"error":"unsupported_broker"}); return
             if parts[3] == "snapshot" and self.command == "GET":
                 result = snapshot(broker_id, account_id)
