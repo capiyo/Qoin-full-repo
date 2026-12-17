@@ -1016,6 +1016,7 @@ pub trait BrokerAdapter: Send + Sync {
         owner_uid: &str,
         account_id: &str,
         environment: &BrokerEnvironment,
+        _database: &mongodb::Database,
     ) -> Result<(), ContractError> {
         if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
             return Err(ContractError::InvalidAccount("verified owner and broker account are required".into()));
