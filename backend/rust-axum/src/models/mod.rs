@@ -184,6 +184,11 @@ pub(crate) struct BrokerOrderSubmission {
     pub(crate) broker_id: String,
     pub(crate) order: broker_contract::NormalizedOrder,
     pub(crate) preflight: broker_contract::ExecutionPreflight,
+    /// Internal lease proof; never accepted from or exposed to API clients.
+    #[serde(skip)]
+    pub(crate) scanner_lease_owner: Option<String>,
+    #[serde(skip)]
+    pub(crate) scanner_lease_generation: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
