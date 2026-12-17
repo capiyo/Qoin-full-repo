@@ -1922,8 +1922,30 @@ export default function App() {
   function toggleExploreLike(id:string){setExploreSocial(current=>{const previous=current[id]||{liked:false,likes:0,comments:[]};const liked=!previous.liked;return {...current,[id]:{...previous,liked,likes:Math.max(0,previous.likes+(liked?1:-1))}}})}
 
 
+  const isTauriDesktop = typeof window !== "undefined" && Boolean((window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__);
+  async function minimizeDesktopWindow() {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().minimize();
+  }
+  async function toggleDesktopWindowSize() {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().toggleMaximize();
+  }
+  async function closeDesktopWindow() {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().close();
+  }
+
   return (
-    <div className={"qoin-shell " + (selected ? "qoin-mechanics-active" : "")}>
+    <div className={"qoin-shell " + (selected ? "qoin-mechanics-active" : "") + (isTauriDesktop ? " qoin-tauri-shell" : "")}>
+      {isTauriDesktop && <div className="funspot-native-titlebar" aria-label="Window controls">
+        <div className="funspot-native-drag-region" data-tauri-drag-region />
+        <div className="funspot-native-window-actions">
+          <button type="button" aria-label="Minimize Funspot" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button>
+          <button type="button" aria-label="Maximize or restore Funspot" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button>
+          <button type="button" className="funspot-native-close" aria-label="Close Funspot" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button>
+        </div>
+      </div>}
       {!selected && !accountPage && (
       <header className={"topbar " + (homeChromeVisible ? "home-chrome-visible" : "home-chrome-hidden")}>
         <div className="topbar-main-row">
