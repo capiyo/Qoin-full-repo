@@ -256,16 +256,25 @@ impl BrokerAdapter for IgBrokerAdapter {
                 .filter(|rate| *rate > Decimal::ZERO)
                 .ok_or_else(|| ContractError::Unsupported("IG quote-to-account currency conversion is unavailable".into()))?
         };
-        let min_size = payload.get("dealingRules").and_then(|value| value.get("minDealSize"))
-            .and_then(|value| value.get("value")).and_then(serde_json::Value::as_f64)
+        // IG minDealSize is expressed in dealing-rule POINTS/PERCENTAGE,
+        // not order quantity. Use the documented instrument lotSize as the
+        // conservative quantity increment and do not reinterpret stop rules.
+        let lot_size=instrument.get("lotSize").and_then(serde_json::Value::as_f64)
             .and_then(Decimal::from_f64_retain)
-            .filter(|value| *value > Decimal::ZERO)
-            .ok_or_else(|| ContractError::Unsupported("IG minimum deal size is unavailable".into()))?;
-        let multiplier = instrument.get("contractSize").and_then(serde_json::Value::as_str)
-            .and_then(|value| Decimal::from_str(value).ok())
-            .or_else(|| instrument.get("lotSize").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain))
-            .filter(|value| *value > Decimal::ZERO)
-            .ok_or_else(|| ContractError::Unsupported("IG contract multiplier is unavailable".into()))?;
+            .filter(|value|*value>Decimal::ZERO)
+            .ok_or_else(||ContractError::Unsupported("IG instrument lot size is unavailable".into()))?;
+        let (quantity_unit,multiplier)=match instrument.get("unit").and_then(serde_json::Value::as_str).unwrap_or_default(){
+            "AMOUNT"=>(crate::broker_contract::QuantityUnit::BaseUnits,Decimal::ONE),
+            "SHARES"=>(crate::broker_contract::QuantityUnit::Shares,Decimal::ONE),
+            "CONTRACTS"=>{
+                let value=instrument.get("contractSize").and_then(serde_json::Value::as_str)
+                    .and_then(|value|Decimal::from_str(value).ok())
+                    .filter(|value|*value>Decimal::ZERO)
+                    .ok_or_else(||ContractError::Unsupported("IG contract size is unavailable".into()))?;
+                (crate::broker_contract::QuantityUnit::Contracts,value)
+            }
+            _=>return Err(ContractError::Unsupported("IG instrument quantity unit is not normalized".into())),
+        };
         let factor = payload.get("snapshot").and_then(|value| value.get("decimalPlacesFactor"))
             .and_then(serde_json::Value::as_i64).filter(|value| *value > 0)
             .ok_or_else(|| ContractError::Unsupported("IG market tick precision is unavailable".into()))?;
@@ -277,11 +286,9 @@ impl BrokerAdapter for IgBrokerAdapter {
             instrument_id: instrument_id.to_owned(), broker_id: "ig".into(), venue_id: "ig".into(),
             broker_symbol: instrument_id.to_owned(), asset_class, base_currency,
             quote_currency: quote_currency.clone(), settlement_currency: quote_currency,
-            quantity_unit: if asset_class == AssetClass::Equity {
-                crate::broker_contract::QuantityUnit::Shares
-            } else { crate::broker_contract::QuantityUnit::Lots },
-            contract_multiplier: multiplier, tick_size, quantity_step: min_size,
-            minimum_quantity: min_size, minimum_notional: None,
+            quantity_unit,
+            contract_multiplier: multiplier, tick_size, quantity_step: lot_size,
+            minimum_quantity: lot_size, minimum_notional: None,
             price_currency_to_account_rate: conversion, conversion_rate_observed_at_ms: now_ms,
         };
         spec.validate()?;
