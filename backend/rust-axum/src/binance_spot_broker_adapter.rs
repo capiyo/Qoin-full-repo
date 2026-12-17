@@ -602,12 +602,12 @@ mod tests {
         let now=chrono::Utc::now().timestamp_millis();
         let allowed=vec!["BTCUSDT".to_owned()];
         let event=serde_json::json!({"stream":"btcusdt@ticker","data":{"s":"BTCUSDT","E":now,"b":"65000.10","a":"65000.20"}});
-        let quote=BinanceSpotBrokerAdapter::parse_ticker_event(&event,"owner","account",&allowed).unwrap();
+        let quote=BinanceSpotBrokerAdapter::parse_ticker_event(&event,"account",&allowed).unwrap();
         assert_eq!(quote.account_id,"account");
         assert_eq!(quote.instrument_id,"BTCUSDT");
-        assert!(BinanceSpotBrokerAdapter::parse_ticker_event(&event,"other","account",&["ETHUSDT".to_owned()]).is_none());
+        assert!(BinanceSpotBrokerAdapter::parse_ticker_event(&event,"other",&["ETHUSDT".to_owned()]).is_none());
         let crossed=serde_json::json!({"data":{"s":"BTCUSDT","E":now,"b":"65001","a":"65000"}});
-        assert!(BinanceSpotBrokerAdapter::parse_ticker_event(&crossed,"owner","account",&allowed).is_none());
+        assert!(BinanceSpotBrokerAdapter::parse_ticker_event(&crossed,"account",&allowed).is_none());
     }
 
     #[test]
