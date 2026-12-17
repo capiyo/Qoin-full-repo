@@ -31,7 +31,7 @@ pub fn catalogue() -> Value {
         ("cmc_markets","CMC Markets","forex_broker","forex_cfds","REST API; account eligibility required","adapter_scaffolded",true),
         ("hfm","HFM","forex_broker","forex_cfds","MT5 terminal Python bridge; direct public retail REST API not verified","mt5_bridge_available",true),
         ("xm","XM","forex_broker","forex_cfds","MT5 terminal Python bridge; partner API is not trading API","mt5_bridge_available",true),
-        ("exness","Exness","forex_broker","forex_cfds","Native signed Trader API; account/instrument/quotes and limited market execution","native_execution_adapter_available",true),
+        ("exness","Exness","forex_broker","forex_cfds","MT5 terminal bridge; Exness MT5 accounts use the shared MT5 execution path","mt5_bridge_available",true),
         ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","MT5 terminal Python bridge; public trading API unverified","mt5_bridge_available",true),
         ("fxtm","FXTM","forex_broker","forex_cfds","MT5 terminal Python bridge; direct API access to confirm","mt5_bridge_available",true),
         ("windsor","Windsor Brokers","forex_broker","forex_cfds","MT5 terminal Python bridge; provider account and entity eligibility required","mt5_bridge_available",true),
@@ -182,11 +182,11 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
             item["adapter_registered"] = json!(registered);
             if registered {
                 item["execution_status"] = json!(match id.as_str() {
-                    "exness" => "native_execution_adapter_registered",
-                    "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "mt5_bridge_adapter_registered",
+                    "exness" => "mt5_bridge_adapter_registered",
+                    "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "mt5_bridge_adapter_registered",
                     _ => "execution_adapter_registered",
                 });
-            } else if matches!(id.as_str(), "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets") {
+            } else if matches!(id.as_str(), "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets") {
                 item["execution_status"] = json!("mt5_bridge_not_configured");
             }
         }
@@ -250,7 +250,7 @@ mod tests {
             assert!(items.iter().any(|item| item["id"] == id));
         }
         let exness = items.iter().find(|item| item["id"] == "exness").unwrap();
-        assert_eq!(exness["execution_status"], "native_execution_adapter_available");
+        assert_eq!(exness["execution_status"], "mt5_bridge_available");
         assert_eq!(exness["execution_ready"], false);
         assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
         for id in ["pepperstone", "ic_markets"] {
