@@ -8,7 +8,7 @@ pub const FACTOR_COUNT: usize = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AssetClass { Forex, Derivative, Stock }
+pub enum AssetClass { Forex, Derivative, Stock, Commodity, Index, FixedIncome, Crypto }
 
 impl AssetClass {
     /// Only canonical instrument metadata may select an asset class. Unmapped
@@ -18,6 +18,10 @@ impl AssetClass {
             crate::market_instrument::MarketClass::Forex => Some(Self::Forex),
             crate::market_instrument::MarketClass::Equity
             | crate::market_instrument::MarketClass::Etf => Some(Self::Stock),
+            crate::market_instrument::MarketClass::Commodity => Some(Self::Commodity),
+            crate::market_instrument::MarketClass::Index => Some(Self::Index),
+            crate::market_instrument::MarketClass::FixedIncome => Some(Self::FixedIncome),
+            crate::market_instrument::MarketClass::CryptoSpot => Some(Self::Crypto),
             value if value.is_derivative() => Some(Self::Derivative),
             _ => None,
         }
@@ -140,7 +144,15 @@ impl ConcurrentWeightBook {
         let instruments: Vec<_> = states.values().cloned().collect();
         let mut counts_by_asset = BTreeMap::new();
         for state in &instruments {
-            let name = match state.key.asset_class { AssetClass::Forex => "forex", AssetClass::Derivative => "derivative", AssetClass::Stock => "stock" };
+            let name = match state.key.asset_class {
+                AssetClass::Forex => "forex",
+                AssetClass::Derivative => "derivative",
+                AssetClass::Stock => "stock",
+                AssetClass::Commodity => "commodity",
+                AssetClass::Index => "index",
+                AssetClass::FixedIncome => "fixed_income",
+                AssetClass::Crypto => "crypto",
+            };
             *counts_by_asset.entry(name.to_owned()).or_insert(0) += 1;
         }
         let active_weighted_instruments = instruments.iter().filter(|state| state.direction != 0 && state.evidence_quality > 0.0).count();
@@ -243,7 +255,10 @@ mod tests {
         assert_eq!(AssetClass::from_market_class(MarketClass::Equity), Some(AssetClass::Stock));
         assert_eq!(AssetClass::from_market_class(MarketClass::Future), Some(AssetClass::Derivative));
         assert_eq!(AssetClass::from_market_class(MarketClass::Option), Some(AssetClass::Derivative));
-        assert_eq!(AssetClass::from_market_class(MarketClass::CryptoSpot), None);
+        assert_eq!(AssetClass::from_market_class(MarketClass::CryptoSpot), Some(AssetClass::Crypto));
+        assert_eq!(AssetClass::from_market_class(MarketClass::Commodity), Some(AssetClass::Commodity));
+        assert_eq!(AssetClass::from_market_class(MarketClass::Index), Some(AssetClass::Index));
+        assert_eq!(AssetClass::from_market_class(MarketClass::FixedIncome), Some(AssetClass::FixedIncome));
         assert_eq!(AssetClass::from_market_class(MarketClass::Etf), Some(AssetClass::Stock));
     }
 
