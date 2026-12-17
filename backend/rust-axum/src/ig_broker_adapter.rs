@@ -156,7 +156,10 @@ impl BrokerAdapter for IgBrokerAdapter {
                 let instruments = payload.get("instruments").and_then(serde_json::Value::as_array)
                     .ok_or_else(|| ContractError::Broker("IG category instrument response omitted instruments".into()))?;
                 for instrument in instruments {
-                    if instrument.get("otcTradeable").and_then(serde_json::Value::as_bool) == Some(false) { continue; }
+                    if instrument.get("otcTradeable").and_then(serde_json::Value::as_bool) != Some(true) { continue; }
+                    let instrument_type=instrument.get("instrumentType").and_then(serde_json::Value::as_str).unwrap_or_default();
+                    // Only include IG classes whose canonical metadata is normalized below.
+                    if !matches!(instrument_type,"CURRENCIES"|"SHARES"){continue;}
                     if let Some(epic) = instrument.get("epic").and_then(serde_json::Value::as_str) {
                         if !epic.is_empty() && epic.len() <= 30 { epics.insert(epic.to_owned()); }
                     }
