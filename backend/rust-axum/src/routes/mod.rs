@@ -26,6 +26,96 @@ where
 }
 
 
+/// Validate a broker account's native contract and submit its fresh quote to the
+/// same canonical instrument registry and state-paced ingestion path used by
+/// exchange streams. This is read-only market data; it never dispatches orders.
+async fn ingest_broker_account_quote_into_engine(
+    state: &AppState,
+    broker_id: &str,
+    spec: &crate::broker_contract::InstrumentSpec,
+    quote: &crate::broker_contract::BrokerQuote,
+) -> bool {
+    use axum::response::IntoResponse as _;
+    let market_class = match spec.asset_class {
+        crate::broker_contract::AssetClass::Forex => crate::market_instrument::MarketClass::Forex,
+        crate::broker_contract::AssetClass::Equity => crate::market_instrument::MarketClass::Equity,
+        crate::broker_contract::AssetClass::Etf => crate::market_instrument::MarketClass::Etf,
+        // Do not guess derivative terms or relabel CFDs/other contracts.
+        _ => return false,
+    };
+    if spec.validate().is_err()
+        || quote.broker_id != broker_id
+        || quote.instrument_id != spec.broker_symbol
+        || quote.bid <= Decimal::ZERO
+        || quote.ask < quote.bid
+    {
+        return false;
+    }
+    let native_symbol = format!("{}_{}", spec.broker_symbol, broker_id.to_ascii_uppercase());
+    let definition = crate::market_instrument::InstrumentDefinition {
+        instrument_id: format!("broker:{}:{}", broker_id, spec.instrument_id),
+        market_class,
+        venue_id: broker_id.to_owned(),
+        native_symbol: native_symbol.clone(),
+        underlying_instrument_id: None,
+        base_currency: spec.base_currency.clone(),
+        quote_currency: spec.quote_currency.clone(),
+        settlement_currency: spec.settlement_currency.clone(),
+        contract_multiplier: spec.contract_multiplier,
+        tick_size: spec.tick_size,
+        quantity_step: spec.quantity_step,
+        expiry_ts_ms: None,
+        strike_price: None,
+        option_right: None,
+        settlement_type: None,
+    };
+    if definition.validate().is_err() { return false; }
+
+    let token = match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
+        Ok(value) if value.len() >= 32 && !value.trim().is_empty() => value,
+        _ => return false,
+    };
+    let mut headers = axum::http::HeaderMap::new();
+    let Ok(header_value) = token.parse::<axum::http::HeaderValue>() else { return false; };
+    headers.insert("x-qoin-ledger-maintenance-token", header_value);
+
+    let registered = crate::handlers::put_market_instrument_definition(
+        axum::extract::State(state.clone()),
+        headers.clone(),
+        axum::Json(definition),
+    ).await.into_response();
+    if !registered.status().is_success() { return false; }
+
+    let bid = quote.bid.to_string().parse::<f64>().unwrap_or(0.0);
+    let ask = quote.ask.to_string().parse::<f64>().unwrap_or(0.0);
+    let midpoint = (bid + ask) / 2.0;
+    let event = MarketEvent {
+        event_id: format!("broker_quote:{}:{}:{}:{}:{}", broker_id, native_symbol,
+            quote.observed_at_ms, bid, ask),
+        venue: broker_id.to_owned(),
+        symbol: native_symbol,
+        event_type: "book".to_owned(),
+        ts_ms: quote.observed_at_ms,
+        price: Some(midpoint),
+        size: None,
+        side: None,
+        bid: Some(bid),
+        ask: Some(ask),
+        bid_size: None,
+        ask_size: None,
+        funding_rate: None,
+        open_interest: None,
+        liquidation_side: None,
+    };
+    if validate_event(&event).is_err() { return false; }
+    let ingested = crate::handlers::ingest(
+        axum::extract::State(state.clone()),
+        headers,
+        axum::Json(event),
+    ).await.into_response();
+    ingested.status().is_success()
+}
+
 /// Refresh the selected broker account's own instrument catalogue and quote cache.
 /// Catalogue identity is scoped by owner + broker + account; quotes are never shared
 /// between users or accounts. This is market-data work only and cannot submit orders.
@@ -135,6 +225,7 @@ async fn refresh_broker_account_instrument_quotes(
         .map(|symbol| {
             let adapter = adapter.clone();
             let quotes = quotes.clone();
+            let state = state.clone();
             let owner = owner.clone();
             let broker = broker.clone();
             let account = account.clone();
@@ -185,6 +276,16 @@ async fn refresh_broker_account_instrument_quotes(
                     filter, update,
                     Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
                 ).await.is_ok();
+                if stored {
+                    let ingested = ingest_broker_account_quote_into_engine(
+                        &state, &broker, &spec, &quote,
+                    ).await;
+                    if !ingested {
+                        tracing::debug!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                            instrument=%symbol,
+                            "fresh broker quote cached but canonical engine ingestion did not accept it");
+                    }
+                }
                 (symbol, stored)
             }
         })
