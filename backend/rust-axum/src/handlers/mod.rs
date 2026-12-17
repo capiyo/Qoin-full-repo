@@ -4447,25 +4447,85 @@ pub(crate) async fn ingest(
                                     ) {
                                         let entry_windows =
                                             session.ring.windows.iter().cloned().collect::<Vec<_>>();
-                                        let position_result = if let Some(adaptive) = market_mechanics_decision.as_ref() {
-                                            let observed_features = adaptive.get("feature_values")
+                                        if let Some(adaptive) = market_mechanics_decision.as_ref() {
+                                            let feature_keys = adaptive.get("feature_names")
                                                 .and_then(serde_json::Value::as_array)
-                                                .map(|values| values.iter().filter_map(serde_json::Value::as_f64)
-                                                    .collect::<Vec<_>>())
+                                                .map(|items| items.iter().filter_map(serde_json::Value::as_str)
+                                                    .map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+                                            let feature_values = adaptive.get("feature_values")
+                                                .and_then(serde_json::Value::as_array)
+                                                .map(|items| items.iter().map(serde_json::Value::as_f64).collect::<Vec<_>>())
                                                 .unwrap_or_default();
-                                            crate::state_paced::position_from_adaptive_entry(
-                                                &session.session_id,
-                                                &session.venue,
-                                                &session.symbol,
-                                                window_end_ms,
-                                                "adaptive-mechanics-v1",
-                                                entry_signal,
-                                                mark_price,
-                                                &observed_features,
-                                                risk,
-                                            )
+                                            let contributions = adaptive.get("directional_contributions")
+                                                .and_then(serde_json::Value::as_array)
+                                                .map(|items| items.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>())
+                                                .unwrap_or_default();
+                                            let fingerprint = adaptive.get("schema_fingerprint")
+                                                .and_then(serde_json::Value::as_str).unwrap_or_default();
+                                            let observed_at_ms = adaptive.get("event_time_cutoff_ms")
+                                                .and_then(serde_json::Value::as_i64).unwrap_or(window_end_ms.saturating_sub(1));
+                                            if feature_keys.is_empty()
+                                                || feature_values.len() != feature_keys.len()
+                                                || feature_values.iter().any(Option::is_none)
+                                                || contributions.len() != feature_keys.len()
+                                                || fingerprint.is_empty()
+                                            {
+                                                tracing::warn!(session_id=%session.session_id,
+                                                    "adaptive position rejected: incomplete schema-native entry evidence");
+                                            } else {
+                                                let values = feature_values.into_iter().flatten().collect::<Vec<_>>();
+                                                let snapshot = crate::state_paced::DynamicPositionWindow {
+                                                    schema_fingerprint: fingerprint.to_owned(),
+                                                    dimension_count: feature_keys.len(),
+                                                    feature_keys,
+                                                    feature_values: values.iter().copied().map(Some).collect(),
+                                                    directional_contributions: contributions,
+                                                    window_start_ms: window_end_ms.saturating_sub(config.window_ms),
+                                                    window_end_ms,
+                                                    observed_at_ms: observed_at_ms.clamp(
+                                                        window_end_ms.saturating_sub(config.window_ms),
+                                                        window_end_ms.saturating_sub(1),
+                                                    ),
+                                                };
+                                                let position = crate::state_paced::DynamicPositionRecord {
+                                                    position_id: crate::state_paced::deterministic_position_id(
+                                                        &session.session_id, window_end_ms, "adaptive-mechanics-v1",
+                                                    ),
+                                                    session_id: session.session_id.clone(),
+                                                    venue: session.venue.clone(),
+                                                    symbol: session.symbol.clone(),
+                                                    status: crate::state_paced::PositionStatus::Open,
+                                                    side: match entry_signal.decision {
+                                                        qoin_vector_engine::Decision::Buy => crate::state_paced::PositionSide::Long,
+                                                        qoin_vector_engine::Decision::Sell => crate::state_paced::PositionSide::Short,
+                                                        _ => crate::state_paced::PositionSide::Long,
+                                                    },
+                                                    execution_mode: "decision_only".to_owned(),
+                                                    entry_price: mark_price,
+                                                    last_mark_price: mark_price,
+                                                    size: risk.position_size,
+                                                    entry_score: entry_signal.score,
+                                                    schema_fingerprint: fingerprint.to_owned(),
+                                                    entry_features: values,
+                                                    entry_snapshot: vec![snapshot],
+                                                    opened_at_ms: window_end_ms,
+                                                    stop_loss_bps: risk.stop_loss_bps,
+                                                    max_hold_ms: risk.max_hold_ms,
+                                                    exit_price: None,
+                                                    exit_snapshot: None,
+                                                    exit_reason: None,
+                                                    realized_pnl: None,
+                                                    closed_at_ms: None,
+                                                };
+                                                if position.validate() {
+                                                    session.pending_adaptive_position = Some(position);
+                                                } else {
+                                                    tracing::warn!(session_id=%session.session_id,
+                                                        "adaptive position failed schema validation");
+                                                }
+                                            }
                                         } else {
-                                            crate::state_paced::position_from_entry(
+                                            match crate::state_paced::position_from_entry(
                                                 &session.session_id,
                                                 &session.venue,
                                                 &session.symbol,
@@ -4476,14 +4536,12 @@ pub(crate) async fn ingest(
                                                 &combined_state,
                                                 &entry_windows,
                                                 risk,
-                                            )
-                                        };
-                                        match position_result {
-                                            Ok(position) => new_position = Some(position),
-                                            Err(error) => tracing::warn!(
-                                                error=%error,session_id=%session.session_id,
-                                                "state-paced entry position rejected; decision remains non-executable"
-                                            ),
+                                            ) {
+                                                Ok(position) => new_position = Some(position),
+                                                Err(error) => tracing::warn!(error=%error,
+                                                    session_id=%session.session_id,
+                                                    "state-paced entry position rejected; decision remains non-executable"),
+                                            }
                                         }
                                     }
                                 }
