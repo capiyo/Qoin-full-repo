@@ -473,6 +473,19 @@ impl fmt::Display for ContractError {
 impl std::error::Error for ContractError {}
 
 #[derive(Debug, Clone)]
+fn parse_local_margin_preflight_enabled(value: Option<&str>) -> bool {
+    matches!(
+        value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        Some("1") | Some("true") | Some("yes") | Some("on")
+    )
+}
+
+fn local_margin_preflight_enabled() -> bool {
+    parse_local_margin_preflight_enabled(
+        std::env::var("QOIN_RISK_ENFORCE_LOCAL_MARGIN_PREFLIGHT").ok().as_deref()
+    )
+}
+
 pub struct PortfolioRiskPolicy {
     pub max_risk_fraction: Decimal,
     pub max_order_notional_fraction: Decimal,
@@ -676,7 +689,9 @@ pub fn validate_portfolio_order(
     if !order.reduce_only && notional > notional_cap {
         return Err(ContractError::InvalidOrder("order exceeds account-currency notional budget".into()));
     }
-    if input.required_margin_account_currency > account.available_margin {
+    if local_margin_preflight_enabled()
+        && input.required_margin_account_currency > account.available_margin
+    {
         return Err(ContractError::InvalidOrder("insufficient available margin in broker account".into()));
     }
     if !order.reduce_only && projected_gross_exposure > leverage_cap {
@@ -1372,6 +1387,14 @@ mod tests {
             open_positions: 2, pending_orders: 0, observed_at_ms: 1,
         };
         assert_eq!(account.current_daily_loss().unwrap(), d("1500"));
+    }
+
+    #[test]
+    fn local_margin_preflight_is_disabled_by_default_and_configurable() {
+        assert!(!parse_local_margin_preflight_enabled(None));
+        assert!(parse_local_margin_preflight_enabled(Some("true")));
+        assert!(parse_local_margin_preflight_enabled(Some("1")));
+        assert!(!parse_local_margin_preflight_enabled(Some("false")));
     }
 
     #[test]
