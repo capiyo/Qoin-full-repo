@@ -487,3 +487,104 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
   }
 }
 
+
+
+/* Final visibility contract: keep the four-tab dock available on desktop,
+   Tauri, mobile and account/profile routes. */
+#root .qoin-shell > .floating-navigation {
+  position: fixed !important;
+  z-index: 9999 !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  width: min(304px, calc(100vw - 24px)) !important;
+  max-width: calc(100vw - 24px) !important;
+  height: 58px !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transform: translateX(-50%) !important;
+}
+#root .qoin-shell > .floating-navigation.home-chrome-hidden,
+#root .qoin-shell > .floating-navigation.home-chrome-visible {
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transform: translateX(-50%) !important;
+}
+
+/* Keep Archive content scrollable while removing the visible scrollbars. */
+#root .qoin-shell :is(.desktop-archive-column, .desktop-archive-list, .qoin-home-lists, .qoin-home-carousel, .qoin-home-slide) {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+#root .qoin-shell :is(.desktop-archive-column, .desktop-archive-list, .qoin-home-lists, .qoin-home-carousel, .qoin-home-slide)::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* Guest profile preview: show useful sample details as a vertical list. */
+#root .qoin-shell .qoin-workspace > .funspot-profile-page {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+#root .qoin-shell .funspot-profile-page::-webkit-scrollbar {
+  display: none !important;
+}
+#root .qoin-shell .funspot-profile-page > .demo-profile-section {
+  flex: 0 0 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 10px 12px !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-summary > strong {
+  display: block !important;
+  font-size: 11px !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-bio {
+  margin: 4px 0 0 !important;
+  font-size: 11px !important;
+  line-height: 1.45 !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-detail-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-detail {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding: 7px 0 !important;
+  border-top: 1px solid #2B3139 !important;
+  font-size: 10px !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-detail > span {
+  color: #848E9C !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-detail small {
+  color: #F0B90B !important;
+  font-size: 8px !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-detail > strong {
+  max-width: 62% !important;
+  color: #EAECEF !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  text-align: right !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-interests {
+  flex-direction: column !important;
+  gap: 4px !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-interests > strong {
+  max-width: none !important;
+  text-align: left !important;
+}
