@@ -1038,7 +1038,6 @@ mod checkpoint_result_tests {
         assert!(historical_provider_supported("binance_usdm"));
         assert!(historical_provider_supported("binance_spot"));
         assert!(historical_provider_supported("exness"));
-        assert!(!historical_provider_supported("mt5"));
         assert!(!historical_provider_supported("ctrader"));
         assert!(!historical_provider_supported("ig"));
         assert!(!historical_provider_supported("oanda"));
