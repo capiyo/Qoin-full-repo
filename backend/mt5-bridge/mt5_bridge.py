@@ -619,7 +619,6 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
     try:
         protective_stop_decimal = Decimal(str(protective_stop))
         quantity = Decimal(str(order.get("quantity", "0")))
-        minimum_volume = Decimal("0")
     except Exception as error:
         raise ValueError("protective stop and quantity must be valid decimal values") from error
     if not protective_stop_decimal.is_finite() or protective_stop_decimal <= 0:
@@ -677,6 +676,20 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
             raise ValueError("pending order requires a finite positive limit/stop price")
     else:
         raise ValueError("unsupported order type")
+
+    execution_reference_price = Decimal(str(stop_limit_price if stop_limit_price is not None else price))
+    point = Decimal(str(getattr(info, "point", 0) or 0))
+    tick_size = Decimal(str(getattr(info, "trade_tick_size", 0) or info.point))
+    minimum_stop_distance = point * Decimal(str(getattr(info, "trade_stops_level", 0) or 0))
+    if (not execution_reference_price.is_finite() or execution_reference_price <= 0
+            or not point.is_finite() or point <= 0
+            or not tick_size.is_finite() or tick_size <= 0
+            or not minimum_stop_distance.is_finite() or minimum_stop_distance < 0
+            or protective_stop_decimal % tick_size != 0
+            or (side == "buy" and protective_stop_decimal >= execution_reference_price)
+            or (side == "sell" and protective_stop_decimal <= execution_reference_price)
+            or abs(execution_reference_price - protective_stop_decimal) < minimum_stop_distance):
+        raise ValueError("native protective stop must be tick-aligned, on the loss side, and outside broker stop distance")
 
     comment = comment_for(client_id)
     magic = magic_for(client_id)
