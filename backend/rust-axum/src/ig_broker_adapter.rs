@@ -352,6 +352,7 @@ impl BrokerAdapter for IgBrokerAdapter {
     async fn authorize_account(
         &self, owner_uid: &str, account_id: &str,
         _environment: &crate::broker_env::BrokerEnvironment,
+        _database: &mongodb::Database,
     ) -> Result<(), ContractError> {
         if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
             return Err(ContractError::InvalidAccount("verified owner and IG account are required".into()));
