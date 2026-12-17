@@ -73,16 +73,14 @@ impl BinanceUsdmBrokerAdapter {
     }
 
     fn provider_client_order_id(value: &str) -> Result<String, ContractError> {
-        if value.trim().is_empty() || value.len() > 256 {
-            return Err(ContractError::InvalidOrder("client_order_id must contain 1-256 characters".into()));
-        }
-        if value.len() <= 36
-            && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b':' | b'/' | b'_' | b'-'))
+        if value.is_empty() || value.len() > 36
+            || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b':' | b'/' | b'_' | b'-'))
         {
-            return Ok(value.to_owned());
+            return Err(ContractError::InvalidOrder(
+                "Binance USD-M client_order_id must be 1-36 characters using letters, digits, '.', ':', '/', '_' or '-'".into(),
+            ));
         }
-        let digest = Sha256::digest(value.as_bytes());
-        Ok(format!("Q{}", hex::encode(&digest[..16])))
+        Ok(value.to_owned())
     }
 
     fn stop_client_order_id(value: &str) -> String {
@@ -865,13 +863,10 @@ mod tests {
 
     #[test]
     fn provider_client_order_id_is_deterministic_and_binance_compatible() {
-        let original = "decision:owner:account:".to_owned() + &"x".repeat(80);
-        let first = BinanceUsdmBrokerAdapter::provider_client_order_id(&original).unwrap();
-        let second = BinanceUsdmBrokerAdapter::provider_client_order_id(&original).unwrap();
-        assert_eq!(first, second);
-        assert!(first.len() <= 36);
-        assert!(first.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b':' | b'/' | b'_' | b'-')));
-        assert_eq!(BinanceUsdmBrokerAdapter::provider_client_order_id("decision-1").unwrap(), "decision-1");
+        let original = "QO_8f1c2d3e4a5b6c7d8e9f001122334455";
+        assert_eq!(BinanceUsdmBrokerAdapter::provider_client_order_id(original).unwrap(), original);
+        assert!(BinanceUsdmBrokerAdapter::provider_client_order_id("invalid client id").is_err());
+        assert!(BinanceUsdmBrokerAdapter::provider_client_order_id(&"x".repeat(37)).is_err());
     }
 
     #[test]
