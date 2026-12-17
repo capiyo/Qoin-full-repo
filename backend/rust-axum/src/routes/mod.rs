@@ -206,7 +206,59 @@ async fn ingest_broker_account_quote_into_engine(
         headers,
         axum::Json(event),
     ).await.into_response();
-    ingested.status().is_success()
+    let status = ingested.status();
+    let Ok(body) = axum::body::to_bytes(ingested.into_body(), 64 * 1024).await else {
+        return false;
+    };
+    canonical_broker_quote_ingestion_accepted(status, &body)
+}
+
+fn canonical_broker_quote_ingestion_accepted(
+    http_status: axum::http::StatusCode,
+    body: &[u8],
+) -> bool {
+    if !http_status.is_success() {
+        return false;
+    }
+    let Ok(payload) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return false;
+    };
+    // A 200 response can also mean a duplicate or out-of-order event was
+    // ignored. Duplicates are safe only because this quote's event ID binds
+    // provider, native symbol, source timestamp, bid and ask; late events
+    // must never receive the canonical-ingestion marker.
+    matches!(
+        payload.get("status").and_then(serde_json::Value::as_str),
+        Some("accepted" | "duplicate_ignored")
+    )
+}
+
+#[cfg(test)]
+mod broker_quote_ingestion_response_tests {
+    use super::canonical_broker_quote_ingestion_accepted;
+    use axum::http::StatusCode;
+
+    #[test]
+    fn canonical_quote_ingestion_requires_an_accepted_or_exact_duplicate_event() {
+        assert!(canonical_broker_quote_ingestion_accepted(
+            StatusCode::OK, br#"{"status":"accepted"}"#
+        ));
+        assert!(canonical_broker_quote_ingestion_accepted(
+            StatusCode::OK, br#"{"status":"duplicate_ignored"}"#
+        ));
+        assert!(!canonical_broker_quote_ingestion_accepted(
+            StatusCode::OK, br#"{"status":"late_event_ignored"}"#
+        ));
+        assert!(!canonical_broker_quote_ingestion_accepted(
+            StatusCode::OK, br#"{"status":"rejected"}"#
+        ));
+        assert!(!canonical_broker_quote_ingestion_accepted(
+            StatusCode::OK, br#"not-json"#
+        ));
+        assert!(!canonical_broker_quote_ingestion_accepted(
+            StatusCode::BAD_REQUEST, br#"{"status":"accepted"}"#
+        ));
+    }
 }
 
 /// Refresh the selected broker account's own instrument catalogue and quote cache.
