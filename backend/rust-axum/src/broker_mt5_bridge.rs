@@ -285,6 +285,21 @@ impl BrokerAdapter for Mt5BridgeAdapter {
             .await?.ok_or_else(|| ContractError::Broker("MT5 account snapshot missing".into()))
     }
 
+    async fn discover_instruments(
+        &self, owner_uid: &str, account_id: &str,
+    ) -> Result<Vec<String>, ContractError> {
+        let mut symbols = self.list_symbols(owner_uid, account_id).await?;
+        let mut seen = std::collections::HashSet::new();
+        symbols.retain(|symbol| {
+            let value = symbol.trim();
+            !value.is_empty() && value.len() <= 32
+                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+                && seen.insert(value.to_ascii_uppercase())
+        });
+        symbols.truncate(2_000);
+        Ok(symbols)
+    }
+
     async fn instrument_spec(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<InstrumentSpec, ContractError> {
