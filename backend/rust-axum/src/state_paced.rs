@@ -1019,27 +1019,63 @@ impl<const D: usize> SessionState<D> {
             }
             previous_end = Some(window.window_end_ms);
         }
+        if let Some(ring) = &self.adaptive_ring {
+            if ring.capacity == 0 || ring.capacity > DEFAULT_RING_CAPACITY
+                || ring.windows.len() > ring.capacity || ring.dimension_count == 0
+                || ring.schema_fingerprint.trim().is_empty()
+            {
+                return Err("invalid adaptive dynamic ring identity or bounds");
+            }
+            let mut previous_start = None;
+            for window in &ring.windows {
+                if window.schema_fingerprint != ring.schema_fingerprint
+                    || window.dimension_count != ring.dimension_count
+                    || window.mean.len() != ring.dimension_count
+                    || window.co_moment.len() != ring.dimension_count.saturating_mul(ring.dimension_count)
+                    || window.window_end_ms <= window.window_start_ms
+                    || window.mean.iter().chain(&window.co_moment).any(|value| !value.is_finite())
+                    || window.first_observation_ms.is_some_and(|timestamp| timestamp < window.window_start_ms || timestamp >= window.window_end_ms)
+                    || window.last_observation_ms.is_some_and(|timestamp| timestamp < window.window_start_ms || timestamp >= window.window_end_ms)
+                    || window.first_observation_ms.zip(window.last_observation_ms).is_some_and(|(first,last)| last < first)
+                    || previous_start.is_some_and(|start| window.window_start_ms <= start)
+                {
+                    return Err("invalid adaptive dynamic window history");
+                }
+                previous_start = Some(window.window_start_ms);
+            }
+            if let Some(checkpoint) = &self.adaptive_in_progress {
+                DynamicMomentAccumulator::from_checkpoint(
+                    checkpoint, &ring.schema_fingerprint, ring.dimension_count, checkpoint.window_end_ms,
+                )?;
+            }
+        } else if self.adaptive_in_progress.is_some() {
+            return Err("adaptive accumulator exists without its discovered schema ring");
+        }
         MomentAccumulator::<D>::from_checkpoint(&self.in_progress, self.in_progress.window_end_ms)?;
         if self.last_committed_window_end_ms.is_some_and(|end| {
             self.in_progress.window_start_ms != end || self.in_progress.window_end_ms <= end
         }) {
             return Err("in-progress window does not follow the last committed window");
         }
-        if self.rolling_state.last_event_ts_ms != self.in_progress.last_observation_ms {
-            return Err("rolling state and in-progress accumulator cursors disagree");
-        }
-        if let Some(last_event_ms) = self.rolling_state.last_event_ts_ms {
-            if last_event_ms < self.in_progress.window_start_ms
-                || last_event_ms >= self.in_progress.window_end_ms
-            {
-                return Err("rolling state timestamp is outside the in-progress window");
+        if self.adaptive_ring.is_none() {
+            if self.rolling_state.last_event_ts_ms != self.in_progress.last_observation_ms {
+                return Err("rolling state and in-progress accumulator cursors disagree");
+            }
+            if let Some(last_event_ms) = self.rolling_state.last_event_ts_ms {
+                if last_event_ms < self.in_progress.window_start_ms
+                    || last_event_ms >= self.in_progress.window_end_ms
+                {
+                    return Err("rolling state timestamp is outside the in-progress window");
+                }
             }
         }
-        if let (Some(end), Some(last_window)) =
-            (self.last_committed_window_end_ms, self.ring.windows.back())
-        {
-            if last_window.window_end_ms != end {
-                return Err("ring tail and committed-window cursor disagree");
+        if self.adaptive_ring.is_none() {
+            if let (Some(end), Some(last_window)) =
+                (self.last_committed_window_end_ms, self.ring.windows.back())
+            {
+                if last_window.window_end_ms != end {
+                    return Err("ring tail and committed-window cursor disagree");
+                }
             }
         }
         if let Some(pending) = &self.pending_decision {
@@ -1056,7 +1092,7 @@ impl<const D: usize> SessionState<D> {
                 || position.position_id.trim().is_empty()
                 || !(position.s_entry.len() == D
                     || self.adaptive_ring.as_ref().is_some_and(|ring|
-                        position.s_entry.len() <= ring.dimension_count && ring.dimension_count > 0))
+                        !position.s_entry.is_empty() && position.s_entry.len() <= ring.dimension_count && ring.dimension_count > 0))
                 || position.s_entry.iter().any(|value| !value.is_finite())
                 || !position.entry_price.is_finite()
                 || position.entry_price <= 0.0
