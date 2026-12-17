@@ -1,6 +1,20 @@
-# Qoin broker provider scope and implementation status
+# Funspot broker provider scope and implementation status
 
-Updated: 2026-12-01  
+Updated: 2026-12-17
+
+## Current implementation status (authoritative after MT5 removal)
+
+The Windows MT5 terminal bridge has been removed from the active codebase, runtime, routes, worker startup, and backtest-session dispatch. No broker requires a Windows VPS as part of Funspot's normal runtime. Historical MT5 sections below are archival notes and do not describe current code.
+
+- **Exness:** native signed Trader API client and account-scoped encrypted credential flow exist. Native order-open, close, and active-order amendment HTTP methods exist, and transaction events are persisted. However, there is no registered generic BrokerAdapter for Exness yet; the account diagnostics endpoint correctly reports execution_adapter_available=false. Do not enable live execution through the generic order gateway.
+- **IG:** native OAuth/session, account authorization, instrument discovery, quote snapshots and Lightstreamer quote streaming exist. Account valuation, margin, submit, order status, cancellation, position inventory and protection methods are not complete; the adapter returns Unsupported for execution.
+- **cTrader:** OAuth/token and account/instrument/quote adapter foundation exists. Generic order submission and cancellation currently return Unsupported; it is not a live execution connection.
+- **Binance Spot:** native market-data adapter only; generic live execution is not complete.
+- **OANDA and other listed brokers:** catalogue/scaffold entries only unless explicitly confirmed by a concrete registered adapter and implemented capability methods. No direct execution API should be advertised as connected merely because a broker is listed.
+- **Backtesting:** replay and state-paced engines consume normalized historical event datasets and do not call the broker execution registry. The retired MT5 session provider has been removed. Broker execution connections are not a prerequisite for backtesting.
+
+Live order dispatch remains fail-closed. Tests and verification must use mocks or provider demo/sandbox environments only; never submit real-money orders during tests.
+
 Source of truth: `backend/rust-axum/src/broker_catalogue.rs`, `broker_adapter_skeleton.rs`, `broker_contract.rs`, `broker_env.rs`, and `backend/config/brokers.json` (selection-policy reference).
 
 ## Selected provider scope
