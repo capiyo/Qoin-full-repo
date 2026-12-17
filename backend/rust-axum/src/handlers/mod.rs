@@ -3889,6 +3889,12 @@ pub(crate) async fn ingest(
                                                                 tracing::warn!(error=%error,
                                                                     instrument_id=%definition.instrument_id,
                                                                     "adaptive live observation rejected");
+                                                                market_mechanics_action = Some("WAIT".to_owned());
+                                                                market_mechanics_decision = Some(serde_json::json!({
+                                                                    "action":"neutral",
+                                                                    "reason":"adaptive learner could not accept the completed provider window",
+                                                                    "schema_fingerprint":schema.schema_fingerprint
+                                                                }));
                                                             } else {
                                                                 match mongodb::bson::to_document(&learner) {
                                                                     Ok(learner_doc) => {
