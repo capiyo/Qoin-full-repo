@@ -791,3 +791,34 @@ body > .qoin-vector-modal-backdrop,
 body > .qoin-vector-modal-backdrop * {
   font-family: var(--fs-font, "DM Sans", ui-sans-serif, system-ui, sans-serif) !important;
 }
+
+
+/* Profile is a viewport-fitted surface, never an independently scrolling pane.
+   Apply this to both the desktop profile rail and the standalone Profile route. */
+#root .qoin-shell .qoin-workspace > .desktop-profile-column,
+#root .qoin-shell .qoin-workspace > .funspot-profile-page {
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+#root .qoin-shell .qoin-workspace > .desktop-profile-column::-webkit-scrollbar,
+#root .qoin-shell .qoin-workspace > .funspot-profile-page::-webkit-scrollbar,
+#root .qoin-shell .funspot-profile-page *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+#root .qoin-shell .qoin-workspace > .desktop-profile-column {
+  box-sizing: border-box !important;
+  flex: 0 0 auto !important;
+  align-self: stretch !important;
+}
+#root .qoin-shell .qoin-workspace > .funspot-profile-page {
+  box-sizing: border-box !important;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
+}
