@@ -4180,23 +4180,80 @@ pub(crate) async fn ingest(
                                 })));
                             }
                         };
-                        // A trade-direction decision is eligible only when the
-                        // profile-specific kernel independently agrees. Missing
-                        // canonical metadata, incomplete feature coverage, stale
-                        // spread, or a neutral profile result all fail closed.
-                        let profile_action = market_mechanics_action.as_deref().unwrap_or("WAIT");
-                        let profile_agrees = matches!(
-                            (profile_action, signal.decision),
-                            ("BUY", qoin_vector_engine::Decision::Buy)
-                                | ("SELL", qoin_vector_engine::Decision::Sell)
-                        );
-                        if !profile_agrees {
+                        // Adaptive Mechanics is the directional authority. The
+                        // legacy seven-force calculation remains only as a temporary
+                        // compatibility shell for the existing risk/position record
+                        // contract; it cannot veto or reverse an adaptive direction.
+                        let adaptive = market_mechanics_decision.as_ref()
+                            .and_then(|value| serde_json::from_value::<
+                                crate::adaptive_mechanics::AdaptiveMechanicsDecision
+                            >(value.clone()).ok());
+                        let adaptive_action = market_mechanics_action.as_deref().unwrap_or("WAIT");
+                        if let Some(adaptive) = adaptive {
+                            signal.decision = match adaptive_action {
+                                "BUY" => qoin_vector_engine::Decision::Buy,
+                                "SELL" => qoin_vector_engine::Decision::Sell,
+                                _ => qoin_vector_engine::Decision::Wait,
+                            };
+                            signal.action = match signal.decision {
+                                qoin_vector_engine::Decision::Buy => "buy",
+                                qoin_vector_engine::Decision::Sell => "sell",
+                                _ => "wait",
+                            }.to_owned();
+                            signal.score = adaptive.score;
+                            signal.alignment = adaptive.score.abs();
+                            signal.active_force_count = adaptive.availability.iter()
+                                .filter(|available| **available).count();
+                            signal.strategy_version = "adaptive-mechanics-v1".to_owned();
+                            signal.config_fingerprint = adaptive.schema_fingerprint.clone();
+                            signal.reject_reason = (signal.decision == qoin_vector_engine::Decision::Wait)
+                                .then_some(qoin_vector_engine::RejectReason::Misaligned);
+                            signal.rationale = adaptive.reason.clone();
+                            signal.feature_names = adaptive.feature_names.clone();
+                            signal.raw_inputs = adaptive.feature_names.iter().enumerate()
+                                .filter_map(|(index, key)| adaptive.feature_values.get(index)
+                                    .and_then(|value| *value).map(|value| (key.clone(), value)))
+                                .collect();
+                            signal.features = signal.raw_inputs.clone();
+                            signal.attention = adaptive.attention.clone();
+                            signal.attend = adaptive.attention.clone();
+                            signal.attended_features = adaptive.attended_features.clone();
+                            signal.decision_vector = [adaptive.score.max(0.0), (-adaptive.score).max(0.0)];
+                            signal.pulse = signal.decision_vector;
+                            signal.magnitude = adaptive.score.abs();
+                            signal.interaction_contribution = 0.0;
+                            signal.feature_trace = adaptive.feature_names.iter().enumerate()
+                                .map(|(index, name)| {
+                                    let value = adaptive.feature_values.get(index)
+                                        .and_then(|value| *value).unwrap_or(0.0);
+                                    let attended = adaptive.attended_features.get(index).copied().unwrap_or(0.0);
+                                    let contribution = adaptive.directional_contributions.get(index).copied().unwrap_or(0.0);
+                                    let directional_weight = if attended.abs() > f64::EPSILON {
+                                        contribution / attended
+                                    } else { 0.0 };
+                                    qoin_vector_engine::FeatureTrace {
+                                        name: name.clone(),
+                                        raw_value: value,
+                                        transform: "adaptive_provider_normalized".to_owned(),
+                                        scale: 1.0,
+                                        normalized_value: value,
+                                        clamped_value: value,
+                                        selected: adaptive.availability.get(index).copied().unwrap_or(false),
+                                        attended_value: attended,
+                                        bullish_weight: if directional_weight > 0.0 { directional_weight } else { 0.0 },
+                                        bearish_weight: if directional_weight < 0.0 { -directional_weight } else { 0.0 },
+                                        bullish_weighted_term: contribution.max(0.0),
+                                        bearish_weighted_term: (-contribution).max(0.0),
+                                        directional_weight,
+                                        directional_contribution: contribution,
+                                        interaction_contribution: attended - value,
+                                    }
+                                }).collect();
+                        } else {
                             signal.decision = qoin_vector_engine::Decision::Wait;
                             signal.action = "wait".to_owned();
                             signal.reject_reason = Some(qoin_vector_engine::RejectReason::Misaligned);
-                            signal.rationale = format!(
-                                "WAIT: market-specific mechanics gate returned {profile_action}; canonical seven-variable coverage and directional agreement are required."
-                            );
+                            signal.rationale = "WAIT: adaptive provider decision is unavailable.".to_owned();
                         }
                         decision_json = serde_json::to_value(&signal).unwrap_or_default();
                         if let Err(error) = crate::state_paced::normalize_bson_json_numbers(&mut decision_json) {
