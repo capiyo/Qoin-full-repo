@@ -1,0 +1,1 @@
+//! Binance USD-M adapter entry point. Replaced by the tested native implementation in the adapter task.\npub use crate::broker_adapter_skeleton::BinanceUsdmAdapter;\n
