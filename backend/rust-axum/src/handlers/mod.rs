@@ -3567,6 +3567,7 @@ pub(crate) async fn ingest(
             pending_position: None,
             adaptive_ring: None,
             adaptive_in_progress: None,
+            pending_adaptive_position: None,
         }
     });
 
