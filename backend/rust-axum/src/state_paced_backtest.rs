@@ -891,6 +891,22 @@ fn adaptive_schema_for_profile(
         .map_err(|error| format!("adaptive backtest schema discovery failed: {error}"))
 }
 
+/// Shared causal feature extraction boundary for live ingestion and historical replay.
+/// Both paths must consume this exact provider-derived schema and snapshot.
+pub(crate) fn adaptive_profile_window(
+    event: &MarketEvent,
+    state: &SymbolState,
+    profile: qoin_vector_engine::MarketProfile,
+    instrument_id: &str,
+    venue_id: &str,
+) -> Result<(crate::adaptive_mechanics::AdaptiveVariableSchema, AdaptiveWindowSnapshot), String> {
+    let schema = adaptive_schema_for_profile(profile, instrument_id, venue_id, &event.symbol)?;
+    let market_snapshot = build_market_profile_snapshot(event, state, profile, instrument_id, venue_id)
+        .map_err(|error| format!("adaptive provider feature extraction failed: {error}"))?;
+    let snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
+    Ok((schema, snapshot))
+}
+
 fn adaptive_snapshot_from_market_snapshot(
     snapshot: qoin_vector_engine::MarketMechanicsSnapshot,
 ) -> Result<AdaptiveWindowSnapshot, String> {
@@ -957,10 +973,12 @@ fn decision_from_boundary(
     };
     let adaptive_mechanics = match (market_profile, instrument_id, adaptive_schema, adaptive_relationships.as_deref_mut()) {
         (Some(profile), Some(instrument_id), Some(schema), Some(relationships)) => {
-            let market_snapshot = build_market_profile_snapshot(
+            let (discovered_schema, snapshot) = adaptive_profile_window(
                 event, rolling_state, profile, instrument_id, &event.venue,
-            ).map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
-            let snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
+            )?;
+            if discovered_schema.schema_fingerprint != schema.schema_fingerprint {
+                return Err("adaptive replay schema differs from the live provider-derived schema".to_owned());
+            }
             if relationships.first_window_start_ms.is_none() {
                 relationships.first_window_start_ms = Some(started_at_ms);
             }
