@@ -79,8 +79,8 @@ pub(crate) async fn create(
     let intents = state.database.collection::<Document>("broker_funding_transfers");
     if let Some(existing) = intents.find_one(doc! {"owner_uid": &uid, "idempotency_key": key}, None)
         .await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
-        if existing.get_str("broker_id").ok() != Some(&request.broker_id)
-            || existing.get_str("account_id").ok() != Some(&request.account_id)
+        if existing.get_str("broker_id").ok() != Some(request.broker_id.as_str())
+            || existing.get_str("account_id").ok() != Some(request.account_id.as_str())
             || existing.get_i64("amount_kes").ok() != Some(request.amount_kes) {
             return Err(StatusCode::CONFLICT);
         }
@@ -102,7 +102,7 @@ pub(crate) async fn create(
         "owner_uid": &uid,
         "broker_id": &request.broker_id,
         "account_id": &request.account_id,
-        "account_name": account.get_str("account_name").unwrap_or(&request.account_id),
+        "account_name": account.get_str("account_name").unwrap_or(request.account_id.as_str()),
         "amount_kes": request.amount_kes,
         "source": "qoin_wallet",
         "status": "manual_required",
