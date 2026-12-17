@@ -12,6 +12,8 @@ pub struct Config {
     pub environment: Environment,
     pub base_url: &'static str,
     pub recv_window_ms: u64,
+    pub leverage: u32,
+    pub margin_type: &'static str,
 }
 
 impl Config {
@@ -43,7 +45,25 @@ impl Config {
         if !(1..=60_000).contains(&recv_window_ms) {
             return Err("QOIN_BINANCE_USDM_RECV_WINDOW_MS must be between 1 and 60000".into());
         }
-        Ok(Self { environment, base_url, recv_window_ms })
+        let leverage = std::env::var("QOIN_BINANCE_USDM_LEVERAGE")
+            .ok()
+            .map(|value| value.parse::<u32>().map_err(|_| "QOIN_BINANCE_USDM_LEVERAGE must be an integer"))
+            .transpose()?
+            .unwrap_or(1);
+        if !(1..=125).contains(&leverage) {
+            return Err("QOIN_BINANCE_USDM_LEVERAGE must be between 1 and 125".into());
+        }
+        let margin_type = match std::env::var("QOIN_BINANCE_USDM_MARGIN_TYPE")
+            .unwrap_or_else(|_| "ISOLATED".to_owned())
+            .trim()
+            .to_ascii_uppercase()
+            .as_str()
+        {
+            "ISOLATED" => "ISOLATED",
+            "CROSSED" => "CROSSED",
+            _ => return Err("QOIN_BINANCE_USDM_MARGIN_TYPE must be ISOLATED or CROSSED".into()),
+        };
+        Ok(Self { environment, base_url, recv_window_ms, leverage, margin_type })
     }
 
     pub fn is_testnet(&self) -> bool {
@@ -62,6 +82,8 @@ mod tests {
             environment: Environment::Testnet,
             base_url: "https://testnet.binancefuture.com",
             recv_window_ms: 5_000,
+            leverage: 1,
+            margin_type: "ISOLATED",
         };
         let mainnet = Config {
             environment: Environment::Mainnet,
