@@ -159,6 +159,7 @@ pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Q
 
 /// cTrader account discovery uses the official JSON WebSocket protocol, not REST.
 async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access_token:&str)->Result<Json<serde_json::Value>,StatusCode>{
+ use futures_util::{SinkExt,StreamExt};
  use tokio_tungstenite::{connect_async,tungstenite::Message};
  let host=if p.ctrader_environment=="demo" {"demo.ctraderapi.com"} else {"live.ctraderapi.com"};
  let endpoint=format!("wss://{}:5036",host);
@@ -188,7 +189,7 @@ async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access
 
 async fn ctrader_receive_payload<S>(socket:&mut tokio_tungstenite::WebSocketStream<S>,expected:u64)->Result<serde_json::Value,StatusCode>
 where S:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin {
- use futures_util::StreamExt;
+ use futures_util::{SinkExt,StreamExt};
  use tokio_tungstenite::tungstenite::Message;
  loop {
    let message=tokio::time::timeout(std::time::Duration::from_secs(10),socket.next()).await.map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.ok_or(StatusCode::BAD_GATEWAY)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
