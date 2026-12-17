@@ -391,33 +391,45 @@ async fn refresh_broker_account_instrument_quotes(
                 let Ok(quote_document) = mongodb::bson::to_document(&quote) else { return (symbol, false); };
                 let Ok(spec_document) = mongodb::bson::to_document(&spec) else { return (symbol, false); };
                 let engine_symbol = format!("{}_{}", spec.broker_symbol, broker.to_ascii_uppercase());
-                let update = doc! { "$set": {
-                    "owner_uid": &owner,
-                    "broker_id": &broker,
-                    "account_id": &account,
-                    "instrument_id": &symbol,
-                    "engine_symbol": &engine_symbol,
-                    "quote": quote_document,
-                    "instrument_spec": spec_document,
-                    "spec_updated_at_ms": spec_updated_at_ms,
-                    "observed_at_ms": quote.observed_at_ms,
-                    "updated_at_ms": observed_now
-                }};
+                let update = doc! {
+                    "$set": {
+                        "owner_uid": &owner,
+                        "broker_id": &broker,
+                        "account_id": &account,
+                        "instrument_id": &symbol,
+                        "quote": quote_document,
+                        "instrument_spec": spec_document,
+                        "spec_updated_at_ms": spec_updated_at_ms,
+                        "observed_at_ms": quote.observed_at_ms,
+                        "updated_at_ms": observed_now
+                    },
+                    "$unset": {"engine_symbol": "", "engine_ingested_at_ms": ""}
+                };
                 let stored = quotes.update_one(
-                    filter, update,
+                    filter.clone(), update,
                     Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
                 ).await.is_ok();
+                let mut engine_accepted=false;
                 if stored {
-                    let ingested = ingest_broker_account_quote_into_engine(
-                        &state, &broker, &spec, &quote,
+                    engine_accepted=ingest_broker_account_quote_into_engine(
+                        &state,&broker,&spec,&quote,
                     ).await;
-                    if !ingested {
+                    if engine_accepted {
+                        engine_accepted=quotes.update_one(
+                            filter,
+                            doc! {"$set": {
+                                "engine_symbol": &engine_symbol,
+                                "engine_ingested_at_ms": quote.observed_at_ms
+                            }},
+                            None,
+                        ).await.is_ok();
+                    } else {
                         tracing::debug!(owner_uid=%owner, broker_id=%broker, account_id=%account,
                             instrument=%symbol,
                             "fresh broker quote cached but canonical engine ingestion did not accept it");
                     }
                 }
-                (symbol, stored)
+                (symbol,stored&&engine_accepted)
             }
         })
         .buffer_unordered(8)
@@ -1887,6 +1899,7 @@ fn spawn_scanner_worker(state: AppState) {
                 }
                 let provider_semaphores = Arc::new(provider_semaphores);
                 let prefetch_owner_uid = owner_uid.clone();
+                let account_quote_instrument_ids=Arc::new(account_quote_instrument_ids);
                 let mut lease_heartbeat_at_ms = now_ms;
                 let prefetch_future = run_bounded_scanner_tasks(
                     provider_jobs,
@@ -1895,7 +1908,7 @@ fn spawn_scanner_worker(state: AppState) {
                         let state = state.clone();
                         let market_checks = market_checks.clone();
                         let provider_semaphores = provider_semaphores.clone();
-                        let account_quote_instrument_ids = Arc::new(account_quote_instrument_ids);
+                        let account_quote_instrument_ids = account_quote_instrument_ids.clone();
                         let prefetch_owner_uid = prefetch_owner_uid.clone();
                         move |(signal_id, native_symbol, broker_id, account_id)| {
                             let state = state.clone();
@@ -1904,23 +1917,6 @@ fn spawn_scanner_worker(state: AppState) {
                             let account_quote_instrument_ids = account_quote_instrument_ids.clone();
                             let owner_uid = prefetch_owner_uid.clone();
                             async move {
-                                let cache_key = format!("{signal_id}|{broker_id}|{account_id}");
-                                let cache_now_ms = chrono::Utc::now().timestamp_millis();
-                                match market_checks.find_one(doc! {
-                                    "owner_uid": &owner_uid,
-                                    "signal_snapshot_id": signal_id.clone(),
-                                    "broker_id": &broker_id,
-                                    "account_id": &account_id,
-                                    "expires_at_ms": { "$gt": cache_now_ms }
-                                }, None).await {
-                                    Ok(Some(_)) => return None,
-                                    Ok(None) => {},
-                                    Err(error) => {
-                                        tracing::warn!(error=%error, owner_uid=%owner_uid,
-                                            broker_id=%broker_id, "scanner market evidence cache lookup failed");
-                                        return None;
-                                    }
-                                }
                                 // Resolve the account's provider-native instrument key from
                                 // the exact fresh quote that produced this canonical engine symbol.
                                 // cTrader uses numeric symbol IDs and IG uses epics; neither may
@@ -1930,6 +1926,23 @@ fn spawn_scanner_worker(state: AppState) {
                                     Some(value) if !value.trim().is_empty()=>value.clone(),
                                     _=>return None,
                                 };
+                                let cache_key = format!("{signal_id}|{broker_id}|{account_id}|{provider_instrument_id}");
+                                let cache_now_ms = chrono::Utc::now().timestamp_millis();
+                                match market_checks.find_one(doc! {
+                                    "owner_uid": &owner_uid,
+                                    "signal_snapshot_id": signal_id.clone(),
+                                    "broker_id": &broker_id,
+                                    "account_id": &account_id,
+                                    "expires_at_ms": { "$gt": cache_now_ms }
+                                }, None).await {
+                                    Ok(Some(cached)) if cached.get_str("instrument_id").ok()==Some(provider_instrument_id.as_str()) => return None,
+                                    Ok(Some(_))|Ok(None) => {},
+                                    Err(error) => {
+                                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                            broker_id=%broker_id, "scanner market evidence cache lookup failed");
+                                        return None;
+                                    }
+                                }
                                 let semaphore = match provider_semaphores.get(&broker_id) {
                                     Some(value) => value.clone(),
                                     None => return None,
@@ -2094,7 +2107,13 @@ fn spawn_scanner_worker(state: AppState) {
                                     }
                                 }
                             }
-                            let prefetch_key = format!("{signal_id_for_check}|{broker_id}|{account_id}");
+                            let provider_instrument_id=match account_quote_instrument_ids.get(&(
+                                broker_id.clone(),account_id.clone(),native_symbol.clone()
+                            )){
+                                Some(value)=>value,
+                                None=>continue,
+                            };
+                            let prefetch_key = format!("{signal_id_for_check}|{broker_id}|{account_id}|{provider_instrument_id}");
                             let (adapter, account_result, instrument_result, quote_result, commission_result) =
                                 match prefetched_market_evidence.remove(&prefetch_key) {
                                     Some(value) => value,
@@ -2302,6 +2321,7 @@ fn spawn_scanner_worker(state: AppState) {
                                 "signal_snapshot_id": signal_id_for_check.clone(),
                                 "broker_id": &broker_id,
                                 "account_id": &account_id,
+                                "instrument_id": &provider_instrument_id,
                                 "canonical_instrument_id": &canonical_instrument_id,
                                 "native_symbol": &native_symbol,
                                 "risk_snapshot_id": &risk_snapshot_id,
