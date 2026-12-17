@@ -1805,7 +1805,21 @@ async fn dispatch_state_paced_decisions_for_owner(
                     continue;
                 }
             };
-            let quantity = (raw_quantity / spec.quantity_step).floor() * spec.quantity_step;
+            // Decision size is expressed as normalized base exposure. Convert it
+            // to the provider's native unit before applying quantity precision.
+            let native_quantity = match raw_quantity.checked_div(spec.contract_multiplier) {
+                Some(value) => value,
+                None => {
+                    let reason = "decision size could not be converted through the provider contract multiplier".to_owned();
+                    record_state_paced_execution(
+                        state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "skipped_invalid_size", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                    ).await;
+                    continue;
+                }
+            };
+            let quantity = (native_quantity / spec.quantity_step).floor() * spec.quantity_step;
             if quantity < spec.minimum_quantity || quantity <= Decimal::ZERO {
                 let reason = format!(
                     "decision size rounds below provider minimum quantity {} using step {}",
