@@ -19,6 +19,44 @@ function Stop-Build([string]$Message) { throw $Message }
 
 try {
     Write-Host "=== FUNSPOT ANDROID RELEASE BUILD ===" -ForegroundColor Cyan
+
+    # Keep all Android build caches, SDK state, temporary files and package caches on D:.
+    $BuildDrive = Get-PSDrive -Name D -PSProvider FileSystem -ErrorAction SilentlyContinue
+    if (-not $BuildDrive) { Stop-Build "Required build drive D: is not available." }
+    $FreeBuildGB = [math]::Round($BuildDrive.Free / 1GB, 2)
+    if ($FreeBuildGB -lt 12) { Stop-Build "D: has only $FreeBuildGB GB free; at least 12 GB is required for an Android release build." }
+
+    $GradleHome = "D:\\GradleCache"
+    $AndroidUserHome = "D:\\AndroidUser"
+    $TempHome = "D:\\FunspotTemp"
+    $PnpmStore = "D:\\PnpmStore"
+    $PnpmCache = "D:\\PnpmCache"
+    $SdkRoot = "D:\\AxonBuild\\android-sdk"
+    foreach ($Directory in @($OutputDir, $GradleHome, $AndroidUserHome, $TempHome, $PnpmStore, $PnpmCache)) {
+        New-Item -ItemType Directory -Force -Path $Directory | Out-Null
+    }
+    if (-not (Test-Path $SdkRoot)) { Stop-Build "Android SDK not found on D: at $SdkRoot." }
+
+    $BuildEnvironment = @{
+        GRADLE_USER_HOME = $GradleHome
+        ANDROID_USER_HOME = $AndroidUserHome
+        ANDROID_HOME = $SdkRoot
+        ANDROID_SDK_ROOT = $SdkRoot
+        TEMP = $TempHome
+        TMP = $TempHome
+        npm_config_store_dir = $PnpmStore
+        npm_config_cache = $PnpmCache
+    }
+    foreach ($Entry in $BuildEnvironment.GetEnumerator()) {
+        [Environment]::SetEnvironmentVariable($Entry.Key, $Entry.Value, "User")
+        Set-Item -Path ("Env:" + $Entry.Key) -Value $Entry.Value
+    }
+    Write-Host ("D: free space: {0:N2} GB" -f $FreeBuildGB)
+    Write-Host "Gradle cache: $GradleHome"
+    Write-Host "Android SDK: $SdkRoot"
+    Write-Host "Temporary files: $TempHome"
+    Write-Host "pnpm store/cache: $PnpmStore / $PnpmCache"
+
     foreach ($Path in @($RepoRoot, $MobileDir, $KeystorePath, $PasswordCache)) {
         if (-not (Test-Path $Path)) { Stop-Build "Required path not found: $Path" }
     }
