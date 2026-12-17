@@ -2555,9 +2555,11 @@ pub(crate) async fn run(){
     broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
         db.clone(), http_client.clone()
     ))).expect("IG broker adapter registration must be unique");
-    broker_registry.register(Arc::new(crate::ctrader_broker_adapter::CTraderBrokerAdapter::new(
-        db.clone(), http_client.clone()
-    ))).expect("cTrader broker adapter registration must be unique");
+    if crate::broker_oauth::has_provider("ctrader") {
+        broker_registry.register(Arc::new(crate::ctrader_broker_adapter::CTraderBrokerAdapter::new(
+            db.clone(), http_client.clone()
+        ))).expect("cTrader broker adapter registration must be unique");
+    }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
         stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_jobs,backtest_sessions,backtest_runs,backtest_fills,backtest_job_controls:Arc::new(Mutex::new(HashMap::new())),set_ledger_records,relationship_ledger,states,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
