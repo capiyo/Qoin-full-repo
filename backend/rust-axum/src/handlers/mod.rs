@@ -7632,8 +7632,10 @@ fn rotate_registry_subscription_window(
         .filter(|symbol| !symbol.is_empty() && seen.insert(symbol.to_ascii_uppercase()))
         .collect::<Vec<_>>();
     if universe.is_empty() { return universe; }
-    let start = offset % universe.len();
-    universe.rotate_left(start);
+    if universe.len() > limit {
+        let start = offset % universe.len();
+        universe.rotate_left(start);
+    }
     universe.truncate(limit);
     universe
 }
@@ -7775,11 +7777,13 @@ pub(crate) async fn spawn_registry_market_stream(
                 // Rotate the window so every discovered catalogue symbol receives
                 // live coverage over successive intervals instead of starving after
                 // the first page of a large provider catalogue.
-                subscription_offset = subscription_offset.saturating_add(
-                    env::var("QOIN_FINNHUB_MAX_SUBSCRIPTIONS").ok()
-                        .and_then(|value| value.parse::<usize>().ok())
-                        .unwrap_or(50).clamp(1, 10_000)
-                );
+                if matches!(&provider, RegistryStreamProvider::Finnhub) {
+                    subscription_offset = subscription_offset.saturating_add(
+                        env::var("QOIN_FINNHUB_MAX_SUBSCRIPTIONS").ok()
+                            .and_then(|value| value.parse::<usize>().ok())
+                            .unwrap_or(50).clamp(1, 10_000)
+                    );
+                }
             }
             result = tasks.join_next(), if !tasks.is_empty() => {
                 tracing::warn!(?result, "registry-driven provider stream task exited; it will be restarted");
