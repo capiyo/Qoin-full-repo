@@ -2077,6 +2077,151 @@ fn spawn_scanner_worker(state: AppState) {
                             "validated opportunity persistence failed");
                         continue;
                     }
+
+                    // Dispatch only after the opportunity is durably promoted and
+                    // this exact owner/account has fresh, complete risk-and-cost
+                    // evidence. The shared live-order handler owns wallet, funding,
+                    // release, kill-switch, ledger, preflight and reconciliation gates.
+                    let Some(signal_object_id) = candidate.get_object_id("source_signal_id").ok().cloned() else {
+                        continue;
+                    };
+                    let dispatch_now_ms = chrono::Utc::now().timestamp_millis();
+                    for account_document in &owner_account_documents {
+                        let broker_id = account_document.get_str("broker_id").unwrap_or_default()
+                            .trim().to_ascii_lowercase();
+                        let account_id = account_document.get_str("account_id").unwrap_or_default().trim().to_owned();
+                        if broker_id.is_empty() || account_id.is_empty()
+                            || !selected_broker_ids.iter().any(|selected| selected == &broker_id)
+                        {
+                            continue;
+                        }
+                        let check = match market_checks.find_one(
+                            doc! {
+                                "owner_uid": &owner_uid,
+                                "signal_snapshot_id": signal_object_id,
+                                "broker_id": &broker_id,
+                                "account_id": &account_id,
+                                "expires_at_ms": { "$gt": dispatch_now_ms },
+                                "market_inputs_verified": true,
+                                "expected_edge_verified": true,
+                                "commission_inputs_verified": true,
+                                "slippage_inputs_verified": true,
+                                "protective_stop_sizing_verified": true,
+                                "portfolio_risk_approved": true,
+                                "cost_inputs_verified": true,
+                                "net_expected_edge_verified": true,
+                                "net_expected_edge_bps": { "$gt": 0.0 }
+                            },
+                            Some(FindOneOptions::builder().sort(doc! { "observed_at_ms": -1 }).build()),
+                        ).await {
+                            Ok(Some(value)) => value,
+                            Ok(None) => continue,
+                            Err(error) => {
+                                tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                                    account_id=%account_id, "scanner dispatch evidence lookup failed");
+                                continue;
+                            }
+                        };
+                        let quantity = match check.get_str("risk_sized_quantity")
+                            .ok().and_then(|value| value.parse::<Decimal>().ok())
+                        {
+                            Some(value) if value > Decimal::ZERO => value,
+                            _ => continue,
+                        };
+                        let protective_stop_price = match check.get_str("protective_stop_price")
+                            .ok().and_then(|value| value.parse::<Decimal>().ok())
+                        {
+                            Some(value) if value > Decimal::ZERO => value,
+                            _ => continue,
+                        };
+                        let adapter = match state.broker_registry.resolve(&broker_id) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                                    "scanner cannot resolve selected broker for order dispatch");
+                                continue;
+                            }
+                        };
+                        let instrument = match adapter.instrument_spec(&owner_uid, &account_id, &native_symbol).await {
+                            Ok(value) if value.validate().is_ok()
+                                && value.broker_id.eq_ignore_ascii_case(&broker_id) => value,
+                            Ok(_) => continue,
+                            Err(error) => {
+                                tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                                    account_id=%account_id, symbol=%native_symbol,
+                                    "scanner dispatch instrument specification lookup failed");
+                                continue;
+                            }
+                        };
+                        let side = match candidate.get_str("decision").unwrap_or_default() {
+                            "BUY" => crate::broker_contract::OrderSide::Buy,
+                            "SELL" => crate::broker_contract::OrderSide::Sell,
+                            _ => continue,
+                        };
+                        let client_order_id = format!(
+                            "scanner-{}-{}-{}",
+                            signal_object_id.to_hex(), broker_id, account_id
+                        );
+                        if client_order_id.len() > 128 {
+                            tracing::warn!(owner_uid=%owner_uid, broker_id=%broker_id,
+                                "scanner skipped order because deterministic client id exceeds broker contract limit");
+                            continue;
+                        }
+                        let submission = BrokerOrderSubmission {
+                            decision_id: format!("scanner:{}", signal_object_id.to_hex()),
+                            broker_id: broker_id.clone(),
+                            order: crate::broker_contract::NormalizedOrder {
+                                client_order_id,
+                                account_id: account_id.clone(),
+                                instrument_id: instrument.instrument_id,
+                                side,
+                                order_type: crate::broker_contract::OrderType::Market,
+                                quantity,
+                                limit_price: None,
+                                stop_price: None,
+                                time_in_force: None,
+                                reduce_only: false,
+                            },
+                            preflight: crate::broker_contract::ExecutionPreflight {
+                                protective_stop_price: Some(protective_stop_price),
+                            },
+                        };
+                        let execution_token = match env::var("QOIN_EXECUTION_TOKEN") {
+                            Ok(value) if !value.trim().is_empty() => value,
+                            _ => {
+                                tracing::warn!(owner_uid=%owner_uid,
+                                    "scanner live dispatch blocked because execution token is not configured");
+                                break;
+                            }
+                        };
+                        let scanner_secret = &state.auth_secret;
+                        if scanner_secret.len() < 32 {
+                            tracing::warn!(owner_uid=%owner_uid,
+                                "scanner live dispatch blocked because internal service authentication is not configured");
+                            break;
+                        }
+                        let mut scanner_headers = HeaderMap::new();
+                        let Ok(owner_header) = axum::http::HeaderValue::from_bytes(owner_uid.as_bytes()) else { continue; };
+                        let Ok(secret_header) = axum::http::HeaderValue::from_bytes(scanner_secret.as_bytes()) else { continue; };
+                        let Ok(execution_header) = axum::http::HeaderValue::from_bytes(execution_token.as_bytes()) else { continue; };
+                        scanner_headers.insert("x-qoin-scanner-owner", owner_header);
+                        scanner_headers.insert("x-qoin-scanner-worker", secret_header);
+                        scanner_headers.insert("x-qoin-execution-token", execution_header);
+                        let response = handlers::submit_live_order(
+                            State(state.clone()),
+                            scanner_headers,
+                            Json(submission),
+                        ).await.into_response();
+                        if response.status().is_success() {
+                            tracing::info!(owner_uid=%owner_uid, broker_id=%broker_id,
+                                account_id=%account_id, instrument_id=%instrument_id,
+                                status=%response.status(), "scanner order submitted through guarded live execution pipeline");
+                        } else {
+                            tracing::info!(owner_uid=%owner_uid, broker_id=%broker_id,
+                                account_id=%account_id, instrument_id=%instrument_id,
+                                status=%response.status(), "scanner live order blocked by shared execution gates");
+                        }
+                    }
                     // Do not rewrite the shared market snapshot with owner-specific
                     // validation state. A single owner's approval must not change
                     // the raw signal lifecycle seen by other scanner owners.
