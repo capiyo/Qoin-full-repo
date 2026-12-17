@@ -1594,6 +1594,26 @@ export type QoinValidatedOpportunityResponse = {
   count: number;
   as_of_ms: number;
 };
+export type QoinTradingPreferences = {
+  selected_broker_ids: string[];
+  selected_instruments: string[];
+  phase_durations_minutes: number[];
+  phase_count?: number;
+  total_duration_minutes?: number;
+  scanner_enabled: boolean;
+  scanner_instrument_scope: "selected_only" | "discover_more";
+  configured?: boolean;
+  updated_at_ms?: number;
+};
+export function getQoinTradingPreferences(): Promise<QoinTradingPreferences> {
+  return authenticatedQoinRequest("/api/v1/trading/preferences");
+}
+export function saveQoinTradingPreferences(input: QoinTradingPreferences): Promise<QoinTradingPreferences> {
+  return authenticatedQoinRequest("/api/v1/trading/preferences", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
 export function getQoinScannerState(): Promise<QoinScannerSnapshot> {
   return authenticatedQoinRequest("/api/v1/scanner");
 }
