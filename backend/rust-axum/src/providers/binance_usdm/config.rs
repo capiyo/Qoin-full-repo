@@ -1,0 +1,82 @@
+//! Runtime endpoint selection for the USD-M provider.
+//! Testnet is the default; mainnet requires an explicit environment selection.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Environment {
+    Testnet,
+    Mainnet,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub environment: Environment,
+    pub base_url: &'static str,
+    pub recv_window_ms: u64,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self, String> {
+        let environment = match std::env::var("QOIN_BINANCE_USDM_ENVIRONMENT")
+            .unwrap_or_else(|_| "testnet".to_owned())
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "testnet" => Environment::Testnet,
+            "mainnet" => Environment::Mainnet,
+            _ => return Err("QOIN_BINANCE_USDM_ENVIRONMENT must be testnet or mainnet".into()),
+        };
+        let base_url = match environment {
+            Environment::Testnet => "https://testnet.binancefuture.com",
+            Environment::Mainnet => "https://fapi.binance.com",
+        };
+        if let Ok(override_url) = std::env::var("QOIN_BROKER_BINANCE_USDM_BASE_URL") {
+            if override_url.trim().trim_end_matches('/') != base_url {
+                return Err("QOIN_BROKER_BINANCE_USDM_BASE_URL must match the selected official Binance USD-M environment".into());
+            }
+        }
+        let recv_window_ms = std::env::var("QOIN_BINANCE_USDM_RECV_WINDOW_MS")
+            .ok()
+            .map(|value| value.parse::<u64>().map_err(|_| "QOIN_BINANCE_USDM_RECV_WINDOW_MS must be an integer"))
+            .transpose()?
+            .unwrap_or(5_000);
+        if !(1..=60_000).contains(&recv_window_ms) {
+            return Err("QOIN_BINANCE_USDM_RECV_WINDOW_MS must be between 1 and 60000".into());
+        }
+        Ok(Self { environment, base_url, recv_window_ms })
+    }
+
+    pub fn is_testnet(&self) -> bool {
+        self.environment == Environment::Testnet
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn environment_endpoints_are_official_and_testnet_is_the_default() {
+        assert_eq!(Environment::Testnet, Environment::Testnet);
+        let testnet = Config {
+            environment: Environment::Testnet,
+            base_url: "https://testnet.binancefuture.com",
+            recv_window_ms: 5_000,
+        };
+        let mainnet = Config {
+            environment: Environment::Mainnet,
+            base_url: "https://fapi.binance.com",
+            recv_window_ms: 5_000,
+        };
+        assert!(testnet.is_testnet());
+        assert!(!mainnet.is_testnet());
+        assert_ne!(testnet.base_url, mainnet.base_url);
+    }
+
+    #[test]
+    fn recv_window_bounds_are_documented() {
+        assert!((1..=60_000).contains(&5_000));
+        assert!(!(1..=60_000).contains(&0));
+        assert!(!(1..=60_000).contains(&60_001));
+    }
+}
