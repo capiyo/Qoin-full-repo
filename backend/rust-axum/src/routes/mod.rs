@@ -992,6 +992,22 @@ where
 
 
 /// Build the fencing predicate used before doing owner-scoped scanner work.
+fn scanner_instrument_matches_scope(
+    scope: &str,
+    selected_instruments: &std::collections::HashSet<String>,
+    instrument_id: &str,
+    native_symbol: &str,
+) -> bool {
+    match scope {
+        "discover_more" => true,
+        "selected_only" => {
+            selected_instruments.contains(&instrument_id.trim().to_ascii_uppercase())
+                || selected_instruments.contains(&native_symbol.trim().to_ascii_uppercase())
+        }
+        _ => false,
+    }
+}
+
 /// A desired-state change, generation change, owner change, or expired lease
 /// immediately revokes the worker's authority to process/promote candidates.
 fn scanner_lease_owner_filter(
@@ -1228,12 +1244,12 @@ fn spawn_scanner_worker(state: AppState) {
                 };
                 let candidate_documents: Vec<Document> = match candidates.try_collect().await {
                     Ok(documents) => documents.into_iter().filter(|candidate| {
-                        if instrument_scope == "discover_more" {
-                            return true;
-                        }
-                        let instrument_id = candidate.get_str("instrument_id").unwrap_or_default().trim().to_ascii_uppercase();
-                        let native_symbol = candidate.get_str("native_symbol").unwrap_or_default().trim().to_ascii_uppercase();
-                        selected_instruments.contains(&instrument_id) || selected_instruments.contains(&native_symbol)
+                        scanner_instrument_matches_scope(
+                            instrument_scope,
+                            &selected_instruments,
+                            candidate.get_str("instrument_id").unwrap_or_default(),
+                            candidate.get_str("native_symbol").unwrap_or_default(),
+                        )
                     }).collect(),
                     Err(error) => {
                         tracing::warn!(error=%error, owner_uid=%owner_uid, "scanner opportunity candidate cursor failed");
@@ -2874,7 +2890,23 @@ pub(crate) async fn run(){
 
 #[cfg(test)]
 mod scanner_lease_fencing_tests {
-    use super::scanner_lease_owner_filter;
+    use super::{scanner_instrument_matches_scope, scanner_lease_owner_filter};
+    use std::collections::HashSet;
+
+    #[test]
+    fn selected_only_scope_filters_candidates_by_id_or_native_symbol() {
+        let selected = HashSet::from(["EURUSD".to_owned(), "BTCUSDT".to_owned()]);
+        assert!(scanner_instrument_matches_scope("selected_only", &selected, "forex:eurusd", "eurusd"));
+        assert!(scanner_instrument_matches_scope("selected_only", &selected, "BTCUSDT", "BTC/USDT"));
+        assert!(!scanner_instrument_matches_scope("selected_only", &selected, "USDJPY", "USDJPY"));
+    }
+
+    #[test]
+    fn discover_more_scope_accepts_unselected_instruments_but_invalid_scope_fails_closed() {
+        let selected = HashSet::from(["EURUSD".to_owned()]);
+        assert!(scanner_instrument_matches_scope("discover_more", &selected, "USDJPY", "USDJPY"));
+        assert!(!scanner_instrument_matches_scope("invalid", &selected, "EURUSD", "EURUSD"));
+    }
 
     #[test]
     fn lease_fence_requires_owner_generation_running_state_and_unexpired_lease() {
