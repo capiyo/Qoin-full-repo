@@ -1238,6 +1238,9 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         capacity: config.ring_capacity,
         windows: VecDeque::with_capacity(config.ring_capacity),
     };
+    let adaptive_mode = adaptive_schema.is_some();
+    // Provider-backed Mechanics does not allocate or update the legacy seven-force
+    // accumulator. Synthetic compatibility fixtures retain it for old regression cases.
     let mut current_window_start_ms: Option<i64> = None;
     let mut accumulator: Option<MomentAccumulator<7>> = None;
     let mut started_at_ms: Option<i64> = None;
@@ -1287,13 +1290,12 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
 
         if current_window_start_ms.is_none() {
             current_window_start_ms = Some(target_window_start_ms);
-            accumulator = Some(
-                MomentAccumulator::<7>::new(
+            if !adaptive_mode {
+                accumulator = Some(MomentAccumulator::<7>::new(
                     target_window_start_ms,
                     target_window_start_ms.saturating_add(config.window_ms),
-                )
-                .map_err(|error| error.to_owned())?,
-            );
+                ).map_err(|error| error.to_owned())?);
+            }
         } else if target_window_start_ms > current_window_start_ms.unwrap_or(target_window_start_ms)
         {
             let current_start = current_window_start_ms.unwrap_or(target_window_start_ms);
@@ -1302,34 +1304,33 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             if windows_to_close > config.ring_capacity as i64 {
                 ring.windows.clear();
                 current_window_start_ms = Some(target_window_start_ms);
-                accumulator = Some(
-                    MomentAccumulator::<7>::new(
+                accumulator = if adaptive_mode { None } else {
+                    Some(MomentAccumulator::<7>::new(
                         target_window_start_ms,
                         target_window_start_ms.saturating_add(config.window_ms),
-                    )
-                    .map_err(|error| error.to_owned())?,
-                );
+                    ).map_err(|error| error.to_owned())?)
+                };
                 boundary_closed = true;
             } else {
                 while current_window_start_ms.is_some_and(|start| start < target_window_start_ms) {
-                    let current = accumulator
-                        .take()
-                        .ok_or_else(|| "window accumulator missing at boundary".to_owned())?;
-                    let window_end_ms = current.window_end_ms;
-                    ring.push(current.summary(config.min_observations, config.max_feed_gap_ms));
+                    let window_start = current_window_start_ms.unwrap_or(target_window_start_ms);
+                    let window_end_ms = window_start.saturating_add(config.window_ms);
+                    if let Some(current) = accumulator.take() {
+                        if current.window_end_ms != window_end_ms {
+                            return Err("legacy accumulator boundary differs from event-time window".to_owned());
+                        }
+                        ring.push(current.summary(config.min_observations, config.max_feed_gap_ms));
+                    }
                     windows_processed += 1;
                     current_window_start_ms = Some(window_end_ms);
-                    accumulator = Some(
-                        MomentAccumulator::<7>::new(
+                    accumulator = if adaptive_mode { None } else {
+                        Some(MomentAccumulator::<7>::new(
                             window_end_ms,
                             window_end_ms.saturating_add(config.window_ms),
-                        )
-                        .map_err(|error| error.to_owned())?,
-                    );
+                        ).map_err(|error| error.to_owned())?)
+                    };
                     boundary_closed = true;
-                    if window_end_ms >= target_window_start_ms {
-                        break;
-                    }
+                    if window_end_ms >= target_window_start_ms { break; }
                 }
             }
         }
@@ -1356,12 +1357,12 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             decisions.push(decision);
         }
 
-        let current = accumulator
-            .as_mut()
-            .ok_or_else(|| "window accumulator was not initialized".to_owned())?;
-        current
-            .update(event.ts_ms, &observation.values(), event_flow_side(&event))
-            .map_err(|error| error.to_owned())?;
+        if let Some(current) = accumulator.as_mut() {
+            current.update(event.ts_ms, &observation.values(), event_flow_side(&event))
+                .map_err(|error| error.to_owned())?;
+        } else if !adaptive_mode {
+            return Err("legacy window accumulator was not initialized".to_owned());
+        }
         last_order_key = Some(order_key);
         last_event_ts_ms = Some(event.ts_ms);
         events_processed += 1;
