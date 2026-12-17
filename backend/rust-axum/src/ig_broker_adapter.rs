@@ -9,16 +9,19 @@ use crate::broker_contract::{
 use async_trait::async_trait;
 use mongodb::bson::doc;
 use rust_decimal::{prelude::FromPrimitive, Decimal};
-use std::str::FromStr;
+use std::{collections::HashMap, str::FromStr, sync::Arc};
+
+type IgQuoteCache = Arc<tokio::sync::RwLock<HashMap<(String,String,String),BrokerQuote>>>;
 
 pub struct IgBrokerAdapter {
     database: mongodb::Database,
     http_client: reqwest::Client,
+    quote_cache: IgQuoteCache,
 }
 
 impl IgBrokerAdapter {
     pub fn new(database: mongodb::Database, http_client: reqwest::Client) -> Self {
-        Self { database, http_client }
+        Self { database, http_client, quote_cache:Arc::new(tokio::sync::RwLock::new(HashMap::new())) }
     }
 
     async fn get_for_account(
@@ -58,6 +61,24 @@ impl IgBrokerAdapter {
             return Err(ContractError::InvalidInstrument("invalid IG market epic".into()));
         }
         self.get_for_account(owner_uid, account_id, &format!("/markets/{epic}"), "4", &[]).await
+    }
+
+    fn parse_price(value:Option<&serde_json::Value>)->Option<Decimal>{
+        value.and_then(|value|{
+            value.as_str().and_then(|text|Decimal::from_str(text).ok())
+                .or_else(||value.as_f64().and_then(Decimal::from_f64_retain))
+        })
+    }
+
+    fn snapshot_timestamp(snapshot:&serde_json::Value)->Option<i64>{
+        snapshot.get("updateTimestampUTC").and_then(serde_json::Value::as_i64)
+            .map(|seconds|seconds.saturating_mul(1_000))
+            .filter(|value|*value>0)
+            .or_else(||snapshot.get("updateTime").and_then(serde_json::Value::as_str)
+                .and_then(|value|value.parse::<i64>().ok()).filter(|value|*value>0))
+            .or_else(||snapshot.get("updateTimeUTC").and_then(serde_json::Value::as_str)
+                .and_then(|value|chrono::DateTime::parse_from_rfc3339(value).ok())
+                .map(|value|value.timestamp_millis()))
     }
 
     async fn selected_account_currency(&self, owner_uid: &str, account_id: &str)
@@ -153,6 +174,41 @@ impl BrokerAdapter for IgBrokerAdapter {
         Ok(epics.into_iter().collect())
     }
 
+    async fn refresh_quote_batch(
+        &self, owner_uid:&str, account_id:&str, instrument_ids:&[String],
+    )->Result<(),ContractError>{
+        let mut received=0usize;
+        for chunk in instrument_ids.chunks(50){
+            if chunk.is_empty(){continue;}
+            let epics=chunk.join(",");
+            let payload=self.get_for_account(owner_uid,account_id,"/markets","2",
+                &[("epics",epics),("filter","SNAPSHOT_ONLY".to_owned())]).await?;
+            let markets=payload.get("marketDetails").and_then(serde_json::Value::as_array)
+                .ok_or_else(||ContractError::Broker("IG batch market response omitted marketDetails".into()))?;
+            let mut cache=self.quote_cache.write().await;
+            for market in markets{
+                let epic=market.get("instrument").and_then(|value|value.get("epic"))
+                    .and_then(serde_json::Value::as_str)
+                    .or_else(||market.get("epic").and_then(serde_json::Value::as_str));
+                let Some(epic)=epic else{continue;};
+                if !chunk.iter().any(|requested|requested==epic){continue;}
+                let Some(snapshot)=market.get("snapshot") else{continue;};
+                let Some(bid)=Self::parse_price(snapshot.get("bid")) else{continue;};
+                let Some(ask)=Self::parse_price(snapshot.get("offer").or_else(||snapshot.get("ask"))) else{continue;};
+                let Some(observed_at_ms)=Self::snapshot_timestamp(snapshot) else{continue;};
+                if bid<=Decimal::ZERO||ask<bid{continue;}
+                cache.insert((owner_uid.to_owned(),account_id.to_owned(),epic.to_owned()),
+                    BrokerQuote{broker_id:"ig".into(),account_id:account_id.into(),
+                        instrument_id:epic.to_owned(),bid,ask,observed_at_ms});
+                received+=1;
+            }
+        }
+        if received==0{
+            return Err(ContractError::Unsupported("IG returned no timestamped quotes for the selected account batch".into()));
+        }
+        Ok(())
+    }
+
     async fn capabilities(&self, _owner_uid:&str, _account_id:&str, _instrument_id:&str) -> Result<BrokerCapabilities,ContractError> {
         Err(ContractError::Unsupported("IG live execution remains disabled until native instrument, margin, protective-order and reconciliation conformance is complete".into()))
     }
@@ -230,6 +286,12 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
 
     async fn latest_quote(&self, owner_uid:&str, account_id:&str, instrument_id:&str) -> Result<BrokerQuote,ContractError> {
+        let cache_key=(owner_uid.to_owned(),account_id.to_owned(),instrument_id.to_owned());
+        if let Some(quote)=self.quote_cache.read().await.get(&cache_key).cloned(){
+            let now_ms=chrono::Utc::now().timestamp_millis();
+            if quote.observed_at_ms>0&&quote.observed_at_ms<=now_ms+5_000
+                &&now_ms.saturating_sub(quote.observed_at_ms)<=5_000{return Ok(quote);}
+        }
         let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
         let snapshot = payload.get("snapshot").ok_or_else(|| ContractError::Broker("IG market response omitted quote snapshot".into()))?;
         let bid = snapshot.get("bid").and_then(serde_json::Value::as_str)
@@ -240,9 +302,7 @@ impl BrokerAdapter for IgBrokerAdapter {
             .and_then(|value| Decimal::from_str(value).ok())
             .or_else(|| snapshot.get("ask").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain))
             .ok_or_else(|| ContractError::Unsupported("IG offer quote is unavailable".into()))?;
-        let timestamp = snapshot.get("updateTimestampUTC").and_then(serde_json::Value::as_i64)
-            .map(|seconds| seconds.saturating_mul(1_000))
-            .filter(|value| *value > 0)
+        let timestamp = Self::snapshot_timestamp(snapshot)
             .ok_or_else(|| ContractError::Unsupported("IG quote timestamp is unavailable".into()))?;
         if bid <= Decimal::ZERO || ask < bid {
             return Err(ContractError::InvalidInstrument("IG returned an invalid bid/offer market".into()));
