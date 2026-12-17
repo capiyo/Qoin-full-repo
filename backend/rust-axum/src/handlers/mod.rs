@@ -9108,3 +9108,168 @@ mod binance_derivatives_stream_tests {
         assert!(parse_binance_derivatives_message(&payload, "binance_coinm").is_none());
     }
 }
+
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub(crate) struct TradingPreferencesInput {
+    #[serde(default)]
+    pub selected_broker_ids: Vec<String>,
+    #[serde(default)]
+    pub selected_instruments: Vec<String>,
+    #[serde(default)]
+    pub phase_durations_minutes: Vec<i64>,
+    #[serde(default)]
+    pub scanner_enabled: bool,
+    #[serde(default)]
+    pub scanner_instrument_scope: String,
+}
+
+fn validate_trading_preferences(input: &TradingPreferencesInput) -> Result<(), &'static str> {
+    if input.selected_broker_ids.is_empty() {
+        return Err("Select at least one broker.");
+    }
+    if input.selected_broker_ids.iter().any(|id| {
+        id.trim().is_empty() || id.len() > 64 ||
+        !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    }) {
+        return Err("Broker identifiers must be valid provider IDs.");
+    }
+    if input.selected_instruments.is_empty() || input.selected_instruments.len() > 250 {
+        return Err("Select between 1 and 250 instruments.");
+    }
+    if input.selected_instruments.iter().any(|symbol| {
+        symbol.trim().is_empty() || symbol.len() > 64 ||
+        !symbol.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' ))
+    }) {
+        return Err("Instrument symbols must be valid and no longer than 64 characters.");
+    }
+    if input.phase_durations_minutes.is_empty() || input.phase_durations_minutes.len() > 24 ||
+       input.phase_durations_minutes.iter().any(|minutes| !(1..=720).contains(minutes)) {
+        return Err("Configure 1 to 24 phases, each between 1 and 720 minutes.");
+    }
+    if !matches!(input.scanner_instrument_scope.as_str(), "selected_only" | "discover_more") {
+        return Err("scanner_instrument_scope must be selected_only or discover_more.");
+    }
+    Ok(())
+}
+
+pub(crate) async fn get_trading_preferences(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let preferences: Collection<Document> = s.database.collection("trading_preferences");
+    match preferences.find_one(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            document.remove("owner_uid");
+            (StatusCode::OK, Json(serde_json::to_value(document).unwrap_or_default()))
+        }
+        Ok(None) => (StatusCode::OK, Json(serde_json::json!({
+            "selected_broker_ids":[],
+            "selected_instruments":[],
+            "phase_durations_minutes":[10,20,30],
+            "scanner_enabled":false,
+            "scanner_instrument_scope":"selected_only",
+            "configured":false
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "trading preferences read failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"trading preferences are unavailable"})))
+        }
+    }
+}
+
+pub(crate) async fn put_trading_preferences(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<TradingPreferencesInput>,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    if let Err(message) = validate_trading_preferences(&input) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message})));
+    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let preferences: Collection<Document> = s.database.collection("trading_preferences");
+    let selected_broker_ids: Vec<String> = input.selected_broker_ids.iter()
+        .map(|value| value.trim().to_ascii_lowercase()).collect();
+    let selected_instruments: Vec<String> = input.selected_instruments.iter()
+        .map(|value| value.trim().to_ascii_uppercase()).collect();
+    let update = doc! {"$set":{
+        "selected_broker_ids":selected_broker_ids,
+        "selected_instruments":selected_instruments,
+        "phase_durations_minutes":input.phase_durations_minutes.clone(),
+        "phase_count":input.phase_durations_minutes.len() as i64,
+        "total_duration_minutes":input.phase_durations_minutes.iter().sum::<i64>(),
+        "scanner_enabled":input.scanner_enabled,
+        "scanner_instrument_scope":&input.scanner_instrument_scope,
+        "updated_at_ms":now_ms
+    },"$setOnInsert":{"owner_uid":&owner_uid,"created_at_ms":now_ms}};
+    match preferences.update_one(doc!{"owner_uid":&owner_uid}, update,
+        Some(UpdateOptions::builder().upsert(true).build())).await {
+        Ok(_) => (StatusCode::OK, Json(serde_json::json!({
+            "selected_broker_ids":selected_broker_ids,
+            "selected_instruments":selected_instruments,
+            "phase_durations_minutes":input.phase_durations_minutes,
+            "phase_count":input.phase_durations_minutes.len(),
+            "total_duration_minutes":input.phase_durations_minutes.iter().sum::<i64>(),
+            "scanner_enabled":input.scanner_enabled,
+            "scanner_instrument_scope":input.scanner_instrument_scope,
+            "configured":true,
+            "updated_at_ms":now_ms
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "trading preferences persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"trading preferences could not be saved"})))
+        }
+    }
+}
+
+#[cfg(test)]
+mod trading_preferences_validation_tests {
+    use super::{validate_trading_preferences, TradingPreferencesInput};
+
+    fn valid() -> TradingPreferencesInput {
+        TradingPreferencesInput {
+            selected_broker_ids: vec!["oanda".into()],
+            selected_instruments: vec!["EURUSD".into(), "GBPUSD".into()],
+            phase_durations_minutes: vec![10, 20, 30],
+            scanner_enabled: true,
+            scanner_instrument_scope: "selected_only".into(),
+        }
+    }
+
+    #[test]
+    fn accepts_multiple_phases_and_instruments() {
+        assert!(validate_trading_preferences(&valid()).is_ok());
+    }
+
+    #[test]
+    fn rejects_empty_broker_instrument_and_phase_selections() {
+        let mut input = valid();
+        input.selected_broker_ids.clear();
+        assert!(validate_trading_preferences(&input).is_err());
+        let mut input = valid();
+        input.selected_instruments.clear();
+        assert!(validate_trading_preferences(&input).is_err());
+        let mut input = valid();
+        input.phase_durations_minutes.clear();
+        assert!(validate_trading_preferences(&input).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_durations_and_scanner_scope() {
+        let mut input = valid();
+        input.phase_durations_minutes = vec![0, 721];
+        assert!(validate_trading_preferences(&input).is_err());
+        let mut input = valid();
+        input.scanner_instrument_scope = "everything".into();
+        assert!(validate_trading_preferences(&input).is_err());
+    }
+}
