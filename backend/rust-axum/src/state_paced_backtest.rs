@@ -717,7 +717,7 @@ fn event_flow_side(event: &MarketEvent) -> FlowSide {
 /// Build the market-profile snapshot from the exact rolling state used by
 /// live ingestion. Both live and historical replay call this function so feature
 /// availability, normalization, provenance and spread freshness cannot drift.
-fn build_market_profile_snapshot(
+pub(crate) fn build_market_profile_snapshot(
     event: &MarketEvent,
     state: &SymbolState,
     profile: qoin_vector_engine::MarketProfile,
