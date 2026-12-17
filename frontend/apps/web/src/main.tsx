@@ -13,7 +13,8 @@ import "./binance-midnight.css";
 import "./transparent-page-cards.css";
 import "./funspot-no-card-surfaces.css";
 import "./funspot-theme-contract.css";
-// Keep the transparent card contract last: remove card chrome without changing Binance theme tokens, page canvas, or controls.
+// Keep the desktop spacing overrides last so they win over the older layout stylesheets.
+import "./desktop-tight-margins.css";
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
 if (qoinDesktopRuntime.__TAURI_INTERNALS__) {

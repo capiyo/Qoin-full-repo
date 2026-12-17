@@ -1,0 +1,31 @@
+/* Desktop: 5px outer margins and Archive sits directly against Profile.
+   Loaded last (see main.tsx) so it wins over the older layout stylesheets. */
+@media (min-width: 1100px) {
+  html[data-qoin-platform="desktop"] #root .qoin-shell {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding-left: 5px !important;
+    padding-right: 5px !important;
+  }
+
+  html[data-qoin-platform="desktop"] #root .workspace.qoin-workspace:not(.research-route-active) {
+    grid-template-columns: 170px minmax(0, 1.35fr) minmax(360px, 1.2fr) !important;
+    column-gap: 0 !important;
+    gap: 0 !important;
+  }
+
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-profile-column {
+    width: 170px !important;
+    max-width: 170px !important;
+    margin: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 5px !important;
+  }
+
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-archive-column {
+    margin: 0 !important;
+    padding-left: 5px !important;
+    padding-right: 5px !important;
+  }
+}
