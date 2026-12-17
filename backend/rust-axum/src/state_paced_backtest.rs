@@ -936,6 +936,47 @@ fn adaptive_snapshot_from_market_snapshot(
     })
 }
 
+
+/// Build the same provider-capability schema and causal adaptive snapshot used
+/// by historical replay. Live ingestion calls this boundary after extracting
+/// its canonical rolling-state MarketMechanicsSnapshot.
+pub(crate) fn adaptive_profile_window(
+    event: &MarketEvent,
+    snapshot: &qoin_vector_engine::MarketMechanicsSnapshot,
+    profile: qoin_vector_engine::MarketProfile,
+    instrument_id: &str,
+    venue_id: &str,
+) -> Result<
+    (
+        crate::adaptive_mechanics::AdaptiveVariableSchema,
+        AdaptiveWindowSnapshot,
+    ),
+    String,
+> {
+    if instrument_id.trim().is_empty()
+        || venue_id.trim().is_empty()
+        || event.symbol.trim().is_empty()
+        || event.venue != venue_id
+        || snapshot.instrument_id != instrument_id
+        || snapshot.venue_id != venue_id
+        || snapshot.event_time_cutoff_ms != event.ts_ms
+    {
+        return Err("adaptive live window identity or event-time boundary is inconsistent".to_owned());
+    }
+
+    let schema = adaptive_schema_for_profile(profile, instrument_id, venue_id, &event.symbol)?;
+    let adaptive_snapshot = adaptive_snapshot_from_market_snapshot(snapshot.clone())?;
+    if adaptive_snapshot.instrument_id != schema.instrument_id
+        || adaptive_snapshot.venue_id != schema.venue_id
+        || adaptive_snapshot.variables.iter().any(|observation| {
+            !schema.variables.iter().any(|definition| definition.key == observation.key)
+        })
+    {
+        return Err("adaptive live snapshot does not match its discovered provider schema".to_owned());
+    }
+    Ok((schema, adaptive_snapshot))
+}
+
 fn market_profile_decision(
     event: &MarketEvent,
     state: &SymbolState,
