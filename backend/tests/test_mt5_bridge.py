@@ -467,6 +467,11 @@ class Mt5BridgeTests(unittest.TestCase):
             BRIDGE.decimal_text("123456789.12345678"), "123456789.12345678"
         )
 
+    def test_order_executions_reject_non_bridge_owned_ticket(self):
+        with patch.object(BRIDGE, "_client_id_for_ticket", side_effect=LookupError("not bridge-owned")):
+            with self.assertRaisesRegex(LookupError, "not bridge-owned"):
+                BRIDGE.order_executions("hfm", "123456", "98765", 1_700_000_000_000, 1_700_000_060_000)
+
     def test_order_executions_are_sorted_and_report_cumulative_quantity(self):
         terminal = FakeTerminal()
         terminal.history_deals_get = lambda _start, _end: [
