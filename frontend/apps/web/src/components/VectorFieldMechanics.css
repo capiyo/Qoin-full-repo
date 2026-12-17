@@ -1068,3 +1068,102 @@ body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
   }
   .qoin-mechanics-report-preview { padding-top: 12px !important; }
 }
+
+/* Fit the Mechanics 3D field and report inside one viewport: no page scrolling. */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
+  height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
+  gap: 6px !important;
+  padding: max(6px, env(safe-area-inset-top)) 18px max(6px, env(safe-area-inset-bottom)) !important;
+  overflow: hidden !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header {
+  flex: 0 0 42px !important;
+  min-height: 42px !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-replay-timeline {
+  flex: 0 0 auto !important;
+  gap: 4px !important;
+  padding: 2px 0 !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage {
+  flex: 1 1 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: hidden !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage > .qoin-vector-field-canvas {
+  min-height: 0 !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-report-preview {
+  flex: 0 0 auto !important;
+  min-height: 0 !important;
+  gap: 7px !important;
+  margin: 0 !important;
+  padding: 8px 0 4px !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-metrics {
+  gap: 8px 14px !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-metric {
+  gap: 2px !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-metric > strong {
+  font-size: clamp(12px, 1.2vw, 16px) !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-footnote {
+  font-size: 8px !important;
+  line-height: 1.2 !important;
+}
+/* The history list is not the report pane and must not push the 3D/report
+   workspace below the viewport. Backtest history remains available elsewhere. */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-persistent-backtests,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-replay-feature-trace {
+  display: none !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen {
+    gap: 4px !important;
+    padding: max(4px, env(safe-area-inset-top)) 10px max(4px, env(safe-area-inset-bottom)) !important;
+  }
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-header {
+    flex-basis: 38px !important;
+    min-height: 38px !important;
+  }
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-vector-field-stage {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+  }
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-report-preview {
+    gap: 6px !important;
+    padding: 7px 0 2px !important;
+  }
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-metrics {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+  }
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-metric > span {
+    font-size: 8px !important;
+  }
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-metric > strong {
+    font-size: 11px !important;
+  }
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-heading strong {
+    font-size: 11px !important;
+  }
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-heading > div > span,
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-footnote {
+    font-size: 8px !important;
+  }
+}
+@media (max-height: 650px) {
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen > .qoin-mechanics-report-preview {
+    gap: 4px !important;
+    padding: 5px 0 1px !important;
+  }
+  #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-footnote {
+    display: none !important;
+  }
+}
