@@ -4040,3 +4040,46 @@ html, body, #root, #root * {
 .funspot-profile-guest-note strong{font-size:13px}
 .funspot-profile-guest-note p{font-size:11px;line-height:1.5;color:var(--muted,#848e9c);margin:4px 0 0;max-width:520px}
 @media(max-width:700px){.funspot-profile-page{padding:12px 12px 24px}.funspot-profile-grid{grid-template-columns:1fr}.funspot-profile-hero{align-items:flex-start}.funspot-profile-hero .account-page-identity{gap:10px}.funspot-profile-hero .account-page-avatar{width:46px;height:46px;min-width:46px}.funspot-profile-join{padding:8px 10px;font-size:11px}.funspot-profile-guest-note{align-items:flex-start;flex-direction:column}}
+
+
+/* Profile is a full-height workspace for both guests and authenticated members.
+   The page scrolls as one surface; its first content grid expands to use the
+   available viewport instead of leaving an unused gap below short guest data. */
+#root .qoin-shell .qoin-workspace > .funspot-profile-page {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-self: stretch;
+  width: min(100%, 900px);
+  height: 100%;
+  min-height: 100%;
+  min-width: 0;
+  margin: 0 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  background: var(--fs-bg, #0b0e11) !important;
+  color: var(--fs-text, #eaecef) !important;
+}
+#root .qoin-shell .funspot-profile-page > .funspot-profile-grid {
+  flex: 1 0 auto;
+  align-content: stretch;
+  grid-auto-rows: minmax(min-content, 1fr);
+}
+#root .qoin-shell .funspot-profile-page > .funspot-profile-grid > .funspot-profile-card {
+  min-height: 100%;
+}
+#root .qoin-shell .funspot-profile-page .account-page-card,
+#root .qoin-shell .funspot-profile-page .demo-profile-section {
+  background: var(--fs-surface, #181a20) !important;
+  border-color: var(--fs-border, #2b3139) !important;
+  color: var(--fs-text, #eaecef) !important;
+}
+@media (max-width: 700px) {
+  #root .qoin-shell .qoin-workspace > .funspot-profile-page {
+    padding-bottom: calc(112px + env(safe-area-inset-bottom));
+  }
+  #root .qoin-shell .funspot-profile-page > .funspot-profile-grid {
+    grid-auto-rows: minmax(min-content, auto);
+  }
+}
