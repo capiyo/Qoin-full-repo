@@ -9604,7 +9604,7 @@ pub(crate) async fn start_scanner(
         "live_scanner_enabled":true,
         "live_trading_enabled":true,
         "selected_broker_ids":selected_brokers,
-        "selected_instruments":selected_instruments,
+        "selected_instruments":&selected_instruments,
         "phase_durations_minutes":phase_durations,
         "phase_count":phase_durations.len() as i64,
         "total_duration_minutes":phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>(),
@@ -9932,7 +9932,7 @@ pub(crate) async fn put_trading_preferences(
     let selected_instruments: Vec<String> = input.selected_instruments.iter()
         .map(|value| value.trim().to_ascii_uppercase()).collect();
     let mut preference_fields = doc! {
-        "selected_broker_ids":selected_broker_ids,
+        "selected_broker_ids":&selected_broker_ids,
         "selected_instruments":selected_instruments,
         "phase_durations_minutes":input.phase_durations_minutes.clone(),
         "phase_count":input.phase_durations_minutes.len() as i64,
