@@ -2098,9 +2098,9 @@ fn spawn_scanner_worker(state: AppState) {
                         }
                     }
                 };
-                let Some(prefetched) = prefetched else { continue; };
+                let Some(prefetched_results) = prefetched else { continue; };
                 let mut prefetched_market_evidence = HashMap::new();
-                for item in prefetched.into_iter().flatten() {
+                for item in prefetched_results.into_iter().flatten() {
                     prefetched_market_evidence.insert(item.0, item.1);
                 }
 
@@ -3460,7 +3460,9 @@ pub(crate) async fn run(){
     if broker_environment.credentials("binance_spot")
         .is_some_and(|credentials| !credentials.account_ids().is_empty())
     {
-        if let Ok(adapter) = crate::binance_spot_broker_adapter::BinanceSpotBrokerAdapter::from_env() {
+        if let Ok(adapter) = crate::binance_spot_broker_adapter::BinanceSpotBrokerAdapter::new(
+            db.clone(), broker_environment.clone()
+        ) {
             broker_registry.register(Arc::new(adapter))
                 .expect("Binance Spot adapter registration must be unique");
         }
