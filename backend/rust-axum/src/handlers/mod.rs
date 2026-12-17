@@ -9041,9 +9041,13 @@ pub(crate) async fn start_scanner(
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Trading Settings must include at least one broker, instrument and learning phase."})));
     }
     let scope = saved_preferences.get_str("scanner_instrument_scope").unwrap_or("selected_only");
+    let selected_account_ids = saved_preferences.get_array("selected_account_ids").cloned();
+    if selected_account_ids.as_ref().is_some_and(|ids| ids.is_empty()) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Select at least one connected broker account, or remove the account filter to use all selected broker accounts."})));
+    }
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let update = doc!{"$set":{
+    let mut scanner_set_fields = doc!{
         "desired_state":"running",
         "status":"requested",
         "scanner_worker":"requested",
@@ -9063,7 +9067,11 @@ pub(crate) async fn start_scanner(
         "execution_enabled":true,
         "execution_mode":"live",
         "scanner_version":"multi-asset-v1"
-    },"$setOnInsert":{
+    };
+    if let Some(account_ids) = selected_account_ids {
+        scanner_set_fields.insert("selected_account_ids", account_ids);
+    }
+    let update = doc!{"$set": scanner_set_fields, "$setOnInsert":{
         "created_at_ms":now_ms,
         "lease_owner":mongodb::bson::Bson::Null,
         "lease_expires_at_ms":0_i64,
@@ -9239,6 +9247,8 @@ pub(crate) struct TradingPreferencesInput {
     pub scanner_enabled: bool,
     #[serde(default)]
     pub scanner_instrument_scope: String,
+    #[serde(default)]
+    pub selected_account_ids: Option<Vec<String>>,
 }
 
 fn validate_trading_preferences(input: &TradingPreferencesInput) -> Result<(), &'static str> {
@@ -9266,6 +9276,14 @@ fn validate_trading_preferences(input: &TradingPreferencesInput) -> Result<(), &
     }
     if !matches!(input.scanner_instrument_scope.as_str(), "selected_only" | "discover_more") {
         return Err("scanner_instrument_scope must be selected_only or discover_more.");
+    }
+    if input.selected_account_ids.as_ref().is_some_and(|ids| {
+        ids.is_empty() || ids.len() > 50 || ids.iter().any(|id| {
+            id.trim().is_empty() || id.len() > 128
+                || id.chars().any(char::is_control)
+        })
+    }) {
+        return Err("Select between 1 and 50 valid connected broker accounts, or omit the account filter.");
     }
     Ok(())
 }
@@ -9313,6 +9331,7 @@ pub(crate) async fn put_trading_preferences(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message})));
     }
     let mut authorized_brokers = Vec::new();
+    let mut authorized_accounts: Vec<(String, String)> = Vec::new();
     let mut broker_cursor = match s.broker_accounts.find(
         doc!{"owner_uid":&owner_uid,"status":"active","trading_enabled":true},
         Some(FindOptions::builder().limit(250).build())
@@ -9329,6 +9348,9 @@ pub(crate) async fn put_trading_preferences(
                 if let Ok(id) = document.get_str("broker_id") {
                     authorized_brokers.push(id.to_ascii_lowercase());
                 }
+                if let (Ok(broker_id), Ok(account_id)) = (document.get_str("broker_id"), document.get_str("account_id")) {
+                    authorized_accounts.push((broker_id.to_ascii_lowercase(), account_id.to_owned()));
+                }
             }
             Ok(None) => break,
             Err(error) => {
@@ -9340,13 +9362,21 @@ pub(crate) async fn put_trading_preferences(
     if input.selected_broker_ids.iter().any(|id| !authorized_brokers.iter().any(|authorized| authorized == &id.trim().to_ascii_lowercase())) {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Every selected broker must have an active, trading-enabled account linked to this user."})));
     }
+    if input.selected_account_ids.as_ref().is_some_and(|ids| {
+        ids.iter().any(|id| !authorized_accounts.iter().any(|(broker_id, authorized_id)| {
+            authorized_id == id && input.selected_broker_ids.iter()
+                .any(|selected| selected.trim().eq_ignore_ascii_case(broker_id))
+        }))
+    }) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Every selected account must be active, trading-enabled and linked to this user."})));
+    }
     let now_ms = chrono::Utc::now().timestamp_millis();
     let preferences: Collection<Document> = s.database.collection("trading_preferences");
     let selected_broker_ids: Vec<String> = input.selected_broker_ids.iter()
         .map(|value| value.trim().to_ascii_lowercase()).collect();
     let selected_instruments: Vec<String> = input.selected_instruments.iter()
         .map(|value| value.trim().to_ascii_uppercase()).collect();
-    let update = doc! {"$set":{
+    let mut preference_fields = doc! {
         "selected_broker_ids":selected_broker_ids,
         "selected_instruments":selected_instruments,
         "phase_durations_minutes":input.phase_durations_minutes.clone(),
@@ -9355,7 +9385,17 @@ pub(crate) async fn put_trading_preferences(
         "scanner_enabled":input.scanner_enabled,
         "scanner_instrument_scope":&input.scanner_instrument_scope,
         "updated_at_ms":now_ms
-    },"$setOnInsert":{"owner_uid":&owner_uid,"created_at_ms":now_ms}};
+    };
+    if let Some(account_ids) = input.selected_account_ids.as_ref() {
+        preference_fields.insert("selected_account_ids", account_ids.clone());
+    }
+    let mut update = doc! {
+        "$set": preference_fields,
+        "$setOnInsert":{"owner_uid":&owner_uid,"created_at_ms":now_ms}
+    };
+    if input.selected_account_ids.is_none() {
+        update.insert("$unset", doc! { "selected_account_ids": "" });
+    }
     match preferences.update_one(doc!{"owner_uid":&owner_uid}, update,
         Some(UpdateOptions::builder().upsert(true).build())).await {
         Ok(_) => (StatusCode::OK, Json(serde_json::json!({
@@ -9366,6 +9406,7 @@ pub(crate) async fn put_trading_preferences(
             "total_duration_minutes":input.phase_durations_minutes.iter().sum::<i64>(),
             "scanner_enabled":input.scanner_enabled,
             "scanner_instrument_scope":input.scanner_instrument_scope,
+            "selected_account_ids":input.selected_account_ids.clone().unwrap_or_default(),
             "configured":true,
             "updated_at_ms":now_ms
         }))),

@@ -1371,10 +1371,19 @@ fn spawn_scanner_worker(state: AppState) {
                     .filter_map(|value| value.as_str().map(|value| value.trim().to_ascii_uppercase()))
                     .filter(|value| !value.is_empty())
                     .collect();
+                let selected_account_ids: Option<Vec<String>> = request.get_array("selected_account_ids")
+                    .ok()
+                    .map(|values| values.iter()
+                        .filter_map(|value| value.as_str().map(|value| value.trim().to_owned()))
+                        .filter(|value| !value.is_empty())
+                        .collect::<HashSet<_>>()
+                        .into_iter()
+                        .collect::<Vec<_>>());
                 let instrument_scope = request.get_str("scanner_instrument_scope")
                     .unwrap_or("selected_only");
                 if selected_broker_ids.is_empty()
                     || selected_instruments.is_empty()
+                    || selected_account_ids.as_ref().is_some_and(|ids| ids.is_empty())
                     || !matches!(instrument_scope, "selected_only" | "discover_more")
                 {
                     tracing::warn!(owner_uid=%owner_uid, "scanner settings are incomplete or invalid; refusing broad discovery");
@@ -1462,13 +1471,20 @@ fn spawn_scanner_worker(state: AppState) {
                 };
                 // Resolve only this owner's active broker accounts. The adapters perform
                 // authenticated, read-only provider calls; this worker never submits orders.
+                let mut account_filter = doc! {
+                    "owner_uid": &owner_uid,
+                    "status": "active",
+                    "trading_enabled": true,
+                    "broker_id": { "$in": &selected_broker_ids }
+                };
+                // When Settings contains selected_account_ids, never widen that
+                // selection to sibling accounts under the same broker. Legacy
+                // settings without this field retain broker-wide account behavior.
+                if let Some(account_ids) = selected_account_ids.as_ref() {
+                    account_filter.insert("account_id", doc! { "$in": account_ids });
+                }
                 let mut owner_accounts = match state.broker_accounts.find(
-                    doc! {
-                        "owner_uid": &owner_uid,
-                        "status": "active",
-                        "trading_enabled": true,
-                        "broker_id": { "$in": &selected_broker_ids }
-                    },
+                    account_filter,
                     Some(FindOptions::builder().limit(50).build()),
                 ).await {
                     Ok(cursor) => cursor,
