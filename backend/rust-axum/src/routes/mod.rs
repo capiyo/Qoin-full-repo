@@ -211,7 +211,9 @@ async fn refresh_broker_account_instrument_quotes(
     // every symbol after the first page.
     let mut quote_symbols = symbols.clone();
     if quote_symbols.len() > max_instruments {
-        let offset = ((now_ms.max(0) as usize / 5_000).saturating_mul(max_instruments))
+        let rotation_ms = env::var("QOIN_SCANNER_ACCOUNT_QUOTE_ROTATION_MS")
+            .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(60_000).clamp(5_000, 300_000);
+        let offset = ((now_ms.max(0) as usize / rotation_ms).saturating_mul(max_instruments))
             % quote_symbols.len();
         quote_symbols.rotate_left(offset);
         quote_symbols.truncate(max_instruments);
