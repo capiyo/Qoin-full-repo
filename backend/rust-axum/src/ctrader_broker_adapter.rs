@@ -305,7 +305,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             if let Some(quote)=self.quote_cache.read().await.get(&cache_key).cloned(){
                 let now_ms=chrono::Utc::now().timestamp_millis();
                 if quote.observed_at_ms>0&&quote.observed_at_ms<=now_ms+5_000
-                    &&now_ms.saturating_sub(quote.observed_at_ms)<=5_000{return Ok(quote);}
+                    &&now_ms.saturating_sub(quote.observed_at_ms)<=30_000{return Ok(quote);}
             }
             if !stream_active||tokio::time::Instant::now()>=wait_until{break;}
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
