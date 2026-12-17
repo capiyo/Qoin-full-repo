@@ -489,30 +489,31 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
 
 
 
-/* Final visibility contract: keep the four-tab dock available on desktop,
-   Tauri, mobile and account/profile routes. */
-#root .qoin-shell > .floating-navigation {
-  position: fixed !important;
-  z-index: 9999 !important;
-  left: 50% !important;
-  right: auto !important;
-  bottom: calc(12px + env(safe-area-inset-bottom)) !important;
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-  width: min(304px, calc(100vw - 24px)) !important;
-  max-width: calc(100vw - 24px) !important;
-  height: 58px !important;
-  visibility: visible !important;
-  opacity: 1 !important;
-  pointer-events: auto !important;
-  transform: translateX(-50%) !important;
-}
-#root .qoin-shell > .floating-navigation.home-chrome-hidden,
-#root .qoin-shell > .floating-navigation.home-chrome-visible {
-  visibility: visible !important;
-  opacity: 1 !important;
-  pointer-events: auto !important;
-  transform: translateX(-50%) !important;
+/* Floating four-tab navigation is mobile-only. Tauri also guards this in JSX. */
+@media (max-width: 650px) {
+  #root .qoin-shell > .floating-navigation {
+    position: fixed !important;
+    z-index: 9999 !important;
+    left: 50% !important;
+    right: auto !important;
+    bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    width: min(304px, calc(100vw - 24px)) !important;
+    max-width: calc(100vw - 24px) !important;
+    height: 58px !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transform: translateX(-50%) !important;
+  }
+  #root .qoin-shell > .floating-navigation.home-chrome-hidden,
+  #root .qoin-shell > .floating-navigation.home-chrome-visible {
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transform: translateX(-50%) !important;
+  }
 }
 
 /* Keep Archive content scrollable while removing the visible scrollbars. */
