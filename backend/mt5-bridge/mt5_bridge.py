@@ -560,8 +560,7 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
     if side not in ("buy", "sell"):
         raise ValueError("side must be buy or sell")
     order_type_name = str(order.get("order_type") or "market")
-    if order_type_name == "stop_limit":
-        raise ValueError("MT5 stop-limit is not mapped by this bridge yet")
+    stop_limit_price = None
     if order_type_name == "market":
         action = terminal.TRADE_ACTION_DEAL
         native_type = terminal.ORDER_TYPE_BUY if side == "buy" else terminal.ORDER_TYPE_SELL
@@ -569,14 +568,24 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
         if tick is None:
             raise RuntimeError("no current tick for market order")
         price = tick.ask if side == "buy" else tick.bid
-    elif order_type_name in ("limit", "stop"):
+    elif order_type_name in ("limit", "stop", "stop_limit"):
         action = terminal.TRADE_ACTION_PENDING
         if order_type_name == "limit":
             native_type = terminal.ORDER_TYPE_BUY_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_LIMIT
             price = float(order.get("limit_price") or 0)
-        else:
+        elif order_type_name == "stop":
             native_type = terminal.ORDER_TYPE_BUY_STOP if side == "buy" else terminal.ORDER_TYPE_SELL_STOP
             price = float(order.get("stop_price") or 0)
+        else:
+            native_type = terminal.ORDER_TYPE_BUY_STOP_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_STOP_LIMIT
+            price = float(order.get("stop_price") or 0)
+            stop_limit_price = float(order.get("limit_price") or 0)
+            if stop_limit_price <= 0:
+                raise ValueError("stop-limit order requires a positive limit execution price")
+            if side == "buy" and stop_limit_price >= price:
+                raise ValueError("buy stop-limit execution price must be below its stop trigger")
+            if side == "sell" and stop_limit_price <= price:
+                raise ValueError("sell stop-limit execution price must be above its stop trigger")
         if price <= 0:
             raise ValueError("pending order requires a valid limit/stop price")
     else:
@@ -662,6 +671,9 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
                 else terminal.ORDER_FILLING_RETURN
             ),
         }
+        if stop_limit_price is not None:
+            request["stoplimit"] = stop_limit_price
+
         check = terminal.order_check(request)
         if check is None or check.retcode not in (0, terminal.TRADE_RETCODE_DONE):
             collection.update_one(
