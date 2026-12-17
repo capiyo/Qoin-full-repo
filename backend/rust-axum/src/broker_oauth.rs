@@ -136,22 +136,44 @@ pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap)->Result<Jso
  use futures_util::TryStreamExt;let mut items=Vec::new();while let Some(d)=cursor.try_next().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?{items.push(serde_json::json!({"broker_id":d.get_str("broker_id").unwrap_or_default(),"status":"authorized","expires_at_ms":d.get_i64("expires_at_ms").unwrap_or_default()}));}
  Ok(Json(serde_json::json!({"items":items})))
 }
+async fn revoke_ig_session(s:&AppState,owner_uid:&str)->&'static str{
+ let token=match access_token(s,owner_uid,"ig").await{Ok(v)=>v,Err(_)=>return "revocation_failed"};
+ let c=s.database.collection::<Document>("broker_oauth_connections");
+ let record=match c.find_one(doc!{"owner_uid":owner_uid,"broker_id":"ig"},None).await{Ok(Some(v))=>v,_=>return "revocation_failed"};
+ let nonce=match record.get_str("nonce").ok().and_then(|v|URL_SAFE_NO_PAD.decode(v).ok()){Some(v)=>v,None=>return "revocation_failed"};
+ let ciphertext=match record.get_str("encrypted_tokens").ok().and_then(|v|URL_SAFE_NO_PAD.decode(v).ok()){Some(v)=>v,None=>return "revocation_failed"};
+ let key_raw=match std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY"){Ok(v)=>v,Err(_)=>return "revocation_failed"};
+ let key=match URL_SAFE_NO_PAD.decode(&key_raw).or_else(|_|STANDARD.decode(&key_raw)){Ok(v)=>v,Err(_)=>return "revocation_failed"};
+ if key.len()!=32||nonce.len()!=12{return "revocation_failed";}
+ use aes_gcm::{aead::{Aead,KeyInit},Aes256Gcm,Nonce};
+ let cipher=match Aes256Gcm::new_from_slice(&key){Ok(v)=>v,Err(_)=>return "revocation_failed"};
+ let plaintext=match cipher.decrypt(Nonce::from_slice(&nonce),ciphertext.as_ref()){Ok(v)=>v,Err(_)=>return "revocation_failed"};
+ let tokens:serde_json::Value=match serde_json::from_slice(&plaintext){Ok(v)=>v,Err(_)=>return "revocation_failed"};
+ let api_key=match tokens.get("api_key").and_then(serde_json::Value::as_str){Some(v)=>v,None=>return "revocation_failed"};
+ let base=match tokens.get("base_url").and_then(serde_json::Value::as_str){Some(v) if matches!(v,"https://api.ig.com/gateway/deal"|"https://demo-api.ig.com/gateway/deal")=>v,_=>return "revocation_failed"};
+ match s.http_client.delete(format!("{}/session",base)).header("X-IG-API-KEY",api_key).header("Authorization",format!("Bearer {}",token)).header("Version","1").send().await{Ok(response) if response.status().is_success()=>"revoked",_=>"revocation_failed"}
+}
+
 pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<StartQuery>)->Result<Json<serde_json::Value>,StatusCode>{
  let (owner_uid,_)=owner(&s,&headers).await?;if !valid_id(&q.broker_id){return Err(StatusCode::BAD_REQUEST);}
- let providers=registry()?;let provider=providers.get(&q.broker_id);
- let provider_revocation=if let Some(p)=provider.filter(|p|p.revocation_url.is_some()){
-   match access_token(&s,&owner_uid,&q.broker_id).await {
-     Ok(token)=>{
-       let endpoint=p.revocation_url.as_ref().expect("checked above");
-       let mut form=vec![("token",token.as_str()),("client_id",p.client_id.as_str())];
-       let mut request=s.http_client.post(endpoint).form(&form);
-       if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
-       else{form.push(("client_secret",p.client_secret.as_str()));request=s.http_client.post(endpoint).form(&form);}
-       match request.send().await{Ok(response) if response.status().is_success()=>"revoked",_=>"revocation_failed"}
-     },
-     Err(_)=>"revocation_failed"
-   }
- }else{"not_supported"};
+ let provider_revocation=if q.broker_id=="ig" {
+   revoke_ig_session(&s,&owner_uid).await
+ } else {
+   let providers=registry().unwrap_or_default();let provider=providers.get(&q.broker_id);
+   if let Some(p)=provider.filter(|p|p.revocation_url.is_some()){
+     match access_token(&s,&owner_uid,&q.broker_id).await {
+       Ok(token)=>{
+         let endpoint=p.revocation_url.as_ref().expect("checked above");
+         let mut form=vec![("token",token.as_str()),("client_id",p.client_id.as_str())];
+         let mut request=s.http_client.post(endpoint).form(&form);
+         if p.client_auth=="basic"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
+         else if p.client_auth=="post"{form.push(("client_secret",p.client_secret.as_str()));request=s.http_client.post(endpoint).form(&form);}
+         match request.send().await{Ok(response) if response.status().is_success()=>"revoked",_=>"revocation_failed"}
+       },
+       Err(_)=>"revocation_failed"
+     }
+   }else{"not_supported"}
+ };
  let c=s.database.collection::<Document>("broker_oauth_connections");
  c.update_one(doc!{"owner_uid":&owner_uid,"broker_id":&q.broker_id},doc!{"$set":{"status":"revoked","encrypted_tokens":mongodb::bson::Bson::Null,"nonce":mongodb::bson::Bson::Null,"provider_revocation":provider_revocation,"revoked_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  Ok(Json(serde_json::json!({"revoked":true,"broker_id":q.broker_id,"provider_revocation":provider_revocation})))
