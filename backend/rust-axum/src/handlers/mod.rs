@@ -3797,7 +3797,7 @@ pub(crate) async fn ingest(
             // Weight updates require an explicitly registered canonical instrument.
             // Provider symbols alone never determine whether an asset is Forex,
             // a derivative, or an equity.
-            if shadow.feature_trace.len() == crate::asset_universe::FACTOR_COUNT {
+            if !shadow.feature_trace.is_empty() {
                 match s.market_instrument_definitions.find_one(
                     doc! { "venue_id": &event.venue, "native_symbol": &event.symbol }, None,
                 ).await {
@@ -3943,10 +3943,16 @@ pub(crate) async fn ingest(
                                         asset_class, &definition.venue_id, &definition.native_symbol,
                                     );
                                     if let Ok(key) = key {
+                                        // Legacy portfolio-weight diagnostics retain seven slots;
+                                        // missing positions are neutral and never gate adaptive discovery.
                                         let activations = std::array::from_fn(|index|
-                                            shadow.feature_trace[index].normalized_value.tanh());
+                                            shadow.feature_trace.get(index)
+                                                .map(|feature| feature.normalized_value.tanh())
+                                                .unwrap_or(0.0));
                                         let engine_contributions = std::array::from_fn(|index|
-                                            shadow.feature_trace[index].directional_contribution.tanh());
+                                            shadow.feature_trace.get(index)
+                                                .map(|feature| feature.directional_contribution.tanh())
+                                                .unwrap_or(0.0));
                                         let quality_gates_passed = shadow.diagnostics.spread_present
                                             && shadow.diagnostics.spread_within_limit
                                             && shadow.diagnostics.spread_fresh;
