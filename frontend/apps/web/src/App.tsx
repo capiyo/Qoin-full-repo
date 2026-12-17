@@ -1118,6 +1118,7 @@ export default function App() {
     }
   }
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
+  const [headerBrokerAccounts, setHeaderBrokerAccounts] = useState<QoinBrokerAccount[]>([]);
   const [researchExperiments] = useState<QoinResearchExperiment[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [instrumentSearch, setInstrumentSearch] = useState("");
@@ -1234,6 +1235,27 @@ export default function App() {
       return undefined;
     }
   }, []);
+  useEffect(() => {
+    if (!qoinUser) { setHeaderBrokerAccounts([]); return; }
+    let active = true;
+    const refreshBrokerAccounts = async () => {
+      try {
+        const result = await getQoinBrokerAccounts();
+        if (active) setHeaderBrokerAccounts(result.items);
+      } catch {
+        if (active) setHeaderBrokerAccounts([]);
+      }
+    };
+    void refreshBrokerAccounts();
+    const poll = window.setInterval(() => { void refreshBrokerAccounts(); }, 30_000);
+    return () => { active = false; window.clearInterval(poll); };
+  }, [qoinUser?.uid]);
+  const authenticatedHeaderBrokerIds = useMemo(
+    () => new Set(headerBrokerAccounts
+      .filter(account => account.status === "active" && account.trading_enabled)
+      .map(account => account.broker_id.trim().toLowerCase())),
+    [headerBrokerAccounts],
+  );
   useEffect(() => {
     if (!qoinUser) { setScannerSnapshot(null); return; }
     let active = true;
@@ -1783,7 +1805,21 @@ export default function App() {
           <a className="brand" href="/" aria-label="Funspot home">Funspot</a>
           <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button type="button" className={marketScanning ? "market-scan-toggle is-live" : "market-scan-toggle"} aria-label={scannerRecovering ? "Scanner recovering" : scannerStarting ? "Scanner starting; stop scanner" : scannerStopping ? "Scanner stopping" : marketScanning ? `Live ${activeLiveCount}; stop scanning` : "Start market scanning"} aria-pressed={marketScanning} onClick={() => void toggleMarketScanner()} disabled={scannerBusy || scannerStopping}>{scannerRecovering ? "Recovering…" : scannerStarting ? "Starting…" : scannerStopping ? "Stopping…" : marketScanning ? <>Live <strong>{activeLiveCount}</strong></> : "Start"}</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button></div>
         </div>
-        <nav className="header-broker-access" aria-label={`Broker directory, ${BROKER_DIRECTORY_PREVIEW.length} providers`}><span className="header-broker-count">BROKERS {BROKER_DIRECTORY_PREVIEW.length}</span><div className="header-broker-names">{BROKER_DIRECTORY_PREVIEW.map((broker)=><button type="button" key={broker.id} onClick={() => openAccountPage("profile")} title={`Open ${broker.name} broker details`}>{broker.name}</button>)}</div></nav>
+        <nav className="header-broker-access" aria-label={`Broker directory, ${BROKER_DIRECTORY_PREVIEW.length} providers`}>
+          <span className="header-broker-count">BROKERS {BROKER_DIRECTORY_PREVIEW.length}</span>
+          <div className="header-broker-names" role="list">
+            {BROKER_DIRECTORY_PREVIEW.map((broker) => {
+              const authenticated = authenticatedHeaderBrokerIds.has(broker.id.toLowerCase());
+              return <button type="button" role="listitem" key={broker.id}
+                className={authenticated ? "is-authenticated" : "is-unauthenticated"}
+                aria-label={broker.name + (authenticated ? ", authenticated for trading" : ", not authenticated for trading")}
+                onClick={() => openAccountPage("profile")}
+                title={authenticated ? broker.name + " · trading account connected" : broker.name + " · no active trading authorization"}>
+                {broker.name}
+              </button>;
+            })}
+          </div>
+        </nav>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{qoinUser?.displayName || qoinUser?.email || "Guest"}</strong><small>{qoinUser ? "Signed in with email" : "Not signed in"}</small></div>
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
