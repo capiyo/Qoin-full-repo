@@ -2,7 +2,7 @@ use crate::*;
 use axum::{body::to_bytes, response::Response};
 
 const DEFAULT_DURATION_MINUTES: i64 = 60;
-const MIN_DURATION_MINUTES: i64 = 15;
+const MIN_DURATION_MINUTES: i64 = 1;
 const MAX_DURATION_MINUTES: i64 = 720;
 const CHECKPOINTS: i64 = 6;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
@@ -29,10 +29,9 @@ pub(crate) async fn start(
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     let duration_minutes = input.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
-    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes)
-        || ![15, 30, 60, 120, 240, 480, 720].contains(&duration_minutes) {
+    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"duration_minutes must be one of 15, 30, 60, 120, 240, 480 or 720"
+            "error":"duration_minutes must be a whole number between 1 and 720"
         })));
     }
     let duration_ms = duration_minutes * 60 * 1_000;
