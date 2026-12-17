@@ -43,6 +43,7 @@ impl IgBrokerAdapter {
         Self {
             database, http_client,
             quote_cache:Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            market_cache:Arc::new(tokio::sync::RwLock::new(HashMap::new())),
             streams:Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         }
     }
