@@ -997,8 +997,7 @@ async fn verify_scanner_order_risk(
     quote: &crate::broker_contract::BrokerQuote,
     side: crate::broker_contract::OrderSide,
     adverse_excursion_bps: f64,
-    commission: &crate::broker_contract::BrokerCommissionSchedule,
-    now_ms: i64,
+    commission: &crate::broker_contract::BrokerCommissionSchedule,    now_ms: i64,
     policy: &crate::broker_contract::PortfolioRiskPolicy,
 ) -> Result<ScannerOrderRiskEvidence, String> {
     use crate::broker_contract::{
@@ -1885,7 +1884,7 @@ fn spawn_scanner_worker(state: AppState) {
                         .map(|(_,_,engine_symbol)|engine_symbol.clone())
                         .collect::<HashSet<_>>();
                     if !discovered_symbols.is_empty() {
-                        let symbols: Vec<String> = discovered_symbols.into_iter().collect();
+                        let symbols: Vec<String> = discovered_symbols.iter().cloned().collect();
                         let mut discovered_cursor = match signal_snapshots.find(doc! {
                             "native_symbol": { "$in": &symbols },
                             "decision": { "$in": ["BUY", "SELL"] },
@@ -1997,8 +1996,7 @@ fn spawn_scanner_worker(state: AppState) {
                                 // receive the engine's namespaced display symbol.
                                 let provider_instrument_id = match account_quote_instrument_ids
                                     .get(&(broker_id.clone(),account_id.clone(),native_symbol.clone())) {
-                                    Some(value) if !value.trim().is_empty()=>value.clone(),
-                                    _=>return None,
+                                    Some(value) if !value.trim().is_empty()=>value.clone(),                                    _=>return None,
                                 };
                                 let cache_key = format!("{signal_id}|{broker_id}|{account_id}|{provider_instrument_id}");
                                 let cache_now_ms = chrono::Utc::now().timestamp_millis();
@@ -2997,8 +2995,7 @@ fn spawn_scanner_worker(state: AppState) {
                     // The lease is no longer ours. Do not publish counts or a
                     // heartbeat that could overwrite the new worker's state.
                     continue;
-                }
-                // Use a fresh timestamp after the provider scan; the original
+                }                // Use a fresh timestamp after the provider scan; the original
                 // cycle timestamp may be older than the 30-second lease window.
                 let status_now_ms = chrono::Utc::now().timestamp_millis();
                 let status_fresh_cutoff_ms = status_now_ms - 120_000_i64;
