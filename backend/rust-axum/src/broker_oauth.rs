@@ -15,7 +15,7 @@ use crate::{AppState,qoin_auth};
 struct Provider {
   authorization_url:String, token_url:String, client_id:String, client_secret:String,
   redirect_uri:String, #[serde(default)] scopes:Vec<String>,
-  #[serde(default)] client_auth:String,
+  #[serde(default="default_client_auth")] client_auth:String,
   #[serde(default="default_token_method")] token_method:String,
   #[serde(default="default_true")] pkce:bool,
   #[serde(default)] authorization_params:HashMap<String,String>,
@@ -37,6 +37,7 @@ type Registry=HashMap<String,Provider>;
 #[derive(Serialize)] struct StartResponse { authorization_url:String, state_expires_at_ms:i64, broker_id:String }
 fn now_ms()->i64{DateTime::now().timestamp_millis()}
 fn default_token_method()->String{"post".into()}
+fn default_client_auth()->String{"basic".into()}
 fn default_true()->bool{true}
 fn default_access_token_field()->String{"access_token".into()}
 fn default_refresh_token_field()->String{"refresh_token".into()}
@@ -46,7 +47,7 @@ fn registry()->Result<Registry,StatusCode>{
  let raw=std::env::var("QOIN_BROKER_OAUTH_PROVIDERS").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if raw.len()>64*1024{return Err(StatusCode::SERVICE_UNAVAILABLE);}
  let parsed:Registry=serde_json::from_str(&raw).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&matches!(p.client_auth.as_str(),""|"basic"|"post"|"query")&&matches!(p.token_method.as_str(),"get"|"post")&&matches!(p.ctrader_environment.as_str(),"live"|"demo")&&!p.access_token_field.is_empty()&&!p.refresh_token_field.is_empty()&&!p.expires_in_field.is_empty()&&p.authorization_params.len()<=32&&p.authorization_params.iter().all(|(k,v)|!k.is_empty()&&k.len()<=64&&v.len()<=512&&!k.bytes().chain(v.bytes()).any(|b|b.is_ascii_control()))&&!p.client_id.is_empty()&&p.client_id.len()<=512&&!p.client_secret.is_empty()&&p.client_secret.len()<=4096&&p.scopes.len()<=64&&p.scopes.iter().all(|scope|!scope.is_empty()&&scope.len()<=128&&!scope.bytes().any(|b|b.is_ascii_control()))).collect())
+ Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&matches!(p.client_auth.as_str(),"basic"|"post"|"query")&&matches!(p.token_method.as_str(),"get"|"post")&&matches!(p.ctrader_environment.as_str(),"live"|"demo")&&!p.access_token_field.is_empty()&&!p.refresh_token_field.is_empty()&&!p.expires_in_field.is_empty()&&p.authorization_params.len()<=32&&p.authorization_params.iter().all(|(k,v)|!k.is_empty()&&k.len()<=64&&v.len()<=512&&!k.bytes().chain(v.bytes()).any(|b|b.is_ascii_control()))&&!p.client_id.is_empty()&&p.client_id.len()<=512&&!p.client_secret.is_empty()&&p.client_secret.len()<=4096&&p.scopes.len()<=64&&p.scopes.iter().all(|scope|!scope.is_empty()&&scope.len()<=128&&!scope.bytes().any(|b|b.is_ascii_control()))).collect())
 }
 fn valid_id(s:&str)->bool{!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_'||b==b'-')}
 fn valid_https(s:&str)->bool{url::Url::parse(s).is_ok_and(|u|u.scheme()=="https"&&u.host_str().is_some())}
