@@ -180,6 +180,22 @@ pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Q
 }
 
 /// cTrader account discovery uses the official JSON WebSocket protocol, not REST.
+pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner_uid:&str,account_id:&str,access_token:&str)->Result<(),StatusCode>{
+ let providers=registry()?;let p=providers.get("ctrader").ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+ use futures_util::{SinkExt,StreamExt};
+ use tokio_tungstenite::{connect_async,tungstenite::Message};
+ let host=if p.ctrader_environment=="demo" {"demo.ctraderapi.com"} else {"live.ctraderapi.com"};
+ let (mut socket,_)=tokio::time::timeout(std::time::Duration::from_secs(10),connect_async(format!("wss://{}:5036",host))).await.map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let auth=serde_json::json!({"clientMsgId":"funspot-adapter-auth","payloadType":2100,"payload":{"clientId":p.client_id,"clientSecret":p.client_secret}});
+ socket.send(Message::Text(auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let _=ctrader_receive_payload(&mut socket,2101).await?;
+ let request=serde_json::json!({"clientMsgId":"funspot-adapter-accounts","payloadType":2149,"payload":{"accessToken":access_token}});
+ socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let result=ctrader_receive_payload(&mut socket,2150).await?;
+ let accounts=result.get("ctidTraderAccount").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
+ let found=accounts.iter().any(|account|account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).as_deref()==Some(account_id));
+ if found{Ok(())}else{Err(StatusCode::UNAUTHORIZED)}
+}
 async fn discover_ig_accounts(s:&AppState,owner_uid:&str)->Result<Json<serde_json::Value>,StatusCode>{
  let token=access_token(s,owner_uid,"ig").await?;
  let (api_key,base)=ig_session_api_context(&s.database,owner_uid).await?;
