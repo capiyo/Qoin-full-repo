@@ -1,15 +1,17 @@
 //! IG REST session-v3 adapter boundary.
 //!
-//! This adapter consumes the owner-scoped encrypted IG OAuth token vault and
-//! verifies linked account ownership. Trading methods remain fail-closed until
-//! IG instrument, margin, protection and reconciliation conformance is complete.
+//! Read-only market discovery and pricing use IG's account-enabled categories,
+//! market details and selected-account session context. Execution remains fail-closed.
 use crate::broker_contract::{
-    BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
+    AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
     BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
 };
 use async_trait::async_trait;
 use mongodb::bson::doc;
 use rust_decimal::Decimal;
+use std::str::FromStr;
+
+static IG_ACCOUNT_SESSION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub struct IgBrokerAdapter {
     database: mongodb::Database,
@@ -20,6 +22,57 @@ impl IgBrokerAdapter {
     pub fn new(database: mongodb::Database, http_client: reqwest::Client) -> Self {
         Self { database, http_client }
     }
+
+    async fn get_for_account(
+        &self, owner_uid: &str, account_id: &str, path: &str, version: &str,
+        query: &[(&str, String)],
+    ) -> Result<serde_json::Value, ContractError> {
+        let _guard = IG_ACCOUNT_SESSION_LOCK.lock().await;
+        let token = self.oauth_access_token(owner_uid, &self.database, &self.http_client).await?;
+        let (api_key, base) = crate::broker_oauth::ig_session_api_context(&self.database, owner_uid)
+            .await.map_err(|_| ContractError::InvalidAccount("IG session requires reconnection".into()))?;
+        let base = base.trim_end_matches('/');
+        let headers = |request: reqwest::RequestBuilder, version: &str| {
+            request.header("X-IG-API-KEY", api_key.as_str())
+                .header("Authorization", format!("Bearer {token}"))
+                .header("Version", version)
+                .header("Accept", "application/json; charset=UTF-8")
+        };
+        let switched = headers(self.http_client.put(format!("{base}/session")), "1")
+            .json(&serde_json::json!({"accountId":account_id,"defaultAccount":false}))
+            .send().await.map_err(|_| ContractError::Broker("IG account selection request failed".into()))?;
+        if !switched.status().is_success() {
+            return Err(ContractError::InvalidAccount("IG could not select the linked account for market data".into()));
+        }
+        let response = headers(self.http_client.get(format!("{base}{path}")), version)
+            .query(query).send().await
+            .map_err(|_| ContractError::Broker("IG market-data request failed".into()))?;
+        if !response.status().is_success() {
+            return Err(ContractError::Broker(format!("IG market-data endpoint returned HTTP {}", response.status())));
+        }
+        response.json().await.map_err(|_| ContractError::Broker("IG returned malformed market data".into()))
+    }
+
+    async fn market_details(&self, owner_uid: &str, account_id: &str, epic: &str)
+        -> Result<serde_json::Value, ContractError> {
+        if epic.trim().is_empty() || epic.len() > 30
+            || !epic.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._".contains(&byte)) {
+            return Err(ContractError::InvalidInstrument("invalid IG market epic".into()));
+        }
+        self.get_for_account(owner_uid, account_id, &format!("/markets/{epic}"), "3", &[]).await
+    }
+
+    async fn selected_account_currency(&self, owner_uid: &str, account_id: &str)
+        -> Result<String, ContractError> {
+        let payload = self.get_for_account(owner_uid, account_id, "/accounts", "1", &[]).await?;
+        let accounts = payload.get("accounts").and_then(serde_json::Value::as_array)
+            .ok_or_else(|| ContractError::Broker("IG account response omitted accounts".into()))?;
+        accounts.iter().find(|account|
+            account.get("accountId").and_then(serde_json::Value::as_str) == Some(account_id))
+            .and_then(|account| account.get("currency").and_then(serde_json::Value::as_str))
+            .map(str::to_owned)
+            .ok_or_else(|| ContractError::InvalidAccount("IG selected account currency is unavailable".into()))
+    }
 }
 
 #[async_trait]
@@ -27,9 +80,7 @@ impl BrokerAdapter for IgBrokerAdapter {
     fn broker_id(&self) -> &'static str { "ig" }
 
     async fn authorize_account(
-        &self,
-        owner_uid: &str,
-        account_id: &str,
+        &self, owner_uid: &str, account_id: &str,
         _environment: &crate::broker_env::BrokerEnvironment,
     ) -> Result<(), ContractError> {
         if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
@@ -38,7 +89,7 @@ impl BrokerAdapter for IgBrokerAdapter {
         let token = self.oauth_access_token(owner_uid, &self.database, &self.http_client).await?;
         let (api_key, base) = crate::broker_oauth::ig_session_api_context(&self.database, owner_uid)
             .await.map_err(|_| ContractError::InvalidAccount("IG session requires reconnection".into()))?;
-        let response = self.http_client.get(format!("{}/accounts", base))
+        let response = self.http_client.get(format!("{}/accounts", base.trim_end_matches('/')))
             .header("X-IG-API-KEY", api_key)
             .header("Authorization", format!("Bearer {}", token))
             .header("Version", "1")
@@ -67,18 +118,144 @@ impl BrokerAdapter for IgBrokerAdapter {
         Ok(())
     }
 
+    async fn discover_instruments(&self, owner_uid: &str, account_id: &str)
+        -> Result<Vec<String>, ContractError> {
+        self.authorize_account(owner_uid, account_id, &crate::broker_env::BrokerEnvironment::default()).await?;
+        let categories = self.get_for_account(owner_uid, account_id, "/categories", "1", &[]).await?;
+        let categories = categories.get("categories").and_then(serde_json::Value::as_array)
+            .ok_or_else(|| ContractError::Broker("IG category response omitted categories".into()))?;
+        let mut epics = std::collections::BTreeSet::new();
+        for category in categories {
+            let Some(category_id) = category.get("id").and_then(serde_json::Value::as_str)
+                .or_else(|| category.get("categoryId").and_then(serde_json::Value::as_str)) else { continue; };
+            if category_id.is_empty() || category_id.len() > 128
+                || !category_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)) { continue; }
+            for page in 0..20_u32 {
+                let payload = self.get_for_account(
+                    owner_uid, account_id, &format!("/categories/{category_id}/instruments"), "1",
+                    &[("pageNumber", page.to_string()), ("pageSize", "1000".to_owned())],
+                ).await?;
+                let instruments = payload.get("instruments").and_then(serde_json::Value::as_array)
+                    .ok_or_else(|| ContractError::Broker("IG category instrument response omitted instruments".into()))?;
+                for instrument in instruments {
+                    if instrument.get("otcTradeable").and_then(serde_json::Value::as_bool) == Some(false) { continue; }
+                    if let Some(epic) = instrument.get("epic").and_then(serde_json::Value::as_str) {
+                        if !epic.is_empty() && epic.len() <= 30 { epics.insert(epic.to_owned()); }
+                    }
+                }
+                let metadata = payload.get("metadata");
+                let page_number = metadata.and_then(|value| value.get("pageNumber")).and_then(serde_json::Value::as_u64);
+                let page_size = metadata.and_then(|value| value.get("pageSize")).and_then(serde_json::Value::as_u64);
+                if instruments.len() < page_size.unwrap_or(1000) as usize
+                    || page_number.is_some_and(|current| current + 1 >= 20) { break; }
+            }
+        }
+        if epics.is_empty() {
+            return Err(ContractError::Unsupported("IG returned no OTC-tradeable instruments for the selected account".into()));
+        }
+        Ok(epics.into_iter().collect())
+    }
+
     async fn capabilities(&self, _owner_uid:&str, _account_id:&str, _instrument_id:&str) -> Result<BrokerCapabilities,ContractError> {
         Err(ContractError::Unsupported("IG live execution remains disabled until native instrument, margin, protective-order and reconciliation conformance is complete".into()))
     }
     async fn account_snapshot(&self, _owner_uid:&str, _account_id:&str) -> Result<BrokerAccountSnapshot,ContractError> {
         Err(ContractError::Unsupported("IG account valuation and margin snapshot normalization is not yet implemented".into()))
     }
-    async fn instrument_spec(&self, _owner_uid:&str, _account_id:&str, _instrument_id:&str) -> Result<InstrumentSpec,ContractError> {
-        Err(ContractError::Unsupported("IG market metadata and dealing rules are not yet normalized".into()))
+
+    async fn instrument_spec(&self, owner_uid:&str, account_id:&str, instrument_id:&str) -> Result<InstrumentSpec,ContractError> {
+        self.authorize_account(owner_uid, account_id, &crate::broker_env::BrokerEnvironment::default()).await?;
+        let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
+        let instrument = payload.get("instrument").ok_or_else(|| ContractError::Broker("IG market response omitted instrument metadata".into()))?;
+        let instrument_type = instrument.get("type").and_then(serde_json::Value::as_str).unwrap_or_default();
+        let asset_class = match instrument_type {
+            "CURRENCIES" => AssetClass::Forex,
+            "SHARES" => AssetClass::Equity,
+            _ => return Err(ContractError::Unsupported(format!("IG instrument type {instrument_type} is not yet normalized"))),
+        };
+        let account_currency = self.selected_account_currency(owner_uid, account_id).await?;
+        let currencies = instrument.get("currencies").and_then(serde_json::Value::as_array);
+        let quote_currency = if asset_class == AssetClass::Forex {
+            instrument.get("name").and_then(serde_json::Value::as_str)
+                .and_then(|name| name.split('/').nth(1)).map(str::trim).filter(|v| v.len() == 3)
+                .map(str::to_owned)
+                .ok_or_else(|| ContractError::Unsupported("IG forex market name does not expose a canonical currency pair".into()))?
+        } else {
+            currencies.and_then(|values| values.iter().find(|value| value.get("isDefault").and_then(serde_json::Value::as_bool)==Some(true)))
+                .and_then(|value| value.get("code").and_then(serde_json::Value::as_str))
+                .map(str::to_owned)
+                .ok_or_else(|| ContractError::Unsupported("IG market does not expose its default quote currency".into()))?
+        };
+        let base_currency = if asset_class == AssetClass::Forex {
+            instrument.get("name").and_then(serde_json::Value::as_str)
+                .and_then(|name| name.split('/').next()).map(str::trim).filter(|v| v.len() == 3)
+                .map(str::to_owned)
+        } else { None };
+        let conversion = if quote_currency == account_currency {
+            Decimal::ONE
+        } else {
+            currencies.and_then(|values| values.iter().find(|value|
+                value.get("code").and_then(serde_json::Value::as_str)==Some(account_currency.as_str())))
+                .and_then(|value| value.get("exchangeRate").and_then(serde_json::Value::as_f64))
+                .and_then(Decimal::from_f64_retain)
+                .filter(|rate| *rate > Decimal::ZERO)
+                .ok_or_else(|| ContractError::Unsupported("IG quote-to-account currency conversion is unavailable".into()))?
+        };
+        let min_size = payload.get("dealingRules").and_then(|value| value.get("minDealSize"))
+            .and_then(|value| value.get("value")).and_then(serde_json::Value::as_f64)
+            .and_then(Decimal::from_f64_retain)
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Unsupported("IG minimum deal size is unavailable".into()))?;
+        let multiplier = instrument.get("contractSize").and_then(serde_json::Value::as_str)
+            .and_then(|value| Decimal::from_str(value).ok())
+            .or_else(|| instrument.get("lotSize").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain))
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Unsupported("IG contract multiplier is unavailable".into()))?;
+        let factor = payload.get("snapshot").and_then(|value| value.get("decimalPlacesFactor"))
+            .and_then(serde_json::Value::as_i64).filter(|value| *value > 0)
+            .ok_or_else(|| ContractError::Unsupported("IG market tick precision is unavailable".into()))?;
+        let tick_size = Decimal::ONE.checked_div(Decimal::from(factor))
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Unsupported("IG market tick size is invalid".into()))?;
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let spec = InstrumentSpec {
+            instrument_id: instrument_id.to_owned(), broker_id: "ig".into(), venue_id: "ig".into(),
+            broker_symbol: instrument_id.to_owned(), asset_class, base_currency,
+            quote_currency: quote_currency.clone(), settlement_currency: quote_currency,
+            quantity_unit: if asset_class == AssetClass::Equity {
+                crate::broker_contract::QuantityUnit::Shares
+            } else { crate::broker_contract::QuantityUnit::Lots },
+            contract_multiplier: multiplier, tick_size, quantity_step: min_size,
+            minimum_quantity: min_size, minimum_notional: None,
+            price_currency_to_account_rate: conversion, conversion_rate_observed_at_ms: now_ms,
+        };
+        spec.validate()?;
+        Ok(spec)
     }
-    async fn latest_quote(&self, _owner_uid:&str, _account_id:&str, _instrument_id:&str) -> Result<BrokerQuote,ContractError> {
-        Err(ContractError::Unsupported("IG authenticated pricing and quote normalization are not yet implemented".into()))
+
+    async fn latest_quote(&self, owner_uid:&str, account_id:&str, instrument_id:&str) -> Result<BrokerQuote,ContractError> {
+        self.authorize_account(owner_uid, account_id, &crate::broker_env::BrokerEnvironment::default()).await?;
+        let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
+        let snapshot = payload.get("snapshot").ok_or_else(|| ContractError::Broker("IG market response omitted quote snapshot".into()))?;
+        let bid = snapshot.get("bid").and_then(serde_json::Value::as_str)
+            .and_then(|value| Decimal::from_str(value).ok())
+            .or_else(|| snapshot.get("bid").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain))
+            .ok_or_else(|| ContractError::Unsupported("IG bid quote is unavailable".into()))?;
+        let ask = snapshot.get("offer").and_then(serde_json::Value::as_str)
+            .and_then(|value| Decimal::from_str(value).ok())
+            .or_else(|| snapshot.get("ask").and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain))
+            .ok_or_else(|| ContractError::Unsupported("IG offer quote is unavailable".into()))?;
+        let timestamp = snapshot.get("updateTimestampUTC").and_then(serde_json::Value::as_i64)
+            .map(|seconds| seconds.saturating_mul(1_000))
+            .filter(|value| *value > 0)
+            .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+        if bid <= Decimal::ZERO || ask < bid {
+            return Err(ContractError::InvalidInstrument("IG returned an invalid bid/offer market".into()));
+        }
+        Ok(BrokerQuote { broker_id:"ig".into(), account_id:account_id.into(),
+            instrument_id:instrument_id.into(), bid, ask, observed_at_ms:timestamp })
     }
+
     async fn required_margin_account_currency(&self, _owner_uid:&str, _order:&NormalizedOrder, _reference_price:Decimal) -> Result<Decimal,ContractError> {
         Err(ContractError::Unsupported("IG margin calculation is not yet implemented".into()))
     }
@@ -92,4 +269,3 @@ impl BrokerAdapter for IgBrokerAdapter {
         Err(ContractError::Unsupported("IG order cancellation is not yet implemented".into()))
     }
 }
-
