@@ -1442,7 +1442,7 @@ mod tests {
     }
 
     #[test]
-    fn portfolio_risk_rejects_stale_quotes_and_missing_protection() {
+    fn portfolio_risk_rejects_stale_quotes_and_unsupported_requested_protection() {
         let spec = instrument_at(AssetClass::Equity, "ABC", "1", "1", 10_000);
         let account = BrokerAccountSnapshot {
             broker_id:"selected-broker".into(), account_id:"acct".into(),
