@@ -152,6 +152,11 @@ pub struct SessionState<const D: usize> {
     pub last_checkpoint_at_ms: i64,
     pub pending_decision: Option<DecisionRecord<D>>,
     pub pending_position: Option<PositionRecord<D>>,
+    /// Schema-scoped adaptive history; independent of the legacy V1 ring dimension.
+    #[serde(default)]
+    pub adaptive_ring: Option<DynamicWindowRing>,
+    #[serde(default)]
+    pub adaptive_in_progress: Option<DynamicAccumulatorCheckpoint>,
 }
 pub type V1SessionState = SessionState<7>;
 
