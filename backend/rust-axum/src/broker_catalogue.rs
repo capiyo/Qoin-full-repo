@@ -24,21 +24,10 @@ pub fn catalogue() -> Value {
         ("capital_com","Capital.com","forex_broker","forex_cfds","REST + WebSocket","adapter_scaffolded",true),
         ("deriv","Deriv","forex_broker","forex_synthetics_options","WebSocket + REST","adapter_scaffolded",true),
         ("xtb","XTB","forex_broker","forex_cfds","xAPI socket/WebSocket","adapter_scaffolded",true),
-        ("pepperstone","Pepperstone","forex_broker","forex_cfds","Direct broker API not yet verified; cTrader Open API availability depends on account and broker entity","direct_api_unverified",false),
-        ("ic_markets","IC Markets","forex_broker","forex_cfds","Direct broker API not yet verified; cTrader Open API availability depends on account and broker entity","direct_api_unverified",false),
         ("ctrader","cTrader Open API","forex_broker","forex_cfds","OAuth 2.0 authorization + JSON WebSocket account discovery; execution adapter not yet implemented","oauth_account_discovery_available",true),
         ("forex_com","FOREX.com","forex_broker","forex_cfds","REST API; regional eligibility required","adapter_scaffolded",true),
         ("cmc_markets","CMC Markets","forex_broker","forex_cfds","REST API; account eligibility required","adapter_scaffolded",true),
-        ("hfm","HFM","forex_broker","forex_cfds","No verified direct retail trading API in this integration; connection disabled pending official API confirmation","direct_api_unverified",false),
-        ("xm","XM","forex_broker","forex_cfds","Partner API is not a trading API; direct order API not verified","direct_api_unverified",false),
         ("exness","Exness","forex_broker","forex_cfds","Native signed Exness Trader API; eligible Exness Terminal accounts only; execution capability remains limited and is not yet registered in the generic broker runtime","native_api_limited",false),
-        ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","Public direct trading API not verified; connection disabled pending provider confirmation","direct_api_unverified",false),
-        ("fxtm","FXTM","forex_broker","forex_cfds","Direct trading API access not verified; connection disabled pending provider confirmation","direct_api_unverified",false),
-        ("windsor","Windsor Brokers","forex_broker","forex_cfds","Direct trading API not verified for the selected legal entity","direct_api_unverified",false),
-        ("ingot_ke","INGOT Kenya","forex_broker","forex_cfds","Direct trading API not verified for the Kenya entity","direct_api_unverified",false),
-        ("admirals","Admirals","forex_broker","forex_cfds","Direct trading API not verified for the selected entity/account","direct_api_unverified",false),
-        ("fp_markets","FP Markets","forex_broker","forex_cfds","Direct trading API not verified for the Kenya entity","direct_api_unverified",false),
-        ("ava_trade_kenya","AvaTrade Kenya","forex_broker","forex_cfds","Direct trading API not verified for the Kenya entity","direct_api_unverified",false),
     ];
     let items: Vec<Value> = providers.iter().map(|(id,name,kind,assets,api,status,selectable)| json!({
         "id": id, "name": name, "provider_kind": kind, "asset_classes": assets,
@@ -61,28 +50,14 @@ pub fn catalogue() -> Value {
             "capital_com" => "https://open-api.capital.com/",
             "deriv" => "https://api.deriv.com/",
             "xtb" => "https://xopenhub.pro/api/xapi/",
-            "pepperstone" => "https://openapi.ctrader.com/",
-            "ic_markets" => "https://openapi.ctrader.com/",
             "ctrader" => "https://help.ctrader.com/open-api/account-authentication/",
             "forex_com" => "https://www.forex.com/en-us/developer/",
             "cmc_markets" => "https://www.cmcmarkets.com/en/platforms/api",
-            "hfm" => "https://www.hfm.com/int/en/platforms/trading-platforms-comparison",
-            "xm" => "https://www.xm.com/platforms",
             "exness" => "https://www.exness-api.com/trading/get-started",
-            "fxpesa" => "https://www.fxpesa.com/ke-en/platforms/",
-            "fxtm" => "https://www.forextime.com/",
-            "windsor" => "https://windsorbrokers.com/",
-            "ingot_ke" => "https://www.ingot.io/",
-            "admirals" => "https://admiralmarkets.com/faq/platforms-faq",
-            "fp_markets" => "https://www.fpmarkets.com/",
-            "ava_trade_kenya" => "https://www.avatrade.com/",
             _ => ""
         }, "execution_status": status, "selectable": selectable,
         "execution_ready": false,
         "adapter_registered": false,
-        "published_minimum_deposit": match *id { "hfm" => "No account minimum stated for Cent/Premium; payment rail minimum unconfirmed", "xm" => "$5 (published estimate; confirm current account/payment method)", "exness" => "$10 (published estimate; confirm current account/payment method)", "fxpesa" => "Around $10 (published estimate; confirm current account/payment method)", "fxtm" => "$30 (published estimate; confirm current account/payment method)", _ => "Not verified" },
-        "kes_200_funding_status": match *id { "hfm" => "payment_minimum_unconfirmed", "xm" | "exness" | "fxpesa" | "fxtm" => "above_kes_200_target", _ => "not_verified" },
-        "note": if matches!(*id, "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
             "No terminal bridge is used. A native broker API must be verified and implemented before this provider can be connected."
         } else if *id == "ig" {
             "Official IG session-v3 token connection, encrypted token refresh, account discovery and owner-scoped authorization are implemented. Trading remains fail-closed pending native market, margin, protection and reconciliation conformance."
@@ -108,7 +83,6 @@ pub fn catalogue() -> Value {
         ],
         "market_data_coverage": {
             "forex": {
-                "implemented_sources": ["exness", "hfm", "xm", "fxpesa", "fxtm", "finnhub"],
                 "limitations": "Broker/account entitlements apply; Finnhub coverage depends on plan and symbol."
             },
             "equities": {
@@ -180,7 +154,6 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
             item["adapter_registered"] = json!(registered);
             if registered {
                 item["execution_status"] = json!(match id.as_str() {
-                    "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "direct_api_unverified",
                     _ => "execution_adapter_registered",
                 });
             } else if matches!(id.as_str(), "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
@@ -251,9 +224,6 @@ mod tests {
         assert_eq!(exness["execution_ready"], false);
         assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
         for id in [
-            "exness", "hfm", "xm", "fxpesa", "fxtm", "pepperstone",
-            "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets",
-            "ava_trade_kenya",
         ] {
             let provider = items.iter().find(|item| item["id"] == id).unwrap();
             // No native direct execution adapter is registered for these providers.

@@ -92,28 +92,14 @@ provider_adapter!(FxcmAdapter, "fxcm");
 provider_adapter!(CapitalComAdapter, "capital_com");
 provider_adapter!(DerivAdapter, "deriv");
 provider_adapter!(XtbAdapter, "xtb");
-provider_adapter!(PepperstoneAdapter, "pepperstone");
-provider_adapter!(IcMarketsAdapter, "ic_markets");
 provider_adapter!(ForexComAdapter, "forex_com");
 provider_adapter!(CmcMarketsAdapter, "cmc_markets");
-provider_adapter!(HfmAdapter, "hfm");
-provider_adapter!(XmAdapter, "xm");
 provider_adapter!(ExnessAdapter, "exness");
-provider_adapter!(FxpesaAdapter, "fxpesa");
-provider_adapter!(FxtmAdapter, "fxtm");
-provider_adapter!(WindsorAdapter, "windsor");
-provider_adapter!(IngotKeAdapter, "ingot_ke");
-provider_adapter!(AdmiralsAdapter, "admirals");
-provider_adapter!(FpMarketsAdapter, "fp_markets");
-provider_adapter!(AvaTradeKenyaAdapter, "ava_trade_kenya");
 
 /// Stable list used by tests and readiness diagnostics; this is not a live registry.
-pub const PROVIDER_ADAPTER_IDS: [&str; 33] = [
+pub const PROVIDER_ADAPTER_IDS: [&str; 22] = [
     "binance_coinm", "binance_spot", "binance_usdm", "coinbase_advanced_trade", "ctrader", "kraken_spot", "bybit", "okx",
     "bitget", "gate_io", "kucoin", "deribit", "hyperliquid", "oanda", "ig",
-    "fxcm", "capital_com", "deriv", "xtb", "pepperstone", "ic_markets",
-    "forex_com", "cmc_markets", "hfm", "xm", "exness", "fxpesa", "fxtm",
-    "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya",
 ];
 
 #[cfg(test)]
@@ -121,8 +107,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn adapter_directory_covers_all_thirty_three_catalogue_ids_without_claiming_readiness() {
-        assert_eq!(PROVIDER_ADAPTER_IDS.len(), 33);
+    fn adapter_directory_covers_all_twenty_two_catalogue_ids_without_claiming_readiness() {
+        assert_eq!(PROVIDER_ADAPTER_IDS.len(), 22);
         let unique: std::collections::HashSet<_> = PROVIDER_ADAPTER_IDS.iter().copied().collect();
         assert_eq!(unique.len(), 33);
         assert!(PROVIDER_ADAPTER_IDS.iter().all(|id| !id.trim().is_empty()));
