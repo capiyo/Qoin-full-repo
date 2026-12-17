@@ -611,7 +611,8 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         }
         self.info = SimpleNamespace(
             volume_min=0.01, volume_max=100.0, volume_step=0.01,
-            filling_mode=3, visible=True,
+            filling_mode=3, visible=True, point=0.00001,
+            trade_tick_size=0.00001, trade_stops_level=0,
         )
 
     def _submit(self, terminal, broker="hfm", account="123456", payload=None):
@@ -687,6 +688,15 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
             "limit_price": "105.5",
         })
         with self.assertRaisesRegex(ValueError, "below its stop trigger"):
+            self._submit(terminal, payload=payload)
+        self.assertEqual(terminal.send_count, 0)
+        self.assertEqual(self.collection.documents, {})
+
+    def test_invalid_protective_stop_is_rejected_before_mongo_reservation(self):
+        terminal = FakeTerminal()
+        payload = copy.deepcopy(self.payload)
+        payload["protective_stop_price"] = "101.0"
+        with self.assertRaisesRegex(ValueError, "on the loss side"):
             self._submit(terminal, payload=payload)
         self.assertEqual(terminal.send_count, 0)
         self.assertEqual(self.collection.documents, {})
