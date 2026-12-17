@@ -1759,6 +1759,20 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_ring_accepts_overlapping_rolling_windows_in_time_order() {
+        let mut ring = DynamicWindowRing::new(3, "rolling-schema", 2).unwrap();
+        for (start, cutoff) in [(0_i64, 300_000_i64), (60_000, 360_000), (120_000, 420_000)] {
+            let mut accumulator = DynamicMomentAccumulator::new(
+                "rolling-schema", 2, start, cutoff + 1,
+            ).unwrap();
+            accumulator.update(cutoff, &[0.1, -0.2], FlowSide::Neutral).unwrap();
+            ring.push(accumulator.summary(1, 10_000)).unwrap();
+        }
+        assert_eq!(ring.windows.len(), 3);
+        assert_eq!(ring.valid_window_count(), 3);
+    }
+
+    #[test]
     fn runtime_accumulator_rejects_wrong_dimensions_and_schema_restore() {
         let mut accumulator = DynamicMomentAccumulator::new("forex-schema", 3, 0, 300_000).unwrap();
         assert!(accumulator.update(1, &[1.0, 2.0], FlowSide::Neutral).is_err());
