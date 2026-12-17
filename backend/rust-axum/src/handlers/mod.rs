@@ -3858,7 +3858,7 @@ pub(crate) async fn ingest(
                                                         buy_pressure: u64::from(event.side.as_deref() == Some("buy")),
                                                         sell_pressure: u64::from(event.side.as_deref() == Some("sell")),
                                                         window_start_ms: adaptive_snapshot.window_start_ms,
-                                                        window_end_ms: adaptive_snapshot.window_start_ms.saturating_add(config.window_ms),
+                                                        window_end_ms: adaptive_snapshot.event_time_cutoff_ms.saturating_add(1),
                                                         first_observation_ms: Some(adaptive_snapshot.event_time_cutoff_ms),
                                                         last_observation_ms: Some(adaptive_snapshot.event_time_cutoff_ms),
                                                         max_feed_gap_ms: 0,
