@@ -188,9 +188,6 @@ pub fn discover_adaptive_schema(
             }
         }
     }
-    if selected.is_empty() {
-        return Err(AdaptiveMechanicsError::EmptySchema);
-    }
     if selected.len() > MAX_ADAPTIVE_VARIABLES {
         return Err(AdaptiveMechanicsError::SchemaTooLarge);
     }
@@ -231,7 +228,6 @@ pub struct AdaptiveRelationshipState {
 impl AdaptiveRelationshipState {
     pub fn new(schema: &AdaptiveVariableSchema) -> Result<Self, AdaptiveMechanicsError> {
         let n = schema.variables.len();
-        if n == 0 { return Err(AdaptiveMechanicsError::EmptySchema); }
         if n > MAX_ADAPTIVE_VARIABLES { return Err(AdaptiveMechanicsError::SchemaTooLarge); }
         Ok(Self {
             schema_fingerprint: schema.schema_fingerprint.clone(),
@@ -416,7 +412,10 @@ pub fn evaluate_adaptive_snapshot(
     let live_values = ordered_values(schema, snapshot);
     let n = live_values.len();
     let available = live_values.iter().filter(|value| value.is_some()).count();
-    let coverage = available as f64 / n as f64;
+    // An empty discovered schema is a valid, explicit no-evidence state.
+    // It must produce a neutral decision rather than an error or fabricated
+    // zero-valued coordinate.
+    let coverage = if n == 0 { 0.0 } else { available as f64 / n as f64 };
     let values = live_values.iter().enumerate().map(|(index, live)| {
         live.map(|current| {
             let diagonal = index * n + index;
@@ -518,6 +517,37 @@ mod tests {
             spread_bps: Some(1.2), spread_age_ms: Some(100),
         };
         (schema, snapshot)
+    }
+
+    #[test]
+    fn zero_discovered_variables_produce_an_explicit_neutral_decision() {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "unsupported-instrument".into(),
+            venue_id: "provider-with-no-features".into(),
+            market_type: "unknown_market".into(),
+            supported_variable_keys: Vec::new(),
+        };
+        let schema = discover_adaptive_schema(&metadata, &[]).unwrap();
+        assert!(schema.variables.is_empty());
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let snapshot = AdaptiveWindowSnapshot {
+            instrument_id: metadata.instrument_id,
+            venue_id: metadata.venue_id,
+            window_start_ms: 1,
+            event_time_cutoff_ms: 300_001,
+            variables: Vec::new(),
+            spread_bps: Some(1.0),
+            spread_age_ms: Some(10),
+        };
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        assert_eq!(decision.action, "neutral");
+        assert_eq!(decision.reason, "insufficient provider-supported variable coverage");
+        assert_eq!(decision.coverage, 0.0);
+        assert!(decision.feature_names.is_empty());
+        assert!(decision.attention.is_empty());
+        assert!(decision.learned_relationships.is_empty());
     }
 
     #[test]
