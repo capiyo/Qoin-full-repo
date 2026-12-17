@@ -515,6 +515,11 @@ export async function startQoinBrokerOAuth(brokerId: string): Promise<{authoriza
 export function getQoinBrokerOAuthConnections(): Promise<{items:Array<{broker_id:string;status:string;expires_at_ms:number}>}> {
   return authenticatedQoinRequest("/api/v1/broker-oauth/connections");
 }
+/** Discovers accounts from the configured provider API using the server-held OAuth grant. */
+export function discoverQoinBrokerOAuthAccounts(brokerId:string):Promise<{items:Array<{broker_id:string;account_id:string;name:string}>}> {
+  if (!/^[a-z0-9_-]{1,64}$/.test(brokerId)) throw new Error("Invalid broker identifier");
+  return authenticatedQoinRequest("/api/v1/broker-oauth/accounts?broker_id="+encodeURIComponent(brokerId));
+}
 /** Revokes the local grant and deletes its encrypted token material. */
 export function revokeQoinBrokerOAuth(brokerId:string):Promise<{revoked:boolean;broker_id:string}> {
   return authenticatedQoinRequest("/api/v1/broker-oauth/revoke?broker_id="+encodeURIComponent(brokerId),{method:"POST",body:JSON.stringify({})});
