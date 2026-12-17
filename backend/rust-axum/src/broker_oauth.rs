@@ -168,9 +168,9 @@ pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Q
        Ok(token)=>{
          let endpoint=p.revocation_url.as_ref().expect("checked above");
          let mut form=vec![("token",token.as_str()),("client_id",p.client_id.as_str())];
-         let mut request=s.http_client.post(endpoint).form(&form);
+         if matches!(p.client_auth.as_str(),"post"|"query"){form.push(("client_secret",p.client_secret.as_str()));}
+         let mut request=if p.token_method=="get"{s.http_client.get(endpoint).query(&form)}else{s.http_client.post(endpoint).form(&form)};
          if p.client_auth=="basic"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
-         else if p.client_auth=="post"{form.push(("client_secret",p.client_secret.as_str()));request=s.http_client.post(endpoint).form(&form);}
          match request.send().await{Ok(response) if response.status().is_success()=>"revoked",_=>"revocation_failed"}
        },
        Err(_)=>"revocation_failed"
