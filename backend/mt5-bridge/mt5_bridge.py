@@ -223,11 +223,14 @@ def snapshot(broker_id: str, account_id: str):
     for position in positions:
         info = terminal.symbol_info(position.symbol)
         tick = terminal.symbol_info_tick(position.symbol)
-        if info and tick and tick.bid > 0 and tick.ask >= tick.bid:
-            quote_to_account = conversion_rate(terminal, info.currency_profit or account.currency, account.currency)
-            midpoint = (Decimal(str(tick.bid)) + Decimal(str(tick.ask))) / 2
-            gross += abs(Decimal(str(position.volume)) * midpoint *
-                         Decimal(str(info.trade_contract_size)) * quote_to_account)
+        if info is None or tick is None or tick.bid <= 0 or tick.ask < tick.bid:
+            raise RuntimeError("MT5 could not value every open position for account exposure")
+        if Decimal(str(info.trade_contract_size)) <= 0 or Decimal(str(position.volume)) <= 0:
+            raise RuntimeError("MT5 returned invalid contract size or volume for an open position")
+        quote_to_account = conversion_rate(terminal, info.currency_profit or account.currency, account.currency)
+        midpoint = (Decimal(str(tick.bid)) + Decimal(str(tick.ask))) / 2
+        gross += abs(Decimal(str(position.volume)) * midpoint *
+                     Decimal(str(info.trade_contract_size)) * quote_to_account)
         unrealized += Decimal(str(position.profit)) + Decimal(str(position.swap))
     # Include pending order exposure in gross exposure so queued entries cannot
     # bypass Qoin's portfolio leverage cap.
@@ -235,12 +238,15 @@ def snapshot(broker_id: str, account_id: str):
         info = terminal.symbol_info(order.symbol)
         volume = getattr(order, "volume_current", 0) or getattr(order, "volume_initial", 0)
         price = getattr(order, "price_open", 0)
-        if info and volume and price:
-            quote_to_account = conversion_rate(terminal, info.currency_profit or account.currency, account.currency)
-            gross += abs(Decimal(str(volume)) * Decimal(str(price)) *
-                         Decimal(str(info.trade_contract_size)) * quote_to_account)
+        if info is None or not volume or not price or Decimal(str(info.trade_contract_size)) <= 0:
+            raise RuntimeError("MT5 could not value every pending order for account exposure")
+        quote_to_account = conversion_rate(terminal, info.currency_profit or account.currency, account.currency)
+        gross += abs(Decimal(str(volume)) * Decimal(str(price)) *
+                     Decimal(str(info.trade_contract_size)) * quote_to_account)
     start_of_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    deals = terminal.history_deals_get(start_of_day, datetime.now(timezone.utc)) or []
+    deals = terminal.history_deals_get(start_of_day, datetime.now(timezone.utc))
+    if deals is None:
+        raise RuntimeError("MT5 daily execution history query failed; realized P&L is unavailable")
     realized = Decimal("0")
     for deal in deals:
         if deal.type in (terminal.DEAL_TYPE_BUY, terminal.DEAL_TYPE_SELL):
