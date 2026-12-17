@@ -225,6 +225,77 @@ pub(super) async fn observe(
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     }
 
+    // Variable lifecycle is driven by measured coverage and prior completed
+    // windows, never by a requested trade direction.
+    let lifecycle_status = if schema.variables.is_empty() {
+        "discovered"
+    } else if decision.coverage < config.minimum_coverage {
+        "degraded"
+    } else if relationships.observations >= 2 {
+        "active"
+    } else {
+        "validating"
+    };
+    let schemas = state.database.collection::<Document>("adaptive_mechanics_schemas");
+    let lifecycle_filter = doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+    };
+    let previous_schema = schemas.find_one(lifecycle_filter.clone(), None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let previous_status = previous_schema.as_ref()
+        .and_then(|document| document.get_str("lifecycle_status").ok())
+        .unwrap_or("discovered")
+        .to_owned();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let superseded = if lifecycle_status == "active" {
+        schemas.update_many(
+            doc! {
+                "owner_uid": &owner_uid,
+                "instrument_id": &schema.instrument_id,
+                "venue_id": &schema.venue_id,
+                "schema_fingerprint": { "$ne": &schema.schema_fingerprint },
+                "lifecycle_status": "active",
+            },
+            doc! { "$set": {
+                "lifecycle_status": "retired",
+                "retired_at_ms": now_ms,
+                "retirement_reason": "superseded_by_validated_schema",
+                "updated_at_ms": now_ms,
+            }},
+            None,
+        ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.modified_count
+    } else {
+        0
+    };
+    schemas.update_one(
+        lifecycle_filter,
+        doc! { "$set": {
+            "lifecycle_status": lifecycle_status,
+            "lifecycle_reason": &decision.reason,
+            "last_coverage": decision.coverage,
+            "last_observed_at_ms": now_ms,
+            "updated_at_ms": now_ms,
+        }},
+        None,
+    ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if previous_status != lifecycle_status || superseded > 0 {
+        let events = state.database.collection::<Document>("adaptive_mechanics_lifecycle_events");
+        events.insert_one(doc! {
+            "owner_uid": &owner_uid,
+            "instrument_id": &schema.instrument_id,
+            "venue_id": &schema.venue_id,
+            "schema_fingerprint": &schema.schema_fingerprint,
+            "from_status": previous_status,
+            "to_status": lifecycle_status,
+            "reason": &decision.reason,
+            "superseded_schema_count": superseded as i64,
+            "event_time_ms": now_ms,
+        }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+
     let schema_document = mongodb::bson::to_document(&schema)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let relationship_document = mongodb::bson::to_document(&relationships)
