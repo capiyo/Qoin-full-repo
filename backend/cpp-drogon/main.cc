@@ -568,6 +568,10 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/brokers/configuration");
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-oauth/providers", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        proxyGet(req, std::move(callback), "/broker-oauth/providers");
+    }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/broker-oauth/start", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
         const auto broker = req->getParameter("broker_id");
