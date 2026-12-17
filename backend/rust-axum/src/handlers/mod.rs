@@ -3936,20 +3936,47 @@ pub(crate) async fn ingest(
                                             ).await {
                                                 Ok(value) => value,
                                                 Err(error) => {
-                                                    tracing::warn!(error=%error,
+                                                    tracing::error!(error=%error,
                                                         instrument_id=%definition.instrument_id,
-                                                        "adaptive live learner recovery failed closed");
-                                                    None
+                                                        "adaptive live learner recovery unavailable; refusing to reset learner state");
+                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                        "error":"adaptive learner recovery unavailable",
+                                                        "event_persisted":false,
+                                                        "decision_generated":false
+                                                    })));
                                                 }
                                             };
                                             let mut learner = match stored {
-                                                Some(document) => document.get_document("learner")
-                                                    .ok()
-                                                    .and_then(|value| mongodb::bson::from_document::<
+                                                Some(document) => {
+                                                    let learner_document = match document.get_document("learner") {
+                                                        Ok(value) => value.clone(),
+                                                        Err(error) => {
+                                                            tracing::error!(error=%error,
+                                                                instrument_id=%definition.instrument_id,
+                                                                "persisted adaptive learner checkpoint is missing or malformed");
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"persisted adaptive learner checkpoint is invalid",
+                                                                "event_persisted":false,
+                                                                "decision_generated":false
+                                                            })));
+                                                        }
+                                                    };
+                                                    match mongodb::bson::from_document::<
                                                         crate::adaptive_mechanics::AdaptiveRelationshipState
-                                                    >(value.clone()).ok())
-                                                    .unwrap_or_else(|| crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema)
-                                                        .expect("validated adaptive schema")),
+                                                    >(learner_document) {
+                                                        Ok(value) => value,
+                                                        Err(error) => {
+                                                            tracing::error!(error=%error,
+                                                                instrument_id=%definition.instrument_id,
+                                                                "persisted adaptive learner checkpoint failed validation");
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"persisted adaptive learner checkpoint is invalid",
+                                                                "event_persisted":false,
+                                                                "decision_generated":false
+                                                            })));
+                                                        }
+                                                    }
+                                                }
                                                 None => crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema)
                                                     .expect("validated adaptive schema"),
                                             };
