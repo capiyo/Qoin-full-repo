@@ -1824,16 +1824,6 @@ pub(crate) async fn connect_exness_credentials(
     if ensure_user_record(&state.users,&owner_uid).await.is_err(){
         return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Funspot account is unavailable"})));
     }
-    // Email is a display/contact attribute copied from the verified Funspot identity.
-    // The immutable verified owner_uid remains the sole authorization and ownership key.
-    let owner_email = match state.users.find_one(doc!{"_id":&owner_uid},None).await {
-        Ok(Some(user)) => user.get_str("email").ok().map(str::to_owned),
-        Ok(None) => None,
-        Err(error) => {
-            tracing::error!(error=%error, owner_uid=%owner_uid, "verified Funspot identity lookup failed before broker linking");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"verified Funspot identity could not be loaded"})));
-        }
-    };
     if let Err(error)=crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials){
         return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":error})));
     }
@@ -1870,10 +1860,9 @@ pub(crate) async fn connect_exness_credentials(
         Ok(value)=>value,Err(_)=>return(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"credential envelope could not be stored"}))),
     };
     let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
-    let mut record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,"status":"active",
+    let record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,"status":"active",
         "credential_version":1,"encryption_algorithm":"RSA-OAEP-256+A256GCM","sealed_envelope":envelope,
         "validated_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()};
-    if let Some(email)=owner_email.as_deref(){ record.insert("owner_email",email); }
     if connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},doc!{"$set":record},
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
         return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"encrypted broker credentials could not be saved"})));
@@ -1886,11 +1875,10 @@ pub(crate) async fn connect_exness_credentials(
             doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}},None).await;
         return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"this Exness account is already linked to a different Funspot user"})));
     }
-    let mut account_record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,
+    let account_record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,
         "account_name":account_name,"account_type":account_type,"base_currency":&currency,
         "status":"active","trading_enabled":account_type=="live","credential_connection":"owner_encrypted",
         "updated_at":mongodb::bson::DateTime::now()};
-    if let Some(email)=owner_email.as_deref(){ account_record.insert("owner_email",email); }
     if state.broker_accounts.update_one(doc!{"broker_id":"exness","account_id":&account_id},doc!{"$set":account_record},
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
         let _=connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},
