@@ -27,6 +27,7 @@ import {
 } from "@qoin/core";
 import "./LiveTradingPanel.css";
 import ExnessCredentialConnect from "./ExnessCredentialConnect";
+import BrokerOAuthConnect from "./BrokerOAuthConnect";
 
 type Props = { symbol: string; name: string; assetClass: string };
 
@@ -523,7 +524,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       <button type="button" onClick={() => { setOpen(value => !value); setReview(false); setError(""); }} aria-expanded={open}>{open ? "Close" : "Go live"}</button>
     </div>
     {open ? <div className="qoin-live-trading-body">
-      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : <><ExnessCredentialConnect onConnected={async () => {
+      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : <><BrokerOAuthConnect /><ExnessCredentialConnect onConnected={async () => {
         const result = await getQoinBrokerAccounts();
         const liveAccounts = result.items.filter(item => item.account_type === "live" && item.status === "active");
         setAccounts(liveAccounts);
