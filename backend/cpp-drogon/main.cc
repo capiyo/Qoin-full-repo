@@ -568,6 +568,30 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/brokers/configuration");
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-oauth/start", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        const auto broker = req->getParameter("broker_id");
+        proxyGet(req, std::move(callback), "/broker-oauth/start?broker_id=" + drogon::utils::urlEncode(broker));
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-oauth/callback", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        const auto code = req->getParameter("code");
+        const auto state = req->getParameter("state");
+        const auto error = req->getParameter("error");
+        std::string path = "/broker-oauth/callback?code=" + drogon::utils::urlEncode(code)
+            + "&state=" + drogon::utils::urlEncode(state);
+        if (!error.empty()) path += "&error=" + drogon::utils::urlEncode(error);
+        proxyGet(req, std::move(callback), path);
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-oauth/connections", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        proxyGet(req, std::move(callback), "/broker-oauth/connections");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-oauth/revoke", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+        const auto broker = req->getParameter("broker_id");
+        proxyPostJson(req, std::move(callback), "/broker-oauth/revoke?broker_id=" + drogon::utils::urlEncode(broker));
+    }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/broker-accounts", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/broker-accounts");
