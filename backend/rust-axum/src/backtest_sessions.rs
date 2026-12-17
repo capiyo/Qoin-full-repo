@@ -449,6 +449,10 @@ fn compact_result(value: &serde_json::Value) -> serde_json::Value {
     result
 }
 
+fn phase_elapsed_ms(phase_durations_ms: &[i64], completed_phases: usize) -> i64 {
+    phase_durations_ms.iter().take(completed_phases).sum()
+}
+
 struct SessionLeaseHeartbeat(tokio::task::JoinHandle<()>);
 impl Drop for SessionLeaseHeartbeat {
     fn drop(&mut self) { self.0.abort(); }
@@ -502,7 +506,7 @@ async fn run_session(
     }
     let checkpoint_count = phase_durations_ms.len() as i64;
     for checkpoint in (completed_checkpoint + 1)..=checkpoint_count {
-        let elapsed_at_checkpoint = phase_durations_ms.iter().take(checkpoint as usize).sum::<i64>();
+        let elapsed_at_checkpoint = phase_elapsed_ms(&phase_durations_ms, checkpoint as usize);
         let due = started.saturating_add(elapsed_at_checkpoint);
         let now = chrono::Utc::now().timestamp_millis();
         if due > now {
@@ -848,6 +852,15 @@ mod checkpoint_result_tests {
                 "max_drawdown_pct":0.5
             }
         })
+    }
+
+    #[test]
+    fn saved_phase_durations_define_cumulative_checkpoint_boundaries() {
+        let phases = [10 * 60_000, 20 * 60_000, 30 * 60_000];
+        assert_eq!(phase_elapsed_ms(&phases, 0), 0);
+        assert_eq!(phase_elapsed_ms(&phases, 1), 10 * 60_000);
+        assert_eq!(phase_elapsed_ms(&phases, 2), 30 * 60_000);
+        assert_eq!(phase_elapsed_ms(&phases, 3), 60 * 60_000);
     }
 
     #[test]
