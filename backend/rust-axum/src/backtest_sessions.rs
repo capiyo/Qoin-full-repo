@@ -297,7 +297,7 @@ fn compare_phase_weight_snapshots(
         minimum_sample_coverage = minimum_sample_coverage.min(sample_coverage);
         let mean_absolute_drift = if absolute_deltas.is_empty() { 1.0 }
             else { absolute_deltas.iter().sum::<f64>() / absolute_deltas.len() as f64 };
-        let max_absolute_drift = absolute_deltas.iter().copied().fold(1.0_f64.min(0.0), f64::max);
+        let max_absolute_drift = absolute_deltas.iter().copied().fold(0.0_f64, f64::max);
         let stable = same_schema && sample_coverage >= 0.80 && mean_absolute_drift <= 0.15;
         all_stable &= stable;
         comparisons.push(serde_json::json!({
@@ -668,6 +668,15 @@ mod checkpoint_result_tests {
             "events_processed":100,
             "windows_processed":10,
             "valid_windows":8,
+            "adaptive_learning_snapshot":{
+                "snapshot_version":1,
+                "schema_fingerprint":"fixture-schema",
+                "variable_keys":["flow"],
+                "observations":8,
+                "pair_counts":[8],
+                "pair_means_left":[0.2],
+                "learned_relationship_weights":[[1.0]]
+            },
             "execution":{
                 "mode":"simulated_only",
                 "orders_submitted":false,
@@ -684,6 +693,40 @@ mod checkpoint_result_tests {
     #[test]
     fn accepts_complete_simulated_result() {
         assert!(validate_checkpoint_result(&valid_result()).is_ok());
+    }
+
+    fn phase_snapshot(fingerprint: &str, weights: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "schema_fingerprint":fingerprint,
+            "learned_relationship_weights":weights,
+            "pair_counts":[10,10,10,10]
+        })
+    }
+
+    #[test]
+    fn phase_comparison_keeps_snapshots_independent_and_detects_stability() {
+        let checkpoints = vec![serde_json::json!({
+            "status":"evaluated",
+            "learning_snapshot":phase_snapshot("same", serde_json::json!([[1.0,0.2],[0.2,1.0]]))
+        })];
+        let current = phase_snapshot("same", serde_json::json!([[1.0,0.25],[0.25,1.0]]));
+        let comparison = compare_phase_weight_snapshots(&checkpoints, Some(&current));
+        assert_eq!(comparison["phase_count"], 2);
+        assert_eq!(comparison["weights_stable"], true);
+        assert_eq!(checkpoints[0]["learning_snapshot"]["learned_relationship_weights"][0][1], 0.2);
+        assert_eq!(current["learned_relationship_weights"][0][1], 0.25);
+        assert_eq!(comparison["live_promotion"], "blocked_until_independent_out_of_sample_validation");
+    }
+
+    #[test]
+    fn phase_comparison_rejects_schema_changes_and_unstable_weights() {
+        let checkpoints = vec![serde_json::json!({
+            "status":"evaluated",
+            "learning_snapshot":phase_snapshot("schema-a", serde_json::json!([[1.0,0.0],[0.0,1.0]]))
+        })];
+        let current = phase_snapshot("schema-b", serde_json::json!([[1.0,0.9],[0.9,1.0]]));
+        let comparison = compare_phase_weight_snapshots(&checkpoints, Some(&current));
+        assert_eq!(comparison["weights_stable"], false);
     }
 
     #[test]
