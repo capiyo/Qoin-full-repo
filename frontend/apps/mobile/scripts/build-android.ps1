@@ -66,7 +66,10 @@ try {
     try {
         if (-not $SkipPrebuild -or -not (Test-Path $AndroidDir)) {
             Write-Host "--- Expo prebuild: Android ---" -ForegroundColor Cyan
-            & pnpm exec expo prebuild --platform android --non-interactive
+            $PreviousCI = $env:CI
+            $env:CI = "1"
+            try { & pnpm exec expo prebuild --platform android }
+            finally { $env:CI = $PreviousCI }
             if ($LASTEXITCODE -ne 0) { Stop-Build "Expo prebuild failed (exit $LASTEXITCODE)." }
         }
         $GradleWrapper = Join-Path $AndroidDir "gradlew.bat"
@@ -95,7 +98,7 @@ allprojects {
         }
     }
 }
-'@ | Set-Content -Path $GradleInit -Encoding UTF8
+'@ | ForEach-Object { [System.IO.File]::WriteAllText($GradleInit, $_ + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false))) }
 
         Write-Host "--- Gradle release build ---" -ForegroundColor Cyan
         Push-Location $AndroidDir
