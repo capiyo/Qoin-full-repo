@@ -338,7 +338,7 @@ pub(super) async fn observe(
         return Err(StatusCode::CONFLICT);
     }
 
-    let decision_value = serde_json::to_value(decision)
+    let decision_value = serde_json::to_value(&decision)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(json!({
         "owner_uid": owner_uid,
@@ -351,7 +351,7 @@ pub(super) async fn observe(
             "schema_fingerprint": schema.schema_fingerprint,
             "last_window_end_ms": relationships.last_window_end_ms,
             "lifecycle_status": lifecycle_status,
-            "lifecycle_reason": decision.reason,
+            "lifecycle_reason": &decision.reason,
             "superseded_schema_count": superseded
         },
         "raw_market_data_persisted": false,
