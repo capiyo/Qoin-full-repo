@@ -152,6 +152,13 @@ class FakeTerminal:
     def order_check(self, _request):
         return SimpleNamespace(retcode=0)
 
+    def order_calc_margin(self, _order_type, _symbol, _volume, price):
+        self.margin_request = (_order_type, _symbol, _volume, price)
+        return 12.5
+
+    def account_info(self):
+        return SimpleNamespace(currency="USD")
+
     def order_send(self, request):
         self.send_count += 1
         self.request = request
@@ -548,6 +555,24 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
             return BRIDGE.submit_order(
                 broker, account, payload if payload is not None else self.payload
             )
+
+    def test_stop_limit_margin_uses_native_type_and_limit_execution_price(self):
+        terminal = FakeTerminal()
+        payload = {
+            "order": {
+                "instrument_id": "EURUSD", "quantity": "0.10",
+                "side": "buy", "order_type": "stop_limit",
+                "stop_price": "105.0", "limit_price": "104.5",
+            },
+            "reference_price": "104.5",
+        }
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(login=77, server="mock"))), \
+             patch.object(BRIDGE, "symbol_for", return_value=self.info):
+            result = BRIDGE.order_margin("hfm", "77", payload)
+        self.assertEqual(result, {"margin":"12.5", "currency":"USD"})
+        self.assertEqual(terminal.margin_request, (
+            terminal.ORDER_TYPE_BUY_STOP_LIMIT, "EURUSD", 0.10, 104.5
+        ))
 
     def test_stop_limit_orders_map_to_native_mt5_stoplimit_price(self):
         terminal = FakeTerminal()
