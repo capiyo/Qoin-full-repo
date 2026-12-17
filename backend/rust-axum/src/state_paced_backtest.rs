@@ -1044,8 +1044,32 @@ fn decision_from_boundary(
             adaptive_mechanics,
         });
     }
-    let valid_windows = ring.valid_window_count();
+    // Synthetic fixtures are useful for deterministic windowing and replay
+    // regression tests, but they are not provider observations. Never turn
+    // synthetic seven-force compatibility data into an executable backtest
+    // entry or use it to claim market-feature coverage.
     let warmup_complete = event.ts_ms >= started_at_ms.saturating_add(config.learning_only_ms);
+    if !profile_required {
+        return Ok(StatePacedBacktestDecision {
+            decision_at_ms: event.ts_ms,
+            decision_event_id: event.event_id.clone(),
+            window_start_ms,
+            window_end_ms,
+            valid_windows: ring.valid_window_count(),
+            action: "wait".to_owned(),
+            score: None,
+            reason: Some(if warmup_complete {
+                "synthetic_fixture_non_executable".to_owned()
+            } else {
+                "learning_only".to_owned()
+            }),
+            entry_trace: None,
+            vector_trace: None,
+            market_mechanics,
+            adaptive_mechanics,
+        });
+    }
+    let valid_windows = ring.valid_window_count();
     let combined_state = ring
         .combined_mean(config.decay_half_life_windows)
         .unwrap_or_default();
@@ -2238,7 +2262,13 @@ mod tests {
         assert!(result.run.aggregate_metrics["no_lookahead"]
             .as_bool()
             .unwrap_or(false));
-        assert!(result.decisions[11].entry_trace.is_some());
+        assert_eq!(
+            result.decisions[11].reason.as_deref(),
+            Some("synthetic_fixture_non_executable")
+        );
+        assert!(result.decisions.iter().all(|decision| {
+            decision.action == "wait" && decision.entry_trace.is_none()
+        }));
     }
 
     #[tokio::test]
