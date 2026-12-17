@@ -140,6 +140,11 @@ fn validate_base_url(raw: &str) -> Result<String, String> {
 }
 
 impl BrokerEnvironment {
+    #[cfg(test)]
+    pub(crate) fn empty_for_test() -> Self {
+        Self { providers: BTreeMap::new() }
+    }
+
     pub fn from_env() -> Result<Self, String> {
         let mut providers = BTreeMap::new();
         for provider in crate::providers::PROVIDERS {
