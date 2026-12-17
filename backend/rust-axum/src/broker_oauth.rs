@@ -423,7 +423,8 @@ pub(crate) async fn ctrader_quote_stream(
  }
  let mut active=Vec::<i64>::new();
  let mut last_requested=tokio::time::Instant::now();
- let mut heartbeat=tokio::time::interval(std::time::Duration::from_secs(30));
+ let mut heartbeat=tokio::time::interval(std::time::Duration::from_secs(10));
+ let mut liveness=tokio::time::interval(std::time::Duration::from_secs(30));
  loop{
    let desired=symbols.borrow().clone();
    if desired!=active{
@@ -447,6 +448,10 @@ pub(crate) async fn ctrader_quote_stream(
        last_requested=tokio::time::Instant::now();
      }
      _=heartbeat.tick()=>{
+       let heartbeat=serde_json::json!({"payloadType":51,"payload":{}});
+       socket.send(Message::Text(heartbeat.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+     }
+     _=liveness.tick()=>{
        if last_requested.elapsed()>std::time::Duration::from_secs(120){return Ok(());}
      }
      message=socket.next()=>match message{
