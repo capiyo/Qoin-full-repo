@@ -181,6 +181,8 @@ pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Q
 
 /// cTrader account discovery uses the official JSON WebSocket protocol, not REST.
 pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner_uid:&str,account_id:&str,access_token:&str)->Result<(),StatusCode>{
+ let linked=database.collection::<Document>("broker_accounts").find_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":account_id,"oauth_authorized":true},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ if linked.is_none(){return Err(StatusCode::UNAUTHORIZED);}
  let providers=registry()?;let p=providers.get("ctrader").ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
  use futures_util::{SinkExt,StreamExt};
  use tokio_tungstenite::{connect_async,tungstenite::Message};
