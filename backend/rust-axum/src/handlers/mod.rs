@@ -4230,11 +4230,14 @@ pub(crate) async fn ingest(
             }
         }
 
-        let hold_reason = if !warmup_complete {
+        // Provider-backed adaptive decisions own their schema coverage,
+        // chronological warm-up and relationship-learning gates. The legacy
+        // seven-dimensional diagnostic ring must not block those decisions.
+        let hold_reason = if market_mechanics_decision.is_some() {
+            None
+        } else if !warmup_complete {
             Some("learning_only")
-        } else if valid_windows < config.min_valid_windows {
-            Some("insufficient_state")
-        } else if combined_state.len() != 7 {
+        } else if valid_windows < config.min_valid_windows || combined_state.len() != 7 {
             Some("insufficient_state")
         } else {
             None
@@ -4251,14 +4254,15 @@ pub(crate) async fn ingest(
                 "market_mechanics_gate":market_mechanics_action.as_deref().unwrap_or("WAIT")
             });
         } else {
+            let legacy_component = |index: usize| combined_state.get(index).copied().unwrap_or(0.0);
             let combined_observation = ForceObservation {
-                ofi: combined_state[0],
-                liquidity: combined_state[1],
-                volatility: combined_state[2],
-                funding: combined_state[3],
-                open_interest_change: combined_state[4],
-                liquidation_pressure: combined_state[5],
-                basis: combined_state[6],
+                ofi: legacy_component(0),
+                liquidity: legacy_component(1),
+                volatility: legacy_component(2),
+                funding: legacy_component(3),
+                open_interest_change: legacy_component(4),
+                liquidation_pressure: legacy_component(5),
+                basis: legacy_component(6),
                 spread_bps: observation.spread_bps,
                 spread_age_ms: observation.spread_age_ms,
             };
