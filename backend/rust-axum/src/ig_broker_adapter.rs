@@ -224,7 +224,6 @@ impl IgBrokerAdapter {
                 }
                 let create = Self::encode_ls_params(&[
                     ("LS_cid", "mgQkwtwdysogQz2BJ4Ji kOj2Bg".into()),
-                    ("LS_adapter_set", "LIGHTSTREAMER".into()),
                     ("LS_user", account_id.clone()),
                     ("LS_password", format!("CST-{cst}|XST-{xst}")),
                 ]);
@@ -248,14 +247,14 @@ impl IgBrokerAdapter {
                     }
                     if session_id.is_some() { break; }
                 }
-                let session_id = session_id.ok_or("Lightstreamer did not confirm the session")?;
+                let _session_id = session_id.ok_or("Lightstreamer did not confirm the session")?;
                 let mut latest_parts=HashMap::<String,(Option<Decimal>,Option<Decimal>,i64)>::new();
                 let items = epics.iter().map(|epic| format!("PRICE:{account_id}:{epic}")).collect::<Vec<_>>().join(" ");
                 let subscribe = Self::encode_ls_params(&[
                     ("LS_reqId", "1".into()), ("LS_op", "add".into()), ("LS_subId", "1".into()),
                     ("LS_group", items), ("LS_schema", "BIDPRICE1 ASKPRICE1 TIMESTAMP".into()),
                     ("LS_data_adapter", "Pricing".into()), ("LS_mode", "MERGE".into()),
-                    ("LS_snapshot", "true".into()), ("LS_session", session_id),
+                    ("LS_snapshot", "true".into()),
                 ]);
                 socket.send(Message::Text(format!("control\r\n{subscribe}\r\n").into())).await
                     .map_err(|_| "Lightstreamer subscription send failed")?;
