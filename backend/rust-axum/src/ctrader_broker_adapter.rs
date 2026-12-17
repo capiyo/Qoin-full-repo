@@ -386,8 +386,49 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             instrument_id:instrument_id.into(),bid,ask,observed_at_ms:timestamp})
     }
 
-    async fn required_margin_account_currency(&self,_owner_uid:&str,_order:&NormalizedOrder,_reference_price:Decimal)->Result<Decimal,ContractError>{
-        Err(ContractError::Unsupported("cTrader expected-margin calculation is not yet implemented".into()))
+    async fn required_margin_account_currency(
+        &self, owner_uid:&str, order:&NormalizedOrder, _reference_price:Decimal,
+    )->Result<Decimal,ContractError>{
+        let account_id=order.account_id.parse::<u64>()
+            .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let symbol_id=order.instrument_id.parse::<i64>()
+            .filter(|value|*value>0)
+            .map_err(|_|ContractError::InvalidInstrument("cTrader instrument key must be its native symbol ID".into()))?;
+        let spec=self.instrument_spec(owner_uid,&order.account_id,&order.instrument_id).await?;
+        order.validate(&spec)?;
+        // Open API volume is expressed in hundredths of the underlying unit.
+        let volume=order.quantity.checked_mul(spec.contract_multiplier)
+            .and_then(|value|value.checked_mul(Decimal::from(100_i64)))
+            .ok_or_else(||ContractError::InvalidOrder("cTrader margin volume overflow".into()))?;
+        if volume<=Decimal::ZERO||volume.fract()!=Decimal::ZERO {
+            return Err(ContractError::InvalidOrder("cTrader margin volume must resolve to an integer protocol unit".into()));
+        }
+        let volume_units=volume.to_string().parse::<i64>()
+            .map_err(|_|ContractError::InvalidOrder("cTrader margin volume is outside protocol range".into()))?;
+        let response=self.market_request(
+            owner_uid,&order.account_id,2139,
+            serde_json::json!({"ctidTraderAccountId":account_id,"symbolId":symbol_id,"volume":[volume_units]}),
+            2140,None,
+        ).await?;
+        if Self::unsigned(response.get("ctidTraderAccountId"))!=Some(account_id) {
+            return Err(ContractError::InvalidAccount("cTrader margin response account does not match selected account".into()));
+        }
+        let money_digits=Self::integer(response.get("moneyDigits")).unwrap_or(0);
+        if !(0..=12).contains(&money_digits) {
+            return Err(ContractError::Broker("cTrader margin response has unsupported money precision".into()));
+        }
+        let margins=response.get("margin").and_then(serde_json::Value::as_array)
+            .ok_or_else(||ContractError::Broker("cTrader expected-margin response omitted margin rows".into()))?;
+        let row=margins.first().ok_or_else(||ContractError::Broker("cTrader expected-margin response was empty".into()))?;
+        let field=if matches!(order.side,crate::broker_contract::OrderSide::Buy){"buyMargin"}else{"sellMargin"};
+        let raw=Self::integer(row.get(field))
+            .filter(|value|*value>=0)
+            .ok_or_else(||ContractError::Broker("cTrader expected-margin response omitted the selected side".into()))?;
+        let margin=Decimal::new(raw,money_digits as u32);
+        if margin<=Decimal::ZERO {
+            return Err(ContractError::InvalidOrder("cTrader returned zero or negative required margin".into()));
+        }
+        Ok(margin)
     }
     async fn submit_order(&self,_owner_uid:&str,_order:NormalizedOrder,_protective_stop_price:Option<Decimal>)->Result<BrokerOrderReceipt,ContractError>{
         Err(ContractError::Unsupported("cTrader order submission is disabled until native protection and reconciliation are verified".into()))
