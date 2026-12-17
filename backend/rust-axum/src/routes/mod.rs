@@ -1722,42 +1722,52 @@ fn spawn_scanner_worker(state: AppState) {
                     }
                 }
 
+                // Load the accepted account quote identities once. This map is
+                // both the exact subaccount-to-provider-symbol resolver and the
+                // candidate join source; avoid one Mongo query per signal/account.
+                let account_quotes: Collection<Document> =
+                    state.database.collection("broker_account_market_quotes");
+                let selected_accounts=owner_account_documents.iter().filter_map(|document|{
+                    let broker=document.get_str("broker_id").ok()?.trim().to_ascii_lowercase();
+                    let account=document.get_str("account_id").ok()?.trim().to_owned();
+                    if broker.is_empty()||account.is_empty(){None}else{Some((broker,account))}
+                }).collect::<HashSet<_>>();
+                let mut account_quote_instrument_ids=HashMap::<(String,String,String),String>::new();
+                let mut account_quote_cursor=match account_quotes.find(doc!{
+                    "owner_uid":&owner_uid,
+                    "engine_symbol":{"$exists":true},
+                    "observed_at_ms":{"$gte":now_ms.saturating_sub(30_000_i64),"$lte":now_ms+5_000_i64}
+                },Some(FindOptions::builder().limit(20_000).build())).await{
+                    Ok(cursor)=>cursor,
+                    Err(error)=>{
+                        tracing::warn!(error=%error,owner_uid=%owner_uid,
+                            "scanner accepted account quote identity lookup failed");
+                        continue;
+                    }
+                };
+                match account_quote_cursor.try_collect::<Vec<Document>>().await{
+                    Ok(documents)=>for document in documents{
+                        let broker=document.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+                        let account=document.get_str("account_id").unwrap_or_default().trim().to_owned();
+                        let engine=document.get_str("engine_symbol").unwrap_or_default().trim().to_owned();
+                        let instrument=document.get_str("instrument_id").unwrap_or_default().trim().to_owned();
+                        if selected_accounts.contains(&(broker.clone(),account.clone()))
+                            &&!engine.is_empty()&&!instrument.is_empty(){
+                            account_quote_instrument_ids.insert((broker,account,engine),instrument);
+                        }
+                    },
+                    Err(error)=>tracing::warn!(error=%error,owner_uid=%owner_uid,
+                        "scanner accepted account quote identity cursor failed"),
+                }
+
                 // Join each selected account's discovered symbols back to the
                 // canonical engine signal stream. Quotes alone never manufacture
                 // directional decisions; only existing fresh, quality-gated signals
                 // can enter the opportunity validation pipeline.
                 if instrument_scope == "discover_more" {
-                    let account_quotes: Collection<Document> =
-                        state.database.collection("broker_account_market_quotes");
-                    let mut discovered_symbols = HashSet::new();
-                    for account_document in &owner_account_documents {
-                        let broker_id = account_document.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
-                        let account_id = account_document.get_str("account_id").unwrap_or_default().trim();
-                        if broker_id.is_empty() || account_id.is_empty() { continue; }
-                        let mut quote_cursor = match account_quotes.find(doc! {
-                            "owner_uid": &owner_uid,
-                            "broker_id": &broker_id,
-                            "account_id": account_id,
-                            "observed_at_ms": { "$gte": now_ms.saturating_sub(30_000_i64), "$lte": now_ms + 5_000_i64 }
-                        }, Some(FindOptions::builder().limit(2_000).build())).await {
-                            Ok(cursor) => cursor,
-                            Err(error) => {
-                                tracing::debug!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
-                                    account_id, "discovered account quote lookup failed");
-                                continue;
-                            }
-                        };
-                        if let Ok(quote_documents) = quote_cursor.try_collect::<Vec<Document>>().await {
-                            for quote_document in quote_documents {
-                                if let Ok(symbol) = quote_document.get_str("engine_symbol") {
-                                    let symbol = symbol.trim();
-                                    if !symbol.is_empty() {
-                                        discovered_symbols.insert(symbol.to_ascii_uppercase());
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    let discovered_symbols=account_quote_instrument_ids.keys()
+                        .map(|(_,_,engine_symbol)|engine_symbol.clone())
+                        .collect::<HashSet<_>>();
                     if !discovered_symbols.is_empty() {
                         let symbols: Vec<String> = discovered_symbols.into_iter().collect();
                         let mut discovered_cursor = match signal_snapshots.find(doc! {
@@ -1792,7 +1802,7 @@ fn spawn_scanner_worker(state: AppState) {
                                     .collect();
                                 for candidate in discovered {
                                     let symbol = candidate.get_str("native_symbol").unwrap_or_default().trim();
-                                    if symbol.is_empty() || !discovered_symbols.contains(&symbol.to_ascii_uppercase()) {
+                                    if symbol.is_empty() || !discovered_symbols.contains(symbol) {
                                         continue;
                                     }
                                     let Some(id) = candidate.get_object_id("_id").ok() else { continue; };
@@ -1852,11 +1862,13 @@ fn spawn_scanner_worker(state: AppState) {
                         let state = state.clone();
                         let market_checks = market_checks.clone();
                         let provider_semaphores = provider_semaphores.clone();
+                        let account_quote_instrument_ids = Arc::new(account_quote_instrument_ids);
                         let prefetch_owner_uid = prefetch_owner_uid.clone();
                         move |(signal_id, native_symbol, broker_id, account_id)| {
                             let state = state.clone();
                             let market_checks = market_checks.clone();
                             let provider_semaphores = provider_semaphores.clone();
+                            let account_quote_instrument_ids = account_quote_instrument_ids.clone();
                             let owner_uid = prefetch_owner_uid.clone();
                             async move {
                                 let cache_key = format!("{signal_id}|{broker_id}|{account_id}");
@@ -1880,21 +1892,10 @@ fn spawn_scanner_worker(state: AppState) {
                                 // the exact fresh quote that produced this canonical engine symbol.
                                 // cTrader uses numeric symbol IDs and IG uses epics; neither may
                                 // receive the engine's namespaced display symbol.
-                                let account_quotes: Collection<Document> =
-                                    state.database.collection("broker_account_market_quotes");
-                                let account_quote = match account_quotes.find_one(doc! {
-                                    "owner_uid": &owner_uid,
-                                    "broker_id": &broker_id,
-                                    "account_id": &account_id,
-                                    "engine_symbol": &native_symbol,
-                                    "observed_at_ms": { "$gte": cache_now_ms.saturating_sub(30_000_i64), "$lte": cache_now_ms + 5_000_i64 }
-                                }, None).await {
-                                    Ok(Some(document)) => document,
-                                    _ => return None,
-                                };
-                                let provider_instrument_id = match account_quote.get_str("instrument_id") {
-                                    Ok(value) if !value.trim().is_empty() => value.to_owned(),
-                                    _ => return None,
+                                let provider_instrument_id = match account_quote_instrument_ids
+                                    .get(&(broker_id.clone(),account_id.clone(),native_symbol.clone())) {
+                                    Some(value) if !value.trim().is_empty()=>value.clone(),
+                                    _=>return None,
                                 };
                                 let semaphore = match provider_semaphores.get(&broker_id) {
                                     Some(value) => value.clone(),
