@@ -4268,42 +4268,75 @@ html, body, #root, #root * {
 
 
 
-/* Compact desktop profile rail; give Archive more room and make its controls
-   slightly easier to hit without oversized buttons or extra column gaps. */
+/* Desktop layout correction: a genuinely narrow Profile rail, a wider Archive,
+   and no wasted gutters between the three working columns. */
 @media (min-width: 1100px) {
   html[data-qoin-platform="desktop"] .workspace.qoin-workspace:not(.research-route-active) {
-    grid-template-columns: minmax(190px, .58fr) minmax(400px, 1.22fr) minmax(380px, 1.2fr) !important;
+    grid-template-columns: 160px minmax(480px, 1.35fr) minmax(380px, 1fr) !important;
+    grid-template-areas: "profile archive mechanics" !important;
     column-gap: 0 !important;
+    gap: 0 !important;
   }
   html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-profile-column {
-    padding: 18px 12px !important;
-    gap: 16px !important;
+    min-width: 0 !important;
+    padding: 12px 8px !important;
+    gap: 10px !important;
   }
   html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-archive-column {
-    padding: 14px 12px 24px !important;
+    min-width: 0 !important;
+    padding: 10px 8px 16px !important;
+  }
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-mechanics-dock {
+    min-width: 0 !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
   }
   html[data-qoin-platform="desktop"] .desktop-profile-identity {
-    gap: 9px;
+    gap: 7px !important;
   }
   html[data-qoin-platform="desktop"] .desktop-profile-avatar {
-    flex-basis: 42px;
-    width: 42px;
-    height: 42px;
+    flex: 0 0 34px !important;
+    width: 34px !important;
+    height: 34px !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-copy strong {
+    font-size: 11px !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-copy span,
+  html[data-qoin-platform="desktop"] .desktop-profile-copy small {
+    font-size: 9px !important;
+    overflow-wrap: anywhere !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-details {
+    margin-top: 4px !important;
   }
   html[data-qoin-platform="desktop"] .desktop-profile-details > div {
-    padding: 9px 0;
+    gap: 2px !important;
+    padding: 6px 0 !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-details > div > span {
+    font-size: 9px !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-details > div > strong {
+    font-size: 10px !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-archive-column .desktop-archive-list {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
   html[data-qoin-platform="desktop"] .desktop-archive-column .archive-card-face-switch {
-    gap: 7px;
+    gap: 5px !important;
   }
   html[data-qoin-platform="desktop"] .desktop-archive-column .archive-card-face-switch > button {
-    min-height: 32px;
-    padding: 7px 11px;
-    font-size: 9px;
+    min-height: 32px !important;
+    padding: 6px 9px !important;
+    font-size: 9px !important;
   }
   html[data-qoin-platform="desktop"] .desktop-archive-column .qoin-mechanics-action {
-    min-height: 31px;
-    padding: 7px 11px;
-    font-size: 9px;
+    min-height: 31px !important;
+    padding: 6px 9px !important;
+    font-size: 9px !important;
   }
 }
