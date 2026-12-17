@@ -28,14 +28,44 @@ pub(crate) async fn start(
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
-    let duration_minutes = input.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
-    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
+    let requested_duration_minutes = input.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
+    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&requested_duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":"duration_minutes must be a whole number between 1 and 720"
         })));
     }
+    // Saved Settings define the actual learning phase boundaries. A legacy
+    // equal-duration fallback is retained only for accounts without preferences.
+    let preferences: Collection<Document> = state.database.collection("trading_preferences");
+    let saved_preferences = match preferences.find_one(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "backtest learning phase settings lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest learning phase settings are unavailable"})));
+        }
+    };
+    let phase_durations_minutes: Vec<i64> = match saved_preferences.as_ref().and_then(|document| document.get_array("phase_durations_minutes").ok()) {
+        Some(values) => {
+            let parsed = values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>();
+            if parsed.len() != values.len() || parsed.is_empty() || parsed.len() > 24
+                || parsed.iter().any(|minutes| !(1..=720).contains(minutes))
+            {
+                return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved learning phases are invalid. Correct them in Settings before starting a backtest."})));
+            }
+            parsed
+        }
+        None => vec![requested_duration_minutes],
+    };
+    let duration_minutes = phase_durations_minutes.iter().sum::<i64>();
+    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"The total of saved learning phase durations must be between 1 and 720 minutes."
+        })));
+    }
+    let phase_durations_ms = phase_durations_minutes.iter().map(|minutes| minutes * 60 * 1_000).collect::<Vec<_>>();
     let duration_ms = duration_minutes * 60 * 1_000;
-    let checkpoint_interval_ms = duration_ms / CHECKPOINTS;
+    let checkpoint_count = phase_durations_ms.len() as i64;
+    let checkpoint_interval_ms = phase_durations_ms[0];
     let provider = input.provider.trim().to_ascii_lowercase();
     if !matches!(provider.as_str(), "binance_usdm" | "exness" | "mt5") {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
@@ -91,7 +121,9 @@ pub(crate) async fn start(
         "request": request_bson, "from_ms": from_ms, "to_ms": to_ms,
         "status": "queued", "duration_minutes": duration_minutes,
         "duration_ms": duration_ms, "checkpoint_interval_ms": checkpoint_interval_ms,
-        "checkpoint_index": 0_i64, "checkpoint_count": CHECKPOINTS,
+        "checkpoint_index": 0_i64, "checkpoint_count": checkpoint_count,
+        "phase_durations_minutes": phase_durations_minutes,
+        "phase_durations_ms": phase_durations_ms,
         "started_at_ms": now_ms, "next_checkpoint_at_ms": now_ms + checkpoint_interval_ms,
         "created_at_ms": now_ms, "updated_at_ms": now_ms,
         "checkpoints": mongodb::bson::Bson::Array(vec![]),
@@ -112,11 +144,12 @@ pub(crate) async fn start(
     let worker_owner = owner_uid.clone();
     let worker_session = session_id.clone();
     tokio::spawn(async move {
-        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, duration_ms, CHECKPOINTS, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token).await;
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, duration_ms, phase_durations_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token).await;
     });
     (StatusCode::ACCEPTED, Json(serde_json::json!({
         "session_id": session_id, "status":"queued", "duration_minutes":duration_minutes,
-        "duration_ms":duration_ms, "checkpoint_interval_ms":checkpoint_interval_ms, "checkpoint_count":CHECKPOINTS
+        "duration_ms":duration_ms, "checkpoint_interval_ms":checkpoint_interval_ms, "checkpoint_count":checkpoint_count,
+        "phase_durations_minutes":phase_durations_minutes
     })))
 }
 
@@ -424,7 +457,7 @@ impl Drop for SessionLeaseHeartbeat {
 async fn run_session(
     state: AppState, headers: HeaderMap, owner_uid: String, session_id: String,
     provider: String, request: serde_json::Value, from_ms: i64, to_ms: i64,
-    duration_ms: i64, checkpoint_count: i64,
+    duration_ms: i64, phase_durations_ms: Vec<i64>,
     completed_checkpoint: i64, started_at_ms: i64,
     mut checkpoints: Vec<serde_json::Value>, mut latest_result: serde_json::Value,
     worker_lease_token: String,
@@ -467,15 +500,17 @@ async fn run_session(
         tracing::warn!(session_id=%session_id, "autonomous backtest worker could not confirm its lease; exiting");
         return;
     }
-    let checkpoint_interval_ms = duration_ms / checkpoint_count.max(1);
+    let checkpoint_count = phase_durations_ms.len() as i64;
     for checkpoint in (completed_checkpoint + 1)..=checkpoint_count {
-        let due = started.saturating_add(checkpoint * checkpoint_interval_ms);
+        let elapsed_before = phase_durations_ms.iter().take((checkpoint - 1) as usize).sum::<i64>();
+        let elapsed_at_checkpoint = phase_durations_ms.iter().take(checkpoint as usize).sum::<i64>();
+        let due = started.saturating_add(elapsed_at_checkpoint);
         let now = chrono::Utc::now().timestamp_millis();
         if due > now {
             tokio::time::sleep(std::time::Duration::from_millis((due-now) as u64)).await;
         }
         let cutoff = if checkpoint == checkpoint_count { to_ms } else {
-            from_ms.saturating_add(((to_ms-from_ms) as i128 * checkpoint as i128 / CHECKPOINTS as i128) as i64)
+            from_ms.saturating_add(((to_ms-from_ms) as i128 * elapsed_at_checkpoint as i128 / duration_ms.max(1) as i128) as i64)
         };
         // Rebuild each checkpoint from the ORIGINAL historical start through this
         // checkpoint's cutoff. This is intentional: the state-paced runner rebuilds
@@ -490,7 +525,7 @@ async fn run_session(
             object.insert("to_ms".into(), serde_json::json!(cutoff));
         }
         let mut checkpoint_headers = headers.clone();
-        if checkpoint == CHECKPOINTS {
+        if checkpoint == checkpoint_count {
             checkpoint_headers.insert("x-qoin-backtest-persist-fills", axum::http::HeaderValue::from_static("true"));
         }
         // Retry transient provider/network failures without advancing the durable
@@ -595,7 +630,7 @@ async fn run_session(
                    "worker_lease_token": &worker_lease_token,
                    "status": { "$in": ["queued", "running", "recovering"] } },
             doc!{"$set":{
-            "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add((checkpoint+1)*checkpoint_interval_ms) } else { started+duration_ms },
+            "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add(elapsed_at_checkpoint + phase_durations_ms[checkpoint as usize]) } else { started+duration_ms },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
             "phase_weight_comparison":phase_comparison_bson,
             "status":if checkpoint==checkpoint_count {"completed"} else {"running"},
@@ -656,6 +691,15 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let completed=document.get_i64("checkpoint_index").unwrap_or_default();
         let duration_ms=document.get_i64("duration_ms").unwrap_or(DEFAULT_DURATION_MINUTES*60*1_000);
         let checkpoint_count=document.get_i64("checkpoint_count").unwrap_or(CHECKPOINTS);
+        let phase_durations_ms=document.get_array("phase_durations_ms").ok()
+            .map(|values| values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>())
+            .filter(|values| values.len() == checkpoint_count as usize && !values.is_empty())
+            .unwrap_or_else(|| {
+                let base = duration_ms / CHECKPOINTS;
+                let mut values = vec![base; CHECKPOINTS as usize];
+                if let Some(last) = values.last_mut() { *last = duration_ms - base * (CHECKPOINTS - 1); }
+                values
+            });
         let started=document.get_i64("started_at_ms").unwrap_or(now);
         let request=match document.remove("request").and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok()) {
             Some(value)=>value,None=>{tracing::error!(session_id,"persisted backtest session request is invalid");continue;}
@@ -666,7 +710,10 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let latest_result=document.remove("latest_result")
             .and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok())
             .unwrap_or(serde_json::Value::Null);
-        if session_id.is_empty() || owner_uid.is_empty() || checkpoint_count != CHECKPOINTS
+        if session_id.is_empty() || owner_uid.is_empty() || !(1..=24).contains(&checkpoint_count)
+            || phase_durations_ms.len() != checkpoint_count as usize
+            || phase_durations_ms.iter().any(|duration| *duration <= 0)
+            || phase_durations_ms.iter().sum::<i64>() != duration_ms
             || !(0..=checkpoint_count).contains(&completed)
             || !(MIN_DURATION_MINUTES*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
             || from_ms<=0 || to_ms<=from_ms || !matches!(provider.as_str(),"binance_usdm"|"binance_spot"|"exness"|"mt5") {
@@ -688,7 +735,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
                 let worker_state=state.clone();
                 let worker_headers=backtest_worker_headers(&state,&owner_uid);
                 tokio::spawn(async move {
-                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,duration_ms,checkpoint_count,completed,started,checkpoints,latest_result,worker_lease_token).await;
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,duration_ms,phase_durations_ms,completed,started,checkpoints,latest_result,worker_lease_token).await;
                 });
             }
             Ok(_) => {}
