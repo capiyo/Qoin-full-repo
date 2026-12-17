@@ -850,6 +850,25 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/mechanics/evaluate");
     }, {drogon::Post});
 
+    // Owner-scoped autonomous historical backtest sessions and cancellation.
+    drogon::app().registerHandler("/api/v1/backtest/sessions", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        if (req->method() == drogon::Get) proxyGet(req, std::move(cb), "/internal/backtest/sessions");
+        else proxyPostJson(req, std::move(cb), "/internal/backtest/sessions");
+    }, {drogon::Get, drogon::Post});
+    drogon::app().registerHandler("/api/v1/backtest/sessions/active", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/backtest/sessions/active");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/backtest/sessions/cancel", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/backtest/sessions/cancel");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/backtest/sessions/{1}", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& sessionId) {
+        proxyGet(req, std::move(cb), "/internal/backtest/sessions/" + drogon::utils::urlEncode(sessionId));
+    }, {drogon::Get});
+
     // Historical state-paced replay reads only the explicitly selected Mongo dataset.
     drogon::app().registerHandler("/api/v1/backtest/state-paced", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
