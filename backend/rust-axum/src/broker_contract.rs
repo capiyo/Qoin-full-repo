@@ -1032,6 +1032,13 @@ pub trait BrokerAdapter: Send + Sync {
     fn supports_idempotency_key(&self) -> bool { false }
     async fn capabilities(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<BrokerCapabilities, ContractError>;
     async fn account_snapshot(&self, owner_uid: &str, account_id: &str) -> Result<BrokerAccountSnapshot, ContractError>;
+    /// Enumerate the instruments actually available to this authenticated owner/account.
+    /// Providers without a verified account catalogue remain explicitly unsupported.
+    async fn discover_instruments(
+        &self, _owner_uid: &str, _account_id: &str,
+    ) -> Result<Vec<String>, ContractError> {
+        Err(ContractError::Unsupported("account-scoped instrument discovery is not implemented by this adapter".into()))
+    }
     async fn instrument_spec(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<InstrumentSpec, ContractError>;
     /// Fresh provider quote for the authenticated user's connected account.
     async fn latest_quote(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<BrokerQuote, ContractError>;
