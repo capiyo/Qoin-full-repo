@@ -3693,7 +3693,11 @@ pub(crate) async fn ingest(
                 };
                 let summary = accumulator.summary(config.min_observations, config.max_feed_gap_ms);
                 let next_start = session.in_progress.window_end_ms;
-                session.ring.push(summary);
+                // Once an adaptive schema has been discovered, its runtime-dimensional
+                // history is authoritative; stop extending the V1 seven-force ring.
+                if session.adaptive_ring.is_none() {
+                    session.ring.push(summary);
+                }
                 session.last_committed_window_end_ms = Some(next_start);
                 let next_end = next_start.saturating_add(config.window_ms);
                 let next_accumulator = match crate::state_paced::MomentAccumulator::<7>::new(
@@ -3723,10 +3727,12 @@ pub(crate) async fn ingest(
         Ok(value) => value,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
     };
-    if let Err(error) = accumulator.update(event.ts_ms, &observation.values(), side) {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+    if session.adaptive_ring.is_none() {
+        if let Err(error) = accumulator.update(event.ts_ms, &observation.values(), side) {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+        }
+        session.in_progress = accumulator.checkpoint();
     }
-    session.in_progress = accumulator.checkpoint();
 
     // Hard-risk position exits run on every accepted market event, not just
     // five-minute model boundaries. B-002 leaves the daily-loss source absent,
