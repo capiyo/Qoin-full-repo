@@ -7,6 +7,14 @@ pub enum Environment {
     Mainnet,
 }
 
+fn parse_environment(value: Option<&str>) -> Result<Environment, String> {
+    match value.unwrap_or("testnet").trim().to_ascii_lowercase().as_str() {
+        "testnet" => Ok(Environment::Testnet),
+        "mainnet" => Ok(Environment::Mainnet),
+        _ => Err("QOIN_BINANCE_USDM_ENVIRONMENT must be testnet or mainnet".into()),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub environment: Environment,
@@ -18,16 +26,9 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
-        let environment = match std::env::var("QOIN_BINANCE_USDM_ENVIRONMENT")
-            .unwrap_or_else(|_| "testnet".to_owned())
-            .trim()
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "testnet" => Environment::Testnet,
-            "mainnet" => Environment::Mainnet,
-            _ => return Err("QOIN_BINANCE_USDM_ENVIRONMENT must be testnet or mainnet".into()),
-        };
+        let environment = parse_environment(
+            std::env::var("QOIN_BINANCE_USDM_ENVIRONMENT").ok().as_deref()
+        )?;
         let base_url = match environment {
             Environment::Testnet => "https://testnet.binancefuture.com",
             Environment::Mainnet => "https://fapi.binance.com",
@@ -77,7 +78,9 @@ mod tests {
 
     #[test]
     fn environment_endpoints_are_official_and_testnet_is_the_default() {
-        assert_eq!(Environment::Testnet, Environment::Testnet);
+        assert_eq!(parse_environment(None).unwrap(), Environment::Testnet);
+        assert_eq!(parse_environment(Some("mainnet")).unwrap(), Environment::Mainnet);
+        assert!(parse_environment(Some("other")).is_err());
         let testnet = Config {
             environment: Environment::Testnet,
             base_url: "https://testnet.binancefuture.com",
