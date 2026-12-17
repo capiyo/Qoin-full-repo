@@ -366,10 +366,10 @@ def order_margin(broker_id: str, account_id: str, payload: dict):
     price = float(payload.get("reference_price", 0))
     if order_type_name == "limit":
         order_type = terminal.ORDER_TYPE_BUY_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_LIMIT
-        price = float(order.get("limit_price") or price)
+        price = float(order.get("limit_price") or 0)
     elif order_type_name == "stop":
         order_type = terminal.ORDER_TYPE_BUY_STOP if side == "buy" else terminal.ORDER_TYPE_SELL_STOP
-        price = float(order.get("stop_price") or price)
+        price = float(order.get("stop_price") or 0)
     elif order_type_name == "stop_limit":
         order_type = terminal.ORDER_TYPE_BUY_STOP_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_STOP_LIMIT
         stop_price = float(order.get("stop_price") or 0)
