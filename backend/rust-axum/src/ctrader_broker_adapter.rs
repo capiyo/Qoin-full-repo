@@ -141,6 +141,7 @@ impl CTraderBrokerAdapter {
                 (2121,serde_json::json!({"ctidTraderAccountId":account_numeric}),2122),
             ],
             None,
+            false,
         ).await.map_err(|status|ContractError::Broker(format!(
             "cTrader symbol metadata batch failed with HTTP {status}"
         )))?;
