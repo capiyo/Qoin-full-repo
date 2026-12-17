@@ -1,0 +1,141 @@
+[CmdletBinding()]
+param([switch]$SkipPrebuild)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+$RepoRoot = "D:\Projects\Funspot"
+$MobileDir = Join-Path $RepoRoot "frontend\apps\mobile"
+$AndroidDir = Join-Path $MobileDir "android"
+$KeystorePath = "D:\Projects\Future\funspot-upload.jks"
+$PasswordCache = "D:\FutureBuild\credentials\funspot-keystore-password.dpapi"
+$KeyAlias = "funzykey"
+$OutputDir = "D:\FunspotBuild"
+$FinalApk = Join-Path $OutputDir ("Funspot-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".apk")
+$GradleInit = Join-Path $OutputDir "funspot-signing.init.gradle"
+$PlainPassword = $null
+$SecurePassword = $null
+$Bstr = [IntPtr]::Zero
+
+function Stop-Build([string]$Message) { throw $Message }
+
+try {
+    Write-Host "=== FUNSPOT ANDROID RELEASE BUILD ===" -ForegroundColor Cyan
+    foreach ($Path in @($RepoRoot, $MobileDir, $KeystorePath, $PasswordCache)) {
+        if (-not (Test-Path $Path)) { Stop-Build "Required path not found: $Path" }
+    }
+    foreach ($Command in @("node", "pnpm", "java")) {
+        if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) { Stop-Build "Required command '$Command' is not in PATH." }
+    }
+
+    $Config = Get-Content (Join-Path $MobileDir "app.json") -Raw | ConvertFrom-Json
+    $PackageId = [string]$Config.expo.android.package
+    if ([string]::IsNullOrWhiteSpace($PackageId)) { Stop-Build "Expo Android package ID is missing." }
+    Write-Host "App: $($Config.expo.name)"
+    Write-Host "Package ID: $PackageId"
+    Write-Host "Signing alias: $KeyAlias"
+    Write-Host "APK destination: $FinalApk"
+    Write-Warning "Funspot currently shares package ID com.tech.Funzy with Future. Android treats them as the same app identity."
+
+    New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+    $SdkRoot = $env:ANDROID_SDK_ROOT
+    if (-not $SdkRoot) { $SdkRoot = $env:ANDROID_HOME }
+    if (-not $SdkRoot) {
+        $Candidate = Join-Path $env:LOCALAPPDATA "Android\Sdk"
+        if (Test-Path $Candidate) { $SdkRoot = $Candidate }
+    }
+    if (-not $SdkRoot -or -not (Test-Path $SdkRoot)) { Stop-Build "Android SDK not found. Install Android Studio/SDK or set ANDROID_HOME / ANDROID_SDK_ROOT." }
+    $env:ANDROID_HOME = $SdkRoot
+    $env:ANDROID_SDK_ROOT = $SdkRoot
+    Write-Host "Android SDK: $SdkRoot"
+
+    $FirebaseVars = @("EXPO_PUBLIC_FIREBASE_API_KEY","EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN","EXPO_PUBLIC_FIREBASE_PROJECT_ID","EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET","EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID","EXPO_PUBLIC_FIREBASE_APP_ID")
+    $MissingFirebase = @($FirebaseVars | Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
+    if ($MissingFirebase.Count -gt 0) { Write-Warning "Firebase values missing from this PowerShell session: $($MissingFirebase -join ', '). Firebase features may not initialize." }
+
+    # Reuse the existing Windows-user DPAPI password cache. Never print the password.
+    $EncryptedPassword = (Get-Content $PasswordCache -Raw).Trim()
+    if (-not $EncryptedPassword) { Stop-Build "Signing password cache is empty." }
+    $SecurePassword = ConvertTo-SecureString $EncryptedPassword
+    $Bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecurePassword)
+    $PlainPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($Bstr)
+    $env:FUTURE_ANDROID_KEYSTORE = $KeystorePath
+    $env:FUTURE_ANDROID_KEYSTORE_PASSWORD = $PlainPassword
+    $env:FUTURE_ANDROID_KEY_ALIAS = $KeyAlias
+    $env:FUTURE_ANDROID_KEY_PASSWORD = $PlainPassword
+
+    Push-Location $MobileDir
+    try {
+        if (-not $SkipPrebuild -or -not (Test-Path $AndroidDir)) {
+            Write-Host "--- Expo prebuild: Android ---" -ForegroundColor Cyan
+            & pnpm exec expo prebuild --platform android --non-interactive
+            if ($LASTEXITCODE -ne 0) { Stop-Build "Expo prebuild failed (exit $LASTEXITCODE)." }
+        }
+        $GradleWrapper = Join-Path $AndroidDir "gradlew.bat"
+        if (-not (Test-Path $GradleWrapper)) { Stop-Build "Gradle wrapper not found: $GradleWrapper" }
+
+        @'
+allprojects {
+    afterEvaluate { p ->
+        if (p.plugins.hasPlugin("com.android.application")) {
+            def androidExt = p.extensions.findByName("android")
+            if (androidExt != null) {
+                def env = System.getenv()
+                def store = env.get("FUTURE_ANDROID_KEYSTORE")
+                def storePass = env.get("FUTURE_ANDROID_KEYSTORE_PASSWORD")
+                def alias = env.get("FUTURE_ANDROID_KEY_ALIAS")
+                def keyPass = env.get("FUTURE_ANDROID_KEY_PASSWORD")
+                if (!(store && storePass && alias && keyPass)) throw new GradleException("Funspot release signing environment is incomplete.")
+                def signing = androidExt.signingConfigs.findByName("funspotRelease")
+                if (signing == null) signing = androidExt.signingConfigs.create("funspotRelease")
+                signing.storeFile = new File(store)
+                signing.storePassword = storePass
+                signing.keyAlias = alias
+                signing.keyPassword = keyPass
+                androidExt.buildTypes.getByName("release").signingConfig = signing
+            }
+        }
+    }
+}
+'@ | Set-Content -Path $GradleInit -Encoding UTF8
+
+        Write-Host "--- Gradle release build ---" -ForegroundColor Cyan
+        Push-Location $AndroidDir
+        try {
+            & $GradleWrapper --no-daemon -I $GradleInit :app:assembleRelease
+            if ($LASTEXITCODE -ne 0) { Stop-Build "Gradle assembleRelease failed (exit $LASTEXITCODE)." }
+        }
+        finally { Pop-Location }
+    }
+    finally { Pop-Location }
+
+    $BuiltApk = Join-Path $AndroidDir "app\build\outputs\apk\release\app-release.apk"
+    if (-not (Test-Path $BuiltApk)) { Stop-Build "Build did not produce app-release.apk." }
+    $BuildTools = Join-Path $SdkRoot "build-tools"
+    $Aapt = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "aapt.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($Aapt) {
+        $Badging = (& $Aapt dump badging $BuiltApk 2>&1) -join [Environment]::NewLine
+        if ($Badging -notmatch ("package: name='" + [regex]::Escape($PackageId) + "'")) { Stop-Build "APK package ID verification failed. Expected $PackageId." }
+    }
+    Copy-Item $BuiltApk $FinalApk -Force
+    $ApkSigner = Get-ChildItem $BuildTools -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName "apksigner.bat" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($ApkSigner) {
+        & $ApkSigner verify --verbose $FinalApk
+        if ($LASTEXITCODE -ne 0) { Stop-Build "APK signature verification failed." }
+    }
+    $Result = Get-Item $FinalApk
+    Write-Host "SUCCESS: Funspot APK created." -ForegroundColor Green
+    Write-Host "APK: $($Result.FullName)"
+    Write-Host ("Size: {0:N2} MB" -f ($Result.Length / 1MB))
+}
+catch {
+    Write-Host "BUILD FAILED: $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}
+finally {
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_ALIAS -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
+    if ($Bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr) }
+    if ($SecurePassword) { $SecurePassword.Dispose() }
+    $PlainPassword = $null
+}
