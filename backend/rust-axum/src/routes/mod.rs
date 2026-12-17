@@ -1891,23 +1891,6 @@ fn spawn_scanner_worker(state: AppState) {
                             let account_quote_instrument_ids = account_quote_instrument_ids.clone();
                             let owner_uid = prefetch_owner_uid.clone();
                             async move {
-                                let cache_key = format!("{signal_id}|{broker_id}|{account_id}");
-                                let cache_now_ms = chrono::Utc::now().timestamp_millis();
-                                match market_checks.find_one(doc! {
-                                    "owner_uid": &owner_uid,
-                                    "signal_snapshot_id": signal_id.clone(),
-                                    "broker_id": &broker_id,
-                                    "account_id": &account_id,
-                                    "expires_at_ms": { "$gt": cache_now_ms }
-                                }, None).await {
-                                    Ok(Some(_)) => return None,
-                                    Ok(None) => {},
-                                    Err(error) => {
-                                        tracing::warn!(error=%error, owner_uid=%owner_uid,
-                                            broker_id=%broker_id, "scanner market evidence cache lookup failed");
-                                        return None;
-                                    }
-                                }
                                 // Resolve the account's provider-native instrument key from
                                 // the exact fresh quote that produced this canonical engine symbol.
                                 // cTrader uses numeric symbol IDs and IG uses epics; neither may
@@ -1917,6 +1900,23 @@ fn spawn_scanner_worker(state: AppState) {
                                     Some(value) if !value.trim().is_empty()=>value.clone(),
                                     _=>return None,
                                 };
+                                let cache_key = format!("{signal_id}|{broker_id}|{account_id}|{provider_instrument_id}");
+                                let cache_now_ms = chrono::Utc::now().timestamp_millis();
+                                match market_checks.find_one(doc! {
+                                    "owner_uid": &owner_uid,
+                                    "signal_snapshot_id": signal_id.clone(),
+                                    "broker_id": &broker_id,
+                                    "account_id": &account_id,
+                                    "expires_at_ms": { "$gt": cache_now_ms }
+                                }, None).await {
+                                    Ok(Some(cached)) if cached.get_str("instrument_id").ok()==Some(provider_instrument_id.as_str()) => return None,
+                                    Ok(Some(_))|Ok(None) => {},
+                                    Err(error) => {
+                                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                                            broker_id=%broker_id, "scanner market evidence cache lookup failed");
+                                        return None;
+                                    }
+                                }
                                 let semaphore = match provider_semaphores.get(&broker_id) {
                                     Some(value) => value.clone(),
                                     None => return None,
@@ -2289,6 +2289,7 @@ fn spawn_scanner_worker(state: AppState) {
                                 "signal_snapshot_id": signal_id_for_check.clone(),
                                 "broker_id": &broker_id,
                                 "account_id": &account_id,
+                                "instrument_id": &provider_instrument_id,
                                 "canonical_instrument_id": &canonical_instrument_id,
                                 "native_symbol": &native_symbol,
                                 "risk_snapshot_id": &risk_snapshot_id,
