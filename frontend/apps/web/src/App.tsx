@@ -501,6 +501,8 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:QoinStatePacedExecutionSummary})|null>(null);
   const [session,setSession]=useState<QoinBacktestSession|null>(null);
   const [sessionError,setSessionError]=useState("");
+  const [sessionClockNow,setSessionClockNow]=useState(()=>Date.now());
+  useEffect(()=>{const timer=window.setInterval(()=>setSessionClockNow(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
   const [brokerAccounts,setBrokerAccounts]=useState<QoinBrokerAccount[]>([]);
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
   const [accountId,setAccountId]=useState("");
@@ -520,7 +522,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     void poll();const timer=window.setInterval(()=>void poll(),1500);
     return()=>{active=false;window.clearInterval(timer);};
   },[session?.session_id,session?.status]);
-  const sessionElapsedMs=session?Math.max(0,Math.min(session.duration_ms,Date.now()-session.started_at_ms)):0;
+  const sessionElapsedMs=session?Math.max(0,Math.min(session.duration_ms,sessionClockNow-session.started_at_ms)):0;
   const sessionRemainingMs=session?Math.max(0,session.duration_ms-sessionElapsedMs):0;
   const formatSessionTime=(value:number)=>{const seconds=Math.floor(value/1000);return `${Math.floor(seconds/60)}m ${String(seconds%60).padStart(2,"0")}s`;};
   const exnessIntervalMinutes=({M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440} as const)[exnessTimeframe];
@@ -635,7 +637,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     {session?<div className="backtest-session-progress" aria-live="polite">
       <div className="backtest-metrics">
         <div><span>Session</span><strong>{session.cancel_requested?"cancelling":session.status}</strong></div>
-        <div><span>Checkpoint</span><strong>{session.checkpoint_index}/{session.checkpoint_count}</strong></div>
+        <div><span>Phase</span><strong>{Math.min(session.checkpoint_index+1,session.checkpoint_count)}/{session.checkpoint_count}</strong></div>
         <div><span>Elapsed</span><strong>{formatSessionTime(sessionElapsedMs)}</strong></div>
         <div><span>Remaining</span><strong>{formatSessionTime(sessionRemainingMs)}</strong></div>
         <div><span>Next review</span><strong>{session.status==="completed"?"Complete":new Date(session.next_checkpoint_at_ms).toLocaleTimeString()}</strong></div>
