@@ -482,6 +482,8 @@ async fn run_session(
         }
         let checkpoint_bson = mongodb::bson::to_bson(&checkpoints).unwrap_or(mongodb::bson::Bson::Array(vec![]));
         let result_bson = mongodb::bson::to_bson(&latest_result).unwrap_or(mongodb::bson::Bson::Null);
+        let phase_comparison_bson = mongodb::bson::to_bson(&compare_phase_weight_snapshots(&checkpoints, None))
+            .unwrap_or(mongodb::bson::Bson::Null);
         let update = state.backtest_sessions.update_one(
             doc! { "session_id": &session_id, "owner_uid": &owner_uid,
                    "worker_lease_token": &worker_lease_token,
@@ -489,11 +491,7 @@ async fn run_session(
             doc!{"$set":{
             "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add((checkpoint+1)*checkpoint_interval_ms) } else { started+duration_ms },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
-            "phase_weight_comparison":if checkpoint==checkpoint_count {
-                compare_phase_weight_snapshots(&checkpoints, None)
-            } else {
-                compare_phase_weight_snapshots(&checkpoints, None)
-            },
+            "phase_weight_comparison":phase_comparison_bson,
             "status":if checkpoint==checkpoint_count {"completed"} else {"running"},
             "active_owner_uid":if checkpoint==checkpoint_count {mongodb::bson::Bson::Null} else {mongodb::bson::Bson::String(owner_uid.clone())},
             "worker_lease_expires_at_ms":completed_at+90*1_000
