@@ -130,7 +130,8 @@ async fn refresh_broker_account_instrument_quotes(
     let owner = owner_uid.to_owned();
     let broker = broker_id.to_owned();
     let account = account_id.to_owned();
-    let quote_count = futures_util::stream::iter(quote_symbols.into_iter())
+    let attempted_quote_count = quote_symbols.len();
+    let quote_results = futures_util::stream::iter(quote_symbols.into_iter())
         .map(|symbol| {
             let adapter = adapter.clone();
             let quotes = quotes.clone();
@@ -147,7 +148,7 @@ async fn refresh_broker_account_instrument_quotes(
                         )
                     },
                 ).await;
-                let Ok((Ok(spec), Ok(quote))) = provider_result else { return false; };
+                let Ok((Ok(spec), Ok(quote))) = provider_result else { return (symbol, false); };
                 let observed_now = chrono::Utc::now().timestamp_millis();
                 if spec.validate().is_err()
                     || !spec.broker_id.eq_ignore_ascii_case(&broker)
@@ -160,10 +161,10 @@ async fn refresh_broker_account_instrument_quotes(
                     || quote.observed_at_ms > observed_now
                     || observed_now.saturating_sub(quote.observed_at_ms) > 30_000
                 {
-                    return false;
+                    return (symbol, false);
                 }
-                let Ok(quote_document) = mongodb::bson::to_document(&quote) else { return false; };
-                let Ok(spec_document) = mongodb::bson::to_document(&spec) else { return false; };
+                let Ok(quote_document) = mongodb::bson::to_document(&quote) else { return (symbol, false); };
+                let Ok(spec_document) = mongodb::bson::to_document(&spec) else { return (symbol, false); };
                 let filter = doc! {
                     "owner_uid": &owner,
                     "broker_id": &broker,
@@ -180,18 +181,51 @@ async fn refresh_broker_account_instrument_quotes(
                     "observed_at_ms": quote.observed_at_ms,
                     "updated_at_ms": observed_now
                 }};
-                quotes.update_one(
+                let stored = quotes.update_one(
                     filter, update,
                     Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
-                ).await.is_ok()
+                ).await.is_ok();
+                (symbol, stored)
             }
         })
         .buffer_unordered(8)
-        .collect::<Vec<bool>>()
-        .await
-        .into_iter()
-        .filter(|stored| *stored)
-        .count();
+        .collect::<Vec<(String, bool)>>()
+        .await;
+    let fresh_instruments: Vec<String> = quote_results.iter()
+        .filter(|(_, stored)| *stored)
+        .map(|(symbol, _)| symbol.clone())
+        .collect();
+    let uncovered_instruments: Vec<String> = quote_results.iter()
+        .filter(|(_, stored)| !*stored)
+        .map(|(symbol, _)| symbol.clone())
+        .collect();
+    let quote_count = fresh_instruments.len();
+    let coverage_ratio = if attempted_quote_count == 0 { 0.0 } else {
+        quote_count as f64 / attempted_quote_count as f64
+    };
+    let coverage_status = if quote_count == attempted_quote_count && attempted_quote_count > 0 {
+        "fresh"
+    } else if quote_count > 0 {
+        "partial"
+    } else {
+        "unavailable"
+    };
+    if let Err(error) = catalogues.update_one(
+        doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account },
+        doc! { "$set": {
+            "last_quote_refresh_at_ms": chrono::Utc::now().timestamp_millis(),
+            "quote_attempted_count": attempted_quote_count as i64,
+            "fresh_quote_count": quote_count as i64,
+            "quote_coverage_ratio": coverage_ratio,
+            "quote_coverage_status": coverage_status,
+            "fresh_quote_instruments": &fresh_instruments,
+            "uncovered_instruments": &uncovered_instruments
+        }},
+        None,
+    ).await {
+        tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+            error=%error, "broker account quote coverage diagnostics could not be persisted");
+    }
     (symbols.len(), quote_count)
 }
 
