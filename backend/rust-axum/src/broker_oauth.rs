@@ -1,7 +1,7 @@
 //! Broker-neutral OAuth 2.0 authorization-code + PKCE integration.
 //! Provider configuration is deployment-owned JSON in QOIN_BROKER_OAUTH_PROVIDERS.
 //! OAuth tokens are encrypted at rest with QOIN_BROKER_OAUTH_TOKEN_KEY (base64 32-byte key).
-use axum::{extract::{Query,State},http::{HeaderMap,StatusCode},Json};
+use axum::{extract::{Query,State},http::{HeaderMap,StatusCode},response::Redirect,Json};
 use base64::{engine::general_purpose::{STANDARD,URL_SAFE_NO_PAD},Engine as _};
 use mongodb::bson::{doc,DateTime,Document};
 use rand::{rngs::OsRng,RngCore};
@@ -16,6 +16,11 @@ struct Provider {
   authorization_url:String, token_url:String, client_id:String, client_secret:String,
   redirect_uri:String, #[serde(default)] scopes:Vec<String>,
   #[serde(default)] client_auth:String,
+  #[serde(default)] revocation_url:Option<String>,
+  #[serde(default)] accounts_url:Option<String>,
+  #[serde(default)] accounts_path:Option<String>,
+  #[serde(default)] account_id_path:Option<String>,
+  #[serde(default)] account_name_path:Option<String>,
 }
 type Registry=HashMap<String,Provider>;
 #[derive(Deserialize)] pub(crate) struct StartQuery { pub broker_id:String }
@@ -26,7 +31,7 @@ fn registry()->Result<Registry,StatusCode>{
  let raw=std::env::var("QOIN_BROKER_OAUTH_PROVIDERS").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if raw.len()>64*1024{return Err(StatusCode::SERVICE_UNAVAILABLE);}
  let parsed:Registry=serde_json::from_str(&raw).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&!p.client_id.is_empty()&&!p.client_secret.is_empty()).collect())
+ Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&!p.client_id.is_empty()&&!p.client_secret.is_empty()).collect())
 }
 fn valid_id(s:&str)->bool{!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_'||b==b'-')}
 fn valid_https(s:&str)->bool{url::Url::parse(s).is_ok_and(|u|u.scheme()=="https"&&u.host_str().is_some())}
@@ -54,7 +59,7 @@ pub(crate) async fn start(State(s):State<AppState>,headers:HeaderMap,Query(q):Qu
  {let mut pairs=url.query_pairs_mut();pairs.append_pair("response_type","code").append_pair("client_id",&p.client_id).append_pair("redirect_uri",&p.redirect_uri).append_pair("state",&state).append_pair("code_challenge",&challenge).append_pair("code_challenge_method","S256");if !p.scopes.is_empty(){pairs.append_pair("scope",&p.scopes.join(" "));}}
  Ok(Json(StartResponse{authorization_url:url.to_string(),state_expires_at_ms:expires,broker_id:q.broker_id}))
 }
-pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQuery>)->Result<Json<serde_json::Value>,StatusCode>{
+pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQuery>)->Result<Redirect,StatusCode>{
  if q.error.is_some(){return Err(StatusCode::UNAUTHORIZED);}
  let code=q.code.filter(|v|!v.is_empty()&&v.len()<=4096).ok_or(StatusCode::BAD_REQUEST)?;
  let state=q.state.filter(|v|v.len()>=32&&v.len()<=256).ok_or(StatusCode::BAD_REQUEST)?;
@@ -87,7 +92,11 @@ pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQue
 
  let connections=s.database.collection::<Document>("broker_oauth_connections");
  connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker},doc!{"$set":{"owner_uid":&owner_uid,"broker_id":&broker,"encrypted_tokens":URL_SAFE_NO_PAD.encode(ciphertext),"nonce":URL_SAFE_NO_PAD.encode(nonce_bytes),"token_encryption":"AES-256-GCM","expires_at_ms":now_ms()+expires_in*1000,"status":"authorized","updated_at":DateTime::now()},"$setOnInsert":{"created_at":DateTime::now()}},Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- Ok(Json(serde_json::json!({"connected":true,"broker_id":broker,"token_expires_at_ms":now_ms()+expires_in*1000,"refresh_token_available":refresh_available})))
+ let return_raw=std::env::var("QOIN_BROKER_OAUTH_RETURN_URL").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let mut return_url=url::Url::parse(&return_raw).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ if return_url.scheme()!="https"||return_url.host_str().is_none(){return Err(StatusCode::SERVICE_UNAVAILABLE);}
+ return_url.query_pairs_mut().append_pair("broker_oauth","connected").append_pair("broker_id",&broker).append_pair("refresh_token_available",if refresh_available{"true"}else{"false"});
+ Ok(Redirect::to(return_url.as_str()))
 }
 async fn pending_refresh_available(c:&mongodb::Collection<Document>,owner:&str,broker:&str)->bool{
  let _=(c,owner,broker); false
