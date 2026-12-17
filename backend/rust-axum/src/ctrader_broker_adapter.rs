@@ -131,7 +131,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             .ok_or_else(||ContractError::Broker("cTrader symbols response omitted symbol catalogue".into()))?;
         let assets=responses[1].get("asset").and_then(serde_json::Value::as_array)
             .ok_or_else(||ContractError::Broker("cTrader asset response omitted asset catalogue".into()))?;
-        let deposit_asset_id=Self::integer(responses[2].get("depositAssetId"))
+        let deposit_asset_id=Self::integer(responses[2].get("trader").and_then(|trader|trader.get("depositAssetId")))
             .ok_or_else(||ContractError::Broker("cTrader trader response omitted deposit asset".into()))?;
         let asset_name=|id:i64|assets.iter().find(|asset|Self::integer(asset.get("assetId"))==Some(id))
             .and_then(|asset|asset.get("name").and_then(serde_json::Value::as_str));
@@ -252,7 +252,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         if !Self::is_currency_code(&base)||!Self::is_currency_code(&quote){
             return Err(ContractError::Unsupported("cTrader non-FX instrument class is not yet normalized".into()));
         }
-        let deposit_id=Self::integer(trader.get("depositAssetId"))
+        let deposit_id=Self::integer(trader.get("trader").and_then(|value|value.get("depositAssetId")))
             .ok_or_else(||ContractError::Broker("cTrader trader response omitted deposit asset".into()))?;
         if quote_id!=deposit_id {
             return Err(ContractError::Unsupported("cTrader quote-to-account conversion is not yet available for this currency pair".into()));
