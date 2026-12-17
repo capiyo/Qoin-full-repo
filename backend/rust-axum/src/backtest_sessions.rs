@@ -67,7 +67,7 @@ pub(crate) async fn start(
     let checkpoint_count = phase_durations_ms.len() as i64;
     let checkpoint_interval_ms = phase_durations_ms[0];
     let provider = input.provider.trim().to_ascii_lowercase();
-    if !matches!(provider.as_str(), "binance_usdm" | "exness" | "mt5") {
+    if !matches!(provider.as_str(), "binance_usdm" | "exness") {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
             "error":"unsupported historical stream provider; Binance Spot remains unavailable until its canonical CryptoSpot seven-variable live-parity profile is implemented"
         })));
@@ -333,11 +333,6 @@ async fn run_provider(
             let input: crate::exness_api::ExnessStatePacedBacktestRequest =
                 serde_json::from_value(request).map_err(|error|error.to_string())?;
             crate::exness_api::run_exness_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
-        }
-        "mt5" => {
-            let input: crate::broker_mt5_bridge::Mt5StatePacedBacktestRequest =
-                serde_json::from_value(request).map_err(|error|error.to_string())?;
-            crate::broker_mt5_bridge::run_mt5_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
         }
         _ => return Err("unsupported historical stream provider".into()),
     };
@@ -899,7 +894,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
             || phase_durations_ms.iter().sum::<i64>() != duration_ms
             || !(0..=checkpoint_count).contains(&completed)
             || !(MIN_DURATION_MINUTES*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
-            || from_ms<=0 || to_ms<=from_ms || !matches!(provider.as_str(),"binance_usdm"|"binance_spot"|"exness"|"mt5") {
+            || from_ms<=0 || to_ms<=from_ms || !matches!(provider.as_str(),"binance_usdm"|"binance_spot"|"exness") {
             tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
             continue;
         }
