@@ -141,11 +141,6 @@ fn validate_base_url(raw: &str) -> Result<String, String> {
 
 impl BrokerEnvironment {
     #[cfg(test)]
-    pub(crate) fn empty_for_test() -> Self {
-        Self { providers: BTreeMap::new() }
-    }
-
-    #[cfg(test)]
     pub(crate) fn with_api_credentials_for_test(
         provider_id: &str,
         api_key: &str,
