@@ -3815,10 +3815,14 @@ pub(crate) async fn ingest(
                                 if let Some(profile) = profile {
                                     // Live ingestion and replay share the same causal,
                                     // provider-derived schema and feature extractor.
-                                    match crate::state_paced_backtest::adaptive_profile_window(
-                                        &event, &snapshot, profile,
-                                        &definition.instrument_id, &definition.venue_id,
-                                    ) {
+                                    match if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
+                                        crate::state_paced_backtest::adaptive_profile_window(
+                                            &event, &snapshot, profile,
+                                            &definition.instrument_id, &definition.venue_id,
+                                        )
+                                    } else {
+                                        Err("live adaptive Mechanics requires exact five-minute windows".to_owned())
+                                    } {
                                         Ok((schema, adaptive_snapshot)) => {
                                             let adaptive_states: Collection<Document> =
                                                 s.database.collection("adaptive_mechanics_runtime_states");
