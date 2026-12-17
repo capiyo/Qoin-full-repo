@@ -1537,16 +1537,10 @@ fn spawn_scanner_worker(state: AppState) {
                                     .map(|id| id.to_hex())
                                     .collect();
                                 for candidate in discovered {
-                                    let matches_account_catalogue = owner_account_documents.iter().any(|account| {
-                                        let broker_id = account.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
-                                        let account_id = account.get_str("account_id").unwrap_or_default().trim();
-                                        let symbol = candidate.get_str("native_symbol").unwrap_or_default().trim();
-                                        if broker_id.is_empty() || account_id.is_empty() || symbol.is_empty() { return false; }
-                                        let catalogue = state.database.collection::<Document>("broker_account_instrument_catalogues");
-                                        let _ = &catalogue;
-                                        discovered_symbols.contains(&symbol.to_ascii_uppercase())
-                                    });
-                                    if !matches_account_catalogue { continue; }
+                                    let symbol = candidate.get_str("native_symbol").unwrap_or_default().trim();
+                                    if symbol.is_empty() || !discovered_symbols.contains(&symbol.to_ascii_uppercase()) {
+                                        continue;
+                                    }
                                     let Some(id) = candidate.get_object_id("_id").ok() else { continue; };
                                     if seen_ids.insert(id.to_hex()) {
                                         candidate_documents.push(candidate);
