@@ -1,22 +1,26 @@
 import type { ReactNode } from "react";
-import { useEffect } from "react";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import type { Persister } from "@tanstack/query-persist-client-core";
-import { qoinQueryClient, qoinDehydrateOptions, subscribeToQoinCacheBoundary, setQoinCachePersister } from "./queryClient";
+import { useEffect } from "react";
+import { qoinQueryClient, qoinDehydrateOptions, subscribeToQoinCacheBoundary } from "./queryClient";
 
-const MAX_AGE = 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+
 export function QoinQueryProvider({ children, persister }: { children: ReactNode; persister: Persister }) {
-  // Register synchronously so an auth-boundary clear during the first child
-  // effect can remove the persisted snapshot before any private view renders.
-  setQoinCachePersister(persister);
-  useEffect(() => {
-    const unsubscribe = subscribeToQoinCacheBoundary();
-    return () => { unsubscribe(); };
-  }, [persister]);
+  useEffect(() => subscribeToQoinCacheBoundary(qoinQueryClient, persister), [persister]);
   return (
-    <PersistQueryClientProvider client={qoinQueryClient} persistOptions={{
-      persister, maxAge: MAX_AGE, buster: "qoin-cache-v1", dehydrateOptions: qoinDehydrateOptions,
-    }}>
+    <PersistQueryClientProvider
+      client={qoinQueryClient}
+      persistOptions={{
+        persister,
+        maxAge: DAY,
+        buster: "qoin-cache-v1",
+        dehydrateOptions: qoinDehydrateOptions,
+      }}
+      onSuccess={() => {
+        // Mutations are deliberately not persisted; there is nothing to replay.
+      }}
+    >
       {children}
     </PersistQueryClientProvider>
   );
