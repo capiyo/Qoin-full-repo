@@ -3742,6 +3742,17 @@ mod scanner_lease_fencing_tests {
     use std::collections::HashSet;
 
     #[test]
+    fn canonical_broker_ingestion_rejects_stale_and_future_quotes() {
+        let now = 1_800_000_000_000_i64;
+        assert!(broker_quote_is_fresh_at(now, now));
+        assert!(broker_quote_is_fresh_at(now - 30_000, now));
+        assert!(!broker_quote_is_fresh_at(now - 30_001, now));
+        assert!(broker_quote_is_fresh_at(now + 5_000, now));
+        assert!(!broker_quote_is_fresh_at(now + 5_001, now));
+        assert!(!broker_quote_is_fresh_at(0, now));
+    }
+
+    #[test]
     fn selected_only_scope_filters_candidates_by_id_or_native_symbol() {
         let selected = HashSet::from(["EURUSD".to_owned(), "BTCUSDT".to_owned()]);
         assert!(scanner_instrument_matches_scope("selected_only", &selected, "forex:eurusd", "eurusd"));
