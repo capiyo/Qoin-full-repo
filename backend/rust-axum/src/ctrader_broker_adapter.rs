@@ -9,14 +9,25 @@ use crate::broker_contract::{
 };
 use async_trait::async_trait;
 use rust_decimal::Decimal;
+use std::{collections::HashMap, sync::Arc};
+
+type CTraderQuoteCache = Arc<tokio::sync::RwLock<HashMap<(String,String,String),BrokerQuote>>>;
+struct CTraderStreamTask {
+    symbols: tokio::sync::watch::Sender<Vec<i64>>,
+    stream: tokio::task::JoinHandle<()>,
+    consumer: tokio::task::JoinHandle<()>,
+}
 
 pub struct CTraderBrokerAdapter {
     database: mongodb::Database,
     http_client: reqwest::Client,
+    quote_cache: CTraderQuoteCache,
+    streams: Arc<tokio::sync::Mutex<HashMap<(String,String),CTraderStreamTask>>>,
 }
 impl CTraderBrokerAdapter {
     pub fn new(database: mongodb::Database, http_client: reqwest::Client) -> Self {
-        Self { database, http_client }
+        Self { database, http_client, quote_cache:Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            streams:Arc::new(tokio::sync::Mutex::new(HashMap::new())) }
     }
 
     async fn market_request(
@@ -106,6 +117,69 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         Err(ContractError::Unsupported("cTrader account snapshot and margin normalization are not yet implemented".into()))
     }
 
+    async fn ensure_quote_streams(
+        &self, owner_uid:&str, account_id:&str, instrument_ids:&[String],
+    )->Result<(),ContractError>{
+        let mut symbol_ids=instrument_ids.iter().filter_map(|value|value.parse::<i64>().ok())
+            .filter(|value|*value>0).collect::<Vec<_>>();
+        symbol_ids.sort_unstable();
+        symbol_ids.dedup();
+        if symbol_ids.is_empty(){
+            return Err(ContractError::InvalidInstrument("cTrader live subscription requires native symbol IDs".into()));
+        }
+        let key=(owner_uid.to_owned(),account_id.to_owned());
+        let mut streams=self.streams.lock().await;
+        if let Some(existing)=streams.get(&key){
+            if !existing.stream.is_finished()&&!existing.consumer.is_finished(){
+                existing.symbols.send_replace(symbol_ids);
+                return Ok(());
+            }
+        }
+        if let Some(previous)=streams.remove(&key){
+            previous.stream.abort();
+            previous.consumer.abort();
+        }
+        let (symbols_tx,symbols_rx)=tokio::sync::watch::channel(symbol_ids);
+        let (quotes_tx,mut quotes_rx)=tokio::sync::mpsc::channel::<serde_json::Value>(4096);
+        let database=self.database.clone();
+        let http_client=self.http_client.clone();
+        let stream_owner=owner_uid.to_owned();
+        let stream_account=account_id.to_owned();
+        let stream=tokio::spawn(async move{
+            if let Err(status)=crate::broker_oauth::ctrader_quote_stream(
+                &database,&http_client,&stream_owner,&stream_account,symbols_rx,quotes_tx,
+            ).await{
+                tracing::warn!(owner_uid=%stream_owner,account_id=%stream_account,status=%status,
+                    "cTrader native account spot stream stopped");
+            }
+        });
+        let cache=self.quote_cache.clone();
+        let cache_owner=owner_uid.to_owned();
+        let cache_account=account_id.to_owned();
+        let consumer=tokio::spawn(async move{
+            while let Some(event)=quotes_rx.recv().await{
+                let Some(symbol_id)=CTraderBrokerAdapter::integer(event.get("symbolId")).filter(|value|*value>0) else{continue;};
+                let Some(bid)=CTraderBrokerAdapter::unsigned(event.get("bid")).filter(|value|*value>0) else{continue;};
+                let Some(ask)=CTraderBrokerAdapter::unsigned(event.get("ask")).filter(|value|*value>=bid) else{continue;};
+                let Some(observed_at_ms)=CTraderBrokerAdapter::integer(event.get("timestamp")).filter(|value|*value>0) else{continue;};
+                let now_ms=chrono::Utc::now().timestamp_millis();
+                if observed_at_ms>now_ms+5_000||now_ms.saturating_sub(observed_at_ms)>30_000{continue;}
+                let scale=Decimal::from(100_000_i64);
+                let Some(bid)=Decimal::from(bid).checked_div(scale) else{continue;};
+                let Some(ask)=Decimal::from(ask).checked_div(scale) else{continue;};
+                let quote=BrokerQuote{
+                    broker_id:"ctrader".into(),account_id:cache_account.clone(),
+                    instrument_id:symbol_id.to_string(),bid,ask,observed_at_ms,
+                };
+                cache.write().await.insert(
+                    (cache_owner.clone(),cache_account.clone(),symbol_id.to_string()),quote,
+                );
+            }
+        });
+        streams.insert(key,CTraderStreamTask{symbols:symbols_tx,stream,consumer});
+        Ok(())
+    }
+
     async fn instrument_spec(&self,owner_uid:&str,account_id:&str,instrument_id:&str)->Result<InstrumentSpec,ContractError>{
         let symbol_id=instrument_id.parse::<i64>()
             .map_err(|_|ContractError::InvalidInstrument("cTrader instrument key must be its native symbol ID".into()))?;
@@ -164,6 +238,12 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     }
 
     async fn latest_quote(&self,owner_uid:&str,account_id:&str,instrument_id:&str)->Result<BrokerQuote,ContractError>{
+        let cache_key=(owner_uid.to_owned(),account_id.to_owned(),instrument_id.to_owned());
+        if let Some(quote)=self.quote_cache.read().await.get(&cache_key).cloned(){
+            let now_ms=chrono::Utc::now().timestamp_millis();
+            if quote.observed_at_ms>0&&quote.observed_at_ms<=now_ms+5_000
+                &&now_ms.saturating_sub(quote.observed_at_ms)<=5_000{return Ok(quote);}
+        }
         let symbol_id=instrument_id.parse::<i64>()
             .map_err(|_|ContractError::InvalidInstrument("cTrader instrument key must be its native symbol ID".into()))?;
         let numeric=account_id.parse::<u64>().map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
