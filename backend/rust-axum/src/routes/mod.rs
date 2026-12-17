@@ -3431,26 +3431,9 @@ pub(crate) async fn run(){
     let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
     let auth_email_from = env::var("QOIN_AUTH_EMAIL_FROM").unwrap_or_default();
     let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");
-    // Live broker integrations are registered from the provider catalogue and
-    // deployment configuration. A configured gateway must implement the Qoin
-    // broker-bridge contract; credentials alone never mark a provider execution-ready.
+    // Live broker integrations are registered only through their native,
+    // provider-specific APIs. No terminal/desktop bridge is required.
     let broker_registry = broker_contract::BrokerRegistry::default();
-    for catalogue_provider_id in crate::broker_adapter_skeleton::PROVIDER_ADAPTER_IDS {
-        // The shared MT5 transport is valid only for providers whose verified
-        // catalogue/API contract is an MT5 terminal bridge. Never infer an
-        // adapter family from the presence of a generic token and URL: that
-        // would route REST exchanges and unrelated brokers to MT5 endpoints.
-        let Some(broker_id) = crate::broker_mt5_bridge::supported_mt5_id(catalogue_provider_id) else {
-            continue;
-        };
-        if let Some(credentials) = broker_environment.credentials(broker_id) {
-            if credentials.api_token().is_some() && credentials.base_url().is_some() {
-                broker_registry.register(Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(
-                    broker_id, broker_environment.clone()
-                ))).expect("configured MT5 bridge registration must be unique");
-            }
-        }
-    }
     // Binance Spot currently exposes its verified native market-data adapter.
     // Account trading methods remain fail-closed until the complete native
     // order/protection/reconciliation lifecycle is implemented.
@@ -3464,9 +3447,6 @@ pub(crate) async fn run(){
                 .expect("Binance Spot adapter registration must be unique");
         }
     }
-    // Exness MT5 accounts use the same account-scoped MT5 bridge as every other
-    // MT5 broker. Exness has no separate execution adapter; all Exness MT5 orders
-    // resolve through this shared broker connection path.
     broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
         db.clone(), http_client.clone()
     ))).expect("IG broker adapter registration must be unique");
@@ -3558,10 +3538,6 @@ pub(crate) async fn run(){
         .route("/internal/backtest/runs/:run_id",get(crate::binance_historical_stream::get_backtest_run))
         .route("/internal/backtest/state-paced/binance-coinm-stream",post(crate::binance_coinm_historical_stream::run_binance_coinm_state_paced_backtest))
         .route("/internal/backtest/state-paced/binance-spot-stream",post(crate::binance_spot_historical_stream::run_binance_spot_state_paced_backtest))
-        .route("/internal/brokers/mt5/connection",get(broker_mt5_bridge::get_mt5_connection))
-        .route("/internal/brokers/mt5/instruments",get(broker_mt5_bridge::get_mt5_instruments))
-        .route("/internal/brokers/mt5/candles",get(broker_mt5_bridge::get_mt5_candles))
-        .route("/internal/backtest/state-paced/mt5-stream",post(broker_mt5_bridge::run_mt5_state_paced_backtest))
         .route("/internal/notifications",get(notifications::list))
         .route("/internal/derivatives/price",post(derivatives_api::price))
         .route("/internal/forex/route-preview",get(forex_routing::preview))
@@ -3668,19 +3644,6 @@ pub(crate) async fn run(){
             tracing::info!("Binance Options public market stream disabled by configuration");
         }
 
-        // MT5 bridge quotes are polled from each account's discovered instrument catalogue unless an explicit allowlist is configured.
-        if stream_enabled("QOIN_MT5_STREAM_ENABLED", false) {
-            let adapter_addr = internal_addr.clone();
-            let environment = broker_environment.clone();
-            let provider_state = state.clone();
-            tokio::spawn(run_leased_market_provider_worker(provider_state, "mt5-quotes", move || {
-                let address = adapter_addr.clone();
-                let environment = environment.clone();
-                async move { spawn_mt5_stream(address, environment).await; }
-            }));
-        } else {
-            tracing::info!("MT5 bridge market stream disabled by configuration");
-        }
         // Exness account-specific ticks use the native signed Trader API. Opt in only
         // after API credentials, account allowlist and gateway DNS host are configured.
         if stream_enabled("QOIN_EXNESS_STREAM_ENABLED", false) {
