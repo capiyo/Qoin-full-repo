@@ -486,7 +486,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             daily_unrealized += pnl;
         }
         let pending = self.signed_get("/fapi/v1/openOrders", vec![]).await?;
-        let pending_orders = pending.as_array().map(Vec::len).unwrap_or(0);
+        let pending_orders = pending.as_array().map_or(0, Vec::len);
         let now = chrono::Utc::now();
         let day_start = now.date_naive().and_hms_opt(0, 0, 0)
             .ok_or_else(|| ContractError::Broker("UTC day boundary could not be calculated".into()))?
