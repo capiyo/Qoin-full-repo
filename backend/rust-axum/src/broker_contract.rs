@@ -472,7 +472,7 @@ impl fmt::Display for ContractError {
 
 impl std::error::Error for ContractError {}
 
-#[derive(Debug, Clone)]
+#[allow(clippy::match_like_matches_macro)]
 fn parse_local_margin_preflight_enabled(value: Option<&str>) -> bool {
     matches!(
         value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
@@ -486,6 +486,7 @@ fn local_margin_preflight_enabled() -> bool {
     )
 }
 
+#[derive(Debug, Clone)]
 pub struct PortfolioRiskPolicy {
     pub max_risk_fraction: Decimal,
     pub max_order_notional_fraction: Decimal,
