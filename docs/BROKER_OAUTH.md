@@ -58,7 +58,7 @@ cTrader does not use the generic form-POST token exchange or REST account-list e
 }
 ```
 
-Set `ctrader_environment` to `demo` for demo accounts. cTrader account discovery uses its official JSON WebSocket messages (application auth 2100/2101, account list 2149/2150); it does not use a REST account endpoint. The cTrader OAuth exchange and account discovery are implemented, but cTrader execution, account snapshots, symbol metadata, pricing, margin, native protection and reconciliation are still not implemented and remain fail-closed. No provider-side revocation endpoint is configured; disconnect removes the local grant without claiming to revoke consent at Spotware.
+Set `ctrader_environment` to `demo` for demo accounts. cTrader account discovery and selected-account authorization use its official JSON WebSocket messages (application auth 2100/2101, account list 2149/2150, account auth 2102/2103); it does not use a REST account endpoint. Account authorization also requires the provider permission scope to be `SCOPE_TRADE` and enforces the configured live/demo host. The cTrader OAuth exchange and account discovery are implemented, but cTrader execution, account snapshots, symbol metadata, pricing, margin, native protection and reconciliation are still not implemented and remain fail-closed. No provider-side revocation endpoint is configured; disconnect removes the local grant without claiming to revoke consent at Spotware.
 
 ## IG session-v3
 
