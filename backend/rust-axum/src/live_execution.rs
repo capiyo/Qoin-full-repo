@@ -11,6 +11,7 @@ use mongodb::bson::{doc, oid::ObjectId, Document};
 use mongodb::options::{FindOneAndUpdateOptions, IndexOptions, ReturnDocument};
 use mongodb::IndexModel;
 use rust_decimal::Decimal;
+use sha2::{Digest, Sha256};
 use futures_util::{stream, StreamExt, TryStreamExt};
 use std::collections::HashSet;
 use crate::broker_allocation_policy::{
@@ -47,6 +48,17 @@ async fn broker_account_authorized(
         return false;
     }
     true
+}
+
+fn deterministic_client_order_id(decision_id: &str, account_id: &str) -> Result<String, &'static str> {
+    let decision_id = decision_id.trim();
+    let account_id = account_id.trim();
+    if decision_id.is_empty() || account_id.is_empty() || decision_id.len() > 128 || account_id.len() > 128 {
+        return Err("decision and account identities are required for deterministic client-order identity");
+    }
+    let identity = format!("{decision_id}:{account_id}");
+    let digest = Sha256::digest(identity.as_bytes());
+    Ok(format!("Q{}", hex::encode(&digest[..16])))
 }
 
 fn canonical_symbol(value: &str) -> String {
@@ -1436,7 +1448,7 @@ pub(crate) async fn submit_state_paced_live_order(
 pub(crate) async fn dispatch_state_paced_order(
     state: AppState,
     owner_uid: String,
-    submission: BrokerOrderSubmission,
+    mut submission: BrokerOrderSubmission,
 ) -> Response {
     let decision_id = submission.decision_id.trim();
     if decision_id.is_empty() || decision_id.len() > 128 {
@@ -1445,6 +1457,17 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response();
     }
+    let account_id = submission.order.account_id.trim().to_owned();
+    let client_order_id = match deterministic_client_order_id(decision_id, &account_id) {
+        Ok(value) => value,
+        Err(reason) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":reason,
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    submission.decision_id = decision_id.to_owned();
+    submission.order.account_id = account_id;
+    submission.order.client_order_id = client_order_id;
     let decision = match state.state_paced_decisions.find_one(
         doc! {"decision_id":decision_id}, None
     ).await {
@@ -1864,6 +1887,17 @@ mod tests {
         assert!(i64::try_from(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS)
             .unwrap()
             .saturating_mul(2_000) < PORTFOLIO_RISK_LOCK_LEASE_MS);
+    }
+
+    #[test]
+    fn state_paced_client_order_id_is_stable_per_decision_and_account() {
+        let first = deterministic_client_order_id("decision-1", "account-1").unwrap();
+        let retry = deterministic_client_order_id("decision-1", "account-1").unwrap();
+        let other_account = deterministic_client_order_id("decision-1", "account-2").unwrap();
+        assert_eq!(first, retry);
+        assert_ne!(first, other_account);
+        assert_eq!(first.len(), 33);
+        assert!(first.bytes().all(|byte| byte.is_ascii_alphanumeric()));
     }
 
     #[test]
