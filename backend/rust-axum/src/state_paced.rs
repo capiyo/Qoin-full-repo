@@ -2268,6 +2268,24 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_positions_preserve_discovered_feature_dimensions() {
+        let risk = sample_risk_config();
+        for dimensions in [3usize, 12] {
+            let mut signal = sample_engine_signal();
+            signal.decision = EngineDecision::Buy;
+            signal.action = "buy".to_owned();
+            let features = (0..dimensions).map(|index| index as f64 / 10.0).collect::<Vec<_>>();
+            let position = position_from_adaptive_entry(
+                "adaptive-session", "binance_usdm", "BTCUSDT", 300_000,
+                "adaptive-mechanics-v1", &signal, 50_000.0, &features, &risk,
+            ).unwrap();
+            assert_eq!(position.s_entry.len(), dimensions);
+            assert!(position.entry_snapshot.is_empty());
+            assert_eq!(position.execution_mode, "decision_only");
+        }
+    }
+
+    #[test]
     fn position_entry_persists_learned_state_and_window_snapshot_without_order() {
         let risk = sample_risk_config();
         let mut signal = sample_engine_signal();
