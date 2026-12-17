@@ -9,7 +9,6 @@ use crate::broker_contract::{
 };
 use async_trait::async_trait;
 use rust_decimal::Decimal;
-use std::str::FromStr;
 
 pub struct CTraderBrokerAdapter {
     database: mongodb::Database,
@@ -154,9 +153,12 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         let hundred=Decimal::from(100_i64);
         let multiplier=Decimal::from(lot_size).checked_div(hundred)
             .ok_or_else(||ContractError::InvalidInstrument("cTrader lot-size conversion failed".into()))?;
-        let minimum=Decimal::from(minimum_volume).checked_div(hundred)
+        // cTrader expresses minVolume/stepVolume/lotSize in cents of
+        // the underlying unit. Normalize minimum and step into lots, while
+        // retaining the underlying-unit multiplier for exposure calculations.
+        let minimum=Decimal::from(minimum_volume).checked_div(Decimal::from(lot_size))
             .ok_or_else(||ContractError::InvalidInstrument("cTrader minimum-volume conversion failed".into()))?;
-        let step=Decimal::from(step_volume).checked_div(hundred)
+        let step=Decimal::from(step_volume).checked_div(Decimal::from(lot_size))
             .ok_or_else(||ContractError::InvalidInstrument("cTrader volume-step conversion failed".into()))?;
         let tick=Decimal::new(1,digits);
         let spec=InstrumentSpec{
