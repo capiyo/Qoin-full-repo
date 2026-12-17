@@ -4448,3 +4448,15 @@ html, body, #root, #root * {
     font-size: 11px !important;
   }
 }
+
+
+
+/* Profile field keys use the same Archive SAMPLE typography as navbar labels. */
+#root .qoin-shell .desktop-profile-column .desktop-profile-details > div > span,
+#root .qoin-shell .funspot-profile-page .funspot-profile-detail > span {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: normal !important;
+}
