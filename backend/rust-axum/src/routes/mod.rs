@@ -1818,22 +1818,33 @@ async fn dispatch_state_paced_decisions_for_owner(
                 ).await;
                 continue;
             }
-            if let Some(existing) = state.orders.find_one(doc! {
+            match state.orders.find_one(doc! {
                 "owner_uid": owner_uid,
                 "client_order_id": &client_order_id
-            }, None).await.ok().flatten() {
-                let existing_status = existing.get_str("status").unwrap_or("already_recorded");
-                let reason = format!("durable idempotency ledger already contains this decision/account order ({existing_status}); reconcile instead of resubmitting");
-                let mut payload = serde_json::Value::Null;
-                if let Ok(order_id) = existing.get_str("broker_order_id") {
-                    payload = serde_json::json!({"broker_order_id":order_id});
+            }, None).await {
+                Ok(Some(existing)) => {
+                    let existing_status = existing.get_str("status").unwrap_or("already_recorded");
+                    let reason = format!("durable idempotency ledger already contains this decision/account order ({existing_status}); reconcile instead of resubmitting");
+                    let payload = existing.get_str("broker_order_id")
+                        .map(|order_id| serde_json::json!({"broker_order_id":order_id}))
+                        .unwrap_or(serde_json::Value::Null);
+                    record_state_paced_execution(
+                        state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "already_recorded", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &payload,
+                    ).await;
+                    continue;
                 }
-                record_state_paced_execution(
-                    state, owner_uid, &decision_id, &broker_id, &account_id,
-                    "already_recorded", Some(&reason), Some(&client_order_id),
-                    chrono::Utc::now().timestamp_millis(), &payload,
-                ).await;
-                continue;
+                Ok(None) => {}
+                Err(error) => {
+                    let reason = format!("durable idempotency ledger is unavailable; refusing dispatch: {error}");
+                    record_state_paced_execution(
+                        state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "skipped_idempotency_ledger_unavailable", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                    ).await;
+                    continue;
+                }
             }
             let protective_stop_price = decision.get_f64("protective_stop_price")
                 .ok().and_then(|value| Decimal::from_str(&value.to_string()).ok())
