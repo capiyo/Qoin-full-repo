@@ -8930,6 +8930,26 @@ pub(crate) async fn start_scanner(
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
     };
+    let preferences: Collection<Document> = s.database.collection("trading_preferences");
+    let Some(saved_preferences) = (match preferences.find_one(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "scanner preferences lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner settings could not be loaded"})));
+        }
+    }) else {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Configure brokers, instruments and learning phases in Settings before starting the scanner."})));
+    };
+    if saved_preferences.get_bool("scanner_enabled").unwrap_or(false) != true {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Scanner is disabled in Trading Settings. Enable it before starting."})));
+    }
+    let selected_brokers = saved_preferences.get_array("selected_broker_ids").cloned().unwrap_or_default();
+    let selected_instruments = saved_preferences.get_array("selected_instruments").cloned().unwrap_or_default();
+    let phase_durations = saved_preferences.get_array("phase_durations_minutes").cloned().unwrap_or_default();
+    if selected_brokers.is_empty() || selected_instruments.is_empty() || phase_durations.is_empty() {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Trading Settings must include at least one broker, instrument and learning phase."})));
+    }
+    let scope = saved_preferences.get_str("scanner_instrument_scope").unwrap_or("selected_only");
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
     let update = doc!{"$set":{
@@ -8943,6 +8963,12 @@ pub(crate) async fn start_scanner(
         "directional_signals_observed":0,
         "live_scanner_enabled":true,
         "live_trading_enabled":true,
+        "selected_broker_ids":selected_brokers,
+        "selected_instruments":selected_instruments,
+        "phase_durations_minutes":phase_durations,
+        "phase_count":phase_durations.len() as i64,
+        "total_duration_minutes":phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>(),
+        "scanner_instrument_scope":scope,
         "execution_enabled":true,
         "execution_mode":"live",
         "scanner_version":"multi-asset-v1"
