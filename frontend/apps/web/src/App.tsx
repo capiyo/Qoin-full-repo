@@ -7,6 +7,7 @@ import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
+import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
@@ -890,13 +891,13 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </div>
       </footer>
     </article>
-    {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone={archiveFeatures ? "archive" : "market"} style={archiveFeatures ? getModalOwnerStyle("archive") as React.CSSProperties : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setChartOpen(false); }}>
+    {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone={archiveFeatures ? "archive" : "market"} style={archiveFeatures ? getModalOwnerStyle("archive") as CSSProperties : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setChartOpen(false); }}>
       <section className="qoin-chart-sheet" role="dialog" aria-modal="true" aria-label={item.name + " price chart"}>
         <header className="qoin-chart-sheet-header"><div><span>MARKET CHART</span><strong>{item.name}</strong></div><button type="button" onClick={() => setChartOpen(false)} aria-label="Close chart">×</button></header>
         <div className="qoin-chart-sheet-content"><TradingChart symbol={item.engineSymbol} market={item.market} name={item.name} venue={item.engineVenue} mode="live" /></div>
       </section>
     </div>, document.body) : null}
-    {historyOpen ? createPortal(<div className="funspot-history-backdrop" data-modal-zone={archiveFeatures ? "archive" : "market"} style={archiveFeatures ? getModalOwnerStyle("archive") as React.CSSProperties : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
+    {historyOpen ? createPortal(<div className="funspot-history-backdrop" data-modal-zone={archiveFeatures ? "archive" : "market"} style={archiveFeatures ? getModalOwnerStyle("archive") as CSSProperties : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
       <section className="funspot-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " backtest"}>
         <div className="funspot-history-sheet-handle" aria-hidden="true" />
         <header className="funspot-history-sheet-header">
