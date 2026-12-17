@@ -989,6 +989,26 @@ impl BrokerRegistry {
 #[async_trait]
 pub trait BrokerAdapter: Send + Sync {
     fn broker_id(&self) -> &'static str;
+    /// Shared encrypted OAuth vault access for providers whose official adapter
+    /// uses OAuth. Non-OAuth providers keep their documented API-key/MT5 path.
+    /// Implementations call this at request time; the token is never persisted
+    /// in adapter state or returned to the frontend.
+    async fn oauth_access_token(
+        &self,
+        owner_uid: &str,
+        database: &mongodb::Database,
+        http_client: &reqwest::Client,
+    ) -> Result<String, ContractError> {
+        crate::broker_oauth::access_token_for(database, http_client, owner_uid, self.broker_id())
+            .await
+            .map_err(|status| {
+                if status == axum::http::StatusCode::UNAUTHORIZED {
+                    ContractError::InvalidAccount("broker OAuth grant is missing or requires reauthorization".into())
+                } else {
+                    ContractError::Broker("broker OAuth token vault or provider refresh is unavailable".into())
+                }
+            })
+    }
     /// Verify that this owner is authorized to operate this account. Provider
     /// adapters override this when credentials are user-scoped; the default
     /// implementation uses the deployment's provider/account allowlist.
