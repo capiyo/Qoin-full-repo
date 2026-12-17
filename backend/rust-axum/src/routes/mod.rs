@@ -1773,7 +1773,7 @@ fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
-                let mut candidate_documents: Vec<Document> = match candidates.try_collect().await {
+                let mut candidate_documents: Vec<Document> = match candidates.try_collect::<Vec<Document>>().await {
                     Ok(documents) => documents.into_iter().filter(|candidate| {
                         scanner_instrument_matches_scope(
                             instrument_scope,
@@ -2058,7 +2058,7 @@ fn spawn_scanner_worker(state: AppState) {
                 // Prefetch may span multiple bounded batches. Keep the MongoDB
                 // ownership lease alive while it runs, and cancel outstanding
                 // futures immediately if another replica has taken ownership.
-                let prefetched = loop {
+                let prefetched: Option<Vec<_>> = loop {
                     tokio::select! {
                         result = &mut prefetch_future => break Some(result),
                         _ = tokio::time::sleep(Duration::from_secs(10)) => {
@@ -2236,7 +2236,7 @@ fn spawn_scanner_worker(state: AppState) {
                             {
                                 continue;
                             }
-                            let spread_bps = match quote.spread_bps() {
+                            let spread_bps: Decimal = match quote.spread_bps() {
                                 Ok(value) => value,
                                 Err(_) => continue,
                             };
