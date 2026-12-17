@@ -455,7 +455,9 @@ pub fn evaluate_adaptive_snapshot(
     let warmup_complete = relationships.first_window_start_ms.is_some_and(|start| {
         snapshot.event_time_cutoff_ms.saturating_sub(start) >= config.learning_only_ms
     });
-    let (action, reason) = if !warmup_complete {
+    let (action, reason) = if n == 0 {
+        ("neutral", "insufficient provider-supported variable coverage")
+    } else if !warmup_complete {
         ("neutral", "learning-only warm-up interval has not completed")
     } else if coverage < config.minimum_coverage {
         ("neutral", "insufficient provider-supported variable coverage")
