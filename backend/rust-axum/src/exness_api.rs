@@ -266,8 +266,9 @@ impl ExnessApiClient {
         if result.matched_count != 1 {
             return Err("Exness acknowledgement has no matching durable dispatch reservation; outcome requires manual reconciliation".into());
         }
-        if operation_id.is_empty() {
-            return Err("Exness accepted or responded to the request without an operation ID; outcome is unresolved and must not be resubmitted".into());
+        if operation_id.is_empty() || operation_id.len() > 20
+            || !operation_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err("Exness acknowledgement omitted a valid numeric operation ID; outcome is unresolved and must not be resubmitted".into());
         }
         Ok(operation_id)
     }
