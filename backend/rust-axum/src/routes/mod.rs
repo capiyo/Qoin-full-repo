@@ -25,6 +25,166 @@ where
         .await
 }
 
+
+/// Refresh the selected broker account's own instrument catalogue and quote cache.
+/// Catalogue identity is scoped by owner + broker + account; quotes are never shared
+/// between users or accounts. This is market-data work only and cannot submit orders.
+async fn refresh_broker_account_instrument_quotes(
+    state: &AppState,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+) -> (usize, usize) {
+    let adapter = match state.broker_registry.resolve(broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => {
+            tracing::debug!(owner_uid, broker_id, account_id, error=%error,
+                "account instrument discovery skipped: adapter unavailable");
+            return (0, 0);
+        }
+    };
+    let catalogues: Collection<Document> =
+        state.database.collection("broker_account_instrument_catalogues");
+    let quotes: Collection<Document> =
+        state.database.collection("broker_account_market_quotes");
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let cached = catalogues.find_one(
+        doc! {
+            "owner_uid": owner_uid,
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "discovered_at_ms": { "$gte": now_ms.saturating_sub(5 * 60 * 1_000_i64) }
+        },
+        None,
+    ).await.ok().flatten();
+
+    let mut symbols = if let Some(document) = cached {
+        document.get_array("instruments").ok().map(|values| values.iter()
+            .filter_map(|value| value.as_str().map(str::to_owned)).collect::<Vec<_>>())
+            .unwrap_or_default()
+    } else {
+        match tokio::time::timeout(
+            Duration::from_secs(15),
+            adapter.discover_instruments(owner_uid, account_id),
+        ).await {
+            Ok(Ok(values)) => values,
+            Ok(Err(error)) => {
+                tracing::debug!(owner_uid, broker_id, account_id, error=%error,
+                    "selected broker account does not expose a discoverable instrument catalogue");
+                return (0, 0);
+            }
+            Err(_) => {
+                tracing::warn!(owner_uid, broker_id, account_id,
+                    "broker account instrument discovery timed out");
+                return (0, 0);
+            }
+        }
+    };
+    let max_instruments = env::var("QOIN_SCANNER_ACCOUNT_CATALOGUE_MAX")
+        .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(100).clamp(1, 2_000);
+    let mut seen = HashSet::new();
+    symbols.retain(|symbol| {
+        let value = symbol.trim();
+        !value.is_empty() && value.len() <= 128
+            && !value.chars().any(char::is_control)
+            && seen.insert(value.to_ascii_uppercase())
+    });
+    symbols.truncate(max_instruments);
+    if symbols.is_empty() {
+        tracing::debug!(owner_uid, broker_id, account_id,
+            "selected broker account returned an empty instrument catalogue");
+        return (0, 0);
+    }
+    let instruments_bson = mongodb::bson::to_bson(&symbols)
+        .unwrap_or_else(|_| mongodb::bson::Bson::Array(Vec::new()));
+    let catalogue_write = catalogues.update_one(
+        doc! { "owner_uid": owner_uid, "broker_id": broker_id, "account_id": account_id },
+        doc! { "$set": {
+            "owner_uid": owner_uid,
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "instruments": instruments_bson,
+            "instrument_count": symbols.len() as i64,
+            "discovered_at_ms": now_ms,
+            "updated_at_ms": now_ms
+        }},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await;
+    if let Err(error) = catalogue_write {
+        tracing::warn!(owner_uid, broker_id, account_id, error=%error,
+            "broker account instrument catalogue persistence failed");
+        return (symbols.len(), 0);
+    }
+
+    use futures_util::StreamExt;
+    let owner = owner_uid.to_owned();
+    let broker = broker_id.to_owned();
+    let account = account_id.to_owned();
+    let quote_count = futures_util::stream::iter(symbols.into_iter())
+        .map(|symbol| {
+            let adapter = adapter.clone();
+            let quotes = quotes.clone();
+            let owner = owner.clone();
+            let broker = broker.clone();
+            let account = account.clone();
+            async move {
+                let provider_result = tokio::time::timeout(
+                    Duration::from_secs(8),
+                    async {
+                        tokio::join!(
+                            adapter.instrument_spec(&owner, &account, &symbol),
+                            adapter.latest_quote(&owner, &account, &symbol)
+                        )
+                    },
+                ).await;
+                let Ok((Ok(spec), Ok(quote))) = provider_result else { return false; };
+                let observed_now = chrono::Utc::now().timestamp_millis();
+                if spec.validate().is_err()
+                    || !spec.broker_id.eq_ignore_ascii_case(&broker)
+                    || quote.broker_id != broker
+                    || quote.account_id != account
+                    || quote.instrument_id != symbol
+                    || quote.bid <= rust_decimal::Decimal::ZERO
+                    || quote.ask < quote.bid
+                    || quote.observed_at_ms <= 0
+                    || quote.observed_at_ms > observed_now
+                    || observed_now.saturating_sub(quote.observed_at_ms) > 30_000
+                {
+                    return false;
+                }
+                let Ok(quote_document) = mongodb::bson::to_document(&quote) else { return false; };
+                let Ok(spec_document) = mongodb::bson::to_document(&spec) else { return false; };
+                let filter = doc! {
+                    "owner_uid": &owner,
+                    "broker_id": &broker,
+                    "account_id": &account,
+                    "instrument_id": &symbol
+                };
+                let update = doc! { "$set": {
+                    "owner_uid": &owner,
+                    "broker_id": &broker,
+                    "account_id": &account,
+                    "instrument_id": &symbol,
+                    "quote": quote_document,
+                    "instrument_spec": spec_document,
+                    "observed_at_ms": quote.observed_at_ms,
+                    "updated_at_ms": observed_now
+                }};
+                quotes.update_one(
+                    filter, update,
+                    Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+                ).await.is_ok()
+            }
+        })
+        .buffer_unordered(8)
+        .collect::<Vec<bool>>()
+        .await
+        .into_iter()
+        .filter(|stored| *stored)
+        .count();
+    (symbols.len(), quote_count)
+}
+
 #[cfg(test)]
 mod bounded_scanner_worker_tests {
     use super::run_bounded_scanner_tasks;
