@@ -143,8 +143,12 @@ pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Q
 /// Returns a provider access token to a trusted backend adapter. Expiring grants
 /// are refreshed server-side and the rotated token set is re-encrypted before use.
 pub(crate) async fn access_token(s:&AppState,owner_uid:&str,broker_id:&str)->Result<String,StatusCode>{
+ access_token_for(&s.database,&s.http_client,owner_uid,broker_id).await
+}
+
+pub(crate) async fn access_token_for(database:&mongodb::Database,http_client:&reqwest::Client,owner_uid:&str,broker_id:&str)->Result<String,StatusCode>{
  use aes_gcm::{aead::{Aead,KeyInit},Aes256Gcm,Nonce};
- let c=s.database.collection::<Document>("broker_oauth_connections");
+ let c=database.collection::<Document>("broker_oauth_connections");
  let record=c.find_one(doc!{"owner_uid":owner_uid,"broker_id":broker_id,"status":"authorized"},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::UNAUTHORIZED)?;
  let expires=record.get_i64("expires_at_ms").unwrap_or(0);
  let nonce=URL_SAFE_NO_PAD.decode(record.get_str("nonce").map_err(|_|StatusCode::UNAUTHORIZED)?).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
@@ -160,7 +164,7 @@ pub(crate) async fn access_token(s:&AppState,owner_uid:&str,broker_id:&str)->Res
  let refresh=tokens.get("refresh_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
  let p=registry()?.remove(broker_id).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
  let mut form=vec![("grant_type","refresh_token"),("refresh_token",refresh.as_str()),("client_id",p.client_id.as_str())];
- let mut request=s.http_client.post(&p.token_url).form(&form);
+ let mut request=http_client.post(&p.token_url).form(&form);
  if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}else{form.push(("client_secret",p.client_secret.as_str()));request=s.http_client.post(&p.token_url).form(&form);}
  let response=request.send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  if !response.status().is_success(){c.update_one(doc!{"owner_uid":owner_uid,"broker_id":broker_id},doc!{"$set":{"status":"reauthorization_required","refresh_failed_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;return Err(StatusCode::UNAUTHORIZED);}
