@@ -182,7 +182,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
                 (2114,serde_json::json!({"ctidTraderAccountId":numeric,"includeArchivedSymbols":false}),2115),
                 (2112,serde_json::json!({"ctidTraderAccountId":numeric}),2113),
                 (2121,serde_json::json!({"ctidTraderAccountId":numeric}),2122),
-            ],None,
+            ],None,false,
         ).await.map_err(|status|ContractError::Broker(format!(
             "cTrader account symbol catalogue failed with HTTP {status}"
         )))?;
