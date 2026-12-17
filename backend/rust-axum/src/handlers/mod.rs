@@ -417,6 +417,13 @@ pub(crate) fn stream_enabled(name: &str, default: bool) -> bool {
     parse_env_bool(env::var(name).ok().as_deref(), default)
 }
 
+pub(crate) fn live_execution_release_approved() -> bool {
+    let approved = stream_enabled("QOIN_LIVE_EXECUTION_APPROVED", true);
+    let confirmed = stream_enabled("QOIN_LIVE_TRADING_CONFIRM", true);
+    let mode = env::var("QOIN_TRADING_MODE").unwrap_or_else(|_| "live".to_owned());
+    approved && confirmed && mode.trim().eq_ignore_ascii_case("live")
+}
+
 pub(crate) fn valid_number(value: Option<f64>) -> bool { value.map(f64::is_finite).unwrap_or(true) }
 pub(crate) fn validate_event(e: &MarketEvent) -> Result<(), String> {
     if e.event_id.trim().is_empty() || e.venue.trim().is_empty() || e.symbol.trim().is_empty() {
@@ -686,9 +693,7 @@ pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query)
     let configured_set: HashSet<String> = configured.iter().map(|id| id.to_ascii_lowercase()).collect();
     let configured_count = selected.iter().filter(|item| item["id"].as_str()
         .is_some_and(|id| configured_set.contains(&id.to_ascii_lowercase()))).count();
-    let release_approved = env::var("QOIN_LIVE_EXECUTION_APPROVED")
-        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
-        .unwrap_or(false);
+    let release_approved = live_execution_release_approved();
     let order_entry_enabled = match s.trading_controls.find_one(doc! { "_id": "execution" }, None).await {
         Ok(Some(control)) => control.get_bool("enabled").unwrap_or(false),
         Ok(None) => false,
@@ -704,7 +709,7 @@ pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query)
     let dispatch_enabled = global_live_dispatch_enabled(release_approved, order_entry_enabled, configured.len());
     let mut blockers = Vec::new();
     if !release_approved {
-        blockers.push("QOIN_LIVE_EXECUTION_APPROVED is not enabled.".to_string());
+        blockers.push("Live trading release is not approved; check QOIN_LIVE_EXECUTION_APPROVED, QOIN_TRADING_MODE and QOIN_LIVE_TRADING_CONFIRM.".to_string());
     }
     if !order_entry_enabled {
         blockers.push("The operator trading kill switch is engaged or has not been enabled.".to_string());
@@ -1790,15 +1795,7 @@ pub(crate) async fn submit_live_order(
     if !execution_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"})));
     }
-    let live_release_approved = env::var("QOIN_LIVE_EXECUTION_APPROVED")
-        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"))
-        .unwrap_or(false);
-    if !live_release_approved {
-        return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"live execution release approval is not enabled; no order was submitted",
-            "dispatch_started":false
-        })));
-    }
+    let live_release_approved = live_execution_release_approved();
     // The scanner may enter this same guarded order pipeline only through a
     // server-side service credential. This branch is confined to this handler;
     // ordinary user requests still require the verified identity token.
@@ -1832,6 +1829,12 @@ pub(crate) async fn submit_live_order_for_owner(
     owner_uid: String,
     submission: BrokerOrderSubmission,
 ) -> impl IntoResponse {
+    if !live_execution_release_approved() {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"live execution release approval is not enabled; no order was submitted",
+            "dispatch_started":false
+        })));
+    }
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable; order rejected","dispatch_started":false})));
     }
@@ -3135,9 +3138,7 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
     let sole_configured_adapter=if configured_adapter_count==1 {
         configured_adapters.first().cloned()
     } else { None };
-    let live_release_approved=env::var("QOIN_LIVE_EXECUTION_APPROVED")
-        .map(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"))
-        .unwrap_or(false);
+    let live_release_approved = live_execution_release_approved();
     let live_order_status=if !live_release_approved {
         "disabled_by_release_gate"
     } else if configured_adapters.is_empty() {
