@@ -515,7 +515,8 @@ class Mt5BridgeTests(unittest.TestCase):
             SimpleNamespace(order=99999, type=terminal.DEAL_TYPE_BUY, ticket=3,
                 volume=5, price=99.0, commission=0, swap=0, fee=0, time_msc=3000),
         ]
-        with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(currency="USD"))):
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(currency="USD"))), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="qoin-order-123"):
             reports = BRIDGE.order_executions("hfm", "123456", "12345", 1, 5000)
         self.assertEqual([item["execution_id"] for item in reports], ["1", "2"])
         self.assertEqual([item["cumulative_quantity"] for item in reports], ["0.6", "1.0"])
