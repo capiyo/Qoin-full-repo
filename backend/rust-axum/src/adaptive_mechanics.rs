@@ -782,6 +782,23 @@ mod tests {
     }
 
     #[test]
+    fn learned_relationship_checkpoint_roundtrips_through_mongodb_bson() {
+        let (schema, first) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.first_window_start_ms = Some(first.window_start_ms);
+        learner.observe_window(&schema, &first).unwrap();
+
+        let document = mongodb::bson::to_document(&learner).unwrap();
+        let restored: AdaptiveRelationshipState =
+            mongodb::bson::from_document(document).unwrap();
+
+        assert_eq!(restored, learner);
+        assert_eq!(restored.schema_fingerprint, schema.schema_fingerprint);
+        assert_eq!(restored.last_window_end_ms, Some(first.event_time_cutoff_ms));
+        assert_eq!(restored.observations, 1);
+    }
+
+    #[test]
     fn observation_cannot_claim_a_different_provider_than_the_discovered_schema() {
         let (schema, mut snapshot) = fixture();
         snapshot.variables[0].source = "unverified-client-claim".into();
