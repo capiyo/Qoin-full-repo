@@ -570,6 +570,28 @@ function PersistentBacktestsPane({ onOpenMechanics }: { onOpenMechanics?: (resul
   </section>;
 }
 
+function MechanicsReportMock() {
+  const metrics = [
+    { label: "Net return", value: "+4.82%", tone: "positive" },
+    { label: "Win rate", value: "61.4%", tone: "neutral" },
+    { label: "Profit factor", value: "1.72", tone: "neutral" },
+    { label: "Max drawdown", value: "2.16%", tone: "negative" },
+    { label: "Simulated trades", value: "128", tone: "neutral" },
+  ];
+  return <section className="qoin-mechanics-report-preview" aria-label="Sample performance report">
+    <header className="qoin-mechanics-report-heading">
+      <div><strong>Performance report</strong><span>Preview layout · sample values only</span></div>
+      <span className="qoin-mechanics-report-sample">SAMPLE ONLY</span>
+    </header>
+    <div className="qoin-mechanics-report-metrics">
+      {metrics.map(metric => <div className="qoin-mechanics-report-metric" key={metric.label}>
+        <span>{metric.label}</span><strong className={metric.tone}>{metric.value}</strong>
+      </div>)}
+    </div>
+    <div className="qoin-mechanics-report-footnote">Illustrative figures — not live account results or a completed backtest.</div>
+  </section>;
+}
+
 function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: string): "BUY" | "SELL" | null {
   if (isAdaptiveReplayDecision(decision)) {
     const action = String(decision.action ?? decision.decision ?? "").toUpperCase();
@@ -700,6 +722,8 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     <section className="qoin-vector-field-stage">
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
+
+    <MechanicsReportMock />
 
     {showBacktestsPane ? <PersistentBacktestsPane onOpenMechanics={onOpenBacktestMechanics} /> : null}
 
