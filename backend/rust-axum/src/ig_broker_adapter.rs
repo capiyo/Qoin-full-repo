@@ -320,16 +320,28 @@ impl IgBrokerAdapter {
         }
     }
 
-    async fn selected_account_currency(&self, owner_uid: &str, account_id: &str)
-        -> Result<String, ContractError> {
-        let payload = self.get_for_account(owner_uid, account_id, "/accounts", "1", &[]).await?;
-        let accounts = payload.get("accounts").and_then(serde_json::Value::as_array)
-            .ok_or_else(|| ContractError::Broker("IG account response omitted accounts".into()))?;
-        accounts.iter().find(|account|
-            account.get("accountId").and_then(serde_json::Value::as_str) == Some(account_id))
-            .and_then(|account| account.get("currency").and_then(serde_json::Value::as_str))
-            .map(str::to_owned)
-            .ok_or_else(|| ContractError::InvalidAccount("IG selected account currency is unavailable".into()))
+    async fn selected_account_currency(&self, owner_uid:&str, account_id:&str)
+        ->Result<String,ContractError>{
+        let accounts=self.database.collection::<mongodb::bson::Document>("broker_accounts");
+        let linked=accounts.find_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","account_id":account_id},None)
+            .await.map_err(|_|ContractError::Broker("IG account currency lookup failed".into()))?;
+        if let Some(currency)=linked.as_ref().and_then(|document|document.get_str("base_currency").ok())
+            .map(str::trim).filter(|value|value.len()==3&&value.chars().all(|ch|ch.is_ascii_alphabetic())){
+            return Ok(currency.to_ascii_uppercase());
+        }
+        let payload=self.get_for_account(owner_uid,account_id,"/accounts","1",&[]).await?;
+        let currency=payload.get("accounts").and_then(serde_json::Value::as_array)
+            .and_then(|items|items.iter().find(|item|
+                item.get("accountId").and_then(serde_json::Value::as_str)==Some(account_id)))
+            .and_then(|item|item.get("currencyIsoCode").or_else(||item.get("currency"))
+                .and_then(serde_json::Value::as_str))
+            .map(str::trim).filter(|value|value.len()==3&&value.chars().all(|ch|ch.is_ascii_alphabetic()))
+            .map(str::to_ascii_uppercase)
+            .ok_or_else(||ContractError::Unsupported("IG selected account currency is unavailable".into()))?;
+        accounts.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","account_id":account_id},
+            doc!{"$set":{"base_currency":&currency}},None).await
+            .map_err(|_|ContractError::Broker("IG account currency cache persistence failed".into()))?;
+        Ok(currency)
     }
 }
 
