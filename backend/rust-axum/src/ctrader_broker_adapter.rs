@@ -202,16 +202,27 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         let cache_owner=owner_uid.to_owned();
         let cache_account=account_id.to_owned();
         let consumer=tokio::spawn(async move{
+            let mut latest_parts=HashMap::<i64,(Option<u64>,Option<u64>,i64)>::new();
             while let Some(event)=quotes_rx.recv().await{
                 let Some(symbol_id)=CTraderBrokerAdapter::integer(event.get("symbolId")).filter(|value|*value>0) else{continue;};
-                let Some(bid)=CTraderBrokerAdapter::unsigned(event.get("bid")).filter(|value|*value>0) else{continue;};
-                let Some(ask)=CTraderBrokerAdapter::unsigned(event.get("ask")).filter(|value|*value>=bid) else{continue;};
-                let Some(observed_at_ms)=CTraderBrokerAdapter::integer(event.get("timestamp")).filter(|value|*value>0) else{continue;};
+                let parts=latest_parts.entry(symbol_id).or_insert((None,None,0));
+                if let Some(bid)=CTraderBrokerAdapter::unsigned(event.get("bid")).filter(|value|*value>0){
+                    parts.0=Some(bid);
+                }
+                if let Some(ask)=CTraderBrokerAdapter::unsigned(event.get("ask")).filter(|value|*value>0){
+                    parts.1=Some(ask);
+                }
+                if let Some(timestamp)=CTraderBrokerAdapter::integer(event.get("timestamp")).filter(|value|*value>0){
+                    if timestamp<parts.2{continue;}
+                    parts.2=timestamp;
+                }
+                let (Some(raw_bid),Some(raw_ask),observed_at_ms)=*parts else{continue;};
                 let now_ms=chrono::Utc::now().timestamp_millis();
-                if observed_at_ms>now_ms+5_000||now_ms.saturating_sub(observed_at_ms)>30_000{continue;}
+                if observed_at_ms<=0||observed_at_ms>now_ms+5_000
+                    ||now_ms.saturating_sub(observed_at_ms)>30_000||raw_ask<raw_bid{continue;}
                 let scale=Decimal::from(100_000_i64);
-                let Some(bid)=Decimal::from(bid).checked_div(scale) else{continue;};
-                let Some(ask)=Decimal::from(ask).checked_div(scale) else{continue;};
+                let Some(bid)=Decimal::from(raw_bid).checked_div(scale) else{continue;};
+                let Some(ask)=Decimal::from(raw_ask).checked_div(scale) else{continue;};
                 let quote=BrokerQuote{
                     broker_id:"ctrader".into(),account_id:cache_account.clone(),
                     instrument_id:symbol_id.to_string(),bid,ask,observed_at_ms,
