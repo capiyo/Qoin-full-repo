@@ -46,7 +46,7 @@ jobs:
         run: >-
           cargo test --manifest-path backend/rust-axum/Cargo.toml
           mongodb_scanner_account_filter_isolates_owner_broker_and_exact_subaccount
-          -- --ignored --exact
+          -- --ignored
 
   frontend-build:
     name: Frontend typecheck and production build
