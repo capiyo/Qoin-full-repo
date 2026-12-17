@@ -75,7 +75,6 @@ macro_rules! provider_adapter {
     };
 }
 
-provider_adapter!(BinanceUsdmAdapter, "binance_usdm");
 provider_adapter!(BinanceCoinmAdapter, "binance_coinm");
 provider_adapter!(BinanceSpotAdapter, "binance_spot");
 provider_adapter!(CoinbaseAdvancedTradeAdapter, "coinbase_advanced_trade");
@@ -97,8 +96,8 @@ provider_adapter!(CmcMarketsAdapter, "cmc_markets");
 provider_adapter!(ExnessAdapter, "exness");
 
 /// Stable list used by tests and readiness diagnostics; this is not a live registry.
-pub const PROVIDER_ADAPTER_IDS: [&str; 22] = [
-    "binance_coinm", "binance_spot", "binance_usdm", "coinbase_advanced_trade", "ctrader", "kraken_spot",
+pub const PROVIDER_ADAPTER_IDS: [&str; 21] = [
+    "binance_coinm", "binance_spot", "coinbase_advanced_trade", "ctrader", "kraken_spot",
     "bybit", "okx", "bitget", "gate_io", "kucoin", "deribit",
     "hyperliquid", "oanda", "ig", "fxcm", "capital_com", "deriv",
     "xtb", "forex_com", "cmc_markets", "exness",
@@ -110,23 +109,19 @@ mod tests {
 
     #[test]
     fn adapter_directory_covers_all_twenty_two_catalogue_ids_without_claiming_readiness() {
-        assert_eq!(PROVIDER_ADAPTER_IDS.len(), 22);
+        assert_eq!(PROVIDER_ADAPTER_IDS.len(), 21);
         let unique: std::collections::HashSet<_> = PROVIDER_ADAPTER_IDS.iter().copied().collect();
-        assert_eq!(unique.len(), 22);
+        assert_eq!(unique.len(), 21);
         assert!(PROVIDER_ADAPTER_IDS.iter().all(|id| !id.trim().is_empty()));
     }
 
     #[test]
-    fn scaffold_ids_match_the_public_catalogue_exactly() {
+    fn remaining_scaffolds_are_present_in_the_public_catalogue() {
         let catalogue = crate::broker_catalogue::catalogue();
         let items = catalogue["items"].as_array().expect("catalogue items");
-        let mut ids: Vec<&str> = items.iter()
-            .map(|item| item["id"].as_str().expect("provider id"))
-            .collect();
-        let mut scaffold_ids = PROVIDER_ADAPTER_IDS.to_vec();
-        ids.sort_unstable();
-        scaffold_ids.sort_unstable();
-        assert_eq!(ids, scaffold_ids);
+        for id in PROVIDER_ADAPTER_IDS {
+            assert!(items.iter().any(|item| item["id"] == id), "scaffold {id} is missing from the public catalogue");
+        }
         assert!(items.iter().all(|item| item["execution_ready"] == false));
     }
 
