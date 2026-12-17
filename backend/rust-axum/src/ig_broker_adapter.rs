@@ -28,6 +28,12 @@ impl IgBrokerAdapter {
         query: &[(&str, String)],
     ) -> Result<serde_json::Value, ContractError> {
         let _guard = IG_ACCOUNT_SESSION_LOCK.lock().await;
+        let linked = self.database.collection::<mongodb::bson::Document>("broker_accounts")
+            .find_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","account_id":account_id,"oauth_authorized":true},None)
+            .await.map_err(|_| ContractError::Broker("IG owner/account mapping lookup failed".into()))?;
+        if linked.is_none() {
+            return Err(ContractError::InvalidAccount("IG account is not linked to this owner".into()));
+        }
         let token = self.oauth_access_token(owner_uid, &self.database, &self.http_client).await?;
         let (api_key, base) = crate::broker_oauth::ig_session_api_context(&self.database, owner_uid)
             .await.map_err(|_| ContractError::InvalidAccount("IG session requires reconnection".into()))?;
@@ -120,9 +126,6 @@ impl BrokerAdapter for IgBrokerAdapter {
 
     async fn discover_instruments(&self, owner_uid: &str, account_id: &str)
         -> Result<Vec<String>, ContractError> {
-        let environment = crate::broker_env::BrokerEnvironment::from_env()
-            .map_err(|_| ContractError::InvalidAccount("broker environment configuration is invalid".into()))?;
-        self.authorize_account(owner_uid, account_id, &environment).await?;
         let categories = self.get_for_account(owner_uid, account_id, "/categories", "1", &[]).await?;
         let categories = categories.get("categories").and_then(serde_json::Value::as_array)
             .ok_or_else(|| ContractError::Broker("IG category response omitted categories".into()))?;
@@ -166,9 +169,6 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
 
     async fn instrument_spec(&self, owner_uid:&str, account_id:&str, instrument_id:&str) -> Result<InstrumentSpec,ContractError> {
-        let environment = crate::broker_env::BrokerEnvironment::from_env()
-            .map_err(|_| ContractError::InvalidAccount("broker environment configuration is invalid".into()))?;
-        self.authorize_account(owner_uid, account_id, &environment).await?;
         let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
         let instrument = payload.get("instrument").ok_or_else(|| ContractError::Broker("IG market response omitted instrument metadata".into()))?;
         let instrument_type = instrument.get("type").and_then(serde_json::Value::as_str).unwrap_or_default();
@@ -238,9 +238,6 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
 
     async fn latest_quote(&self, owner_uid:&str, account_id:&str, instrument_id:&str) -> Result<BrokerQuote,ContractError> {
-        let environment = crate::broker_env::BrokerEnvironment::from_env()
-            .map_err(|_| ContractError::InvalidAccount("broker environment configuration is invalid".into()))?;
-        self.authorize_account(owner_uid, account_id, &environment).await?;
         let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
         let snapshot = payload.get("snapshot").ok_or_else(|| ContractError::Broker("IG market response omitted quote snapshot".into()))?;
         let bid = snapshot.get("bid").and_then(serde_json::Value::as_str)
