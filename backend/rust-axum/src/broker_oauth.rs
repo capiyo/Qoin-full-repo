@@ -203,7 +203,7 @@ pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner
  if !trade_scope{return Err(StatusCode::UNAUTHORIZED);}
  let accounts=result.get("ctidTraderAccount").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
  let expected_live=p.ctrader_environment=="live";
- let found=accounts.iter().any(|account|account.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string())).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).as_deref()==Some(account_id)&&account.get("isLive").and_then(serde_json::Value::as_bool).unwrap_or(expected_live)==expected_live);
+ let found=accounts.iter().any(|account|account.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string())).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).as_deref()==Some(account_id)&&account.get("isLive").and_then(serde_json::Value::as_bool)==Some(expected_live));
  if !found{return Err(StatusCode::UNAUTHORIZED);}
  let account_numeric=account_id.parse::<u64>().map_err(|_|StatusCode::BAD_REQUEST)?;
  let account_auth=serde_json::json!({"clientMsgId":"funspot-account-auth","payloadType":2102,"payload":{"ctidTraderAccountId":account_numeric,"accessToken":access_token}});
@@ -414,8 +414,8 @@ pub(crate) async fn ctrader_quote_stream(
  loop{
    let now_ms=chrono::Utc::now().timestamp_millis();
    let desired=subscriptions.borrow().iter()
-     .filter(|(_,_,updated)|*updated>0&&now_ms.saturating_sub(*updated)<=120_000)
-     .map(|(account,symbols,_)|(account.clone(),symbols.clone()))
+     .filter(|entry|entry.2>0&&now_ms.saturating_sub(entry.2)<=120_000)
+     .map(|entry|(entry.0.clone(),entry.1.clone()))
      .collect::<std::collections::HashMap<_,_>>();
 
    for account_id in desired.keys(){
