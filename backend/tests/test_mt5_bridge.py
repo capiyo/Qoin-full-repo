@@ -733,6 +733,19 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
         self.assertEqual(terminal.request["volume"], 0.10)
         self.assertEqual(self.collection.documents["close:qoin-close-001"]["state"], "accepted")
 
+    def test_partial_position_close_is_reported_as_partially_filled(self):
+        terminal = FakeTerminal(result=SimpleNamespace(
+            retcode=FakeTerminal.TRADE_RETCODE_DONE_PARTIAL, order=12346, deal=0
+        ))
+        receipt = self._close(terminal, key="qoin-close-partial-001", volume="0.05")
+        self.assertEqual(receipt["status"], "partially_filled")
+        self.assertEqual(receipt["broker_order_id"], "12346")
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(
+            self.collection.documents["close:qoin-close-partial-001"]["state"],
+            "accepted",
+        )
+
     def test_position_close_rejects_volume_above_open_position(self):
         terminal = FakeTerminal()
         with self.assertRaisesRegex(ValueError, "outside the open position"):
