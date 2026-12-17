@@ -4349,3 +4349,30 @@ html, body, #root, #root * {
     font-size: 9px !important;
   }
 }
+
+/* Keep desktop navigation and Profile values on the same DM Sans typography
+   used by the Archive card's sample-only text. */
+@media (min-width: 651px) {
+  .qoin-shell > .topbar .desktop-header-navigation,
+  .qoin-shell > .topbar .desktop-header-navigation .desktop-header-nav-item,
+  .qoin-shell > .topbar .topbar-right,
+  .qoin-shell > .topbar .topbar-right button,
+  .qoin-shell > .topbar .funspot-navbar-search,
+  .qoin-shell > .topbar .funspot-navbar-search input,
+  .qoin-shell > .topbar .funspot-navbar-search kbd,
+  .qoin-shell > .topbar .funspot-navbar-search span {
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  }
+
+  html[data-qoin-platform="desktop"] .desktop-profile-column,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy *,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details * {
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  }
+
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details > div > strong {
+    font-weight: 600 !important;
+  }
+}
