@@ -1,5 +1,25 @@
 # Broker-neutral execution architecture
 
+## Current direct-API migration status (2026-12-17)
+
+The MT5 terminal/Windows bridge implementation has been removed from the active runtime and repository. This supersedes historical MT5 implementation notes later in this document.
+
+| Provider | Native API code present | Generic live execution status |
+|---|---|---|
+| Exness | Signed Trader API client, account credential vault, native order/close/amend operations and transaction-event ingestion | Not registered as BrokerAdapter; not execution-ready |
+| IG | OAuth/session, account authorization, instrument discovery, quotes and Lightstreamer stream | Submit, margin, status, cancel and position lifecycle return Unsupported |
+| cTrader | OAuth and account/instrument/quote foundation | Submit and cancel return Unsupported |
+| Binance Spot | Native market data | Execution incomplete |
+| OANDA | Provider catalogue/mock contract only | No production direct execution adapter |
+| Other providers | Catalogue/scaffold entries unless separately verified | Not connected |
+
+Do not infer live execution readiness from a broker appearing in the catalogue or from OAuth/account connectivity. A provider is executable only when its adapter implements account authorization, instrument and quantity rules, fresh quotes, margin, native protection, idempotent submission, authoritative lookup, status, cancellation, position inventory/close, fill reconciliation and restart recovery.
+
+Backtesting is deliberately separate from broker execution. The replay and state-paced engines consume normalized historical events/datasets; they do not resolve BrokerAdapter instances or submit broker orders. The MT5 backtest-session provider has been removed. Keep this boundary covered by tests whenever execution adapters change.
+
+All implementation and verification must use mocked or provider demo/sandbox accounts. Never send a real-money order as a test.
+
+
 ## Mandatory real-money product rule
 
 Full-money live automated trading is required product scope. It must be implemented as an enableable production capability and must never be permanently disabled or paper-only. This is not permission to bypass safety gates: dispatch remains fail-closed by default and may be enabled only for an explicitly authorized user and verified broker account/instrument after funding, adapter conformance, risk, native protection, idempotency, position-management and reconciliation checks pass. Tests must never submit real-money orders. Do not require manual approval for each model decision/order once the user has explicitly authorized live automation under a configured policy.
