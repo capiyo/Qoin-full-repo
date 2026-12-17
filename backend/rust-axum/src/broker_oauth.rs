@@ -39,6 +39,9 @@ async fn owner(s:&AppState,h:&HeaderMap)->Result<(String,String),StatusCode>{
  let id=verifier.verify_token(raw).await.map_err(|_|StatusCode::UNAUTHORIZED)?;
  Ok((id.owner_uid,id.email.unwrap_or_default()))
 }
+pub(crate) async fn providers()->Result<Json<serde_json::Value>,StatusCode>{
+ let providers=registry()?;let items:Vec<String>=providers.keys().cloned().collect();Ok(Json(serde_json::json!({"items":items})))
+}
 pub(crate) async fn start(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<StartQuery>)->Result<Json<StartResponse>,StatusCode>{
  let (owner_uid,_)=owner(&s,&headers).await?;
  if !valid_id(&q.broker_id){return Err(StatusCode::BAD_REQUEST);}
