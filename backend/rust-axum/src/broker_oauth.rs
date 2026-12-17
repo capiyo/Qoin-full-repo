@@ -60,7 +60,7 @@ async fn owner(s:&AppState,h:&HeaderMap)->Result<(String,String),StatusCode>{
  Ok((id.owner_uid,id.email.unwrap_or_default()))
 }
 pub(crate) async fn providers()->Result<Json<serde_json::Value>,StatusCode>{
- let providers=registry()?;let items:Vec<String>=providers.keys().cloned().collect();Ok(Json(serde_json::json!({"items":items})))
+ let items:Vec<String>=registry().map(|providers|providers.keys().cloned().collect()).unwrap_or_default();Ok(Json(serde_json::json!({"items":items})))
 }
 pub(crate) async fn start(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<StartQuery>)->Result<Json<StartResponse>,StatusCode>{
  let (owner_uid,_)=owner(&s,&headers).await?;
@@ -270,14 +270,14 @@ pub(crate) async fn connect_ig_session_v3(State(s):State<AppState>,headers:Heade
  let (owner_uid,_)=owner(&s,&headers).await?;
  if input.identifier.is_empty()||input.identifier.len()>30||!input.identifier.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')||input.password.is_empty()||input.password.len()>350||input.api_key.is_empty()||input.api_key.len()>512||!matches!(input.environment.as_str(),"live"|"demo"){return Err(StatusCode::BAD_REQUEST);}
  let base=if input.environment=="live"{"https://api.ig.com/gateway/deal"}else{"https://demo-api.ig.com/gateway/deal"};
- let response=s.http_client.post(format!("{}/session",base)).header("X-IG-API-KEY",&input.api_key).header("Version","3").header("Accept","application/json; charset=UTF-8").json(&serde_json::json!({"identifier":input.identifier,"password":input.password})).send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
+ let response=s.http_client.post(format!("{}/session",base)).header("X-IG-API-KEY",&input.api_key).header("Version","3").header("Accept","application/json; charset=UTF-8").json(&serde_json::json!({"identifier":&input.identifier,"password":&input.password})).send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  if !response.status().is_success(){tracing::warn!(status=%response.status(),"IG session-v3 authentication rejected");return Err(StatusCode::UNAUTHORIZED);}
  let payload:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let oauth=payload.get("oauthToken").ok_or(StatusCode::BAD_GATEWAY)?;
  let access=oauth.get("access_token").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?;
  let refresh=oauth.get("refresh_token").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?;
  let expires=json_i64(oauth.get("expires_in"),60).clamp(1,86400);
- let token_set=serde_json::json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","api_key":input.api_key,"base_url":base});
+ let token_set=serde_json::json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","api_key":&input.api_key,"base_url":base});
  let key_raw=std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let key=URL_SAFE_NO_PAD.decode(&key_raw).or_else(|_|STANDARD.decode(&key_raw)).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if key.len()!=32{return Err(StatusCode::SERVICE_UNAVAILABLE);}
