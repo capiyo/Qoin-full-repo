@@ -1042,6 +1042,11 @@ pub trait BrokerAdapter: Send + Sync {
     async fn instrument_spec(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<InstrumentSpec, ContractError>;
     /// Fresh provider quote for the authenticated user's connected account.
     async fn latest_quote(&self, owner_uid: &str, account_id: &str, instrument_id: &str) -> Result<BrokerQuote, ContractError>;
+    /// Refresh provider-native batched quote snapshots when a venue exposes a
+    /// REST batch market-data endpoint instead of a streaming subscription.
+    async fn refresh_quote_batch(
+        &self, _owner_uid:&str, _account_id:&str, _instrument_ids:&[String],
+    )->Result<(),ContractError>{ Ok(()) }
     /// Ensure a provider-native live quote stream covers the requested account instruments.
     /// Adapters without a verified streaming API remain explicitly unsupported.
     async fn ensure_quote_streams(
