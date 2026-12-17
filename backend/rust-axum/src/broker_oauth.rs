@@ -16,6 +16,12 @@ struct Provider {
   authorization_url:String, token_url:String, client_id:String, client_secret:String,
   redirect_uri:String, #[serde(default)] scopes:Vec<String>,
   #[serde(default)] client_auth:String,
+  #[serde(default="default_token_method")] token_method:String,
+  #[serde(default="default_true")] pkce:bool,
+  #[serde(default)] authorization_params:HashMap<String,String>,
+  #[serde(default="default_access_token_field")] access_token_field:String,
+  #[serde(default="default_refresh_token_field")] refresh_token_field:String,
+  #[serde(default="default_expires_in_field")] expires_in_field:String,
   #[serde(default)] revocation_url:Option<String>,
   #[serde(default)] accounts_url:Option<String>,
   #[serde(default)] accounts_path:Option<String>,
@@ -29,11 +35,16 @@ type Registry=HashMap<String,Provider>;
 #[derive(Deserialize)] pub(crate) struct CallbackQuery { pub code:Option<String>, pub state:Option<String>, pub error:Option<String>, pub error_description:Option<String> }
 #[derive(Serialize)] struct StartResponse { authorization_url:String, state_expires_at_ms:i64, broker_id:String }
 fn now_ms()->i64{DateTime::now().timestamp_millis()}
+fn default_token_method()->String{"post".into()}
+fn default_true()->bool{true}
+fn default_access_token_field()->String{"access_token".into()}
+fn default_refresh_token_field()->String{"refresh_token".into()}
+fn default_expires_in_field()->String{"expires_in".into()}
 fn registry()->Result<Registry,StatusCode>{
  let raw=std::env::var("QOIN_BROKER_OAUTH_PROVIDERS").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if raw.len()>64*1024{return Err(StatusCode::SERVICE_UNAVAILABLE);}
  let parsed:Registry=serde_json::from_str(&raw).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&matches!(p.client_auth.as_str(),""|"basic"|"post")&&!p.client_id.is_empty()&&p.client_id.len()<=512&&!p.client_secret.is_empty()&&p.client_secret.len()<=4096&&p.scopes.len()<=64&&p.scopes.iter().all(|scope|!scope.is_empty()&&scope.len()<=128&&!scope.bytes().any(|b|b.is_ascii_control()))).collect())
+ Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&matches!(p.client_auth.as_str(),""|"basic"|"post")&&matches!(p.token_method.as_str(),"get"|"post")&&!p.access_token_field.is_empty()&&!p.refresh_token_field.is_empty()&&!p.expires_in_field.is_empty()&&p.authorization_params.len()<=32&&p.authorization_params.iter().all(|(k,v)|!k.is_empty()&&k.len()<=64&&v.len()<=512&&!k.bytes().chain(v.bytes()).any(|b|b.is_ascii_control()))&&!p.client_id.is_empty()&&p.client_id.len()<=512&&!p.client_secret.is_empty()&&p.client_secret.len()<=4096&&p.scopes.len()<=64&&p.scopes.iter().all(|scope|!scope.is_empty()&&scope.len()<=128&&!scope.bytes().any(|b|b.is_ascii_control()))).collect())
 }
 fn valid_id(s:&str)->bool{!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_'||b==b'-')}
 fn valid_https(s:&str)->bool{url::Url::parse(s).is_ok_and(|u|u.scheme()=="https"&&u.host_str().is_some())}
@@ -59,7 +70,7 @@ pub(crate) async fn start(State(s):State<AppState>,headers:HeaderMap,Query(q):Qu
  states.create_index(mongodb::IndexModel::builder().keys(doc!{"expires_at":1}).options(mongodb::options::IndexOptions::builder().expire_after(std::time::Duration::from_secs(0)).build()).build(),None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  states.insert_one(doc!{"state_hash":hash(&state),"owner_uid":owner_uid,"broker_id":&q.broker_id,"code_verifier":verifier,"expires_at_ms":expires,"expires_at":DateTime::from_millis(expires),"created_at":DateTime::now()},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let mut url=url::Url::parse(&p.authorization_url).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- {let mut pairs=url.query_pairs_mut();pairs.append_pair("response_type","code").append_pair("client_id",&p.client_id).append_pair("redirect_uri",&p.redirect_uri).append_pair("state",&state).append_pair("code_challenge",&challenge).append_pair("code_challenge_method","S256");if !p.scopes.is_empty(){pairs.append_pair("scope",&p.scopes.join(" "));}}
+ {let mut pairs=url.query_pairs_mut();pairs.append_pair("response_type","code").append_pair("client_id",&p.client_id).append_pair("redirect_uri",&p.redirect_uri).append_pair("state",&state);if p.pkce{pairs.append_pair("code_challenge",&challenge).append_pair("code_challenge_method","S256");}if !p.scopes.is_empty(){pairs.append_pair("scope",&p.scopes.join(" "));}for (key,value) in &p.authorization_params{pairs.append_pair(key,value);}}
  Ok(Json(StartResponse{authorization_url:url.to_string(),state_expires_at_ms:expires,broker_id:q.broker_id}))
 }
 pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQuery>)->Result<Redirect,StatusCode>{
@@ -84,17 +95,19 @@ pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQue
  let owner_uid=pending.get_str("owner_uid").map_err(|_|StatusCode::UNAUTHORIZED)?.to_owned();
  let verifier=pending.get_str("code_verifier").map_err(|_|StatusCode::UNAUTHORIZED)?.to_owned();
  let providers=registry()?;let p=providers.get(&broker).ok_or(StatusCode::NOT_FOUND)?;
- let mut form=vec![("grant_type","authorization_code"),("code",code.as_str()),("redirect_uri",p.redirect_uri.as_str()),("client_id",p.client_id.as_str()),("code_verifier",verifier.as_str())];
- let mut request=http_client.post(&p.token_url).form(&form);
- if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}else{form.push(("client_secret",p.client_secret.as_str()));request=http_client.post(&p.token_url).form(&form);}
+ let mut form=vec![("grant_type","authorization_code".to_owned()),("code",code.clone()),("redirect_uri",p.redirect_uri.clone()),("client_id",p.client_id.clone())];
+ if p.pkce{form.push(("code_verifier",verifier));}
+ if p.client_auth=="post"{form.push(("client_secret",p.client_secret.clone()));}
+ let mut request=if p.token_method=="get"{http_client.get(&p.token_url).query(&form)}else{http_client.post(&p.token_url).form(&form)};
+ if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
  let response=request.send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  if !response.status().is_success(){tracing::warn!(broker_id=%broker,status=%response.status(),"broker OAuth token exchange rejected");return Err(StatusCode::BAD_GATEWAY);}
  let token:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
- let access=token.get("access_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
- let refresh=token.get("refresh_token").and_then(|v|v.as_str()).map(str::to_owned);
+ let access=token.get(&p.access_token_field).and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
+ let refresh=token.get(&p.refresh_token_field).and_then(|v|v.as_str()).map(str::to_owned);
  let token_type=token.get("token_type").and_then(|v|v.as_str()).unwrap_or("Bearer").to_owned();
  let refresh_available=refresh.is_some();
- let expires_in=token.get("expires_in").and_then(|v|v.as_i64()).unwrap_or(3600).clamp(60,31_536_000);
+ let expires_in=token.get(&p.expires_in_field).and_then(|v|v.as_i64()).unwrap_or(3600).clamp(60,31_536_000);
  let key_raw=std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let key=URL_SAFE_NO_PAD.decode(&key_raw).or_else(|_|STANDARD.decode(&key_raw)).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if key.len()!=32{return Err(StatusCode::SERVICE_UNAVAILABLE);}
@@ -165,9 +178,10 @@ pub(crate) async fn access_token_for(database:&mongodb::Database,http_client:&re
  if expires>now_ms()+60_000{return Ok(current);}
  let refresh=tokens.get("refresh_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
  let p=registry()?.remove(broker_id).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
- let mut form=vec![("grant_type","refresh_token"),("refresh_token",refresh.as_str()),("client_id",p.client_id.as_str())];
- let mut request=http_client.post(&p.token_url).form(&form);
- if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}else{form.push(("client_secret",p.client_secret.as_str()));request=http_client.post(&p.token_url).form(&form);}
+ let mut form=vec![("grant_type","refresh_token".to_owned()),("refresh_token",refresh.clone()),("client_id",p.client_id.clone())];
+ if p.client_auth=="post"{form.push(("client_secret",p.client_secret.clone()));}
+ let mut request=if p.token_method=="get"{http_client.get(&p.token_url).query(&form)}else{http_client.post(&p.token_url).form(&form)};
+ if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
  let response=request.send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  if !response.status().is_success(){c.update_one(doc!{"owner_uid":owner_uid,"broker_id":broker_id},doc!{"$set":{"status":"reauthorization_required","refresh_failed_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;return Err(StatusCode::UNAUTHORIZED);}
  let renewed:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
