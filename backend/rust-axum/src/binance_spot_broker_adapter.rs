@@ -44,6 +44,7 @@ pub struct BinanceSpotBrokerAdapter {
     credentials: Arc<BrokerEnvironment>,
     base_url: String,
     quote_cache: BinanceSpotQuoteCache,
+    account_cache: Arc<tokio::sync::RwLock<HashMap<(String, String), (String, i64)>>>,
     streams: Arc<tokio::sync::Mutex<HashMap<(String, String), BinanceSpotStreamTask>>>,
 }
 
@@ -69,6 +70,7 @@ impl BinanceSpotBrokerAdapter {
         Ok(Self {
             http, database, credentials, base_url,
             quote_cache: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            account_cache: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
             streams: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         })
     }
@@ -85,6 +87,13 @@ impl BinanceSpotBrokerAdapter {
             return Err(ContractError::InvalidAccount(
                 "Binance Spot requires one uniquely allowlisted account ID for its configured API-key pair".into(),
             ));
+        }
+        let cache_key = (owner_uid.to_owned(), account_id.to_owned());
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        if let Some((currency, validated_at_ms)) = self.account_cache.read().await.get(&cache_key) {
+            if now_ms.saturating_sub(*validated_at_ms) <= 60_000 {
+                return Ok(currency.clone());
+            }
         }
         let accounts = self.database.collection::<mongodb::bson::Document>("broker_accounts");
         let linked = accounts.find_one(mongodb::bson::doc! {
@@ -108,6 +117,7 @@ impl BinanceSpotBrokerAdapter {
         {
             return Err(ContractError::InvalidAccount("Binance Spot account valuation currency is invalid".into()));
         }
+        self.account_cache.write().await.insert(cache_key, (currency.clone(), now_ms));
         Ok(currency)
     }
 
@@ -264,7 +274,7 @@ impl BinanceSpotBrokerAdapter {
         let observed_at_ms = data.get("E")?.as_i64()?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         if bid <= Decimal::ZERO || ask < bid || observed_at_ms <= 0
-            || observed_at_ms > now_ms + 5_000 || now_ms.saturating_sub(observed_at_ms) > 30_000
+            || observed_at_ms > now_ms || now_ms.saturating_sub(observed_at_ms) > 30_000
         { return None; }
         Some(BrokerQuote {
             broker_id: "binance_spot".into(), account_id: account_id.to_owned(),
@@ -523,6 +533,14 @@ mod tests {
         assert!(binance_spot_subscription_changed(&["BTCUSDT".into()], &["BTCUSDT".into(), "ETHUSDT".into()]));
         assert_eq!(binance_spot_next_reconnect_delay(Duration::from_secs(1)), Duration::from_secs(2));
         assert_eq!(binance_spot_next_reconnect_delay(Duration::from_secs(20)), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn ticker_stream_rejects_future_provider_timestamps() {
+        let now=chrono::Utc::now().timestamp_millis();
+        let allowed=vec!["BTCUSDT".to_owned()];
+        let future=serde_json::json!({"data":{"e":"24hrTicker","s":"BTCUSDT","E":now+1_000,"b":"65000","a":"65001"}});
+        assert!(BinanceSpotBrokerAdapter::parse_ticker_event(&future,"account",&allowed).is_none());
     }
 
     #[test]

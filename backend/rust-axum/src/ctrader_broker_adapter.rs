@@ -278,7 +278,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
                 if let Some(timestamp)=timestamp{parts.2=timestamp;}
                 let (Some(raw_bid),Some(raw_ask),observed_at_ms)=*parts else{continue;};
                 let now_ms=chrono::Utc::now().timestamp_millis();
-                if observed_at_ms<=0||observed_at_ms>now_ms+5_000
+                if observed_at_ms<=0||observed_at_ms>now_ms
                     ||now_ms.saturating_sub(observed_at_ms)>30_000||raw_ask<raw_bid{continue;}
                 let scale=Decimal::from(100_000_i64);
                 let Some(bid)=Decimal::from(raw_bid).checked_div(scale) else{continue;};

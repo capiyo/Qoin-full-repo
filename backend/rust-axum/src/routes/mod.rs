@@ -3143,20 +3143,6 @@ pub(crate) async fn run(){
     scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"desired_state":1,"lease_expires_at_ms":1}).build(),None).await.expect("scanner lease acquisition index");
     let market_instrument_definitions:Collection<Document>=db.collection("market_instrument_definitions");
     market_instrument_definitions.create_index(mongodb::IndexModel::builder().keys(doc!{"venue_id":1,"native_symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("canonical instrument identity index");
-    let adaptive_mechanics_runtime_states:Collection<Document>=db.collection("adaptive_mechanics_runtime_states");
-    adaptive_mechanics_runtime_states.create_index(
-        mongodb::IndexModel::builder()
-            .keys(doc!{"instrument_id":1,"venue_id":1,"schema_fingerprint":1})
-            .options(IndexOptions::builder().unique(true).name("uq_adaptive_runtime_schema_state".to_string()).build())
-            .build(),
-        None,
-    ).await.expect("one durable adaptive learner checkpoint per instrument schema");
-    adaptive_mechanics_runtime_states.create_index(
-        mongodb::IndexModel::builder()
-            .keys(doc!{"venue_id":1,"instrument_id":1,"updated_at_ms":-1})
-            .build(),
-        None,
-    ).await.expect("latest adaptive learner checkpoint lookup index");
     instrument_weight_states.create_index(mongodb::IndexModel::builder().keys(doc!{"asset_class":1,"venue":1,"symbol":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("instrument weight identity index");
     instrument_weight_states.create_index(mongodb::IndexModel::builder().keys(doc!{"updated_at_ms":-1,"evidence_quality":-1,"observations":-1}).build(),None).await.expect("fresh instrument coverage query index");
     let market_signal_snapshots:Collection<Document>=db.collection("market_signal_snapshots");
