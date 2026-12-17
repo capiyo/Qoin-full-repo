@@ -5631,7 +5631,6 @@ pub(crate) async fn run_backtest(
             "error":"Legacy Mongo-backed backtesting is disabled. Use a provider-stream state-paced backtest.",
             "supported_stream_routes":[
                 "/api/v1/backtest/state-paced/exness-stream",
-                "/api/v1/backtest/state-paced/mt5-stream",
                 "/api/v1/backtest/state-paced/binance-usdm-stream"
             ],
             "raw_market_history_persisted":false
