@@ -292,6 +292,25 @@ impl ExnessApiClient {
         Ok(())
     }
 
+    async fn mark_operation_state_by_key(&self, idempotency_key: &str, status: &str) -> Result<(), String> {
+        let (database, owner_uid) = self.tick_persistence.as_ref()
+            .ok_or_else(|| "Exness operation journal is unavailable".to_string())?;
+        let result = database.collection::<mongodb::bson::Document>("broker_operations").update_one(
+            mongodb::bson::doc! {
+                "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id,
+                "idempotency_key": idempotency_key, "status": "dispatch_reserved"
+            },
+            mongodb::bson::doc! { "$set": {
+                "status": status, "updated_at_ms": timestamp_ms()?
+            } },
+            None,
+        ).await.map_err(|_| "Exness ambiguous operation state could not be persisted".to_string())?;
+        if result.matched_count != 1 {
+            return Err("Exness ambiguous operation has no matching durable reservation".into());
+        }
+        Ok(())
+    }
+
     async fn persist_live_tick(&self, tick: &ExnessTick) -> Result<(), String> {
         let (database, owner_uid) = self.tick_persistence.as_ref().ok_or_else(|| "Exness tick persistence is not configured for an authenticated owner".to_string())?;
         validate_instrument(&tick.instrument)?;
@@ -556,10 +575,21 @@ impl ExnessApiClient {
                 .map(|value| value.trim().to_ascii_lowercase())
                 .ok_or_else(|| "Exness operation response omitted its authoritative status; outcome requires reconciliation".to_string())?;
             match status.as_str() {
-                "confirmed" | "completed" | "executed" | "filled" => return Ok(payload),
-                "rejected" | "failed" | "cancelled" | "canceled" => return Err(format!("Exness operation was definitively {status}")),
-                "pending" | "processing" | "accepted" | "in_progress" => {}
-                _ => return Err(format!("Exness returned unknown operation state '{status}'; outcome requires reconciliation")),
+                "confirmed" | "completed" | "executed" | "filled" => {
+                    self.mark_operation_state(operation_id, "confirmed", Some(&payload)).await?;
+                    return Ok(payload);
+                }
+                "rejected" | "failed" | "cancelled" | "canceled" => {
+                    self.mark_operation_state(operation_id, &status, Some(&payload)).await?;
+                    return Err(format!("Exness operation was definitively {status}"));
+                }
+                "pending" | "processing" | "accepted" | "in_progress" => {
+                    self.mark_operation_state(operation_id, "pending", Some(&payload)).await?;
+                }
+                _ => {
+                    self.mark_operation_state(operation_id, "reconciliation_required", Some(&payload)).await?;
+                    return Err(format!("Exness returned unknown operation state '{status}'; outcome requires reconciliation"));
+                }
             }
             let now = tokio::time::Instant::now();
             if now >= deadline {
