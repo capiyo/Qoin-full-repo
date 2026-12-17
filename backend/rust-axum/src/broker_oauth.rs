@@ -251,7 +251,7 @@ async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access
  let mut items=Vec::new();
  for account in accounts {
    let id=account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).filter(|v|!v.is_empty()&&v.len()<=32).ok_or(StatusCode::BAD_GATEWAY)?;
-   let is_live=account.get("isLive").and_then(serde_json::Value::as_bool).unwrap_or(p.ctrader_environment=="live");
+   let is_live=account.get("isLive").and_then(serde_json::Value::as_bool).ok_or(StatusCode::BAD_GATEWAY)?;
    if (is_live&&p.ctrader_environment!="live")||(!is_live&&p.ctrader_environment!="demo"){continue;}
    let login=account.get("traderLogin").map(|v|v.to_string()).unwrap_or_default();
    let name=if login.is_empty(){format!("cTrader {}",id)}else{format!("cTrader {}",login)};
@@ -323,7 +323,7 @@ pub(crate) async fn ctrader_market_data_batch(
      .or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|value|value.to_string()))
      .or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned));
    id.as_deref()==Some(account_id)
-     &&account.get("isLive").and_then(serde_json::Value::as_bool).unwrap_or(expected_live)==expected_live
+     &&account.get("isLive").and_then(serde_json::Value::as_bool)==Some(expected_live)
  });
  if !account_found{return Err(StatusCode::UNAUTHORIZED);}
  let account_auth=serde_json::json!({"clientMsgId":"funspot-market-account-auth","payloadType":2102,
