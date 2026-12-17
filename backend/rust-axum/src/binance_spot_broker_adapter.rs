@@ -379,7 +379,7 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
 
     async fn authorize_account(
         &self, owner_uid: &str, account_id: &str,
-        _environment: &BrokerEnvironment,
+        _environment: &BrokerEnvironment, _database: &mongodb::Database,
     ) -> Result<(), ContractError> {
         self.authorize_account(owner_uid, account_id).await.map(|_| ())
     }
