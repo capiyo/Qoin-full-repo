@@ -1125,22 +1125,14 @@ export default function App() {
     if (homeChromeTimerRef.current !== null) window.clearTimeout(homeChromeTimerRef.current);
   }, []);
   function reportHomeScroll(source: HTMLElement) {
-    const offset = Math.max(0, source.scrollTop);
-    const state = homeScrollStateRef.current.get(source) ?? { lastOffset: 0 };
-    const activeElement = document.activeElement;
-    const inputFocused = activeElement instanceof HTMLElement && activeElement.matches("input,textarea,select,[contenteditable='true']");
-    if (inputFocused || commentsTarget || selected || accountPage) {
-      if (homeChromeTimerRef.current !== null) window.clearTimeout(homeChromeTimerRef.current);
-      setHomeChromeVisible(true);
-      state.lastOffset = offset;
-      homeScrollStateRef.current.set(source, state);
-      return;
+    // Keep the homepage chrome fixed. Hiding it on every scroll event caused
+    // the header/workspace heights to alternate and made the home screen flash.
+    if (homeChromeTimerRef.current !== null) {
+      window.clearTimeout(homeChromeTimerRef.current);
+      homeChromeTimerRef.current = null;
     }
-    if (Math.abs(offset - state.lastOffset) > 1) setHomeChromeVisible(false);
-    state.lastOffset = offset;
-    homeScrollStateRef.current.set(source, state);
-    if (homeChromeTimerRef.current !== null) window.clearTimeout(homeChromeTimerRef.current);
-    homeChromeTimerRef.current = window.setTimeout(() => setHomeChromeVisible(true), 180);
+    setHomeChromeVisible(true);
+    homeScrollStateRef.current.set(source, { lastOffset: Math.max(0, source.scrollTop) });
   }
   function goToHomeSlide(nextTab: Tab) {
     setTab(nextTab);
