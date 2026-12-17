@@ -748,7 +748,7 @@ impl DynamicMomentAccumulator {
     }
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MomentAccumulator<const D: usize> {
     pub n: u64,
     pub mean: Vec<f64>,
@@ -2446,6 +2446,9 @@ mod tests {
             last_checkpoint_at_ms: DEFAULT_WINDOW_MS + 2,
             pending_decision: None,
             pending_position: None,
+            adaptive_ring: None,
+            adaptive_in_progress: None,
+            pending_adaptive_position: None,
         };
         let checkpoint = SessionCheckpoint {
             session_id: "session-1".to_owned(),
@@ -2548,6 +2551,9 @@ mod tests {
             last_checkpoint_at_ms: 0,
             pending_decision: Some(decision),
             pending_position: None,
+            adaptive_ring: None,
+            adaptive_in_progress: None,
+            pending_adaptive_position: None,
         };
         assert!(state.validate().is_ok());
         state.last_decision_id = Some("different-decision".to_owned());
@@ -2703,6 +2709,9 @@ mod tests {
             last_checkpoint_at_ms: 0,
             pending_decision: None,
             pending_position: Some(sample_position()),
+            adaptive_ring: None,
+            adaptive_in_progress: None,
+            pending_adaptive_position: None,
         };
         assert!(state.validate().is_ok());
 
