@@ -1,0 +1,36 @@
+name: Qoin production smoke verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - "backend/rust-axum/**"
+      - "backend/cpp-drogon/**"
+      - "frontend/apps/web/**"
+      - "render.yaml"
+      - "scripts/verify-qoin-production.sh"
+      - ".github/workflows/qoin-production-smoke.yml"
+      - ".github/workflows/qoin-live-workspace.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qoin-production-smoke
+  cancel-in-progress: false
+
+jobs:
+  production-smoke:
+    name: Production web and gateway
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      QOIN_WEB_URL: https://qoiny.netlify.app
+      QOIN_API_URL: https://qoin-full-repo.onrender.com
+      QOIN_DIAGNOSTIC_API_URL: https://qoin-gateway.onrender.com
+    steps:
+      - name: Check out master
+        uses: actions/checkout@v4
+      - name: Verify production web, API, auth gates and CORS
+        run: bash scripts/verify-qoin-production.sh

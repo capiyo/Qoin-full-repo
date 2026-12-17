@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+exclude = ["frontend/apps/desktop/src-tauri"]
+members = [
+  "backend/rust-axum/crates/qoin-vector-engine",
+  "backend/rust-axum/crates/qoin-market-space",
+  "backend/rust-axum/crates/qoin-insurance",
+  "backend/rust-axum/crates/qoin-derivatives",
+  "backend/rust-axum/crates/qoin-set-theoretic-attention",
+  "backend/rust-axum-api",
+  "backend/rust-axum",
+  "backend/rust-axum/crates/qoin-vector-motion",
+  "backend/rust-axum/crates/qoin-domain-core",
+  "backend/rust-axum/crates/qoin-portfolio-research",
+  "backend/rust-axum/crates/qoin-algorithm-runtime",
+]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+version = "0.1.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+axum = "0.7"
+tower-http = { version = "0.5", features = ["cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

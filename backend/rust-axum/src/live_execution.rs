@@ -1,0 +1,2019 @@
+//! Bind every live opening order to the latest authoritative state-paced vector decision.
+//! The wrapper validates the signal before delegating to the existing broker-neutral
+//! execution pipeline; quote, margin, wallet, account and portfolio-risk checks remain there.
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use mongodb::bson::{doc, oid::ObjectId, Document};
+use mongodb::options::{FindOneAndUpdateOptions, IndexOptions, ReturnDocument};
+use mongodb::IndexModel;
+use rust_decimal::Decimal;
+use futures_util::{stream, StreamExt, TryStreamExt};
+use std::collections::HashSet;
+use crate::broker_allocation_policy::{
+    validate_aggregate_portfolio_risk, AggregatePortfolioSnapshot, AggregateRiskPolicy,
+    AggregateRiskRequest,
+};
+use crate::broker_contract::{
+    BrokerAccountSnapshot, BrokerAdapter, BrokerQuote, InstrumentSpec, PortfolioRiskPolicy,
+};
+use crate::{handlers, models::{AppState, BrokerOrderSubmission}};
+
+const PORTFOLIO_RISK_LOCK_LEASE_MS: i64 = 120_000;
+const PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS: u64 = 30;
+
+/// Resolve account authorization through the selected provider adapter.
+/// Shared execution never inspects provider names or provider credential stores.
+async fn broker_account_authorized(
+    state: &AppState,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+) -> bool {
+    let adapter = match state.broker_registry.resolve(broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => {
+            tracing::error!(error=%error, broker_id=%broker_id, "broker adapter resolution failed during account authorization");
+            return false;
+        }
+    };
+    if let Err(error) = adapter.authorize_account(
+        owner_uid, account_id, &state.broker_environment
+    ).await {
+        tracing::warn!(error=%error, broker_id=%broker_id, "broker adapter rejected account authorization");
+        return false;
+    }
+    true
+}
+
+fn canonical_symbol(value: &str) -> String {
+    let mut symbol = value.trim().to_ascii_uppercase();
+    if let Some((_, tail)) = symbol.rsplit_once(':') {
+        symbol = tail.to_owned();
+    }
+    // Instrument identity is canonical and provider-neutral. Provider symbol
+    // aliases are translated by the selected adapter, never by shared execution.
+    symbol.chars().filter(|character| character.is_ascii_alphanumeric()).collect()
+}
+
+fn validate_decision_record(
+    decision: &Document,
+    decision_id: &str,
+    instrument_id: &str,
+    side: crate::broker_contract::OrderSide,
+    now_ms: i64,
+    max_age_ms: i64,
+) -> Result<(), &'static str> {
+    if decision.get_str("decision_id").ok() != Some(decision_id) {
+        return Err("state-paced decision identity does not match the requested decision");
+    }
+    if decision.get_str("strategy_key").ok() != Some("qoin-vector-baseline")
+        || decision.get_str("model_version").ok() != Some(crate::state_paced::DEFAULT_MODEL_VERSION)
+    {
+        return Err("live orders require the authoritative state-paced vector engine");
+    }
+    let decision_symbol = decision.get_str("symbol").unwrap_or_default();
+    if canonical_symbol(decision_symbol).is_empty()
+        || canonical_symbol(decision_symbol) != canonical_symbol(instrument_id)
+    {
+        return Err("state-paced decision symbol does not match the selected broker instrument");
+    }
+    let decision_side = decision.get_str("decision").unwrap_or_default().to_ascii_uppercase();
+    let order_side = match side {
+        crate::broker_contract::OrderSide::Buy => "BUY",
+        crate::broker_contract::OrderSide::Sell => "SELL",
+    };
+    if !matches!(decision_side.as_str(), "BUY" | "SELL") || decision_side != order_side {
+        return Err("live order side must match a current BUY or SELL vector decision; WAIT and CLOSE cannot open positions");
+    }
+    let window_end_ms = decision.get_i64("window_end_ms").unwrap_or_default();
+    if now_ms <= 0 || window_end_ms <= 0 || window_end_ms > now_ms.saturating_add(5_000)
+        || now_ms.saturating_sub(window_end_ms) > max_age_ms
+    {
+        return Err("state-paced vector decision is stale or has an invalid timestamp");
+    }
+    let venue = decision.get_str("venue").unwrap_or_default();
+    if venue.trim().is_empty() {
+        return Err("state-paced decision is missing its market venue");
+    }
+    let size = decision.get_f64("size").unwrap_or_default();
+    if !size.is_finite() || size <= 0.0 {
+        return Err("state-paced decision has no positive finite risk-approved size");
+    }
+    let daily_loss_available = decision
+        .get_document("risk_results")
+        .ok()
+        .and_then(|risk| risk.get_bool("daily_realized_loss_bps_available").ok())
+        == Some(true);
+    if !daily_loss_available {
+        return Err("authoritative daily realized-loss source is unavailable");
+    }
+    Ok(())
+}
+
+fn build_aggregate_risk_request(
+    order: &crate::broker_contract::NormalizedOrder,
+    preflight: &crate::broker_contract::ExecutionPreflight,
+    instrument: &InstrumentSpec,
+    quote: &BrokerQuote,
+    now_ms: i64,
+) -> Result<AggregateRiskRequest, String> {
+    instrument.validate().map_err(|error| error.to_string())?;
+    order.validate(instrument).map_err(|error| error.to_string())?;
+    if !quote.broker_id.eq_ignore_ascii_case(&instrument.broker_id)
+        || quote.account_id != order.account_id
+        || quote.instrument_id != instrument.instrument_id
+        || quote.observed_at_ms <= 0
+        || quote.observed_at_ms > now_ms
+        || now_ms.saturating_sub(quote.observed_at_ms) > 5_000
+        || instrument.conversion_rate_observed_at_ms > now_ms
+        || now_ms.saturating_sub(instrument.conversion_rate_observed_at_ms) > 5_000
+    {
+        return Err("selected broker quote or conversion evidence is stale or mismatched".into());
+    }
+    let entry_price = order.margin_reference_price(quote).map_err(|error| error.to_string())?;
+    let quantity_exposure = order.quantity
+        .checked_mul(instrument.contract_multiplier)
+        .ok_or_else(|| "aggregate order quantity arithmetic overflow".to_string())?;
+    let parent_notional = quantity_exposure
+        .checked_mul(entry_price)
+        .and_then(|value| value.checked_mul(instrument.price_currency_to_account_rate))
+        .ok_or_else(|| "aggregate parent notional arithmetic overflow".to_string())?;
+    let maximum_loss = if order.reduce_only {
+        Decimal::ZERO
+    } else {
+        let stop = preflight.protective_stop_price
+            .ok_or_else(|| "a native protective stop is required for aggregate risk approval".to_string())?;
+        let stop_distance = match order.side {
+            crate::broker_contract::OrderSide::Buy if stop > Decimal::ZERO && stop < entry_price =>
+                entry_price.checked_sub(stop),
+            crate::broker_contract::OrderSide::Sell if stop > entry_price =>
+                stop.checked_sub(entry_price),
+            _ => return Err("protective stop is on the wrong side of the selected entry price".into()),
+        }.ok_or_else(|| "protective stop distance arithmetic failed".to_string())?;
+        stop_distance
+            .checked_mul(quantity_exposure)
+            .and_then(|value| value.checked_mul(instrument.price_currency_to_account_rate))
+            .ok_or_else(|| "aggregate stop-loss arithmetic overflow".to_string())?
+    };
+    let market_data_observed_at_ms = quote.observed_at_ms.min(instrument.conversion_rate_observed_at_ms);
+    if parent_notional <= Decimal::ZERO
+        || (!order.reduce_only && maximum_loss <= Decimal::ZERO)
+        || market_data_observed_at_ms <= 0
+    {
+        return Err("aggregate order risk inputs are incomplete".into());
+    }
+    Ok(AggregateRiskRequest {
+        instrument_id: order.instrument_id.clone(),
+        parent_notional_portfolio: parent_notional,
+        maximum_loss_at_stop_portfolio: maximum_loss,
+        market_data_observed_at_ms,
+        now_ms,
+        reduce_only: order.reduce_only,
+        additional_open_positions: if order.reduce_only { 0 } else { 1 },
+    })
+}
+
+async fn load_owner_portfolio_snapshot(
+    state: &AppState,
+    owner_uid: &str,
+    selected_account: &BrokerAccountSnapshot,
+    now_ms: i64,
+    max_age_ms: i64,
+) -> Result<AggregatePortfolioSnapshot, String> {
+    let mut cursor = state.broker_accounts.find(
+        doc! {
+            "owner_uid": owner_uid,
+            "account_type": "live",
+            "status": "active"
+        },
+        None,
+    ).await.map_err(|error| format!("live broker account inventory unavailable: {error}"))?;
+    let account_documents: Vec<Document> = cursor.try_collect().await
+        .map_err(|error| format!("live broker account inventory cursor failed: {error}"))?;
+    if account_documents.is_empty() {
+        return Err("no active live broker accounts were found for portfolio aggregation".into());
+    }
+
+    let registry = state.broker_registry.clone();
+    let uid = owner_uid.to_owned();
+    let selected = selected_account.clone();
+    let snapshots: Vec<(String, String, BrokerAccountSnapshot)> = stream::iter(account_documents.into_iter().map(|document| {
+        let registry = registry.clone();
+        let uid = uid.clone();
+        let selected = selected.clone();
+        async move {
+            let broker_id = document.get_str("broker_id")
+                .map_err(|_| "live broker account is missing broker_id".to_string())?
+                .trim().to_ascii_lowercase();
+            let account_id = document.get_str("account_id")
+                .map_err(|_| "live broker account is missing account_id".to_string())?
+                .trim().to_owned();
+            if broker_id.is_empty() || account_id.is_empty() {
+                return Err(String::from("live broker account identity is incomplete"));
+            }
+            if broker_id == selected.broker_id.to_ascii_lowercase() && account_id == selected.account_id {
+                return Ok((broker_id, account_id, selected));
+            }
+            let adapter = registry.resolve(&broker_id).map_err(|error| error.to_string())?;
+            let snapshot = adapter.account_snapshot(&uid, &account_id).await
+                .map_err(|error| error.to_string())?;
+            Ok((broker_id, account_id, snapshot))
+        }
+    })).buffer_unordered(8).try_collect().await?;
+
+    let mut seen = HashSet::new();
+    let mut equity = Decimal::ZERO;
+    let mut gross_exposure = Decimal::ZERO;
+    let mut daily_loss = Decimal::ZERO;
+    let mut open_positions = 0_usize;
+    let mut observed_at_ms = i64::MAX;
+    let portfolio_currency = selected_account.account_currency.trim().to_ascii_uppercase();
+    let mut selected_seen = false;
+    for (expected_broker_id, expected_account_id, snapshot) in snapshots {
+        let identity = format!("{}:{}", expected_broker_id, expected_account_id);
+        if !seen.insert(identity) {
+            return Err("duplicate broker account appeared in the owner portfolio inventory".into());
+        }
+        if !snapshot.broker_id.eq_ignore_ascii_case(&expected_broker_id)
+            || snapshot.account_id != expected_account_id
+        {
+            return Err("broker returned a risk snapshot for a different account identity".into());
+        }
+        if expected_broker_id == selected_account.broker_id.to_ascii_lowercase()
+            && expected_account_id == selected_account.account_id
+        {
+            selected_seen = true;
+        }
+        if snapshot.validate().is_err()
+            || snapshot.observed_at_ms > now_ms
+            || now_ms.saturating_sub(snapshot.observed_at_ms) > max_age_ms
+            || snapshot.account_currency.trim().to_ascii_uppercase() != portfolio_currency
+        {
+            return Err(format!(
+                "portfolio account {}/{} is unhealthy, stale, or uses an unconverted currency",
+                snapshot.broker_id, snapshot.account_id
+            ));
+        }
+        equity = equity.checked_add(snapshot.equity)
+            .ok_or_else(|| "portfolio equity aggregation overflow".to_string())?;
+        gross_exposure = gross_exposure.checked_add(snapshot.gross_exposure)
+            .ok_or_else(|| "portfolio gross exposure aggregation overflow".to_string())?;
+        daily_loss = daily_loss.checked_add(snapshot.current_daily_loss().map_err(|error| error.to_string())?)
+            .ok_or_else(|| "portfolio daily loss aggregation overflow".to_string())?;
+        open_positions = open_positions.checked_add(snapshot.open_positions)
+            .ok_or_else(|| "portfolio open-position aggregation overflow".to_string())?;
+        observed_at_ms = observed_at_ms.min(snapshot.observed_at_ms);
+    }
+    if !selected_seen || equity <= Decimal::ZERO || observed_at_ms == i64::MAX {
+        return Err("selected live account is absent from the complete portfolio snapshot".into());
+    }
+    Ok(AggregatePortfolioSnapshot {
+        equity_portfolio: equity,
+        gross_exposure_portfolio: gross_exposure,
+        daily_loss_portfolio: daily_loss,
+        open_positions,
+        observed_at_ms,
+    })
+}
+
+async fn acquire_owner_portfolio_risk_lock(
+    state: &AppState,
+    owner_uid: &str,
+    lock_id: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    let locks = state.database.collection::<Document>("portfolio_risk_locks");
+    let index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1 })
+        .options(IndexOptions::builder().unique(true).name("uq_portfolio_risk_lock_owner".to_string()).build())
+        .build();
+    locks.create_index(index, None).await
+        .map_err(|error| format!("portfolio risk lock index unavailable: {error}"))?;
+    let filter = doc! {
+        "owner_uid": owner_uid,
+        "$or": [
+            { "lease_expires_at_ms": { "$lte": now_ms } },
+            { "lease_expires_at_ms": { "$exists": false } },
+        ]
+    };
+    let update = doc! {
+        "$set": {
+            "lease_owner": lock_id,
+            "lease_expires_at_ms": now_ms.saturating_add(PORTFOLIO_RISK_LOCK_LEASE_MS),
+            "updated_at_ms": now_ms
+        },
+        "$setOnInsert": { "created_at_ms": now_ms }
+    };
+    match locks.find_one_and_update(
+        filter,
+        update,
+        Some(FindOneAndUpdateOptions::builder().upsert(true).return_document(ReturnDocument::After).build()),
+    ).await {
+        Ok(Some(document)) if document.get_str("lease_owner").ok() == Some(lock_id) => Ok(()),
+        Ok(_) => Err("owner portfolio risk lock could not be confirmed".into()),
+        Err(error) if error.to_string().contains("E11000") =>
+            Err("another live order is currently reserving this owner's portfolio risk budget".into()),
+        Err(error) => Err(format!("portfolio risk lock acquisition failed: {error}")),
+    }
+}
+
+async fn owner_portfolio_risk_lock_is_owned(
+    state: &AppState,
+    owner_uid: &str,
+    lock_id: &str,
+    now_ms: i64,
+) -> Result<bool, String> {
+    let locks = state.database.collection::<Document>("portfolio_risk_locks");
+    locks.find_one(
+        doc! {
+            "owner_uid": owner_uid,
+            "lease_owner": lock_id,
+            "lease_expires_at_ms": { "$gt": now_ms }
+        },
+        None,
+    ).await
+    .map(|record| record.is_some())
+    .map_err(|error| format!("portfolio risk reservation ownership check failed: {error}"))
+}
+
+/// Keep the owner's risk reservation alive while broker and portfolio
+/// preflight calls are in flight. A crashed process still leaves a bounded
+/// lease that can be reclaimed after expiry.
+fn spawn_owner_portfolio_risk_lock_heartbeat(
+    state: AppState,
+    owner_uid: String,
+    lock_id: String,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let locks = state.database.collection::<Document>("portfolio_risk_locks");
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS)).await;
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            match locks.update_one(
+                doc! { "owner_uid": &owner_uid, "lease_owner": &lock_id },
+                doc! { "$set": {
+                    "lease_expires_at_ms": now_ms.saturating_add(120_000_i64),
+                    "updated_at_ms": now_ms
+                } },
+                None,
+            ).await {
+                Ok(result) if result.matched_count == 1 => {}
+                Ok(_) => {
+                    tracing::error!(owner_uid=%owner_uid, lock_id=%lock_id,
+                        "portfolio risk reservation ownership was lost during live dispatch");
+                    break;
+                }
+                Err(error) => {
+                    // Retry transient Mongo failures while the original lease
+                    // remains valid; never replace or acquire another owner's lock.
+                    tracing::error!(error=%error, owner_uid=%owner_uid,
+                        "portfolio risk reservation heartbeat failed; retrying");
+                }
+            }
+        }
+    })
+}
+
+async fn release_owner_portfolio_risk_lock(
+    state: &AppState,
+    owner_uid: &str,
+    lock_id: &str,
+) {
+    let locks = state.database.collection::<Document>("portfolio_risk_locks");
+    if let Err(error) = locks.update_one(
+        doc! { "owner_uid": owner_uid, "lease_owner": lock_id },
+        doc! { "$set": { "lease_owner": "", "lease_expires_at_ms": 0_i64, "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
+        None,
+    ).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, "portfolio risk lock release failed; lease will expire");
+    }
+}
+
+fn aggregate_risk_policy(policy: PortfolioRiskPolicy) -> AggregateRiskPolicy {
+    AggregateRiskPolicy {
+        max_risk_fraction: policy.max_risk_fraction,
+        max_order_notional_fraction: policy.max_order_notional_fraction,
+        max_gross_leverage: policy.max_gross_leverage,
+        max_daily_loss_fraction: policy.max_daily_loss_fraction,
+        max_open_positions: policy.max_open_positions,
+        max_snapshot_age_ms: policy.max_market_data_age_ms,
+    }
+}
+
+
+#[derive(Debug, serde::Deserialize)]
+pub struct ClosePositionRequest {
+    pub broker_id: String,
+    pub account_id: String,
+    pub volume: Option<String>,
+}
+
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PositionInventoryQuery {
+    pub broker_id: String,
+    pub account_id: String,
+}
+
+pub(crate) async fn get_live_positions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<PositionInventoryQuery>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    let broker_id = query.broker_id.trim().to_ascii_lowercase();
+    let account_id = query.account_id.trim();
+    if broker_id.is_empty() || account_id.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker_id and account_id are required"}))).into_response();
+    }
+    match state.broker_accounts.find_one(doc! {
+        "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+        "account_type":"live","status":"active"
+    },None).await {
+        Ok(Some(_)) => {},
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped to this user"}))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "live position account lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
+        }
+    }
+    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    if !credentials_authorized {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
+    }
+    let adapter = match state.broker_registry.resolve(&broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":error.to_string()}))).into_response(),
+    };
+    match adapter.open_positions(&owner_uid,account_id).await {
+        Ok(positions) => {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            if positions.iter().any(|position| position.validate(&broker_id,account_id).is_err()
+                || position.observed_at_ms > now_ms
+                || now_ms.saturating_sub(position.observed_at_ms) > 5_000)
+            {
+                return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"broker position inventory is stale or contains mismatched records"}))).into_response();
+            }
+            (StatusCode::OK, Json(serde_json::json!({
+                "broker_id":broker_id,"account_id":account_id,
+                "observed_at_ms":now_ms,"positions":positions
+            }))).into_response()
+        }
+        Err(crate::broker_contract::ContractError::Unsupported(reason)) =>
+            (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({"error":reason}))).into_response(),
+        Err(error) => (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":error.to_string()}))).into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModifyPositionProtectionRequest {
+    pub broker_id: String,
+    pub account_id: String,
+    pub stop_loss: Option<rust_decimal::Decimal>,
+    pub take_profit: Option<rust_decimal::Decimal>,
+}
+
+pub(crate) async fn modify_live_position_protection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(position_id): axum::extract::Path<String>,
+    Json(request): Json<ModifyPositionProtectionRequest>,
+) -> Response {
+    let owner_uid=match handlers::authenticated_owner_uid(&state,&headers).await {
+        Ok(uid)=>uid,
+        Err(status)=>return (status,Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    let broker_id=request.broker_id.trim().to_ascii_lowercase();
+    let account_id=request.account_id.trim();
+    let position_id=position_id.trim();
+    let key=headers.get("idempotency-key").and_then(|v|v.to_str().ok()).unwrap_or("").trim();
+    if broker_id.is_empty()||account_id.is_empty()||position_id.is_empty()||position_id.len()>128
+        ||key.len()<12||key.len()>128
+        ||!key.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-'|b'~'))
+        ||request.stop_loss.is_none()&&request.take_profit.is_none()
+        ||request.stop_loss.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
+        ||request.take_profit.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
+    {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"valid broker account, position, idempotency key and at least one positive protection level are required"}))).into_response();
+    }
+    match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,"account_type":"live","status":"active"},None).await {
+        Ok(Some(_))=>{},
+        Ok(None)=>return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
+        Err(error)=>{tracing::error!(error=%error,"live position protection account lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();}
+    }
+    let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    if !authorized{return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();}
+    let operations=state.database.collection::<Document>("broker_position_operations");
+    let index=IndexModel::builder().keys(doc!{"owner_uid":1,"idempotency_key":1})
+        .options(IndexOptions::builder().unique(true).name("uq_broker_position_operation_owner_key".to_string()).build()).build();
+    if let Err(error)=operations.create_index(index,None).await {
+        tracing::error!(error=%error,"broker position operation index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker position operation ledger unavailable"}))).into_response();
+    }
+    let fingerprint=format!("{broker_id}|{account_id}|protection|{position_id}|{}|{}",
+        request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
+        request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default());
+    if let Ok(Some(existing))=operations.find_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key},None).await {
+        if existing.get_str("fingerprint").ok()!=Some(fingerprint.as_str()) {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"idempotency key conflicts with another position operation"}))).into_response();
+        }
+        if let Ok(receipt)=existing.get_document("receipt") {return (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response();}
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"position-protection outcome unresolved; reconcile position before retry"}))).into_response();
+    }
+    let now=chrono::Utc::now().timestamp_millis();
+    let inserted=match operations.insert_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key,"fingerprint":&fingerprint,
+        "broker_id":&broker_id,"account_id":account_id,"position_id":position_id,
+        "requested_stop_loss":request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
+        "requested_take_profit":request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default(),
+        "operation":"modify_position_protection","status":"dispatching","created_at_ms":now,"updated_at_ms":now},None).await {
+        Ok(value)=>value.inserted_id,
+        Err(error)=>{tracing::error!(error=%error,"broker position protection reservation failed");return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"position-protection reservation already exists or could not be created; do not resubmit"}))).into_response();}
+    };
+    let adapter=match state.broker_registry.resolve(&broker_id) {
+        Ok(value)=>value,
+        Err(error)=>{let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unsupported","error":error.to_string()}},None).await;return (StatusCode::NOT_IMPLEMENTED,Json(serde_json::json!({"error":error.to_string()}))).into_response();}
+    };
+    match adapter.modify_position_protection(&owner_uid,account_id,position_id,request.stop_loss,request.take_profit,key).await {
+        Ok(receipt)=>{
+            // The broker operation ID is distinct from the position ID. Keep
+            // position_id in the durable operation record and validate the
+            // receipt's provider operation identity independently.
+            if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)||receipt.account_id!=account_id
+                ||receipt.broker_order_id.trim().is_empty()||receipt.client_order_id!=key {
+                let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unknown","error":"position-protection receipt identity mismatch"}},None).await;
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"broker protection acknowledgement identity mismatch; reconcile before retry"}))).into_response();
+            }
+            let receipt_doc=match mongodb::bson::to_document(&receipt){Ok(v)=>v,Err(_)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"broker acknowledged protection but receipt serialization failed"}))).into_response()};
+            if let Err(error)=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await {
+                tracing::error!(error=%error,"broker position protection accepted but receipt persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker protection accepted but receipt persistence failed; reconcile before retry"}))).into_response();
+            }
+            (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response()
+        },
+        Err(error)=>{
+            let (status,label)=match &error {
+                crate::broker_contract::ContractError::Unsupported(_)=>(StatusCode::NOT_IMPLEMENTED,"unsupported"),
+                crate::broker_contract::ContractError::InvalidAccount(_)|crate::broker_contract::ContractError::InvalidOrder(_)=>(StatusCode::BAD_REQUEST,"rejected"),
+                crate::broker_contract::ContractError::Rejected(_)=>(StatusCode::UNPROCESSABLE_ENTITY,"rejected"),
+                _=>(StatusCode::BAD_GATEWAY,"unknown"),
+            };
+            let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":label,"error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+            (status,Json(serde_json::json!({"error":error.to_string(),"outcome":if label=="unknown" {"unknown_reconcile_before_retry"} else {label}}))).into_response()
+        }
+    }
+}
+
+pub(crate) async fn close_live_position(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(position_id): axum::extract::Path<String>,
+    Json(request): Json<ClosePositionRequest>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    let broker_id = request.broker_id.trim().to_ascii_lowercase();
+    let account_id = request.account_id.trim();
+    let position_id = position_id.trim();
+    let idempotency_key = headers.get("idempotency-key")
+        .and_then(|value| value.to_str().ok()).unwrap_or("").trim();
+    if broker_id.is_empty() || account_id.is_empty() || position_id.is_empty()
+        || position_id.len() > 128 || idempotency_key.len() < 12 || idempotency_key.len() > 128
+        || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"broker_id, account_id, position_id and a valid Idempotency-Key header are required"
+        }))).into_response();
+    }
+    let volume = match request.volume.as_deref() {
+        None => None,
+        Some(value) => match value.parse::<Decimal>() {
+            Ok(quantity) if quantity > Decimal::ZERO => Some(quantity),
+            _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"close volume must be a positive decimal string"}))).into_response(),
+        }
+    };
+    // Closing reduces exposure and must remain available when new trading is
+    // disabled; account ownership and active status are still mandatory.
+    let _account = match state.broker_accounts.find_one(doc! {
+        "owner_uid": &owner_uid, "broker_id": &broker_id, "account_id": account_id,
+        "account_type": "live", "status": "active"
+    }, None).await {
+        Ok(Some(account)) => account,
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "position close account lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
+        }
+    };
+    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    if !credentials_authorized {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
+    }
+    let operations = state.database.collection::<Document>("broker_position_operations");
+    let index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1, "idempotency_key": 1 })
+        .options(IndexOptions::builder().unique(true).name("uq_position_operation_owner_key".to_string()).build())
+        .build();
+    if let Err(error) = operations.create_index(index, None).await {
+        tracing::error!(error=%error, "position operation idempotency index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"position operation ledger is unavailable"}))).into_response();
+    }
+    let volume_key = volume.map(|value| value.normalize().to_string()).unwrap_or_else(|| "all".into());
+    let fingerprint = format!("{broker_id}|{account_id}|{position_id}|{volume_key}");
+    if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":idempotency_key}, None).await {
+        if existing.get_str("fingerprint").ok() != Some(fingerprint.as_str()) {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"idempotency key was already used for a different position operation"}))).into_response();
+        }
+        if let Ok(receipt) = existing.get_document("receipt") {
+            return (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response();
+        }
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"position close has an unresolved outcome; reconcile broker position/history before retrying",
+            "operation_id":existing.get_object_id("_id").ok().map(|id|id.to_hex())
+        }))).into_response();
+    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let reservation = doc! {
+        "owner_uid": &owner_uid, "idempotency_key": idempotency_key,
+        "broker_id": &broker_id, "account_id": account_id, "position_id": position_id,
+        "operation": "position_close", "volume": &volume_key, "fingerprint": &fingerprint,
+        "status": "dispatching", "created_at_ms": now_ms, "updated_at_ms": now_ms
+    };
+    let inserted = match operations.insert_one(reservation, None).await {
+        Ok(result) => result.inserted_id,
+        Err(error) => {
+            if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":idempotency_key}, None).await {
+                if existing.get_str("fingerprint").ok() == Some(fingerprint.as_str()) {
+                    return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"matching close operation is already being processed; do not resubmit"}))).into_response();
+                }
+                return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"idempotency key conflicts with an existing operation"}))).into_response();
+            }
+            tracing::error!(error=%error, "position close reservation failed before broker dispatch");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"position close could not be durably reserved; no broker request was sent"}))).into_response();
+        }
+    };
+    let adapter = match state.broker_registry.resolve(&broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => {
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{"status":"unsupported","error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":error.to_string(),"dispatch_started":false}))).into_response();
+        }
+    };
+    // Capture the exact pre-close inventory and account currency before the
+    // broker mutation. Without these durable inputs, realized P&L cannot be
+    // reconstructed safely after a restart or partial execution.
+    let pre_close_positions = match adapter.open_positions(&owner_uid, account_id).await {
+        Ok(positions) => positions,
+        Err(error) => {
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable",
+                "error":format!("pre-close position inventory unavailable; no close request sent: {error}"),
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"authoritative pre-close position inventory is required before settlement-safe close; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let Some(pre_close_position) = pre_close_positions.into_iter().find(|position| position.position_id == position_id) else {
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"rejected","error":"requested position is not present in the broker's authoritative open-position inventory",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::NOT_FOUND, Json(serde_json::json!({
+            "error":"position is not open at the broker; no close request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    };
+    let pre_close_checked_at_ms = chrono::Utc::now().timestamp_millis();
+    if pre_close_position.validate(&broker_id, account_id).is_err()
+        || pre_close_position.observed_at_ms > pre_close_checked_at_ms
+        || pre_close_checked_at_ms.saturating_sub(pre_close_position.observed_at_ms) > 5_000
+        || volume.is_some_and(|requested| requested > pre_close_position.quantity)
+    {
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"rejected","error":"pre-close position identity, freshness or requested close quantity is invalid",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"fresh broker position snapshot does not support this close request; no broker request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let account_snapshot = match adapter.account_snapshot(&owner_uid, account_id).await {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable",
+                "error":format!("account currency unavailable before close; no close request sent: {error}"),
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"broker account currency snapshot is required before close settlement; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let account_snapshot_checked_at_ms = chrono::Utc::now().timestamp_millis();
+    if !account_snapshot.broker_id.eq_ignore_ascii_case(&broker_id)
+        || account_snapshot.account_id != account_id
+        || account_snapshot.account_currency.trim().is_empty()
+        || account_snapshot.observed_at_ms <= 0
+        || account_snapshot_checked_at_ms.saturating_sub(account_snapshot.observed_at_ms) > 5_000
+        || account_snapshot.observed_at_ms > account_snapshot_checked_at_ms
+    {
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"accounting_snapshot_unavailable","error":"account currency snapshot identity or freshness validation failed",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"fresh authenticated account currency snapshot is required before close; no broker request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let instrument_spec = match adapter.instrument_spec(&owner_uid, account_id, &pre_close_position.instrument_id).await {
+        Ok(spec) => spec,
+        Err(error) => {
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable",
+                "error":format!("instrument contract specification unavailable before close; no close request sent: {error}"),
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"verified instrument contract multiplier is required before close settlement; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    if instrument_spec.validate().is_err()
+        || !instrument_spec.broker_id.eq_ignore_ascii_case(&broker_id)
+        || instrument_spec.instrument_id != pre_close_position.instrument_id
+        || instrument_spec.contract_multiplier <= Decimal::ZERO
+    {
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"accounting_snapshot_unavailable","error":"instrument contract specification identity or multiplier is invalid",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"verified instrument contract specification is required before close; no broker request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let instrument_spec_doc = match mongodb::bson::to_document(&instrument_spec) {
+        Ok(document) => document,
+        Err(error) => {
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable","error":format!("instrument specification serialization failed: {error}"),
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"instrument contract specification could not be persisted; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let position_snapshot_doc = match mongodb::bson::to_document(&pre_close_position) {
+        Ok(document) => document,
+        Err(error) => {
+            tracing::error!(error=%error,"pre-close position snapshot serialization failed");
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accounting_snapshot_unavailable","error":"pre-close position snapshot serialization failed",
+                "updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"pre-close position snapshot could not be serialized; no broker request was sent",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    if let Err(error) = operations.update_one(
+        doc! {"_id":&inserted,"status":"dispatching"},
+        doc! {"$set":{
+            "pre_close_position":position_snapshot_doc,
+            "instrument_spec":instrument_spec_doc,
+            "account_currency":account_snapshot.account_currency.to_ascii_uppercase(),
+            "account_snapshot_observed_at_ms":account_snapshot.observed_at_ms,
+            "accounting_status":"awaiting_execution_reports",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }},
+        None,
+    ).await {
+        tracing::error!(error=%error,"pre-close settlement inputs could not be persisted");
+        let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+            "status":"accounting_snapshot_unavailable","error":"pre-close settlement inputs could not be persisted",
+            "updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }}, None).await;
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"pre-close settlement inputs could not be persisted; no broker request was sent",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let result = adapter.close_position(&owner_uid, account_id, position_id, volume, idempotency_key).await;
+    match result {
+        Ok(receipt) => {
+            if !receipt.broker_id.eq_ignore_ascii_case(&broker_id) || receipt.account_id != account_id
+                || receipt.client_order_id != idempotency_key || receipt.broker_order_id.trim().is_empty()
+            {
+                let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{"status":"unknown","error":"broker receipt identity mismatch","updated_at_ms":chrono::Utc::now().timestamp_millis()}}, None).await;
+                return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"broker close acknowledgement did not match the requested operation; reconcile before retry"}))).into_response();
+            }
+            let receipt_doc = match mongodb::bson::to_document(&receipt) {
+                Ok(value) => value,
+                Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"broker acknowledged close but receipt serialization failed; reconcile before retry"}))).into_response(),
+            };
+            if let Err(error) = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await {
+                tracing::error!(error=%error, "broker accepted position close but receipt persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker accepted close but durable acknowledgement failed; reconcile before retry"}))).into_response();
+            }
+            (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response()
+        }
+        Err(error) => {
+            let (status, state_label) = match &error {
+                crate::broker_contract::ContractError::Unsupported(_) => (StatusCode::NOT_IMPLEMENTED, "unsupported"),
+                crate::broker_contract::ContractError::InvalidAccount(_) | crate::broker_contract::ContractError::InvalidOrder(_) => (StatusCode::BAD_REQUEST, "rejected"),
+                crate::broker_contract::ContractError::Rejected(_) => (StatusCode::UNPROCESSABLE_ENTITY, "rejected"),
+                _ => (StatusCode::BAD_GATEWAY, "unknown"),
+            };
+            let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
+                "status":state_label,"error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()
+            }}, None).await;
+            (status, Json(serde_json::json!({
+                "error":error.to_string(),
+                "outcome":if state_label == "unknown" {"unknown_reconcile_before_retry"} else {state_label}
+            }))).into_response()
+        }
+    }
+}
+
+
+
+#[derive(Debug, serde::Deserialize)]
+pub struct CancelOrderRequest {
+    pub broker_id: String,
+    pub account_id: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModifyOrderRequest {
+    pub broker_id: String,
+    pub account_id: String,
+    pub price: Option<rust_decimal::Decimal>,
+    pub stop_loss: Option<rust_decimal::Decimal>,
+    pub take_profit: Option<rust_decimal::Decimal>,
+}
+
+pub(crate) async fn modify_live_order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(broker_order_id): axum::extract::Path<String>,
+    Json(request): Json<ModifyOrderRequest>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    let broker_id=request.broker_id.trim().to_ascii_lowercase();
+    let account_id=request.account_id.trim();
+    let broker_order_id=broker_order_id.trim();
+    let key=headers.get("idempotency-key").and_then(|v|v.to_str().ok()).unwrap_or("").trim();
+    if broker_id.is_empty()||account_id.is_empty()||broker_order_id.is_empty()
+        || key.len()<12||key.len()>128
+        || !key.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-'|b'~'))
+        || request.price.is_none()&&request.stop_loss.is_none()&&request.take_profit.is_none()
+        || request.price.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
+        || request.stop_loss.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
+        || request.take_profit.is_some_and(|v|v<=rust_decimal::Decimal::ZERO)
+    {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"valid broker account, order, idempotency key and at least one positive entry/protection price are required"}))).into_response();
+    }
+    match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,"account_type":"live","status":"active"},None).await {
+        Ok(Some(_))=>{},
+        Ok(None)=>return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
+        Err(error)=>{tracing::error!(error=%error,"live order modification account lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();}
+    }
+    let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    if !authorized { return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response(); }
+    let operations=state.database.collection::<Document>("broker_order_operations");
+    let index=IndexModel::builder().keys(doc!{"owner_uid":1,"idempotency_key":1})
+        .options(IndexOptions::builder().unique(true).name("uq_broker_order_operation_owner_key".to_string()).build()).build();
+    if let Err(error)=operations.create_index(index,None).await {
+        tracing::error!(error=%error,"broker order operation index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker order operation ledger unavailable"}))).into_response();
+    }
+    // Preserve the pre-entry-price fingerprint for protective-only replays
+    // so in-flight operations created by the previous API version remain idempotent.
+    let fingerprint=if request.price.is_none() {
+        format!("{broker_id}|{account_id}|modify|{broker_order_id}|{}|{}",
+            request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
+            request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default())
+    } else {
+        format!("{broker_id}|{account_id}|modify|{broker_order_id}|{}|{}|{}",
+            request.price.map(|v|v.normalize().to_string()).unwrap_or_default(),
+            request.stop_loss.map(|v|v.normalize().to_string()).unwrap_or_default(),
+            request.take_profit.map(|v|v.normalize().to_string()).unwrap_or_default())
+    };
+    if let Ok(Some(existing))=operations.find_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key},None).await {
+        if existing.get_str("fingerprint").ok()!=Some(fingerprint.as_str()) {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"idempotency key conflicts with another order operation"}))).into_response();
+        }
+        if let Ok(receipt)=existing.get_document("receipt") { return (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response(); }
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"modification outcome unresolved; reconcile broker order before retry"}))).into_response();
+    }
+    let now=chrono::Utc::now().timestamp_millis();
+    let inserted=match operations.insert_one(doc!{"owner_uid":&owner_uid,"idempotency_key":key,"fingerprint":&fingerprint,
+        "broker_id":&broker_id,"account_id":account_id,"broker_order_id":broker_order_id,
+        "operation":"modify_order","requested_price":request.price.map(|v|v.normalize().to_string()),
+        "requested_stop_loss":request.stop_loss.map(|v|v.normalize().to_string()),
+        "requested_take_profit":request.take_profit.map(|v|v.normalize().to_string()),
+        "status":"dispatching","created_at_ms":now,"updated_at_ms":now},None).await {
+        Ok(value)=>value.inserted_id,
+        Err(error)=>{tracing::error!(error=%error,"broker order modification reservation failed");return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"modification reservation already exists or could not be created; do not resubmit"}))).into_response();}
+    };
+    let adapter=match state.broker_registry.resolve(&broker_id) {
+        Ok(value)=>value,
+        Err(error)=>{let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unsupported","error":error.to_string()}},None).await;return (StatusCode::NOT_IMPLEMENTED,Json(serde_json::json!({"error":error.to_string()}))).into_response();}
+    };
+    match adapter.modify_order(&owner_uid,account_id,broker_order_id,request.price,request.stop_loss,request.take_profit,key).await {
+        Ok(receipt)=>{
+            if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)||receipt.account_id!=account_id||receipt.broker_order_id!=broker_order_id {
+                let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unknown","error":"modification receipt identity mismatch"}},None).await;
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"broker modification acknowledgement identity mismatch; reconcile before retry"}))).into_response();
+            }
+            let receipt_doc=match mongodb::bson::to_document(&receipt) {Ok(v)=>v,Err(_)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"broker acknowledged modification but receipt serialization failed"}))).into_response()};
+            if let Err(error)=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await {
+                tracing::error!(error=%error,"broker modification accepted but receipt persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker modification accepted but receipt persistence failed; reconcile before retry"}))).into_response();
+            }
+            (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response()
+        },
+        Err(error)=>{
+            let (status,label)=match &error {
+                crate::broker_contract::ContractError::Unsupported(_)=>(StatusCode::NOT_IMPLEMENTED,"unsupported"),
+                crate::broker_contract::ContractError::InvalidAccount(_)|crate::broker_contract::ContractError::InvalidOrder(_)=>(StatusCode::BAD_REQUEST,"rejected"),
+                crate::broker_contract::ContractError::Rejected(_)=>(StatusCode::UNPROCESSABLE_ENTITY,"rejected"),
+                _=>(StatusCode::BAD_GATEWAY,"unknown"),
+            };
+            let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":label,"error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+            (status,Json(serde_json::json!({"error":error.to_string(),"outcome":if label=="unknown" {"unknown_reconcile_before_retry"} else {label}}))).into_response()
+        }
+    }
+}
+
+pub(crate) async fn cancel_live_order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(broker_order_id): axum::extract::Path<String>,
+    Json(request): Json<CancelOrderRequest>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    let broker_id = request.broker_id.trim().to_ascii_lowercase();
+    let account_id = request.account_id.trim();
+    let broker_order_id = broker_order_id.trim();
+    let idempotency_key = headers.get("idempotency-key")
+        .and_then(|value| value.to_str().ok()).unwrap_or("").trim();
+    if broker_id.is_empty() || account_id.is_empty() || broker_order_id.is_empty()
+        || broker_order_id.len() > 128 || idempotency_key.len() < 12 || idempotency_key.len() > 128
+        || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker_id, account_id, broker order ID and valid Idempotency-Key are required"}))).into_response();
+    }
+    match state.broker_accounts.find_one(doc! {
+        "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+        "account_type":"live","status":"active"
+    },None).await {
+        Ok(Some(_)) => {},
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "live order cancel account lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();
+        }
+    }
+    let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    if !authorized {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected broker account has no active credential connection for this user"}))).into_response();
+    }
+    let operations = state.database.collection::<Document>("broker_order_operations");
+    let index = IndexModel::builder()
+        .keys(doc! {"owner_uid":1,"idempotency_key":1})
+        .options(IndexOptions::builder().unique(true).name("uq_broker_order_operation_owner_key".to_string()).build())
+        .build();
+    if let Err(error) = operations.create_index(index,None).await {
+        tracing::error!(error=%error,"broker order operation index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker order operation ledger unavailable"}))).into_response();
+    }
+    let fingerprint = format!("{broker_id}|{account_id}|cancel|{broker_order_id}");
+    if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":idempotency_key},None).await {
+        if existing.get_str("fingerprint").ok()!=Some(fingerprint.as_str()) {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"idempotency key conflicts with another order operation"}))).into_response();
+        }
+        if let Ok(receipt)=existing.get_document("receipt") {
+            return (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response();
+        }
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"cancel outcome is unresolved; reconcile broker order before retrying"}))).into_response();
+    }
+    let now_ms=chrono::Utc::now().timestamp_millis();
+    let inserted=match operations.insert_one(doc!{
+        "owner_uid":&owner_uid,"idempotency_key":idempotency_key,"fingerprint":&fingerprint,
+        "broker_id":&broker_id,"account_id":account_id,"broker_order_id":broker_order_id,
+        "operation":"cancel_order","status":"dispatching","created_at_ms":now_ms,"updated_at_ms":now_ms
+    },None).await {
+        Ok(result)=>result.inserted_id,
+        Err(error)=>{
+            tracing::error!(error=%error,"broker order cancel reservation failed");
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"cancel reservation already exists or could not be created; do not resubmit"}))).into_response();
+        }
+    };
+    let adapter=match state.broker_registry.resolve(&broker_id) {
+        Ok(adapter)=>adapter,
+        Err(error)=>{
+            let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unsupported","error":error.to_string()}},None).await;
+            return (StatusCode::NOT_IMPLEMENTED,Json(serde_json::json!({"error":error.to_string()}))).into_response();
+        }
+    };
+    match adapter.cancel_order(&owner_uid,account_id,broker_order_id).await {
+        Ok(receipt)=>{
+            if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)||receipt.account_id!=account_id||receipt.broker_order_id!=broker_order_id {
+                let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unknown","error":"cancel receipt identity mismatch"}},None).await;
+                return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"broker cancel acknowledgement identity mismatch; reconcile before retry"}))).into_response();
+            }
+            let receipt_doc=match mongodb::bson::to_document(&receipt) {
+                Ok(value)=>value,
+                Err(_)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"broker acknowledged cancel but receipt serialization failed"}))).into_response()
+            };
+            if let Err(error)=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await {
+                tracing::error!(error=%error,"broker cancel accepted but durable receipt update failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker cancel accepted but receipt persistence failed; reconcile before retry"}))).into_response();
+            }
+            (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response()
+        }
+        Err(error)=>{
+            let (status,label)=match &error {
+                crate::broker_contract::ContractError::Unsupported(_)=>(StatusCode::NOT_IMPLEMENTED,"unsupported"),
+                crate::broker_contract::ContractError::InvalidAccount(_)|crate::broker_contract::ContractError::InvalidOrder(_)=>(StatusCode::BAD_REQUEST,"rejected"),
+                crate::broker_contract::ContractError::Rejected(_)=>(StatusCode::UNPROCESSABLE_ENTITY,"rejected"),
+                _=>(StatusCode::BAD_GATEWAY,"unknown"),
+            };
+            let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":label,"error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+            (status,Json(serde_json::json!({"error":error.to_string(),"outcome":if label=="unknown" {"unknown_reconcile_before_retry"} else {label}}))).into_response()
+        }
+    }
+}
+
+
+fn summarize_close_execution_reports(
+    reports: &[crate::broker_contract::BrokerExecutionReport],
+    broker_id: &str,
+    account_id: &str,
+    broker_order_id: &str,
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<Decimal, String> {
+    let mut cumulative = Decimal::ZERO;
+    let mut previous_time_ms: Option<i64> = None;
+    let mut execution_ids = HashSet::new();
+    for report in reports {
+        if !report.broker_id.eq_ignore_ascii_case(broker_id)
+            || report.account_id != account_id
+            || report.broker_order_id != broker_order_id
+            || report.execution_id.trim().is_empty()
+            || report.event_time_ms < from_ms
+            || report.event_time_ms > to_ms
+            || report.last_fill_quantity <= Decimal::ZERO
+            || report.last_fill_price <= Decimal::ZERO
+            || report.cumulative_quantity <= Decimal::ZERO
+            || !execution_ids.insert(report.execution_id.clone())
+        {
+            return Err("broker execution report identity, time, fill or uniqueness validation failed".into());
+        }
+        if previous_time_ms.is_some_and(|previous| report.event_time_ms < previous) {
+            return Err("broker execution reports are not ordered by event time".into());
+        }
+        cumulative = cumulative.checked_add(report.last_fill_quantity)
+            .ok_or_else(|| "broker execution cumulative quantity overflowed".to_owned())?;
+        if report.cumulative_quantity != cumulative {
+            return Err("broker execution cumulative quantity does not match its fill sequence".into());
+        }
+        previous_time_ms = Some(report.event_time_ms);
+    }
+    Ok(cumulative)
+}
+
+pub(crate) async fn get_order_operation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(idempotency_key): axum::extract::Path<String>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    if idempotency_key.len() < 12 || idempotency_key.len() > 128
+        || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+    {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid order operation idempotency key"}))).into_response();
+    }
+    let operations=state.database.collection::<Document>("broker_order_operations");
+    match operations.find_one(doc!{"owner_uid":&owner_uid,"idempotency_key":&idempotency_key},None).await {
+        Ok(Some(operation))=>{
+            let receipt=operation.get_document("receipt").ok()
+                .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
+            (StatusCode::OK,Json(serde_json::json!({
+                "operation":operation.get_str("operation").unwrap_or(""),
+                "broker_id":operation.get_str("broker_id").unwrap_or(""),
+                "account_id":operation.get_str("account_id").unwrap_or(""),
+                "broker_order_id":operation.get_str("broker_order_id").unwrap_or(""),
+                "status":operation.get_str("status").unwrap_or("unknown"),
+                "error":operation.get_str("error").ok(),
+                "receipt":receipt,
+                "reconciliation_required":matches!(operation.get_str("status").ok(),Some("dispatching"|"unknown"))
+            }))).into_response()
+        }
+        Ok(None)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"order operation not found"}))).into_response(),
+        Err(error)=>{
+            tracing::error!(error=%error,owner_uid=%owner_uid,"order operation lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"order operation ledger unavailable"}))).into_response()
+        }
+    }
+}
+
+fn position_operation_status_after_reconciliation(result: &str) -> &'static str {
+    match result {
+        "provider_rejected" => "rejected",
+        "settled" => "settled",
+        "protection_confirmed" => "reconciled",
+        "confirmed_closed" | "partial_close_filled" => "incomplete",
+        _ => "incomplete",
+    }
+}
+
+pub(crate) async fn get_position_operation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(idempotency_key): axum::extract::Path<String>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid signed-in user is required"}))).into_response(),
+    };
+    if idempotency_key.len() < 12 || idempotency_key.len() > 128
+        || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~'))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid position operation idempotency key"}))).into_response();
+    }
+    let operations = state.database.collection::<Document>("broker_position_operations");
+    match operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":&idempotency_key}, None).await {
+        Ok(Some(mut operation)) => {
+            let operation_kind=operation.get_str("operation").unwrap_or("").to_owned();
+            let current_status=operation.get_str("status").unwrap_or("unknown").to_owned();
+            let mut reconciliation_status: Option<String>=None;
+            let mut reconciliation_error: Option<String>=None;
+            let mut execution_reconciliation: Option<Document>=None;
+            if matches!(current_status.as_str(),"dispatching"|"unknown"|"accepted")
+                && matches!(operation_kind.as_str(),"position_close"|"modify_position_protection")
+            {
+                let broker_id=operation.get_str("broker_id").unwrap_or("").to_owned();
+                let account_id=operation.get_str("account_id").unwrap_or("").to_owned();
+                let position_id=operation.get_str("position_id").unwrap_or("").to_owned();
+                let mapped=state.broker_accounts.find_one(doc!{
+                    "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":&account_id,
+                    "account_type":"live","status":"active"
+                },None).await;
+                match mapped {
+                    Ok(Some(_))=>{
+                        let authorized = broker_account_authorized(&state, &owner_uid, &broker_id, &account_id).await;
+                        if authorized {
+                            match state.broker_registry.resolve(&broker_id) {
+                                Ok(adapter)=>{
+                                    // Reconcile every provider through the same normalized
+                                    // order-status contract before trusting position convergence.
+                                    let provider_status = operation.get_document("receipt").ok()
+                                        .and_then(|value| mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
+                                    let provider_status = if let Some(receipt) = provider_status {
+                                        match adapter.order_status(&owner_uid, &account_id, &receipt.broker_order_id).await {
+                                            Ok(status) => Some(status.status),
+                                            Err(error) => {
+                                                reconciliation_error = Some(error.to_string());
+                                                None
+                                            }
+                                        }
+                                    } else {
+                                        reconciliation_error = Some("broker operation receipt is unavailable; provider final status cannot be verified".into());
+                                        None
+                                    };
+                                    if provider_status.as_deref() != Some("confirmed") {
+                                        reconciliation_status = Some(match provider_status.as_deref() {
+                                            Some("pending") => "provider_pending",
+                                            Some("rejected" | "failed") => "provider_rejected",
+                                            _ => "provider_status_unavailable",
+                                        }.into());
+                                    } else {
+                                        match adapter.open_positions(&owner_uid,&account_id).await {
+                                    Ok(positions)=>{
+                                        let current=positions.iter().find(|position|position.position_id==position_id);
+                                        if operation_kind=="position_close" {
+                                            let receipt=operation.get_document("receipt").ok()
+                                                .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
+                                            let from_ms=operation.get_i64("created_at_ms").unwrap_or(0);
+                                            let to_ms=chrono::Utc::now().timestamp_millis();
+                                            let pre_close_position=operation.get_document("pre_close_position").ok()
+                                                .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::BrokerPositionSnapshot>(value.clone()).ok());
+                                            let account_currency=operation.get_str("account_currency").ok().map(str::to_owned);
+                                            let instrument_spec=operation.get_document("instrument_spec").ok()
+                                                .and_then(|value|mongodb::bson::from_document::<crate::broker_contract::InstrumentSpec>(value.clone()).ok());
+                                            if let (Some(receipt),Some(pre_close_position),Some(account_currency),Some(instrument_spec))=(receipt,pre_close_position,account_currency,instrument_spec) {
+                                                match adapter.execution_reports(
+                                                    &owner_uid,&account_id,&receipt.broker_order_id,from_ms,to_ms
+                                                ).await {
+                                                    Ok(reports)=>{
+                                                        match summarize_close_execution_reports(
+                                                            &reports,&broker_id,&account_id,&receipt.broker_order_id,from_ms,to_ms
+                                                        ) {
+                                                            Ok(filled)=>{
+                                                                let requested=if operation.get_str("volume").ok()==Some("all") {
+                                                                    Some(pre_close_position.quantity)
+                                                                } else {
+                                                                    operation.get_str("volume").ok().and_then(|value|value.parse::<Decimal>().ok())
+                                                                };
+                                                                if let Some(requested)=requested {
+                                                                    let expected_remaining=pre_close_position.quantity.checked_sub(filled);
+                                                                    let position_converged=if requested==pre_close_position.quantity {
+                                                                        current.is_none()
+                                                                    } else {
+                                                                        current.is_some_and(|position| expected_remaining==Some(position.quantity))
+                                                                    };
+                                                                    let fill_complete=filled==requested;
+                                                                    execution_reconciliation=Some(doc!{
+                                                                        "broker_order_id":&receipt.broker_order_id,
+                                                                        "fill_count":reports.len() as i64,
+                                                                        "filled_quantity":filled.normalize().to_string(),
+                                                                        "requested_quantity":requested.normalize().to_string(),
+                                                                        "execution_ids":reports.iter().map(|report|report.execution_id.clone()).collect::<Vec<_>>(),
+                                                                        "position_converged":position_converged,
+                                                                        "accounting_status":"pending"
+                                                                    });
+                                                                    if !fill_complete {
+                                                                        reconciliation_status=Some(if filled<requested {
+                                                                            "partial_close_incomplete"
+                                                                        } else {
+                                                                            "close_fill_exceeds_requested_volume"
+                                                                        }.into());
+                                                                    } else if !position_converged {
+                                                                        reconciliation_status=Some(if current.is_none() {
+                                                                            "position_closed_but_fill_quantity_mismatch"
+                                                                        } else {
+                                                                            "position_quantity_not_converged"
+                                                                        }.into());
+                                                                    } else {
+                                                                        match crate::execution_accounting::settle_position_close(
+                                                                            &pre_close_position,&account_currency,&reports,
+                                                                            &std::collections::HashMap::new(),&instrument_spec.quote_currency,
+                                                                            instrument_spec.price_currency_to_account_rate,
+                                                                            instrument_spec.contract_multiplier,to_ms
+                                                                        ) {
+                                                                            Ok(settlement)=>{
+                                                                                let fill_ledger=state.database.collection::<Document>("broker_execution_ledger");
+                                                                                let settlement_ledger=state.database.collection::<Document>("broker_position_settlements");
+                                                                                match crate::execution_accounting::persist_position_close_settlement(
+                                                                                    &fill_ledger,&settlement_ledger,&owner_uid,&idempotency_key,&settlement
+                                                                                ).await {
+                                                                                    Ok(())=>{
+                                                                                        match mongodb::bson::to_document(&settlement) {
+                                                                                            Ok(settlement_doc)=>{
+                                                                                                if let Some(details)=execution_reconciliation.as_mut() {
+                                                                                                    details.insert("settlement",settlement_doc);
+                                                                                                    details.insert("accounting_status","settled");
+                                                                                                }
+                                                                                                reconciliation_status=Some("settled".into());
+                                                                                            }
+                                                                                            Err(error)=>{
+                                                                                                reconciliation_error=Some(format!("settlement ledger is durable but response serialization failed: {error}"));
+                                                                                                reconciliation_status=Some("accounting_pending".into());
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                    Err(error)=>{
+                                                                                        reconciliation_error=Some(format!("broker fills were reconciled but durable settlement ledger append failed: {error}"));
+                                                                                        reconciliation_status=Some("accounting_pending".into());
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            Err(error)=>{
+                                                                                reconciliation_error=Some(format!("fills and position were reconciled, but accounting requires additional verified inputs: {error}"));
+                                                                                reconciliation_status=Some("accounting_pending".into());
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    reconciliation_error=Some("requested close quantity is missing or invalid in the durable operation record".into());
+                                                                    reconciliation_status=Some("accounting_pending".into());
+                                                                }
+                                                            }
+                                                            Err(error)=>reconciliation_error=Some(error),
+                                                        }
+                                                    }
+                                                    Err(error)=>reconciliation_error=Some(error.to_string()),
+                                                }
+                                            } else {
+                                                reconciliation_error=Some("pre-close position, account currency, instrument specification or broker receipt is missing; settlement cannot be reconstructed".into());
+                                                reconciliation_status=Some("accounting_pending".into());
+                                            }
+                                        } else if let Some(position)=current {
+                                            let expected_sl=operation.get_str("requested_stop_loss").unwrap_or("");
+                                            let expected_tp=operation.get_str("requested_take_profit").unwrap_or("");
+                                            let actual_sl=position.stop_loss.map(|value|value.normalize().to_string()).unwrap_or_default();
+                                            let actual_tp=position.take_profit.map(|value|value.normalize().to_string()).unwrap_or_default();
+                                            if (expected_sl.is_empty()||actual_sl==expected_sl)
+                                                && (expected_tp.is_empty()||actual_tp==expected_tp)
+                                            {
+                                                reconciliation_status=Some("protection_confirmed".into());
+                                            } else {
+                                                reconciliation_status=Some("protection_not_converged".into());
+                                            }
+                                        } else {
+                                            reconciliation_status=Some("position_not_open".into());
+                                        }
+                                    },
+                                    Err(error)=>reconciliation_error=Some(error.to_string()),
+                                        }
+                                    }
+                                },
+                                Err(error)=>reconciliation_error=Some(error.to_string()),
+                            }
+                        } else {
+                            reconciliation_error=Some("broker account credentials are no longer authorized".into());
+                        }
+                    },
+                    Ok(None)=>reconciliation_error=Some("active broker account mapping is unavailable".into()),
+                    Err(error)=>reconciliation_error=Some(error.to_string()),
+                }
+            }
+            if let Some(result)=reconciliation_status.as_deref() {
+                let mut update=doc!{
+                    "reconciliation_status":result,
+                    "last_reconciled_at_ms":chrono::Utc::now().timestamp_millis()
+                };
+                if matches!(result, "provider_rejected" | "confirmed_closed" | "protection_confirmed" | "partial_close_filled" | "settled") {
+                    update.insert("status", position_operation_status_after_reconciliation(result));
+                }
+                if result=="confirmed_closed"||result=="partial_close_filled" {
+                    update.insert("reconciliation_status", "provider_position_change_observed_accounting_pending");
+                }
+                if result=="settled" {
+                    update.insert("accounting_status","settled");
+                } else if result=="accounting_pending" {
+                    update.insert("accounting_status","pending");
+                }
+                if let Some(details)=execution_reconciliation.take() {
+                    update.insert("execution_reconciliation",details);
+                }
+                if let Err(error)=operations.update_one(
+                    doc!{"_id":operation.get("_id").cloned().unwrap_or(mongodb::bson::Bson::Null)},
+                    doc!{"$set":update.clone()},None
+                ).await {
+                    tracing::error!(error=%error,owner_uid=%owner_uid,"position operation reconciliation update failed");
+                    reconciliation_error=Some("broker state was observed but reconciliation could not be persisted".into());
+                } else {
+                    operation.extend(update);
+                }
+            }
+            let receipt = operation.get_document("receipt").ok()
+                .and_then(|value| mongodb::bson::from_document::<crate::broker_contract::BrokerOrderReceipt>(value.clone()).ok());
+            let status=operation.get_str("status").unwrap_or("unknown");
+            (StatusCode::OK, Json(serde_json::json!({
+                "operation": operation_kind,
+                "broker_id": operation.get_str("broker_id").unwrap_or(""),
+                "account_id": operation.get_str("account_id").unwrap_or(""),
+                "position_id": operation.get_str("position_id").unwrap_or(""),
+                "status": status,
+                "error": operation.get_str("error").ok(),
+                "receipt": receipt,
+                "reconciliation_status": operation.get_str("reconciliation_status").ok().or(reconciliation_status.as_deref()),
+                "reconciliation_error": reconciliation_error,
+                "accounting_status": operation.get_str("accounting_status").ok(),
+                "execution_reconciliation": operation.get_document("execution_reconciliation").ok(),
+                "reconciliation_required": matches!(status, "dispatching" | "unknown" | "accepted" | "incomplete" | "reconciliation_required" | "manual_reconciliation_required" | "still_open" | "protection_not_converged" | "partial_close_requires_fill_reconciliation" | "partial_close_incomplete" | "close_fill_exceeds_requested_volume" | "position_closed_but_fill_quantity_mismatch" | "position_quantity_not_converged" | "accounting_pending" | "provider_pending" | "provider_status_unavailable")
+            }))).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"position operation not found"}))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "position operation lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"position operation ledger is unavailable"}))).into_response()
+        }
+    }
+}
+
+pub(crate) async fn submit_state_paced_live_order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(submission): Json<BrokerOrderSubmission>,
+) -> Response {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({
+            "error":"valid signed-in Qoin user is required for state-paced live execution",
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let decision_id = submission.decision_id.trim();
+    if decision_id.is_empty() || decision_id.len() > 128 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"decision_id is required and must identify a persisted state-paced decision",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let decision = match state.state_paced_decisions.find_one(
+        doc! {"decision_id":decision_id}, None
+    ).await {
+        Ok(Some(decision)) => decision,
+        Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"the referenced state-paced decision does not exist",
+            "decision_id":decision_id,
+            "dispatch_started":false
+        }))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, decision_id=%decision_id,
+                "state-paced decision lookup failed before live order submission");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"state-paced decision could not be verified; no broker order was submitted",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let max_age_ms = state.state_paced_config.window_ms.saturating_mul(2).max(60_000);
+    if let Err(reason) = validate_decision_record(
+        &decision,
+        decision_id,
+        &submission.order.instrument_id,
+        submission.order.side,
+        now_ms,
+        max_age_ms,
+    ) {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":reason,
+            "decision_id":decision_id,
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let symbol = decision.get_str("symbol").unwrap_or_default();
+    let venue = decision.get_str("venue").unwrap_or_default();
+    let latest = match state.state_paced_decisions.find_one(
+        doc! {"symbol":symbol,"venue":venue,"strategy_key":"qoin-vector-baseline"},
+        mongodb::options::FindOneOptions::builder().sort(doc! {"window_end_ms":-1,"created_at_ms":-1}).build(),
+    ).await {
+        Ok(Some(latest)) => latest,
+        Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"no current state-paced decision exists for this market",
+            "dispatch_started":false
+        }))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, decision_id=%decision_id,
+                "latest state-paced decision lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"latest state-paced decision could not be verified",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    if latest.get_str("decision_id").ok() != Some(decision_id) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"the referenced vector signal has been superseded; refresh the live decision before submitting",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    // Resolve the selected account's current risk snapshot before delegating
+    // to the shared portfolio preflight. This supplies the live account's
+    // authoritative daily-loss source without coupling market-data sessions
+    // (which are shared across users) to a particular broker account.
+    let Some(position_risk) = state.state_paced_config.position_risk.as_ref() else {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"state-paced position-risk settings are incomplete; live execution remains locked",
+            "dispatch_started":false
+        }))).into_response();
+    };
+    if !position_risk.validate() {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"state-paced position-risk settings are invalid; live execution remains locked",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let broker_id = submission.broker_id.trim().to_ascii_lowercase();
+    let account_id = submission.order.account_id.trim();
+    match state.broker_accounts.find_one(doc! {
+        "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+        "account_type":"live","status":"active","trading_enabled":true
+    }, None).await {
+        Ok(Some(_)) => {},
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"selected live broker account is not mapped and enabled for this user",
+            "dispatch_started":false
+        }))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, broker_id=%broker_id, "state-paced execution account lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"selected live account could not be verified",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    }
+    let credentials_authorized = broker_account_authorized(&state, &owner_uid, &broker_id, account_id).await;
+    if !credentials_authorized {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"selected live broker account has no active credential connection for this user",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let adapter = match state.broker_registry.resolve(&broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error.to_string(),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let account_snapshot = match adapter.account_snapshot(&owner_uid, account_id).await {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            tracing::warn!(error=%error, broker_id=%broker_id, account_id=%account_id,
+                "live account risk snapshot failed before state-paced order");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"fresh broker account risk snapshot is unavailable; no order was submitted",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    if account_snapshot.validate().is_err()
+        || account_snapshot.broker_id != broker_id
+        || account_snapshot.account_id != account_id
+        || account_snapshot.observed_at_ms > now_ms
+        || now_ms.saturating_sub(account_snapshot.observed_at_ms) > 5_000
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"broker account risk snapshot is stale, unhealthy or mismatched",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let portfolio_policy = match PortfolioRiskPolicy::from_env() {
+        Ok(policy) => policy,
+        Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":format!("portfolio risk policy is invalid: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let (quote_result, instrument_result) = tokio::join!(
+        adapter.latest_quote(&owner_uid, account_id, &submission.order.instrument_id),
+        adapter.instrument_spec(&owner_uid, account_id, &submission.order.instrument_id),
+    );
+    let quote = match quote_result {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":format!("fresh execution quote unavailable for aggregate risk: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let instrument = match instrument_result {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":format!("broker instrument contract unavailable for aggregate risk: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    if !instrument.broker_id.eq_ignore_ascii_case(&broker_id) {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"broker instrument contract belongs to a different provider",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let aggregate_request = match build_aggregate_risk_request(
+        &submission.order,
+        &submission.preflight,
+        &instrument,
+        &quote,
+        now_ms,
+    ) {
+        Ok(request) => request,
+        Err(reason) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":reason,
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let lock_id = format!("{}:{}", std::process::id(), ObjectId::new().to_hex());
+    if let Err(reason) = acquire_owner_portfolio_risk_lock(
+        &state, &owner_uid, &lock_id, now_ms,
+    ).await {
+        tracing::warn!(owner_uid=%owner_uid, reason=%reason,
+            "concurrent live order blocked by owner portfolio risk reservation");
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":format!("owner portfolio risk is currently reserved by another live order: {reason}"),
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let lock_heartbeat = spawn_owner_portfolio_risk_lock_heartbeat(
+        state.clone(), owner_uid.clone(), lock_id.clone(),
+    );
+    let response = async {
+    let portfolio_snapshot = match load_owner_portfolio_snapshot(
+        &state,
+        &owner_uid,
+        &account_snapshot,
+        now_ms,
+        portfolio_policy.max_market_data_age_ms,
+    ).await {
+        Ok(snapshot) => snapshot,
+        Err(reason) => {
+            tracing::warn!(owner_uid=%owner_uid, broker_id=%broker_id, account_id=%account_id,
+                reason=%reason, "owner-wide portfolio risk snapshot unavailable; live dispatch locked");
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":format!("complete fresh owner portfolio risk is unavailable: {reason}"),
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let aggregate_approval = match validate_aggregate_portfolio_risk(
+        &portfolio_snapshot,
+        aggregate_risk_policy(portfolio_policy),
+        &aggregate_request,
+    ) {
+        Ok(approval) => approval,
+        Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":format!("aggregate portfolio risk rejected the order: {error}"),
+            "portfolio_equity":portfolio_snapshot.equity_portfolio.to_string(),
+            "portfolio_gross_exposure":portfolio_snapshot.gross_exposure_portfolio.to_string(),
+            "portfolio_daily_loss":portfolio_snapshot.daily_loss_portfolio.to_string(),
+            "portfolio_open_positions":portfolio_snapshot.open_positions,
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    tracing::info!(
+        owner_uid=%owner_uid,
+        decision_id=%decision_id,
+        instrument_id=%aggregate_approval.instrument_id,
+        portfolio_equity=%portfolio_snapshot.equity_portfolio,
+        projected_gross_exposure=%aggregate_approval.projected_gross_exposure_portfolio,
+        projected_daily_loss=%aggregate_approval.projected_daily_loss_portfolio,
+        projected_open_positions=aggregate_approval.projected_open_positions,
+        "owner-wide aggregate portfolio risk approved before live dispatch"
+    );
+    let daily_loss_limit_bps = match position_risk.max_daily_loss_bps.to_string().parse::<Decimal>() {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"state-paced daily-loss limit cannot be represented safely",
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let daily_loss_limit = match account_snapshot.equity.checked_mul(daily_loss_limit_bps)
+        .and_then(|value| value.checked_div(Decimal::from(10_000))) {
+        Some(value) if value > Decimal::ZERO => value,
+        _ => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"state-paced daily-loss budget is invalid",
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let current_daily_loss = match account_snapshot.current_daily_loss() {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error.to_string(),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    if current_daily_loss >= daily_loss_limit {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"broker account has reached the state-paced daily-loss limit",
+            "daily_loss_account_currency":current_daily_loss.to_string(),
+            "daily_loss_limit_account_currency":daily_loss_limit.to_string(),
+            "dispatch_started":false
+        }))).into_response();
+    }
+
+    // A decision may be executed only once per Qoin owner, even if a client
+    // retries with a different client_order_id. The partial unique index below
+    // provides the final race-safe enforcement at the durable order ledger.
+    match state.orders.find_one(doc! {
+        "owner_uid":&owner_uid,
+        "request.decision_id":decision_id
+    }, None).await {
+        Ok(Some(_)) => return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"this state-paced decision already has a live order intent; reconcile it instead of submitting again",
+            "decision_id":decision_id,
+            "dispatch_started":false
+        }))).into_response(),
+        Ok(None) => {},
+        Err(error) => {
+            tracing::error!(error=%error, decision_id=%decision_id,
+                "live order decision idempotency lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"live order idempotency could not be verified; no broker order was submitted",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    }
+    let approval_collection = state.database.collection::<Document>("portfolio_risk_approvals");
+    let approval_index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1, "client_order_id": 1 })
+        .options(IndexOptions::builder().unique(true).name("uq_portfolio_risk_approval_owner_order".to_string()).build())
+        .build();
+    if let Err(error) = approval_collection.create_index(approval_index, None).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, "aggregate risk approval index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"portfolio risk approval ledger is unavailable; no order was submitted",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    match owner_portfolio_risk_lock_is_owned(
+        &state, &owner_uid, &lock_id, chrono::Utc::now().timestamp_millis(),
+    ).await {
+        Ok(true) => {}
+        Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"owner portfolio risk reservation expired before approval persistence",
+            "dispatch_started":false
+        }))).into_response(),
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error,
+            "dispatch_started":false
+        }))).into_response(),
+    }
+    let snapshot_bson = match mongodb::bson::to_bson(&portfolio_snapshot) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":format!("portfolio risk snapshot could not be persisted: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let approval_bson = match mongodb::bson::to_bson(&aggregate_approval) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":format!("portfolio risk approval could not be persisted: {error}"),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    if let Err(error) = approval_collection.insert_one(doc! {
+        "owner_uid": &owner_uid,
+        "decision_id": decision_id,
+        "client_order_id": &submission.order.client_order_id,
+        "broker_id": &broker_id,
+        "account_id": account_id,
+        "instrument_id": &aggregate_approval.instrument_id,
+        "status": "approved_pending_dispatch",
+        "portfolio_snapshot": snapshot_bson,
+        "approval": approval_bson,
+        "parent_notional_portfolio": aggregate_approval.parent_notional_portfolio.to_string(),
+        "maximum_loss_at_stop_portfolio": aggregate_approval.maximum_loss_at_stop_portfolio.to_string(),
+        "created_at_ms": now_ms,
+        "updated_at_ms": now_ms
+    }, None).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, client_order_id=%submission.order.client_order_id,
+            "aggregate portfolio risk approval could not be durably recorded");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"portfolio risk approval could not be recorded; no order was submitted",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    match owner_portfolio_risk_lock_is_owned(
+        &state, &owner_uid, &lock_id, chrono::Utc::now().timestamp_millis(),
+    ).await {
+        Ok(true) => {}
+        Ok(false) => {
+            let _ = approval_collection.update_one(
+                doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
+                doc! { "$set": { "status": "blocked_risk_reservation_lost", "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
+                None,
+            ).await;
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"owner portfolio risk reservation was lost before broker dispatch",
+                "dispatch_started":false
+            }))).into_response();
+        }
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error,
+            "dispatch_started":false
+        }))).into_response(),
+    }
+    let response = handlers::submit_live_order(State(state.clone()), headers.clone(), Json(submission.clone())).await.into_response();
+    let approval_status = if response.status().is_success() { "dispatch_accepted" } else { "execution_blocked" };
+    if let Err(error) = approval_collection.update_one(
+        doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
+        doc! { "$set": { "status": approval_status, "execution_http_status": response.status().as_u16() as i32, "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
+        None,
+    ).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, client_order_id=%submission.order.client_order_id,
+            "portfolio risk approval execution status update failed");
+    }
+    response
+
+    }.await;
+    lock_heartbeat.abort();
+    let _ = lock_heartbeat.await;
+    release_owner_portfolio_risk_lock(&state, &owner_uid, &lock_id).await;
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decision(symbol: &str, action: &str) -> Document {
+        doc! {
+            "decision_id":"decision-1",
+            "strategy_key":"qoin-vector-baseline",
+            "model_version":crate::state_paced::DEFAULT_MODEL_VERSION,
+            "symbol":symbol,
+            "venue":"test-venue",
+            "decision":action,
+            "size":1.0,
+            "risk_results":{"daily_realized_loss_bps_available":true},
+            "window_end_ms":100_000_i64
+        }
+    }
+
+    #[test]
+    fn position_close_is_not_reconciled_before_financial_accounting() {
+        assert_eq!(position_operation_status_after_reconciliation("confirmed_closed"), "incomplete");
+        assert_eq!(position_operation_status_after_reconciliation("partial_close_filled"), "incomplete");
+        assert_eq!(position_operation_status_after_reconciliation("protection_confirmed"), "reconciled");
+        assert_eq!(position_operation_status_after_reconciliation("provider_rejected"), "rejected");
+    }
+
+    #[test]
+    fn portfolio_risk_lock_heartbeat_runs_well_inside_the_lease_window() {
+        assert!(PORTFOLIO_RISK_LOCK_LEASE_MS > 0);
+        assert!(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS > 0);
+        assert!(i64::try_from(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS)
+            .unwrap()
+            .saturating_mul(2_000) < PORTFOLIO_RISK_LOCK_LEASE_MS);
+    }
+
+    #[test]
+    fn canonical_symbols_match_broker_aliases() {
+        assert_eq!(canonical_symbol("OANDA:EUR_USD"), "EURUSD");
+        assert_eq!(canonical_symbol("FX:EURUSD"), "EURUSD");
+        assert_eq!(canonical_symbol("BTCUSDT"), "BTCUSDT");
+    }
+
+    #[test]
+    fn only_fresh_matching_vector_entries_can_open_live_orders() {
+        assert!(validate_decision_record(&decision("EURUSD", "BUY"), "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_ok());
+        assert!(validate_decision_record(&decision("EURUSD", "SELL"), "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+        assert!(validate_decision_record(&decision("EURUSD", "WAIT"), "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+        assert!(validate_decision_record(&decision("EURUSD", "BUY"), "decision-1", "GBPUSD",
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+        assert!(validate_decision_record(&decision("EURUSD", "BUY"), "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 200_001, 60_000).is_err());
+        let mut missing_daily_loss = decision("EURUSD", "BUY");
+        missing_daily_loss.insert("risk_results", doc!{"daily_realized_loss_bps_available":false});
+        assert!(validate_decision_record(&missing_daily_loss, "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+        let mut missing_size = decision("EURUSD", "BUY");
+        missing_size.insert("size", 0.0);
+        assert!(validate_decision_record(&missing_size, "decision-1", "FX:EURUSD",
+            crate::broker_contract::OrderSide::Buy, 110_000, 60_000).is_err());
+    }
+
+    fn aggregate_risk_fixtures(now_ms: i64) -> (
+        crate::broker_contract::NormalizedOrder,
+        crate::broker_contract::ExecutionPreflight,
+        crate::broker_contract::InstrumentSpec,
+        crate::broker_contract::BrokerQuote,
+    ) {
+        use crate::broker_contract::{AssetClass, OrderSide, OrderType, QuantityUnit};
+        let instrument = crate::broker_contract::InstrumentSpec {
+            instrument_id: "EURUSD".into(),
+            broker_id: "test-broker".into(),
+            venue_id: "test-fx".into(),
+            broker_symbol: "EURUSD".into(),
+            asset_class: AssetClass::Forex,
+            base_currency: Some("EUR".into()),
+            quote_currency: "USD".into(),
+            settlement_currency: "USD".into(),
+            quantity_unit: QuantityUnit::Lots,
+            contract_multiplier: Decimal::from(100_000),
+            tick_size: Decimal::new(1, 5),
+            quantity_step: Decimal::new(1, 2),
+            minimum_quantity: Decimal::new(1, 2),
+            minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: now_ms - 500,
+        };
+        let quote = crate::broker_contract::BrokerQuote {
+            broker_id: "test-broker".into(),
+            account_id: "account-1".into(),
+            instrument_id: "EURUSD".into(),
+            bid: Decimal::new(1_099_9, 4),
+            ask: Decimal::new(1_100_1, 4),
+            observed_at_ms: now_ms - 400,
+        };
+        let order = crate::broker_contract::NormalizedOrder {
+            client_order_id: "test-order-1".into(),
+            account_id: "account-1".into(),
+            instrument_id: "EURUSD".into(),
+            side: OrderSide::Buy,
+            order_type: OrderType::Market,
+            quantity: Decimal::new(1, 2),
+            limit_price: None,
+            stop_price: None,
+            time_in_force: None,
+            reduce_only: false,
+        };
+        let preflight = crate::broker_contract::ExecutionPreflight {
+            protective_stop_price: Some(Decimal::new(109, 2)),
+        };
+        (order, preflight, instrument, quote)
+    }
+
+    #[test]
+    fn aggregate_risk_request_uses_fresh_matching_quote_and_protective_stop() {
+        let now_ms = 100_000;
+        let (order, preflight, instrument, quote) = aggregate_risk_fixtures(now_ms);
+        let request = build_aggregate_risk_request(
+            &order, &preflight, &instrument, &quote, now_ms,
+        ).expect("fresh matching inputs should produce a risk request");
+        assert_eq!(request.instrument_id, "EURUSD");
+        assert_eq!(request.market_data_observed_at_ms, now_ms - 500);
+        assert!(request.parent_notional_portfolio > Decimal::ZERO);
+        assert!(request.maximum_loss_at_stop_portfolio > Decimal::ZERO);
+        assert_eq!(request.additional_open_positions, 1);
+        assert!(!request.reduce_only);
+    }
+
+    #[test]
+    fn aggregate_risk_request_rejects_stale_future_and_mismatched_quotes() {
+        let now_ms = 100_000;
+        let (order, preflight, instrument, mut quote) = aggregate_risk_fixtures(now_ms);
+
+        quote.observed_at_ms = now_ms - 5_001;
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+
+        quote.observed_at_ms = now_ms + 1;
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+
+        quote.observed_at_ms = now_ms - 400;
+        quote.account_id = "another-account".into();
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+
+        quote.account_id = order.account_id.clone();
+        quote.instrument_id = "GBPUSD".into();
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+    }
+
+    #[test]
+    fn aggregate_risk_request_rejects_missing_or_wrong_side_protective_stop() {
+        let now_ms = 100_000;
+        let (order, mut preflight, instrument, quote) = aggregate_risk_fixtures(now_ms);
+
+        preflight.protective_stop_price = None;
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+
+        preflight.protective_stop_price = Some(Decimal::new(111, 2));
+        assert!(build_aggregate_risk_request(&order, &preflight, &instrument, &quote, now_ms).is_err());
+    }
+
+    #[test]
+    fn close_execution_reports_require_complete_ordered_identity_matched_fills() {
+        use crate::broker_contract::BrokerExecutionReport;
+        let report = |execution_id: &str, time: i64, fill: &str, cumulative: &str| BrokerExecutionReport {
+            broker_id: "test-broker".into(),
+            account_id: "account-1".into(),
+            broker_order_id: "9001".into(),
+            execution_id: execution_id.into(),
+            cumulative_quantity: fill.parse().unwrap_or(Decimal::ZERO) + cumulative.parse::<Decimal>().unwrap_or(Decimal::ZERO),
+            last_fill_quantity: fill.parse().unwrap_or(Decimal::ZERO),
+            last_fill_price: Decimal::new(11000, 2),
+            fee_amount: None,
+            fee_currency: None,
+            event_time_ms: time,
+        };
+        let first = report("deal-1", 1_100, "0.04", "0");
+        let second = report("deal-2", 1_200, "0.06", "0.04");
+        let reports = vec![first.clone(), second.clone()];
+        assert_eq!(
+            summarize_close_execution_reports(&reports, "test-broker", "account-1", "9001", 1_000, 1_300).unwrap(),
+            Decimal::new(10, 2)
+        );
+        assert!(summarize_close_execution_reports(&reports, "test-broker", "another-account", "9001", 1_000, 1_300).is_err());
+        assert!(summarize_close_execution_reports(&reports, "test-broker", "account-1", "9001", 1_150, 1_300).is_err());
+        let duplicate = vec![first.clone(), first];
+        assert!(summarize_close_execution_reports(&duplicate, "test-broker", "account-1", "9001", 1_000, 1_300).is_err());
+        let out_of_order = vec![second.clone(), report("deal-3", 1_150, "0.01", "0.10")];
+        assert!(summarize_close_execution_reports(&out_of_order, "test-broker", "account-1", "9001", 1_000, 1_300).is_err());
+    }
+
+
+}

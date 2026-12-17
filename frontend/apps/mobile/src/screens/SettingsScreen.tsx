@@ -1,0 +1,224 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, View, Switch, StyleSheet } from "react-native";
+import { Text } from "../components/Typography";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { colors } from "../theme";
+import {
+  getQoinBrokerAccounts,
+  getQoinTradingPreferences,
+  saveQoinTradingPreferences,
+  type QoinTradingPreferences,
+} from "@qoin/core";
+
+export function SettingsScreen() {
+  const [riskWarnings, setRiskWarnings] = useState(true);
+  const [confirmOrders, setConfirmOrders] = useState(true);
+  const [preferences, setPreferences] = useState<QoinTradingPreferences | null>(null);
+  const [accounts, setAccounts] = useState<Array<{
+    account_id: string; broker_id: string; account_name: string; account_type: string;
+    base_currency: string; status: string; trading_enabled: boolean;
+  }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState("Loading authorized broker subaccounts…");
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getQoinTradingPreferences(), getQoinBrokerAccounts()])
+      .then(([saved, brokerResult]) => {
+        if (!active) return;
+        const eligible = brokerResult.items.filter(account => account.status === "active" && account.trading_enabled);
+        const eligibleKeys = new Set(eligible.map(account => account.broker_id + ":" + account.account_id));
+        const selected = saved.selected_account_ids === undefined ? undefined
+          : saved.selected_account_ids.map(id => {
+              if (id.includes(":")) return eligibleKeys.has(id) ? id : "";
+              const matches = eligible.filter(account => account.account_id === id);
+              return matches.length === 1 ? matches[0].broker_id + ":" + matches[0].account_id : "";
+            }).filter(Boolean);
+        const selectedAccounts = selected ?? eligible.map(account => account.broker_id + ":" + account.account_id);
+        setAccounts(brokerResult.items);
+        setPreferences({
+          ...saved,
+          selected_broker_ids: Array.from(new Set([
+            ...saved.selected_broker_ids, ...selectedAccounts.map(key => key.split(":", 1)[0]),
+          ])),
+          selected_account_ids: selectedAccounts,
+        });
+        setStatus("Choose the exact connected accounts the scanner may use.");
+      })
+      .catch(error => {
+        if (active) setStatus(error instanceof Error ? error.message : "Trading settings could not be loaded.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const eligibleAccounts = useMemo(
+    () => accounts.filter(account => account.status === "active" && account.trading_enabled),
+    [accounts],
+  );
+  const brokerIds = useMemo(
+    () => Array.from(new Set(eligibleAccounts.map(account => account.broker_id))).sort(),
+    [eligibleAccounts],
+  );
+
+  function toggleBroker(brokerId: string, checked: boolean) {
+    setPreferences(current => {
+      if (!current) return current;
+      const accountKeys = current.selected_account_ids ?? [];
+      const brokerAccounts = eligibleAccounts.filter(account => account.broker_id === brokerId);
+      if (checked) return {
+        ...current,
+        selected_broker_ids: Array.from(new Set([...current.selected_broker_ids, brokerId])),
+        selected_account_ids: Array.from(new Set([
+          ...accountKeys, ...brokerAccounts.map(account => brokerId + ":" + account.account_id),
+        ])),
+      };
+      return {
+        ...current,
+        selected_broker_ids: current.selected_broker_ids.filter(id => id !== brokerId),
+        selected_account_ids: accountKeys.filter(key =>
+          !brokerAccounts.some(account => key === brokerId + ":" + account.account_id),
+        ),
+      };
+    });
+  }
+
+  function toggleAccount(account: (typeof accounts)[number], checked: boolean) {
+    const key = account.broker_id + ":" + account.account_id;
+    setPreferences(current => {
+      if (!current) return current;
+      const accountKeys = current.selected_account_ids ?? [];
+      const next = checked ? Array.from(new Set([...accountKeys, key])) : accountKeys.filter(value => value !== key);
+      const hasBrokerAccount = eligibleAccounts.some(candidate =>
+        candidate.broker_id === account.broker_id && next.includes(candidate.broker_id + ":" + candidate.account_id),
+      );
+      return {
+        ...current,
+        selected_account_ids: next,
+        selected_broker_ids: hasBrokerAccount
+          ? Array.from(new Set([...current.selected_broker_ids, account.broker_id]))
+          : current.selected_broker_ids.filter(id => id !== account.broker_id),
+      };
+    });
+  }
+
+  async function saveSettings() {
+    if (!preferences || (preferences.selected_account_ids ?? []).length === 0) return;
+    setSaving(true);
+    setStatus("Saving exact broker account selection…");
+    try {
+      const saved = await saveQoinTradingPreferences(preferences);
+      setPreferences(saved);
+      setStatus("Trading settings saved. Scanner access is limited to the selected subaccounts.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Trading settings could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content}>
+      <Text style={styles.title}>Settings</Text>
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.label}>Risk limit warnings</Text>
+            <Text style={styles.hint}>Warn when a position nears its risk limit.</Text>
+          </View>
+          <Switch
+            value={riskWarnings}
+            onValueChange={setRiskWarnings}
+            trackColor={{ false: colors.border, true: colors.accentCyan }}
+            thumbColor={colors.white}
+          />
+        </View>
+        <View style={styles.row}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.label}>Confirm before placing orders</Text>
+            <Text style={styles.hint}>Adds a confirmation step to orders.</Text>
+          </View>
+          <Switch
+            value={confirmOrders}
+            onValueChange={setConfirmOrders}
+            trackColor={{ false: colors.border, true: colors.accentCyan }}
+            thumbColor={colors.white}
+          />
+        </View>
+      </View>
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Scanner broker accounts</Text>
+        <Text style={styles.hint}>Choose which linked broker subaccounts are included. Selecting a broker selects its eligible accounts; you can then narrow the list below.</Text>
+        {loading ? <ActivityIndicator color={colors.accentCyan} /> : null}
+        {!loading && brokerIds.length === 0 ? <Text style={styles.hint}>No active, trading-enabled broker accounts are linked yet.</Text> : null}
+        {brokerIds.map(brokerId => {
+          const brokerAccounts = eligibleAccounts.filter(account => account.broker_id === brokerId);
+          const selected = preferences?.selected_account_ids ?? [];
+          const selectedCount = brokerAccounts.filter(account => selected.includes(brokerId + ":" + account.account_id)).length;
+          return <View key={brokerId} style={styles.row}>
+            <View style={styles.accountText}>
+              <Text style={styles.label}>{brokerId}</Text>
+              <Text style={styles.hint}>{selectedCount} of {brokerAccounts.length} subaccounts selected</Text>
+            </View>
+            <Switch
+              value={preferences?.selected_broker_ids.includes(brokerId) ?? false}
+              onValueChange={value => toggleBroker(brokerId, value)}
+              trackColor={{ false: colors.border, true: colors.accentCyan }}
+              thumbColor={colors.white}
+              disabled={!preferences || loading}
+            />
+          </View>;
+        })}
+        <Text style={styles.sectionTitle}>Exact subaccounts</Text>
+        {eligibleAccounts.filter(account => preferences?.selected_broker_ids.includes(account.broker_id)).map(account => {
+          const key = account.broker_id + ":" + account.account_id;
+          return <View key={key} style={styles.row}>
+            <View style={styles.accountText}>
+              <Text style={styles.label}>{account.account_name || account.account_id}</Text>
+              <Text style={styles.hint}>{account.broker_id.toUpperCase()} · {account.account_type} · {account.base_currency}</Text>
+              <Text style={styles.hint}>{account.account_id}</Text>
+            </View>
+            <Switch
+              value={(preferences?.selected_account_ids ?? []).includes(key)}
+              onValueChange={value => toggleAccount(account, value)}
+              trackColor={{ false: colors.border, true: colors.accentCyan }}
+              thumbColor={colors.white}
+              disabled={!preferences || loading}
+            />
+          </View>;
+        })}
+        <Text style={styles.hint}>{(preferences?.selected_account_ids ?? []).length} exact subaccounts selected.</Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={!preferences || loading || saving || (preferences.selected_account_ids ?? []).length === 0}
+          onPress={saveSettings}
+          style={({ pressed }) => [styles.saveButton, pressed && styles.saveButtonPressed,
+            (!preferences || loading || saving || (preferences.selected_account_ids ?? []).length === 0) && styles.saveButtonDisabled]}
+        >
+          {saving ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Save trading settings</Text>}
+        </Pressable>
+        <Text style={styles.hint}>{status}</Text>
+      </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bgPrimary },
+  content: { padding: 16, paddingBottom: 40 },
+  title: { color: colors.textPrimary, fontSize: 20, fontWeight: "700", marginBottom: 12 },
+  card: { backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 0, padding: 0 },
+  row: { flexDirection: "row", alignItems: "center", paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  section: { marginTop: 18, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  sectionTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "700", marginTop: 12, marginBottom: 6 },
+  accountText: { flex: 1, paddingRight: 12 },
+  saveButton: { marginTop: 16, paddingVertical: 13, alignItems: "center", borderRadius: 10, backgroundColor: colors.accentCyan },
+  saveButtonPressed: { opacity: 0.85 },
+  saveButtonDisabled: { opacity: 0.45 },
+  saveButtonText: { color: colors.bgPrimary, fontSize: 14, fontWeight: "700" },
+  label: { color: colors.textPrimary, fontWeight: "600", fontSize: 14 },
+  hint: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
+});

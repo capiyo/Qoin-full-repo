@@ -1,0 +1,360 @@
+//! Authenticated adaptive Mechanics schema discovery and window learning API.
+//!
+//! Provider adapters are expected to call these contracts with server-derived
+//! instrument metadata and provider capabilities. The persisted learner stores
+//! only schema/relationship statistics, never raw market rows.
+use axum::{extract::State, http::{HeaderMap, StatusCode}, Json};
+use mongodb::{
+    bson::{doc, Document},
+    options::{IndexOptions, ReplaceOptions},
+    IndexModel,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::{
+    adaptive_mechanics::{
+        discover_adaptive_schema, evaluate_adaptive_snapshot, AdaptiveMechanicsConfig,
+        AdaptiveRelationshipState, AdaptiveWindowSnapshot, InstrumentFeatureMetadata,
+        ProviderVariableCapability,
+    },
+    handlers::authenticated_owner_uid,
+    market_instrument::{InstrumentDefinition, MarketClass},
+    models::AppState,
+};
+
+async fn require_canonical_instrument(
+    state: &AppState,
+    metadata: &InstrumentFeatureMetadata,
+) -> Result<(), StatusCode> {
+    let document = state.market_instrument_definitions
+        .find_one(doc! {
+            "instrument_id": &metadata.instrument_id,
+            "venue_id": &metadata.venue_id,
+        }, None)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let definition: InstrumentDefinition = mongodb::bson::from_document(document)
+        .map_err(|_| StatusCode::CONFLICT)?;
+    definition.validate().map_err(|_| StatusCode::CONFLICT)?;
+    let expected_market_type = match definition.market_class {
+        MarketClass::Forex => "forex",
+        MarketClass::Equity | MarketClass::Etf => "stocks",
+        MarketClass::Future | MarketClass::Option | MarketClass::Forward | MarketClass::PerpetualSwap => "derivatives",
+        MarketClass::CryptoSpot => "crypto",
+        MarketClass::Index => "index",
+        MarketClass::Commodity => "commodity",
+        MarketClass::FixedIncome => "fixed_income",
+    };
+    if metadata.market_type != expected_market_type {
+        return Err(StatusCode::CONFLICT);
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct DiscoverAdaptiveSchemaRequest {
+    pub instrument: InstrumentFeatureMetadata,
+    pub provider_capabilities: Vec<ProviderVariableCapability>,
+}
+
+pub(super) async fn discover(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<DiscoverAdaptiveSchemaRequest>,
+) -> Result<Json<Value>, StatusCode> {
+    let owner_uid = authenticated_owner_uid(&state, &headers).await?;
+    // Discovery metadata must be anchored to the authoritative instrument registry;
+    // authenticated clients cannot invent venue or market classifications.
+    require_canonical_instrument(&state, &request.instrument).await?;
+    let schema = discover_adaptive_schema(
+        &request.instrument,
+        &request.provider_capabilities,
+    ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    let schema_value = serde_json::to_value(&schema)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let schemas = state.database.collection::<Document>("adaptive_mechanics_schemas");
+    let schema_index = IndexModel::builder()
+        .keys(doc! {
+            "owner_uid": 1_i32,
+            "instrument_id": 1_i32,
+            "venue_id": 1_i32,
+            "schema_fingerprint": 1_i32,
+        })
+        .options(IndexOptions::builder().unique(true).build())
+        .build();
+    schemas.create_index(schema_index, None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let schema_document = mongodb::bson::to_document(&schema)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let schema_filter = doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+    };
+    schemas.update_one(
+        schema_filter,
+        doc! {
+            "$setOnInsert": {
+                "owner_uid": &owner_uid,
+                "instrument_id": &schema.instrument_id,
+                "venue_id": &schema.venue_id,
+                "schema_fingerprint": &schema.schema_fingerprint,
+                "schema_version": 3_i32,
+                "lifecycle_status": "discovered",
+                "schema": schema_document,
+                "discovered_at_ms": now_ms,
+            },
+            "$set": { "last_discovered_at_ms": now_ms },
+        },
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let runs = state.database.collection::<Document>("adaptive_mechanics_discovery_runs");
+    runs.insert_one(doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+        "variable_count": schema.variables.len() as i64,
+        "discovery_mode": "provider_capability_instrument_intersection",
+        "discovered_at_ms": now_ms,
+    }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(json!({
+        "owner_uid": owner_uid,
+        "engine": "funspot-adaptive-mechanics-v1",
+        "schema_version": 3,
+        "discovery_mode": "provider_capability_instrument_intersection",
+        "preview_only": false,
+        "lifecycle_status": "discovered",
+        "persisted": true,
+        "execution_authorized": false,
+        "schema": schema_value
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ObserveAdaptiveWindowRequest {
+    pub instrument: InstrumentFeatureMetadata,
+    pub provider_capabilities: Vec<ProviderVariableCapability>,
+    pub snapshot: AdaptiveWindowSnapshot,
+    #[serde(default)]
+    pub config: Option<AdaptiveMechanicsConfig>,
+}
+
+/// Evaluate using relationships from earlier windows, then learn from the
+/// current completed window and persist only compact sufficient statistics.
+/// The order is intentional: today's window cannot train its own decision.
+pub(super) async fn observe(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ObserveAdaptiveWindowRequest>,
+) -> Result<Json<Value>, StatusCode> {
+    let owner_uid = authenticated_owner_uid(&state, &headers).await?;
+    require_canonical_instrument(&state, &request.instrument).await?;
+    let schema = discover_adaptive_schema(
+        &request.instrument,
+        &request.provider_capabilities,
+    ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    if request.snapshot.instrument_id != schema.instrument_id
+        || request.snapshot.venue_id != schema.venue_id
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    let collection = state.database.collection::<Document>("adaptive_mechanics_sessions");
+    let unique_key = IndexModel::builder()
+        .keys(doc! {
+            "owner_uid": 1_i32,
+            "instrument_id": 1_i32,
+            "venue_id": 1_i32,
+            "schema_fingerprint": 1_i32,
+        })
+        .options(IndexOptions::builder().unique(true).build())
+        .build();
+    collection.create_index(unique_key, None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let filter = doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+        "schema_version": 2_i32,
+    };
+    let stored = collection.find_one(filter.clone(), None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let (mut relationships, expected_revision, is_new) = if let Some(document) = stored {
+        let state_document = document.get_document("relationship_state")
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .clone();
+        let restored: AdaptiveRelationshipState = mongodb::bson::from_document(state_document)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if restored.schema_fingerprint != schema.schema_fingerprint {
+            return Err(StatusCode::CONFLICT);
+        }
+        let revision = document.get_i64("checkpoint_revision")
+            .or_else(|_| document.get_i32("checkpoint_revision").map(i64::from))
+            .map_err(|_| StatusCode::CONFLICT)?;
+        (restored, revision, false)
+    } else {
+        (
+            AdaptiveRelationshipState::new(&schema)
+                .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
+            0_i64,
+            true,
+        )
+    };
+
+    let config = request.config.unwrap_or_default();
+    let decision = evaluate_adaptive_snapshot(
+        &schema,
+        &relationships,
+        &request.snapshot,
+        &config,
+    ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+
+    // Empty schemas and windows with no valid observations are persisted as
+    // neutral checkpoints, but never advance the relationship learner.
+    if request.snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
+        relationships.observe_window(&schema, &request.snapshot)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    }
+
+    // Variable lifecycle is driven by measured coverage and prior completed
+    // windows, never by a requested trade direction.
+    let lifecycle_status = if schema.variables.is_empty() {
+        "discovered"
+    } else if decision.coverage < config.minimum_coverage {
+        "degraded"
+    } else if relationships.observations >= 2 {
+        "active"
+    } else {
+        "validating"
+    };
+    let schemas = state.database.collection::<Document>("adaptive_mechanics_schemas");
+    let lifecycle_filter = doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+    };
+    let previous_schema = schemas.find_one(lifecycle_filter.clone(), None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let previous_status = previous_schema.as_ref()
+        .and_then(|document| document.get_str("lifecycle_status").ok())
+        .unwrap_or("discovered")
+        .to_owned();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let superseded = if lifecycle_status == "active" {
+        schemas.update_many(
+            doc! {
+                "owner_uid": &owner_uid,
+                "instrument_id": &schema.instrument_id,
+                "venue_id": &schema.venue_id,
+                "schema_fingerprint": { "$ne": &schema.schema_fingerprint },
+                "lifecycle_status": "active",
+            },
+            doc! { "$set": {
+                "lifecycle_status": "retired",
+                "retired_at_ms": now_ms,
+                "retirement_reason": "superseded_by_validated_schema",
+                "updated_at_ms": now_ms,
+            }},
+            None,
+        ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.modified_count
+    } else {
+        0
+    };
+    let lifecycle_schema_document = mongodb::bson::to_document(&schema)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    schemas.update_one(
+        lifecycle_filter,
+        doc! { "$set": {
+            "schema_version": 3_i32,
+            "schema": lifecycle_schema_document,
+            "lifecycle_status": lifecycle_status,
+            "lifecycle_reason": &decision.reason,
+            "last_coverage": decision.coverage,
+            "last_observed_at_ms": now_ms,
+            "updated_at_ms": now_ms,
+        }},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if previous_status != lifecycle_status || superseded > 0 {
+        let events = state.database.collection::<Document>("adaptive_mechanics_lifecycle_events");
+        events.insert_one(doc! {
+            "owner_uid": &owner_uid,
+            "instrument_id": &schema.instrument_id,
+            "venue_id": &schema.venue_id,
+            "schema_fingerprint": &schema.schema_fingerprint,
+            "from_status": previous_status,
+            "to_status": lifecycle_status,
+            "reason": &decision.reason,
+            "superseded_schema_count": superseded as i64,
+            "event_time_ms": now_ms,
+        }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+
+    let schema_document = mongodb::bson::to_document(&schema)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let relationship_document = mongodb::bson::to_document(&relationships)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let checkpoint = doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+        "schema_version": 2_i32,
+        "schema": schema_document,
+        "relationship_state": relationship_document,
+        "last_window_end_ms": request.snapshot.event_time_cutoff_ms,
+        "checkpoint_revision": expected_revision.saturating_add(1),
+        "updated_at_ms": chrono::Utc::now().timestamp_millis(),
+    };
+    let write_filter = if is_new {
+        filter
+    } else {
+        let mut optimistic_filter = filter;
+        optimistic_filter.insert("checkpoint_revision", expected_revision);
+        optimistic_filter
+    };
+    let write_result = collection.replace_one(
+        write_filter,
+        checkpoint,
+        Some(ReplaceOptions::builder().upsert(is_new).build()),
+    ).await.map_err(|error| {
+        if error.to_string().contains("E11000") {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    })?;
+    if !is_new && write_result.matched_count != 1 {
+        return Err(StatusCode::CONFLICT);
+    }
+
+    let decision_value = serde_json::to_value(&decision)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(json!({
+        "owner_uid": owner_uid,
+        "engine": "funspot-adaptive-mechanics-v1",
+        "schema_version": 2,
+        "decision": decision_value,
+        "learner": {
+            "observations_after_update": relationships.observations,
+            "variable_count": schema.variables.len(),
+            "schema_fingerprint": schema.schema_fingerprint,
+            "last_window_end_ms": relationships.last_window_end_ms,
+            "lifecycle_status": lifecycle_status,
+            "lifecycle_reason": &decision.reason,
+            "superseded_schema_count": superseded
+        },
+        "raw_market_data_persisted": false,
+        "execution_authorized": false
+    })))
+}

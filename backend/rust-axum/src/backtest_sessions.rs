@@ -1,0 +1,1149 @@
+use crate::*;
+use axum::{body::to_bytes, response::Response};
+
+const DEFAULT_DURATION_MINUTES: i64 = 60;
+const MIN_DURATION_MINUTES: i64 = 1;
+const MAX_DURATION_MINUTES: i64 = 720;
+const CHECKPOINTS: i64 = 6;
+const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
+
+fn historical_provider_supported(provider: &str) -> bool {
+    matches!(provider, "binance_usdm" | "binance_spot" | "exness")
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct StartBacktestSession {
+    provider: String,
+    request: serde_json::Value,
+    #[serde(default)]
+    duration_minutes: Option<i64>,
+}
+
+fn session_filter(session_id: &str, owner_uid: &str) -> Document {
+    doc! { "session_id": session_id, "owner_uid": owner_uid }
+}
+
+pub(crate) async fn start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<StartBacktestSession>,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let requested_duration_minutes = input.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
+    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&requested_duration_minutes) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"duration_minutes must be a whole number between 1 and 720"
+        })));
+    }
+    // Saved Settings define the actual learning phase boundaries. A legacy
+    // equal-duration fallback is retained only for accounts without preferences.
+    let preferences: Collection<Document> = state.database.collection("trading_preferences");
+    let saved_preferences = match preferences.find_one(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "backtest learning phase settings lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest learning phase settings are unavailable"})));
+        }
+    };
+    let phase_durations_minutes: Vec<i64> = match saved_preferences.as_ref().and_then(|document| document.get_array("phase_durations_minutes").ok()) {
+        Some(values) => {
+            let parsed = values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>();
+            if parsed.len() != values.len() || parsed.is_empty() || parsed.len() > 24
+                || parsed.iter().any(|minutes| !(1..=720).contains(minutes))
+            {
+                return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved learning phases are invalid. Correct them in Settings before starting a backtest."})));
+            }
+            parsed
+        }
+        None => vec![requested_duration_minutes],
+    };
+    let duration_minutes = phase_durations_minutes.iter().sum::<i64>();
+    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"The total of saved learning phase durations must be between 1 and 720 minutes."
+        })));
+    }
+    let phase_durations_ms = phase_durations_minutes.iter().map(|minutes| minutes * 60 * 1_000).collect::<Vec<_>>();
+    let duration_ms = duration_minutes * 60 * 1_000;
+    let checkpoint_count = phase_durations_ms.len() as i64;
+    let checkpoint_interval_ms = phase_durations_ms[0];
+    let provider = input.provider.trim().to_ascii_lowercase();
+    if !historical_provider_supported(&provider) {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"unsupported historical stream provider; Binance Spot remains unavailable until its canonical CryptoSpot seven-variable live-parity profile is implemented"
+        })));
+    }
+    let Some(from_ms) = input.request.get("from_ms").and_then(serde_json::Value::as_i64) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.from_ms is required"})));
+    };
+    let Some(to_ms) = input.request.get("to_ms").and_then(serde_json::Value::as_i64) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.to_ms is required"})));
+    };
+    if from_ms <= 0 || to_ms <= from_ms || to_ms.saturating_sub(from_ms) < 60_000 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid historical range of at least one minute is required"})));
+    }
+    // Enforce one active autonomous backtest per owner at the database level.
+    // The read below is useful for a friendly response, but alone is racy when
+    // two start requests arrive concurrently on different Axum workers.
+    let active_owner_index = mongodb::IndexModel::builder()
+        .keys(doc! { "active_owner_uid": 1 })
+        .options(mongodb::options::IndexOptions::builder()
+            .unique(true)
+            .partial_filter_expression(doc! { "active_owner_uid": { "$type": "string" } })
+            .name("uq_backtest_active_owner".to_owned())
+            .build())
+        .build();
+    if let Err(error) = state.backtest_sessions.create_index(active_owner_index, None).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid,
+            "active backtest owner uniqueness constraint unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"backtest session concurrency control is unavailable; no session was started"
+        })));
+    }
+    match state.backtest_sessions.find_one(doc!{
+        "owner_uid": &owner_uid, "status": {"$in":["queued","running","recovering"]}
+    }, None).await {
+        Ok(Some(_)) => return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"an autonomous backtest session is already active"}))),
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"active backtest session lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})));
+        }
+        Ok(None) => {}
+    }
+    let session_id = mongodb::bson::oid::ObjectId::new().to_hex();
+    let worker_lease_token = mongodb::bson::oid::ObjectId::new().to_hex();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let request_bson = match mongodb::bson::to_bson(&input.request) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error.to_string()}))),
+    };
+    let document = doc! {
+        "session_id": &session_id, "owner_uid": &owner_uid, "active_owner_uid": &owner_uid, "provider": &provider,
+        "request": request_bson, "from_ms": from_ms, "to_ms": to_ms,
+        "status": "queued", "duration_minutes": duration_minutes,
+        "duration_ms": duration_ms, "checkpoint_interval_ms": checkpoint_interval_ms,
+        "checkpoint_index": 0_i64, "checkpoint_count": checkpoint_count,
+        "phase_durations_minutes": &phase_durations_minutes,
+        "phase_durations_ms": &phase_durations_ms,
+        "started_at_ms": now_ms, "next_checkpoint_at_ms": now_ms + checkpoint_interval_ms,
+        "created_at_ms": now_ms, "updated_at_ms": now_ms,
+        "checkpoints": mongodb::bson::Bson::Array(vec![]),
+        "latest_result": mongodb::bson::Bson::Null, "error": mongodb::bson::Bson::Null,
+        "live_orders_submitted": false, "real_account_mutations": false,
+        "worker_lease_expires_at_ms": now_ms + 90 * 1_000,
+        "worker_lease_token": &worker_lease_token
+    };
+    if let Err(error) = state.backtest_sessions.insert_one(document, None).await {
+        if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"an autonomous backtest session is already active"})));
+        }
+        tracing::error!(error=%error,session_id=%session_id,"backtest session insert failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})));
+    }
+    let worker_state = state.clone();
+    let worker_headers = backtest_worker_headers(&state, &owner_uid);
+    let worker_owner = owner_uid.clone();
+    let worker_session = session_id.clone();
+    tokio::spawn(async move {
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, duration_ms, phase_durations_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token).await;
+    });
+    (StatusCode::ACCEPTED, Json(serde_json::json!({
+        "session_id": session_id, "status":"queued", "duration_minutes":duration_minutes,
+        "duration_ms":duration_ms, "checkpoint_interval_ms":checkpoint_interval_ms, "checkpoint_count":checkpoint_count,
+        "phase_durations_minutes":phase_durations_minutes
+    })))
+}
+
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CancelBacktestSession {
+    session_id: String,
+}
+
+/// Owner-scoped cooperative cancellation; the worker observes this durable flag.
+pub(crate) async fn cancel(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<CancelBacktestSession>,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let session_id = input.session_id.trim();
+    if session_id.is_empty() || session_id.len() > 64 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"valid session_id is required"})));
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    match state.backtest_sessions.update_one(
+        doc!{"session_id":session_id,"owner_uid":&owner_uid,"status":{"$in":["queued","running","recovering"]}},
+        doc!{"$set":{"cancel_requested":true,"cancel_requested_at_ms":now,"updated_at_ms":now}},
+        None
+    ).await {
+        Ok(result) if result.matched_count == 1 => (
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({"session_id":session_id,"status":"cancelling","cancel_requested":true}))
+        ),
+        Ok(_) => match state.backtest_sessions.find_one(doc!{"session_id":session_id,"owner_uid":&owner_uid}, None).await {
+            Ok(Some(document)) => (StatusCode::CONFLICT, Json(serde_json::json!({
+                "session_id":session_id,"status":document.get_str("status").unwrap_or("unknown"),
+                "error":"Backtest is no longer active and cannot be cancelled."
+            }))),
+            Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"backtest session not found"}))),
+            Err(error) => {
+                tracing::error!(error=%error,session_id,"backtest cancellation lookup failed");
+                (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})))
+            }
+        },
+        Err(error) => {
+            tracing::error!(error=%error,session_id,"backtest cancellation request failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest cancellation could not be recorded"})))
+        }
+    }
+}
+
+async fn cancellation_requested(state: &AppState, filter: &Document, lease_token: &str) -> bool {
+    matches!(state.backtest_sessions.find_one(doc!{
+        "session_id":filter.get_str("session_id").unwrap_or_default(),
+        "owner_uid":filter.get_str("owner_uid").unwrap_or_default(),
+        "worker_lease_token":lease_token,"cancel_requested":true,
+        "status":{"$in":["queued","running","recovering"]}
+    },None).await, Ok(Some(_)))
+}
+
+async fn finish_cancelled(state: &AppState, filter: &Document, lease_token: &str) {
+    let now = chrono::Utc::now().timestamp_millis();
+    if let Err(error) = state.backtest_sessions.update_one(doc!{
+        "session_id":filter.get_str("session_id").unwrap_or_default(),
+        "owner_uid":filter.get_str("owner_uid").unwrap_or_default(),
+        "worker_lease_token":lease_token,"cancel_requested":true,
+        "status":{"$in":["queued","running","recovering"]}
+    },doc!{"$set":{
+        "status":"cancelled","active_owner_uid":mongodb::bson::Bson::Null,
+        "worker_lease_expires_at_ms":0_i64,"updated_at_ms":now
+    }},None).await {
+        tracing::error!(error=%error,"cancelled backtest status could not be persisted");
+    }
+}
+
+async fn wait_for_cancellation(state: &AppState, filter: &Document, lease_token: &str) {
+    loop {
+        if cancellation_requested(state, filter, lease_token).await { return; }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+}
+
+pub(crate) async fn get_active(
+    State(state): State<AppState>, headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    match state.backtest_sessions.find_one(
+        doc!{"owner_uid":&owner_uid,"status":{"$in":["queued","running","recovering"]}},
+        Some(mongodb::options::FindOneOptions::builder().sort(doc!{"created_at_ms":-1}).build())
+    ).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            (StatusCode::OK, Json(mongodb::bson::from_document::<serde_json::Value>(document)
+                .unwrap_or_else(|_|serde_json::json!({"error":"stored backtest session is invalid"}))))
+        }
+        Ok(None) => (StatusCode::OK, Json(serde_json::Value::Null)),
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"active backtest session lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})))
+        }
+    }
+}
+
+pub(crate) async fn list(
+    State(state): State<AppState>, headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let options = mongodb::options::FindOptions::builder()
+        .sort(doc!{"created_at_ms": -1})
+        .limit(50)
+        .build();
+    let mut cursor = match state.backtest_sessions.find(doc!{"owner_uid": &owner_uid}, Some(options)).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "backtest session history lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})));
+        }
+    };
+    let mut items = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document)) => {
+                document.remove("_id");
+                match mongodb::bson::from_document::<serde_json::Value>(document) {
+                    Ok(value) => items.push(value),
+                    Err(error) => tracing::warn!(error=%error, "skipping invalid stored backtest session"),
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "backtest session history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session history unavailable"})));
+            }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"count":items.len()})))
+}
+
+pub(crate) async fn get(
+    State(state): State<AppState>, headers: HeaderMap, Path(session_id): Path<String>,
+) -> impl IntoResponse {
+    let owner_uid = match handlers::authenticated_owner_uid(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    match state.backtest_sessions.find_one(session_filter(&session_id, &owner_uid), None).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            (StatusCode::OK, Json(mongodb::bson::from_document::<serde_json::Value>(document)
+                .unwrap_or_else(|_|serde_json::json!({"error":"stored backtest session is invalid"}))))
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"backtest session not found"}))),
+        Err(error) => {
+            tracing::error!(error=%error,session_id=%session_id,"backtest session read failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest session storage unavailable"})))
+        }
+    }
+}
+
+async fn run_provider(
+    state: AppState, headers: HeaderMap, provider: &str, mut request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let response: Response = match provider {
+        "binance_usdm" => {
+            let input: crate::binance_historical_stream::BinanceUsdMStatePacedBacktestRequest =
+                serde_json::from_value(request).map_err(|error|error.to_string())?;
+            crate::binance_historical_stream::run_binance_usdm_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+        }
+        "binance_spot" => {
+            let input: crate::binance_spot_historical_stream::BinanceSpotStatePacedBacktestRequest =
+                serde_json::from_value(request).map_err(|error|error.to_string())?;
+            crate::binance_spot_historical_stream::run_binance_spot_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+        }
+        "exness" => {
+            let input: crate::exness_api::ExnessStatePacedBacktestRequest =
+                serde_json::from_value(request).map_err(|error|error.to_string())?;
+            crate::exness_api::run_exness_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+        }
+        _ => return Err("unsupported historical stream provider".into()),
+    };
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await.map_err(|error|error.to_string())?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error|format!("provider returned invalid JSON ({status}): {error}"))?;
+    if !status.is_success() {
+        return Err(value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned());
+    }
+
+    validate_checkpoint_result(&value)?;
+    Ok(value)
+}
+
+/// Compare each independently persisted learner phase with the previous
+/// successful phase. Relationship matrices are never averaged or overwritten:
+/// every phase remains available for audit and walk-forward validation.
+fn compare_phase_weight_snapshots(
+    checkpoints: &[serde_json::Value],
+    current_snapshot: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    let mut phases = checkpoints.iter()
+        .filter(|item| item.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
+        .filter_map(|item| item.get("learning_snapshot").filter(|value| value.is_object()))
+        .collect::<Vec<_>>();
+    if let Some(snapshot) = current_snapshot.filter(|value| value.is_object()) {
+        phases.push(snapshot);
+    }
+
+    let mut comparisons = Vec::new();
+    let mut all_stable = phases.len() >= 2;
+    let mut minimum_sample_coverage: f64 = 1.0;
+    // Compare every phase pair, not just the latest phase against its
+    // immediate predecessor, so slow cumulative drift cannot be hidden.
+    for left_index in 0..phases.len() {
+      for right_index in (left_index + 1)..phases.len() {
+        let left = phases[left_index];
+        let right = phases[right_index];
+        let same_schema = left.get("schema_fingerprint") == right.get("schema_fingerprint");
+        let left_matrix = left.get("learned_relationship_weights").and_then(serde_json::Value::as_array);
+        let right_matrix = right.get("learned_relationship_weights").and_then(serde_json::Value::as_array);
+        let left_counts = left.get("pair_counts").and_then(serde_json::Value::as_array);
+        let right_counts = right.get("pair_counts").and_then(serde_json::Value::as_array);
+        let mut absolute_deltas = Vec::new();
+        let mut attention_deltas = Vec::new();
+        let mut supported_pairs = 0usize;
+        let mut total_pairs = 0usize;
+        if same_schema {
+            if let (Some(a), Some(b), Some(ac), Some(bc)) = (left_matrix, right_matrix, left_counts, right_counts) {
+                if a.len() == b.len() && ac.len() == bc.len() {
+                    for row in 0..a.len() {
+                        let (Some(ar), Some(br)) = (a[row].as_array(), b[row].as_array()) else { continue };
+                        if ar.len() != br.len() { continue; }
+                        for col in 0..ar.len() {
+                            total_pairs += 1;
+                            let count_a = ac.get(row * ar.len() + col).and_then(serde_json::Value::as_u64).unwrap_or(0);
+                            let count_b = bc.get(row * ar.len() + col).and_then(serde_json::Value::as_u64).unwrap_or(0);
+                            if count_a >= 2 && count_b >= 2 {
+                                supported_pairs += 1;
+                                if let (Some(x), Some(y)) = (ar[col].as_f64(), br[col].as_f64()) {
+                                    if x.is_finite() && y.is_finite() {
+                                        absolute_deltas.push((x-y).abs());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if same_schema {
+            let left_attention = left.get("latest_attention_weights").and_then(serde_json::Value::as_array);
+            let right_attention = right.get("latest_attention_weights").and_then(serde_json::Value::as_array);
+            if let (Some(a), Some(b)) = (left_attention, right_attention) {
+                if a.len() == b.len() {
+                    for row in 0..a.len() {
+                        let (Some(ar), Some(br)) = (a[row].as_array(), b[row].as_array()) else { continue };
+                        if ar.len() != br.len() { continue; }
+                        for col in 0..ar.len() {
+                            if let (Some(x), Some(y)) = (ar[col].as_f64(), br[col].as_f64()) {
+                                if x.is_finite() && y.is_finite() { attention_deltas.push((x-y).abs()); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let sample_coverage = if total_pairs == 0 { 0.0 } else { supported_pairs as f64 / total_pairs as f64 };
+        minimum_sample_coverage = minimum_sample_coverage.min(sample_coverage);
+        let mean_absolute_drift = if absolute_deltas.is_empty() { 1.0 }
+            else { absolute_deltas.iter().sum::<f64>() / absolute_deltas.len() as f64 };
+        let max_absolute_drift = absolute_deltas.iter().copied().fold(0.0_f64, f64::max);
+        let mean_attention_drift = if attention_deltas.is_empty() { 1.0 }
+            else { attention_deltas.iter().sum::<f64>() / attention_deltas.len() as f64 };
+        let stable = same_schema && sample_coverage >= 0.80
+            && mean_absolute_drift <= 0.15 && mean_attention_drift <= 0.15;
+        all_stable &= stable;
+        comparisons.push(serde_json::json!({
+            "from_phase": left_index + 1,
+            "to_phase": right_index + 1,
+            "same_schema": same_schema,
+            "compared_relationships": absolute_deltas.len(),
+            "sample_coverage": sample_coverage,
+            "mean_absolute_relationship_drift": mean_absolute_drift,
+            "max_absolute_relationship_drift": max_absolute_drift,
+            "compared_attention_weights": attention_deltas.len(),
+            "mean_absolute_attention_drift": mean_attention_drift,
+            "stable": stable
+        }));
+      }
+    }
+    serde_json::json!({
+        "comparison_version": 1,
+        "phase_count": phases.len(),
+        "comparisons": comparisons,
+        "minimum_sample_coverage": if phases.len() < 2 { 0.0 } else { minimum_sample_coverage },
+        "weights_stable": all_stable,
+        // Stability is necessary, not sufficient. This session does not provide
+        // an untouched holdout set or independent approval to promote weights.
+        "live_promotion": "blocked_until_independent_out_of_sample_validation"
+    })
+}
+
+/// Persist every phase as its own insert-once MongoDB document. The
+/// deterministic _id makes recovery/retries idempotent and prevents a later
+/// phase from overwriting an earlier phase's learner weights.
+async fn persist_phase_weight_snapshot_once(
+    collection: &mongodb::Collection<Document>,
+    owner_uid: &str,
+    session_id: &str,
+    phase_index: i64,
+    run_id: &str,
+    snapshot: &serde_json::Value,
+) -> Result<(), String> {
+    if owner_uid.trim().is_empty() || session_id.trim().is_empty()
+        || phase_index <= 0 || run_id.trim().is_empty() || !snapshot.is_object()
+    {
+        return Err("phase weight persistence identity or snapshot is invalid".to_owned());
+    }
+    let id = format!("{owner_uid}:{session_id}:{phase_index}");
+    let snapshot_bson = mongodb::bson::to_bson(snapshot)
+        .map_err(|error| format!("phase weight snapshot serialization failed: {error}"))?;
+    let filter = doc! { "_id": &id };
+    let insert = doc! {
+        "_id": &id,
+        "owner_uid": owner_uid,
+        "session_id": session_id,
+        "phase_index": phase_index,
+        "run_id": run_id,
+        "learning_snapshot": snapshot_bson.clone(),
+        "created_at_ms": chrono::Utc::now().timestamp_millis()
+    };
+    collection.update_one(
+        filter.clone(),
+        doc! { "$setOnInsert": insert },
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|error| format!("phase weight snapshot insert failed: {error}"))?;
+    let stored = collection.find_one(filter, None).await
+        .map_err(|error| format!("phase weight snapshot verification failed: {error}"))?
+        .ok_or_else(|| "phase weight snapshot disappeared after persistence".to_owned())?;
+    if stored.get("learning_snapshot") != Some(&snapshot_bson)
+        || stored.get_str("owner_uid").ok() != Some(owner_uid)
+        || stored.get_str("session_id").ok() != Some(session_id)
+        || stored.get_i64("phase_index").ok() != Some(phase_index)
+        || stored.get_str("run_id").ok() != Some(run_id)
+    {
+        return Err(format!("phase {phase_index} conflicts with an earlier persisted learner snapshot"));
+    }
+    Ok(())
+}
+
+/// Build the single terminal context that binds every persisted phase to
+/// the final replay result. Full learner matrices remain in the ordered
+/// checkpoints and the insert-once backtest_phase_weights collection; this
+/// summary points to those durable phase records without duplicating them.
+fn build_final_session_context(
+    session_id: &str,
+    checkpoints: &[serde_json::Value],
+    latest_result: &serde_json::Value,
+    phase_comparison: &serde_json::Value,
+) -> serde_json::Value {
+    let phases = checkpoints.iter().filter_map(|phase| {
+        let index = phase.get("index")?.as_i64()?;
+        Some(serde_json::json!({
+            "phase_index": index,
+            "status": phase.get("status").cloned().unwrap_or(serde_json::Value::Null),
+            "run_id": phase.get("run_id").cloned().unwrap_or(serde_json::Value::Null),
+            "historical_to_ms": phase.get("historical_to_ms").cloned().unwrap_or(serde_json::Value::Null),
+            "learning_snapshot_persisted": phase.get("learning_snapshot").is_some_and(serde_json::Value::is_object),
+            "phase_weight_record": format!("{session_id}:{index}")
+        }))
+    }).collect::<Vec<_>>();
+    let expected = checkpoints.len();
+    let all_phases_evaluated = expected > 0
+        && phases.len() == expected
+        && checkpoints.iter().all(|phase| phase.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
+        && checkpoints.iter().all(|phase| phase.get("learning_snapshot").is_some_and(serde_json::Value::is_object));
+    let execution = latest_result.get("execution").cloned().unwrap_or(serde_json::Value::Null);
+    serde_json::json!({
+        "context_version": 1,
+        "session_id": session_id,
+        "phase_count": expected,
+        "all_phases_evaluated": all_phases_evaluated,
+        "phases": phases,
+        "final_historical_range": {
+            "from_ms": latest_result.pointer("/run/from_ms").cloned().unwrap_or(serde_json::Value::Null),
+            "to_ms": latest_result.pointer("/run/to_ms").cloned().unwrap_or(serde_json::Value::Null)
+        },
+        "final_metrics": {
+            "events_processed": latest_result.get("events_processed").cloned().unwrap_or(serde_json::Value::Null),
+            "windows_processed": latest_result.get("windows_processed").cloned().unwrap_or(serde_json::Value::Null),
+            "valid_windows": latest_result.get("valid_windows").cloned().unwrap_or(serde_json::Value::Null),
+            "execution": execution
+        },
+        "phase_weight_comparison": phase_comparison,
+        "promotion": {
+            "status": "blocked_pending_independent_out_of_sample_validation_and_explicit_authorization",
+            "live_trading_authorized": false,
+            "real_orders_submitted": false
+        }
+    })
+}
+
+fn compact_result(value: &serde_json::Value) -> serde_json::Value {
+    let mut result = value.clone();
+    if let Some(object) = result.as_object_mut() {
+        if let Some(decisions) = object.get_mut("decisions").and_then(serde_json::Value::as_array_mut) {
+            if decisions.len() > 100 { *decisions = decisions.split_off(decisions.len()-100); }
+        }
+        if let Some(execution) = object.get_mut("execution").and_then(serde_json::Value::as_object_mut) {
+            if let Some(fills) = execution.get_mut("fills").and_then(serde_json::Value::as_array_mut) {
+                if fills.len() > 500 { *fills = fills.split_off(fills.len()-500); }
+            }
+            if let Some(curve) = execution.get_mut("equity_curve").and_then(serde_json::Value::as_array_mut) {
+                if curve.len() > 500 { *curve = curve.split_off(curve.len()-500); }
+            }
+        }
+    }
+    result
+}
+
+fn phase_elapsed_ms(phase_durations_ms: &[i64], completed_phases: usize) -> i64 {
+    phase_durations_ms.iter().take(completed_phases).sum()
+}
+
+struct SessionLeaseHeartbeat(tokio::task::JoinHandle<()>);
+impl Drop for SessionLeaseHeartbeat {
+    fn drop(&mut self) { self.0.abort(); }
+}
+
+async fn run_session(
+    state: AppState, headers: HeaderMap, owner_uid: String, session_id: String,
+    provider: String, request: serde_json::Value, from_ms: i64, to_ms: i64,
+    duration_ms: i64, phase_durations_ms: Vec<i64>,
+    completed_checkpoint: i64, started_at_ms: i64,
+    mut checkpoints: Vec<serde_json::Value>, mut latest_result: serde_json::Value,
+    worker_lease_token: String,
+) {
+    let filter = session_filter(&session_id, &owner_uid);
+    let heartbeat_state = state.clone();
+    let heartbeat_filter = filter.clone();
+    let heartbeat_lease_token = worker_lease_token.clone();
+    let _lease_heartbeat = SessionLeaseHeartbeat(tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let now = chrono::Utc::now().timestamp_millis();
+            match heartbeat_state.backtest_sessions.update_one(
+                doc!{ "session_id": heartbeat_filter.get_str("session_id").unwrap_or_default(),
+                      "owner_uid": heartbeat_filter.get_str("owner_uid").unwrap_or_default(),
+                      "status":{"$in":["queued","running","recovering"]},
+                      "worker_lease_token": &heartbeat_lease_token },
+                doc!{"$set":{"worker_lease_expires_at_ms":now+90*1_000,"updated_at_ms":now}},None
+            ).await {
+                Ok(result) if result.matched_count == 1 => {}
+                Ok(_) => {
+                    tracing::warn!("autonomous backtest worker lost its lease; stopping stale worker");
+                    break;
+                }
+                Err(error) => tracing::error!(error=%error,"autonomous backtest session lease heartbeat failed"),
+            }
+        }
+    }));
+    let started = started_at_ms;
+    let claimed = state.backtest_sessions.update_one(
+        doc! { "session_id": &session_id, "owner_uid": &owner_uid,
+               "worker_lease_token": &worker_lease_token,
+               "status": { "$in": ["queued", "running", "recovering"] } },
+        doc!{"$set":{
+            "status":"running","started_at_ms":started,"updated_at_ms":chrono::Utc::now().timestamp_millis(),
+            "worker_instance":std::env::var("RENDER_INSTANCE_ID").unwrap_or_else(|_|"single-instance".into())
+        }},None
+    ).await;
+    if !matches!(claimed, Ok(ref result) if result.matched_count == 1) {
+        tracing::warn!(session_id=%session_id, "autonomous backtest worker could not confirm its lease; exiting");
+        return;
+    }
+    if cancellation_requested(&state, &filter, &worker_lease_token).await {
+        finish_cancelled(&state, &filter, &worker_lease_token).await;
+        return;
+    }
+    let checkpoint_count = phase_durations_ms.len() as i64;
+    for checkpoint in (completed_checkpoint + 1)..=checkpoint_count {
+        let elapsed_at_checkpoint = phase_elapsed_ms(&phase_durations_ms, checkpoint as usize);
+        let due = started.saturating_add(elapsed_at_checkpoint);
+        let now = chrono::Utc::now().timestamp_millis();
+        if due > now {
+            tokio::select! {
+                _ = tokio::time::sleep(std::time::Duration::from_millis((due-now) as u64)) => {},
+                _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                    finish_cancelled(&state, &filter, &worker_lease_token).await;
+                    return;
+                }
+            }
+        }
+        if cancellation_requested(&state, &filter, &worker_lease_token).await {
+            finish_cancelled(&state, &filter, &worker_lease_token).await;
+            return;
+        }
+        let cutoff = if checkpoint == checkpoint_count { to_ms } else {
+            from_ms.saturating_add(((to_ms-from_ms) as i128 * elapsed_at_checkpoint as i128 / duration_ms.max(1) as i128) as i64)
+        };
+        // Rebuild each checkpoint from the ORIGINAL historical start through this
+        // checkpoint's cutoff. This is intentional: the state-paced runner rebuilds
+        // its rolling windows and adaptive relationship learner in strict event-time
+        // order, so every checkpoint contains cumulative learning from all prior
+        // historical observations. Advancing from the previous cutoff would reset
+        // warm-up and discard earlier learner evidence. Full-prefix replay is
+        // deterministic and lets a recovered worker reconstruct the same state.
+        let mut checkpoint_request = request.clone();
+        if let Some(object) = checkpoint_request.as_object_mut() {
+            object.insert("from_ms".into(), serde_json::json!(from_ms));
+            object.insert("to_ms".into(), serde_json::json!(cutoff));
+        }
+        let mut checkpoint_headers = headers.clone();
+        if checkpoint == checkpoint_count {
+            checkpoint_headers.insert("x-qoin-backtest-persist-fills", axum::http::HeaderValue::from_static("true"));
+        }
+        // Retry transient provider/network failures without advancing the durable
+        // checkpoint. A failed HTTP replay is not evidence of "no trading edge".
+        let mut attempt = Err("provider replay was not attempted".to_owned());
+        for retry in 0..3 {
+            let provider_future = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone());
+            tokio::pin!(provider_future);
+            attempt = tokio::select! {
+                result = &mut provider_future => result,
+                _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                    finish_cancelled(&state, &filter, &worker_lease_token).await;
+                    return;
+                }
+            };
+            if attempt.is_ok() { break; }
+            if retry < 2 {
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(2_u64.pow(retry))) => {},
+                    _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                        finish_cancelled(&state, &filter, &worker_lease_token).await;
+                        return;
+                    }
+                }
+            }
+        }
+        // A provider response can win the same poll interval as a cancel request.
+        // Re-check before making that response a durable checkpoint.
+        if cancellation_requested(&state, &filter, &worker_lease_token).await {
+            finish_cancelled(&state, &filter, &worker_lease_token).await;
+            return;
+        }
+        let completed_at = chrono::Utc::now().timestamp_millis();
+        match attempt {
+            Ok(value) => {
+                let result = compact_result(&value);
+                let run_id = value.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default();
+                let events = value.get("events_processed").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let windows = value.get("windows_processed").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let valid_windows = value.get("valid_windows").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let fills = value.pointer("/execution/fills_total").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let pnl = value.pointer("/execution/net_pnl").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let learning_snapshot = value.get("adaptive_learning_snapshot").cloned();
+                let Some(snapshot) = learning_snapshot.as_ref() else {
+                    tracing::error!(session_id=%session_id, checkpoint, "provider result omitted its required adaptive learner snapshot");
+                    let _ = state.backtest_sessions.update_one(
+                        filter.clone(),
+                        doc! { "$set": {
+                            "status":"failed",
+                            "error":"provider result omitted its required adaptive learner snapshot",
+                            "active_owner_uid":mongodb::bson::Bson::Null,
+                            "worker_lease_expires_at_ms":0_i64,
+                            "updated_at_ms":completed_at
+                        } }, None
+                    ).await;
+                    return;
+                };
+                let phase_collection = state.database.collection::<Document>("backtest_phase_weights");
+                if let Err(error) = persist_phase_weight_snapshot_once(
+                    &phase_collection, &owner_uid, &session_id, checkpoint, run_id, snapshot,
+                ).await {
+                    tracing::error!(error=%error, session_id=%session_id, checkpoint, "phase learner snapshot could not be durably persisted");
+                    let _ = state.backtest_sessions.update_one(
+                        filter.clone(),
+                        doc! { "$set": {
+                            "status":"failed",
+                            "error":&error,
+                            "active_owner_uid":mongodb::bson::Bson::Null,
+                            "worker_lease_expires_at_ms":0_i64,
+                            "updated_at_ms":completed_at
+                        } }, None
+                    ).await;
+                    return;
+                }
+                let weight_comparison = compare_phase_weight_snapshots(&checkpoints, learning_snapshot.as_ref());
+                checkpoints.push(serde_json::json!({
+                    "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
+                    "status":"evaluated","run_id":run_id,"events_processed":events,
+                    "windows_processed":windows,"valid_windows":valid_windows,
+                    "simulated_fills":fills,"net_pnl":pnl,
+                    "learning_snapshot":learning_snapshot,
+                    "weight_comparison":weight_comparison
+                }));
+                latest_result = result;
+            }
+            Err(error) => {
+                checkpoints.push(serde_json::json!({
+                    "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
+                    "status":"failed","attempts":3,"error":error
+                }));
+                let checkpoint_bson = mongodb::bson::to_bson(&checkpoints)
+                    .unwrap_or(mongodb::bson::Bson::Array(vec![]));
+                let result_bson = mongodb::bson::to_bson(&latest_result)
+                    .unwrap_or(mongodb::bson::Bson::Null);
+                if let Err(persist_error) = state.backtest_sessions.update_one(
+                    doc! { "session_id": &session_id, "owner_uid": &owner_uid,
+                           "worker_lease_token": &worker_lease_token,
+                           "status": { "$in": ["queued", "running", "recovering"] } },
+                    doc! { "$set": {
+                        "status":"failed",
+                        "error": &error,
+                        "checkpoint_index": checkpoint - 1,
+                        "checkpoints": checkpoint_bson,
+                        "latest_result": result_bson,
+                        "active_owner_uid": mongodb::bson::Bson::Null,
+                        "worker_lease_expires_at_ms": 0_i64,
+                        "updated_at_ms": completed_at
+                    } }, None
+                ).await {
+                    tracing::error!(error=%persist_error, session_id=%session_id, checkpoint,
+                        "failed backtest checkpoint could not be persisted");
+                }
+                return;
+            }
+        }
+        let checkpoint_bson = mongodb::bson::to_bson(&checkpoints).unwrap_or(mongodb::bson::Bson::Array(vec![]));
+        let result_bson = mongodb::bson::to_bson(&latest_result).unwrap_or(mongodb::bson::Bson::Null);
+        let phase_comparison = compare_phase_weight_snapshots(&checkpoints, None);
+        let phase_comparison_bson = mongodb::bson::to_bson(&phase_comparison)
+            .unwrap_or(mongodb::bson::Bson::Null);
+        let final_context = if checkpoint == checkpoint_count {
+            Some(build_final_session_context(&session_id, &checkpoints, &latest_result, &phase_comparison))
+        } else {
+            None
+        };
+        let final_context_bson = final_context.as_ref()
+            .and_then(|value| mongodb::bson::to_bson(value).ok())
+            .unwrap_or(mongodb::bson::Bson::Null);
+        let update = state.backtest_sessions.update_one(
+            doc! { "session_id": &session_id, "owner_uid": &owner_uid,
+                   "worker_lease_token": &worker_lease_token,
+                   "cancel_requested": { "$ne": true },
+                   "status": { "$in": ["queued", "running", "recovering"] } },
+            doc!{"$set":{
+            "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add(elapsed_at_checkpoint + phase_durations_ms[checkpoint as usize]) } else { started+duration_ms },
+            "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
+            "phase_weight_comparison":phase_comparison_bson,
+            "final_context":final_context_bson,
+            "final_context_version":if checkpoint==checkpoint_count {1_i64} else {0_i64},
+            "status":if checkpoint==checkpoint_count {"completed"} else {"running"},
+            "active_owner_uid":if checkpoint==checkpoint_count {mongodb::bson::Bson::Null} else {mongodb::bson::Bson::String(owner_uid.clone())},
+            "worker_lease_expires_at_ms":completed_at+90*1_000
+        }},None).await;
+        match update {
+            Ok(result) if result.matched_count == 1 => {}
+            Ok(_) => {
+                if cancellation_requested(&state, &filter, &worker_lease_token).await {
+                    finish_cancelled(&state, &filter, &worker_lease_token).await;
+                } else {
+                    tracing::warn!(session_id=%session_id, checkpoint, "autonomous backtest worker lost its lease before checkpoint persistence");
+                }
+                return;
+            }
+            Err(error) => {
+                tracing::error!(error=%error,session_id=%session_id,checkpoint,"backtest session checkpoint persistence failed");
+                return;
+            }
+        }
+    }
+    if latest_result.is_null() {
+        let _ = state.backtest_sessions.update_one(
+            doc! { "session_id": &session_id, "owner_uid": &owner_uid,
+                   "worker_lease_token": &worker_lease_token },
+            doc!{"$set":{
+            "status":"failed","error":"no checkpoint produced a valid provider replay",
+            "active_owner_uid":mongodb::bson::Bson::Null,
+            "updated_at_ms":chrono::Utc::now().timestamp_millis(),
+            "worker_lease_expires_at_ms":0_i64
+        }},None).await;
+    }
+}
+
+
+fn backtest_worker_headers(state: &AppState, owner_uid: &str) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if let Ok(value) = state.auth_secret.parse() { headers.insert("x-qoin-backtest-worker", value); }
+    if let Ok(value) = owner_uid.parse() { headers.insert("x-qoin-backtest-owner", value); }
+    headers
+}
+
+pub(crate) async fn resume_active_sessions(state: AppState) {
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut cursor = match state.backtest_sessions.find(doc!{
+        "status":{"$in":["queued","running","recovering"]},
+        "worker_lease_expires_at_ms":{"$lte":now}
+    },None).await {
+        Ok(cursor) => cursor,
+        Err(error) => { tracing::error!(error=%error,"autonomous backtest session recovery query failed"); return; }
+    };
+    while let Some(mut document) = match cursor.try_next().await {
+        Ok(value) => value,
+        Err(error) => { tracing::error!(error=%error,"autonomous backtest session recovery cursor failed"); return; }
+    } {
+        let session_id=document.get_str("session_id").unwrap_or_default().to_owned();
+        let owner_uid=document.get_str("owner_uid").unwrap_or_default().to_owned();
+        let provider=document.get_str("provider").unwrap_or_default().to_owned();
+        let from_ms=document.get_i64("from_ms").unwrap_or_default();
+        let to_ms=document.get_i64("to_ms").unwrap_or_default();
+        let completed=document.get_i64("checkpoint_index").unwrap_or_default();
+        let duration_ms=document.get_i64("duration_ms").unwrap_or(DEFAULT_DURATION_MINUTES*60*1_000);
+        let checkpoint_count=document.get_i64("checkpoint_count").unwrap_or(CHECKPOINTS);
+        let phase_durations_ms=document.get_array("phase_durations_ms").ok()
+            .map(|values| values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>())
+            .filter(|values| values.len() == checkpoint_count as usize && !values.is_empty())
+            .unwrap_or_else(|| {
+                let base = duration_ms / CHECKPOINTS;
+                let mut values = vec![base; CHECKPOINTS as usize];
+                if let Some(last) = values.last_mut() { *last = duration_ms - base * (CHECKPOINTS - 1); }
+                values
+            });
+        let started=document.get_i64("started_at_ms").unwrap_or(now);
+        let request=match document.remove("request").and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok()) {
+            Some(value)=>value,None=>{tracing::error!(session_id,"persisted backtest session request is invalid");continue;}
+        };
+        let checkpoints=document.remove("checkpoints")
+            .and_then(|value|mongodb::bson::from_bson::<Vec<serde_json::Value>>(value).ok())
+            .unwrap_or_default();
+        let latest_result=document.remove("latest_result")
+            .and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok())
+            .unwrap_or(serde_json::Value::Null);
+        if session_id.is_empty() || owner_uid.is_empty() || !(1..=24).contains(&checkpoint_count)
+            || phase_durations_ms.len() != checkpoint_count as usize
+            || phase_durations_ms.iter().any(|duration| *duration <= 0)
+            || phase_durations_ms.iter().sum::<i64>() != duration_ms
+            || !(0..=checkpoint_count).contains(&completed)
+            || !(MIN_DURATION_MINUTES*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
+            || from_ms<=0 || to_ms<=from_ms || !historical_provider_supported(&provider) {
+            tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
+            continue;
+        }
+        let lease_until=now+90*1_000;
+        let worker_lease_token = mongodb::bson::oid::ObjectId::new().to_hex();
+        let claim=state.backtest_sessions.update_one(doc!{
+            "session_id":&session_id,"owner_uid":&owner_uid,
+            "status":{"$in":["queued","running","recovering"]},
+            "worker_lease_expires_at_ms":{"$lte":now}
+        },doc!{"$set":{
+            "status":"recovering","worker_lease_expires_at_ms":lease_until,
+            "worker_lease_token": &worker_lease_token,"updated_at_ms":now
+        }},None).await;
+        match claim {
+            Ok(result) if result.modified_count==1 => {
+                let worker_state=state.clone();
+                let worker_headers=backtest_worker_headers(&state,&owner_uid);
+                tokio::spawn(async move {
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,duration_ms,phase_durations_ms,completed,started,checkpoints,latest_result,worker_lease_token).await;
+                });
+            }
+            Ok(_) => {}
+            Err(error) => tracing::error!(error=%error,session_id,"autonomous backtest recovery lease claim failed"),
+        }
+    }
+}
+
+pub(crate) fn spawn_recovery_worker(state: AppState) {
+    tokio::spawn(async move {
+        loop {
+            resume_active_sessions(state.clone()).await;
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
+    });
+}
+
+
+/// Validate the provider contract before a checkpoint can become durable success.
+/// A successful HTTP response with no usable evaluation windows is not a backtest.
+fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
+    let run_id = value.pointer("/run/run_id").and_then(serde_json::Value::as_str)
+        .filter(|id| !id.trim().is_empty());
+    let events_processed = value.get("events_processed").and_then(serde_json::Value::as_u64);
+    let windows_processed = value.get("windows_processed").and_then(serde_json::Value::as_u64);
+    let valid_windows = value.get("valid_windows").and_then(serde_json::Value::as_u64);
+    let execution = value.get("execution").and_then(serde_json::Value::as_object);
+    let simulated_only = execution.and_then(|item| item.get("mode"))
+        .and_then(serde_json::Value::as_str) == Some("simulated_only");
+    let orders_submitted = execution.and_then(|item| item.get("orders_submitted"))
+        .and_then(serde_json::Value::as_bool);
+    let finite_metric = |name: &str| execution.and_then(|item| item.get(name))
+        .and_then(serde_json::Value::as_f64).is_some_and(f64::is_finite);
+    let learning_snapshot = value.get("adaptive_learning_snapshot").and_then(serde_json::Value::as_object);
+    let snapshot_valid = learning_snapshot.is_some_and(|snapshot| {
+        let keys = snapshot.get("variable_keys").and_then(serde_json::Value::as_array);
+        let matrix = snapshot.get("learned_relationship_weights").and_then(serde_json::Value::as_array);
+        let attention = snapshot.get("latest_attention_weights").and_then(serde_json::Value::as_array);
+        let counts = snapshot.get("pair_counts").and_then(serde_json::Value::as_array);
+        let means = snapshot.get("pair_means_left").and_then(serde_json::Value::as_array);
+        let means_right = snapshot.get("pair_means_right").and_then(serde_json::Value::as_array);
+        let co_moment = snapshot.get("co_moment").and_then(serde_json::Value::as_array);
+        let n = keys.map(Vec::len).unwrap_or(0);
+        n > 0 && n <= 128
+            && matrix.is_some_and(|rows| rows.len() == n && rows.iter().all(|row| {
+                row.as_array().is_some_and(|values| values.len() == n && values.iter().all(|v| {
+                    v.as_f64().is_some_and(f64::is_finite)
+                }))
+            }))
+            && attention.is_some_and(|rows| rows.len() == n && rows.iter().all(|row| {
+                row.as_array().is_some_and(|values| values.len() == n && values.iter().all(|v| v.as_f64().is_some_and(f64::is_finite)))
+            }))
+            && counts.is_some_and(|values| values.len() == n*n)
+            && means.is_some_and(|values| values.len() == n*n && values.iter().all(|v| v.as_f64().is_some_and(f64::is_finite)))
+            && means_right.is_some_and(|values| values.len() == n*n && values.iter().all(|v| v.as_f64().is_some_and(f64::is_finite)))
+            && co_moment.is_some_and(|values| values.len() == n*n && values.iter().all(|v| v.as_f64().is_some_and(f64::is_finite)))
+            && snapshot.get("snapshot_version").and_then(serde_json::Value::as_u64) == Some(1)
+            && snapshot.get("schema_fingerprint").and_then(serde_json::Value::as_str).is_some_and(|v| !v.is_empty())
+            && snapshot.get("observations").and_then(serde_json::Value::as_u64).is_some()
+    });
+    let fills_total = execution.and_then(|item| item.get("fills_total"))
+        .and_then(serde_json::Value::as_u64);
+    let trade_count = execution.and_then(|item| item.get("trade_count"))
+        .and_then(serde_json::Value::as_u64);
+
+    if run_id.is_none() || events_processed.is_none_or(|count| count == 0)
+        || windows_processed.is_none_or(|count| count == 0)
+        || valid_windows.is_none_or(|count| count == 0)
+        || valid_windows.zip(windows_processed).is_some_and(|(valid, total)| valid > total)
+        || !simulated_only || orders_submitted != Some(false)
+        || fills_total.is_none() || trade_count.is_none() || !snapshot_valid
+        || !["net_pnl", "final_equity", "net_return_pct", "max_drawdown_pct"]
+            .iter().all(|metric| finite_metric(metric))
+    {
+        return Err("provider returned an incomplete or unsafe backtest result; checkpoint was not accepted".to_owned());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod checkpoint_result_tests {
+    use super::{build_final_session_context, compare_phase_weight_snapshots, phase_elapsed_ms, validate_checkpoint_result};
+    use serde_json::json;
+
+    fn valid_result() -> serde_json::Value {
+        json!({
+            "run":{"run_id":"replay-1"},
+            "events_processed":100,
+            "windows_processed":10,
+            "valid_windows":8,
+            "adaptive_learning_snapshot":{
+                "snapshot_version":1,
+                "schema_fingerprint":"fixture-schema",
+                "variable_keys":["flow"],
+                "observations":8,
+                "pair_counts":[8],
+                "pair_means_left":[0.2],
+                "pair_means_right":[0.2],
+                "co_moment":[1.0],
+                "learned_relationship_weights":[[1.0]],
+                "latest_attention_weights":[[1.0]]
+            },
+            "execution":{
+                "mode":"simulated_only",
+                "orders_submitted":false,
+                "fills_total":3,
+                "trade_count":2,
+                "net_pnl":12.5,
+                "final_equity":1012.5,
+                "net_return_pct":1.25,
+                "max_drawdown_pct":0.5
+            }
+        })
+    }
+
+    #[test]
+    fn historical_provider_allowlist_excludes_terminal_and_execution_adapters() {
+        assert!(historical_provider_supported("binance_usdm"));
+        assert!(historical_provider_supported("binance_spot"));
+        assert!(historical_provider_supported("exness"));
+        assert!(!historical_provider_supported("mt5"));
+        assert!(!historical_provider_supported("ctrader"));
+        assert!(!historical_provider_supported("ig"));
+        assert!(!historical_provider_supported("oanda"));
+    }
+
+    #[test]
+    fn saved_phase_durations_define_cumulative_checkpoint_boundaries() {
+        let phases = [10 * 60_000, 20 * 60_000, 30 * 60_000];
+        assert_eq!(phase_elapsed_ms(&phases, 0), 0);
+        assert_eq!(phase_elapsed_ms(&phases, 1), 10 * 60_000);
+        assert_eq!(phase_elapsed_ms(&phases, 2), 30 * 60_000);
+        assert_eq!(phase_elapsed_ms(&phases, 3), 60 * 60_000);
+    }
+
+    #[test]
+    fn accepts_complete_simulated_result() {
+        assert!(validate_checkpoint_result(&valid_result()).is_ok());
+    }
+
+    #[test]
+    fn final_context_binds_every_phase_and_keeps_live_promotion_blocked() {
+        let snapshot = phase_snapshot("same", serde_json::json!([[1.0,0.2],[0.2,1.0]]));
+        let checkpoints = vec![
+            json!({"index":1,"status":"evaluated","run_id":"phase-1","historical_to_ms":1000,"learning_snapshot":snapshot}),
+            json!({"index":2,"status":"evaluated","run_id":"phase-2","historical_to_ms":2000,"learning_snapshot":snapshot})
+        ];
+        let result = valid_result();
+        let comparison = compare_phase_weight_snapshots(&checkpoints, None);
+        let context = build_final_session_context("session-test", &checkpoints, &result, &comparison);
+        assert_eq!(context["phase_count"], 2);
+        assert_eq!(context["all_phases_evaluated"], true);
+        assert_eq!(context["phases"][0]["phase_weight_record"], "session-test:1");
+        assert_eq!(context["phases"][1]["phase_weight_record"], "session-test:2");
+        assert_eq!(context["promotion"]["live_trading_authorized"], false);
+        assert_eq!(context["promotion"]["real_orders_submitted"], false);
+    }
+
+    #[test]
+    fn final_context_does_not_mark_incomplete_phases_as_evaluated() {
+        let checkpoints = vec![
+            json!({"index":1,"status":"evaluated","learning_snapshot":phase_snapshot("same", json!([[1.0]]))}),
+            json!({"index":2,"status":"failed"})
+        ];
+        let context = build_final_session_context("session-test", &checkpoints, &valid_result(), &json!({}));
+        assert_eq!(context["all_phases_evaluated"], false);
+    }
+
+
+    fn phase_snapshot(fingerprint: &str, weights: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "schema_fingerprint":fingerprint,
+            "learned_relationship_weights":weights,
+            "latest_attention_weights":weights,
+            "pair_counts":[10,10,10,10]
+        })
+    }
+
+    #[test]
+    fn phase_comparison_keeps_snapshots_independent_and_detects_stability() {
+        let checkpoints = vec![serde_json::json!({
+            "status":"evaluated",
+            "learning_snapshot":phase_snapshot("same", serde_json::json!([[1.0,0.2],[0.2,1.0]]))
+        })];
+        let current = phase_snapshot("same", serde_json::json!([[1.0,0.25],[0.25,1.0]]));
+        let comparison = compare_phase_weight_snapshots(&checkpoints, Some(&current));
+        assert_eq!(comparison["phase_count"], 2);
+        assert_eq!(comparison["weights_stable"], true);
+        assert_eq!(checkpoints[0]["learning_snapshot"]["learned_relationship_weights"][0][1], 0.2);
+        assert_eq!(current["learned_relationship_weights"][0][1], 0.25);
+        assert_eq!(comparison["live_promotion"], "blocked_until_independent_out_of_sample_validation");
+    }
+
+    #[test]
+    fn phase_comparison_rejects_schema_changes_and_unstable_weights() {
+        let checkpoints = vec![serde_json::json!({
+            "status":"evaluated",
+            "learning_snapshot":phase_snapshot("schema-a", serde_json::json!([[1.0,0.0],[0.0,1.0]]))
+        })];
+        let current = phase_snapshot("schema-b", serde_json::json!([[1.0,0.9],[0.9,1.0]]));
+        let comparison = compare_phase_weight_snapshots(&checkpoints, Some(&current));
+        assert_eq!(comparison["weights_stable"], false);
+    }
+
+    #[test]
+    fn rejects_result_without_valid_evaluation_windows() {
+        let mut result = valid_result();
+        result["valid_windows"] = json!(0);
+        assert!(validate_checkpoint_result(&result).is_err());
+    }
+
+    #[test]
+    fn rejects_more_valid_windows_than_total_windows() {
+        let mut result = valid_result();
+        result["valid_windows"] = json!(11);
+        assert!(validate_checkpoint_result(&result).is_err());
+    }
+
+    #[test]
+    fn rejects_live_order_or_incomplete_metrics() {
+        let mut result = valid_result();
+        result["execution"]["orders_submitted"] = json!(true);
+        assert!(validate_checkpoint_result(&result).is_err());
+
+        let mut result = valid_result();
+        result["execution"].as_object_mut().unwrap().remove("final_equity");
+        assert!(validate_checkpoint_result(&result).is_err());
+    }
+}

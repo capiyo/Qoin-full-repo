@@ -1,0 +1,418 @@
+//! Provider-neutral instrument master contract for Qoin's multi-market engine.
+//!
+//! This contract keeps market identity and native contract semantics separate
+//! from provider symbols. It covers spot instruments and listed/OTC derivatives;
+//! it does not imply that a quote source or execution adapter is connected.
+
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarketClass {
+    Forex,
+    Equity,
+    Etf,
+    Index,
+    Commodity,
+    FixedIncome,
+    CryptoSpot,
+    Future,
+    Option,
+    Forward,
+    PerpetualSwap,
+}
+
+impl MarketClass {
+    pub fn is_derivative(self) -> bool {
+        matches!(self, Self::Future | Self::Option | Self::Forward | Self::PerpetualSwap)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OptionRight {
+    Call,
+    Put,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettlementType {
+    Cash,
+    Physical,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InstrumentDefinition {
+    /// Stable Qoin identity. Must not be a broker's display symbol.
+    pub instrument_id: String,
+    pub market_class: MarketClass,
+    /// Exchange, OTC venue, broker venue, or data-source venue namespace.
+    pub venue_id: String,
+    /// Provider-native symbol retained for adapter lookups and provenance.
+    pub native_symbol: String,
+    pub underlying_instrument_id: Option<String>,
+    pub base_currency: Option<String>,
+    pub quote_currency: String,
+    pub settlement_currency: String,
+    /// Number of underlying units represented by one native quantity unit.
+    pub contract_multiplier: Decimal,
+    pub tick_size: Decimal,
+    pub quantity_step: Decimal,
+    pub expiry_ts_ms: Option<i64>,
+    pub strike_price: Option<Decimal>,
+    pub option_right: Option<OptionRight>,
+    pub settlement_type: Option<SettlementType>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstrumentDefinitionError {
+    InvalidIdentifier(&'static str),
+    InvalidCurrency(&'static str),
+    InvalidIncrement(&'static str),
+    MissingDerivativeField(&'static str),
+    UnexpectedDerivativeField(&'static str),
+    InvalidExpiry,
+    InvalidStrike,
+    ExecutionMappingMismatch(&'static str),
+}
+
+impl std::fmt::Display for InstrumentDefinitionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidIdentifier(field) => write!(f, "invalid instrument {field}"),
+            Self::InvalidCurrency(field) => write!(f, "invalid instrument {field}"),
+            Self::InvalidIncrement(field) => write!(f, "instrument {field} must be positive"),
+            Self::MissingDerivativeField(field) => write!(f, "derivative instrument requires {field}"),
+            Self::UnexpectedDerivativeField(field) => write!(f, "non-applicable derivative field {field} was supplied"),
+            Self::InvalidExpiry => write!(f, "derivative expiry must be a positive Unix-millisecond timestamp"),
+            Self::InvalidStrike => write!(f, "option strike must be positive"),
+            Self::ExecutionMappingMismatch(field) => write!(f, "market and execution instrument disagree on {field}"),
+        }
+    }
+}
+
+impl std::error::Error for InstrumentDefinitionError {}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.len() <= 128
+        && !value.chars().any(char::is_control)
+}
+
+fn valid_currency(value: &str) -> bool {
+    (3..=12).contains(&value.len())
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+impl InstrumentDefinition {
+    pub fn validate(&self) -> Result<(), InstrumentDefinitionError> {
+        for (field, value) in [
+            ("instrument_id", self.instrument_id.as_str()),
+            ("venue_id", self.venue_id.as_str()),
+            ("native_symbol", self.native_symbol.as_str()),
+        ] {
+            if !valid_identifier(value) {
+                return Err(InstrumentDefinitionError::InvalidIdentifier(field));
+            }
+        }
+
+        for (field, value) in [
+            ("quote_currency", self.quote_currency.as_str()),
+            ("settlement_currency", self.settlement_currency.as_str()),
+        ] {
+            if !valid_currency(value) {
+                return Err(InstrumentDefinitionError::InvalidCurrency(field));
+            }
+        }
+        if self.base_currency.as_deref().is_some_and(|value| !valid_currency(value)) {
+            return Err(InstrumentDefinitionError::InvalidCurrency("base_currency"));
+        }
+        if matches!(self.market_class, MarketClass::Forex | MarketClass::CryptoSpot)
+            && self.base_currency.is_none() {
+            return Err(InstrumentDefinitionError::InvalidCurrency("base_currency"));
+        }
+
+        for (field, value) in [
+            ("contract_multiplier", self.contract_multiplier),
+            ("tick_size", self.tick_size),
+            ("quantity_step", self.quantity_step),
+        ] {
+            if value <= Decimal::ZERO {
+                return Err(InstrumentDefinitionError::InvalidIncrement(field));
+            }
+        }
+
+        if let Some(underlying) = self.underlying_instrument_id.as_deref() {
+            if !valid_identifier(underlying) {
+                return Err(InstrumentDefinitionError::InvalidIdentifier("underlying_instrument_id"));
+            }
+        }
+
+        match self.market_class {
+            MarketClass::Option => {
+                if self.underlying_instrument_id.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("underlying_instrument_id"));
+                }
+                if self.expiry_ts_ms.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("expiry_ts_ms"));
+                }
+                if self.strike_price.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("strike_price"));
+                }
+                if self.option_right.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("option_right"));
+                }
+                if self.settlement_type.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("settlement_type"));
+                }
+                if self.strike_price.is_some_and(|strike| strike <= Decimal::ZERO) {
+                    return Err(InstrumentDefinitionError::InvalidStrike);
+                }
+                if self.expiry_ts_ms.is_some_and(|expiry| expiry <= 0) {
+                    return Err(InstrumentDefinitionError::InvalidExpiry);
+                }
+            }
+            MarketClass::Future | MarketClass::Forward => {
+                if self.settlement_type.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("settlement_type"));
+                }
+                if self.underlying_instrument_id.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("underlying_instrument_id"));
+                }
+                if self.expiry_ts_ms.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("expiry_ts_ms"));
+                }
+                if self.expiry_ts_ms.is_some_and(|expiry| expiry <= 0) {
+                    return Err(InstrumentDefinitionError::InvalidExpiry);
+                }
+                if self.strike_price.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("strike_price"));
+                }
+                if self.option_right.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("option_right"));
+                }
+            }
+            MarketClass::PerpetualSwap => {
+                if self.settlement_type.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("settlement_type"));
+                }
+                if self.underlying_instrument_id.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("underlying_instrument_id"));
+                }
+                if self.expiry_ts_ms.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("expiry_ts_ms"));
+                }
+                if self.strike_price.is_some() || self.option_right.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("option_terms"));
+                }
+            }
+            _ => {
+                if self.expiry_ts_ms.is_some() || self.strike_price.is_some() || self.option_right.is_some()
+                    || self.settlement_type.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("derivative_terms"));
+                }
+                if self.underlying_instrument_id.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("underlying_instrument_id"));
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Verify that a broker execution specification refers to this exact
+    /// market instrument. This prevents routing a quote or order against a
+    /// different venue symbol, currency or contract multiplier.
+    pub fn validate_execution_mapping(
+        &self,
+        execution: &crate::broker_contract::InstrumentSpec,
+    ) -> Result<(), InstrumentDefinitionError> {
+        self.validate().map_err(|_| InstrumentDefinitionError::ExecutionMappingMismatch("market_definition"))?;
+        if self.market_class.is_derivative() {
+            return Err(InstrumentDefinitionError::ExecutionMappingMismatch("derivative_terms_not_supported_by_execution_spec"));
+        }
+        // The caller validates the execution spec before invoking this mapping
+        // check. Calling execution.validate() here would recurse when the
+        // canonical contract is used by InstrumentSpec::validate().
+
+        let expected_asset_class = match self.market_class {
+            MarketClass::Forex => crate::broker_contract::AssetClass::Forex,
+            MarketClass::Equity => crate::broker_contract::AssetClass::Equity,
+            MarketClass::Etf => crate::broker_contract::AssetClass::Etf,
+            MarketClass::Index => crate::broker_contract::AssetClass::Index,
+            MarketClass::Commodity => crate::broker_contract::AssetClass::Commodity,
+            MarketClass::FixedIncome => crate::broker_contract::AssetClass::FixedIncome,
+            MarketClass::CryptoSpot => crate::broker_contract::AssetClass::Crypto,
+            MarketClass::Future | MarketClass::Option | MarketClass::Forward | MarketClass::PerpetualSwap =>
+                crate::broker_contract::AssetClass::Derivative,
+        };
+        if execution.asset_class != expected_asset_class {
+            return Err(InstrumentDefinitionError::ExecutionMappingMismatch("asset_class"));
+        }
+        for (matches, field) in [
+            (execution.instrument_id == self.instrument_id, "instrument_id"),
+            (execution.venue_id == self.venue_id, "venue_id"),
+            (execution.broker_symbol == self.native_symbol, "native_symbol"),
+            (execution.base_currency == self.base_currency, "base_currency"),
+            (execution.quote_currency == self.quote_currency, "quote_currency"),
+            (execution.settlement_currency == self.settlement_currency, "settlement_currency"),
+            (execution.contract_multiplier == self.contract_multiplier, "contract_multiplier"),
+            (execution.tick_size == self.tick_size, "tick_size"),
+            (execution.quantity_step == self.quantity_step, "quantity_step"),
+        ] {
+            if !matches {
+                return Err(InstrumentDefinitionError::ExecutionMappingMismatch(field));
+            }
+        }
+        Ok(())
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn definition(market_class: MarketClass) -> InstrumentDefinition {
+        InstrumentDefinition {
+            instrument_id: "qoin:EURUSD".into(),
+            market_class,
+            venue_id: "test_venue".into(),
+            native_symbol: "EURUSD".into(),
+            underlying_instrument_id: None,
+            base_currency: Some("EUR".into()),
+            quote_currency: "USD".into(),
+            settlement_currency: "USD".into(),
+            contract_multiplier: Decimal::from(1u32),
+            tick_size: Decimal::new(1, 4),
+            quantity_step: Decimal::new(1, 2),
+            expiry_ts_ms: None,
+            strike_price: None,
+            option_right: None,
+            settlement_type: None,
+        }
+    }
+
+    #[test]
+    fn spot_forex_and_equity_are_valid_first_class_market_instruments() {
+        let fx = definition(MarketClass::Forex);
+        let mut equity = definition(MarketClass::Equity);
+        equity.instrument_id = "qoin:AAPL".into();
+        equity.native_symbol = "AAPL".into();
+        equity.base_currency = None;
+        assert!(fx.validate().is_ok());
+        assert!(equity.validate().is_ok());
+    }
+
+    #[test]
+    fn futures_require_underlying_and_expiry_without_option_terms() {
+        let mut future = definition(MarketClass::Future);
+        future.instrument_id = "qoin:ES:202703".into();
+        future.native_symbol = "ESH27".into();
+        future.underlying_instrument_id = Some("qoin:SPX".into());
+        future.expiry_ts_ms = Some(1_800_000_000_000);
+        future.settlement_type = Some(SettlementType::Cash);
+        assert!(future.validate().is_ok());
+        future.expiry_ts_ms = None;
+        assert_eq!(future.validate(), Err(InstrumentDefinitionError::MissingDerivativeField("expiry_ts_ms")));
+    }
+
+    #[test]
+    fn options_require_underlying_expiry_strike_right_and_settlement() {
+        let mut option = definition(MarketClass::Option);
+        option.instrument_id = "qoin:AAPL:20270115:C:250".into();
+        option.native_symbol = "AAPL270115C00250000".into();
+        option.underlying_instrument_id = Some("qoin:AAPL".into());
+        option.expiry_ts_ms = Some(1_800_000_000_000);
+        option.strike_price = Some(Decimal::from(250u32));
+        option.option_right = Some(OptionRight::Call);
+        option.settlement_type = Some(SettlementType::Physical);
+        assert!(option.validate().is_ok());
+        option.strike_price = None;
+        assert_eq!(option.validate(), Err(InstrumentDefinitionError::MissingDerivativeField("strike_price")));
+    }
+
+    #[test]
+    fn perpetual_swaps_must_not_have_an_expiry() {
+        let mut perpetual = definition(MarketClass::PerpetualSwap);
+        perpetual.instrument_id = "qoin:BTCUSDT:PERP".into();
+        perpetual.native_symbol = "BTCUSDT".into();
+        perpetual.underlying_instrument_id = Some("qoin:BTC".into());
+        perpetual.settlement_type = Some(SettlementType::Cash);
+        assert!(perpetual.validate().is_ok());
+        perpetual.expiry_ts_ms = Some(1_800_000_000_000);
+        assert_eq!(perpetual.validate(), Err(InstrumentDefinitionError::UnexpectedDerivativeField("expiry_ts_ms")));
+    }
+
+    #[test]
+    fn execution_binding_must_match_market_identity_and_contract_terms() {
+        let market = definition(MarketClass::Forex);
+        let execution = crate::broker_contract::InstrumentSpec {
+            instrument_id: market.instrument_id.clone(),
+            broker_id: "broker".into(),
+            venue_id: market.venue_id.clone(),
+            broker_symbol: market.native_symbol.clone(),
+            asset_class: crate::broker_contract::AssetClass::Forex,
+            base_currency: market.base_currency.clone(),
+            quote_currency: market.quote_currency.clone(),
+            settlement_currency: market.settlement_currency.clone(),
+            quantity_unit: crate::broker_contract::QuantityUnit::Units,
+            contract_multiplier: market.contract_multiplier,
+            tick_size: market.tick_size,
+            quantity_step: market.quantity_step,
+            minimum_quantity: Decimal::new(1, 2),
+            minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: 1,
+        };
+        assert!(market.validate_execution_mapping(&execution).is_ok());
+        let mut mismatched = execution;
+        mismatched.venue_id = "different_venue".into();
+        assert_eq!(
+            market.validate_execution_mapping(&mismatched),
+            Err(InstrumentDefinitionError::ExecutionMappingMismatch("venue_id"))
+        );
+    }
+
+    #[test]
+    fn derivative_definition_cannot_bind_to_execution_spec_without_contract_terms() {
+        let mut future = definition(MarketClass::Future);
+        future.underlying_instrument_id = Some("qoin:SPX".into());
+        future.expiry_ts_ms = Some(1_800_000_000_000);
+        future.settlement_type = Some(SettlementType::Cash);
+        let execution = crate::broker_contract::InstrumentSpec {
+            instrument_id: future.instrument_id.clone(),
+            broker_id: "broker".into(),
+            venue_id: future.venue_id.clone(),
+            broker_symbol: future.native_symbol.clone(),
+            asset_class: crate::broker_contract::AssetClass::Derivative,
+            base_currency: future.base_currency.clone(),
+            quote_currency: future.quote_currency.clone(),
+            settlement_currency: future.settlement_currency.clone(),
+            quantity_unit: crate::broker_contract::QuantityUnit::Contracts,
+            contract_multiplier: future.contract_multiplier,
+            tick_size: future.tick_size,
+            quantity_step: future.quantity_step,
+            minimum_quantity: Decimal::ONE,
+            minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: 1,
+        };
+        assert_eq!(
+            future.validate_execution_mapping(&execution),
+            Err(InstrumentDefinitionError::ExecutionMappingMismatch("derivative_terms_not_supported_by_execution_spec"))
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_tick_size_and_non_derivative_expiry() {
+        let mut equity = definition(MarketClass::Equity);
+        equity.tick_size = Decimal::ZERO;
+        assert_eq!(equity.validate(), Err(InstrumentDefinitionError::InvalidIncrement("tick_size")));
+        equity.tick_size = Decimal::new(1, 2);
+        equity.expiry_ts_ms = Some(1_800_000_000_000);
+        assert_eq!(equity.validate(), Err(InstrumentDefinitionError::UnexpectedDerivativeField("derivative_terms")));
+    }
+}

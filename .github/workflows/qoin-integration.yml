@@ -1,0 +1,501 @@
+name: Qoin Axum-Drogon MongoDB integration
+on:
+  push:
+    branches: [master]
+    paths:
+      - "backend/rust-axum/**"
+      - "backend/tests/**"
+      - "backend/cpp-drogon/**"
+      - "docker-compose.yml"
+      - ".github/workflows/qoin-integration.yml"
+  pull_request:
+    branches: [master]
+    paths:
+      - "backend/rust-axum/**"
+      - "backend/tests/**"
+      - "backend/cpp-drogon/**"
+      - "docker-compose.yml"
+      - ".github/workflows/qoin-integration.yml"
+  workflow_dispatch:
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Drogon build dependencies
+        run: |
+          # The hosted Ubuntu image may contain Microsoft's optional package feed.
+          # It has intermittently returned HTTP 403 and is not needed for these
+          # Ubuntu/Drogon dependencies; remove only that external feed before
+          # refreshing the standard Ubuntu package indexes.
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && sudo grep -q "packages.microsoft.com" "$source"; then
+              sudo rm -f "$source"
+            fi
+          done
+          sudo apt-get update
+          sudo apt-get install --yes cmake g++ libdrogon-dev libjsoncpp-dev libsqlite3-dev uuid-dev libmariadb-dev libbrotli-dev libhiredis-dev libyaml-cpp-dev
+      - name: Build Axum
+        run: cargo build --manifest-path backend/rust-axum/Cargo.toml
+      - name: Build Drogon
+        run: |
+          cmake -S backend/cpp-drogon -B build/drogon -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/drogon --parallel 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify gateway, MongoDB strategy persistence, and event flow
+        shell: bash
+        run: |
+          set -euo pipefail
+          export QOIN_MONGODB_URI=mongodb://127.0.0.1:27017
+          export QOIN_MONGODB_DATABASE=qoin_ci
+          export QOIN_TEST_MONGODB_URI="$QOIN_MONGODB_URI"
+          cargo test --manifest-path backend/rust-axum/Cargo.toml broker_execution_mongodb_ledger_is_concurrent_immutable_and_restart_recoverable -- --ignored --nocapture
+          cargo test --manifest-path backend/rust-axum/Cargo.toml broker_position_recovery_claims_are_atomic_and_fenced -- --ignored --nocapture
+          cargo test --manifest-path backend/rust-axum/Cargo.toml mongodb_scanner_account_filter_isolates_owner_broker_and_exact_subaccount -- --ignored --nocapture
+          export QOIN_AXUM_ADDR=127.0.0.1:8081
+          export QOIN_AXUM_URL=http://127.0.0.1:8081
+          export QOIN_DROGON_PORT=8080
+          export QOIN_EXECUTION_TOKEN=ci-backfill-token
+          export QOIN_LEDGER_MAINTENANCE_TOKEN=ci-ledger-maintenance-token-for-tests
+          export QOIN_AUTH_SECRET=ci-qoin-auth-secret-for-integration-tests-2026
+          echo "::add-mask::$QOIN_AUTH_SECRET"
+          echo "::add-mask::$QOIN_LEDGER_MAINTENANCE_TOKEN"
+          trap 'status=$?; echo "Integration failure diagnostics (exit $status)"; tail -n 120 /tmp/qoin-axum.log 2>/dev/null || true; tail -n 80 /tmp/qoin-drogon.log 2>/dev/null || true; exit "$status"' ERR
+          set +x
+          BACKTEST_AUTH_TOKEN="$(node <<'NODE'
+          const crypto = require("node:crypto");
+          const email = "qoin-ci-backtest@example.invalid";
+          const now = Math.floor(Date.now() / 1000);
+          const b64 = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+          const header = b64({ alg: "HS256", typ: "JWT" });
+          const payload = b64({
+            sub: "qoin_" + crypto.createHash("sha256").update(email).digest("hex"),
+            email, iat: now, exp: now + 3600
+          });
+          const signature = crypto.createHmac("sha256", process.env.QOIN_AUTH_SECRET)
+            .update(header + "." + payload).digest("base64url");
+          process.stdout.write(header + "." + payload + "." + signature);
+          NODE
+          )"
+          echo "::add-mask::$BACKTEST_AUTH_TOKEN"
+          set -x
+          # Keep integration fixtures isolated from live public-market ingestion.
+          # Production defaults remain unchanged; this CI database must contain
+          # only events explicitly inserted by this deterministic test.
+          export QOIN_BINANCE_STREAM_ENABLED=false
+          export QOIN_COINBASE_STREAM_ENABLED=false
+          export QOIN_KRAKEN_STREAM_ENABLED=false
+          # Exercise decision-only hard-risk position exits in the disposable
+          # CI database. No broker adapter or live order is enabled.
+          export QOIN_STATE_PACED_STOP_LOSS_BPS=100
+          export QOIN_STATE_PACED_MAX_HOLD_MS=60000
+          export QOIN_STATE_PACED_MAX_DAILY_LOSS_BPS=300
+          export QOIN_STATE_PACED_MAX_RELATIONSHIP_ANGLE_RADIANS=0.75
+          export QOIN_STATE_PACED_POSITION_SIZE=1
+          export QOIN_STATE_PACED_BACKTEST_RETENTION=2
+          ./target/debug/qoin-flow-engine >/tmp/qoin-axum.log 2>&1 &
+          AXUM_PID=$!
+          cleanup() { kill "${DROGON_PID:-}" "$AXUM_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          # The gateway proxies its first /health request to Axum. Wait for the
+          # upstream to be ready before starting Drogon so CI does not race its
+          # first outbound HttpClient connection during process initialization.
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8081/health >/tmp/axum-health.json; then break; fi
+            if ! kill -0 "$AXUM_PID" 2>/dev/null; then
+              echo "Axum exited before becoming healthy"
+              cat /tmp/qoin-axum.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if [[ ! -s /tmp/axum-health.json ]]; then
+            echo "Axum health endpoint did not become ready"
+            cat /tmp/qoin-axum.log
+            exit 1
+          fi
+          jq -e '.market_streams.binance_usdm_enabled == false and .market_streams.coinbase_advanced_trade_enabled == false and .market_streams.kraken_spot_enabled == false' /tmp/axum-health.json
+          ./build/drogon/qoin-gateway >/tmp/qoin-drogon.log 2>&1 &
+          DROGON_PID=$!
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health >/tmp/health.json; then break; fi
+            if ! kill -0 "$DROGON_PID" 2>/dev/null; then
+              echo "Drogon exited before becoming healthy"
+              cat /tmp/qoin-drogon.log
+              cat /tmp/qoin-axum.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if [[ ! -s /tmp/health.json ]]; then
+            echo "Gateway health endpoint did not become ready"
+            cat /tmp/qoin-drogon.log
+            cat /tmp/qoin-axum.log
+            exit 1
+          fi
+          jq -e '.status == "ok" and .mongodb == true and .market_event_ingestion.ready == true and .market_event_ingestion.minimum_length == 32 and .state_paced_model_version == "qoin-state-paced-v1" and .state_paced_authoritative == true and .live_execution_approved == false and (.git_commit | type == "string") and (.git_branch | type == "string")' /tmp/health.json
+          curl -fsS -X POST http://127.0.0.1:8080/v1/signal -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"observation":{"ofi":2.0,"liquidity":1.0,"volatility":0.2,"funding":-0.5,"open_interest_change":1.0,"liquidation_pressure":0.5,"basis":0.0,"spread_bps":2.0,"spread_age_ms":100},"has_open_position":false}' >/tmp/signal.json
+          jq -e '.decision == "BUY" and .strategy_version == "baseline-v2" and .score > 0 and .diagnostics.spread_present == true and .diagnostics.spread_within_limit == true and .diagnostics.spread_fresh == true and .mode == "research_only" and .research_only == true and .live_decision_authority == false and .execution_authorized == false and .orders_authorized == false' /tmp/signal.json
+          curl -fsS http://127.0.0.1:8080/api/v1/strategy >/tmp/strategy.json
+          jq -e '.strategy_key == "active" and .version != ""' /tmp/strategy.json
+          jq '.version = "edge-map-ci-smoke-v2"' /tmp/strategy.json >/tmp/strategy-updated.json
+          public_strategy_write_status=$(curl -sS -o /tmp/public-strategy-write.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/api/v1/strategy -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/strategy-updated.json)
+          test "$public_strategy_write_status" = "405"
+          curl -fsS -X PUT http://127.0.0.1:8081/internal/strategy -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data-binary @/tmp/strategy-updated.json >/tmp/strategy-put.json
+          jq -e '.status == "legacy_strategy_updated" and .legacy_only == true and .applies_to_active_vector_engine == false and .strategy.version == "edge-map-ci-smoke-v2" and .live_trading == false' /tmp/strategy-put.json
+          kill "$AXUM_PID"
+          wait "$AXUM_PID" 2>/dev/null || true
+          ./target/debug/qoin-flow-engine >/tmp/qoin-axum-restarted.log 2>&1 &
+          AXUM_PID=$!
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8081/health >/tmp/health-restarted.json; then break; fi
+            sleep 1
+          done
+          jq -e '.market_streams.binance_usdm_enabled == false and .market_streams.coinbase_advanced_trade_enabled == false and .market_streams.kraken_spot_enabled == false' /tmp/health-restarted.json
+          # Verify that the gateway survives an upstream restart and recovers its proxy route.
+          if ! kill -0 "$DROGON_PID" 2>/dev/null; then
+            echo "Drogon exited while Axum was restarting"
+            cat /tmp/qoin-drogon.log || true
+            cat /tmp/qoin-axum-restarted.log || true
+            ps -o pid,ppid,stat,cmd -p "$DROGON_PID","$AXUM_PID" || true
+            ss -ltnp || true
+            exit 1
+          fi
+          for attempt in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/strategy >/tmp/strategy-reloaded.json; then break; fi
+            if ! kill -0 "$DROGON_PID" 2>/dev/null; then
+              echo "Drogon exited before its strategy proxy recovered"
+              cat /tmp/qoin-drogon.log || true
+              cat /tmp/qoin-axum-restarted.log || true
+              ps -o pid,ppid,stat,cmd -p "$DROGON_PID","$AXUM_PID" || true
+              ss -ltnp || true
+              exit 1
+            fi
+            sleep 1
+          done
+          if [[ ! -s /tmp/strategy-reloaded.json ]]; then
+            echo "Drogon stayed alive but its strategy proxy did not recover after Axum restarted"
+            cat /tmp/qoin-drogon.log || true
+            cat /tmp/qoin-axum-restarted.log || true
+            ps -o pid,ppid,stat,cmd -p "$DROGON_PID","$AXUM_PID" || true
+            ss -ltnp || true
+            exit 1
+          fi
+          jq -e '.version == "edge-map-ci-smoke-v2"' /tmp/strategy-reloaded.json
+          # Public event history/ingestion proxy is retired; ingestion is internal-only.
+          public_event_write_status=$(curl -sS -o /tmp/public-event-write.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"public-forbidden","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000200,"price":100.03,"size":1,"side":"buy"}')
+          test "$public_event_write_status" = "404"
+          MONGO_CONTAINER=$(docker ps --filter ancestor=mongo:7 --format '{{.ID}}' | head -n1)
+          test -n "$MONGO_CONTAINER"
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-book-1","venue":"ci","symbol":"BTCUSDT","event_type":"book","ts_ms":1792860000000,"bid":100,"ask":100.01,"bid_size":4,"ask_size":3}' >/tmp/book.json
+          jq -e '.status == "accepted" and .checkpoint_persisted == true' /tmp/book.json
+          CHECKPOINT_AFTER_BOOK="$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(db.session_checkpoints.findOne({session_id:'live:ci:BTCUSDT'}).updated_at_ms.toString())")"
+          # Restart both processes to prove the compact Mongo checkpoint restores
+          # the last applied event ID and prevents a duplicate from being replayed.
+          kill "$DROGON_PID" 2>/dev/null || true
+          wait "$DROGON_PID" 2>/dev/null || true
+          kill "$AXUM_PID" 2>/dev/null || true
+          wait "$AXUM_PID" 2>/dev/null || true
+          ./target/debug/qoin-flow-engine >>/tmp/qoin-axum.log 2>&1 &
+          AXUM_PID=$!
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8081/health >/tmp/axum-restart-health.json; then break; fi
+            if ! kill -0 "$AXUM_PID" 2>/dev/null; then
+              echo "Axum exited during checkpoint recovery restart"
+              tail -n 120 /tmp/qoin-axum.log
+              exit 1
+            fi
+            sleep 1
+          done
+          test -s /tmp/axum-restart-health.json
+          ./build/drogon/qoin-gateway >>/tmp/qoin-drogon.log 2>&1 &
+          DROGON_PID=$!
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health >/tmp/gateway-restart-health.json; then break; fi
+            if ! kill -0 "$DROGON_PID" 2>/dev/null; then
+              echo "Drogon gateway exited during checkpoint recovery restart"
+              tail -n 80 /tmp/qoin-drogon.log
+              exit 1
+            fi
+            sleep 1
+          done
+          test -s /tmp/gateway-restart-health.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-book-1","venue":"ci","symbol":"BTCUSDT","event_type":"book","ts_ms":1792860000000,"bid":100,"ask":100.01,"bid_size":4,"ask_size":3}' >/tmp/duplicate-after-restart.json
+          jq -e '.status == "duplicate_ignored" and .event_persisted == false and .state_persisted == true' /tmp/duplicate-after-restart.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.01,"size":1,"side":"buy"}' >/tmp/trade.json
+          jq -e '.status == "accepted" and .event_persisted == false and .state_persisted == true and .checkpoint_persisted == false and .decision_generated == false and .decision.reason == "window_not_complete"' /tmp/trade.json
+          # Sustained live ticks update only in-memory rolling state between
+          # checkpoint intervals; no raw events or per-tick checkpoint writes.
+          for i in $(seq 2 100); do
+            ts_ms=$((1792860000100 + i * 100))
+            curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"ci-stress-$i\",\"venue\":\"ci\",\"symbol\":\"BTCUSDT\",\"event_type\":\"trade\",\"ts_ms\":$ts_ms,\"price\":100.01,\"size\":1,\"side\":\"buy\"}" | jq -e '.status == "accepted" and .event_persisted == false and .state_persisted == true and .checkpoint_persisted == false and .decision_generated == false' >/dev/null
+          done
+          CHECKPOINT_AFTER_TRADE="$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(db.session_checkpoints.findOne({session_id:'live:ci:BTCUSDT'}).updated_at_ms.toString())")"
+          test "$CHECKPOINT_AFTER_BOOK" = "$CHECKPOINT_AFTER_TRADE"
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-z-other-venue","venue":"finnhub","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":100.02,"size":1,"side":"buy"}' >/tmp/other-venue.json
+          jq -e '.status == "accepted" and .event_persisted == false and .state_persisted == true and .decision.reason == "window_not_complete"' /tmp/trade.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
+            checkpoints:db.session_checkpoints.countDocuments({}),
+            decisions:db.decisions.countDocuments({}),
+            raw_events:db.market_events.countDocuments({}),
+            market_states:db.market_states.countDocuments({}),
+            market_vectors:db.market_vectors.countDocuments({}),
+            legacy_decisions:db.trade_decisions.countDocuments({}),
+            relation_ledger:db.set_relation_ledger.countDocuments({})
+          }))' >/tmp/live-growth.json
+          jq -e '.checkpoints == 2 and .decisions == 0 and .raw_events == 0 and .market_states == 0 and .market_vectors == 0 and .legacy_decisions == 0 and .relation_ledger == 0' /tmp/live-growth.json
+          # Hard-risk exits are evaluated on every tick, including events that
+          # do not close a five-minute window. They persist a decision-only
+          # position close and never submit a broker order.
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.insertOne({
+            position_id:"ci-hard-risk-position",session_id:"live:ci:ETHUSDT",venue:"ci",symbol:"ETHUSDT",
+            status:"open",side:"long",execution_mode:"decision_only",entry_price:100.0,last_mark_price:100.0,
+            size:1.0,entry_score:0.5, s_entry:[1.0,1.0,1.0,1.0,1.0,1.0,1.0],entry_snapshot:[],
+            opened_at_ms:NumberLong("1792860000100"),stop_loss_bps:100.0,max_hold_ms:NumberLong("60000"),
+            exit_price:null,exit_snapshot:null,exit_reason:null,realized_pnl:null,closed_at_ms:null
+          })'
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-hard-risk-exit","venue":"ci","symbol":"ETHUSDT","event_type":"trade","ts_ms":1792860000200,"price":98,"size":1,"side":"sell"}' >/tmp/hard-risk-exit.json
+          jq -e '.decision.decision == "CLOSE" and .decision.reason == "hard_risk_exit" and .decision.broker_order_submitted == false and .decision.position_id == "ci-hard-risk-position"' /tmp/hard-risk-exit.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
+            position:db.positions.findOne({position_id:"ci-hard-risk-position"}),
+            decision:db.decisions.findOne({position_id:"ci-hard-risk-position"}),
+            orders:db.live_orders.countDocuments({position_id:"ci-hard-risk-position"}),
+            raw_events:db.market_events.countDocuments({}),
+            market_states:db.market_states.countDocuments({}),
+            market_vectors:db.market_vectors.countDocuments({}),
+            legacy_decisions:db.trade_decisions.countDocuments({}),
+            relation_ledger:db.set_relation_ledger.countDocuments({})
+          }))' >/tmp/hard-risk-persisted.json
+          jq -e '.position.status == "closed" and .position.exit_reason == "hard_risk" and .position.exit_price == 98 and .position.exit_snapshot != null and .decision.decision == "CLOSE_HARD_RISK" and .decision.order_id == null and .decision.risk_results.broker_order_submitted == false and .orders == 0 and .raw_events == 0 and .market_states == 0 and .market_vectors == 0 and .legacy_decisions == 0 and .relation_ledger == 0' /tmp/hard-risk-persisted.json
+          # B-002 remains unresolved: with no daily-loss source and no stop/time
+          # breach, the existing position stays open and model exits fail closed.
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.positions.insertOne({
+            position_id:"ci-no-daily-loss-position",session_id:"live:ci:SOLUSDT",venue:"ci",symbol:"SOLUSDT",
+            status:"open",side:"long",execution_mode:"decision_only",entry_price:100.0,last_mark_price:99.0,
+            size:1.0,entry_score:0.5, s_entry:[1.0,1.0,1.0,1.0,1.0,1.0,1.0],entry_snapshot:[],
+            opened_at_ms:NumberLong("1792860000100"),stop_loss_bps:100.0,max_hold_ms:NumberLong("60000"),
+            exit_price:null,exit_snapshot:null,exit_reason:null,realized_pnl:null,closed_at_ms:null
+          })'
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-no-daily-loss","venue":"ci","symbol":"SOLUSDT","event_type":"trade","ts_ms":1792860000200,"price":100,"size":1,"side":"buy"}' >/tmp/no-daily-loss.json
+          jq -e '.decision.reason == "window_not_complete"' /tmp/no-daily-loss.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify(db.positions.findOne({position_id:"ci-no-daily-loss-position"})))' >/tmp/no-daily-loss-position.json
+          jq -e '.status == "open" and .last_mark_price == 99' /tmp/no-daily-loss-position.json
+          # Point-in-time vector lookup must use the source event timestamp and
+          # must not fall back to a newer/current decision when no history exists.
+          no_decision_status=$(curl -sS -o /tmp/vector-at-time.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&venue=ci&at_ms=1792860000100')
+          test "$no_decision_status" = "404"
+          no_history_status=$(curl -sS -o /tmp/vector-no-history.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&at_ms=1792859999999')
+          test "$no_history_status" = "404"
+          # Synthetic and Mongo-backed historical HTTP replay endpoints are
+          # intentionally retired until licensed provider-stream execution is
+          # available. Deterministic synthetic engine behavior is covered by
+          # Rust unit tests; production HTTP must fail closed without writing.
+          market_events_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
+          backtest_runs_before=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
+          synthetic_status=$(curl -sS -o /tmp/state-paced-backtest.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/backtest/state-paced/synthetic' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"symbol":"BTCUSDT","venue":"synthetic_ci","window_count":13,"observations_per_window":30}')
+          test "$synthetic_status" = "410"
+          jq -e '.raw_market_history_persisted == false' /tmp/state-paced-backtest.json
+          historical_disabled_status=$(curl -sS -o /tmp/state-paced-mongo-disabled.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/backtest/state-paced' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"provider":"exness_public_tick_history","dataset_id":"sha256:disabled-ci","symbol":"EURUSD_EXNESS","venue":"exness","range_start_ms":1700000100000,"range_end_ms":1700004000000,"data_mode":"proxy","max_events":500}')
+          test "$historical_disabled_status" = "410"
+          jq -e '.raw_market_history_persisted == false' /tmp/state-paced-mongo-disabled.json
+          market_events_after_disabled=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({symbol:"BTCUSDT",venue:"ci"})')
+          backtest_runs_after_disabled=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
+          test "$market_events_before" = "$market_events_after_disabled"
+          test "$backtest_runs_before" = "$backtest_runs_after_disabled"
+          # Seed bounded historical quote fixtures solely for read-only coverage
+          # discovery. They are not replayed or transformed into live state.
+          HISTORICAL_BASE_MS=1700000100000
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval '
+            const base = 1700000100000;
+            const docs = [];
+            for (let window = 0; window < 13; window++) {
+              for (let index = 0; index < 30; index++) {
+                const mid = 1.08 + (window * 30 + index) * 0.000001;
+                const halfSpread = 0.00005;
+                docs.push({
+                  event_id: "exness-ci-" + window + "-" + index,
+                  venue: "exness",
+                  symbol: "EURUSD_EXNESS",
+                  event_type: "book",
+                  ts_ms: NumberLong(String(base + window * 300000 + 1000 + index * 9000)),
+                  bid: mid - halfSpread,
+                  ask: mid + halfSpread,
+                  historical_only: true,
+                  provider: "exness_public_tick_history",
+                  dataset_id: "sha256:exness-ci-dataset-v1"
+                });
+              }
+            }
+            db.market_events.insertMany(docs);
+            print("seeded historical quote rows: " + docs.length);
+          '
+          historical_fixture_count=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.market_events.countDocuments({provider:"exness_public_tick_history",dataset_id:"sha256:exness-ci-dataset-v1"})')
+          test "$historical_fixture_count" = "390"
+          backtest_runs_after_fixture=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'db.backtest_runs.countDocuments({})')
+          test "$backtest_runs_after_fixture" = "$backtest_runs_before"
+          # Read-only historical dataset discovery remains available. The old
+          # POST manifest-creation route is retired; only bounded GET queries
+          # are exposed through Axum and the public gateway.
+          curl -fsS 'http://127.0.0.1:8081/internal/datasets?symbol=EURUSD_EXNESS&venue=exness&limit=5' >/tmp/datasets-internal.json
+          jq -e '.items == [] and .count == 0 and .limit == 5' /tmp/datasets-internal.json
+          curl -fsS 'http://127.0.0.1:8081/internal/market-data/coverage?symbol=EURUSD_EXNESS&venue=exness' >/tmp/coverage-internal.json
+          jq -e '.symbol == "EURUSD_EXNESS" and .historical_event_count == 390 and .status == "available" and .live_event_count == 0 and .live_event_archive_enabled == false' /tmp/coverage-internal.json
+          curl -fsS 'http://127.0.0.1:8080/api/v1/datasets?symbol=EURUSD_EXNESS&venue=exness&limit=5' >/tmp/datasets-gateway.json
+          jq -e '.items == [] and .count == 0 and .limit == 5' /tmp/datasets-gateway.json
+          curl -fsS 'http://127.0.0.1:8080/api/v1/market-data/coverage?symbol=EURUSD_EXNESS&venue=exness' >/tmp/coverage-gateway.json
+          jq -e '.symbol == "EURUSD_EXNESS" and .historical_event_count == 390 and .status == "available" and .live_event_count == 0 and .live_event_archive_enabled == false' /tmp/coverage-gateway.json
+          retired_dataset_write_status=$(curl -sS -o /tmp/retired-dataset-write.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/datasets')
+          test "$retired_dataset_write_status" = "405"
+          retired_coverage_write_status=$(curl -sS -o /tmp/retired-coverage-write.json -w '%{http_code}' -X POST 'http://127.0.0.1:8081/internal/market-data/coverage')
+          test "$retired_coverage_write_status" = "405"
+          retired_public_dataset_write_status=$(curl -sS -o /tmp/retired-public-dataset-write.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/datasets')
+          test "$retired_public_dataset_write_status" = "405"
+          retired_public_coverage_write_status=$(curl -sS -o /tmp/retired-public-coverage-write.json -w '%{http_code}' -X POST 'http://127.0.0.1:8080/api/v1/market-data/coverage')
+          test "$retired_public_coverage_write_status" = "405"
+          # Phase 7 retires legacy market-data/replay persistence write entry points.
+          # Their routes must be absent, not merely disabled by environment flags.
+          for retired_path in \
+            /internal/backtest \
+            /internal/backtest/jobs \
+            /internal/backtest/walk-forward \
+            /internal/market-data/backfill/binance-usdm \
+            /internal/market-data/backfill/mt5-ticks \
+            /internal/market-data/backfill/binance-derivatives \
+            /internal/market-data/backfill/legacy-job \
+            /internal/market-data/import/exness-ticks \
+            /internal/market-data/candles \
+            /internal/set-ledger \
+            /internal/set-ledger/backfill \
+            /internal/set-ledger/reconstruct \
+            /internal/set-ledger/corrections \
+            /internal/set-ledger/integrity \
+            /internal/v2/relationships \
+            /internal/v2/relationships/discover \
+            /internal/research/experiments \
+            /internal/research/experiments/user \
+            /internal/market-vector \
+            /internal/market-vector/history; do
+            retired_status=$(curl -sS -o /tmp/retired-route.json -w '%{http_code}' -X POST "http://127.0.0.1:8081${retired_path}")
+            if [[ "$retired_status" != "404" ]]; then
+              echo "Retired legacy route ${retired_path} returned HTTP $retired_status:"
+              cat /tmp/retired-route.json
+              exit 1
+            fi
+          done
+          legacy_counts=$(docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval 'print(EJSON.stringify({
+            market_events:db.market_events.countDocuments({}),
+            market_states:db.market_states.countDocuments({}),
+            market_vectors:db.market_vectors.countDocuments({}),
+            trade_decisions:db.trade_decisions.countDocuments({}),
+            set_relation_ledger:db.set_relation_ledger.countDocuments({}),
+            relationship_ledger_events:db.relationship_ledger_events.countDocuments({}),
+            market_dataset_manifests:db.market_dataset_manifests.countDocuments({}),
+            research_experiments:db.research_experiments.countDocuments({}),
+            backtest_jobs:db.backtest_jobs.countDocuments({}),
+            market_backfill_jobs:db.market_backfill_jobs.countDocuments({}),
+            paper_session_runs:db.paper_session_runs.countDocuments({})
+          }))')
+          # The 390 historical-only fixture rows are intentional source data;
+          # the replay must not add or transform them into legacy live-state rows.
+          echo "$legacy_counts" | jq -e '.market_events == 390 and ([.market_states,.market_vectors,.trade_decisions,.set_relation_ledger,.relationship_ledger_events,.market_dataset_manifests,.research_experiments,.backtest_jobs,.market_backfill_jobs,.paper_session_runs] | all(. == 0))'
+          # The public Drogon gateway must not retain proxy handlers for
+          # retired Axum endpoints.
+          for retired_path in \
+            /api/v1/backtest \
+            /api/v1/backtest/jobs \
+            /api/v1/backtest/walk-forward \
+            /api/v1/set-ledger \
+            /api/v1/market-data/candles \
+            /api/v1/market-data/backfill/binance-usdm \
+            /api/v1/research/experiments \
+            /api/v1/market-vector \
+            /api/v1/events; do
+            retired_status=$(curl -sS -o /tmp/retired-gateway-route.json -w '%{http_code}' -X POST "http://127.0.0.1:8080${retired_path}")
+            if [[ "$retired_status" != "404" ]]; then
+              echo "Retired public gateway route ${retired_path} returned HTTP $retired_status:"
+              cat /tmp/retired-gateway-route.json
+              exit 1
+            fi
+          done
+          curl -fsS http://127.0.0.1:8080/api/v1/instruments >/tmp/instruments.json
+          jq -e '[.items[] | select(.symbol == "BTC/USD")][0].venue_id == "binance_usdm" and [.items[] | select(.symbol == "NVDA")][0].venue_id == "finnhub"' /tmp/instruments.json
+          unauthenticated_forex_status=$(curl -sS -o /tmp/forex-unauthorized.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/forex/route-preview?symbol=EURUSD')
+          test "$unauthenticated_forex_status" = "401"
+          invalid_forex_status=$(curl -sS -o /tmp/forex-invalid.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/forex/route-preview?symbol=EUR' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN")
+          test "$invalid_forex_status" = "400"
+          curl -fsS 'http://127.0.0.1:8080/api/v1/forex/route-preview?symbol=EURUSD' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/forex-route-preview.json
+          jq -e '.instrument_id == "FX:EURUSD" and .symbol == "EUR/USD" and .checked_accounts == 0 and .unavailable_accounts == 0 and .candidate_count == 0 and .best_route == null and .routes == [] and .dispatch_started == false and .execution_authorized == false' /tmp/forex-route-preview.json
+
+          unauthenticated_derivative_status=$(curl -sS -X POST -o /tmp/derivative-unauthorized.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/derivatives/price' -H 'content-type: application/json' --data '{"instrument_type":"forward","spot":100,"risk_free_rate":0.05,"dividend_yield":0.02,"time_years":1}')
+          test "$unauthenticated_derivative_status" = "401"
+          curl -fsS -X POST 'http://127.0.0.1:8080/api/v1/derivatives/price' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"instrument_type":"option","kind":"call","spot":100,"strike":100,"time_years":1,"risk_free_rate":0.05,"dividend_yield":0,"volatility":0.2,"multiplier":100}' >/tmp/derivative-option.json
+          jq -e '.instrument_type == "european_option" and .model == "qoin-derivatives-v1" and .classification == "research_estimate" and .execution_authorized == false and .result.theoretical_price > 1044 and .result.delta > 50 and .result.gamma > 0 and .result.vega_per_vol_point > 0 and .result.theta_per_day < 0 and .result.rho_per_rate_point > 0' /tmp/derivative-option.json
+          curl -fsS -X POST 'http://127.0.0.1:8080/api/v1/derivatives/price' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"instrument_type":"forward","spot":100,"risk_free_rate":0.05,"dividend_yield":0.02,"time_years":1}' >/tmp/derivative-forward.json
+          curl -fsS -X POST 'http://127.0.0.1:8080/api/v1/derivatives/price' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"instrument_type":"future","spot":100,"risk_free_rate":0.05,"dividend_yield":0.02,"time_years":1,"storage_cost_rate":0.01}' >/tmp/derivative-future.json
+          jq -e '.instrument_type == "forward" and .execution_authorized == false and .result.theoretical_value > 100' /tmp/derivative-forward.json
+          jq -e '.instrument_type == "future" and .execution_authorized == false and .result.theoretical_value > 103.045' /tmp/derivative-future.json
+          curl -fsS -X POST 'http://127.0.0.1:8080/api/v1/derivatives/price' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"instrument_type":"interest_rate_swap","notional":1000000,"fixed_rate":0.04,"discount_factors":[0.96,0.92,0.88,0.84,0.80,0.76,0.72,0.68,0.64,0.60,0.56,0.52,0.48,0.44,0.40,0.36],"accrual_fractions":[1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0],"periods":3}' >/tmp/derivative-swap.json
+          jq -e '.instrument_type == "interest_rate_swap" and .execution_authorized == false and (.result.payer_npv - 9600 | fabs) < 0.000001' /tmp/derivative-swap.json
+          invalid_derivative_status=$(curl -sS -X POST -o /tmp/derivative-invalid.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/derivatives/price' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"instrument_type":"option","kind":"put","spot":100,"strike":100,"time_years":0,"risk_free_rate":0.05,"dividend_yield":0,"volatility":0.2,"multiplier":1}')
+          test "$invalid_derivative_status" = "422"
+          mechanics_body='{"particles":[{"id":1,"x":-0.5,"y":0,"z":0},{"id":2,"x":0,"y":0.5,"z":0},{"id":3,"x":0.5,"y":0,"z":0}],"config":{"bullish":0.7,"bearish":-0.2,"structural":0.1,"iterations":8,"repulsion":0.012,"damping":0.88}}'
+          unauthenticated_mechanics_status=$(curl -sS -X POST -o /tmp/mechanics-3d-unauthorized.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/mechanics/3d/simulate' -H 'content-type: application/json' --data "$mechanics_body")
+          test "$unauthenticated_mechanics_status" = "401"
+          curl -fsS -X POST 'http://127.0.0.1:8080/api/v1/mechanics/3d/simulate' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$mechanics_body" >/tmp/mechanics-3d.json
+          jq -e '.engine == "qoin-vector-motion-3d-v1" and .schema_version == 1 and .simulation_only == true and .execution_authorized == false and .particle_count == 3 and (.particles | length == 3) and all(.particles[]; (.x|type == "number") and (.y|type == "number") and (.z|type == "number"))' /tmp/mechanics-3d.json
+          duplicate_mechanics_status=$(curl -sS -X POST -o /tmp/mechanics-3d-invalid.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/mechanics/3d/simulate' -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data '{"particles":[{"id":1,"x":0,"y":0,"z":0},{"id":1,"x":1,"y":1,"z":1}]}')
+          test "$duplicate_mechanics_status" = "422"
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-liquidation-1","venue":"ci","symbol":"BTCUSDT","event_type":"liquidation","ts_ms":1792860000200,"price":100.02,"size":1,"liquidation_side":"long"}' >/tmp/liquidation.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-trade-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000100,"price":999.99,"size":1,"side":"buy"}' >/tmp/duplicate-event.json
+          jq -e '.status == "late_event_ignored" and .event_persisted == false and .decision_generated == false' /tmp/duplicate-event.json
+          curl -fsS http://127.0.0.1:8080/api/v1/algorithms >/tmp/algorithms.json
+          if ! jq -e '.market_access_tiers_enabled == false and (.market_access_tiers | length) == 3 and any(.algorithms[]; .algorithm_id == "qoin-vector-baseline")' /tmp/algorithms.json; then
+            echo "Unexpected /api/v1/algorithms response; expected disabled preview tiers and the qoin-vector-baseline manifest:"
+            jq . /tmp/algorithms.json || cat /tmp/algorithms.json
+            exit 1
+          fi
+          # Late source events remain auditable but must not rewind the live V1 state.
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-late-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000150,"price":100.025,"size":1,"side":"sell"}' >/tmp/late-event.json
+          jq -e '.status == "late_event_ignored" and .event_ts_ms == 1792860000150 and .event_persisted == false and .decision_generated == false' /tmp/late-event.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"event_id":"ci-late-1","venue":"ci","symbol":"BTCUSDT","event_type":"trade","ts_ms":1792860000150,"price":100.025,"size":1,"side":"sell"}' >/tmp/late-event-duplicate.json
+          jq -e '.status == "late_event_ignored" and .event_ts_ms == 1792860000150 and .event_persisted == false' /tmp/late-event-duplicate.json
+          no_decision_after_late_status=$(curl -sS -o /tmp/vector-after-late-event.json -w '%{http_code}' 'http://127.0.0.1:8080/api/v1/vector/history?symbol=BTCUSDT&venue=ci&at_ms=1792860000150')
+          test "$no_decision_after_late_status" = "404"
+          node backend/tests/websocket_smoke.mjs
+          # The authenticated algorithm-decision API must read the state-paced
+          # decisions collection, never the retired trade_decisions archive.
+          BACKTEST_OWNER_UID="qoin_$(printf '%s' 'qoin-ci-backtest@example.invalid' | sha256sum | cut -d' ' -f1)"
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "db.trade_decisions.insertOne({
+            symbol:'ETHUSDT',venue:'ci',strategy_key:'qoin-vector-baseline',action:'buy',
+            stored_at:new Date(),decision_vector:[1,0],reason:'stale legacy fixture'
+          })"
+          curl -fsS 'http://127.0.0.1:8081/internal/me/algorithm-decision?symbol=ETHUSDT&venue=ci' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/algorithm-decision.json
+          jq -e '.state_paced_authoritative == true and .decision_authority == "state_paced_live" and .decision == "CLOSE" and .decision_label == "CLOSE_HARD_RISK" and .action == "close" and .model_version == "qoin-state-paced-v1" and .live_decision_authority == true and .execution_authorized == false and .orders_authorized == false and (.reason | contains("hard-risk gate"))' /tmp/algorithm-decision.json
+          # Legacy paper-session archives are not read when the production
+          # opt-in flag is missing/false; the records remain untouched.
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "db.paper_session_decisions.insertOne({owner_uid:'$BACKTEST_OWNER_UID',cycle_id:'legacy-ci',symbol:'BTCUSDT',ts_ms:NumberLong('1792860000000'),action:'BUY'}); db.paper_session_trades.insertOne({owner_uid:'$BACKTEST_OWNER_UID',cycle_id:'legacy-ci',symbol:'BTCUSDT',exit_ts_ms:NumberLong('1792860000100'),pnl:1}); db.paper_session_runs.insertOne({owner_uid:'$BACKTEST_OWNER_UID',run_id:'legacy-ci',archived_at:new Date()})"
+          curl -fsS 'http://127.0.0.1:8081/internal/paper-session/history' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/paper-history-disabled.json
+          jq -e '.decisions == [] and .trades == [] and .archive_reads_enabled == false' /tmp/paper-history-disabled.json
+          curl -fsS 'http://127.0.0.1:8081/internal/paper-session/runs' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/paper-runs-disabled.json
+          jq -e '.runs == [] and .archive_reads_enabled == false' /tmp/paper-runs-disabled.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "print(EJSON.stringify({
+            decisions:db.paper_session_decisions.countDocuments({owner_uid:'$BACKTEST_OWNER_UID'}),
+            trades:db.paper_session_trades.countDocuments({owner_uid:'$BACKTEST_OWNER_UID'}),
+            runs:db.paper_session_runs.countDocuments({owner_uid:'$BACKTEST_OWNER_UID'})
+          }))" >/tmp/paper-archive-preserved.json
+          jq -e '.decisions == 1 and .trades == 1 and .runs == 1' /tmp/paper-archive-preserved.json
+          echo "All Qoin Axum-Drogon integration assertions passed."

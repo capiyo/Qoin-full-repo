@@ -1,0 +1,9827 @@
+#![allow(unused_imports)]
+use super::*;
+use crate::broker_contract::BrokerAdapter;
+
+pub(crate) fn venue_state_key(venue:&str,symbol:&str)->String { format!("{}|{}",venue.trim().to_ascii_lowercase(),symbol.trim().to_ascii_uppercase()) }
+
+
+
+
+pub(crate) fn validate_investment_plan(request: InvestmentPlanRequest) -> Result<InvestmentPlanRequest, String> {
+    let goal = request.goal.trim();
+    if goal.is_empty() || goal.chars().count() > 80 { return Err("goal must contain between 1 and 80 characters".into()); }
+    if !matches!(request.currency.as_str(), "KES" | "USD" | "EUR" | "GBP") { return Err("currency must be one of KES, USD, EUR, or GBP".into()); }
+    if request.monthly_contribution_minor == 0 || request.monthly_contribution_minor > 100_000_000_000 { return Err("monthly contribution exceeds the supported limit".into()); }
+    if request.target_amount_minor.is_some_and(|amount| amount == 0 || amount > 10_000_000_000_000) { return Err("target amount must be positive and within the supported limit".into()); }
+    if !(1..=600).contains(&request.horizon_months) { return Err("investment horizon must be between 1 and 600 months".into()); }
+    Ok(InvestmentPlanRequest { goal: goal.to_owned(), ..request })
+}
+
+
+
+
+
+pub(crate) async fn ensure_paper_state_loaded(s: &AppState, owner_uid: &str) -> Result<(), StatusCode> {
+    {
+        let mut cycles = s.active_cycles.lock().await;
+        if !cycles.contains_key(owner_uid) {
+            let persisted = s.operating_cycles.find_one(doc! {"owner_uid":owner_uid,"cycle_id":"active"}, None)
+                .await.map_err(|error| { tracing::error!(error=%error,"operating cycle restore failed"); StatusCode::SERVICE_UNAVAILABLE })?;
+            let cycle = match persisted {
+                Some(mut document) => {
+                    document.remove("_id");
+                    mongodb::bson::from_document::<OperatingCycle>(document).map_err(|error| {
+                        tracing::error!(error=%error, owner_uid=%owner_uid, "persisted operating cycle is invalid");
+                        StatusCode::SERVICE_UNAVAILABLE
+                    })?
+                }
+                None => OperatingCycle::default(),
+            };
+            cycles.insert(owner_uid.to_owned(), cycle);
+        }
+    }
+    {
+        let mut sessions = s.active_paper_sessions.lock().await;
+        if !sessions.contains_key(owner_uid) {
+            let persisted = s.paper_sessions.find_one(doc! {"owner_uid":owner_uid,"session_key":"active"}, None)
+                .await.map_err(|error| { tracing::error!(error=%error,"paper session restore failed"); StatusCode::SERVICE_UNAVAILABLE })?;
+            let session = match persisted {
+                Some(mut document) => {
+                    document.remove("_id");
+                    mongodb::bson::from_document::<PaperSession>(document).map_err(|error| {
+                        tracing::error!(error=%error, owner_uid=%owner_uid, "persisted paper session is invalid");
+                        StatusCode::SERVICE_UNAVAILABLE
+                    })?
+                }
+                None => PaperSession::default(),
+            };
+            sessions.insert(owner_uid.to_owned(), session);
+        }
+    }
+    Ok(())
+}
+
+/// Prevent cumulative intermediate replay snapshots from persisting duplicate fills.
+pub(crate) fn should_persist_backtest_run(headers: &HeaderMap) -> bool {
+    headers.get("x-qoin-backtest-worker").is_none()
+        || headers.get("x-qoin-backtest-persist-fills")
+            .and_then(|value| value.to_str().ok()) == Some("true")
+}
+
+pub(crate) async fn authenticated_owner_uid(s: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
+    let owner_uid = qoin_uid_from_headers(s.identity_verifier.as_ref(), headers).await?;
+    ensure_user_record(&s.users, &owner_uid).await?;
+    Ok(owner_uid)
+}
+
+pub(crate) async fn authenticated_owner_uid_or_backtest_worker(s: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
+    let worker_secret = headers.get("x-qoin-backtest-worker").and_then(|value|value.to_str().ok());
+    let worker_owner = headers.get("x-qoin-backtest-owner").and_then(|value|value.to_str().ok());
+    if !s.auth_secret.is_empty() && worker_secret == Some(s.auth_secret.as_str()) && worker_owner.is_some_and(|value| !value.trim().is_empty() && value.len() <= 128) {
+        let owner_uid = worker_owner.unwrap().to_owned();
+        ensure_user_record(&s.users, &owner_uid).await?;
+        return Ok(owner_uid);
+    }
+    authenticated_owner_uid(s, headers).await
+}
+
+pub(crate) async fn authenticated_cycle_uid(s: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
+    let owner_uid = authenticated_owner_uid(s, headers).await?;
+    ensure_paper_state_loaded(s, &owner_uid).await?;
+    Ok(owner_uid)
+}
+pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle: &OperatingCycle) -> Result<(), String> {
+    let mut document = mongodb::bson::to_document(cycle).map_err(|error| error.to_string())?;
+    document.insert("owner_uid", owner_uid);
+    document.insert("cycle_id", "active");
+    let options = UpdateOptions::builder().upsert(true).build();
+    s.operating_cycles.update_one(doc! {"owner_uid":owner_uid,"cycle_id":"active"}, doc! {"$set":document}, Some(options))
+        .await.map_err(|error| error.to_string())?;
+    Ok(())
+}
+pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session: &PaperSession) -> Result<(), String> {
+    let mut document = mongodb::bson::to_document(session).map_err(|error| error.to_string())?;
+    document.insert("owner_uid", owner_uid);
+    document.insert("session_key", "active");
+    let options = UpdateOptions::builder().upsert(true).build();
+    s.paper_sessions.update_one(doc! {"owner_uid":owner_uid,"session_key":"active"}, doc! {"$set":document}, Some(options))
+        .await.map_err(|error| error.to_string())?;
+    Ok(())
+}
+pub(crate) async fn archive_paper_session(
+    _s: &AppState,
+    _owner_uid: &str,
+    _session: &PaperSession,
+) -> Result<(), String> {
+    // The current PaperSession is already upserted in paper_sessions. Detailed
+    // run snapshots belong in the local research archive, not paper_session_runs.
+    Ok(())
+}
+
+pub(crate) async fn get_market_horizons(State(s): State<AppState>, Query(query): Query<MarketHorizonQuery>) -> impl IntoResponse {
+    let symbol = query.symbol.unwrap_or_default().trim().to_ascii_uppercase();
+    let venue_id = query.venue_id.unwrap_or_default().trim().to_ascii_lowercase();
+    if symbol.is_empty() || symbol.len() > 64 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol must contain 1 to 64 characters"})));
+    }
+    if venue_id.is_empty() || venue_id.len() > 64 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"canonical venue_id must contain 1 to 64 characters"})));
+    }
+    let min_events = query.min_events.unwrap_or(20);
+    if !(5..=10_000).contains(&min_events) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"min_events must be between 5 and 10000"})));
+    }
+    let decision_ts_ms = chrono::Utc::now().timestamp_millis();
+    let cutoff_ts_ms = decision_ts_ms - (Horizon::OneWeek.duration_seconds() as i64 * 1_000);
+    let options = FindOptions::builder().sort(doc! {"ts_ms":-1}).limit(50_000).build();
+    let filter = doc! {"symbol":&symbol,"venue":&venue_id,"ts_ms":{"$gte":cutoff_ts_ms,"$lte":decision_ts_ms}};
+    let cursor = match s.events.find(filter, Some(options)).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(symbol=%symbol,venue_id=%venue_id,error=%error,"multi-horizon event query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"market event storage unavailable"})));
+        }
+    };
+    let documents: Vec<Document> = match cursor.try_collect().await {
+        Ok(documents) => documents,
+        Err(error) => {
+            tracing::error!(symbol=%symbol,venue_id=%venue_id,error=%error,"multi-horizon event cursor failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"market event retrieval failed"})));
+        }
+    };
+    let event_limit_reached = documents.len() >= 50_000;
+    let event_documents = documents.len();
+    let events: Vec<HorizonMarketEvent> = documents.into_iter().filter_map(|mut document| {
+        document.remove("_id");
+        mongodb::bson::from_document(document).ok()
+    }).collect();
+    let invalid_event_documents = event_documents.saturating_sub(events.len());
+    let horizons = [
+        Horizon::OneMinute, Horizon::FiveMinutes, Horizon::FifteenMinutes, Horizon::ThirtyMinutes,
+        Horizon::OneHour, Horizon::FourHours, Horizon::OneDay, Horizon::OneWeek,
+    ];
+    let mut observations: Vec<_> = horizons.iter()
+        .map(|horizon| aggregate_horizon(&events, *horizon, decision_ts_ms, min_events))
+        .collect();
+    if event_limit_reached {
+        for observation in &mut observations {
+            observation.ready = false;
+            observation.reasons.push("50,000-event query safety cap reached; signal suppressed because the historical window may be truncated".to_owned());
+        }
+    }
+    if invalid_event_documents > 0 {
+        for observation in &mut observations {
+            observation.ready = false;
+            observation.reasons.push(format!("{invalid_event_documents} stored event documents could not be decoded; signal suppressed"));
+        }
+    }
+    let inputs: Vec<HorizonInput> = observations.iter().filter(|item| item.ready).map(|item| HorizonInput {
+        horizon:item.horizon, observation:item.observation, config:EngineConfig::default(),
+        strategy_version:s.signal_strategy_version.clone(), has_open_position:false,
+    }).collect();
+    let signals = if inputs.is_empty() { None } else {
+        match evaluate_multi_horizon(&inputs) {
+            Ok(result) => Some(result),
+            Err(error) => {
+                tracing::error!(symbol=%symbol,venue_id=%venue_id,error=%error,"multi-horizon signal evaluation failed");
+                return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"signal evaluation failed"})));
+            }
+        }
+    };
+    (StatusCode::OK, Json(serde_json::json!({
+        "symbol":symbol,"venue_id":venue_id,"decision_ts_ms":decision_ts_ms,
+        "events_loaded":events.len(),"event_documents":event_documents,
+        "invalid_event_documents":invalid_event_documents,"event_limit_reached":event_limit_reached,
+        "mode":"research_only","observations":observations,"signals":signals,
+        "note":"Each horizon uses its own trailing event window for this exact venue and symbol. Missing trade or order-book evidence prevents a horizon from producing a signal. Missing funding, open interest and basis remain unavailable or neutral; they are never fabricated. Consensus is descriptive research metadata, not an order or allocation."
+    })))
+}
+
+
+/// Multi-horizon analysis is an isolated research endpoint. It is not
+/// consumed by live state-paced ingestion and cannot authorize broker orders.
+pub(crate) async fn evaluate_multi_horizon_inputs(Json(inputs): Json<Vec<HorizonInput>>) -> impl IntoResponse {
+    if inputs.is_empty() || inputs.len() > 8 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"between 1 and 8 unique horizon inputs are required","mode":"research_only","live_decision_authority":false,"orders_authorized":false})));
+    }
+    match evaluate_multi_horizon(&inputs) {
+        Ok(result) => {
+            let mut payload=serde_json::to_value(result).unwrap_or_default();
+            if let Some(object)=payload.as_object_mut() {
+                object.insert("mode".into(),serde_json::json!("research_only"));
+                object.insert("live_decision_authority".into(),serde_json::json!(false));
+                object.insert("orders_authorized".into(),serde_json::json!(false));
+            }
+            (StatusCode::OK,Json(payload))
+        }
+        Err(error) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error.to_string(),"mode":"research_only","live_decision_authority":false,"orders_authorized":false}))),
+    }
+}
+
+pub(crate) async fn get_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let cycles = s.active_cycles.lock().await;
+    let snapshot = cycles.get(&owner_uid).map(|cycle| cycle.snapshot());
+    match snapshot {
+        Some(value) => (StatusCode::OK, Json(serde_json::to_value(value).unwrap_or_default())),
+        None => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"operating cycle unavailable"}))),
+    }
+}
+pub(crate) async fn configure_operating_cycle(State(s): State<AppState>, headers: HeaderMap, Json(config): Json<CycleConfig>) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let mut cycles = s.active_cycles.lock().await;
+    let cycle = cycles.entry(owner_uid.clone()).or_default();
+    let snapshot = match cycle.configure(config) {
+        Ok(value) => value,
+        Err(message) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message}))),
+    };
+    if let Err(error) = persist_operating_cycle(&s, &owner_uid, cycle).await {
+        tracing::error!(error=%error, "operating cycle configuration persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"cycle persistence failed"})));
+    }
+    (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
+}
+pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let mut cycles = s.active_cycles.lock().await;
+    let cycle = cycles.entry(owner_uid.clone()).or_default();
+    if cycle.snapshot().active {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"an operating cycle is already active"})));
+    }
+    let config = cycle.snapshot().config;
+    let cycle_id = format!("cycle-{}", chrono::Utc::now().timestamp_millis());
+    let paper = if config.mode == "paper" {
+        match PaperSession::start(cycle_id, &config.paper_accounts) {
+            Ok(session) => session,
+            Err(message) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message}))),
+        }
+    } else { PaperSession::default() };
+    let snapshot = cycle.start();
+    if let Err(error) = persist_operating_cycle(&s, &owner_uid, cycle).await {
+        tracing::error!(error=%error, "operating cycle start persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"cycle persistence failed"})));
+    }
+    drop(cycles);
+    let mut sessions = s.active_paper_sessions.lock().await;
+    let active_paper = sessions.entry(owner_uid.clone()).or_default();
+    if active_paper.is_active() {
+        active_paper.stop();
+        if let Err(error) = persist_paper_session(&s, &owner_uid, active_paper).await {
+            tracing::error!(error=%error, "previous paper session stop persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"previous paper session could not be archived"})));
+        }
+        if let Err(error) = archive_paper_session(&s, &owner_uid, active_paper).await {
+            tracing::error!(error=%error, "previous paper session archive failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"previous paper session could not be archived"})));
+        }
+    }
+    *active_paper = paper;
+    if let Err(error) = persist_paper_session(&s, &owner_uid, active_paper).await {
+        tracing::error!(error=%error, "paper session start persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper session persistence failed"})));
+    }
+    (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
+}
+pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let mut cycles = s.active_cycles.lock().await;
+    let cycle = cycles.entry(owner_uid.clone()).or_default();
+    let snapshot = cycle.stop();
+    if let Err(error) = persist_operating_cycle(&s, &owner_uid, cycle).await {
+        tracing::error!(error=%error, "operating cycle stop persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"cycle persistence failed"})));
+    }
+    drop(cycles);
+    let mut sessions = s.active_paper_sessions.lock().await;
+    let paper = sessions.entry(owner_uid.clone()).or_default();
+    paper.stop();
+    if let Err(error) = persist_paper_session(&s, &owner_uid, paper).await {
+        tracing::error!(error=%error, "paper session stop persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper session persistence failed"})));
+    }
+    if let Err(error) = archive_paper_session(&s, &owner_uid, paper).await {
+        tracing::error!(error=%error, "paper session archive persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper session archive persistence failed"})));
+    }
+    (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
+}
+pub(crate) async fn get_paper_session(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let sessions = s.active_paper_sessions.lock().await;
+    match sessions.get(&owner_uid) {
+        Some(session) => (StatusCode::OK, Json(serde_json::to_value(session.snapshot()).unwrap_or_default())),
+        None => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"paper session unavailable"}))),
+    }
+}
+pub(crate) async fn get_paper_session_history(Query(query): Query<PaperHistoryQuery>, State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_LEGACY_PAPER_SESSION_ARCHIVE_READS_ENABLED") {
+        return (StatusCode::OK, Json(serde_json::json!({
+            "decisions":[],
+            "trades":[],
+            "archive_reads_enabled":false
+        })));
+    }
+    let mut filter = doc! {"owner_uid":&owner_uid};
+    if let Some(cycle_id) = query.cycle_id { filter.insert("cycle_id", cycle_id); }
+    if let Some(symbol) = query.symbol { filter.insert("symbol", symbol); }
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let mut decisions_cursor = match s.paper_session_decisions.find(filter.clone(), Some(FindOptions::builder().sort(doc! {"ts_ms":-1}).limit(limit).build())).await {
+        Ok(cursor) => cursor,
+        Err(error) => { tracing::error!(error=%error, "paper Mirror history query failed"); return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper Mirror history unavailable"}))); }
+    };
+    let mut decisions = Vec::new();
+    loop { match decisions_cursor.try_next().await {
+        Ok(Some(mut document)) => { document.remove("_id"); document.remove("stored_at"); document.remove("owner_uid"); decisions.push(document); }
+        Ok(None) => break,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper Mirror history read interrupted"}))),
+    }}
+    let mut trades_cursor = match s.paper_session_trades.find(filter, Some(FindOptions::builder().sort(doc! {"exit_ts_ms":-1}).limit(limit).build())).await {
+        Ok(cursor) => cursor,
+        Err(error) => { tracing::error!(error=%error, "paper trade history query failed"); return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper trade history unavailable"}))); }
+    };
+    let mut trades = Vec::new();
+    loop { match trades_cursor.try_next().await {
+        Ok(Some(mut document)) => { document.remove("_id"); document.remove("stored_at"); document.remove("owner_uid"); trades.push(document); }
+        Ok(None) => break,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper trade history read interrupted"}))),
+    }}
+    (StatusCode::OK, Json(serde_json::json!({"decisions":decisions,"trades":trades})))
+}
+pub(crate) async fn get_paper_session_runs(Query(query): Query<PaperRunsQuery>, State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_LEGACY_PAPER_SESSION_ARCHIVE_READS_ENABLED") {
+        return (StatusCode::OK, Json(serde_json::json!({
+            "runs":[],
+            "archive_reads_enabled":false
+        })));
+    }
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let mut cursor = match s.paper_session_runs.find(doc! {"owner_uid":&owner_uid}, Some(FindOptions::builder().sort(doc! {"archived_at":-1}).limit(limit).build())).await {
+        Ok(cursor) => cursor,
+        Err(error) => { tracing::error!(error=%error, "paper session archive query failed"); return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper session archives unavailable"}))); }
+    };
+    let mut runs = Vec::new();
+    loop { match cursor.try_next().await {
+        Ok(Some(mut document)) => { document.remove("_id"); document.remove("owner_uid"); runs.push(document); }
+        Ok(None) => break,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper session archive read interrupted"}))),
+    }}
+    (StatusCode::OK, Json(serde_json::json!({"runs":runs})))
+}
+
+
+pub(crate) async fn get_investment_plan(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    match s.investment_plans.find_one(doc! {"owner_uid":&owner_uid}, None).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id"); document.remove("owner_uid");
+            match mongodb::bson::from_document::<InvestmentPlan>(document) {
+                Ok(plan) => (StatusCode::OK, Json(serde_json::to_value(Some(plan)).unwrap_or_default())),
+                Err(error) => { tracing::error!(error=%error, owner_uid=%owner_uid, "investment plan document invalid"); (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"investment plan data unavailable"}))) }
+            }
+        }
+        Ok(None) => (StatusCode::OK, Json(serde_json::Value::Null)),
+        Err(error) => { tracing::error!(error=%error, owner_uid=%owner_uid, "investment plan read failed"); (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"investment plan storage unavailable"}))) }
+    }
+}
+pub(crate) async fn put_investment_plan(State(s): State<AppState>, headers: HeaderMap, Json(request): Json<InvestmentPlanRequest>) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let request = match validate_investment_plan(request) {
+        Ok(value) => value,
+        Err(message) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message}))),
+    };
+    let updated_at = chrono::Utc::now().to_rfc3339();
+    let document = doc! {
+        "owner_uid": &owner_uid, "goal": &request.goal, "currency": &request.currency,
+        "monthly_contribution_minor": request.monthly_contribution_minor as i64,
+        "target_amount_minor": request.target_amount_minor.map(|value| value as i64),
+        "horizon_months": i32::from(request.horizon_months), "updated_at": &updated_at,
+    };
+    let options = UpdateOptions::builder().upsert(true).build();
+    if let Err(error) = s.investment_plans.update_one(doc! {"owner_uid":&owner_uid}, doc! {"$set":document}, Some(options)).await {
+        tracing::error!(error=%error, owner_uid=%owner_uid, "investment plan write failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"investment plan storage unavailable"})));
+    }
+    let plan = InvestmentPlan { goal:request.goal, currency:request.currency, monthly_contribution_minor:request.monthly_contribution_minor, target_amount_minor:request.target_amount_minor, horizon_months:request.horizon_months, updated_at:Some(updated_at) };
+    (StatusCode::OK, Json(serde_json::to_value(plan).unwrap_or_default()))
+}
+
+pub(crate) fn parse_env_bool(value: Option<&str>, default: bool) -> bool {
+    match value.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => !matches!(value.to_ascii_lowercase().as_str(), "false" | "0" | "off" | "no"),
+        None => default,
+    }
+}
+pub(crate) fn stream_enabled(name: &str, default: bool) -> bool {
+    parse_env_bool(env::var(name).ok().as_deref(), default)
+}
+
+pub(crate) fn valid_number(value: Option<f64>) -> bool { value.map(f64::is_finite).unwrap_or(true) }
+pub(crate) fn validate_event(e: &MarketEvent) -> Result<(), String> {
+    if e.event_id.trim().is_empty() || e.venue.trim().is_empty() || e.symbol.trim().is_empty() {
+        return Err("event_id, venue, and symbol are required".into());
+    }
+    if e.event_id.len() > 256 || e.venue.len() > 64 || e.symbol.len() > 96 {
+        return Err("event_id, venue, or symbol exceeds its maximum length".into());
+    }
+    if !matches!(e.event_type.as_str(), "trade" | "book" | "funding" | "mark_price" | "open_interest" | "liquidation") {
+        return Err("event_type must be trade, book, funding, mark_price, open_interest, or liquidation".into());
+    }
+    if e.side.as_deref().is_some_and(|side| !matches!(side, "buy" | "sell")) {
+        return Err("side must be buy or sell when supplied".into());
+    }
+    if e.liquidation_side.as_deref().is_some_and(|side| !matches!(side, "long" | "short")) {
+        return Err("liquidation_side must be long or short when supplied".into());
+    }
+    if e.ts_ms <= 0 { return Err("ts_ms must be a positive Unix timestamp in milliseconds".into()); }
+    for (name, value) in [("price",e.price),("size",e.size),("bid",e.bid),("ask",e.ask),
+        ("bid_size",e.bid_size),("ask_size",e.ask_size),("funding_rate",e.funding_rate),("open_interest",e.open_interest)] {
+        if !valid_number(value) { return Err(format!("{name} must be finite")); }
+    }
+    if let (Some(bid),Some(ask))=(e.bid,e.ask) {
+        if bid < 0.0 || ask < bid { return Err("book prices must be non-negative and ask >= bid".into()); }
+    }
+    if [e.price,e.size,e.bid,e.ask,e.bid_size,e.ask_size,e.open_interest].into_iter().flatten().any(|v| v < 0.0) {
+        return Err("prices, sizes, and open interest must be non-negative".into());
+    }
+    Ok(())
+}
+pub(crate) fn event_follows_state(event: &MarketEvent, previous: &SymbolState) -> bool {
+    let previous_key=(
+        previous.last_event_ts_ms.unwrap_or(0),
+        previous.last_event_id.as_deref().unwrap_or(""),
+        previous.last_event_venue.as_deref().unwrap_or(""),
+    );
+    let incoming_key=(event.ts_ms,event.event_id.as_str(),event.venue.as_str());
+    incoming_key > previous_key
+}
+
+pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
+    // Exponential half-life keeps flow and liquidation pressure local in time.
+    if let Some(previous_ts) = state.last_event_ts_ms {
+        let elapsed_ms = event.ts_ms.saturating_sub(previous_ts) as f64;
+        let decay = (-std::f64::consts::LN_2 * elapsed_ms / 60_000.0).exp();
+        state.signed_flow *= decay;
+        state.classified_trade_size *= decay;
+        state.total_trade_size *= decay;
+        state.total_trade_quote_volume *= decay;
+        state.signed_quote_flow *= decay;
+        state.liquidation_pressure *= decay;
+        let oi_decay = (-std::f64::consts::LN_2 * elapsed_ms / 300_000.0).exp();
+        state.open_interest_change *= oi_decay;
+    }
+    state.venue = event.venue.clone();
+    state.symbol = event.symbol.clone();
+    if event.event_type == "trade" {
+        state.last_trade_ts_ms = Some(event.ts_ms);
+    }
+    // A book midpoint is a valid price observation for return/volatility
+    // tracking, but it is not a trade and must not fabricate trade count or flow.
+    if matches!(event.event_type.as_str(), "trade" | "book") {
+        if let Some(price) = event.price.filter(|v| *v > 0.0) {
+            if let Some(previous) = state.last_price.filter(|p| *p > 0.0) {
+                let log_return = (price / previous).ln();
+                if log_return.is_finite() {
+                    let minute_bucket = event.ts_ms.div_euclid(60_000);
+                    if let Some((last_ts, last_return)) = state.recent_return_observations.back_mut() {
+                        if last_ts.div_euclid(60_000) == minute_bucket {
+                            *last_return += log_return;
+                            *last_ts = event.ts_ms;
+                        } else {
+                            state.recent_return_observations.push_back((event.ts_ms, log_return));
+                        }
+                    } else {
+                        state.recent_return_observations.push_back((event.ts_ms, log_return));
+                    }
+                    while state.recent_return_observations.len() > 1_440 {
+                        state.recent_return_observations.pop_front();
+                    }
+                }
+                state.ewma_abs_return = 0.94 * state.ewma_abs_return + 0.06 * log_return.abs();
+            }
+            state.last_price_ts_ms = Some(event.ts_ms);
+            state.last_price = Some(price);
+            state.basis_bps = state.mark_price.filter(|mark| *mark > 0.0)
+                .map(|mark| (mark - price) / price * 10_000.0);
+        }
+    }
+    if event.event_type == "mark_price" {
+        if let Some(mark) = event.price.filter(|value| *value > 0.0) {
+            state.mark_price = Some(mark);
+            state.basis_bps = state.last_price.filter(|last| *last > 0.0)
+                .map(|last| (mark - last) / last * 10_000.0);
+        }
+    }
+    if let (Some(bid),Some(ask))=(event.bid,event.ask) {
+        let mid=(bid+ask)/2.0;
+        state.spread_bps=if mid>0.0 {Some((ask-bid)/mid*10_000.0)} else {None};
+        state.last_book_ts_ms=Some(event.ts_ms);
+        state.best_bid=Some(bid);
+        state.best_ask=Some(ask);
+        state.bid_depth_size=event.bid_size;
+        state.ask_depth_size=event.ask_size;
+        state.liquidity_imbalance = match (event.bid_size,event.ask_size) {
+            (Some(bs),Some(as_)) if bs+as_>0.0 => { state.liquidity_available=true; (bs-as_)/(bs+as_) },
+            _ => { state.liquidity_available=false; 0.0 },
+        };
+    }
+    match event.event_type.as_str() {
+        "trade" => {
+            let size = event.size.filter(|value| value.is_finite() && *value > 0.0).unwrap_or(0.0);
+            let price = event.price.filter(|value| value.is_finite() && *value > 0.0).unwrap_or(0.0);
+            let quote_volume = price * size;
+            if size > 0.0 {
+                match event.side.as_deref() {
+                    Some("buy") => {
+                        state.signed_flow += size;
+                        state.signed_quote_flow += quote_volume;
+                        state.classified_trade_size += size;
+                        state.last_signed_trade_ts_ms = Some(event.ts_ms);
+                    }
+                    Some("sell") => {
+                        state.signed_flow -= size;
+                        state.signed_quote_flow -= quote_volume;
+                        state.classified_trade_size += size;
+                        state.last_signed_trade_ts_ms = Some(event.ts_ms);
+                    }
+                    _ => {}
+                }
+            }
+            state.total_trade_size += size;
+            state.total_trade_quote_volume += quote_volume;
+            state.trade_count = state.trade_count.saturating_add(1);
+            state.event_intensity += 1.0;
+        }
+        "liquidation" => {
+            if matches!(event.liquidation_side.as_deref(), Some("long" | "short")) {
+                state.liquidation_events += 1;
+                state.event_intensity += 2.0;
+                state.last_liquidation_side = event.liquidation_side.clone();
+                state.last_liquidation_ts_ms = Some(event.ts_ms);
+                match event.liquidation_side.as_deref() {
+                    Some("long") => state.liquidation_pressure -= 1.0,
+                    Some("short") => state.liquidation_pressure += 1.0,
+                    _ => {}
+                }
+            }
+        }
+        "funding" | "mark_price" => {
+            if let Some(rate) = event.funding_rate.filter(|value| value.is_finite()) {
+                state.funding_rate = Some(rate);
+                state.last_funding_ts_ms = Some(event.ts_ms);
+            }
+        }
+        "open_interest" => if let Some(current) = event.open_interest.filter(|value| value.is_finite() && *value > 0.0) {
+            if let Some(previous) = state.open_interest.filter(|value| *value > 0.0) {
+                state.open_interest_change = ((current - previous) / previous).clamp(-3.0, 3.0);
+                state.last_open_interest_change_ts_ms = Some(event.ts_ms);
+            }
+            state.open_interest = Some(current);
+        },
+        "book" => {}, _ => {}
+    }
+    state.event_count+=1;
+    state.last_event_ts_ms=Some(event.ts_ms);
+    state.last_event_id=Some(event.event_id.clone());
+    state.last_event_venue=Some(event.venue.clone());
+    if state.classified_trade_size > 0.0
+        && state.last_signed_trade_ts_ms.is_some_and(|last_trade| event.ts_ms.saturating_sub(last_trade) <= 60_000)
+    {
+        state.order_flow_imbalance = (state.signed_flow / state.classified_trade_size).clamp(-1.0, 1.0);
+    } else {
+        state.order_flow_imbalance = 0.0;
+    }
+    state.state_quality=((state.event_count as f64/100.0).sqrt()).min(1.0);
+}
+pub(crate) fn constant_time_token_match(expected: &[u8], supplied: &[u8]) -> bool {
+    if expected.len() != supplied.len() { return false; }
+    expected.iter().zip(supplied).fold(0u8, |difference, (a, b)| difference | (a ^ b)) == 0
+}
+
+fn market_ingestion_token_is_valid(value: Option<&str>) -> bool {
+    value.is_some_and(|token| token.len() >= 32 && !token.trim().is_empty())
+}
+
+pub(crate) fn market_ingestion_token_configured() -> bool {
+    market_ingestion_token_is_valid(env::var("QOIN_LEDGER_MAINTENANCE_TOKEN").ok().as_deref())
+}
+
+pub(crate) fn execution_token_authorized(headers: &HeaderMap) -> bool {
+    let expected = match env::var("QOIN_EXECUTION_TOKEN") {
+        Ok(token) if !token.trim().is_empty() => token,
+        _ => return false,
+    };
+    let supplied = headers.get("x-qoin-execution-token").and_then(|value| value.to_str().ok()).unwrap_or("");
+    constant_time_token_match(expected.as_bytes(), supplied.as_bytes())
+}
+
+pub(crate) fn ledger_maintenance_token_authorized(headers: &HeaderMap) -> bool {
+    let expected = match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
+        Ok(token) if token.len() >= 32 && !token.trim().is_empty() => token,
+        _ => return false,
+    };
+    let supplied = headers.get("x-qoin-ledger-maintenance-token")
+        .and_then(|value| value.to_str().ok()).unwrap_or("");
+    constant_time_token_match(expected.as_bytes(), supplied.as_bytes())
+}
+
+
+pub(crate) async fn set_trading_enabled(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<TradingControlRequest>,
+) -> impl IntoResponse {
+    if !execution_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    let update = doc!{"$set":{"enabled":request.enabled,"updated_at":mongodb::bson::DateTime::now()}};
+    match s.trading_controls.update_one(doc!{"_id":"execution"}, update,
+        UpdateOptions::builder().upsert(true).build()).await {
+        Ok(_) => (StatusCode::OK, Json(serde_json::json!({
+            "execution_enabled":request.enabled,
+            "message":if request.enabled{"operator enabled order submission"}else{"kill switch engaged; new orders blocked"}
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, "could not update trading kill switch");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"trading control store unavailable"})))
+        }
+    }
+}
+
+
+fn global_live_dispatch_enabled(release_approved: bool, operator_enabled: bool, configured_adapter_count: usize) -> bool {
+    release_approved && operator_enabled && configured_adapter_count > 0
+}
+
+#[cfg(test)]
+mod broker_readiness_gate_tests {
+    use super::global_live_dispatch_enabled;
+
+    #[test]
+    fn global_dispatch_requires_release_operator_and_registered_adapter() {
+        assert!(global_live_dispatch_enabled(true, true, 1));
+        assert!(!global_live_dispatch_enabled(false, true, 1));
+        assert!(!global_live_dispatch_enabled(true, false, 1));
+        assert!(!global_live_dispatch_enabled(true, true, 0));
+        assert!(!global_live_dispatch_enabled(false, false, 0));
+    }
+}
+
+pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query): Query<BrokerReadinessQuery>) -> impl IntoResponse {
+    let catalogue = broker_catalogue::catalogue();
+    let items = catalogue["items"].as_array().cloned().unwrap_or_default();
+    let requested: Vec<String> = query.brokers.unwrap_or_default().split(',')
+        .map(|id| id.trim().to_ascii_lowercase())
+        .filter(|id| !id.is_empty()).collect();
+    let mut seen = HashSet::new();
+    let selected: Vec<serde_json::Value> = requested.iter().filter(|id| seen.insert((*id).clone()))
+        .map(|id| {
+            items.iter().find(|item| item["id"].as_str() == Some(id.as_str())).cloned()
+                .unwrap_or_else(|| serde_json::json!({"id":id,"known":false,"execution_ready":false,
+                    "reason":"provider is not in the supported catalogue"}))
+        }).collect();
+    let ready_count = selected.iter().filter(|item| item["execution_ready"] == true).count();
+    let configured = s.broker_registry.configured_brokers().unwrap_or_default();
+    let configured_set: HashSet<String> = configured.iter().map(|id| id.to_ascii_lowercase()).collect();
+    let configured_count = selected.iter().filter(|item| item["id"].as_str()
+        .is_some_and(|id| configured_set.contains(&id.to_ascii_lowercase()))).count();
+    let release_approved = env::var("QOIN_LIVE_EXECUTION_APPROVED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    let order_entry_enabled = match s.trading_controls.find_one(doc! { "_id": "execution" }, None).await {
+        Ok(Some(control)) => control.get_bool("enabled").unwrap_or(false),
+        Ok(None) => false,
+        Err(error) => {
+            tracing::error!(error=%error, "trading control lookup failed in broker readiness");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"trading control store unavailable; readiness cannot be established",
+                "can_submit":false,
+                "dispatch_enabled":false
+            }))).into_response();
+        }
+    };
+    let dispatch_enabled = global_live_dispatch_enabled(release_approved, order_entry_enabled, configured.len());
+    let mut blockers = Vec::new();
+    if !release_approved {
+        blockers.push("QOIN_LIVE_EXECUTION_APPROVED is not enabled.".to_string());
+    }
+    if !order_entry_enabled {
+        blockers.push("The operator trading kill switch is engaged or has not been enabled.".to_string());
+    }
+    if configured.is_empty() {
+        blockers.push("No provider execution adapters are registered in this runtime.".to_string());
+    }
+    if s.identity_verifier.is_none() {
+        blockers.push("QOIN_AUTH_SECRET is not configured; authenticated account preflight is unavailable.".into());
+    }
+    blockers.push("Per-user broker ownership, live-account permission, broker funding confirmation, risk approval and provider conformance are checked during order preflight; this public readiness response does not authorize an order.".into());
+    Json(serde_json::json!({
+        "selected_count": selected.len(),
+        "execution_ready_count": ready_count,
+        "connected_account_count": null,
+        "account_preflight_required": true,
+        "configured_adapter_count": configured_count,
+        "configured_adapters": configured,
+        "release_approved": release_approved,
+        "operator_order_entry_enabled": order_entry_enabled,
+        "can_submit": false,
+        "dispatch_enabled": dispatch_enabled,
+        "items": selected,
+        "blockers": blockers,
+        "message": "Global dispatch gates are reported separately from per-user broker account and funding eligibility. A true dispatch_enabled value does not authorize an order."
+    })).into_response()
+}
+
+
+pub(crate) async fn qoin_uid_from_headers(
+    verifier: Option<&qoin_identity::IdentityVerifier>,
+    headers: &HeaderMap,
+) -> Result<String, StatusCode> {
+    let verifier = verifier.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let authorization = headers.get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let token = authorization.strip_prefix("Bearer ").ok_or(StatusCode::UNAUTHORIZED)?;
+    verifier.verify_token(token).await.map(|identity| identity.owner_uid).map_err(|error| {
+        tracing::warn!(reason=%error, "Firebase/Qoin identity verification rejected an authenticated request");
+        StatusCode::UNAUTHORIZED
+    })
+}
+
+
+pub(crate) async fn ensure_user_record(users: &Collection<Document>, owner_uid: &str) -> Result<(), StatusCode> {
+    let options = UpdateOptions::builder().upsert(true).build();
+    users.update_one(
+        doc!{"_id": owner_uid},
+        doc!{"$setOnInsert": {"status":"active","created_at":mongodb::bson::DateTime::now(),"updated_at":mongodb::bson::DateTime::now()}},
+        Some(options)
+    ).await.map_err(|error| {
+        tracing::error!(error=%error, "Qoin user record initialization failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    let user = users.find_one(doc!{"_id": owner_uid}, None).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    if user.get_str("status").unwrap_or("active") != "active" { return Err(StatusCode::FORBIDDEN); }
+    Ok(())
+}
+
+pub(crate) fn public_broker_connection(document: &Document) -> serde_json::Value {
+    serde_json::json!({
+        "connection_id": document.get_str("connection_id").unwrap_or_default(),
+        "broker_id": document.get_str("broker_id").unwrap_or_default(),
+        "display_name": document.get_str("display_name").unwrap_or_default(),
+        "auth_method": document.get_str("auth_method").unwrap_or_default(),
+        "status": document.get_str("status").unwrap_or("unknown"),
+        "validation_status": document.get_str("validation_status").unwrap_or("unknown"),
+        "executable": false,
+        "created_at": document.get_datetime("created_at").ok().map(|value| value.to_string()),
+        "updated_at": document.get_datetime("updated_at").ok().map(|value| value.to_string())
+    })
+}
+
+pub(crate) async fn get_qoin_me(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+    }
+    let user = match s.users.find_one(doc!{"_id":&owner_uid}, None).await {
+        Ok(Some(user)) => user,
+        _ => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"user record unavailable"}))),
+    };
+    (StatusCode::OK, Json(serde_json::json!({
+        "uid":owner_uid,"status":user.get_str("status").unwrap_or("active"),
+        "created_at":user.get_datetime("created_at").ok().map(|value|value.to_string())
+    })))
+}
+
+pub(crate) fn default_algorithm_selection(symbol: &str) -> StoredAlgorithmSelection {
+    StoredAlgorithmSelection { symbol: symbol.into(), algorithm_id: "qoin-vector-baseline".into(), version: "edge-map-v1".into(), selected_at_ms: 0 }
+}
+pub(crate) async fn get_algorithm_selections(State(s): State<AppState>, headers: HeaderMap, Query(query): Query<SymbolQuery>) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+    }
+    let mut filter = doc!{"owner_uid": &owner_uid};
+    if let Some(symbol) = query.symbol.as_deref() {
+        if symbol.trim().is_empty() || symbol.len() > 96 { return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid instrument symbol"}))); }
+        filter.insert("symbol", symbol);
+    }
+    let mut cursor = match s.algorithm_selections.find(filter, None).await {
+        Ok(cursor) => cursor,
+        Err(error) => { tracing::error!(error=%error, "algorithm selection lookup failed"); return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"algorithm selections unavailable"}))); }
+    };
+    let signal_snapshots: Collection<Document> = s.database.collection("market_signal_snapshots");
+    let mut items = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(document)) => items.push(serde_json::json!({
+                "symbol":document.get_str("symbol").unwrap_or_default(),
+                "algorithm_id":document.get_str("algorithm_id").unwrap_or("qoin-vector-baseline"),
+                "version":document.get_str("version").unwrap_or("edge-map-v1"),
+                "selected_at_ms":document.get_i64("selected_at_ms").unwrap_or(0)
+            })),
+            Ok(None) => break,
+            Err(error) => { tracing::error!(error=%error, "algorithm selection cursor failed"); return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"algorithm selections unavailable"}))); }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({"items":items})))
+}
+pub(crate) async fn put_algorithm_selection(State(s): State<AppState>, headers: HeaderMap, Json(request): Json<AlgorithmSelectionRequest>) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+    }
+    let symbol=request.symbol.trim().to_ascii_uppercase();
+    let algorithm_id=request.algorithm_id.trim();
+    let version=request.version.trim();
+    if symbol.is_empty() || symbol.len()>96 || algorithm_id.is_empty() || algorithm_id.len()>96 || version.is_empty() || version.len()>64 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol, algorithm ID and version are required and must be within their limits"})));
+    }
+    let manifest=algorithm_catalogue::registered_algorithms().into_iter()
+        .find(|item|item.algorithm_id==algorithm_id && item.version==version && item.status==algorithm_catalogue::AlgorithmStatus::Active);
+    let Some(manifest)=manifest else {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"algorithm ID/version is not currently selectable"})));
+    };
+    let now=chrono::Utc::now().timestamp_millis();
+    let selection=doc!{"owner_uid":&owner_uid,"symbol":&symbol,"algorithm_id":manifest.algorithm_id,"version":manifest.version,
+        "selected_at_ms":now,"updated_at":mongodb::bson::DateTime::now()};
+    let options=UpdateOptions::builder().upsert(true).build();
+    if let Err(error)=s.algorithm_selections.update_one(doc!{"owner_uid":&owner_uid,"symbol":&symbol},
+        doc!{"$set":selection,"$setOnInsert":{"created_at":mongodb::bson::DateTime::now()}},Some(options)).await {
+        tracing::error!(error=%error,owner_uid=%owner_uid,symbol=%symbol,"algorithm selection persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"algorithm selection could not be saved"})));
+    }
+    (StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"algorithm_id":manifest.algorithm_id,"version":manifest.version,"selected_at_ms":now,"persisted":true})))
+}
+fn state_paced_live_decision_payload(mut payload: serde_json::Value) -> serde_json::Value {
+    if let Some(object) = payload.as_object_mut() {
+        let input_model_version = object.get("model_version").cloned();
+        if let Some(version) = input_model_version {
+            object.insert("input_model_version".into(), version);
+        }
+        let input_strategy_version = object.get("strategy_version").cloned();
+        if let Some(version) = input_strategy_version {
+            object.insert("input_strategy_version".into(), version);
+        }
+        object.insert(
+            "model_version".into(),
+            serde_json::json!(crate::state_paced::DEFAULT_MODEL_VERSION),
+        );
+        object.insert(
+            "strategy_version".into(),
+            serde_json::json!(crate::state_paced::DEFAULT_MODEL_VERSION),
+        );
+        object.insert("state_paced_authoritative".into(), serde_json::json!(true));
+        object.insert("decision_authority".into(), serde_json::json!("state_paced_live"));
+        object.insert("research_only".into(), serde_json::json!(false));
+        object.insert("live_decision_authority".into(), serde_json::json!(true));
+        object.insert("execution_authorized".into(), serde_json::json!(false));
+        object.insert("orders_authorized".into(), serde_json::json!(false));
+        object.insert("broker_order_submitted".into(), serde_json::json!(false));
+    }
+    payload
+}
+
+fn state_paced_decision_payload(
+    mut document: Document,
+    selected_algorithm_id: &str,
+    selected_algorithm_version: &str,
+) -> Result<serde_json::Value, String> {
+    document.remove("_id");
+    let mut payload = mongodb::bson::from_document::<serde_json::Value>(document)
+        .map_err(|error| format!("state-paced decision decoding failed: {error}"))?;
+    let object = payload.as_object_mut()
+        .ok_or_else(|| "state-paced decision payload is not an object".to_owned())?;
+
+    // Persisted state-paced records carry the exact vector-engine Signal.
+    // Promote only calculation fields required by the shared web/mobile 3D renderer;
+    // never allow the embedded signal's BUY/SELL action to overwrite a CLOSE/WAIT
+    // decision that was produced by position management or a risk gate.
+    if let Some(trace) = object.get("vector_trace").and_then(serde_json::Value::as_object).cloned() {
+        for key in [
+            "feature_names", "raw_inputs", "features", "attention", "attend", "pulse",
+            "attended_features", "feature_trace", "decision_vector", "magnitude",
+            "interaction_contribution", "alignment", "active_force_count", "diagnostics",
+            "config_fingerprint", "reject_reason", "rationale",
+        ] {
+            if let Some(value) = trace.get(key) {
+                object.entry(key.to_owned()).or_insert_with(|| value.clone());
+            }
+        }
+    }
+
+    let decision_label = object.get("decision")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("WAIT")
+        .to_ascii_uppercase();
+    let normalized_decision = if decision_label.starts_with("CLOSE") {
+        "CLOSE"
+    } else if matches!(decision_label.as_str(), "BUY" | "SELL" | "WAIT") {
+        decision_label.as_str()
+    } else {
+        "WAIT"
+    };
+    let risk_results = object.get("risk_results").cloned().unwrap_or(serde_json::Value::Null);
+    let daily_loss_source_missing = risk_results.get("daily_realized_loss_bps_available")
+        .and_then(serde_json::Value::as_bool) == Some(false);
+    let reason = if daily_loss_source_missing && normalized_decision == "WAIT" {
+        "Entry is blocked because the authoritative daily realized-loss source is unavailable; no broker order was submitted."
+    } else if decision_label.starts_with("CLOSE_HARD_RISK") {
+        "The state-paced position was closed by its hard-risk gate; no broker order was submitted."
+    } else if decision_label.starts_with("CLOSE") {
+        "The state-paced position exit was recorded; no broker order was submitted."
+    } else if normalized_decision == "WAIT" {
+        "The completed state-paced window did not produce an executable entry."
+    } else {
+        "Authoritative state-paced window decision. Execution remains separately gated; no broker order was submitted."
+    };
+
+    let score = object.get("entry_trace")
+        .and_then(|value| value.get("entry_score")).cloned()
+        .unwrap_or(serde_json::Value::Null);
+    object.insert("decision_label".into(), serde_json::json!(decision_label.clone()));
+    object.insert("decision".into(), serde_json::json!(normalized_decision));
+    object.insert("action".into(), serde_json::json!(normalized_decision.to_ascii_lowercase()));
+    object.insert("reason".into(), serde_json::json!(reason));
+    object.insert("score".into(), score);
+    if let Some(angle) = object.get("trigger_angle").and_then(serde_json::Value::as_f64) {
+        object.insert("angle_radians".into(), serde_json::json!(angle));
+        object.insert("angle_degrees".into(), serde_json::json!(angle.to_degrees()));
+    }
+    let model_version = object.get("model_version").cloned()
+        .unwrap_or_else(|| serde_json::json!("qoin-state-paced-v1"));
+    object.insert("strategy_version".into(), model_version);
+    object.insert("selected_algorithm_id".into(), serde_json::json!(selected_algorithm_id));
+    object.insert("selected_algorithm_version".into(), serde_json::json!(selected_algorithm_version));
+    object.insert("state_paced_authoritative".into(), serde_json::json!(true));
+    object.insert("decision_authority".into(), serde_json::json!("state_paced_live"));
+    object.insert("research_only".into(), serde_json::json!(false));
+    object.insert("live_decision_authority".into(), serde_json::json!(true));
+    object.insert("execution_authorized".into(), serde_json::json!(false));
+    object.insert("orders_authorized".into(), serde_json::json!(false));
+    object.insert("broker_order_submitted".into(), serde_json::json!(false));
+    Ok(payload)
+}
+
+pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: HeaderMap, Query(query): Query<SymbolQuery>) -> impl IntoResponse {
+    let owner_uid=match qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await {
+        Ok(uid)=>uid,Err(status)=>return(status,Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let symbol=query.symbol.unwrap_or_else(||"BTCUSDT".into()).trim().to_ascii_uppercase();
+    if symbol.is_empty() || symbol.len()>96 { return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid instrument symbol"}))); }
+    let mut selection=match s.algorithm_selections.find_one(doc!{"owner_uid":&owner_uid,"symbol":&symbol},None).await {
+        Ok(Some(d))=>StoredAlgorithmSelection{symbol:symbol.clone(),algorithm_id:d.get_str("algorithm_id").unwrap_or("qoin-vector-baseline").into(),version:d.get_str("version").unwrap_or("edge-map-v1").into(),selected_at_ms:d.get_i64("selected_at_ms").unwrap_or(0)},
+        Ok(None)=>default_algorithm_selection(&symbol),
+        Err(error)=>{tracing::error!(error=%error,"algorithm selection read failed");return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"algorithm selection unavailable"})));}
+    };
+    if selection.algorithm_id=="qoin-flow-momentum" { selection=default_algorithm_selection(&symbol); }
+    let mut venue_filter=doc!{"symbol":&symbol}; if let Some(venue)=query.venue.as_deref(){venue_filter.insert("venue",venue);}
+    if selection.algorithm_id=="qoin-vector-baseline" {
+        if selection.version!="edge-map-v1" {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"the pinned V1 vector algorithm version is no longer active","current_version":"edge-map-v1"})));
+        }
+        return match s.state_paced_decisions.find_one(
+            {let mut filter=venue_filter.clone();filter.insert("strategy_key","qoin-vector-baseline");filter},
+            FindOneOptions::builder().sort(doc!{"window_end_ms":-1,"created_at_ms":-1}).build()
+        ).await {
+            Ok(Some(document)) => match state_paced_decision_payload(
+                document, &selection.algorithm_id, &selection.version
+            ) {
+                Ok(value) => (StatusCode::OK, Json(value)),
+                Err(error) => {
+                    tracing::error!(error=%error,symbol=%symbol,"state-paced decision response conversion failed");
+                    (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"state-paced decision could not be decoded"})))
+                }
+            },
+            Ok(None)=>(StatusCode::OK,Json(serde_json::json!({
+                "symbol":symbol,"venue":query.venue,"strategy_key":"qoin-vector-baseline",
+                "model_version":"qoin-state-paced-v1","selected_algorithm_id":selection.algorithm_id,
+                "selected_algorithm_version":selection.version,"decision":"WAIT","action":"wait",
+                "reason":"No state-paced window decision is available yet.",
+                "state_paced_authoritative":true,"decision_authority":"state_paced_live",
+                "research_only":false,"live_decision_authority":true,
+                "execution_authorized":false,"orders_authorized":false
+            }))),
+            Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"state-paced decision storage unavailable"})))
+        };
+    }
+    if selection.algorithm_id=="qoin-measure-ledger-v2" && selection.version=="measure-ledger-v2" {
+        return (StatusCode::GONE,Json(serde_json::json!({
+            "error":"qoin-measure-ledger-v2 is disabled until it is connected to a live bounded memory source",
+            "algorithm_id":selection.algorithm_id,
+            "suggested_algorithm_id":"qoin-vector-baseline",
+            "reason":"the legacy raw market-event writer is retired"
+        })));
+    }
+    (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"selected algorithm is not executable"})))
+}
+
+pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+    }
+    let options = FindOptions::builder().sort(doc!{"updated_at":-1}).limit(250).build();
+    let mut cursor = match s.broker_accounts.find(doc!{"owner_uid":&owner_uid},Some(options)).await {
+        Ok(cursor) => cursor,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker accounts unavailable"}))),
+    };
+    let mut items = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(document)) => items.push(serde_json::json!({
+                "account_id":document.get_str("account_id").unwrap_or_default(),
+                "broker_id":document.get_str("broker_id").unwrap_or_default(),
+                "account_name":document.get_str("account_name").unwrap_or_default(),
+                "account_type":document.get_str("account_type").unwrap_or("unknown"),
+                "base_currency":document.get_str("base_currency").unwrap_or_default(),
+                "status":document.get_str("status").unwrap_or("unknown"),
+                "trading_enabled":document.get_bool("trading_enabled").unwrap_or(false)
+            })),
+            Ok(None) => break,
+            Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker accounts unavailable"}))),
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({"items":items})))
+}
+
+fn broker_receipt_ledger_status(status: &str) -> &'static str {
+    match status.trim().to_ascii_lowercase().as_str() {
+        "accepted" | "open" | "working" | "pending" => "accepted",
+        "partially_filled" => "partially_filled",
+        "filled" => "filled",
+        "cancel_requested" => "cancel_pending",
+        "cancelled" | "canceled" | "expired" => "cancelled",
+        "rejected" => "rejected",
+        "failed" => "failed",
+        "confirmed" => "confirmed",
+        _ => "reconciled_unknown",
+    }
+}
+
+fn broker_receipt_lifecycle(
+    receipt: &broker_contract::BrokerOrderReceipt,
+    requested_quantity: rust_decimal::Decimal,
+) -> Result<Option<crate::execution_lifecycle::OrderLifecycle>, String> {
+    let status = receipt.status.trim().to_ascii_lowercase();
+    let event = match status.as_str() {
+        "accepted" | "open" | "working" | "pending" | "partially_filled" => {
+            crate::execution_lifecycle::BrokerEvent::Accepted {
+                broker_order_id: receipt.broker_order_id.clone(),
+            }
+        }
+        "rejected" => crate::execution_lifecycle::BrokerEvent::Rejected {
+            reason_code: receipt.raw_status.as_deref().filter(|value| !value.trim().is_empty())
+                .unwrap_or("broker_rejected").to_owned(),
+        },
+        "failed" => crate::execution_lifecycle::BrokerEvent::Failed {
+            reason_code: receipt.raw_status.as_deref().filter(|value| !value.trim().is_empty())
+                .unwrap_or("broker_failed").to_owned(),
+        },
+        // A status label alone is not a fill report. Never invent quantities,
+        // prices, fees, or a position transition from a terminal status string.
+        _ => return Ok(None),
+    };
+    let mut lifecycle = crate::execution_lifecycle::OrderLifecycle::new(
+        receipt.client_order_id.clone(),
+        requested_quantity,
+    ).map_err(|error| format!("order lifecycle initialization failed: {error:?}"))?;
+    lifecycle.apply(event)
+        .map_err(|error| format!("broker receipt lifecycle transition failed: {error:?}"))?;
+    Ok(Some(lifecycle))
+}
+
+fn apply_broker_execution_reports(
+    existing: Option<crate::execution_lifecycle::OrderLifecycle>,
+    receipt: &broker_contract::BrokerOrderReceipt,
+    requested_quantity: rust_decimal::Decimal,
+    reports: &[broker_contract::BrokerExecutionReport],
+) -> Result<Option<crate::execution_lifecycle::OrderLifecycle>, String> {
+    let mut lifecycle = match existing {
+        Some(value) => value,
+        None => match broker_receipt_lifecycle(receipt, requested_quantity)? {
+            Some(value) => value,
+            None if !receipt.broker_order_id.trim().is_empty() => {
+                let mut value = crate::execution_lifecycle::OrderLifecycle::new(
+                    receipt.client_order_id.clone(), requested_quantity,
+                ).map_err(|error| format!("order lifecycle initialization failed: {error:?}"))?;
+                value.apply(crate::execution_lifecycle::BrokerEvent::Accepted {
+                    broker_order_id: receipt.broker_order_id.clone(),
+                }).map_err(|error| format!("broker acceptance transition failed: {error:?}"))?;
+                value
+            }
+            None => return Ok(None),
+        },
+    };
+    let broker_status = receipt.status.trim().to_ascii_lowercase();
+    if matches!(broker_status.as_str(), "filled" | "partially_filled")
+        && reports.is_empty()
+        && lifecycle.filled_quantity < requested_quantity
+    {
+        return Err("broker reports a fill but supplied no authoritative execution details".into());
+    }
+    let mut ordered = reports.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|report| (report.event_time_ms, report.execution_id.clone()));
+    for report in ordered {
+        if !report.broker_id.eq_ignore_ascii_case(&receipt.broker_id)
+            || report.account_id != receipt.account_id
+            || report.broker_order_id != receipt.broker_order_id
+            || report.execution_id.trim().is_empty()
+            || report.event_time_ms <= 0
+            || report.cumulative_quantity <= rust_decimal::Decimal::ZERO
+            || report.cumulative_quantity > requested_quantity
+        {
+            return Err("broker execution report identity, timestamp or cumulative quantity is invalid".into());
+        }
+        let applied = lifecycle.apply_execution(
+            report.execution_id.clone(),
+            report.last_fill_quantity,
+            report.last_fill_price,
+            report.cumulative_quantity == requested_quantity,
+            report.fee_amount,
+            report.fee_currency.as_deref(),
+        ).map_err(|error| format!("broker execution lifecycle transition failed: {error:?}"))?;
+        if applied && lifecycle.filled_quantity != report.cumulative_quantity {
+            return Err("broker execution cumulative quantity does not match the durable lifecycle".into());
+        }
+    }
+    match broker_status.as_str() {
+        "cancel_requested" if lifecycle.status != crate::execution_lifecycle::OrderStatus::CancelPending => {
+            lifecycle.apply(crate::execution_lifecycle::BrokerEvent::CancelRequested)
+                .map_err(|error| format!("broker cancellation transition failed: {error:?}"))?;
+        }
+        "cancelled" | "canceled" | "expired"
+            if lifecycle.status != crate::execution_lifecycle::OrderStatus::Cancelled =>
+        {
+            lifecycle.apply(crate::execution_lifecycle::BrokerEvent::Cancelled)
+                .map_err(|error| format!("broker cancellation transition failed: {error:?}"))?;
+        }
+        "filled" if lifecycle.status != crate::execution_lifecycle::OrderStatus::Filled => {
+            return Err("broker reports the order filled but reconciled executions do not total the requested quantity".into());
+        }
+        "partially_filled" if lifecycle.status == crate::execution_lifecycle::OrderStatus::Filled => {
+            return Err("broker reports a partial fill but reconciled executions total the full requested quantity".into());
+        }
+        _ => {}
+    }
+    Ok(Some(lifecycle))
+}
+
+
+/// Persist broker execution reports before the parent order can be marked
+/// reconciled. The unique owner/provider/account/execution identity index makes
+/// concurrent stream and polling delivery converge on one immutable event.
+fn broker_execution_fingerprint(
+    report: &broker_contract::BrokerExecutionReport,
+    client_order_id: &str,
+    requested_quantity: rust_decimal::Decimal,
+) -> String {
+    format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        client_order_id,
+        report.broker_order_id,
+        report.cumulative_quantity.normalize(),
+        report.last_fill_quantity.normalize(),
+        report.last_fill_price.normalize(),
+        report.fee_amount.map(|value| value.normalize().to_string()).unwrap_or_else(|| "none".into()),
+        report.fee_currency.as_deref().unwrap_or(""),
+        report.event_time_ms,
+        report.broker_id.to_ascii_lowercase(),
+        report.account_id,
+        requested_quantity.normalize(),
+        report.cumulative_quantity == requested_quantity,
+    )
+}
+
+async fn persist_broker_execution_reports(
+    database: &mongodb::Database,
+    owner_uid: &str,
+    receipt: &broker_contract::BrokerOrderReceipt,
+    reports: &[broker_contract::BrokerExecutionReport],
+    requested_quantity: rust_decimal::Decimal,
+) -> Result<(), String> {
+    if owner_uid.trim().is_empty()
+        || receipt.broker_id.trim().is_empty()
+        || receipt.account_id.trim().is_empty()
+        || receipt.broker_order_id.trim().is_empty()
+        || receipt.client_order_id.trim().is_empty()
+        || requested_quantity <= rust_decimal::Decimal::ZERO
+    {
+        return Err("execution ledger identity is incomplete".into());
+    }
+    let events = database.collection::<Document>("broker_execution_events");
+    let index = mongodb::IndexModel::builder()
+        .keys(doc! {
+            "owner_uid": 1,
+            "broker_id": 1,
+            "account_id": 1,
+            "execution_id": 1
+        })
+        .options(mongodb::options::IndexOptions::builder()
+            .unique(true)
+            .name("uq_broker_execution_owner_account_identity".to_string())
+            .build())
+        .build();
+    events.create_index(index, None).await
+        .map_err(|error| format!("durable broker execution identity index unavailable: {error}"))?;
+
+    for report in reports {
+        if !report.broker_id.eq_ignore_ascii_case(&receipt.broker_id)
+            || report.account_id != receipt.account_id
+            || report.broker_order_id != receipt.broker_order_id
+            || report.execution_id.trim().is_empty()
+            || report.event_time_ms <= 0
+            || report.cumulative_quantity <= rust_decimal::Decimal::ZERO
+            || report.cumulative_quantity > requested_quantity
+            || report.last_fill_quantity <= rust_decimal::Decimal::ZERO
+            || report.last_fill_price <= rust_decimal::Decimal::ZERO
+            || report.fee_amount.is_some() != report.fee_currency.is_some()
+            || report.fee_currency.as_ref().is_some_and(|value| value.trim().is_empty() || value.len() > 12)
+        {
+            return Err("broker execution report cannot be persisted because its identity or economics are invalid".into());
+        }
+        let fingerprint = broker_execution_fingerprint(report, &receipt.client_order_id, requested_quantity);
+        let event = doc! {
+            "owner_uid": owner_uid,
+            "broker_id": report.broker_id.to_ascii_lowercase(),
+            "account_id": &report.account_id,
+            "broker_order_id": &report.broker_order_id,
+            "client_order_id": &receipt.client_order_id,
+            "execution_id": &report.execution_id,
+            "cumulative_quantity": report.cumulative_quantity.normalize().to_string(),
+            "quantity": report.last_fill_quantity.normalize().to_string(),
+            "price": report.last_fill_price.normalize().to_string(),
+            "fee_amount": report.fee_amount.map(|value| value.normalize().to_string()),
+            "fee_currency": &report.fee_currency,
+            "final_fill": report.cumulative_quantity == requested_quantity,
+            "event_time_ms": report.event_time_ms,
+            "fingerprint": &fingerprint,
+            "persisted_at_ms": chrono::Utc::now().timestamp_millis()
+        };
+        match events.insert_one(event, None).await {
+            Ok(_) => {}
+            Err(error) if error.to_string().contains("E11000") => {
+                let existing = events.find_one(doc! {
+                    "owner_uid": owner_uid,
+                    "broker_id": report.broker_id.to_ascii_lowercase(),
+                    "account_id": &report.account_id,
+                    "execution_id": &report.execution_id
+                }, None).await
+                    .map_err(|lookup| format!("duplicate execution event lookup failed: {lookup}"))?
+                    .ok_or_else(|| "execution identity collision could not be read back".to_string())?;
+                if existing.get_str("fingerprint").ok() != Some(fingerprint.as_str()) {
+                    return Err(format!(
+                        "conflicting broker execution replay for account {} execution {}",
+                        report.account_id, report.execution_id
+                    ));
+                }
+            }
+            Err(error) => return Err(format!("broker execution event persistence failed: {error}")),
+        }
+    }
+    Ok(())
+}
+
+
+async fn load_persisted_broker_execution_reports(
+    database: &mongodb::Database,
+    owner_uid: &str,
+    receipt: &broker_contract::BrokerOrderReceipt,
+) -> Result<Vec<broker_contract::BrokerExecutionReport>, String> {
+    let events = database.collection::<Document>("broker_execution_events");
+    let mut cursor = events.find(doc! {
+        "owner_uid": owner_uid,
+        "broker_id": receipt.broker_id.to_ascii_lowercase(),
+        "account_id": &receipt.account_id,
+        "client_order_id": &receipt.client_order_id,
+        "broker_order_id": &receipt.broker_order_id
+    }, Some(mongodb::options::FindOptions::builder()
+        .sort(doc! { "event_time_ms": 1, "execution_id": 1 })
+        .build())).await.map_err(|error| format!("durable execution event query failed: {error}"))?;
+    let mut reports = Vec::new();
+    while let Some(document) = cursor.try_next().await
+        .map_err(|error| format!("durable execution event cursor failed: {error}"))? {
+        let decimal = |field: &str| -> Result<rust_decimal::Decimal, String> {
+            document.get_str(field).map_err(|_| format!("durable execution event is missing {field}"))?
+                .parse::<rust_decimal::Decimal>()
+                .map_err(|error| format!("durable execution event {field} is invalid: {error}"))
+        };
+        let fee_amount = match document.get_str("fee_amount") {
+            Ok(value) => Some(value.parse::<rust_decimal::Decimal>()
+                .map_err(|error| format!("durable execution fee is invalid: {error}"))?),
+            Err(_) => None,
+        };
+        let fee_currency = document.get_str("fee_currency").ok().map(str::to_owned);
+        reports.push(broker_contract::BrokerExecutionReport {
+            broker_id: document.get_str("broker_id").map_err(|_| "durable execution event broker identity is missing".to_string())?.to_owned(),
+            account_id: document.get_str("account_id").map_err(|_| "durable execution event account identity is missing".to_string())?.to_owned(),
+            broker_order_id: document.get_str("broker_order_id").map_err(|_| "durable execution event order identity is missing".to_string())?.to_owned(),
+            execution_id: document.get_str("execution_id").map_err(|_| "durable execution event ID is missing".to_string())?.to_owned(),
+            cumulative_quantity: decimal("cumulative_quantity")?,
+            last_fill_quantity: decimal("quantity")?,
+            last_fill_price: decimal("price")?,
+            fee_amount,
+            fee_currency,
+            event_time_ms: document.get_i64("event_time_ms")
+                .map_err(|_| "durable execution event timestamp is missing".to_string())?,
+        });
+    }
+    Ok(reports)
+}
+
+#[cfg(test)]
+mod broker_receipt_lifecycle_tests {
+    use super::*;
+
+    fn receipt(status: &str) -> broker_contract::BrokerOrderReceipt {
+        broker_contract::BrokerOrderReceipt {
+            broker_id: "mock".to_owned(),
+            account_id: "account-1".to_owned(),
+            client_order_id: "client-1".to_owned(),
+            broker_order_id: "broker-1".to_owned(),
+            status: status.to_owned(),
+            accepted_at_ms: 1_700_000_000_000,
+            raw_status: None,
+        }
+    }
+
+    #[test]
+    fn broker_statuses_remain_distinct_after_reconciliation() {
+        assert_eq!(broker_receipt_ledger_status("accepted"), "accepted");
+        assert_eq!(broker_receipt_ledger_status("partially_filled"), "partially_filled");
+        assert_eq!(broker_receipt_ledger_status("filled"), "filled");
+        assert_eq!(broker_receipt_ledger_status("cancelled"), "cancelled");
+        assert_eq!(broker_receipt_ledger_status("rejected"), "rejected");
+        assert_eq!(broker_receipt_ledger_status("failed"), "failed");
+        assert_eq!(broker_receipt_ledger_status("provider_new_state"), "reconciled_unknown");
+    }
+
+    #[test]
+    fn accepted_receipt_creates_a_pending_fill_lifecycle() {
+        let lifecycle = broker_receipt_lifecycle(&receipt("accepted"), rust_decimal::Decimal::from(2))
+            .expect("valid receipt")
+            .expect("accepted lifecycle");
+        assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::Accepted);
+        assert_eq!(lifecycle.broker_order_id.as_deref(), Some("broker-1"));
+        assert_eq!(lifecycle.requested_quantity, rust_decimal::Decimal::from(2));
+        assert_eq!(lifecycle.filled_quantity, rust_decimal::Decimal::ZERO);
+    }
+
+    #[test]
+    fn rejected_receipt_is_terminal_without_fabricating_a_fill() {
+        let lifecycle = broker_receipt_lifecycle(&receipt("rejected"), rust_decimal::Decimal::from(2))
+            .expect("valid receipt")
+            .expect("rejected lifecycle");
+        assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::Rejected);
+        assert_eq!(lifecycle.filled_quantity, rust_decimal::Decimal::ZERO);
+    }
+
+    fn execution_report(
+        execution_id: &str,
+        cumulative: &str,
+        quantity: &str,
+        price: &str,
+        fee: &str,
+        time_ms: i64,
+    ) -> broker_contract::BrokerExecutionReport {
+        broker_contract::BrokerExecutionReport {
+            broker_id: "mock".to_owned(),
+            account_id: "account-1".to_owned(),
+            broker_order_id: "broker-1".to_owned(),
+            execution_id: execution_id.to_owned(),
+            cumulative_quantity: cumulative.parse().unwrap(),
+            last_fill_quantity: quantity.parse().unwrap(),
+            last_fill_price: price.parse().unwrap(),
+            fee_amount: Some(fee.parse().unwrap()),
+            fee_currency: Some("USD".to_owned()),
+            event_time_ms: time_ms,
+        }
+    }
+
+    #[test]
+    fn durable_execution_fingerprint_covers_fee_identity_and_fill_semantics() {
+        let original = execution_report("deal-fingerprint", "1.0", "1.0", "100", "-0.1", 1000);
+        let base = broker_execution_fingerprint(
+            &original, "client-1", rust_decimal::Decimal::from(1),
+        );
+        assert_eq!(
+            base,
+            broker_execution_fingerprint(&original, "client-1", rust_decimal::Decimal::from(1)),
+        );
+
+        let mut changed_fee = original.clone();
+        changed_fee.fee_amount = Some("-0.2".parse().unwrap());
+        assert_ne!(
+            base,
+            broker_execution_fingerprint(&changed_fee, "client-1", rust_decimal::Decimal::from(1)),
+        );
+
+        let mut changed_account = original.clone();
+        changed_account.account_id = "account-2".to_owned();
+        assert_ne!(
+            base,
+            broker_execution_fingerprint(&changed_account, "client-1", rust_decimal::Decimal::from(1)),
+        );
+
+        assert_ne!(
+            base,
+            broker_execution_fingerprint(&original, "client-1", rust_decimal::Decimal::from(2)),
+        );
+    }
+
+    #[test]
+    fn broker_execution_reports_update_fill_average_and_fees_idempotently() {
+        let first = execution_report("deal-1", "0.6", "0.6", "100", "-0.1", 1000);
+        let second = execution_report("deal-2", "1.0", "0.4", "110", "-0.2", 2000);
+        let lifecycle = apply_broker_execution_reports(
+            None,
+            &receipt("accepted"),
+            rust_decimal::Decimal::from(1),
+            &[second.clone(), first.clone()],
+        ).expect("valid provider reports").expect("persistable lifecycle");
+        assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::Filled);
+        assert_eq!(lifecycle.filled_quantity, rust_decimal::Decimal::from(1));
+        assert_eq!(lifecycle.average_fill_price, Some("104".parse().unwrap()));
+        assert_eq!(lifecycle.total_fees, "-0.3".parse().unwrap());
+        let replayed = apply_broker_execution_reports(
+            Some(lifecycle.clone()),
+            &receipt("filled"),
+            rust_decimal::Decimal::from(1),
+            &[first, second],
+        ).expect("duplicate reports are idempotent").unwrap();
+        assert_eq!(replayed.filled_quantity, lifecycle.filled_quantity);
+        assert_eq!(replayed.total_fees, lifecycle.total_fees);
+    }
+
+    #[test]
+    fn cancelled_order_preserves_partial_fill_before_cancellation() {
+        let report = execution_report("deal-1", "0.4", "0.4", "100", "-0.1", 1000);
+        let mut cancelled_receipt = receipt("cancelled");
+        cancelled_receipt.status = "cancelled".to_owned();
+        let lifecycle = apply_broker_execution_reports(
+            None, &cancelled_receipt, rust_decimal::Decimal::from(1), &[report],
+        ).expect("valid partial fill followed by cancellation").unwrap();
+        assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::Cancelled);
+        assert_eq!(lifecycle.filled_quantity, "0.4".parse().unwrap());
+    }
+
+    #[test]
+    fn broker_filled_status_without_fill_reports_remains_unreconciled() {
+        let mut filled_receipt = receipt("filled");
+        filled_receipt.status = "filled".to_owned();
+        assert!(apply_broker_execution_reports(
+            None, &filled_receipt, rust_decimal::Decimal::from(1), &[],
+        ).is_err());
+    }
+
+    #[test]
+    fn broker_execution_reports_reject_identity_and_cumulative_mismatches() {
+        let mut report = execution_report("deal-1", "0.5", "0.5", "100", "-0.1", 1000);
+        report.account_id = "another-account".to_owned();
+        assert!(apply_broker_execution_reports(
+            None, &receipt("accepted"), rust_decimal::Decimal::from(1), &[report],
+        ).is_err());
+
+        let wrong_cumulative = execution_report("deal-2", "0.8", "0.5", "100", "-0.1", 1000);
+        assert!(apply_broker_execution_reports(
+            None, &receipt("accepted"), rust_decimal::Decimal::from(1), &[wrong_cumulative],
+        ).is_err());
+    }
+
+    #[test]
+    fn unknown_terminal_labels_do_not_fabricate_execution_details() {
+        assert!(broker_receipt_lifecycle(&receipt("filled"), rust_decimal::Decimal::from(2))
+            .expect("unknown status is not a parsing failure")
+            .is_none());
+    }
+}
+
+#[cfg(test)]
+mod broker_execution_mongodb_integration_tests {
+    use super::*;
+
+    fn test_receipt(account_id: &str) -> broker_contract::BrokerOrderReceipt {
+        broker_contract::BrokerOrderReceipt {
+            broker_id: "mock".into(),
+            account_id: account_id.into(),
+            client_order_id: "integration-client-order".into(),
+            broker_order_id: "integration-broker-order".into(),
+            status: "filled".into(),
+            accepted_at_ms: 1_700_000_000_000,
+            raw_status: None,
+        }
+    }
+
+    fn test_report(
+        account_id: &str, execution_id: &str, cumulative: &str,
+        quantity: &str, price: &str, time_ms: i64,
+    ) -> broker_contract::BrokerExecutionReport {
+        broker_contract::BrokerExecutionReport {
+            broker_id: "mock".into(),
+            account_id: account_id.into(),
+            broker_order_id: "integration-broker-order".into(),
+            execution_id: execution_id.into(),
+            cumulative_quantity: cumulative.parse().unwrap(),
+            last_fill_quantity: quantity.parse().unwrap(),
+            last_fill_price: price.parse().unwrap(),
+            fee_amount: Some("-0.01".parse().unwrap()),
+            fee_currency: Some("USD".into()),
+            event_time_ms: time_ms,
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires the disposable MongoDB 7 service provided by qoin-integration.yml"]
+    async fn broker_execution_mongodb_ledger_is_concurrent_immutable_and_restart_recoverable() {
+        let uri = std::env::var("QOIN_TEST_MONGODB_URI")
+            .expect("MongoDB integration must run against a disposable MongoDB 7 service");
+        let client = mongodb::Client::with_uri_str(&uri).await.expect("MongoDB test client");
+        let database_name = format!("qoin_execution_test_{}", mongodb::bson::oid::ObjectId::new().to_hex());
+        let database = client.database(&database_name);
+        let receipt = test_receipt("account-1");
+        let partial = test_report("account-1", "deal-partial", "0.4", "0.4", "100", 1_700_000_000_100);
+        let final_fill = test_report("account-1", "deal-final", "1.0", "0.6", "110", 1_700_000_000_200);
+
+        // Concurrent delivery of one identical provider execution must converge
+        // on one immutable ledger record under the real MongoDB unique index.
+        let concurrent = (0..12).map(|_| {
+            let database = database.clone();
+            let receipt = receipt.clone();
+            let report = partial.clone();
+            async move {
+                persist_broker_execution_reports(
+                    &database, "owner-a", &receipt, &[report], "1.0".parse().unwrap()
+                ).await
+            }
+        });
+        for result in futures_util::future::join_all(concurrent).await {
+            result.expect("concurrent identical execution delivery is idempotent");
+        }
+
+        let mut conflicting = partial.clone();
+        conflicting.last_fill_price = "101".parse().unwrap();
+        assert!(persist_broker_execution_reports(
+            &database, "owner-a", &receipt, &[conflicting], "1.0".parse().unwrap()
+        ).await.is_err(), "same execution identity with changed economics must fail");
+
+        persist_broker_execution_reports(
+            &database, "owner-a", &receipt, &[final_fill.clone()], "1.0".parse().unwrap()
+        ).await.expect("persist final fill");
+
+        // The same provider execution ID in a different owner/account namespace
+        // is an independent record and cannot leak into owner-a's history.
+        let other_receipt = test_receipt("account-2");
+        let mut other_account_report = final_fill.clone();
+        other_account_report.account_id = "account-2".into();
+        persist_broker_execution_reports(
+            &database, "owner-b", &other_receipt, &[other_account_report], "1.0".parse().unwrap()
+        ).await.expect("isolated owner/account event");
+
+        let recovered = load_persisted_broker_execution_reports(&database, "owner-a", &receipt)
+            .await.expect("reload after simulated process restart");
+        assert_eq!(recovered.len(), 2);
+        let lifecycle = apply_broker_execution_reports(
+            None, &receipt, "1.0".parse().unwrap(), &recovered
+        ).expect("rebuild lifecycle from durable event history").unwrap();
+        assert_eq!(lifecycle.filled_quantity, "1.0".parse().unwrap());
+        assert_eq!(lifecycle.total_fees, "-0.02".parse().unwrap());
+
+        let events = database.collection::<Document>("broker_execution_events");
+        assert_eq!(events.count_documents(doc!{"owner_uid":"owner-a"}, None).await.unwrap(), 2);
+        assert_eq!(events.count_documents(doc!{"owner_uid":"owner-b"}, None).await.unwrap(), 1);
+
+        // A disconnected MongoDB endpoint must fail before any reconciliation
+        // can be acknowledged; this is a real driver/network failure path.
+        let unavailable = mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200")
+            .await.expect("Mongo client construction does not require a live server");
+        let failed = persist_broker_execution_reports(
+            &unavailable.database("qoin_execution_unavailable"),
+            "owner-a", &receipt, &[partial], "1.0".parse().unwrap()
+        ).await;
+        assert!(failed.is_err(), "MongoDB interruption must block reconciliation");
+
+
+        database.drop(None).await.expect("drop isolated integration database");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires the disposable MongoDB 7 service provided by qoin-integration.yml"]
+    async fn broker_position_recovery_claims_are_atomic_and_fenced() {
+        let uri = std::env::var("QOIN_TEST_MONGODB_URI")
+            .expect("MongoDB integration must run against a disposable MongoDB 7 service");
+        let client = mongodb::Client::with_uri_str(&uri).await.expect("MongoDB test client");
+        let database_name = format!("qoin_recovery_test_{}", mongodb::bson::oid::ObjectId::new().to_hex());
+        let database = client.database(&database_name);
+        let operations = database.collection::<Document>("broker_position_operations");
+        let now = chrono::Utc::now().timestamp_millis();
+        operations.insert_one(doc! {
+            "_id": "position-operation-1",
+            "owner_uid": "owner-a",
+            "broker_id": "mock",
+            "account_id": "account-1",
+            "idempotency_key": "position-close-key-001",
+            "operation": "position_close",
+            "status": "accepted",
+            "created_at_ms": now - 120_000,
+            "updated_at_ms": now - 120_000
+        }, None).await.expect("insert disposable recovery operation");
+
+        let claim_filter = || doc! {
+            "_id": "position-operation-1",
+            "owner_uid": "owner-a",
+            "status": {"$in": ["accepted"]},
+            "updated_at_ms": {"$lte": now - 60_000},
+            "$or": [
+                {"recovery_lease_expires_at_ms": {"$exists": false}},
+                {"recovery_lease_expires_at_ms": {"$lte": now}}
+            ]
+        };
+        let claim = |worker: String| doc! {
+            "$set": {
+                "recovery_lease_owner": worker,
+                "recovery_lease_expires_at_ms": now + 120_000
+            },
+            "$inc": {
+                "recovery_fencing_token": 1_i64,
+                "recovery_attempts": 1_i64
+            }
+        };
+        let options = || Some(mongodb::options::FindOneAndUpdateOptions::builder()
+            .return_document(mongodb::options::ReturnDocument::After).build());
+
+        // Concurrent workers race on the same stale operation. MongoDB's
+        // atomic find-and-update must grant exactly one active lease.
+        let contenders = (0..12).map(|index| {
+            let operations = operations.clone();
+            let filter = claim_filter();
+            let update = claim(format!("worker-{index}"));
+            async move { operations.find_one_and_update(filter, update, options()).await }
+        });
+        let results = futures_util::future::join_all(contenders).await;
+        let mut winners = Vec::new();
+        for result in results {
+            if let Some(document) = result.expect("atomic recovery claim must succeed") {
+                winners.push(document);
+            }
+        }
+        assert_eq!(winners.len(), 1, "only one concurrent recovery worker may own the lease");
+        let first = &winners[0];
+        let first_worker = first.get_str("recovery_lease_owner").unwrap().to_owned();
+        let first_token = first.get_i64("recovery_fencing_token").unwrap();
+
+        // Simulate process death by expiring the lease, then reclaim from a
+        // restarted worker. The monotonic fencing token must advance.
+        operations.update_one(
+            doc! {"_id":"position-operation-1", "recovery_lease_owner": &first_worker},
+            doc! {"$set":{"recovery_lease_expires_at_ms":now - 1}},
+            None
+        ).await.expect("expire crashed worker lease");
+        let second = operations.find_one_and_update(
+            claim_filter(),
+            claim("worker-restarted".into()),
+            options()
+        ).await.expect("restarted worker claim").expect("expired lease must be reclaimable");
+        let second_token = second.get_i64("recovery_fencing_token").unwrap();
+        assert!(second_token > first_token, "reclaim must advance the fencing token");
+
+        // A late result from the crashed worker must not overwrite the new
+        // worker's state, even though it still knows the operation ID.
+        let stale = operations.update_one(
+            doc! {
+                "_id":"position-operation-1",
+                "owner_uid":"owner-a",
+                "recovery_lease_owner": "worker-restarted",
+                "recovery_fencing_token": first_token
+            },
+            doc! {"$set":{"status":"reconciled"}},
+            None
+        ).await.expect("stale fenced update");
+        assert_eq!(stale.matched_count, 0, "stale fencing token must be rejected");
+
+        let current = operations.update_one(
+            doc! {
+                "_id":"position-operation-1",
+                "owner_uid":"owner-a",
+                "recovery_lease_owner":"worker-restarted",
+                "recovery_fencing_token": second_token
+            },
+            doc! {"$set":{"status":"incomplete"}},
+            None
+        ).await.expect("current fenced update");
+        assert_eq!(current.matched_count, 1);
+
+        let cross_owner = operations.find_one_and_update(
+            doc! {"_id":"position-operation-1", "owner_uid":"owner-b"},
+            claim("wrong-owner".into()),
+            options()
+        ).await.expect("owner-isolation claim");
+        assert!(cross_owner.is_none(), "a different owner cannot claim this operation");
+
+        database.drop(None).await.expect("drop isolated recovery database");
+    }
+}
+
+pub(crate) async fn get_live_orders(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+    }
+    let options = FindOptions::builder()
+        .sort(doc!{"updated_at":-1})
+        .limit(100)
+        .projection(doc!{
+            "_id":0,
+            "client_order_id":1,"broker_id":1,"account_id":1,
+            "status":1,"broker_status":1,"dispatch_started":1,
+            "reconciliation_required":1,"request":1,"risk_approval":1,
+            "broker_receipt":1,"execution_lifecycle":1,
+            "preflight_error":1,"execution_error":1,
+            "created_at":1,"updated_at":1,"reconciled_at":1
+        })
+        .build();
+    let mut cursor = match s.orders.find(doc!{"owner_uid":&owner_uid}, Some(options)).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"live order history lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live order history unavailable"})));
+        }
+    };
+    let mut items = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(document)) => match mongodb::bson::from_document::<serde_json::Value>(document) {
+                Ok(value) => items.push(value),
+                Err(error) => {
+                    tracing::error!(error=%error,owner_uid=%owner_uid,"live order history document conversion failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live order history could not be decoded"})));
+                }
+            },
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error,owner_uid=%owner_uid,"live order history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live order history unavailable"})));
+            }
+        }
+    }
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"limit":100})))
+}
+
+pub(crate) async fn submit_live_order(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(submission): Json<BrokerOrderSubmission>,
+) -> impl IntoResponse {
+    if !execution_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"})));
+    }
+    let live_release_approved = env::var("QOIN_LIVE_EXECUTION_APPROVED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"))
+        .unwrap_or(false);
+    if !live_release_approved {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"live execution release approval is not enabled; no order was submitted",
+            "dispatch_started":false
+        })));
+    }
+    // The scanner may enter this same guarded order pipeline only through a
+    // server-side service credential. This branch is confined to this handler;
+    // ordinary user requests still require the verified identity token.
+    let scanner_owner = headers.get("x-qoin-scanner-owner")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= 128);
+    let owner_uid = if let Some(scanner_owner) = scanner_owner {
+        let supplied = headers.get("x-qoin-scanner-worker")
+            .and_then(|value| value.to_str().ok()).unwrap_or("");
+        if s.auth_secret.len() < 32
+            || !constant_time_token_match(s.auth_secret.as_bytes(), supplied.as_bytes())
+        {
+            return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
+                "error":"scanner service authentication failed",
+                "dispatch_started":false
+            })));
+        }
+        scanner_owner.to_owned()
+    } else {
+        match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+            Ok(uid) => uid,
+            Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))),
+        }
+    };
+    if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable; order rejected","dispatch_started":false})));
+    }
+    match crate::payments::live_wallet_eligibility(&s, &owner_uid).await {
+        Ok((true, _, _)) => {}
+        Ok((false, balance_kes, Some(minimum_kes))) => {
+            return (StatusCode::PAYMENT_REQUIRED, Json(serde_json::json!({
+                "error":"cleared Qoin wallet funds are below the configured live-trading threshold",
+                "wallet_balance_kes":balance_kes,"wallet_minimum_kes":minimum_kes,"dispatch_started":false
+            })));
+        }
+        Ok((false, balance_kes, None)) => {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"QOIN_LIVE_MIN_WALLET_KES is not configured; live trading remains locked",
+                "wallet_balance_kes":balance_kes,"dispatch_started":false
+            })));
+        }
+        Err(status) => return (status, Json(serde_json::json!({
+            "error":"Qoin wallet eligibility could not be verified; order rejected","dispatch_started":false
+        }))),
+    }
+    let enabled = match s.trading_controls.find_one(doc!{"_id":"execution"}, None).await {
+        Ok(Some(control)) => control.get_bool("enabled").unwrap_or(false),
+        Ok(None) => false,
+        Err(error) => {
+            tracing::error!(error=%error, "trading kill-switch lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"trading control unavailable; order rejected"})));
+        }
+    };
+    if !enabled {
+        return (StatusCode::LOCKED, Json(serde_json::json!({"error":"trading kill switch is engaged; order rejected"})));
+    }
+    let broker_id = submission.broker_id.trim().to_ascii_lowercase();
+    if broker_id.is_empty() || broker_id.len() > 64 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker_id is required"})));
+    }
+    let _owned_account = match s.broker_accounts.find_one(
+        doc!{"owner_uid":&owner_uid,"account_id":&submission.order.account_id,"broker_id":&broker_id,"account_type":"live","status":"active","trading_enabled":true},
+        None
+    ).await {
+        Ok(Some(account)) => account,
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"selected broker account is not provisioned and active for this Qoin user",
+            "dispatch_started":false
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, "broker account ownership lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"broker account ownership could not be verified; order rejected",
+                "dispatch_started":false
+            })));
+        }
+    };
+    let credentials_authorized = if broker_id == "exness" {
+        let connections=s.database.collection::<Document>("broker_connections");
+        match connections.find_one(doc!{
+            "owner_uid":&owner_uid,"broker_id":"exness","account_id":&submission.order.account_id,"status":"active"
+        },None).await {
+            Ok(Some(_))=>true,
+            Ok(None)=>false,
+            Err(error)=>{
+                tracing::error!(error=%error,owner_uid=%owner_uid,"owner Exness credential lookup failed before order preflight");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                    "error":"Exness credential ownership could not be verified; order rejected",
+                    "dispatch_started":false
+                })));
+            }
+        }
+    } else {
+        s.broker_environment.account_authorized(&broker_id,&submission.order.account_id)
+    };
+    if !credentials_authorized {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"broker credentials or the selected subaccount are not linked to this Funspot user",
+            "dispatch_started":false
+        })));
+    }
+    // Wallet eligibility is not proof that funds reached the brokerage account.
+    // Require a reconciled, broker-confirmed transfer originating from this
+    // user's Qoin wallet before allowing any real-money order to proceed.
+    let funding_transfers: Collection<Document> = s.database.collection("broker_funding_transfers");
+    let funding_confirmation = match funding_transfers.find_one(doc!{
+        "owner_uid":&owner_uid,
+        "broker_id":&broker_id,
+        "account_id":&submission.order.account_id,
+        "source":"qoin_wallet",
+        "status":"confirmed",
+        "broker_balance_verified":true,
+        "reconciled":true
+    }, Some(FindOneOptions::builder().sort(doc!{"confirmed_at":-1}).build())).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                "broker funding confirmation lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"broker funding status could not be verified; no order was submitted",
+                "dispatch_started":false
+            })));
+        }
+    };
+    if funding_confirmation.is_none() {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"wallet funds have not been transferred to and confirmed in this broker account; live trading is locked",
+            "funding_required":true,
+            "dispatch_started":false
+        })));
+    }
+    let adapter = match s.broker_registry.resolve(&broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error.to_string(),"broker_id":broker_id,"dispatch_started":false
+        }))),
+    };
+    if !adapter.broker_id().eq_ignore_ascii_case(&broker_id) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"resolved adapter identity mismatch","dispatch_started":false})));
+    }
+    let request_doc = match mongodb::bson::to_document(&submission) {
+        Ok(document) => document,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"normalized order serialization failed"}))),
+    };
+    let ledger = doc!{
+        "client_order_id": &submission.order.client_order_id,
+        "owner_uid": &owner_uid,
+        "broker_id": &broker_id,
+        "account_id": &submission.order.account_id,
+        "status": "preflight_pending",
+        "dispatch_started": false,
+        "request": request_doc,
+        "created_at": mongodb::bson::DateTime::now(),
+        "updated_at": mongodb::bson::DateTime::now(),
+    };
+    match s.orders.insert_one(ledger, None).await {
+        Ok(_) => {},
+        Err(error) if error.to_string().contains("E11000") => {
+            let existing = s.orders.find_one(doc!{
+                "client_order_id":&submission.order.client_order_id,
+                "owner_uid":&owner_uid
+            }, None).await.ok().flatten();
+            let existing_status = existing.as_ref()
+                .and_then(|record|record.get_str("status").ok())
+                .unwrap_or("not_visible");
+            let dispatch_started = existing.as_ref()
+                .and_then(|record|record.get_bool("dispatch_started").ok())
+                .unwrap_or(false);
+            let reconciliation_required = existing.as_ref()
+                .and_then(|record|record.get_bool("reconciliation_required").ok())
+                .unwrap_or_else(|| match existing_status {
+                    "preflight_pending" | "risk_approved" | "rejected_preflight"
+                    | "accepted" | "rejected" | "failed" | "partially_filled"
+                    | "filled" | "cancelled" | "cancel_pending" | "confirmed" => false,
+                    _ => dispatch_started,
+                });
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"client_order_id has already been reserved; an existing order is never resubmitted",
+                "client_order_id":submission.order.client_order_id,
+                "existing_status":existing_status,
+                "dispatch_started":dispatch_started,
+                "reconciliation_required":reconciliation_required
+            })));
+        },
+        Err(error) => {
+            tracing::error!(error=%error, "could not persist normalized broker order intent");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"durable order ledger unavailable; no order submitted"})));
+        }
+    }
+    let risk_policy = match broker_contract::PortfolioRiskPolicy::from_env() {
+        Ok(policy) => policy,
+        Err(error) => {
+            tracing::error!(error=%error, "live broker risk policy configuration is invalid");
+            if let Err(ledger_error) = s.orders.update_one(
+                doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"preflight_pending"},
+                doc!{"$set":{
+                    "status":"rejected_preflight",
+                    "preflight_error":error.to_string(),
+                    "dispatch_started":false,
+                    "reconciliation_required":false,
+                    "updated_at":mongodb::bson::DateTime::now()
+                }},
+                None
+            ).await {
+                tracing::error!(error=%ledger_error,client_order_id=%submission.order.client_order_id,
+                    "invalid risk policy could not be recorded in the order ledger");
+            }
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"live risk policy configuration is invalid; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "status":"rejected_preflight",
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+    };
+    let prepared = match broker_contract::preflight_risk_checked(
+        adapter.as_ref(),
+        &owner_uid,
+        &risk_policy,
+        submission.order.clone(),
+        submission.preflight.clone(),
+    ).await {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            let reconciliation_required =
+                matches!(&error, broker_contract::ContractError::ExistingOrder(_));
+            let ledger_status = if reconciliation_required {
+                "reconciliation_required"
+            } else {
+                "rejected_preflight"
+            };
+            if let Err(ledger_error) = s.orders.update_one(
+                doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                doc!{"$set":{
+                    "status":ledger_status,
+                    "preflight_error":error.to_string(),
+                    "dispatch_started":false,
+                    "reconciliation_required":reconciliation_required,
+                    "updated_at":mongodb::bson::DateTime::now()
+                }},
+                None
+            ).await {
+                tracing::error!(error=%ledger_error,client_order_id=%submission.order.client_order_id,
+                    "preflight rejection could not be persisted");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"preflight was rejected and the order ledger could not be updated; no broker order was submitted",
+                    "client_order_id":submission.order.client_order_id,
+                    "dispatch_started":false
+                })));
+            }
+            return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+                "error":error.to_string(),
+                "client_order_id":submission.order.client_order_id,
+                "status":ledger_status,
+                "dispatch_started":false,
+                "reconciliation_required":reconciliation_required
+            })));
+        }
+    };
+    // Persist risk approval before crossing the broker boundary. A failed write
+    // must stop dispatch rather than create an untracked external order.
+    let risk_document = match mongodb::bson::to_bson(&prepared.risk) {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                "risk approval BSON serialization failed; broker dispatch was not started");
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                "error":"risk approval could not be serialized; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+    };
+    let approval_update = match s.orders.update_one(
+        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"preflight_pending"},
+        doc!{"$set":{
+            "status":"risk_approved",
+            "risk_approval":risk_document,
+            "dispatch_started":false,
+            "updated_at":mongodb::bson::DateTime::now()
+        }},
+        None
+    ).await {
+        Ok(result) if result.matched_count == 1 => result,
+        Ok(_) => {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"order ledger state changed before dispatch; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+        Err(error) => {
+            tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                "risk approval persistence failed; broker dispatch was not started");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"risk approval could not be persisted; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+    };
+    let _ = approval_update;
+    let dispatch_update = match s.orders.update_one(
+        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"risk_approved"},
+        doc!{"$set":{"dispatch_started":true,"status":"submitting","updated_at":mongodb::bson::DateTime::now()}},
+        None
+    ).await {
+        Ok(result) if result.matched_count == 1 => result,
+        Ok(_) => {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"order ledger dispatch marker was not reserved; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+        Err(error) => {
+            tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                "dispatch marker persistence failed; broker dispatch was not started");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"broker dispatch marker could not be persisted; no broker order was submitted",
+                "client_order_id":submission.order.client_order_id,
+                "dispatch_started":false,
+                "reconciliation_required":false
+            })));
+        }
+    };
+    let _ = dispatch_update;
+    let result = broker_contract::submit_prepared_order(
+        adapter.as_ref(),
+        &owner_uid,
+        prepared,
+    ).await;
+    match result {
+        Ok(receipt) => {
+            let broker_receipt = &receipt.broker_receipt;
+            let stored = match mongodb::bson::to_bson(broker_receipt) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                        "broker accepted order but receipt serialization failed");
+                    let _ = s.orders.update_one(
+                        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                        doc!{"$set":{
+                            "status":"reconciliation_required",
+                            "receipt_serialization_error":error.to_string(),
+                            "reconciliation_required":true,
+                            "updated_at":mongodb::bson::DateTime::now()
+                        }},
+                        None
+                    ).await;
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker acknowledgement received but its receipt could not be stored; reconcile before retrying",
+                        "client_order_id":submission.order.client_order_id,
+                        "reconciliation_required":true
+                    })));
+                }
+            };
+            let lifecycle = match broker_receipt_lifecycle(broker_receipt, submission.order.quantity) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                        "broker receipt lifecycle could not be initialized");
+                    let _ = s.orders.update_one(
+                        doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                        doc!{"$set":{"status":"reconciliation_required","reconciliation_required":true,
+                            "lifecycle_error":error,"updated_at":mongodb::bson::DateTime::now()}},
+                        None
+                    ).await;
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker acknowledgement received but order lifecycle could not be initialized; reconcile before retrying",
+                        "client_order_id":submission.order.client_order_id,
+                        "reconciliation_required":true
+                    })));
+                }
+            };
+            let terminal_without_fills = matches!(
+                broker_receipt.status.trim().to_ascii_lowercase().as_str(),
+                "rejected" | "failed"
+            );
+            let mut fields = doc!{
+                "status":broker_receipt_ledger_status(&broker_receipt.status),
+                "broker_status":broker_receipt.status.clone(),
+                "broker_receipt":stored,
+                // A broker ACK is not a fill report. Keep order history actionable
+                // until the authoritative execution history has been reconciled.
+                "reconciliation_required":!terminal_without_fills,
+                "execution_reports_complete":terminal_without_fills,
+                "updated_at":mongodb::bson::DateTime::now()
+            };
+            if let Some(lifecycle) = lifecycle {
+                match mongodb::bson::to_bson(&lifecycle) {
+                    Ok(value) => { fields.insert("execution_lifecycle", value); }
+                    Err(error) => {
+                        tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                            "broker lifecycle serialization failed");
+                        let _ = s.orders.update_one(
+                            doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                            doc!{"$set":{"status":"reconciliation_required","reconciliation_required":true,
+                                "lifecycle_error":error.to_string(),"updated_at":mongodb::bson::DateTime::now()}},
+                            None
+                        ).await;
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"broker acknowledgement received but execution lifecycle could not be stored; reconcile before retrying",
+                            "client_order_id":submission.order.client_order_id,
+                            "reconciliation_required":true
+                        })));
+                    }
+                }
+            }
+            let ledger_update = s.orders.update_one(
+                doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid,"status":"submitting"},
+                doc!{"$set":fields},
+                None
+            ).await;
+            match ledger_update {
+                Ok(result) if result.matched_count == 1 => {
+                    (StatusCode::OK, Json(serde_json::to_value(receipt).unwrap_or_default()))
+                }
+                Ok(_) => {
+                    tracing::error!(client_order_id=%submission.order.client_order_id,
+                        "broker accepted order but matching ledger intent was not found");
+                    (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker acknowledgement received but the order ledger state changed; reconcile before retrying",
+                        "client_order_id":submission.order.client_order_id,
+                        "reconciliation_required":true
+                    })))
+                }
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%submission.order.client_order_id,
+                        "broker accepted order but ledger update failed");
+                    (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker acknowledgement received but ledger update failed; reconcile before retrying",
+                        "client_order_id":submission.order.client_order_id,
+                        "reconciliation_required":true
+                    })))
+                }
+            }
+        }
+        Err(error) => {
+            let definitive_rejection = matches!(&error, broker_contract::ContractError::Rejected(_));
+            let ledger_status = if definitive_rejection { "rejected" } else { "reconciliation_required" };
+            let reconciliation_required = !definitive_rejection;
+            if let Err(ledger_error) = s.orders.update_one(
+                doc!{"client_order_id":&submission.order.client_order_id,"owner_uid":&owner_uid},
+                doc!{"$set":{
+                    "status":ledger_status,
+                    "execution_error":error.to_string(),
+                    "reconciliation_required":reconciliation_required,
+                    "updated_at":mongodb::bson::DateTime::now()
+                }},
+                None
+            ).await {
+                tracing::error!(error=%ledger_error, client_order_id=%submission.order.client_order_id,
+                    "broker submission failed and Qoin ledger update also failed");
+            }
+            (
+                if definitive_rejection { StatusCode::UNPROCESSABLE_ENTITY } else { StatusCode::BAD_GATEWAY },
+                Json(serde_json::json!({
+                    "error":error.to_string(),"broker_id":broker_id,
+                    "client_order_id":submission.order.client_order_id,
+                    "status":ledger_status,
+                    "reconciliation_required":reconciliation_required
+                }))
+            )
+        }
+    }
+}
+
+fn broker_position_recovery_status(provider_status: &str) -> &'static str {
+    match provider_status.trim().to_ascii_lowercase().as_str() {
+        "rejected" | "failed" => "rejected",
+        // Provider acknowledgement is not proof that immutable execution and
+        // accounting effects have been committed.
+        "confirmed" | "completed" | "filled" => "incomplete",
+        "pending" | "accepted" | "processing" => "accepted",
+        _ => "unknown",
+    }
+}
+
+fn broker_recovery_backoff_ms(attempt: i64) -> i64 {
+    60_000_i64
+        .saturating_mul(2_i64.saturating_pow(attempt.max(1).saturating_sub(1).min(6) as u32))
+        .min(3_600_000)
+}
+
+#[cfg(test)]
+mod broker_operation_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn provider_confirmation_never_skips_accounting_completion() {
+        assert_eq!(broker_position_recovery_status("confirmed"), "incomplete");
+        assert_eq!(broker_position_recovery_status("completed"), "incomplete");
+        assert_eq!(broker_position_recovery_status("filled"), "incomplete");
+        assert_eq!(broker_position_recovery_status("pending"), "accepted");
+        assert_eq!(broker_position_recovery_status("rejected"), "rejected");
+        assert_eq!(broker_position_recovery_status("provider_new_state"), "unknown");
+    }
+
+    #[test]
+    fn recovery_backoff_is_exponential_and_capped() {
+        assert_eq!(broker_recovery_backoff_ms(1), 60_000);
+        assert_eq!(broker_recovery_backoff_ms(2), 120_000);
+        assert_eq!(broker_recovery_backoff_ms(3), 240_000);
+        assert_eq!(broker_recovery_backoff_ms(99), 3_600_000);
+    }
+}
+
+/// Recover stale live-order records from MongoDB without ever resubmitting an
+/// order. Every claim is fenced by a per-attempt token and scoped to its owner.
+pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
+    spawn_broker_position_operation_recovery_worker(state.clone());
+    tokio::spawn(async move {
+        let worker_id = mongodb::bson::oid::ObjectId::new().to_hex();
+        loop {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let stale_before_ms = now_ms.saturating_sub(60_000);
+            let filter = doc! {
+                "status": {"$in": ["dispatching", "unknown", "reconciliation_required", "accepted", "partially_filled", "cancel_pending", "cancelled"]},
+                "$or": [
+                    {"updated_at_ms": {"$lte": stale_before_ms}},
+                    {"updated_at": {"$lte": mongodb::bson::DateTime::from_millis(stale_before_ms)}}
+                ],
+                "$and": [
+                    {"$or": [
+                        {"recovery_retry_at_ms": {"$exists": false}},
+                        {"recovery_retry_at_ms": {"$lte": now_ms}}
+                    ]},
+                    {"$or": [
+                        {"recovery_lease_expires_at_ms": {"$exists": false}},
+                        {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                    ]}
+                ]
+            };
+            let mut options = mongodb::options::FindOptions::default();
+            options.sort = Some(doc! {"updated_at_ms": 1});
+            options.limit = Some(20);
+            let mut cursor = match state.orders.find(filter, Some(options)).await {
+                Ok(cursor) => cursor,
+                Err(error) => {
+                    tracing::error!(error=%error, "broker execution recovery scan failed");
+                    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                    continue;
+                }
+            };
+            while let Ok(Some(candidate)) = cursor.try_next().await {
+                let Some(id) = candidate.get("_id").cloned() else { continue; };
+                let owner_uid = candidate.get_str("owner_uid").unwrap_or("").to_owned();
+                let client_order_id = candidate.get_str("client_order_id").unwrap_or("").to_owned();
+                if owner_uid.is_empty() || client_order_id.is_empty() { continue; }
+                let lease_until = now_ms.saturating_add(120_000);
+                let claimed = state.orders.find_one_and_update(
+                    doc! {
+                        "_id": &id,
+                        "owner_uid": &owner_uid,
+                        "client_order_id": &client_order_id,
+                        "status": {"$in": ["dispatching", "unknown", "reconciliation_required", "accepted", "partially_filled", "cancel_pending", "cancelled"]},
+                        "$or": [
+                            {"updated_at_ms": {"$lte": stale_before_ms}},
+                            {"updated_at": {"$lte": mongodb::bson::DateTime::from_millis(stale_before_ms)}}
+                        ],
+                        "$and": [
+                            {"$or": [
+                                {"recovery_retry_at_ms": {"$exists": false}},
+                                {"recovery_retry_at_ms": {"$lte": now_ms}}
+                            ]},
+                            {"$or": [
+                                {"recovery_lease_expires_at_ms": {"$exists": false}},
+                                {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                            ]}
+                        ]
+                    },
+                    doc! {
+                        "$set": {
+                            "recovery_lease_owner": &worker_id,
+                            "recovery_lease_expires_at_ms": lease_until,
+                            "recovery_started_at_ms": now_ms
+                        },
+                        "$inc": {
+                            "recovery_fencing_token": 1_i64,
+                            "recovery_attempts": 1_i64
+                        }
+                    },
+                    Some(mongodb::options::FindOneAndUpdateOptions::builder()
+                        .return_document(mongodb::options::ReturnDocument::After).build())
+                ).await;
+                let record = match claimed {
+                    Ok(Some(record)) => record,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, client_order_id=%client_order_id,
+                            "broker execution recovery lease acquisition failed");
+                        continue;
+                    }
+                };
+                let fencing_token = record.get_i64("recovery_fencing_token").unwrap_or(0);
+                let result = async {
+                    let request = record.get_document("request")
+                        .map_err(|_| "stored order request is missing".to_owned())?.clone();
+                    let submission: BrokerOrderSubmission = mongodb::bson::from_document(request)
+                        .map_err(|error| format!("stored order request is invalid: {error}"))?;
+                    if submission.order.client_order_id != client_order_id {
+                        return Err("stored client-order identity does not match the recovery key".into());
+                    }
+                    let broker_id = submission.broker_id.trim().to_ascii_lowercase();
+                    let account_id = submission.order.account_id.clone();
+                    let mapping = state.broker_accounts.find_one(doc! {
+                        "owner_uid": &owner_uid, "broker_id": &broker_id,
+                        "account_id": &account_id, "account_type": "live", "status": "active"
+                    }, None).await.map_err(|error| format!("broker account mapping lookup failed: {error}"))?;
+                    if mapping.is_none() {
+                        return Err("active owner-scoped broker account mapping is unavailable".into());
+                    }
+                    let authorized = if broker_id == "exness" {
+                        let connections = state.database.collection::<Document>("broker_connections");
+                        matches!(connections.find_one(doc! {
+                            "owner_uid": &owner_uid, "broker_id": "exness",
+                            "account_id": &account_id, "status": "active"
+                        }, None).await, Ok(Some(_)))
+                    } else {
+                        state.broker_environment.account_authorized(&broker_id, &account_id)
+                    };
+                    if !authorized {
+                        return Err("broker account credentials are no longer authorized".into());
+                    }
+                    let adapter = state.broker_registry.resolve(&broker_id)
+                        .map_err(|error| format!("broker adapter unavailable: {error}"))?;
+                    let mut receipt = if let Ok(stored) = record.get_document("broker_receipt") {
+                        mongodb::bson::from_document::<broker_contract::BrokerOrderReceipt>(stored.clone())
+                            .map_err(|error| format!("stored broker receipt is invalid: {error}"))?
+                    } else {
+                        // Lookup only. An absent result or unsupported lookup is never permission to submit again.
+                        adapter.find_order_by_client_order_id(
+                            &owner_uid, &account_id, &client_order_id
+                        ).await.map_err(|error| format!("authoritative client-order lookup unavailable: {error}"))?
+                            .ok_or_else(|| "broker has no matching order in its authoritative client-ID history; manual reconciliation required".to_owned())?
+                    };
+                    if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                        || receipt.account_id != account_id
+                        || receipt.client_order_id != client_order_id
+                        || receipt.broker_order_id.trim().is_empty()
+                    {
+                        return Err("broker recovery receipt identity does not match owner-scoped order intent".into());
+                    }
+                    // Always refresh provider status after receipt lookup. Recovery never dispatches.
+                    let original_broker_order_id = receipt.broker_order_id.clone();
+                    receipt = adapter.order_status(&owner_uid, &account_id, &original_broker_order_id)
+                        .await.map_err(|error| format!("broker operation status unavailable: {error}"))?;
+                    receipt.client_order_id = client_order_id.clone();
+                    if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                        || receipt.account_id != account_id
+                        || receipt.broker_order_id != original_broker_order_id
+                    {
+                        return Err("broker status identity does not match the recorded account and order".into());
+                    }
+                    let now = chrono::Utc::now().timestamp_millis();
+                    let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
+                        .max(now.saturating_sub(90 * 24 * 60 * 60 * 1000));
+                    let reports = match adapter.execution_reports(
+                        &owner_uid, &account_id, &receipt.broker_order_id, from_ms, now
+                    ).await {
+                        Ok(reports) => Some(reports),
+                        Err(broker_contract::ContractError::Unsupported(_)) => None,
+                        Err(error) => return Err(format!("broker execution history unavailable: {error}")),
+                    };
+                    if let Some(reports) = reports.as_deref() {
+                        persist_broker_execution_reports(
+                            &state.database, &owner_uid, &receipt, reports, submission.order.quantity
+                        ).await?;
+                    }
+                    let durable_reports = load_persisted_broker_execution_reports(
+                        &state.database, &owner_uid, &receipt
+                    ).await?;
+                    let existing_lifecycle = record.get_document("execution_lifecycle").ok()
+                        .and_then(|value| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(value.clone()).ok());
+                    let lifecycle = apply_broker_execution_reports(
+                        existing_lifecycle, &receipt, submission.order.quantity, &durable_reports
+                    )?;
+                    let terminal_without_fills = matches!(
+                        receipt.status.trim().to_ascii_lowercase().as_str(), "rejected" | "failed"
+                    );
+                    let complete = terminal_without_fills || lifecycle.as_ref().is_some_and(|value|
+                        value.status == crate::execution_lifecycle::OrderStatus::Filled
+                    );
+                    let receipt_doc = mongodb::bson::to_document(&receipt)
+                        .map_err(|error| format!("broker receipt serialization failed: {error}"))?;
+                    let mut fields = doc! {
+                        "broker_receipt": receipt_doc,
+                        "broker_status": &receipt.status,
+                        "execution_reports_complete": complete,
+                        "reconciliation_required": !complete,
+                        "status": if complete && !terminal_without_fills { "filled" } else if complete { broker_receipt_ledger_status(&receipt.status) } else { "reconciliation_required" },
+                        "recovery_last_attempt_at_ms": now,
+                        "updated_at_ms": now,
+                        "updated_at": mongodb::bson::DateTime::from_millis(now)
+                    };
+                    if let Some(lifecycle) = lifecycle {
+                        fields.insert("execution_lifecycle", mongodb::bson::to_bson(&lifecycle)
+                            .map_err(|error| format!("lifecycle serialization failed: {error}"))?);
+                    }
+                    state.orders.update_one(doc! {
+                        "_id": &id, "owner_uid": &owner_uid,
+                        "client_order_id": &client_order_id,
+                        "recovery_lease_owner": &worker_id,
+                        "recovery_fencing_token": fencing_token
+                    }, doc! {"$set": fields, "$unset": {
+                        "recovery_lease_owner": "", "recovery_lease_expires_at_ms": ""
+                    }}, None).await.map_err(|error| format!("recovered order persistence failed: {error}"))?;
+                    Ok::<bool, String>(complete)
+                }.await;
+                match result {
+                    Ok(complete) => tracing::info!(owner_uid=%owner_uid, client_order_id=%client_order_id,
+                        complete, "broker execution recovery attempt finished"),
+                    Err(error) => {
+                        let manual_review = error.contains("authoritative client-order lookup unavailable")
+                            || error.contains("no matching order in its authoritative client-ID history");
+                        let attempts = record.get_i64("recovery_attempts").unwrap_or(1).max(1);
+                        let backoff_ms = broker_recovery_backoff_ms(attempts);
+                        let retry_at = if manual_review { i64::MAX }
+                            else { chrono::Utc::now().timestamp_millis().saturating_add(backoff_ms) };
+                        let next_status = if manual_review { "manual_reconciliation_required" }
+                            else { "reconciliation_required" };
+                        tracing::warn!(error=%error, owner_uid=%owner_uid, client_order_id=%client_order_id,
+                            manual_review, "broker execution recovery requires another attempt or operator review");
+                        let _ = state.orders.update_one(doc! {
+                            "_id": &id, "owner_uid": &owner_uid,
+                            "recovery_lease_owner": &worker_id,
+                            "recovery_fencing_token": fencing_token
+                        }, doc! {"$set": {
+                            "status": next_status,
+                            "reconciliation_required": true,
+                            "recovery_disposition": if manual_review { "manual_reconciliation_required" } else { "retry_scheduled" },
+                            "recovery_error": &error,
+                            "recovery_retry_at_ms": retry_at,
+                            "recovery_last_attempt_at_ms": chrono::Utc::now().timestamp_millis(),
+                            "updated_at": mongodb::bson::DateTime::now()
+                        }, "$unset": {
+                            "recovery_lease_owner": "", "recovery_lease_expires_at_ms": ""
+                        }}, None).await;
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        }
+    });
+}
+
+/// Recover durable position-close and position-protection operations without
+/// ever replaying a broker mutation. Provider confirmation is only an input to
+/// reconciliation: these operations remain incomplete until execution evidence
+/// and all accounting effects have been durably applied.
+fn spawn_broker_position_operation_recovery_worker(state: AppState) {
+    tokio::spawn(async move {
+        let worker_id = mongodb::bson::oid::ObjectId::new().to_hex();
+        loop {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let stale_before_ms = now_ms.saturating_sub(60_000);
+            let operations = state.database.collection::<Document>("broker_position_operations");
+            let filter = doc! {
+                "operation": {"$in": ["position_close", "modify_position_protection"]},
+                "status": {"$in": ["dispatching", "unknown", "accepted", "incomplete", "reconciliation_required"]},
+                "$and": [
+                    {"$or": [
+                        {"updated_at_ms": {"$lte": stale_before_ms}},
+                        {"updated_at_ms": {"$exists": false}, "created_at_ms": {"$lte": stale_before_ms}}
+                    ]},
+                    {"$or": [
+                        {"recovery_retry_at_ms": {"$exists": false}},
+                        {"recovery_retry_at_ms": {"$lte": now_ms}}
+                    ]},
+                    {"$or": [
+                        {"recovery_lease_expires_at_ms": {"$exists": false}},
+                        {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                    ]}
+                ]
+            };
+            let mut options = mongodb::options::FindOptions::default();
+            options.sort = Some(doc! {"updated_at_ms": 1, "created_at_ms": 1});
+            options.limit = Some(20);
+            let mut cursor = match operations.find(filter, Some(options)).await {
+                Ok(cursor) => cursor,
+                Err(error) => {
+                    tracing::error!(error=%error, "broker position-operation recovery scan failed");
+                    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                    continue;
+                }
+            };
+            while let Ok(Some(candidate)) = cursor.try_next().await {
+                let Some(id) = candidate.get("_id").cloned() else { continue; };
+                let owner_uid = candidate.get_str("owner_uid").unwrap_or("").to_owned();
+                let broker_id = candidate.get_str("broker_id").unwrap_or("").to_ascii_lowercase();
+                let account_id = candidate.get_str("account_id").unwrap_or("").to_owned();
+                let idempotency_key = candidate.get_str("idempotency_key").unwrap_or("").to_owned();
+                if owner_uid.is_empty() || broker_id.is_empty() || account_id.is_empty() || idempotency_key.is_empty() {
+                    continue;
+                }
+                let lease_until = now_ms.saturating_add(120_000);
+                let claimed = operations.find_one_and_update(
+                    doc! {
+                        "_id": &id,
+                        "owner_uid": &owner_uid,
+                        "broker_id": &broker_id,
+                        "account_id": &account_id,
+                        "idempotency_key": &idempotency_key,
+                        "status": {"$in": ["dispatching", "unknown", "accepted", "incomplete", "reconciliation_required"]},
+                        "$and": [
+                            {"$or": [
+                                {"updated_at_ms": {"$lte": stale_before_ms}},
+                                {"updated_at_ms": {"$exists": false}, "created_at_ms": {"$lte": stale_before_ms}}
+                            ]},
+                            {"$or": [
+                                {"recovery_retry_at_ms": {"$exists": false}},
+                                {"recovery_retry_at_ms": {"$lte": now_ms}}
+                            ]},
+                            {"$or": [
+                                {"recovery_lease_expires_at_ms": {"$exists": false}},
+                                {"recovery_lease_expires_at_ms": {"$lte": now_ms}}
+                            ]}
+                        ]
+                    },
+                    doc! {
+                        "$set": {
+                            "recovery_lease_owner": &worker_id,
+                            "recovery_lease_expires_at_ms": lease_until,
+                            "recovery_started_at_ms": now_ms
+                        },
+                        "$inc": {
+                            "recovery_fencing_token": 1_i64,
+                            "recovery_attempts": 1_i64
+                        }
+                    },
+                    Some(mongodb::options::FindOneAndUpdateOptions::builder()
+                        .return_document(mongodb::options::ReturnDocument::After).build())
+                ).await;
+                let record = match claimed {
+                    Ok(Some(record)) => record,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        tracing::warn!(error=%error, idempotency_key=%idempotency_key,
+                            "broker position-operation lease acquisition failed");
+                        continue;
+                    }
+                };
+                let fencing_token = record.get_i64("recovery_fencing_token").unwrap_or(0);
+                let attempt = record.get_i64("recovery_attempts").unwrap_or(1).max(1);
+                let result: Result<(String, Option<Document>), String> = async {
+                    let mapping = state.broker_accounts.find_one(doc! {
+                        "owner_uid": &owner_uid, "broker_id": &broker_id,
+                        "account_id": &account_id, "account_type": "live", "status": "active"
+                    }, None).await.map_err(|error| format!("broker account mapping lookup failed: {error}"))?;
+                    if mapping.is_none() {
+                        return Err("active owner-scoped broker account mapping is unavailable".into());
+                    }
+                    let authorized = if broker_id == "exness" {
+                        let connections = state.database.collection::<Document>("broker_connections");
+                        matches!(connections.find_one(doc! {
+                            "owner_uid": &owner_uid, "broker_id": &broker_id,
+                            "account_id": &account_id, "status": "active"
+                        }, None).await, Ok(Some(_)))
+                    } else {
+                        state.broker_environment.account_authorized(&broker_id, &account_id)
+                    };
+                    if !authorized {
+                        return Err("broker account credentials are no longer authorized".into());
+                    }
+                    let receipt_doc = record.get_document("receipt")
+                        .map_err(|_| "broker operation receipt is missing; manual reconciliation is required".to_owned())?
+                        .clone();
+                    let receipt = mongodb::bson::from_document::<broker_contract::BrokerOrderReceipt>(receipt_doc)
+                        .map_err(|error| format!("broker operation receipt is invalid: {error}"))?;
+                    if !receipt.broker_id.eq_ignore_ascii_case(&broker_id)
+                        || receipt.account_id != account_id
+                        || receipt.client_order_id != idempotency_key
+                        || receipt.broker_order_id.trim().is_empty()
+                    {
+                        return Err("provider receipt identity does not match owner-scoped operation".into());
+                    }
+                    let adapter = state.broker_registry.resolve(&broker_id)
+                        .map_err(|error| format!("broker adapter unavailable: {error}"))?;
+                    let provider = adapter.order_status(&owner_uid, &account_id, &receipt.broker_order_id)
+                        .await.map_err(|error| format!("provider operation status unavailable: {error}"))?;
+                    if !provider.broker_id.eq_ignore_ascii_case(&broker_id)
+                        || provider.account_id != account_id
+                        || provider.broker_order_id != receipt.broker_order_id
+                    {
+                        return Err("provider operation status identity does not match the durable operation".into());
+                    }
+                    let mut next = broker_position_recovery_status(&provider.status).to_owned();
+                    let mut evidence = doc! {
+                        "broker_id": &broker_id,
+                        "account_id": &account_id,
+                        "provider_operation_id": &receipt.broker_order_id,
+                        "provider_status": &provider.status,
+                        "observed_at_ms": chrono::Utc::now().timestamp_millis()
+                    };
+                    if next == "incomplete" {
+                        let operation_kind = record.get_str("operation").unwrap_or("");
+                        let position_id = record.get_str("position_id").unwrap_or("");
+                        if operation_kind == "modify_position_protection" {
+                            let positions = adapter.open_positions(&owner_uid, &account_id).await
+                                .map_err(|error| format!("position inventory unavailable for protection reconciliation: {error}"))?;
+                            let position = positions.iter().find(|position| position.position_id == position_id)
+                                .ok_or_else(|| "position inventory does not contain the protected position".to_owned())?;
+                            let expected_sl = record.get_str("requested_stop_loss").unwrap_or("");
+                            let expected_tp = record.get_str("requested_take_profit").unwrap_or("");
+                            let actual_sl = position.stop_loss.map(|value| value.normalize().to_string()).unwrap_or_default();
+                            let actual_tp = position.take_profit.map(|value| value.normalize().to_string()).unwrap_or_default();
+                            if (expected_sl.is_empty() || actual_sl == expected_sl)
+                                && (expected_tp.is_empty() || actual_tp == expected_tp)
+                            {
+                                next = "reconciled".to_owned();
+                                evidence.insert("reconciliation_status", "protection_confirmed");
+                            } else {
+                                return Err("provider confirmed protection operation but position inventory has not converged".into());
+                            }
+                        } else if operation_kind == "position_close" {
+                            let now = chrono::Utc::now().timestamp_millis();
+                            let from_ms = record.get_i64("created_at_ms").unwrap_or(now);
+                            let mut reports = adapter.execution_reports(
+                                &owner_uid, &account_id, &receipt.broker_order_id, from_ms, now
+                            ).await.map_err(|error| format!("position-close execution history unavailable: {error}"))?;
+                            reports.sort_by_key(|report| (report.event_time_ms, report.execution_id.clone()));
+                            if reports.is_empty() {
+                                return Err("provider confirmed position close but supplied no immutable execution reports".into());
+                            }
+                            let requested = match record.get_str("volume").unwrap_or("all") {
+                                "all" => reports.last().map(|report| report.cumulative_quantity)
+                                    .ok_or_else(|| "position-close execution quantity is unavailable".to_owned())?,
+                                value => value.parse::<rust_decimal::Decimal>()
+                                    .map_err(|error| format!("stored partial-close quantity is invalid: {error}"))?,
+                            };
+                            if requested <= rust_decimal::Decimal::ZERO
+                                || reports.last().is_some_and(|report| report.cumulative_quantity > requested)
+                            {
+                                return Err("position-close execution quantity conflicts with the durable request".into());
+                            }
+                            persist_broker_execution_reports(
+                                &state.database, &owner_uid, &receipt, &reports, requested
+                            ).await?;
+                            let durable = load_persisted_broker_execution_reports(
+                                &state.database, &owner_uid, &receipt
+                            ).await?;
+                            if durable.len() != reports.len() {
+                                return Err("position-close execution evidence is not fully durable".into());
+                            }
+                            let filled = durable.last().map(|report| report.cumulative_quantity)
+                                .unwrap_or(rust_decimal::Decimal::ZERO);
+                            let close_complete = filled == requested;
+                            if record.get_str("volume").ok() == Some("all") {
+                                let positions = adapter.open_positions(&owner_uid, &account_id).await
+                                    .map_err(|error| format!("position inventory unavailable after full close: {error}"))?;
+                                if positions.iter().any(|position| position.position_id == position_id) {
+                                    return Err("provider confirmed full close but the position remains open".into());
+                                }
+                            } else if !close_complete {
+                                return Err("partial-close execution reports do not yet satisfy the requested quantity".into());
+                            }
+                            evidence.insert("execution_reports_durable", durable.len() as i64);
+                            evidence.insert("filled_quantity", filled.normalize().to_string());
+                            evidence.insert("accounting_status", "pending");
+                            evidence.insert("reconciliation_status", "execution_evidence_durable_accounting_pending");
+                            // Financial effects are deliberately not inferred from fills.
+                            // Keep the operation incomplete until immutable accounting
+                            // entries and balance/position effects are committed.
+                        }
+                    }
+                    if let Ok(raw) = mongodb::bson::to_document(&provider) {
+                        evidence.insert("receipt", raw);
+                    }
+                    Ok((next, Some(evidence)))
+                }.await;
+                let now = chrono::Utc::now().timestamp_millis();
+                let (next_status, evidence, error, manual) = match result {
+                    Ok((status, evidence)) => (status, evidence, None, false),
+                    Err(error) => {
+                        let manual = error.contains("receipt is missing")
+                            || error.contains("receipt is invalid")
+                            || error.contains("provider receipt identity")
+                            || error.to_ascii_lowercase().contains("unsupported");
+                        (if manual { "manual_reconciliation_required" } else { "incomplete" }.to_owned(),
+                            None, Some(error), manual)
+                    }
+                };
+                let backoff_ms = broker_recovery_backoff_ms(attempt);
+                let retry_at = if manual || next_status == "rejected" || next_status == "reconciled" { i64::MAX }
+                    else { now.saturating_add(backoff_ms) };
+                let mut fields = doc! {
+                    "status": &next_status,
+                    "reconciliation_required": next_status != "rejected" && next_status != "reconciled",
+                    "recovery_last_attempt_at_ms": now,
+                    "recovery_retry_at_ms": retry_at,
+                    "updated_at_ms": now,
+                    "updated_at": mongodb::bson::DateTime::from_millis(now)
+                };
+                if let Some(evidence) = evidence {
+                    fields.insert("provider_recovery_evidence", evidence);
+                    if next_status == "incomplete" {
+                        fields.insert("reconciliation_status", "provider_confirmed_accounting_pending");
+                    } else if next_status == "reconciled" {
+                        fields.insert("reconciliation_status", "protection_confirmed");
+                    } else {
+                        fields.insert("reconciliation_status", "provider_status_observed");
+                    }
+                }
+                if let Some(error) = error {
+                    fields.insert("recovery_error", error);
+                    fields.insert("recovery_disposition", if manual {
+                        "manual_reconciliation_required"
+                    } else {
+                        "retry_scheduled"
+                    });
+                }
+                if let Err(error) = operations.update_one(
+                    doc! {
+                        "_id": &id,
+                        "owner_uid": &owner_uid,
+                        "recovery_lease_owner": &worker_id,
+                        "recovery_fencing_token": fencing_token
+                    },
+                    doc! {
+                        "$set": fields,
+                        "$unset": {
+                            "recovery_lease_owner": "",
+                            "recovery_lease_expires_at_ms": ""
+                        }
+                    },
+                    None
+                ).await {
+                    tracing::error!(error=%error, owner_uid=%owner_uid, idempotency_key=%idempotency_key,
+                        "broker position-operation recovery persistence failed");
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        }
+    });
+}
+
+pub(crate) async fn reconcile_live_order(
+    State(s): State<AppState>,
+    Path(client_order_id): Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if !execution_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"})));
+    }
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order reconciliation"}))),
+    };
+    let record = match s.orders.find_one(doc!{"client_order_id":&client_order_id, "owner_uid":&owner_uid}, None).await {
+        Ok(Some(record)) => record,
+        Ok(None) => return (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"order not found"}))),
+        Err(error) => {
+            tracing::error!(error=%error, "order ledger lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"order ledger unavailable"})));
+        }
+    };
+    let request_doc = match record.get_document("request") {
+        Ok(document) => document.clone(),
+        Err(_) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"stored normalized order is malformed"}))),
+    };
+    let submission = match mongodb::bson::from_document::<BrokerOrderSubmission>(request_doc) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"stored broker order cannot be decoded"}))),
+    };
+    let adapter = match s.broker_registry.resolve(&submission.broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
+        }))),
+    };
+    // Exness operation status is queried by operation_id. If the original ACK
+    // was not durably recorded, there is no safe lookup by client_request_id;
+    // never resend a real-money request from reconciliation.
+    if adapter.supports_idempotency_key() {
+        if let Ok(receipt_bson) = record.get_document("broker_receipt") {
+            if let Ok(receipt) = mongodb::bson::from_document::<broker_contract::BrokerOrderReceipt>(receipt_bson.clone()) {
+                match adapter.order_status(&owner_uid, &submission.order.account_id, &receipt.broker_order_id).await {
+                    Ok(mut updated) => {
+                        // The Exness operation-status endpoint is keyed by operation_id;
+                        // preserve Qoin's original client ID from the durable order ledger.
+                        updated.client_order_id = receipt.client_order_id.clone();
+                        let now_ms = chrono::Utc::now().timestamp_millis();
+                        let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
+                            .max(now_ms.saturating_sub(90 * 24 * 60 * 60 * 1000));
+                        let execution_reports = match adapter.execution_reports(
+                            &owner_uid, &submission.order.account_id, &receipt.broker_order_id,
+                            from_ms, now_ms,
+                        ).await {
+                            Ok(reports) => Some(reports),
+                            Err(broker_contract::ContractError::Unsupported(_)) => None,
+                            Err(error) => return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({
+                                "error":error.to_string(),"client_order_id":client_order_id,
+                                "reconciliation_required":true
+                            }))),
+                        };
+                        let terminal_without_fills = matches!(
+                            updated.status.trim().to_ascii_lowercase().as_str(),
+                            "rejected" | "failed"
+                        );
+                        let mut execution_reports_complete = execution_reports.as_ref().is_some_and(|reports| {
+                            reports.last().is_some_and(|report| report.cumulative_quantity == submission.order.quantity)
+                        }) || terminal_without_fills;
+                        if let Err(error) = persist_broker_execution_reports(
+                            &s.database, &owner_uid, &updated,
+                            execution_reports.as_deref().unwrap_or(&[]),
+                            submission.order.quantity,
+                        ).await {
+                            tracing::error!(error=%error, client_order_id=%client_order_id,
+                                "broker execution reports could not be durably persisted");
+                            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                "error":"broker status was retrieved but execution events were not durably recorded; reconciliation remains required",
+                                "client_order_id":client_order_id,
+                                "reconciliation_required":true
+                            })));
+                        }
+                        let durable_reports = match load_persisted_broker_execution_reports(
+                            &s.database, &owner_uid, &updated,
+                        ).await {
+                            Ok(reports) => reports,
+                            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                "error":error,"client_order_id":client_order_id,
+                                "reconciliation_required":true
+                            }))),
+                        };
+                        execution_reports_complete = execution_reports_complete
+                            || durable_reports.last().is_some_and(|report| report.cumulative_quantity == submission.order.quantity);
+                        let existing_lifecycle = record.get_document("execution_lifecycle").ok()
+                            .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
+                        let lifecycle = match apply_broker_execution_reports(
+                            existing_lifecycle, &updated, submission.order.quantity, &durable_reports,
+                        ) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::error!(error=%error,client_order_id=%client_order_id,
+                                    "Exness durable execution reports failed lifecycle validation");
+                                return (StatusCode::CONFLICT,Json(serde_json::json!({
+                                    "error":error,"client_order_id":client_order_id,
+                                    "reconciliation_required":true
+                                })));
+                            }
+                        };
+                        let updated_receipt = match mongodb::bson::to_bson(&updated) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::error!(error=%error,client_order_id=%client_order_id,
+                                    "Exness operation status serialization failed");
+                                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                    "error":"operation status was retrieved but could not be serialized; reconciliation remains required",
+                                    "client_order_id":client_order_id,
+                                    "reconciliation_required":true
+                                })));
+                            }
+                        };
+                        let mut fields = doc!{
+                            "status":broker_receipt_ledger_status(&updated.status),
+                            "broker_status":&updated.status,
+                            "broker_receipt":updated_receipt,
+                            "reconciliation_required":!execution_reports_complete,
+                            "execution_reports_complete":execution_reports_complete,
+                            "reconciled_at":mongodb::bson::DateTime::now(),
+                            "updated_at":mongodb::bson::DateTime::now()
+                        };
+                        if let Some(lifecycle) = lifecycle {
+                            match mongodb::bson::to_bson(&lifecycle) {
+                                Ok(value) => { fields.insert("execution_lifecycle", value); }
+                                Err(error) => return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                    "error":format!("execution lifecycle serialization failed: {error}"),
+                                    "client_order_id":client_order_id,"reconciliation_required":true
+                                }))),
+                            }
+                        }
+                        if let Err(error) = s.orders.update_one(
+                            doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
+                            doc!{"$set":fields},
+                            None
+                        ).await {
+                            tracing::error!(error=%error,client_order_id=%client_order_id,"Exness operation status persistence failed");
+                            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                                "error":"operation status retrieved but ledger update failed",
+                                "client_order_id":client_order_id,"reconciliation_required":true
+                            })));
+                        }
+                        let response_status = if execution_reports_complete { StatusCode::OK } else { StatusCode::ACCEPTED };
+                        let mut response = serde_json::to_value(updated).unwrap_or_default();
+                        if let Some(object) = response.as_object_mut() {
+                            object.insert("execution_reports_complete".into(), serde_json::json!(execution_reports_complete));
+                            object.insert("reconciliation_required".into(), serde_json::json!(!execution_reports_complete));
+                        }
+                        return (response_status,Json(response));
+                    }
+                    Err(error) => return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({
+                        "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
+                    }))),
+                }
+            }
+        }
+        return (StatusCode::CONFLICT,Json(serde_json::json!({
+            "status":"manual_reconciliation_required",
+            "client_order_id":client_order_id,
+            "message":"No Exness operation ID was durably recorded. Qoin will not resend a real-money request. Inspect the Exness account snapshot and provider transaction history before taking any further action."
+        })));
+    }
+    match broker_contract::lookup_order_by_client_order_id(
+        adapter.as_ref(), &owner_uid, &submission.order.account_id, &client_order_id
+    ).await {
+        Ok(Some(receipt)) => {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
+                .max(now_ms.saturating_sub(90 * 24 * 60 * 60 * 1000));
+            let (execution_reports, mut execution_reports_complete) = match adapter.execution_reports(
+                &owner_uid, &submission.order.account_id, &receipt.broker_order_id,
+                from_ms, now_ms,
+            ).await {
+                Ok(reports) => (reports, true),
+                // A broker receipt proves acknowledgement, not the absence of
+                // partial fills. Keep reconciliation open if fill history is unavailable.
+                Err(broker_contract::ContractError::Unsupported(_)) => (Vec::new(), false),
+                Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
+                    "error":error.to_string(),"client_order_id":client_order_id,
+                    "reconciliation_required":true
+                }))),
+            };
+            if let Err(error) = persist_broker_execution_reports(
+                &s.database, &owner_uid, &receipt, &execution_reports,
+                submission.order.quantity,
+            ).await {
+                tracing::error!(error=%error, client_order_id=%client_order_id,
+                    "broker execution reports could not be durably persisted");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"broker was queried but execution events were not durably recorded; reconciliation remains required",
+                    "client_order_id":client_order_id,
+                    "reconciliation_required":true
+                })));
+            }
+            let durable_reports = match load_persisted_broker_execution_reports(
+                &s.database, &owner_uid, &receipt,
+            ).await {
+                Ok(reports) => reports,
+                Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":error,"client_order_id":client_order_id,
+                    "reconciliation_required":true
+                }))),
+            };
+            execution_reports_complete = execution_reports_complete
+                || durable_reports.last().is_some_and(|report| report.cumulative_quantity == submission.order.quantity);
+            let existing_lifecycle = record.get_document("execution_lifecycle").ok()
+                .and_then(|document| mongodb::bson::from_document::<crate::execution_lifecycle::OrderLifecycle>(document.clone()).ok());
+            let lifecycle = match apply_broker_execution_reports(
+                existing_lifecycle, &receipt, submission.order.quantity, &durable_reports,
+            ) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%client_order_id,
+                        "durable broker execution reports failed lifecycle validation");
+                    return (StatusCode::CONFLICT, Json(serde_json::json!({
+                        "error":error,"client_order_id":client_order_id,
+                        "reconciliation_required":true
+                    })));
+                }
+            };
+            let receipt_document = match mongodb::bson::to_bson(&receipt) {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,client_order_id=%client_order_id,
+                        "broker reconciliation receipt serialization failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"broker was queried but its receipt could not be serialized; reconciliation remains required",
+                        "client_order_id":client_order_id,
+                        "reconciliation_required":true
+                    })));
+                }
+            };
+            let mut fields = doc!{
+                "status":broker_receipt_ledger_status(&receipt.status),
+                "broker_status":&receipt.status,
+                "broker_receipt":receipt_document,
+                "reconciliation_required":!execution_reports_complete,
+                "execution_reports_complete":execution_reports_complete,
+                "reconciled_at":mongodb::bson::DateTime::now(),
+                "updated_at":mongodb::bson::DateTime::now()
+            };
+            if let Some(lifecycle) = lifecycle {
+                match mongodb::bson::to_bson(&lifecycle) {
+                    Ok(value) => { fields.insert("execution_lifecycle", value); }
+                    Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":format!("execution lifecycle serialization failed: {error}"),
+                        "client_order_id":client_order_id,"reconciliation_required":true
+                    }))),
+                }
+            }
+            if let Err(error) = s.orders.update_one(
+                doc!{"client_order_id":&client_order_id,"owner_uid":&owner_uid},
+                doc!{"$set":fields},
+                None
+            ).await {
+                tracing::error!(error=%error, client_order_id=%client_order_id, "could not persist broker reconciliation");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker queried but reconciliation persistence failed","client_order_id":client_order_id,"reconciliation_required":true})));
+            }
+            let response_status = if execution_reports_complete { StatusCode::OK } else { StatusCode::ACCEPTED };
+            let mut response = serde_json::to_value(&receipt).unwrap_or_default();
+            if let Some(object) = response.as_object_mut() {
+                object.insert("execution_reports_complete".into(), serde_json::json!(execution_reports_complete));
+                object.insert("reconciliation_required".into(), serde_json::json!(!execution_reports_complete));
+            }
+            (response_status, Json(response))
+        }
+        Ok(None) => (StatusCode::CONFLICT, Json(serde_json::json!({
+            "status":"not_found_authoritative","client_order_id":client_order_id,
+            "message":"The adapter confirmed a complete client-order-ID search; do not automatically resubmit."
+        }))),
+        Err(error) => (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
+            "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
+        })))
+    }
+}
+
+/// Legacy single-frame signal endpoint. It is research-only and is never
+/// consumed by the live state-paced ingestion or order-dispatch pipeline.
+pub(crate) async fn evaluate_signal(State(s): State<AppState>, Json(request): Json<SignalRequest>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let mut result = decide_signal(
+        request.observation,
+        &s.signal_config,
+        request.has_open_position,
+    ).map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+    result.strategy_version = s.signal_strategy_version.clone();
+    let mut payload = serde_json::to_value(result)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("mode".into(), serde_json::json!("research_only"));
+        object.insert("research_only".into(), serde_json::json!(true));
+        object.insert("live_decision_authority".into(), serde_json::json!(false));
+        object.insert("execution_authorized".into(), serde_json::json!(false));
+        object.insert("orders_authorized".into(), serde_json::json!(false));
+    }
+    Ok(Json(payload))
+}
+
+pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
+    let database_ok=s.database.run_command(doc!{"ping":1},None).await.is_ok();
+    let recovery_ok=s.recovery_skipped_events == 0;
+    let market_ingestion_ready = market_ingestion_token_configured();
+    let order_entry_enabled=s.trading_controls.find_one(doc!{"_id":"execution"},None).await
+        .ok().flatten().and_then(|control|control.get_bool("enabled").ok()).unwrap_or(false);
+    let configured_adapters=s.broker_registry.configured_brokers().unwrap_or_default();
+    let configured_adapter_count=configured_adapters.len();
+    let sole_configured_adapter=if configured_adapter_count==1 {
+        configured_adapters.first().cloned()
+    } else { None };
+    let live_release_approved=env::var("QOIN_LIVE_EXECUTION_APPROVED")
+        .map(|value|matches!(value.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on"))
+        .unwrap_or(false);
+    let live_order_status=if !live_release_approved {
+        "disabled_by_release_gate"
+    } else if configured_adapters.is_empty() {
+        "disabled_no_execution_adapter"
+    } else if !order_entry_enabled {
+        "disabled_by_kill_switch"
+    } else {
+        "blocked_pending_account_preflight"
+    };
+    let healthy=database_ok && recovery_ok;
+    let strategy_version=s.signal_strategy_version.clone();
+    let git_commit=env::var("RENDER_GIT_COMMIT").unwrap_or_else(|_|"unknown".into());
+    let git_branch=env::var("RENDER_GIT_BRANCH").unwrap_or_else(|_|"unknown".into());
+    (if healthy {StatusCode::OK}else{StatusCode::SERVICE_UNAVAILABLE},
+     Json(serde_json::json!({"service":"qoin-axum-flow-engine","status":if healthy{"ok"}else{"degraded"},
+       "git_commit":git_commit,"git_branch":git_branch,
+       "state_paced_model_version":crate::state_paced::DEFAULT_MODEL_VERSION,
+       "state_paced_authoritative":true,"live_execution_approved":live_release_approved,
+       "mongodb":database_ok,
+       "market_event_ingestion":{"ready":market_ingestion_ready,
+         "required_secret":"QOIN_LEDGER_MAINTENANCE_TOKEN","minimum_length":32},
+       "market_recovery":{"status":if recovery_ok{"ok"}else{"degraded"},
+         "replayed_events":s.recovery_replayed_events,"skipped_events":s.recovery_skipped_events},
+       "strategy_version":strategy_version,
+       "market_streams":{"binance_usdm_enabled":market_ingestion_ready && stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true),
+          "coinbase_advanced_trade_enabled":market_ingestion_ready && stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true),
+          "kraken_spot_enabled":market_ingestion_ready && stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true),
+          "finnhub_key_configured":env::var("FINNHUB_API_KEY").map(|v|!v.trim().is_empty()).unwrap_or(false)},
+       "execution_adapter_registry":{"configured":configured_adapters,"count":configured_adapter_count,
+          "sole_adapter":sole_configured_adapter},
+       "live_order_submission":live_order_status,
+       "new_order_entry_enabled":order_entry_enabled,
+       "research_signal_api":"enabled_research_only", "research_signal_live_decision_authority":false, "research_signal_orders_authorized":false, "research_signal_strategy_version":s.signal_strategy_version})))
+}
+
+/// Append the immutable V2 observation and temporal-relation records associated
+/// with an event. The bounded neighbour query is supported by the raw-event
+/// symbol/time index; deterministic record IDs make this safe to retry.
+pub(crate) async fn persist_set_ledger_records(
+    events: &Collection<Document>,
+    ledger: &Collection<Document>,
+    event: &MarketEvent,
+) -> Result<usize,String> {
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED") {
+        return Err("set_relation_ledger writes are disabled by default".to_owned());
+    }
+    // Always derive from the canonical event already stored in the immutable
+    // source log. A duplicate delivery with a reused ID but altered payload must
+    // never create memberships or relation edges from caller-supplied data.
+    let canonical_document=events.find_one(doc!{
+        "venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id
+    },None).await.map_err(|error|error.to_string())?
+        .ok_or_else(||"canonical source event is missing after ingestion".to_string())?;
+    let mut canonical_document=canonical_document;
+    canonical_document.remove("_id");
+    let canonical_event=mongodb::bson::from_document::<MarketEvent>(canonical_document)
+        .map_err(|error|error.to_string())?;
+    validate_event(&canonical_event)?;
+    let event=&canonical_event;
+    let from_ts = event.ts_ms.saturating_sub(60_000);
+    let to_ts = event.ts_ms.saturating_add(60_000);
+    // Fetch bounded nearest candidates independently on each side of the
+    // event-time pivot. A single ascending scan would bias truncation toward
+    // older events and could omit nearer future observations.
+    let before_options=FindOptions::builder()
+        .sort(doc!{"ts_ms":-1,"event_id":-1,"venue":-1})
+        .limit(5001)
+        .build();
+    let after_options=FindOptions::builder()
+        .sort(doc!{"ts_ms":1,"event_id":1,"venue":1})
+        .limit(5001)
+        .build();
+    let mut neighbours=Vec::new();
+    for (filter,options) in [
+        (doc!{"symbol":&event.symbol,"ts_ms":{"$gte":from_ts,"$lte":event.ts_ms}},before_options),
+        (doc!{"symbol":&event.symbol,"ts_ms":{"$gt":event.ts_ms,"$lte":to_ts}},after_options),
+    ] {
+        let mut cursor=events.find(filter,Some(options)).await.map_err(|error|error.to_string())?;
+        while let Some(mut document)=cursor.try_next().await.map_err(|error|error.to_string())? {
+            document.remove("_id");
+            if let Ok(candidate)=mongodb::bson::from_document::<MarketEvent>(document) {
+                if validate_event(&candidate).is_ok() { neighbours.push(candidate); }
+            }
+        }
+    }
+    let relation_scan_truncated=neighbours.len()>5000;
+    neighbours.sort_by(|left,right|left.ts_ms.abs_diff(event.ts_ms).cmp(&right.ts_ms.abs_diff(event.ts_ms))
+        .then_with(||left.ts_ms.cmp(&right.ts_ms))
+        .then_with(||left.event_id.cmp(&right.event_id))
+        .then_with(||left.venue.cmp(&right.venue)));
+    neighbours.truncate(5000);
+    let records=set_ledger::durable_records(event,&neighbours,mongodb::bson::DateTime::now())?;
+    let mut inserted=0usize;
+    for mut record in records {
+        record.insert("relation_scan_truncated",relation_scan_truncated);
+        record.insert("relation_scan_candidate_count_lower_bound",if relation_scan_truncated {5001_i64} else {neighbours.len() as i64});
+        match ledger.insert_one(record,None).await {
+            Ok(_)=>inserted+=1,
+            Err(error) if error.to_string().contains("E11000")=>{},
+            Err(error)=>return Err(error.to_string()),
+        }
+    }
+    Ok(inserted)
+}
+
+
+const STATE_PACED_CHECKPOINT_INTERVAL_MS: i64 = 30_000;
+
+fn state_paced_checkpoint_due(last_checkpoint_at_ms: i64, now_ms: i64) -> bool {
+    last_checkpoint_at_ms <= 0
+        || now_ms.saturating_sub(last_checkpoint_at_ms) >= STATE_PACED_CHECKPOINT_INTERVAL_MS
+}
+
+async fn persist_state_paced_checkpoint(
+    state: &AppState,
+    session: &mut crate::state_paced::V1SessionState,
+) -> Result<(), String> {
+    let ttl_ms = i64::try_from(state.state_paced_config.checkpoint_ttl_seconds)
+        .map_err(|_| "checkpoint TTL exceeds supported range".to_owned())?
+        .saturating_mul(1_000);
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let previous_checkpoint_at_ms = session.last_checkpoint_at_ms;
+    session.last_checkpoint_at_ms = now_ms;
+    let checkpoint = crate::state_paced::SessionCheckpoint {
+        session_id: session.session_id.clone(),
+        state: session.clone(),
+        updated_at_ms: now_ms,
+        expires_at: mongodb::bson::DateTime::from_millis(now_ms.saturating_add(ttl_ms)),
+    };
+    if let Err(error) =
+        crate::state_paced::save_session_checkpoint(&state.session_checkpoints, &checkpoint).await
+    {
+        session.last_checkpoint_at_ms = previous_checkpoint_at_ms;
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn market_event_mark_price(event: &MarketEvent) -> Option<f64> {
+    event
+        .price
+        .filter(|price| price.is_finite() && *price > 0.0)
+        .or_else(|| {
+            let bid = event.bid.filter(|price| price.is_finite() && *price > 0.0)?;
+            let ask = event.ask.filter(|price| price.is_finite() && *price > 0.0)?;
+            let mid = (bid + ask) / 2.0;
+            (mid.is_finite() && mid > 0.0).then_some(mid)
+        })
+}
+
+async fn evaluate_open_position_hard_risk_tick(
+    state: &AppState,
+    session: &crate::state_paced::V1SessionState,
+    event: &MarketEvent,
+    daily_realized_loss_bps: Option<f64>,
+) -> Result<Option<(crate::state_paced::PositionRecord<7>, crate::state_paced::DecisionRecord<7>)>, String> {
+    let Some(risk) = state.state_paced_config.position_risk.as_ref() else {
+        return Ok(None);
+    };
+    let Some(mut position) =
+        crate::state_paced::load_open_position(&state.positions, &session.session_id).await?
+    else {
+        return Ok(None);
+    };
+    // Use the current event price, then the restored in-memory rolling
+    // state. Never write a mark to MongoDB for every tick just to maintain
+    // stop/time risk checks; the compact session checkpoint already carries it.
+    let mark_price = market_event_mark_price(event)
+        .or(session.rolling_state.last_price)
+        .unwrap_or(position.last_mark_price);
+    let hard_exit = match crate::state_paced::hard_risk_exit_reason(
+        &position,
+        mark_price,
+        event.ts_ms,
+        daily_realized_loss_bps,
+        risk,
+    ) {
+        Ok(value) => value,
+        Err("daily realized loss input is unavailable; position lifecycle must fail closed") => {
+            // Stop-loss and max-hold were checked first. Without the B-002
+            // daily-loss source, do not proceed to a model exit or open entries.
+            return Ok(None);
+        }
+        Err(error) => return Err(error.to_owned()),
+    };
+    let Some(reason) = hard_exit else {
+        return Ok(None);
+    };
+
+    position.status = crate::state_paced::PositionStatus::Closed;
+    position.last_mark_price = mark_price;
+    position.exit_price = Some(mark_price);
+    position.exit_snapshot = Some(session.ring.windows.iter().cloned().collect());
+    position.exit_reason = Some(reason);
+    position.realized_pnl = None; // decision-only mark, not a broker fill or realized cash PnL
+    position.closed_at_ms = Some(event.ts_ms);
+
+    let decision_id = crate::state_paced::deterministic_position_exit_decision_id(
+        &position.position_id,
+        reason,
+    );
+    let decision = crate::state_paced::DecisionRecord {
+        decision_id,
+        session_id: session.session_id.clone(),
+        venue: session.venue.clone(),
+        symbol: session.symbol.clone(),
+        window_start_ms: session.in_progress.window_start_ms,
+        window_end_ms: event.ts_ms,
+        model_version: crate::state_paced::DEFAULT_MODEL_VERSION.to_owned(),
+        strategy_key: "qoin-vector-baseline".to_owned(),
+        windows_used: session.ring.windows.iter().cloned().collect(),
+        combined_state: session
+            .ring
+            .combined_mean(state.state_paced_config.decay_half_life_windows)
+            .unwrap_or_default(),
+        decision: "CLOSE_HARD_RISK".to_owned(),
+        size: position.size,
+        trigger_angle: None,
+        entry_trace: None,
+        vector_trace: None,
+        risk_results: serde_json::json!({
+            "status":"hard_risk_exit",
+            "exit_reason":reason,
+            "hard_risk_precedence":true,
+            "daily_realized_loss_bps_available":false,
+            "execution_mode":"decision_only",
+            "broker_order_submitted":false
+        }),
+        order_id: None,
+        position_id: Some(position.position_id.clone()),
+        created_at_ms: event.ts_ms,
+    };
+    Ok(Some((position, decision)))
+}
+
+async fn evaluate_open_position_model_exit(
+    state: &AppState,
+    session: &crate::state_paced::V1SessionState,
+    event: &MarketEvent,
+    daily_realized_loss_bps: Option<f64>,
+    learned_signal: &Signal,
+) -> Result<Option<(crate::state_paced::PositionRecord<7>, crate::state_paced::DecisionRecord<7>)>, String> {
+    let Some(daily_loss_bps) = daily_realized_loss_bps else {
+        return Ok(None);
+    };
+    let Some(risk) = state.state_paced_config.position_risk.as_ref() else {
+        return Ok(None);
+    };
+    let Some(mut position) =
+        crate::state_paced::load_open_position(&state.positions, &session.session_id).await?
+    else {
+        return Ok(None);
+    };
+    let mark_price = market_event_mark_price(event)
+        .or(session.rolling_state.last_price)
+        .unwrap_or(position.last_mark_price);
+    let learned_state = session
+        .ring
+        .combined_mean(state.state_paced_config.decay_half_life_windows)
+        .unwrap_or_default();
+    let Some(reason) = crate::state_paced::evaluate_position_exit(
+        &position,
+        mark_price,
+        event.ts_ms,
+        Some(daily_loss_bps),
+        learned_signal,
+        &learned_state,
+        risk,
+    )
+    .map_err(str::to_owned)?
+    else {
+        // Keep ordinary per-tick marks in the event/session memory path.
+        // MongoDB is updated only when the position opens or closes; writing
+        // last_mark_price for every market tick creates needless durable I/O.
+        return Ok(None);
+    };
+
+    position.status = crate::state_paced::PositionStatus::Closed;
+    position.last_mark_price = mark_price;
+    position.exit_price = Some(mark_price);
+    position.exit_snapshot = Some(session.ring.windows.iter().cloned().collect());
+    position.exit_reason = Some(reason);
+    position.realized_pnl = None;
+    position.closed_at_ms = Some(event.ts_ms);
+    let decision = crate::state_paced::DecisionRecord {
+        decision_id: crate::state_paced::deterministic_position_exit_decision_id(
+            &position.position_id,
+            reason,
+        ),
+        session_id: session.session_id.clone(),
+        venue: session.venue.clone(),
+        symbol: session.symbol.clone(),
+        window_start_ms: session.in_progress.window_start_ms,
+        window_end_ms: event.ts_ms,
+        model_version: crate::state_paced::DEFAULT_MODEL_VERSION.to_owned(),
+        strategy_key: "qoin-vector-baseline".to_owned(),
+        windows_used: session.ring.windows.iter().cloned().collect(),
+        combined_state: learned_state,
+        decision: match reason {
+            crate::state_paced::ExitReason::HardRisk => "CLOSE_HARD_RISK",
+            crate::state_paced::ExitReason::OppositeTrigger => "CLOSE_OPPOSITE_TRIGGER",
+            crate::state_paced::ExitReason::Decay => "CLOSE_DECAY",
+        }
+        .to_owned(),
+        size: position.size,
+        trigger_angle: None,
+        entry_trace: None,
+        vector_trace: serde_json::to_value(learned_signal).ok().and_then(|mut value| {
+            crate::state_paced::normalize_bson_json_numbers(&mut value).ok()?;
+            Some(value)
+        }),
+        risk_results: serde_json::json!({
+            "status":"position_exit",
+            "exit_reason":reason,
+            "hard_risk_precedence":true,
+            "daily_realized_loss_bps_available":true,
+            "model_exit_source":"S_learned",
+            "execution_mode":"decision_only",
+            "broker_order_submitted":false
+        }),
+        order_id: None,
+        position_id: Some(position.position_id.clone()),
+        created_at_ms: event.ts_ms,
+    };
+    Ok(Some((position, decision)))
+}
+
+pub(crate) async fn ingest(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<MarketEvent>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if let Err(message) = validate_event(&event) {
+        tracing::warn!(symbol=%event.symbol,event_type=%event.event_type,reason=%message,
+            "invalid market event rejected");
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message})));
+    }
+
+    // A bounded lock stripe serializes each symbol's state transition without
+    // retaining raw events or creating a lock per caller-controlled symbol.
+    let lock_stripe = event.symbol.bytes().fold(0usize, |hash, byte|
+        hash.wrapping_mul(31).wrapping_add(byte as usize)) % s.symbol_ingest_locks.len();
+    let _symbol_guard = s.symbol_ingest_locks[lock_stripe].lock().await;
+
+    let config = &s.state_paced_config;
+    // B-002 remains open: no authoritative daily realized-loss provider or
+    // denominator has been approved, so this remains None and blocks entries
+    // and model-derived exits while independent stop/time exits still run.
+    let daily_realized_loss_bps: Option<f64> = None;
+    let session_id = format!("live:{}:{}", event.venue, event.symbol);
+    let existing_session = match s.state_paced_sessions.read() {
+        Ok(sessions) => sessions.get(&session_id).cloned(),
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
+    };
+    if existing_session.is_none() {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let ttl_ms = i64::try_from(config.checkpoint_ttl_seconds)
+            .unwrap_or(i64::MAX).saturating_mul(1_000);
+        let stale_before_ms = now_ms.saturating_sub(ttl_ms);
+        let stale_sessions = match s.state_paced_sessions.read() {
+            Ok(sessions) => sessions.iter()
+                .filter_map(|(id, state)| {
+                    let last_seen = state.rolling_state.last_event_ts_ms.unwrap_or(state.started_at_ms);
+                    (last_seen <= stale_before_ms).then(|| (
+                        id.clone(), venue_state_key(&state.venue, &state.symbol),
+                    ))
+                }).collect::<Vec<_>>(),
+            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
+        };
+        if !stale_sessions.is_empty() {
+            if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                for (id, _) in &stale_sessions { sessions.remove(id); }
+            }
+            if let Ok(mut memory) = s.memory.write() {
+                for (_, key) in &stale_sessions { memory.remove(key); }
+            }
+        }
+    }
+    let is_new_session = existing_session.is_none();
+    let mut session = existing_session.unwrap_or_else(|| {
+        let window_start_ms = event.ts_ms.div_euclid(config.window_ms) * config.window_ms;
+        let window_end_ms = window_start_ms.saturating_add(config.window_ms);
+        let accumulator = crate::state_paced::MomentAccumulator::<7>::new(window_start_ms, window_end_ms)
+            .expect("validated state-paced window configuration");
+        let mut rolling_state = SymbolState::default();
+        rolling_state.venue = event.venue.clone();
+        rolling_state.symbol = event.symbol.clone();
+        crate::state_paced::SessionState {
+            session_id: session_id.clone(),
+            venue: event.venue.clone(),
+            symbol: event.symbol.clone(),
+            started_at_ms: event.ts_ms,
+            rolling_state,
+            adaptive_state: None,
+            ring: crate::state_paced::WindowRing {
+                capacity: config.ring_capacity,
+                windows: VecDeque::with_capacity(config.ring_capacity),
+            },
+            in_progress: accumulator.checkpoint(),
+            learning_only_until_ms: event.ts_ms.saturating_add(config.learning_only_ms),
+            last_committed_window_end_ms: None,
+            last_decision_id: None,
+            last_checkpoint_at_ms: 0,
+            pending_decision: None,
+            pending_position: None,
+            adaptive_ring: None,
+            adaptive_in_progress: None,
+            pending_adaptive_position: None,
+        }
+    });
+
+    // Admission and insertion happen under one write lock. The per-symbol
+    // stripe protects this key; the registry lock prevents concurrent symbols
+    // from passing a stale read-count and exceeding the global session cap.
+    if is_new_session {
+        let mut sessions = match s.state_paced_sessions.write() {
+            Ok(sessions) => sessions,
+            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
+        };
+        if !crate::state_paced::reserve_session_slot(
+            &mut sessions,
+            session_id.clone(),
+            session.clone(),
+            config.max_active_sessions,
+        ) {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"active state-paced session capacity reached",
+                "max_active_sessions":config.max_active_sessions
+            })));
+        }
+    }
+
+    if session.rolling_state.last_event_id.as_deref() == Some(event.event_id.as_str())
+        && session.rolling_state.last_event_venue.as_deref() == Some(event.venue.as_str()) {
+        return (StatusCode::OK, Json(serde_json::json!({
+            "status":"duplicate_ignored","event_id":event.event_id,
+            "event_persisted":false,"state_persisted":true,"decision_generated":false
+        })));
+    }
+    if !event_follows_state(&event, &session.rolling_state) {
+        return (StatusCode::OK, Json(serde_json::json!({
+            "status":"late_event_ignored","event_id":event.event_id,
+            "event_ts_ms":event.ts_ms,
+            "last_applied_event_ts_ms":session.rolling_state.last_event_ts_ms,
+            "event_persisted":false,"decision_generated":false
+        })));
+    }
+
+    // Complete a checkpointed position transition before advancing the
+    // session. Position persistence precedes its decision record on recovery.
+    let mut checkpoint_persisted =
+        session.pending_position.is_some()
+            || session.pending_adaptive_position.is_some()
+            || session.pending_decision.is_some();
+    if let Some(pending_position) = session.pending_position.clone() {
+        if let Err(error) =
+            crate::state_paced::persist_position_state(&s.positions, &pending_position).await
+        {
+            tracing::error!(error=%error,position_id=%pending_position.position_id,
+                "pending state-paced position recovery failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"pending position recovery unavailable"
+            })));
+        }
+        session.pending_position = None;
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
+            tracing::error!(error=%error,session_id=%session_id,
+                "pending state-paced position checkpoint cleanup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"position checkpoint recovery cleanup failed"
+            })));
+        }
+    }
+
+    if let Some(pending_position) = session.pending_adaptive_position.clone() {
+        if let Err(error) = crate::state_paced::persist_dynamic_position_state(&s.positions, &pending_position).await {
+            tracing::error!(error=%error,position_id=%pending_position.position_id,
+                "pending adaptive position recovery failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"adaptive position recovery unavailable"
+            })));
+        }
+        session.pending_adaptive_position = None;
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
+            tracing::error!(error=%error,session_id=%session_id,
+                "adaptive position checkpoint cleanup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"adaptive position checkpoint cleanup failed"
+            })));
+        }
+    }
+
+    // Complete any previously checkpointed decision before advancing the
+    // session. This is also a retry path for an earlier Mongo response loss.
+    if let Some(pending) = session.pending_decision.clone() {
+        if let Err(error) = crate::state_paced::persist_decision_once(&s.state_paced_decisions, &pending).await {
+            tracing::error!(error=%error,decision_id=%pending.decision_id,
+                "pending state-paced decision recovery failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"pending decision recovery unavailable"})));
+        }
+        session.pending_decision = None;
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
+            tracing::error!(error=%error,session_id=%session_id,
+                "pending state-paced decision checkpoint cleanup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint recovery cleanup failed"})));
+        }
+    }
+
+    let mut snapshot = session.rolling_state.clone();
+    apply(&mut snapshot, &event);
+    session.rolling_state = snapshot.clone();
+
+    let observation = ForceObservation::from_rolling_market_state(
+        snapshot.order_flow_imbalance,
+        snapshot.liquidity_imbalance,
+        snapshot.ewma_abs_return,
+        snapshot.funding_rate,
+        snapshot.open_interest_change,
+        snapshot.liquidation_pressure,
+        snapshot.basis_bps,
+        snapshot.spread_bps,
+        snapshot.last_book_ts_ms.zip(snapshot.last_event_ts_ms)
+            .map(|(book_ts, latest_ts)| latest_ts.saturating_sub(book_ts)),
+    );
+
+    let mut boundary_closed = false;
+    let target_window_start = event.ts_ms.div_euclid(config.window_ms) * config.window_ms;
+    if target_window_start > session.in_progress.window_start_ms {
+        let windows_to_close = target_window_start
+            .saturating_sub(session.in_progress.window_start_ms) / config.window_ms;
+        if windows_to_close > config.ring_capacity as i64 {
+            // A long feed outage invalidates the old ring. Do not perform an
+            // unbounded catch-up loop or pretend missing windows were observed.
+            session.ring.windows.clear();
+            session.last_committed_window_end_ms = Some(target_window_start);
+            let next_end = target_window_start.saturating_add(config.window_ms);
+            let next_accumulator = match crate::state_paced::MomentAccumulator::<7>::new(
+                target_window_start, next_end,
+            ) {
+                Ok(value) => value,
+                Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+            };
+            session.in_progress = next_accumulator.checkpoint();
+            boundary_closed = true;
+        } else {
+            while session.in_progress.window_start_ms < target_window_start {
+                let accumulator = match crate::state_paced::MomentAccumulator::<7>::from_checkpoint(
+                    &session.in_progress, session.in_progress.window_end_ms,
+                ) {
+                    Ok(value) => value,
+                    Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+                };
+                let summary = accumulator.summary(config.min_observations, config.max_feed_gap_ms);
+                let next_start = session.in_progress.window_end_ms;
+                // Once an adaptive schema has been discovered, its runtime-dimensional
+                // history is authoritative; stop extending the V1 seven-force ring.
+                if session.adaptive_ring.is_none() {
+                    session.ring.push(summary);
+                }
+                session.last_committed_window_end_ms = Some(next_start);
+                let next_end = next_start.saturating_add(config.window_ms);
+                let next_accumulator = match crate::state_paced::MomentAccumulator::<7>::new(
+                    next_start, next_end,
+                ) {
+                    Ok(value) => value,
+                    Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+                };
+                session.in_progress = next_accumulator.checkpoint();
+                boundary_closed = true;
+            }
+        }
+    }
+
+    let side = if event.event_type == "trade" {
+        match event.side.as_deref() {
+            Some("buy") => crate::state_paced::FlowSide::Buy,
+            Some("sell") => crate::state_paced::FlowSide::Sell,
+            _ => crate::state_paced::FlowSide::Neutral,
+        }
+    } else {
+        crate::state_paced::FlowSide::Neutral
+    };
+    let mut accumulator = match crate::state_paced::MomentAccumulator::<7>::from_checkpoint(
+        &session.in_progress, session.in_progress.window_end_ms,
+    ) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+    };
+    if session.adaptive_ring.is_none() {
+        if let Err(error) = accumulator.update(event.ts_ms, &observation.values(), side) {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+        }
+        session.in_progress = accumulator.checkpoint();
+    }
+
+    // Hard-risk position exits run on every accepted market event, not just
+    // five-minute model boundaries. B-002 leaves the daily-loss source absent,
+    // so this path can still enforce configured stop/time exits but cannot
+    // create entries or proceed to model exits.
+    let hard_risk_exit = match evaluate_open_position_hard_risk_tick(
+        &s,
+        &session,
+        &event,
+        daily_realized_loss_bps,
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,session_id=%session_id,
+                "state-paced per-tick position risk evaluation failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"position risk evaluation unavailable",
+                "event_persisted":false
+            })));
+        }
+    };
+
+    let received_at_ms = chrono::Utc::now().timestamp_millis();
+    let mut decision_json = serde_json::json!({
+        "decision":"WAIT","action":"wait","reason":"window_not_complete",
+        "model_version":"qoin-seven-force-vector-v1",
+        "next_window_end_ms":session.in_progress.window_end_ms
+    });
+    let mut decision_record = None;
+    let mut actual_signal: Option<Signal> = None;
+    let mut learned_signal_for_exit: Option<Signal> = None;
+    let mut new_position: Option<crate::state_paced::PositionRecord<7>> = None;
+    let mut entry_trace: Option<crate::state_paced::WeightedEntryTrace> = None;
+    let mut market_vector_value: Option<serde_json::Value> = None;
+    let mut market_vector_persisted = false;
+    let mut adaptive_v2 = serde_json::json!({"status":"not_evaluated","mode":"checkpoint_memory"});
+    let mut combined_state = Vec::new();
+    // The market-profile kernel is the live directional veto. A missing or
+    // unregistered canonical instrument must never fall back to the generic
+    // seven-force BUY/SELL path.
+    let mut market_mechanics_decision: Option<serde_json::Value> = None;
+    let mut market_mechanics_action: Option<String> = None;
+
+    if boundary_closed {
+        let window_end_ms = session.last_committed_window_end_ms.unwrap_or(target_window_start);
+        let window_start_ms = window_end_ms.saturating_sub(config.window_ms);
+        let valid_windows = session.ring.valid_window_count();
+        let warmup_complete = event.ts_ms >= session.learning_only_until_ms;
+        combined_state = session.ring.combined_mean(config.decay_half_life_windows).unwrap_or_default();
+
+        // The live seven-force observation remains separate from the decayed
+        // learned state. The current V1 engine is evaluated only at a window
+        // boundary; its implementation and thresholds are untouched.
+        let shadow_signal = match decide_signal(observation, &s.signal_config, false) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                tracing::warn!(error=%error,symbol=%event.symbol,
+                    "state-paced shadow signal unavailable at window boundary");
+                None
+            }
+        };
+
+        if let Some(shadow) = shadow_signal.as_ref() {
+            // The generic force trace is diagnostic only. Until canonical
+            // instrument metadata and the matching market-specific profile
+            // produce a valid BUY/SELL, the live decision is held at WAIT.
+            market_mechanics_action = Some("WAIT".to_owned());
+            // Weight updates require an explicitly registered canonical instrument.
+            // Provider symbols alone never determine whether an asset is Forex,
+            // a derivative, or an equity.
+            if !shadow.feature_trace.is_empty() {
+                match s.market_instrument_definitions.find_one(
+                    doc! { "venue_id": &event.venue, "native_symbol": &event.symbol }, None,
+                ).await {
+                    Ok(Some(document)) => {
+                        match mongodb::bson::from_document::<crate::market_instrument::InstrumentDefinition>(document) {
+                            Ok(definition) if definition.validate().is_ok()
+                                && definition.venue_id == event.venue
+                                && definition.native_symbol == event.symbol => {
+                                // Resolve the seven-variable profile exclusively
+                                // from the validated canonical instrument master.
+                                // Do not infer a market from symbol spelling.
+                                let profile = crate::state_paced_backtest::market_profile_for_definition(
+                                    &definition,
+                                ).ok();
+                                if let Some(profile) = profile {
+                                    // Live ingestion and replay share the same causal,
+                                    // provider-derived schema and feature extractor.
+                                    match if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
+                                        crate::state_paced_backtest::build_market_profile_snapshot(
+                                            &event, &snapshot, profile,
+                                            &definition.instrument_id, &definition.venue_id,
+                                        ).map_err(|error| error.to_string()).and_then(|market_snapshot| {
+                                            crate::state_paced_backtest::adaptive_profile_window(
+                                                &event, &market_snapshot, profile,
+                                                &definition.instrument_id, &definition.venue_id,
+                                            )
+                                        })
+                                    } else {
+                                        Err("live adaptive Mechanics requires exact five-minute windows".to_owned())
+                                    } {
+                                        Ok((schema, adaptive_snapshot)) => {
+                                            // Keep adaptive window history in a runtime-dimensional,
+                                            // schema-fingerprinted ring. The legacy V1 ring remains
+                                            // only for old persisted position/diagnostic records.
+                                            if !schema.variables.is_empty() {
+                                                let dimensions = schema.variables.len();
+                                                let values = schema.variables.iter().map(|definition| {
+                                                    adaptive_snapshot.variables.iter()
+                                                        .find(|observation| observation.key == definition.key)
+                                                        .and_then(|observation| observation.value)
+                                                }).collect::<Vec<_>>();
+                                                let complete = values.iter().all(Option::is_some);
+                                                if session.adaptive_ring.as_ref().is_none_or(|ring|
+                                                    ring.schema_fingerprint != schema.schema_fingerprint
+                                                        || ring.dimension_count != dimensions
+                                                ) {
+                                                    session.adaptive_ring = crate::state_paced::DynamicWindowRing::new(
+                                                        config.ring_capacity.max(1),
+                                                        schema.schema_fingerprint.clone(),
+                                                        dimensions,
+                                                    ).ok();
+                                                }
+                                                if let Some(ring) = session.adaptive_ring.as_mut() {
+                                                    let mut dynamic_accumulator = match crate::state_paced::DynamicMomentAccumulator::new(
+                                                        schema.schema_fingerprint.clone(),
+                                                        dimensions,
+                                                        adaptive_snapshot.window_start_ms,
+                                                        adaptive_snapshot.event_time_cutoff_ms.saturating_add(1),
+                                                    ) {
+                                                        Ok(value) => value,
+                                                        Err(error) => {
+                                                            tracing::error!(error=%error,
+                                                                instrument_id=%definition.instrument_id,
+                                                                "adaptive dynamic accumulator initialization failed");
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"adaptive dynamic accumulator initialization failed",
+                                                                "event_persisted":false
+                                                            })));
+                                                        }
+                                                    };
+                                                    let mut observation_valid = complete;
+                                                    if complete {
+                                                        let values = values.into_iter().flatten().collect::<Vec<_>>();
+                                                        if let Err(error) = dynamic_accumulator.update(
+                                                            adaptive_snapshot.event_time_cutoff_ms,
+                                                            &values,
+                                                            side,
+                                                        ) {
+                                                            tracing::warn!(error=%error,
+                                                                instrument_id=%definition.instrument_id,
+                                                                "adaptive dynamic observation rejected");
+                                                            observation_valid = false;
+                                                        }
+                                                    }
+                                                    session.adaptive_in_progress = Some(dynamic_accumulator.checkpoint());
+                                                    let mut summary = dynamic_accumulator.summary(1, config.max_feed_gap_ms);
+                                                    summary.valid = summary.valid && observation_valid
+                                                        && adaptive_snapshot.variables.iter().all(|observation|
+                                                            observation.event_time_ms <= adaptive_snapshot.event_time_cutoff_ms
+                                                                && observation.available_at_ms <= adaptive_snapshot.event_time_cutoff_ms
+                                                        );
+                                                    if let Err(error) = ring.push(summary) {
+                                                        tracing::error!(error=%error,
+                                                            instrument_id=%definition.instrument_id,
+                                                            "adaptive dynamic window history rejected");
+                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                            "error":"adaptive dynamic window history rejected",
+                                                            "event_persisted":false
+                                                        })));
+                                                    }
+                                                }
+                                            }
+                                            let adaptive_states: Collection<Document> =
+                                                s.database.collection("adaptive_mechanics_runtime_states");
+                                            let state_filter = doc! {
+                                                "instrument_id": &definition.instrument_id,
+                                                "venue_id": &definition.venue_id,
+                                                "schema_fingerprint": &schema.schema_fingerprint,
+                                            };
+                                            let stored = match adaptive_states.find_one(
+                                                state_filter.clone(), None,
+                                            ).await {
+                                                Ok(value) => value,
+                                                Err(error) => {
+                                                    tracing::error!(error=%error,
+                                                        instrument_id=%definition.instrument_id,
+                                                        "adaptive live learner recovery unavailable; refusing to reset learner state");
+                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                        "error":"adaptive learner recovery unavailable",
+                                                        "event_persisted":false,
+                                                        "decision_generated":false
+                                                    })));
+                                                }
+                                            };
+                                            let mut learner = match stored {
+                                                Some(document) => {
+                                                    let learner_document = match document.get_document("learner") {
+                                                        Ok(value) => value.clone(),
+                                                        Err(error) => {
+                                                            tracing::error!(error=%error,
+                                                                instrument_id=%definition.instrument_id,
+                                                                "persisted adaptive learner checkpoint is missing or malformed");
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"persisted adaptive learner checkpoint is invalid",
+                                                                "event_persisted":false,
+                                                                "decision_generated":false
+                                                            })));
+                                                        }
+                                                    };
+                                                    match mongodb::bson::from_document::<
+                                                        crate::adaptive_mechanics::AdaptiveRelationshipState
+                                                    >(learner_document) {
+                                                        Ok(value) => value,
+                                                        Err(error) => {
+                                                            tracing::error!(error=%error,
+                                                                instrument_id=%definition.instrument_id,
+                                                                "persisted adaptive learner checkpoint failed validation");
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"persisted adaptive learner checkpoint is invalid",
+                                                                "event_persisted":false,
+                                                                "decision_generated":false
+                                                            })));
+                                                        }
+                                                    }
+                                                }
+                                                None => crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema)
+                                                    .expect("validated adaptive schema"),
+                                            };
+                                            if learner.first_window_start_ms.is_none() {
+                                                learner.first_window_start_ms = Some(adaptive_snapshot.window_start_ms);
+                                            }
+                                            let already_observed = learner.last_window_end_ms
+                                                .is_some_and(|last| last >= adaptive_snapshot.event_time_cutoff_ms);
+                                            if already_observed {
+                                                market_mechanics_action = Some("WAIT".to_owned());
+                                                market_mechanics_decision = Some(serde_json::json!({
+                                                    "action":"neutral",
+                                                    "reason":"adaptive window was already processed",
+                                                    "schema_fingerprint":schema.schema_fingerprint,
+                                                    "feature_names":schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>(),
+                                                    "coverage":0.0
+                                                }));
+                                            } else {
+                                                match crate::adaptive_mechanics::evaluate_adaptive_snapshot(
+                                                    &schema, &learner, &adaptive_snapshot,
+                                                    &crate::adaptive_mechanics::AdaptiveMechanicsConfig {
+                                                        learning_only_ms: config.learning_only_ms,
+                                                        learned_weight: config.learned_weight,
+                                                        live_weight: config.live_weight,
+                                                        ..crate::adaptive_mechanics::AdaptiveMechanicsConfig::default()
+                                                    },
+                                                ) {
+                                                    Ok(decision) => {
+                                                        market_mechanics_action = Some(match decision.action.as_str() {
+                                                            "buy" => "BUY",
+                                                            "sell" => "SELL",
+                                                            _ => "WAIT",
+                                                        }.to_owned());
+                                                        market_mechanics_decision =
+                                                            serde_json::to_value(&decision).ok();
+                                                        // Evaluate first, then learn from this completed window.
+                                                        // A failed Mongo write leaves the old checkpoint authoritative.
+                                                        if !adaptive_snapshot.variables.is_empty() {
+                                                            if let Err(error) = learner.observe_window(
+                                                                &schema, &adaptive_snapshot,
+                                                            ) {
+                                                                tracing::warn!(error=%error,
+                                                                    instrument_id=%definition.instrument_id,
+                                                                    "adaptive live observation rejected");
+                                                                market_mechanics_action = Some("WAIT".to_owned());
+                                                                market_mechanics_decision = Some(serde_json::json!({
+                                                                    "action":"neutral",
+                                                                    "reason":"adaptive learner could not accept the completed provider window",
+                                                                    "schema_fingerprint":schema.schema_fingerprint
+                                                                }));
+                                                            } else {
+                                                                match mongodb::bson::to_document(&learner) {
+                                                                    Ok(learner_doc) => {
+                                                                        let update = doc! { "$set": {
+                                                                            "instrument_id": &definition.instrument_id,
+                                                                            "venue_id": &definition.venue_id,
+                                                                            "schema_fingerprint": &schema.schema_fingerprint,
+                                                                            "schema": mongodb::bson::to_bson(&schema).unwrap_or(mongodb::bson::Bson::Null),
+                                                                            "learner": learner_doc,
+                                                                            "updated_at_ms": event.ts_ms,
+                                                                        }};
+                                                                        if let Err(error) = adaptive_states.update_one(
+                                                                            state_filter,
+                                                                            update,
+                                                                            Some(UpdateOptions::builder().upsert(true).build()),
+                                                                        ).await {
+                                                                            tracing::error!(error=%error,
+                                                                                instrument_id=%definition.instrument_id,
+                                                                                "adaptive live learner checkpoint persistence failed");
+                                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                                            market_mechanics_decision = Some(serde_json::json!({
+                                                                                "action":"neutral",
+                                                                                "reason":"adaptive learner checkpoint could not be persisted",
+                                                                                "schema_fingerprint":schema.schema_fingerprint
+                                                                            }));
+                                                                        }
+                                                                    }
+                                                                    Err(error) => {
+                                                                        tracing::error!(error=%error,
+                                                                            "adaptive live learner serialization failed");
+                                                                        market_mechanics_action = Some("WAIT".to_owned());
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    Err(error) => {
+                                                        tracing::warn!(error=%error,
+                                                            instrument_id=%definition.instrument_id,
+                                                            "adaptive live mechanics evaluation failed closed");
+                                                        market_mechanics_action = Some("WAIT".to_owned());
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Err(error) => {
+                                            tracing::warn!(error=%error,
+                                                instrument_id=%definition.instrument_id,
+                                                "adaptive live feature extraction failed closed");
+                                            market_mechanics_action = Some("WAIT".to_owned());
+                                        }
+                                    }
+                                }
+                                if let Some(asset_class) = crate::asset_universe::AssetClass::from_market_class(definition.market_class) {
+                                    let key = crate::asset_universe::InstrumentKey::new(
+                                        asset_class, &definition.venue_id, &definition.native_symbol,
+                                    );
+                                    if let Ok(key) = key {
+                                        // Legacy portfolio-weight diagnostics retain seven slots;
+                                        // missing positions are neutral and never gate adaptive discovery.
+                                        let activations = std::array::from_fn(|index|
+                                            shadow.feature_trace.get(index)
+                                                .map(|feature| feature.normalized_value.tanh())
+                                                .unwrap_or(0.0));
+                                        let engine_contributions = std::array::from_fn(|index|
+                                            shadow.feature_trace.get(index)
+                                                .map(|feature| feature.directional_contribution.tanh())
+                                                .unwrap_or(0.0));
+                                        let quality_gates_passed = shadow.diagnostics.spread_present
+                                            && shadow.diagnostics.spread_within_limit
+                                            && shadow.diagnostics.spread_fresh;
+                                        let update = crate::asset_universe::WeightUpdate {
+                                            key,
+                                            activations,
+                                            engine_contributions,
+                                            evidence_quality: if quality_gates_passed {
+                                                snapshot.state_quality.clamp(0.0, 1.0)
+                                            } else { 0.0 },
+                                            updated_at_ms: event.ts_ms,
+                                        };
+                                        match s.weight_book.update(update) {
+                                            Ok(weight_state) => {
+                                                if let Err(error) = crate::asset_universe::persist_weight_state(
+                                                    &s.instrument_weight_states, &weight_state,
+                                                ).await {
+                                                    tracing::error!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                        "instrument weight state persistence failed");
+                                                }
+                                                // Persist the latest authoritative seven-force signal per canonical
+                                                // instrument. This is raw decision evidence only: cost, venue,
+                                                // portfolio-risk and execution checks still gate Archive promotion.
+                                                let signal_snapshots: Collection<Document> = s.database.collection("market_signal_snapshots");
+                                                let signal_history: Collection<Document> = s.database.collection("market_signal_history");
+                                                match mongodb::bson::to_document(shadow) {
+                                                    Ok(mut signal_document) => {
+                                                        signal_document.remove("_id");
+                                                        // Market-signal snapshots are consumed downstream. Publish the
+                                                        // adaptive decision as their strategy output; retain the old
+                                                        // seven-force values only as explicitly named diagnostics.
+                                                        signal_document.insert("legacy_shadow_decision", &shadow.action);
+                                                        signal_document.insert("legacy_shadow_score", shadow.score);
+                                                        signal_document.insert("strategy_version", "adaptive-mechanics-v1");
+                                                        signal_document.insert("model_version", "adaptive-mechanics-v1");
+                                                        signal_document.insert("decision", market_mechanics_action.as_deref().unwrap_or("WAIT"));
+                                                        signal_document.insert("action", match market_mechanics_action.as_deref() {
+                                                            Some("BUY") => "buy",
+                                                            Some("SELL") => "sell",
+                                                            _ => "wait",
+                                                        });
+                                                        signal_document.insert("adaptive_mechanics", market_mechanics_decision.as_ref()
+                                                            .and_then(|value| mongodb::bson::to_bson(value).ok())
+                                                            .unwrap_or(mongodb::bson::Bson::Null));
+                                                        if let Some(adaptive) = market_mechanics_decision.as_ref() {
+                                                            for field in [
+                                                                "score", "feature_names", "feature_values", "availability",
+                                                                "coverage", "attention", "learned_relationships",
+                                                                "attended_features", "directional_contributions",
+                                                                "reason", "schema_fingerprint",
+                                                            ] {
+                                                                if let Some(value) = adaptive.get(field) {
+                                                                    if let Ok(value) = mongodb::bson::to_bson(value) {
+                                                                        signal_document.insert(field, value);
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        signal_document.insert("instrument_id", &definition.instrument_id);
+                                                        signal_document.insert("market_class", mongodb::bson::to_bson(&definition.market_class).unwrap_or(mongodb::bson::Bson::Null));
+                                                        signal_document.insert("venue_id", &definition.venue_id);
+                                                        signal_document.insert("native_symbol", &definition.native_symbol);
+                                                        signal_document.insert("event_id", &event.event_id);
+                                                        signal_document.insert("event_ts_ms", event.ts_ms);
+                                                        signal_document.insert("received_at_ms", received_at_ms);
+                                                        signal_document.insert("data_quality", snapshot.state_quality.clamp(0.0, 1.0));
+                                                        signal_document.insert("weight_observations", weight_state.observations as i64);
+                                                        signal_document.insert("weight_direction", weight_state.direction as i32);
+                                                        signal_document.insert("weight_magnitude", weight_state.magnitude);
+                                                        signal_document.insert("weight_evidence_quality", weight_state.evidence_quality);
+                                                        signal_document.insert("validation_state", "awaiting_cost_and_risk_validation");
+                                                        signal_document.insert("execution_authorized", false);
+
+                                                        // The latest-signal document is mutable. Keep an immutable source
+                                                        // record for every provider event and point the latest document at it.
+                                                        let history_filter = doc! {
+                                                            "venue_id": &definition.venue_id,
+                                                            "native_symbol": &definition.native_symbol,
+                                                            "strategy_version": "adaptive-mechanics-v1",
+                                                            "event_id": &event.event_id
+                                                        };
+                                                        let mut history_document = signal_document.clone();
+                                                        history_document.insert("created_at", mongodb::bson::DateTime::from_millis(received_at_ms));
+                                                        let history_write = signal_history.update_one(
+                                                            history_filter.clone(),
+                                                            doc! { "$setOnInsert": history_document },
+                                                            Some(UpdateOptions::builder().upsert(true).build()),
+                                                        ).await;
+                                                        match history_write {
+                                                            Ok(_) => match signal_history.find_one(history_filter, None).await {
+                                                                Ok(Some(history)) => match history.get("_id").cloned() {
+                                                                    Some(source_signal_id) => {
+                                                                        signal_document.insert("source_signal_id", source_signal_id);
+                                                                        let options = UpdateOptions::builder().upsert(true).build();
+                                                                        let snapshot_filter = doc! {
+                                                                            "venue_id": &definition.venue_id,
+                                                                            "native_symbol": &definition.native_symbol,
+                                                                            "strategy_version": "adaptive-mechanics-v1"
+                                                                        };
+                                                                        let snapshot_update = doc! { "$set": signal_document };
+                                                                        if let Err(error) = signal_snapshots.update_one(
+                                                                            snapshot_filter.clone(),
+                                                                            snapshot_update.clone(),
+                                                                            Some(options),
+                                                                        ).await {
+                                                                            if error.to_string().contains("E11000") {
+                                                                                if let Err(retry_error) = signal_snapshots.update_one(
+                                                                                    snapshot_filter, snapshot_update, None,
+                                                                                ).await {
+                                                                                    tracing::warn!(error=%retry_error,venue=%event.venue,symbol=%event.symbol,
+                                                                                        "latest market signal snapshot duplicate-key retry failed");
+                                                                                }
+                                                                            } else {
+                                                                                tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                                                    "latest market signal snapshot persistence failed");
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    None => tracing::warn!(venue=%event.venue,symbol=%event.symbol,
+                                                                        "immutable market signal history row has no id"),
+                                                                },
+                                                                Ok(None) => tracing::warn!(venue=%event.venue,symbol=%event.symbol,
+                                                                    "immutable market signal history row was not readable after upsert"),
+                                                                Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                                    "immutable market signal history lookup failed"),
+                                                            },
+                                                            Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                                "immutable market signal history persistence failed; latest snapshot was not advanced"),
+                                                        }
+                                                    }
+                                                    Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                        "market signal snapshot serialization failed"),
+                                                }
+                                            }
+                                            Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                                "instrument weight update rejected"),
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(_) => tracing::warn!(venue=%event.venue,symbol=%event.symbol,
+                                "invalid canonical instrument definition; weight update skipped"),
+                            Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                                "canonical instrument definition could not be decoded; weight update skipped"),
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(error=%error,venue=%event.venue,symbol=%event.symbol,
+                        "canonical instrument lookup failed; weight update skipped"),
+                }
+            }
+            let peers = match s.memory.read() {
+                Ok(memory) => {
+                    let mut peers = memory.values()
+                        .filter(|peer| peer.venue == event.venue && peer.symbol != event.symbol)
+                        .cloned().collect::<Vec<_>>();
+                    peers.sort_by(|left, right| right.last_price_ts_ms.cmp(&left.last_price_ts_ms)
+                        .then_with(|| left.symbol.cmp(&right.symbol)));
+                    peers.truncate(50);
+                    peers
+                }
+                Err(_) => Vec::new(),
+            };
+            if let Some(vector) = market_vector::build_market_vector(
+                &event, &snapshot, shadow, received_at_ms, &peers,
+            ) {
+                let decision_id = crate::state_paced::deterministic_decision_id(
+                    &session.session_id, &session.symbol, window_end_ms,
+                    crate::state_paced::DEFAULT_MODEL_VERSION,
+                );
+                let previous_adaptive = session.adaptive_state.clone();
+                match adaptive_learning::update_adaptive_state_memory(
+                    &mut session.adaptive_state,
+                    &vector,
+                    &decision_id,
+                    event.price.filter(|_| event.event_type == "trade"),
+                    event.event_type == "trade",
+                    shadow.score,
+                ) {
+                    Ok(value) => adaptive_v2 = serde_json::to_value(value).unwrap_or_else(|_| {
+                        serde_json::json!({"status":"serialization_failed","mode":"checkpoint_memory"})
+                    }),
+                    Err(error) => {
+                        session.adaptive_state = previous_adaptive;
+                        tracing::warn!(error=%error,symbol=%event.symbol,
+                            "adaptive V2 in-memory update unavailable; state-paced live decision remains authoritative");
+                        adaptive_v2 = serde_json::json!({"status":"shadow_unavailable","mode":"checkpoint_memory"});
+                    }
+                }
+                match mongodb::bson::to_document(&vector) {
+                    Ok(mut vector_document) => {
+                        vector_document.insert("stored_at", mongodb::bson::DateTime::from_millis(received_at_ms));
+                        let vector_id = vector.vector_id.clone();
+                        match s.market_vectors.update_one(
+                            doc! { "vector_id": &vector_id },
+                            doc! { "$setOnInsert": vector_document },
+                            Some(UpdateOptions::builder().upsert(true).build()),
+                        ).await {
+                            Ok(_) => market_vector_persisted = true,
+                            Err(error) => tracing::error!(error=%error, venue=%event.venue,
+                                symbol=%event.symbol, vector_id=%vector_id,
+                                "market vector MongoDB persistence failed"),
+                        }
+                    }
+                    Err(error) => tracing::error!(error=%error, venue=%event.venue,
+                        symbol=%event.symbol, "market vector BSON serialization failed"),
+                }
+                market_vector_value = serde_json::to_value(vector).ok();
+            }
+        }
+
+        // Provider-backed adaptive decisions own their schema coverage,
+        // chronological warm-up and relationship-learning gates. The legacy
+        // seven-dimensional diagnostic ring must not block those decisions.
+        let hold_reason = if market_mechanics_decision.is_some() {
+            None
+        } else if !warmup_complete {
+            Some("learning_only")
+        } else if valid_windows < config.min_valid_windows || combined_state.len() != 7 {
+            Some("insufficient_state")
+        } else {
+            None
+        };
+
+        if let Some(reason) = hold_reason {
+            decision_json = serde_json::json!({
+                "decision":"WAIT","action":"wait","reason":reason,
+                "model_version":"qoin-seven-force-vector-v1",
+                "window_start_ms":window_start_ms,"window_end_ms":window_end_ms,
+                "valid_windows":valid_windows,"required_valid_windows":config.min_valid_windows,
+                "combined_state":combined_state,"adaptive_v2":adaptive_v2,
+                "market_mechanics":market_mechanics_decision.clone().unwrap_or(serde_json::Value::Null),
+                "market_mechanics_gate":market_mechanics_action.as_deref().unwrap_or("WAIT")
+            });
+        } else {
+            let legacy_component = |index: usize| combined_state.get(index).copied().unwrap_or(0.0);
+            let combined_observation = ForceObservation {
+                ofi: legacy_component(0),
+                liquidity: legacy_component(1),
+                volatility: legacy_component(2),
+                funding: legacy_component(3),
+                open_interest_change: legacy_component(4),
+                liquidation_pressure: legacy_component(5),
+                basis: legacy_component(6),
+                spread_bps: observation.spread_bps,
+                spread_age_ms: observation.spread_age_ms,
+            };
+            match decide_signal(combined_observation, &s.signal_config, false) {
+                Ok(learned_signal) => {
+                    learned_signal_for_exit = Some(learned_signal.clone());
+                    if let Some(live_signal) = shadow_signal.as_ref() {
+                        let (mut signal, trace) = match crate::state_paced::weighted_entry_signal(
+                            &learned_signal,
+                            live_signal,
+                            &s.signal_config,
+                            &config,
+                        ) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                tracing::error!(error=%error,symbol=%event.symbol,
+                                    "state-paced weighted entry evaluation failed");
+                                return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                                    "error":"weighted entry evaluation failed",
+                                    "event_persisted":false,"checkpoint_persisted":false
+                                })));
+                            }
+                        };
+                        // Adaptive Mechanics is the directional authority. The
+                        // legacy seven-force calculation remains only as a temporary
+                        // compatibility shell for the existing risk/position record
+                        // contract; it cannot veto or reverse an adaptive direction.
+                        let adaptive = market_mechanics_decision.as_ref()
+                            .and_then(|value| serde_json::from_value::<
+                                crate::adaptive_mechanics::AdaptiveMechanicsDecision
+                            >(value.clone()).ok());
+                        let adaptive_action = market_mechanics_action.as_deref().unwrap_or("WAIT");
+                        if let Some(adaptive) = adaptive {
+                            signal.decision = match adaptive_action {
+                                "BUY" => qoin_vector_engine::Decision::Buy,
+                                "SELL" => qoin_vector_engine::Decision::Sell,
+                                _ => qoin_vector_engine::Decision::Wait,
+                            };
+                            signal.action = match signal.decision {
+                                qoin_vector_engine::Decision::Buy => "buy",
+                                qoin_vector_engine::Decision::Sell => "sell",
+                                _ => "wait",
+                            }.to_owned();
+                            signal.score = adaptive.score;
+                            signal.alignment = adaptive.score.abs();
+                            signal.active_force_count = adaptive.availability.iter()
+                                .filter(|available| **available).count();
+                            signal.strategy_version = "adaptive-mechanics-v1".to_owned();
+                            signal.config_fingerprint = adaptive.schema_fingerprint.clone();
+                            signal.reject_reason = (signal.decision == qoin_vector_engine::Decision::Wait)
+                                .then_some(qoin_vector_engine::RejectReason::Misaligned);
+                            signal.rationale = adaptive.reason.clone();
+                            signal.feature_names = adaptive.feature_names.clone();
+                            signal.raw_inputs = adaptive.feature_names.iter().enumerate()
+                                .filter_map(|(index, key)| adaptive.feature_values.get(index)
+                                    .and_then(|value| *value).map(|value| (key.clone(), value)))
+                                .collect();
+                            signal.features = signal.raw_inputs.clone();
+                            signal.attention = adaptive.attention.clone();
+                            signal.attend = adaptive.attention.clone();
+                            signal.attended_features = adaptive.attended_features.clone();
+                            signal.decision_vector = [adaptive.score.max(0.0), (-adaptive.score).max(0.0)];
+                            signal.pulse = signal.decision_vector;
+                            signal.magnitude = adaptive.score.abs();
+                            signal.interaction_contribution = 0.0;
+                            signal.feature_trace = adaptive.feature_names.iter().enumerate()
+                                .map(|(index, name)| {
+                                    let value = adaptive.feature_values.get(index)
+                                        .and_then(|value| *value).unwrap_or(0.0);
+                                    let attended = adaptive.attended_features.get(index).copied().unwrap_or(0.0);
+                                    let contribution = adaptive.directional_contributions.get(index).copied().unwrap_or(0.0);
+                                    let directional_weight = if attended.abs() > f64::EPSILON {
+                                        contribution / attended
+                                    } else { 0.0 };
+                                    qoin_vector_engine::FeatureTrace {
+                                        name: name.clone(),
+                                        raw_value: value,
+                                        transform: "adaptive_provider_normalized".to_owned(),
+                                        scale: 1.0,
+                                        normalized_value: value,
+                                        clamped_value: value,
+                                        selected: adaptive.availability.get(index).copied().unwrap_or(false),
+                                        attended_value: attended,
+                                        bullish_weight: if directional_weight > 0.0 { directional_weight } else { 0.0 },
+                                        bearish_weight: if directional_weight < 0.0 { -directional_weight } else { 0.0 },
+                                        bullish_weighted_term: contribution.max(0.0),
+                                        bearish_weighted_term: (-contribution).max(0.0),
+                                        directional_weight,
+                                        directional_contribution: contribution,
+                                        interaction_contribution: attended - value,
+                                    }
+                                }).collect();
+                        } else {
+                            signal.decision = qoin_vector_engine::Decision::Wait;
+                            signal.action = "wait".to_owned();
+                            signal.reject_reason = Some(qoin_vector_engine::RejectReason::Misaligned);
+                            signal.rationale = "WAIT: adaptive provider decision is unavailable.".to_owned();
+                        }
+                        decision_json = serde_json::to_value(&signal).unwrap_or_default();
+                        if let Err(error) = crate::state_paced::normalize_bson_json_numbers(&mut decision_json) {
+                            tracing::error!(error=%error,symbol=%event.symbol,
+                                "state-paced vector trace contains an integer outside BSON range");
+                            return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                                "error":"vector trace is not BSON-compatible",
+                                "event_persisted":false,"checkpoint_persisted":false
+                            })));
+                        }
+                        if let Some(object) = decision_json.as_object_mut() {
+                            object.insert("window_start_ms".into(), serde_json::json!(window_start_ms));
+                            object.insert("window_end_ms".into(), serde_json::json!(window_end_ms));
+                            object.insert("valid_windows".into(), serde_json::json!(valid_windows));
+                            object.insert("combined_state".into(), serde_json::json!(combined_state));
+                            object.insert("adaptive_v2".into(), adaptive_v2.clone());
+                            object.insert("state_paced_entry".into(), serde_json::to_value(&trace).unwrap_or_default());
+                            object.insert("market_mechanics".into(),
+                                market_mechanics_decision.clone().unwrap_or(serde_json::Value::Null));
+                            object.insert("market_mechanics_gate".into(),
+                                serde_json::json!(market_mechanics_action.as_deref().unwrap_or("WAIT")));
+                        }
+                        entry_trace = Some(trace);
+                        // Model-driven position exits consume the same adaptive
+                        // directional signal used for entry, never the legacy shadow.
+                        if market_mechanics_decision.is_some() {
+                            learned_signal_for_exit = Some(signal.clone());
+                        }
+                        actual_signal = Some(signal);
+                        if let (Some(risk), Some(daily_loss_bps)) =
+                            (config.position_risk.as_ref(), daily_realized_loss_bps)
+                        {
+                            if daily_loss_bps.is_finite()
+                                && daily_loss_bps > -risk.max_daily_loss_bps
+                                && hard_risk_exit.is_none()
+                            {
+                                let open_position = match crate::state_paced::load_open_position(
+                                    &s.positions,
+                                    &session.session_id,
+                                )
+                                .await
+                                {
+                                    Ok(value) => value,
+                                    Err(error) => {
+                                        tracing::error!(error=%error,session_id=%session.session_id,
+                                            "open position lookup failed before entry");
+                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                            "error":"open position lookup unavailable"
+                                        })));
+                                    }
+                                };
+                                if open_position.is_none() {
+                                    if let (Some(entry_signal), Some(mark_price)) = (
+                                        actual_signal.as_ref(),
+                                        market_event_mark_price(&event),
+                                    ) {
+                                        let entry_windows =
+                                            session.ring.windows.iter().cloned().collect::<Vec<_>>();
+                                        if let Some(adaptive) = market_mechanics_decision.as_ref() {
+                                            let feature_keys = adaptive.get("feature_names")
+                                                .and_then(serde_json::Value::as_array)
+                                                .map(|items| items.iter().filter_map(serde_json::Value::as_str)
+                                                    .map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+                                            let feature_values = adaptive.get("feature_values")
+                                                .and_then(serde_json::Value::as_array)
+                                                .map(|items| items.iter().map(serde_json::Value::as_f64).collect::<Vec<_>>())
+                                                .unwrap_or_default();
+                                            let contributions = adaptive.get("directional_contributions")
+                                                .and_then(serde_json::Value::as_array)
+                                                .map(|items| items.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>())
+                                                .unwrap_or_default();
+                                            let fingerprint = adaptive.get("schema_fingerprint")
+                                                .and_then(serde_json::Value::as_str).unwrap_or_default();
+                                            let observed_at_ms = adaptive.get("event_time_cutoff_ms")
+                                                .and_then(serde_json::Value::as_i64).unwrap_or(window_end_ms.saturating_sub(1));
+                                            if feature_keys.is_empty()
+                                                || feature_values.len() != feature_keys.len()
+                                                || feature_values.iter().any(Option::is_none)
+                                                || contributions.len() != feature_keys.len()
+                                                || fingerprint.is_empty()
+                                            {
+                                                tracing::warn!(session_id=%session.session_id,
+                                                    "adaptive position rejected: incomplete schema-native entry evidence");
+                                            } else {
+                                                let values = feature_values.into_iter().flatten().collect::<Vec<_>>();
+                                                let snapshot = crate::state_paced::DynamicPositionWindow {
+                                                    schema_fingerprint: fingerprint.to_owned(),
+                                                    dimension_count: feature_keys.len(),
+                                                    feature_keys,
+                                                    feature_values: values.iter().copied().map(Some).collect(),
+                                                    directional_contributions: contributions,
+                                                    window_start_ms: window_end_ms.saturating_sub(config.window_ms),
+                                                    window_end_ms,
+                                                    observed_at_ms: observed_at_ms.clamp(
+                                                        window_end_ms.saturating_sub(config.window_ms),
+                                                        window_end_ms.saturating_sub(1),
+                                                    ),
+                                                };
+                                                let position = crate::state_paced::DynamicPositionRecord {
+                                                    position_id: crate::state_paced::deterministic_position_id(
+                                                        &session.session_id, window_end_ms, "adaptive-mechanics-v1",
+                                                    ),
+                                                    session_id: session.session_id.clone(),
+                                                    venue: session.venue.clone(),
+                                                    symbol: session.symbol.clone(),
+                                                    status: crate::state_paced::PositionStatus::Open,
+                                                    side: match entry_signal.decision {
+                                                        qoin_vector_engine::Decision::Buy => crate::state_paced::PositionSide::Long,
+                                                        qoin_vector_engine::Decision::Sell => crate::state_paced::PositionSide::Short,
+                                                        _ => crate::state_paced::PositionSide::Long,
+                                                    },
+                                                    execution_mode: "decision_only".to_owned(),
+                                                    entry_price: mark_price,
+                                                    last_mark_price: mark_price,
+                                                    size: risk.position_size,
+                                                    entry_score: entry_signal.score,
+                                                    schema_fingerprint: fingerprint.to_owned(),
+                                                    entry_features: values,
+                                                    entry_snapshot: vec![snapshot],
+                                                    opened_at_ms: window_end_ms,
+                                                    stop_loss_bps: risk.stop_loss_bps,
+                                                    max_hold_ms: risk.max_hold_ms,
+                                                    exit_price: None,
+                                                    exit_snapshot: None,
+                                                    exit_reason: None,
+                                                    realized_pnl: None,
+                                                    closed_at_ms: None,
+                                                };
+                                                if position.validate() {
+                                                    session.pending_adaptive_position = Some(position);
+                                                } else {
+                                                    tracing::warn!(session_id=%session.session_id,
+                                                        "adaptive position failed schema validation");
+                                                }
+                                            }
+                                        } else {
+                                            match crate::state_paced::position_from_entry(
+                                                &session.session_id,
+                                                &session.venue,
+                                                &session.symbol,
+                                                window_end_ms,
+                                                crate::state_paced::DEFAULT_MODEL_VERSION,
+                                                entry_signal,
+                                                mark_price,
+                                                &combined_state,
+                                                &entry_windows,
+                                                risk,
+                                            ) {
+                                                Ok(position) => new_position = Some(position),
+                                                Err(error) => tracing::warn!(error=%error,
+                                                    session_id=%session.session_id,
+                                                    "state-paced entry position rejected; decision remains non-executable"),
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        decision_json = serde_json::json!({
+                            "decision":"WAIT","action":"wait","reason":"live_signal_unavailable",
+                            "model_version":"qoin-state-paced-v1",
+                            "window_start_ms":window_start_ms,"window_end_ms":window_end_ms,
+                            "valid_windows":valid_windows,"required_valid_windows":config.min_valid_windows,
+                            "combined_state":combined_state,"adaptive_v2":adaptive_v2
+                        });
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(error=%error,symbol=%event.symbol,
+                        "authoritative seven-force learned-state evaluation failed at state-paced boundary");
+                    return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                        "error":"vector decision failed","event_persisted":false,"checkpoint_persisted":false
+                    })));
+                }
+            }
+        }
+
+        let decision_id = crate::state_paced::deterministic_decision_id(
+            &session.session_id, &session.symbol, window_end_ms,
+            crate::state_paced::DEFAULT_MODEL_VERSION,
+        );
+        let decision_label = actual_signal.as_ref()
+            .map(|signal| signal.action.to_ascii_uppercase())
+            .unwrap_or_else(|| "WAIT".to_owned());
+        let record = crate::state_paced::DecisionRecord {
+            decision_id: decision_id.clone(),
+            session_id: session.session_id.clone(),
+            venue: session.venue.clone(),
+            symbol: session.symbol.clone(),
+            window_start_ms,
+            window_end_ms,
+            model_version: crate::state_paced::DEFAULT_MODEL_VERSION.to_owned(),
+            strategy_key: "qoin-vector-baseline".to_owned(),
+            windows_used: session.ring.windows.iter().cloned().collect(),
+            combined_state: combined_state.clone(),
+            decision: decision_label,
+            size: new_position.as_ref().map(|position| position.size)
+                .or_else(|| session.pending_adaptive_position.as_ref().map(|position| position.size))
+                .unwrap_or(0.0),
+            trigger_angle: actual_signal.as_ref().map(|signal| signal.angle_radians),
+            entry_trace: entry_trace.clone(),
+            // Persist the same enriched live snapshot returned to clients,
+            // including the canonical market profile, feature availability and
+            // market-specific veto. Historical replay must not lose this evidence.
+            vector_trace: actual_signal.as_ref().map(|_| decision_json.clone()).and_then(|mut value| {
+                crate::state_paced::normalize_bson_json_numbers(&mut value).ok()?;
+                Some(value)
+            }),
+            risk_results: serde_json::json!({
+                "status":"not_authorized",
+                "execution_authorized":false,
+                "risk_checks":"not_run_in_decisions_only_mode",
+                "position_lifecycle":if new_position.is_some() {
+                    "decision_only_position_opened"
+                } else if config.position_risk.is_some() {
+                    "blocked_by_B-002_daily_realized_loss_source"
+                } else {
+                    "disabled_missing_position_risk_config"
+                },
+                "daily_realized_loss_bps_available":daily_realized_loss_bps.is_some(),
+                "execution_mode":"decision_only",
+                "broker_order_submitted":false
+            }),
+            order_id: None,
+            position_id: new_position.as_ref().map(|position| position.position_id.clone())
+                .or_else(|| session.pending_adaptive_position.as_ref().map(|position| position.position_id.clone())),
+            created_at_ms: received_at_ms,
+        };
+        session.last_decision_id = Some(decision_id);
+        session.pending_decision = Some(record.clone());
+        if let Some(position) = new_position.clone() {
+            session.pending_position = Some(position);
+        }
+        decision_record = Some(record);
+    }
+
+    let model_exit = if hard_risk_exit.is_none() && boundary_closed {
+        if let Some(learned_signal) = learned_signal_for_exit.as_ref() {
+            match evaluate_open_position_model_exit(
+                &s,
+                &session,
+                &event,
+                daily_realized_loss_bps,
+                learned_signal,
+            )
+            .await
+            {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,session_id=%session_id,
+                        "learned-state position exit evaluation failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"model position exit evaluation unavailable"
+                    })));
+                }
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    // A per-tick hard-risk exit overrides any model entry decision generated
+    // at the same boundary. It is a decision-only close; no broker order is
+    // created or handed off.
+    if let Some((closed_position, exit_record)) = hard_risk_exit.clone().or(model_exit) {
+        let is_hard_risk = closed_position.exit_reason
+            == Some(crate::state_paced::ExitReason::HardRisk);
+        decision_json = serde_json::json!({
+            "decision":"CLOSE",
+            "action":"close",
+            "reason":if is_hard_risk { "hard_risk_exit" } else { "learned_state_exit" },
+            "exit_reason":closed_position.exit_reason,
+            "position_id":closed_position.position_id,
+            "execution_mode":"decision_only",
+            "broker_order_submitted":false
+        });
+        actual_signal = None;
+        session.last_decision_id = Some(exit_record.decision_id.clone());
+        session.pending_position = Some(closed_position);
+        session.pending_decision = Some(exit_record.clone());
+        decision_record = Some(exit_record);
+    }
+
+    // Adaptive positions have their own schema-native risk lifecycle.
+    // Never deserialize them into PositionRecord<7> or derive exits from V1 state.
+    if hard_risk_exit.is_none() && session.pending_adaptive_position.is_none() {
+        if let Some(risk) = config.position_risk.as_ref() {
+            let loaded = match crate::state_paced::load_open_dynamic_position(
+                &s.positions, &session.session_id,
+            ).await {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::error!(error=%error,session_id=%session_id,
+                        "adaptive open position lookup failed during risk tick");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"adaptive position risk lookup unavailable"
+                    })));
+                }
+            };
+            if let Some(mut position) = loaded {
+                let mark_price = market_event_mark_price(&event)
+                    .or(session.rolling_state.last_price).unwrap_or(position.last_mark_price);
+                let reason = match crate::state_paced::dynamic_hard_risk_exit_reason(
+                    &position, mark_price, event.ts_ms, daily_realized_loss_bps, risk,
+                ) {
+                    Ok(value) => value,
+                    Err("daily realized loss input is unavailable; position lifecycle must fail closed") => None,
+                    Err(error) => {
+                        tracing::error!(error=%error,position_id=%position.position_id,
+                            "adaptive position hard-risk evaluation failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"adaptive position risk evaluation unavailable"
+                        })));
+                    }
+                };
+                if let Some(reason) = reason {
+                    position.status = crate::state_paced::PositionStatus::Closed;
+                    position.last_mark_price = mark_price;
+                    position.exit_price = Some(mark_price);
+                    position.exit_snapshot = session.adaptive_ring.as_ref().map(|ring|
+                        ring.windows.iter().map(|window| crate::state_paced::DynamicPositionWindow {
+                            schema_fingerprint: window.schema_fingerprint.clone(),
+                            dimension_count: window.dimension_count,
+                            feature_keys: position.entry_snapshot.last()
+                                .map(|snapshot| snapshot.feature_keys.clone()).unwrap_or_default(),
+                            feature_values: window.mean.iter().copied().map(Some).collect(),
+                            directional_contributions: vec![0.0; window.dimension_count],
+                            window_start_ms: window.window_start_ms,
+                            window_end_ms: window.window_end_ms,
+                            observed_at_ms: window.last_observation_ms.unwrap_or(window.window_end_ms - 1),
+                        }).filter(|snapshot| snapshot.validate()).collect());
+                    position.exit_reason = Some(reason);
+                    position.realized_pnl = None;
+                    position.closed_at_ms = Some(event.ts_ms);
+                    let decision_id = crate::state_paced::deterministic_position_exit_decision_id(
+                        &position.position_id, reason,
+                    );
+                    let record = crate::state_paced::DecisionRecord {
+                        decision_id: decision_id.clone(),
+                        session_id: session.session_id.clone(),
+                        venue: session.venue.clone(),
+                        symbol: session.symbol.clone(),
+                        window_start_ms: event.ts_ms.saturating_sub(config.window_ms),
+                        window_end_ms: event.ts_ms,
+                        model_version: "adaptive-mechanics-v1".to_owned(),
+                        strategy_key: "adaptive-mechanics".to_owned(),
+                        windows_used: session.ring.windows.iter().cloned().collect(),
+                        combined_state: position.entry_features.clone(),
+                        decision: "CLOSE_HARD_RISK".to_owned(),
+                        size: position.size,
+                        trigger_angle: None,
+                        entry_trace: None,
+                        vector_trace: market_mechanics_decision.clone(),
+                        risk_results: serde_json::json!({
+                            "status":"hard_risk_exit",
+                            "exit_reason":reason,
+                            "adaptive_schema_fingerprint":position.schema_fingerprint,
+                            "dimension_count":position.entry_features.len(),
+                            "daily_realized_loss_bps_available":daily_realized_loss_bps.is_some(),
+                            "execution_mode":"decision_only",
+                            "broker_order_submitted":false
+                        }),
+                        order_id: None,
+                        position_id: Some(position.position_id.clone()),
+                        created_at_ms: event.ts_ms,
+                    };
+                    decision_json = serde_json::json!({
+                        "decision":"CLOSE","action":"close","reason":"adaptive_hard_risk_exit",
+                        "exit_reason":reason,"position_id":position.position_id,
+                        "execution_mode":"decision_only","broker_order_submitted":false
+                    });
+                    actual_signal = None;
+                    session.last_decision_id = Some(decision_id);
+                    session.pending_adaptive_position = Some(position);
+                    session.pending_decision = Some(record.clone());
+                    decision_record = Some(record);
+                }
+            }
+        }
+    }
+
+    if let Err(error) = session.validate() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error})));
+    }
+
+    // Commit the checkpoint before the insert-once decision. Startup recovery
+    // finishes any pending decision left by a crash between these two writes.
+    if let Some(record) = decision_record.as_ref() {
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
+            tracing::error!(error=%error,session_id=%session_id,
+                "state-paced pending checkpoint persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
+        }
+        checkpoint_persisted = true;
+        if let Some(pending_position) = session.pending_adaptive_position.clone() {
+            if let Err(error) = crate::state_paced::persist_dynamic_position_state(&s.positions, &pending_position).await {
+                if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                    sessions.insert(session_id.clone(), session.clone());
+                }
+                tracing::error!(error=%error,position_id=%pending_position.position_id,
+                    "adaptive position persistence failed; pending checkpoint retained");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"adaptive position persistence failed","checkpoint_persisted":true
+                })));
+            }
+        }
+        if let Some(pending_position) = session.pending_position.clone() {
+            if let Err(error) =
+                crate::state_paced::persist_position_state(&s.positions, &pending_position).await
+            {
+                if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                    sessions.insert(session_id.clone(), session.clone());
+                }
+                tracing::error!(error=%error,position_id=%pending_position.position_id,
+                    "state-paced position persistence failed; pending checkpoint retained");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"position persistence failed","checkpoint_persisted":true
+                })));
+            }
+        }
+        if let Err(error) = crate::state_paced::persist_decision_once(&s.state_paced_decisions, record).await {
+            if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                sessions.insert(session_id.clone(), session.clone());
+            }
+            tracing::error!(error=%error,decision_id=%record.decision_id,
+                "state-paced decision persistence failed; pending checkpoint retained");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"decision persistence failed","checkpoint_persisted":true})));
+        }
+        let pending_position = session.pending_position.clone();
+        let pending_adaptive_position = session.pending_adaptive_position.clone();
+        session.pending_position = None;
+        session.pending_adaptive_position = None;
+        session.pending_decision = None;
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
+            session.pending_position = pending_position;
+            session.pending_adaptive_position = pending_adaptive_position;
+            session.pending_decision = Some(record.clone());
+            if let Ok(mut sessions) = s.state_paced_sessions.write() {
+                sessions.insert(session_id.clone(), session.clone());
+            }
+            tracing::error!(error=%error,decision_id=%record.decision_id,
+                "state-paced checkpoint finalization failed; pending marker retained");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint finalization failed","decision_persisted":true})));
+        }
+    } else if state_paced_checkpoint_due(
+        session.last_checkpoint_at_ms,
+        chrono::Utc::now().timestamp_millis(),
+    ) {
+        if let Err(error) = persist_state_paced_checkpoint(&s, &mut session).await {
+            tracing::error!(error=%error,session_id=%session_id,"state-paced checkpoint persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"checkpoint persistence failed"})));
+        }
+        checkpoint_persisted = true;
+    }
+
+    if let Ok(mut sessions) = s.state_paced_sessions.write() {
+        sessions.insert(session_id.clone(), session.clone());
+    } else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"})));
+    }
+    if let Ok(mut memory) = s.memory.write() {
+        memory.insert(venue_state_key(&event.venue, &event.symbol), snapshot.clone());
+    } else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"state lock poisoned"})));
+    }
+
+    // Operating cycles and paper sessions remain state documents only. Detailed
+    // per-event paper decisions/trades are intentionally not inserted into Mongo.
+    if let Some(signal) = actual_signal.as_ref() {
+        let mut cycle_updates = Vec::new();
+        {
+            let mut cycles = s.active_cycles.lock().await;
+            for (owner_uid, cycle) in cycles.iter_mut() {
+                let before = cycle.snapshot();
+                if before.phase == "completed" {
+                    cycle.stop();
+                    cycle_updates.push((owner_uid.clone(), cycle.clone()));
+                    continue;
+                }
+                if before.active {
+                    if before.phase == "observation" {
+                        cycle.record_observation();
+                    } else if before.phase == "weight_evaluation" {
+                        let bullish = signal.feature_trace.iter()
+                            .map(|trace| (trace.name.clone(), trace.bullish_weight))
+                            .collect::<BTreeMap<_, _>>();
+                        let bearish = signal.feature_trace.iter()
+                            .map(|trace| (trace.name.clone(), trace.bearish_weight))
+                            .collect::<BTreeMap<_, _>>();
+                        cycle.record_signal_evaluation(
+                            signal.score, signal.alignment, &signal.action, &signal.features,
+                            &signal.attention, &signal.attended_features, &bullish, &bearish,
+                        );
+                    }
+                    if before.phase == "observation" || before.phase == "weight_evaluation" {
+                        cycle_updates.push((owner_uid.clone(), cycle.clone()));
+                    }
+                }
+            }
+        }
+        for (owner_uid, cycle) in cycle_updates {
+            if let Err(error) = persist_operating_cycle(&s, &owner_uid, &cycle).await {
+                tracing::error!(error=%error,owner_uid=%owner_uid,
+                    "operating cycle state persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"operating cycle state persistence failed","checkpoint_persisted":checkpoint_persisted
+                })));
+            }
+        }
+
+        let paper_updates = {
+            let mut sessions = s.active_paper_sessions.lock().await;
+            sessions.iter_mut().map(|(owner_uid, paper)| {
+                let _ = paper.process_event(&event, signal, &s.signal_strategy_version);
+                (owner_uid.clone(), paper.clone())
+            }).collect::<Vec<_>>()
+        };
+        for (owner_uid, paper) in paper_updates {
+            if let Err(error) = persist_paper_session(&s, &owner_uid, &paper).await {
+                tracing::error!(error=%error,owner_uid=%owner_uid,
+                    "paper session state upsert failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"paper session state persistence failed","checkpoint_persisted":checkpoint_persisted
+                })));
+            }
+        }
+    }
+
+    decision_json = state_paced_live_decision_payload(decision_json);
+    let update = serde_json::json!({
+        "type":"market.update",
+        "symbol":snapshot.symbol,
+        "event":event,
+        "state":snapshot,
+        "decision":decision_json,
+        "market_vector":market_vector_value,
+        "market_vector_persisted":market_vector_persisted,
+        "checkpoint_persisted":checkpoint_persisted,
+        "v2_relationship_discovery":{
+            "status":"explicit_request_required",
+            "decision_authority":"state_paced_live",
+            "v1_signal_role":"input_component_only",
+            "orders_authorized":false
+        },
+        "decision_generated":boundary_closed,
+        "server_ts_ms":chrono::Utc::now().timestamp_millis()
+    });
+    let _ = s.stream.send(update);
+    (StatusCode::OK, Json(serde_json::json!({
+        "status":"accepted",
+        "state":snapshot,
+        "decision":decision_json,
+        "market_vector_persisted":market_vector_persisted,
+        "event_persisted":false,
+        "state_persisted":true,
+        "checkpoint_persisted":checkpoint_persisted,
+        "decision_generated":boundary_closed,
+        "window_end_ms":session.last_committed_window_end_ms
+    })))
+}
+pub(crate) async fn get_state(State(s):State<AppState>,Query(q):Query<SymbolQuery>)->impl IntoResponse{
+    let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
+    match s.memory.read() {
+        Ok(memory) => {
+            let state=if let Some(venue)=q.venue.as_deref(){memory.get(&venue_state_key(venue,&symbol))}
+                else{memory.values().filter(|value|value.symbol==symbol).max_by_key(|value|value.last_event_ts_ms.unwrap_or(0))};
+            match state {
+                Some(value)=>(StatusCode::OK,Json(serde_json::to_value(value).unwrap_or_default())),
+                None=>(StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"venue":q.venue,"event_count":0,"order_flow_imbalance":0.0,"state_quality":0.0,"source":"state_paced_memory"}))),
+            }
+        }
+        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"state memory unavailable"}))),
+    }
+}
+pub(crate) async fn get_vector(State(s):State<AppState>,Query(q):Query<SymbolQuery>)->impl IntoResponse{
+    let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
+    let mut filter=doc!{"symbol":&symbol,"strategy_key":"qoin-vector-baseline"};
+    if let Some(venue)=q.venue.as_deref(){filter.insert("venue",venue);}
+    match s.state_paced_decisions.find_one(filter,FindOneOptions::builder().sort(doc!{"window_end_ms":-1}).build()).await{
+        Ok(Some(mut d))=>{d.remove("_id");(StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default()))},
+        Ok(None)=>(StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"venue":q.venue,"strategy_key":"qoin-vector-baseline","model_version":"qoin-seven-force-vector-v1","decision":"WAIT","action":"wait","reason":"no state-paced decision available yet"}))),
+        Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision storage unavailable"})))
+    }
+}
+
+
+
+pub(crate) async fn fetch_binance_aggregate_trade_page(
+    client: &reqwest::Client,
+    params: &[(String, String)],
+) -> Result<Vec<serde_json::Value>, String> {
+    const ENDPOINT: &str = "https://fapi.binance.com/fapi/v1/aggTrades";
+    for attempt in 0..4_u32 {
+        let response = match client.get(ENDPOINT).query(params).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                if attempt < 3 {
+                    tokio::time::sleep(Duration::from_millis(500_u64 << attempt)).await;
+                    continue;
+                }
+                return Err(format!("Binance aggregate-trade request failed: {error}"));
+            }
+        };
+        let status = response.status();
+        if status.is_success() {
+            return response.json::<Vec<serde_json::Value>>().await
+                .map_err(|error| format!("Binance aggregate-trade response was not valid JSON: {error}"));
+        }
+        let retry_after_ms = response.headers().get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok())
+            .map(|seconds| seconds.saturating_mul(1_000).min(10_000));
+        let body = response.text().await.unwrap_or_default();
+        if (status.as_u16() == 429 || status.is_server_error()) && attempt < 3 {
+            tokio::time::sleep(Duration::from_millis(
+                retry_after_ms.unwrap_or(500_u64 << attempt)
+            )).await;
+            continue;
+        }
+        return Err(format!(
+            "Binance aggregate-trade endpoint returned HTTP {}: {}",
+            status,
+            body.chars().take(300).collect::<String>()
+        ));
+    }
+    Err("Binance aggregate-trade retry budget exhausted".into())
+}
+
+pub(crate) async fn release_market_backfill_lease(
+    collection: &Collection<Document>,
+    job_id: &str,
+    lease_owner: &str,
+    status: &str,
+    error: Option<&str>,
+) {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let mut set = doc! {"status":status,"updated_at_ms":now_ms};
+    if let Some(message) = error {
+        set.insert("last_error", message.chars().take(500).collect::<String>());
+    }
+    let update = doc! {
+        "$set":set,
+        "$unset":{"lease_owner":"","lease_expires_at_ms":""}
+    };
+    if let Err(database_error) = collection.update_one(
+        doc!{"job_id":job_id,"lease_owner":lease_owner},
+        update,
+        None,
+    ).await {
+        tracing::error!(error=%database_error,job_id=%job_id,
+            "market backfill lease release failed; it will expire for safe recovery");
+    }
+}
+
+pub(crate) fn market_backfill_public_document(mut document: Document) -> serde_json::Value {
+    document.remove("_id");
+    document.remove("lease_owner");
+    document.remove("lease_expires_at_ms");
+    mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default()
+}
+
+pub(crate) async fn get_market_backfill_job(
+    State(s): State<AppState>,
+    Path(job_id): Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if job_id.trim().is_empty()
+        || job_id.len() > 64
+        || !job_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid job_id"})));
+    }
+    match s.market_backfill_jobs.find_one(doc!{"job_id":&job_id},None).await {
+        Ok(Some(document)) => (StatusCode::OK, Json(serde_json::json!({
+            "job":market_backfill_public_document(document)
+        }))),
+        Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"market backfill job not found"}))),
+        Err(error) => {
+            tracing::error!(error=%error,job_id=%job_id,"market backfill job lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"market backfill job store unavailable"})))
+        }
+    }
+}
+
+
+/// Reports measured live ingestion only. It never claims exchange-side
+/// completeness or switches providers; historical backfill rows are excluded.
+pub(crate) async fn get_market_provider_health(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ProviderHealthQuery>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    let venue = query.venue.unwrap_or_default().trim().to_string();
+    let symbol = query.symbol.unwrap_or_default().trim().to_string();
+    let max_age_ms = query.max_age_ms.unwrap_or(market_data_health::DEFAULT_MAX_INGEST_AGE_MS);
+    if venue.is_empty() || venue.len() > 64 || symbol.is_empty() || symbol.len() > 96
+        || !(100..=market_data_health::MAX_INGEST_AGE_MS).contains(&max_age_ms)
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"venue and symbol are required; max_age_ms must be between 100 and 600000"
+        })));
+    }
+
+    let state = match s.memory.read() {
+        Ok(memory) => memory.get(&venue_state_key(&venue, &symbol)).cloned(),
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+            "error":"state-paced memory unavailable"
+        }))),
+    };
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let worker_key = match venue.as_str() {
+        "finnhub" => Some("finnhub-market"),
+        "binance_usdm" => Some("binance-market"),
+        "binance_coinm" => Some("binance-coinm-market"),
+        "binance_options" => Some("binance-options-market"),
+        "exness" => Some("exness-quotes"),
+        _ => None,
+    };
+    let worker_lease = if let Some(key) = worker_key {
+        let leases: Collection<Document> = s.database.collection("market_provider_worker_leases");
+        match leases.find_one(doc! {
+            "worker_key": key,
+            "lease_expires_at_ms": { "$gt": now_ms }
+        }, None).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(worker_key=key,error=%error,"market provider lease diagnostic query failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"provider worker status is temporarily unavailable"
+                })));
+            }
+        }
+    } else { None };
+    let worker_lease_status = if worker_key.is_none() { "not_tracked" }
+        else if worker_lease.is_some() { "leased" } else { "not_leased" };
+    let provider_configuration_status = match venue.as_str() {
+        "finnhub" => if env::var("FINNHUB_API_KEY").map(|value| !value.trim().is_empty()).unwrap_or(false) {
+            "credentials_configured"
+        } else { "not_configured" },
+        "binance_usdm" | "binance_coinm" | "binance_options" => "public_feed_no_api_key_required",
+        "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" => {
+            if s.broker_environment.credentials(&venue).is_some() { "credentials_configured" }
+            else { "not_configured" }
+        }
+        _ => "provider_not_registered",
+    };
+    let worker_heartbeat_at_ms = worker_lease.as_ref()
+        .and_then(|document| document.get_i64("heartbeat_at_ms").ok());
+    let worker_lease_expires_at_ms = worker_lease.as_ref()
+        .and_then(|document| document.get_i64("lease_expires_at_ms").ok());
+    let Some(state) = state else {
+        return (StatusCode::OK, Json(serde_json::json!({
+            "venue":venue,
+            "symbol":symbol,
+            "live_event_count":0,
+            "freshness_status":"no_observations",
+            "max_ingest_age_ms":max_age_ms,
+            "provider_configuration_status":provider_configuration_status,
+            "worker_key":worker_key,
+            "worker_lease_status":worker_lease_status,
+            "worker_heartbeat_at_ms":worker_heartbeat_at_ms,
+            "worker_lease_expires_at_ms":worker_lease_expires_at_ms,
+            "observed_at_ms":now_ms,
+            "coverage_note":"no live state-paced observations in memory; worker lease is a separate process-liveness signal and does not prove provider connectivity; no raw event history is written to MongoDB"
+        })));
+    };
+    let last_event_ts_ms = state.last_event_ts_ms;
+    let source_event_age_ms = last_event_ts_ms.map(|event_time| now_ms.saturating_sub(event_time));
+    let source_timestamp_status = match source_event_age_ms {
+        Some(age) if age >= 0 && age <= max_age_ms => "source_timestamp_recent",
+        Some(_) => "source_timestamp_stale",
+        None => "no_observations",
+    };
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "venue":venue,
+            "symbol":symbol,
+            "live_event_count":state.event_count,
+            "last_event_id":state.last_event_id,
+            "last_event_ts_ms":last_event_ts_ms,
+            "last_received_at_ms":null,
+            "ingest_age_ms":null,
+            "source_event_lag_ms":null,
+            "freshness_status":"unmeasured_receipt_time",
+            "source_timestamp_status":source_timestamp_status,
+            "source_event_age_ms":source_event_age_ms,
+            "max_source_event_age_ms":max_age_ms,
+            "provider_configuration_status":provider_configuration_status,
+            "worker_key":worker_key,
+            "worker_lease_status":worker_lease_status,
+            "worker_heartbeat_at_ms":worker_heartbeat_at_ms,
+            "worker_lease_expires_at_ms":worker_lease_expires_at_ms,
+            "observed_at_ms":now_ms,
+            "coverage_note":"derived from the current state-paced in-memory session; worker lease is not proof of provider connectivity; receipt latency and provider-side completeness are not inferred"
+        }))
+    )
+}
+
+pub(crate) async fn backfill_binance_derivatives(
+    State(_state): State<AppState>,
+    _headers: HeaderMap,
+) -> impl IntoResponse {
+    (
+        StatusCode::GONE,
+        Json(serde_json::json!({
+            "error":"Historical backfill/import is disabled. Backtests stream provider history on demand and MongoDB stores compact run metadata only.",
+            "raw_market_history_persisted":false
+        })),
+    )
+}
+
+pub(crate) async fn backfill_binance_usdm_aggregate_trades(
+    State(_state): State<AppState>,
+    _headers: HeaderMap,
+) -> impl IntoResponse {
+    (
+        StatusCode::GONE,
+        Json(serde_json::json!({
+            "error":"Historical backfill/import is disabled. Backtests stream provider history on demand and MongoDB stores compact run metadata only.",
+            "raw_market_history_persisted":false
+        })),
+    )
+}
+
+pub(crate) async fn create_dataset_manifest(State(s):State<AppState>, headers:HeaderMap, Json(request):Json<DatasetManifestRequest>) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if request.symbol.trim().is_empty() || request.symbol.len()>96 || request.venue.trim().is_empty()
+        || request.venue.len()>64 || request.from_ts_ms<=0 || request.to_ts_ms<request.from_ts_ms
+        || request.max_gap_ms.is_some_and(|gap|gap<=0) {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid dataset symbol, venue, time range, or max_gap_ms"})));
+    }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_DATASET_MANIFEST_WRITES_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "error":"MongoDB dataset manifest persistence is disabled; use the local research archive",
+            "opt_in":"QOIN_DATASET_MANIFEST_WRITES_ENABLED=true"
+        })));
+    }
+    const MAX_DATASET_EVENTS:i64=250_000;
+    let filter=doc!{"symbol":&request.symbol,"venue":&request.venue,"historical_only":true,"ts_ms":{"$gte":request.from_ts_ms,"$lte":request.to_ts_ms}};
+    let options=FindOptions::builder().sort(doc!{"ts_ms":1,"event_id":1}).limit(MAX_DATASET_EVENTS+1).build();
+    let mut cursor=match s.events.find(filter,Some(options)).await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,"dataset snapshot query failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"dataset source unavailable"})));}
+    };
+    let mut digest=market_data_quality::DatasetDigest::new(&request);
+    let mut event_count=0_i64;
+    let mut invalid_count=0_i64;
+    let mut event_types=BTreeMap::<String,i64>::new();
+    let mut first_ts_ms:Option<i64>=None;
+    let mut last_ts_ms:Option<i64>=None;
+    let mut max_observed_gap_ms=0_i64;
+    let mut gap_count=0_i64;
+    loop {
+        let mut document=match cursor.try_next().await {
+            Ok(Some(value))=>value,
+            Ok(None)=>break,
+            Err(error)=>{tracing::error!(error=%error,"dataset snapshot cursor failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"dataset source read failed"})));}
+        };
+        if event_count+invalid_count>=MAX_DATASET_EVENTS {
+            return (StatusCode::PAYLOAD_TOO_LARGE,Json(serde_json::json!({"error":"dataset exceeds the 250000 event snapshot limit; narrow the range","limit":MAX_DATASET_EVENTS})));
+        }
+        document.remove("_id");
+        // Invalid rows are part of the observed dataset too. Hash their stored
+        // BSON representation so a corrected or altered malformed row cannot
+        // retain the same dataset version merely because it still fails parsing.
+        let raw_document=match mongodb::bson::to_vec(&document) {
+            Ok(value)=>value,
+            Err(error)=>{
+                tracing::error!(error=%error,"could not canonicalize stored dataset row");
+                return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"stored dataset row cannot be fingerprinted"})));
+            }
+        };
+        let mut invalid_identity=Vec::with_capacity(raw_document.len()+1);
+        invalid_identity.push(0);
+        invalid_identity.extend_from_slice(&raw_document);
+        let event=match mongodb::bson::from_document::<MarketEvent>(document) {
+            Ok(value)=>value,
+            Err(_)=>{invalid_count+=1;digest.update(&invalid_identity);continue;}
+        };
+        if validate_event(&event).is_err(){
+            invalid_count+=1;
+            digest.update(&invalid_identity);
+            continue;
+        }
+        if let Some(previous)=last_ts_ms {
+            let gap=event.ts_ms.saturating_sub(previous);
+            max_observed_gap_ms=max_observed_gap_ms.max(gap);
+            if request.max_gap_ms.is_some_and(|threshold|gap>threshold){gap_count+=1;}
+        }
+        first_ts_ms.get_or_insert(event.ts_ms);
+        last_ts_ms=Some(event.ts_ms);
+        *event_types.entry(event.event_type.clone()).or_default()+=1;
+        let encoded=match serde_json::to_vec(&event){
+            Ok(value)=>value,
+            Err(error)=>{
+                tracing::error!(error=%error,"could not serialize validated dataset event");
+                return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"validated dataset event cannot be fingerprinted"})));
+            }
+        };
+        let mut valid_identity=Vec::with_capacity(encoded.len()+1);
+        valid_identity.push(1);
+        valid_identity.extend_from_slice(&encoded);
+        digest.update(&valid_identity);
+        event_count+=1;
+    }
+    let dataset_version=digest.finish();
+    let manifest=serde_json::json!({
+        "manifest_schema_version":1,"dataset_version":dataset_version,"hash_algorithm":"sha256",
+        "symbol":request.symbol,"venue":request.venue,"from_ts_ms":request.from_ts_ms,"to_ts_ms":request.to_ts_ms,
+        "max_gap_ms":request.max_gap_ms,"event_count":event_count,"invalid_event_count":invalid_count,
+        "event_type_counts":event_types,"first_event_ts_ms":first_ts_ms,"last_event_ts_ms":last_ts_ms,
+        "max_observed_gap_ms":max_observed_gap_ms,"gap_count":gap_count,"gap_detection_enabled":request.max_gap_ms.is_some(),
+        "quality_status":market_data_quality::quality_status(event_count,invalid_count,gap_count),
+        "coverage_claim":"observed_source_events_only; does_not_prove_provider_completeness",
+        "created_at":mongodb::bson::DateTime::now()
+    });
+    let document=match mongodb::bson::to_document(&manifest){Ok(value)=>value,Err(_)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"manifest serialization failed"})))};
+    match s.dataset_manifests.insert_one(document,None).await {
+        Ok(_)=>(StatusCode::CREATED,Json(manifest)),
+        Err(error) if error.to_string().contains("E11000")=>{
+            match s.dataset_manifests.find_one(doc!{"dataset_version":&dataset_version},None).await {
+                Ok(Some(existing))=>(StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(existing).unwrap_or_default())),
+                _=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"existing dataset manifest could not be read"})))
+            }
+        }
+        Err(error)=>{tracing::error!(error=%error,"immutable dataset manifest persistence failed");(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"dataset manifest persistence failed"})))}
+    }
+}
+
+pub(crate) async fn list_dataset_manifests(State(s):State<AppState>,Query(query):Query<DatasetManifestQuery>)->impl IntoResponse {
+    if query.symbol.as_deref().is_some_and(|v|v.trim().is_empty()||v.len()>96)
+        || query.venue.as_deref().is_some_and(|v|v.trim().is_empty()||v.len()>64) {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid symbol or venue filter"})));
+    }
+    let limit=query.limit.unwrap_or(50).clamp(1,200);
+    let mut filter=doc!{};
+    if let Some(value)=query.symbol.as_deref(){filter.insert("symbol",value);}
+    if let Some(value)=query.venue.as_deref(){filter.insert("venue",value);}
+    let options=FindOptions::builder().sort(doc!{"created_at":-1,"dataset_version":1}).limit(limit).build();
+    let mut cursor=match s.dataset_manifests.find(filter,Some(options)).await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,"dataset manifest listing failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"dataset manifests unavailable"})));}
+    };
+    let mut items=Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document))=>{document.remove("_id");items.push(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default());}
+            Ok(None)=>break,
+            Err(error)=>{tracing::error!(error=%error,"dataset manifest cursor failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"dataset manifest read failed"})));}
+        }
+    }
+    (StatusCode::OK,Json(serde_json::json!({"items":items,"count":items.len(),"limit":limit})))
+}
+
+
+pub(crate) async fn get_market_data_candles(
+    State(s): State<AppState>,
+    Query(q): Query<MarketDataCandlesQuery>,
+) -> impl IntoResponse {
+    #[derive(Default)]
+    struct Bucket { open:f64, high:f64, low:f64, close:f64, volume:f64, events:u64 }
+    let symbol=q.symbol.as_deref().unwrap_or("").trim();
+    let interval=q.interval.as_deref().unwrap_or("5m");
+    let interval_ms=match interval{"1m"=>60_000_i64,"5m"=>300_000,"15m"=>900_000,"1h"=>3_600_000,"4h"=>14_400_000,"1d"=>86_400_000,_=>0};
+    let from_ts_ms=q.from_ts_ms.unwrap_or(0);
+    let to_ts_ms=q.to_ts_ms.unwrap_or_else(||chrono::Utc::now().timestamp_millis());
+    let limit=q.limit.unwrap_or(50_000);
+    if symbol.is_empty()||symbol.len()>96||interval_ms==0||from_ts_ms<0||to_ts_ms<=0
+        ||(from_ts_ms>0&&from_ts_ms>to_ts_ms)||!(1..=50_000).contains(&limit)
+    {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"symbol, interval, time range or limit is invalid"})));
+    }
+    let mut filter=doc!{"symbol":symbol,"historical_only":true,"event_type":{"$in":["trade","book"]},
+        "ts_ms":{"$lte":to_ts_ms}};
+    if from_ts_ms>0 {filter.insert("ts_ms",doc!{"$gte":from_ts_ms,"$lte":to_ts_ms});}
+    if let Some(venue)=q.venue.as_deref().map(str::trim).filter(|value|!value.is_empty()) {
+        if venue.len()>64 {return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"venue is invalid"})));}
+        filter.insert("venue",venue);
+    }
+    let options=FindOptions::builder().sort(doc!{"ts_ms":1,"event_id":1}).limit(limit+1).build();
+    let mut cursor=match s.events.find(filter,Some(options)).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical candle source query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical candle source unavailable"})));
+        }
+    };
+    let mut events=Vec::<MarketEvent>::new();
+    let mut truncated=false;
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document))=>{
+                document.remove("_id");
+                if events.len()>=limit as usize {truncated=true;break;}
+                match mongodb::bson::from_document::<MarketEvent>(document) {
+                    Ok(event) if validate_event(&event).is_ok()=>events.push(event),
+                    _=>{}
+                }
+            }
+            Ok(None)=>break,
+            Err(error)=>{
+                tracing::error!(error=%error,symbol=%symbol,"historical candle source cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical candle source read failed"})));
+            }
+        }
+    }
+    let first_event_ts_ms=events.first().map(|event|event.ts_ms);
+    let last_event_ts_ms=events.last().map(|event|event.ts_ms);
+    let mut buckets=BTreeMap::<i64,Bucket>::new();
+    for event in &events {
+        let price=event.price.or_else(||event.bid.zip(event.ask).map(|(bid,ask)|(bid+ask)/2.0));
+        let Some(price)=price.filter(|value|value.is_finite()&&*value>0.0) else {continue;};
+        let bucket_ts=(event.ts_ms/interval_ms)*interval_ms;
+        let bucket=buckets.entry(bucket_ts).or_default();
+        if bucket.events==0 {
+            bucket.open=price;bucket.high=price;bucket.low=price;bucket.close=price;
+        } else {
+            bucket.high=bucket.high.max(price);bucket.low=bucket.low.min(price);bucket.close=price;
+        }
+        if event.event_type=="trade" {bucket.volume+=event.size.unwrap_or(0.0);}
+        bucket.events=bucket.events.saturating_add(1);
+    }
+    let items=buckets.into_iter().map(|(time_ms,bucket)|serde_json::json!({
+        "time":time_ms/1000,"time_ms":time_ms,"open":bucket.open,"high":bucket.high,
+        "low":bucket.low,"close":bucket.close,"volume":bucket.volume,"event_count":bucket.events
+    })).collect::<Vec<_>>();
+    (StatusCode::OK,Json(serde_json::json!({
+        "symbol":symbol,"venue":q.venue,"interval":interval,"source":"qoin_historical_only_events",
+        "event_count":events.len(),"bar_count":items.len(),"first_event_ts_ms":first_event_ts_ms,
+        "last_event_ts_ms":last_event_ts_ms,"truncated":truncated,"items":items,
+        "volume_note":"Volume sums provider event sizes for trade events only. Book midpoint events contribute price but no volume."
+    })))
+}
+
+pub(crate) async fn get_market_data_coverage(
+    State(s): State<AppState>,
+    Query(q): Query<MarketDataCoverageQuery>,
+) -> impl IntoResponse {
+    let symbol=q.symbol.as_deref().unwrap_or("").trim();
+    if symbol.is_empty()||symbol.len()>96 {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"a valid symbol is required"})));
+    }
+    let mut filter=doc!{"symbol":symbol,"historical_only":true};
+    if let Some(venue)=q.venue.as_deref().map(str::trim).filter(|value|!value.is_empty()) {
+        if venue.len()>64 {
+            return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"venue is invalid"})));
+        }
+        filter.insert("venue",venue);
+    }
+    let count=match s.events.count_documents(filter.clone(),None).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical market data coverage count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical market data coverage unavailable"})));
+        }
+    };
+    // Only explicitly tagged live rows count as captured live history.
+    // Legacy rows without historical_only are not misreported as live data.
+    let mut live_filter=doc!{"symbol":symbol,"historical_only":false};
+    if let Some(venue)=q.venue.as_deref().map(str::trim).filter(|value|!value.is_empty()) {
+        live_filter.insert("venue",venue);
+    }
+    let live_event_count=match s.events.count_documents(live_filter.clone(),None).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"captured live market data coverage count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"captured live market data coverage unavailable"})));
+        }
+    };
+    let live_first=match s.events.find_one(live_filter.clone(),Some(FindOneOptions::builder().sort(doc!{"ts_ms":1}).projection(doc!{"ts_ms":1}).build())).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"captured live coverage first event lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"captured live coverage range unavailable"})));
+        }
+    };
+    let live_last=match s.events.find_one(live_filter.clone(),Some(FindOneOptions::builder().sort(doc!{"ts_ms":-1}).projection(doc!{"ts_ms":1}).build())).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"captured live coverage last event lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"captured live coverage range unavailable"})));
+        }
+    };
+    let first_options=FindOneOptions::builder().sort(doc!{"ts_ms":1}).projection(doc!{"ts_ms":1,"venue":1}).build();
+    let last_options=FindOneOptions::builder().sort(doc!{"ts_ms":-1}).projection(doc!{"ts_ms":1,"venue":1}).build();
+    let first=match s.events.find_one(filter.clone(),Some(first_options)).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical coverage first event lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical coverage range unavailable"})));
+        }
+    };
+    let last=match s.events.find_one(filter.clone(),Some(last_options)).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical coverage last event lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical coverage range unavailable"})));
+        }
+    };
+    let pipeline=vec![
+        doc!{"$match":filter},
+        doc!{"$group":{"_id":"$event_type","count":{"$sum":1}}},
+        doc!{"$sort":{"_id":1}},
+    ];
+    let mut cursor=match s.events.aggregate(pipeline,None).await {
+        Ok(value)=>value,Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"historical coverage event-type aggregation failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical coverage breakdown unavailable"})));
+        }
+    };
+    let mut event_type_counts=BTreeMap::<String,i64>::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(document))=>{
+                let count=document.get_i64("count").ok().or_else(||document.get_i32("count").ok().map(i64::from));
+                if let (Ok(kind),Some(value))=(document.get_str("_id"),count) {
+                    event_type_counts.insert(kind.to_owned(),value);
+                }
+            }
+            Ok(None)=>break,
+            Err(error)=>{
+                tracing::error!(error=%error,symbol=%symbol,"historical coverage aggregation cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical coverage breakdown read failed"})));
+            }
+        }
+    }
+    let first_ts=first.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok());
+    let last_ts=last.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok());
+    let venues=first.as_ref().and_then(|doc|doc.get_str("venue").ok()).map(str::to_owned)
+        .into_iter().chain(last.as_ref().and_then(|doc|doc.get_str("venue").ok()).map(str::to_owned))
+        .collect::<std::collections::BTreeSet<_>>();
+    (StatusCode::OK,Json(serde_json::json!({
+        "symbol":symbol,"venue":q.venue,"historical_only":true,"historical_event_count":count,
+        "live_event_count":live_event_count,
+        "live_event_archive_enabled":false,
+        "live_first_event_ts_ms":live_first.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok()),
+        "live_last_event_ts_ms":live_last.as_ref().and_then(|doc|doc.get_i64("ts_ms").ok()),
+        "first_event_ts_ms":first_ts,"last_event_ts_ms":last_ts,
+        "event_type_counts":event_type_counts,"boundary_venues":venues,
+        "status":if count>0{"available"}else{"empty"}
+    })))
+}
+
+pub(crate) async fn run_synthetic_state_paced_backtest(
+    State(_state): State<AppState>,
+    _headers: HeaderMap,
+) -> impl IntoResponse {
+    (
+        StatusCode::GONE,
+        Json(serde_json::json!({
+            "error":"Historical backfill/import is disabled. Backtests stream provider history on demand and MongoDB stores compact run metadata only.",
+            "raw_market_history_persisted":false
+        })),
+    )
+}
+
+pub(crate) async fn run_mongo_state_paced_backtest(
+    State(_state): State<AppState>,
+    _headers: HeaderMap,
+) -> impl IntoResponse {
+    (
+        StatusCode::GONE,
+        Json(serde_json::json!({
+            "error":"MongoDB historical-event backtesting is disabled. Historical runs must use an on-demand provider stream; MongoDB stores compact run metadata only.",
+            "supported_stream_routes":[
+                "/api/v1/backtest/state-paced/exness-stream",
+                "/api/v1/backtest/state-paced/binance-usdm-stream"
+            ],
+            "raw_market_history_persisted":false
+        })),
+    )
+}
+
+pub(crate) async fn run_backtest(
+    State(_state): State<AppState>,
+    _headers: HeaderMap,
+) -> impl IntoResponse {
+    (
+        StatusCode::GONE,
+        Json(serde_json::json!({
+            "error":"Legacy Mongo-backed backtesting is disabled. Use a provider-stream state-paced backtest.",
+            "supported_stream_routes":[
+                "/api/v1/backtest/state-paced/exness-stream",
+                "/api/v1/backtest/state-paced/binance-usdm-stream"
+            ],
+            "raw_market_history_persisted":false
+        })),
+    )
+}
+
+pub(crate) async fn import_exness_historical_ticks(
+    State(_state): State<AppState>,
+    _headers: HeaderMap,
+) -> impl IntoResponse {
+    (
+        StatusCode::GONE,
+        Json(serde_json::json!({
+            "error":"Historical backfill/import is disabled. Backtests stream provider history on demand and MongoDB stores compact run metadata only.",
+            "raw_market_history_persisted":false
+        })),
+    )
+}
+
+pub(crate) async fn evaluate_portfolio_research(
+    Json(input): Json<qoin_portfolio_research::PortfolioInput>,
+) -> impl IntoResponse {
+    match qoin_portfolio_research::evaluate_portfolio(&input) {
+        Ok(report) => (StatusCode::OK, Json(serde_json::to_value(report).unwrap_or_default())),
+        Err(error) => (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"portfolio research input failed validation",
+            "detail":error.to_string()
+        }))),
+    }
+}
+
+pub(crate) async fn persist_research_experiment(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ResearchExperimentRequest>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"MongoDB research experiment persistence is disabled; use the local research archive",
+            "opt_in":"QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED=true"
+        })));
+    }
+
+    let experiment_id = input.experiment_id.trim();
+    let fingerprint = input.experiment_fingerprint.trim().to_ascii_lowercase();
+    let owner_uid = input.owner_uid.as_deref().unwrap_or("research-global").trim();
+    if experiment_id.is_empty() || experiment_id.len() > 96
+        || !experiment_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' ))
+        || fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || owner_uid.is_empty() || owner_uid.len() > 128
+        || !input.manifest.is_object() || !input.result.is_object() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"experiment identity, SHA-256 fingerprint, owner and object manifest/result are required"
+        })));
+    }
+    let payload_size = serde_json::to_vec(&(&input.manifest, &input.result))
+        .map(|payload| payload.len()).unwrap_or(usize::MAX);
+    if payload_size > 12 * 1024 * 1024 {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"error":"research experiment exceeds the 12 MiB persistence limit"})));
+    }
+    let collection = s.database.collection::<Document>("research_experiments");
+    let filter = doc! {"experiment_id":experiment_id};
+    match collection.find_one(filter.clone(), None).await {
+        Ok(Some(existing)) => {
+            let stored_fingerprint = existing.get_str("experiment_fingerprint").unwrap_or_default();
+            let stored_owner_uid = existing.get_str("owner_uid").unwrap_or_default();
+            if stored_fingerprint != fingerprint || stored_owner_uid != owner_uid {
+                return (StatusCode::CONFLICT, Json(serde_json::json!({
+                    "error":"experiment ID already exists with a different immutable fingerprint",
+                    "experiment_id":experiment_id
+                })));
+            }
+            return (StatusCode::OK, Json(serde_json::json!({
+                "persisted":true,"idempotent":true,"experiment_id":experiment_id,
+                "experiment_fingerprint":fingerprint
+            })));
+        }
+        Ok(None) => {}
+        Err(error) => {
+            tracing::error!(error=%error,experiment_id=%experiment_id,"research experiment lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research experiment storage unavailable"})));
+        }
+    }
+    let manifest = match mongodb::bson::to_bson(&input.manifest) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid experiment manifest","detail":error.to_string()}))),
+    };
+    let result = match mongodb::bson::to_bson(&input.result) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid experiment result","detail":error.to_string()}))),
+    };
+    let document = doc! {
+        "experiment_id":experiment_id,
+        "experiment_fingerprint":fingerprint.clone(),
+        "owner_uid":owner_uid,
+        "schema_version":1_i32,
+        "manifest":manifest,
+        "result":result,
+        "created_at":mongodb::bson::DateTime::now()
+    };
+    match collection.insert_one(document, None).await {
+        Ok(_) => (StatusCode::CREATED, Json(serde_json::json!({
+            "persisted":true,"idempotent":false,"experiment_id":experiment_id,
+            "experiment_fingerprint":fingerprint
+        }))),
+        Err(error) if error.to_string().contains("E11000") => {
+            match collection.find_one(filter, None).await {
+                Ok(Some(existing))
+                    if existing.get_str("experiment_fingerprint").ok() == Some(fingerprint.as_str())
+                        && existing.get_str("owner_uid").ok() == Some(owner_uid) =>
+                    (StatusCode::OK, Json(serde_json::json!({
+                        "persisted":true,"idempotent":true,"experiment_id":experiment_id,
+                        "experiment_fingerprint":fingerprint
+                    }))),
+                _ => (StatusCode::CONFLICT, Json(serde_json::json!({"error":"experiment identity conflict"}))),
+            }
+        }
+        Err(error) => {
+            tracing::error!(error=%error,experiment_id=%experiment_id,"research experiment persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research experiment persistence failed"})))
+        }
+    }
+}
+
+pub(crate) async fn persist_user_research_experiment(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<ResearchExperimentRequest>,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(value) => value,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"MongoDB research experiment persistence is disabled; use the local research archive",
+            "opt_in":"QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED=true"
+        })));
+    }
+
+    let experiment_id = input.experiment_id.trim();
+    let fingerprint = input.experiment_fingerprint.trim().to_ascii_lowercase();
+    if experiment_id.is_empty() || experiment_id.len() > 96
+        || !experiment_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' ))
+        || fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !input.manifest.is_object() || !input.result.is_object() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"experiment identity, SHA-256 fingerprint and object manifest/result are required"
+        })));
+    }
+    let payload_size = serde_json::to_vec(&(&input.manifest, &input.result))
+        .map(|payload| payload.len()).unwrap_or(usize::MAX);
+    if payload_size > 12 * 1024 * 1024 {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(serde_json::json!({"error":"research experiment exceeds the 12 MiB persistence limit"})));
+    }
+    let collection = s.database.collection::<Document>("research_experiments");
+    let filter = doc! {"experiment_id":experiment_id};
+    match collection.find_one(filter.clone(), None).await {
+        Ok(Some(existing)) => {
+            if existing.get_str("experiment_fingerprint").unwrap_or_default() != fingerprint
+                || existing.get_str("owner_uid").unwrap_or_default() != owner_uid.as_str() {
+                return (StatusCode::CONFLICT, Json(serde_json::json!({
+                    "error":"experiment ID already exists with a different immutable fingerprint or owner",
+                    "experiment_id":experiment_id
+                })));
+            }
+            return (StatusCode::OK, Json(serde_json::json!({
+                "persisted":true,"idempotent":true,"experiment_id":experiment_id,
+                "experiment_fingerprint":fingerprint
+            })));
+        }
+        Ok(None) => {}
+        Err(error) => {
+            tracing::error!(error=%error,experiment_id=%experiment_id,owner_uid=%owner_uid,"user research experiment lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research experiment storage unavailable"})));
+        }
+    }
+    let manifest = match mongodb::bson::to_bson(&input.manifest) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid experiment manifest","detail":error.to_string()}))),
+    };
+    let result = match mongodb::bson::to_bson(&input.result) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid experiment result","detail":error.to_string()}))),
+    };
+    let document = doc! {
+        "experiment_id":experiment_id,
+        "experiment_fingerprint":fingerprint.clone(),
+        "owner_uid":&owner_uid,
+        "schema_version":1_i32,
+        "manifest":manifest,
+        "result":result,
+        "created_at":mongodb::bson::DateTime::now()
+    };
+    match collection.insert_one(document, None).await {
+        Ok(_) => (StatusCode::CREATED, Json(serde_json::json!({
+            "persisted":true,"idempotent":false,"experiment_id":experiment_id,
+            "experiment_fingerprint":fingerprint
+        }))),
+        Err(error) if error.to_string().contains("E11000") => {
+            match collection.find_one(filter, None).await {
+                Ok(Some(existing))
+                    if existing.get_str("experiment_fingerprint").ok() == Some(fingerprint.as_str())
+                        && existing.get_str("owner_uid").ok() == Some(owner_uid.as_str()) =>
+                    (StatusCode::OK, Json(serde_json::json!({
+                        "persisted":true,"idempotent":true,"experiment_id":experiment_id,
+                        "experiment_fingerprint":fingerprint
+                    }))),
+                _ => (StatusCode::CONFLICT, Json(serde_json::json!({"error":"experiment identity conflict"}))),
+            }
+        }
+        Err(error) => {
+            tracing::error!(error=%error,experiment_id=%experiment_id,owner_uid=%owner_uid,"user research experiment persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research experiment persistence failed"})))
+        }
+    }
+}
+
+pub(crate) async fn list_research_experiments(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ResearchExperimentsQuery>,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(value) => value,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let collection = s.database.collection::<Document>("research_experiments");
+    let filter = doc! {"owner_uid":{"$in":[owner_uid.clone(),"research-global"]}};
+    let options = FindOptions::builder().sort(doc!{"created_at":-1}).limit(limit).build();
+    let mut cursor = match collection.find(filter, Some(options)).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"research Archive query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research Archive unavailable"})));
+        }
+    };
+    let mut items = Vec::<serde_json::Value>::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document)) => {
+                document.remove("_id");
+                let created_at_ms = document.get_datetime("created_at").ok().map(|value| value.timestamp_millis());
+                document.remove("created_at");
+                if let Some(value) = created_at_ms { document.insert("created_at_ms", value); }
+                match mongodb::bson::from_document::<serde_json::Value>(document) {
+                    Ok(value) => items.push(value),
+                    Err(error) => tracing::warn!(error=%error,"skipping malformed research Archive document"),
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error,owner_uid=%owner_uid,"research Archive cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"research Archive read failed"})));
+            }
+        }
+    }
+    let count = items.len();
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"count":count})))
+}
+
+pub(crate) async fn run_walk_forward_backtest(
+    State(_state): State<AppState>,
+    _headers: HeaderMap,
+) -> impl IntoResponse {
+    (
+        StatusCode::GONE,
+        Json(serde_json::json!({
+            "error":"Mongo-backed walk-forward backtesting is disabled. Historical testing must use the provider-stream state-paced execution path.",
+            "raw_market_history_persisted":false
+        })),
+    )
+}
+
+pub(crate) async fn spawn_binance_open_interest(axum_addr: String, symbols: Vec<String>) {
+    spawn_binance_open_interest_for_venue(
+        axum_addr, symbols, "binance_usdm",
+        "https://fapi.binance.com/fapi/v1/openInterest",
+        "binance_usdm_open_interest",
+    ).await;
+}
+
+pub(crate) async fn spawn_binance_coinm_open_interest(axum_addr: String, symbols: Vec<String>) {
+    spawn_binance_open_interest_for_venue(
+        axum_addr, symbols, "binance_coinm",
+        "https://dapi.binance.com/dapi/v1/openInterest",
+        "binance_coinm_open_interest",
+    ).await;
+}
+
+async fn spawn_binance_open_interest_for_venue(
+    axum_addr: String,
+    symbols: Vec<String>,
+    venue: &'static str,
+    open_interest_url: &'static str,
+    provider_source: &'static str,
+) {
+    if symbols.is_empty() { return; }
+    let client = reqwest::Client::new();
+    let endpoint = format!("http://{axum_addr}/internal/events");
+    loop {
+        for symbol in &symbols {
+            let response = client.get(open_interest_url)
+                .query(&[("symbol", symbol.as_str())]).send().await;
+            let response = match response {
+                Ok(value) if value.status().is_success() => value,
+                Ok(value) => {
+                    tracing::warn!(venue, symbol=%symbol, status=%value.status(), "Binance open-interest endpoint rejected request");
+                    continue;
+                }
+                Err(error) => {
+                    tracing::warn!(venue, symbol=%symbol, error=%error, "Binance open-interest request failed");
+                    continue;
+                }
+            };
+            let payload: serde_json::Value = match response.json().await {
+                Ok(value) => value,
+                Err(error) => {
+                    tracing::warn!(venue, symbol=%symbol, error=%error, "invalid Binance open-interest JSON");
+                    continue;
+                }
+            };
+            let Some(open_interest) = stream_number(payload.get("openInterest")) else {
+                tracing::warn!(venue, symbol=%symbol, payload=?payload, "Binance open-interest response missing numeric value");
+                continue;
+            };
+            let Some(ts_ms) = payload.get("time").and_then(|value| value.as_i64()) else {
+                tracing::warn!(venue, symbol=%symbol, "Binance open-interest response missing exchange timestamp");
+                continue;
+            };
+            let event = MarketEvent {
+                event_id: format!("open_interest:{symbol}:{ts_ms}"),
+                venue: venue.into(),
+                symbol: symbol.clone(),
+                event_type: "open_interest".into(),
+                ts_ms,
+                price: None,
+                size: None,
+                side: None,
+                bid: None,
+                ask: None,
+                bid_size: None,
+                ask_size: None,
+                funding_rate: None,
+                open_interest: Some(open_interest),
+                liquidation_side: None,
+            };
+            submit_market_event(&client, &endpoint, &event, provider_source).await;
+        }
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    }
+}
+pub(crate) fn parse_kraken_trade_message(payload: &serde_json::Value) -> Vec<MarketEvent> {
+    if payload.get("channel").and_then(|v|v.as_str()) != Some("trade") ||
+       payload.get("type").and_then(|v|v.as_str()) != Some("update") {
+        return Vec::new();
+    }
+    let Some(rows)=payload.get("data").and_then(|v|v.as_array()) else { return Vec::new(); };
+    let mut parsed=Vec::new();
+    for row in rows {
+        let (Some(product),Some(side),Some(time))=(
+            row.get("symbol").and_then(|v|v.as_str()),
+            row.get("side").and_then(|v|v.as_str()),
+            row.get("timestamp").and_then(|v|v.as_str()),
+        ) else { continue; };
+        let Some(timestamp)=chrono::DateTime::parse_from_rfc3339(time).ok().map(|v|v.timestamp_millis()) else { continue; };
+        let side=match side.to_ascii_lowercase().as_str() {"buy"=>"buy","sell"=>"sell",_=>continue};
+        let (Some(price),Some(size))=(stream_number(row.get("price")),stream_number(row.get("qty"))) else {continue;};
+        let Some(trade_id)=row.get("trade_id").map(|v|v.to_string()) else {continue;};
+        let observation=MarketEvent{
+            event_id:format!("kraken_trade:{trade_id}"),
+            venue:"kraken_spot".into(),
+            symbol:format!("{}_KRAKEN",product.replace('/',"").replace('-',"").to_ascii_uppercase()),
+            event_type:"trade".into(),ts_ms:timestamp,price:Some(price),size:Some(size),
+            side:Some(side.into()),bid:None,ask:None,bid_size:None,ask_size:None,
+            funding_rate:None,open_interest:None,liquidation_side:None,
+        };
+        if validate_event(&observation).is_ok(){parsed.push(observation);}
+    }
+    parsed
+}
+
+pub(crate) async fn spawn_kraken_stream(axum_addr:String,symbols:Vec<String>){
+    if symbols.is_empty(){return;}
+    let url="wss://ws.kraken.com/v2";
+    let client=reqwest::Client::new();
+    let endpoint=format!("http://{axum_addr}/internal/events");
+    let mut backoff=1_u64;
+    loop{
+        match connect_async(url).await{
+            Ok((mut socket,_))=>{
+                tracing::info!(symbols=?symbols,"connected to Kraken Spot public market stream");
+                backoff=1;
+                let subscription=serde_json::json!({"method":"subscribe","params":{"channel":"trade","symbol":symbols}});
+                if let Err(error)=socket.send(tokio_tungstenite::tungstenite::Message::Text(subscription.to_string())).await{
+                    tracing::warn!(error=%error,"Kraken subscription send failed");
+                }else{
+                    while let Some(message)=socket.next().await{
+                        let message=match message{Ok(v)=>v,Err(error)=>{tracing::warn!(error=%error,"Kraken stream disconnected");break;}};
+                        let text=match message.to_text(){Ok(v)=>v,Err(_)=>continue};
+                        let payload:serde_json::Value=match serde_json::from_str(text){
+                            Ok(v)=>v,Err(error)=>{tracing::warn!(error=%error,"invalid Kraken stream JSON");continue;}
+                        };
+                        for event in parse_kraken_trade_message(&payload){
+                            submit_market_event(&client,&endpoint,&event,"kraken_spot").await;
+                        }
+                    }
+                }
+            }
+            Err(error)=>tracing::warn!(error=%error,retry_seconds=backoff,"Kraken stream connection failed"),
+        }
+        tokio::time::sleep(Duration::from_secs(backoff)).await;
+        backoff=(backoff*2).min(30);
+    }
+}
+
+pub(crate) fn parse_coinbase_trade_message(payload: &serde_json::Value) -> Vec<MarketEvent> {
+    if payload.get("channel").and_then(|v|v.as_str()) != Some("market_trades") {
+        return Vec::new();
+    }
+    let Some(events) = payload.get("events").and_then(|v|v.as_array()) else {
+        return Vec::new();
+    };
+    let mut parsed = Vec::new();
+    for event in events {
+        let Some(trades) = event.get("trades").and_then(|v|v.as_array()) else { continue; };
+        for trade in trades {
+            let (Some(trade_id), Some(product), Some(side), Some(time)) = (
+                trade.get("trade_id").and_then(|v|v.as_str()),
+                trade.get("product_id").and_then(|v|v.as_str()),
+                trade.get("side").and_then(|v|v.as_str()),
+                trade.get("time").and_then(|v|v.as_str()),
+            ) else { continue; };
+            let Some(timestamp) = chrono::DateTime::parse_from_rfc3339(time).ok()
+                .map(|value| value.timestamp_millis()) else { continue; };
+            let symbol = format!("{}_COINBASE", product.replace('-', "").replace('/', "").to_ascii_uppercase());
+            let side = match side.to_ascii_uppercase().as_str() {
+                "BUY" => "buy",
+                "SELL" => "sell",
+                _ => continue,
+            };
+            let (Some(price), Some(size)) = (
+                stream_number(trade.get("price")),
+                stream_number(trade.get("size")),
+            ) else { continue; };
+            let observation = MarketEvent {
+                event_id: format!("coinbase_trade:{trade_id}"),
+                venue: "coinbase_advanced_trade".into(),
+                symbol,
+                event_type: "trade".into(),
+                ts_ms: timestamp,
+                price: Some(price),
+                size: Some(size),
+                side: Some(side.into()),
+                bid: None, ask: None, bid_size: None, ask_size: None,
+                funding_rate: None, open_interest: None, liquidation_side: None,
+            };
+            if validate_event(&observation).is_ok() {
+                parsed.push(observation);
+            }
+        }
+    }
+    parsed
+}
+
+pub(crate) async fn spawn_coinbase_stream(axum_addr: String, products: Vec<String>) {
+    if products.is_empty() { return; }
+    let url = "wss://advanced-trade-ws.coinbase.com";
+    let client = reqwest::Client::new();
+    let endpoint = format!("http://{axum_addr}/internal/events");
+    let mut backoff = 1_u64;
+    loop {
+        match connect_async(url).await {
+            Ok((mut socket, _)) => {
+                tracing::info!(products=?products, "connected to Coinbase Advanced Trade public market stream");
+                backoff = 1;
+                let subscription = serde_json::json!({
+                    "type":"subscribe",
+                    "channel":"market_trades",
+                    "product_ids":products
+                });
+                if let Err(error) = socket.send(tokio_tungstenite::tungstenite::Message::Text(subscription.to_string())).await {
+                    tracing::warn!(error=%error, "Coinbase subscription send failed");
+                } else {
+                    while let Some(message) = socket.next().await {
+                        let message = match message {
+                            Ok(value) => value,
+                            Err(error) => { tracing::warn!(error=%error, "Coinbase stream disconnected"); break; }
+                        };
+                        if message.is_ping() {
+                            if let Err(error) = socket.send(tokio_tungstenite::tungstenite::Message::Pong(message.into_data())).await {
+                                tracing::warn!(error=%error, "Coinbase websocket pong failed");
+                                break;
+                            }
+                            continue;
+                        }
+                        let text = match message.to_text() { Ok(value) => value, Err(_) => continue };
+                        let payload: serde_json::Value = match serde_json::from_str(text) {
+                            Ok(value) => value,
+                            Err(error) => { tracing::warn!(error=%error, "invalid Coinbase market stream JSON"); continue; }
+                        };
+                        for event in parse_coinbase_trade_message(&payload) {
+                            submit_market_event(&client, &endpoint, &event, "coinbase_advanced_trade").await;
+                        }
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(error=%error,retry_seconds=backoff,"Coinbase stream connection failed"),
+        }
+        tokio::time::sleep(Duration::from_secs(backoff)).await;
+        backoff = (backoff * 2).min(60);
+    }
+}
+
+/// Finnhub's OANDA namespace carries FX/CFD price ticks, not exchange
+/// executions. Keep those observations distinct from actual equity trade prints.
+fn finnhub_event_type(symbol: &str) -> &'static str {
+    if symbol.trim().to_ascii_uppercase().starts_with("OANDA:") {
+        "mark_price"
+    } else {
+        "trade"
+    }
+}
+
+pub(crate) async fn spawn_finnhub_stream(axum_addr: String, token: String, symbols: Vec<String>) {
+    if symbols.is_empty() { return; }
+    let url = format!("wss://ws.finnhub.io?token={token}");
+    let client = reqwest::Client::new();
+    let endpoint = format!("http://{axum_addr}/internal/events");
+    let mut backoff = 1_u64;
+    loop {
+        match connect_async(url.as_str()).await {
+            Ok((mut socket, _)) => {
+                tracing::info!(symbols=?symbols, "connected to Finnhub public market trade stream");
+                backoff = 1;
+                for symbol in &symbols {
+                    let command = serde_json::json!({"type":"subscribe","symbol":symbol});
+                    if let Err(error) = socket.send(tokio_tungstenite::tungstenite::Message::Text(command.to_string())).await {
+                        tracing::warn!(symbol=%symbol,error=%error,"Finnhub subscription send failed");
+                        break;
+                    }
+                }
+                while let Some(message) = socket.next().await {
+                    let message = match message {
+                        Ok(value) => value,
+                        Err(error) => { tracing::warn!(error=%error,"Finnhub stream disconnected"); break; }
+                    };
+                    let text = match message.to_text() { Ok(value) => value, Err(_) => continue };
+                    let payload: serde_json::Value = match serde_json::from_str(text) {
+                        Ok(value) => value,
+                        Err(error) => { tracing::warn!(error=%error,"invalid Finnhub stream JSON"); continue; }
+                    };
+                    let message_type=payload.get("type").and_then(|v|v.as_str()).unwrap_or_default();
+                    if message_type=="error" {
+                        tracing::warn!(provider_message=?payload.get("msg"),"Finnhub reported a subscription or entitlement error");
+                        continue;
+                    }
+                    if message_type != "trade" { continue; }
+                    let Some(rows) = payload.get("data").and_then(|v|v.as_array()) else { continue; };
+                    for (row_index, row) in rows.iter().enumerate() {
+                        let Some(symbol) = row.get("s").and_then(|v|v.as_str()) else { continue; };
+                        let Some(ts_ms) = row.get("t").and_then(|v|v.as_i64()) else {
+                            tracing::warn!(symbol=%symbol,"Finnhub trade missing provider timestamp; observation skipped");
+                            continue;
+                        };
+                        let price = stream_number(row.get("p"));
+                        let size = stream_number(row.get("v"));
+                        let event_type = finnhub_event_type(symbol);
+                        let observed_size = if event_type == "trade" { size } else { None };
+                        let event_id = format!("{}:{}:{}:{}:{}",event_type,ts_ms,price.unwrap_or_default(),observed_size.unwrap_or_default(),row_index);
+                        let event = MarketEvent {
+                            event_id, venue:"finnhub".into(), symbol:symbol.into(), event_type:event_type.into(), ts_ms,
+                            price, size:observed_size, side:None, bid:None, ask:None, bid_size:None, ask_size:None,
+                            funding_rate:None, open_interest:None, liquidation_side:None,
+                        };
+                        submit_market_event(&client,&endpoint,&event,"finnhub").await;
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(error=%error,retry_seconds=backoff,"Finnhub market stream connection failed"),
+        }
+        tokio::time::sleep(Duration::from_secs(backoff)).await;
+        backoff = (backoff * 2).min(60);
+    }
+}
+pub(crate) async fn get_events(State(s):State<AppState>,Query(q):Query<HistoryQuery>)->impl IntoResponse {
+    let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
+    let limit=q.limit.unwrap_or(100).clamp(1,1000);
+    let mut filter=doc!{"symbol":&symbol}; if let Some(venue)=q.venue.as_deref(){filter.insert("venue",venue);}
+    let options=FindOptions::builder().sort(doc!{"ts_ms":-1}).limit(limit).build();
+    let mut cursor=match s.events.find(filter,Some(options)).await {
+        Ok(cursor)=>cursor,
+        Err(error)=>{tracing::error!(error=%error,"raw event history query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"raw event history unavailable","symbol":symbol,"venue":q.venue}))); }
+    };
+    let mut items=Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document))=>{document.remove("_id");items.push(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default());}
+            Ok(None)=>break,
+            Err(error)=>{tracing::error!(error=%error,"raw event history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"raw event history read failed","symbol":symbol}))); }
+        }
+    }
+    items.reverse();
+    (StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"venue":q.venue,"items":items,"count":items.len(),"limit":limit})))
+}
+
+/// Append a proposed correction without mutating raw source or historical ledger
+/// records. Promotion is deliberately separate: V1 and the active V2 projection
+/// continue to use canonical source evidence until a reviewed migration exists.
+pub(crate) async fn propose_set_ledger_correction(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<LedgerCorrectionRequest>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"set_relation_ledger writes are disabled by default",
+            "opt_in":"QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true"
+        })));
+    }
+    if request.symbol.trim().is_empty() || request.symbol.len()>96
+        || request.venue.trim().is_empty() || request.venue.len()>64
+        || request.event_id.trim().is_empty() || request.event_id.len()>256
+        || request.reason.trim().is_empty() || request.reason.len()>1000
+        || request.expected_source_hash.len()!=64
+        || !request.expected_source_hash.bytes().all(|byte|byte.is_ascii_hexdigit()) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol, venue, event_id, a SHA-256 expected_source_hash, and a reason of at most 1000 characters are required"})));
+    }
+    if let Err(error)=validate_event(&request.corrected_event) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":format!("corrected_event is invalid: {error}")})));
+    }
+    if request.corrected_event.symbol!=request.symbol
+        || request.corrected_event.venue!=request.venue
+        || request.corrected_event.event_id!=request.event_id {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a correction cannot change the source symbol, venue, or event_id identity"})));
+    }
+    let source=match s.events.find_one(doc!{"symbol":&request.symbol,"venue":&request.venue,"event_id":&request.event_id},None).await {
+        Ok(Some(mut document))=>{document.remove("_id");match mongodb::bson::from_document::<MarketEvent>(document) {
+            Ok(event)=>event,
+            Err(error)=>{tracing::error!(error=%error,"canonical source event decode failed during correction");return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"canonical source event is malformed"})));}
+        }},
+        Ok(None)=>return (StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"canonical source event not found"}))),
+        Err(error)=>{tracing::error!(error=%error,"canonical source event lookup failed for correction");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"canonical source lookup unavailable"})));}
+    };
+    if let Err(error)=validate_event(&source) {
+        tracing::error!(error=%error,"canonical source event failed validation during correction");
+        return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"canonical source event is invalid"})));
+    }
+    let current_hash=match set_ledger::source_hash(&source) {
+        Ok(hash)=>hash,
+        Err(error)=>{tracing::error!(error=%error,"source hash failed during correction");return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"source fingerprint unavailable"})));}
+    };
+    if current_hash!=request.expected_source_hash {
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"source changed since review; reload evidence before proposing a correction","current_source_hash":current_hash})));
+    }
+    let observation_id=format!("observation|{}:{}:{}",request.venue,request.symbol,request.event_id);
+    let observation=match s.set_ledger_records.find_one(doc!{"_id":&observation_id},None).await {
+        Ok(Some(record))=>record,
+        Ok(None)=>return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"source observation has not been backfilled into the durable ledger"}))),
+        Err(error)=>{tracing::error!(error=%error,"observation lookup failed during correction");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable observation lookup unavailable"})));}
+    };
+    if observation.get_str("source_event_hash_sha256").ok()!=Some(current_hash.as_str()) {
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"durable observation does not match canonical source; run integrity audit before proposing a correction"})));
+    }
+    let corrected_hash=match set_ledger::source_hash(&request.corrected_event) {
+        Ok(hash)=>hash,
+        Err(error)=>{tracing::error!(error=%error,"corrected source hash failed");return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"corrected source fingerprint unavailable"})));}
+    };
+    if corrected_hash==current_hash {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"corrected_event is identical to current source evidence"})));
+    }
+    let correction_id=format!("correction|{}|{}",observation_id,corrected_hash);
+    let corrected_document=match mongodb::bson::to_document(&request.corrected_event) {
+        Ok(document)=>document,
+        Err(error)=>{tracing::error!(error=%error,"corrected event serialization failed");return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"corrected event serialization failed"})));}
+    };
+    let record=doc!{
+        "_id":&correction_id,
+        "record_id":&correction_id,
+        "record_type":"source_correction",
+        "schema_version":"qoin-relation-ledger-v2-alpha3",
+        "symbol":&request.symbol,
+        "venue":&request.venue,
+        "source_event_id":&request.event_id,
+        "supersedes_observation_id":&observation_id,
+        "expected_source_hash":&current_hash,
+        "corrected_source_hash":&corrected_hash,
+        "corrected_event":corrected_document,
+        "reason":request.reason.trim(),
+        "status":"pending_review",
+        "applies_to_active_projection":false,
+        "created_at":mongodb::bson::DateTime::now(),
+        "immutability":"append_only_review_then_supersede"
+    };
+    match s.set_ledger_records.insert_one(record,None).await {
+        Ok(_)=>(StatusCode::CREATED,Json(serde_json::json!({"status":"correction_proposed","correction_id":correction_id,"source_hash":current_hash,"corrected_hash":corrected_hash,"active_projection_changed":false,"review_required":true}))),
+        Err(error) if error.to_string().contains("E11000")=>(StatusCode::OK,Json(serde_json::json!({"status":"correction_already_proposed","correction_id":correction_id,"active_projection_changed":false,"review_required":true}))),
+        Err(error)=>{tracing::error!(error=%error,"append-only correction record persistence failed");(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"correction record could not be persisted"})))}
+    }
+}
+
+
+
+pub(crate) async fn list_set_ledger_corrections(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<LedgerCorrectionQuery>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if q.symbol.as_deref().is_some_and(|value| value.trim().is_empty() || value.len()>96) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"symbol is invalid"})));
+    }
+    let status=q.status.unwrap_or_else(||"pending_review".into());
+    if !matches!(status.as_str(),"pending_review"|"all") {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"status must be pending_review or all"})));
+    }
+    let limit=q.limit.unwrap_or(100).clamp(1,500);
+    let mut filter=doc!{"record_type":"source_correction"};
+    if status!="all" {filter.insert("status",status.as_str());}
+    if let Some(symbol)=q.symbol.as_deref() {filter.insert("symbol",symbol);}
+    let options=FindOptions::builder().sort(doc!{"created_at":-1,"record_id":1}).limit(limit+1).build();
+    let mut cursor=match s.set_ledger_records.find(filter,Some(options)).await {
+        Ok(cursor)=>cursor,
+        Err(error)=>{tracing::error!(error=%error,"V2 correction queue query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"correction queue unavailable"})));}
+    };
+    let mut records=Vec::new();
+    let mut truncated=false;
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut record))=>{
+                if records.len()>=limit as usize {truncated=true;break;}
+                record.remove("_id");
+                records.push(mongodb::bson::from_document::<serde_json::Value>(record).unwrap_or_default());
+            }
+            Ok(None)=>break,
+            Err(error)=>{tracing::error!(error=%error,"V2 correction queue cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"correction queue read failed"})));}
+        }
+    }
+    let count=records.len();
+    (StatusCode::OK,Json(serde_json::json!({
+        "items":records,"count":count,"limit":limit,"truncated":truncated,
+        "status_filter":status,"symbol":q.symbol
+    })))
+}
+
+
+pub(crate) async fn backfill_set_ledger(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<LedgerBackfillQuery>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"set_relation_ledger backfill is disabled by default",
+            "opt_in":"QOIN_SET_RELATION_LEDGER_WRITES_ENABLED=true"
+        })));
+    }
+    let symbol = q.symbol.unwrap_or_default();
+    if symbol.trim().is_empty() || symbol.len() > 96 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid symbol is required"})));
+    }
+    let batch_size = q.batch_size.unwrap_or(100).clamp(1, 250);
+    let mut filter = doc!{"symbol":&symbol};
+    if let Some(ts) = q.after_ts_ms {
+        let event_id = q.after_event_id.as_deref().unwrap_or("");
+        let venue = q.after_venue.as_deref().unwrap_or("");
+        filter.insert("$or", mongodb::bson::to_bson(&vec![
+            doc!{"ts_ms":{"$gt":ts}},
+            doc!{"ts_ms":ts,"event_id":{"$gt":event_id}},
+            doc!{"ts_ms":ts,"event_id":event_id,"venue":{"$gt":venue}},
+        ]).unwrap_or(mongodb::bson::Bson::Null));
+    } else if q.after_event_id.is_some() || q.after_venue.is_some() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"after_event_id and after_venue require after_ts_ms"})));
+    }
+    let options=FindOptions::builder()
+        .sort(doc!{"ts_ms":1,"event_id":1,"venue":1})
+        .limit(batch_size+1)
+        .build();
+    let mut cursor=match s.events.find(filter,Some(options)).await {
+        Ok(cursor)=>cursor,
+        Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"V2 ledger backfill source query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backfill source query failed"})));
+        }
+    };
+    let mut documents=Vec::new();
+    while let Some(document)=match cursor.try_next().await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"V2 ledger backfill cursor failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backfill source read failed"})));
+        }
+    } {
+        documents.push(document);
+    }
+    let has_more=documents.len()>batch_size as usize;
+    documents.truncate(batch_size as usize);
+    let mut last_cursor:Option<(i64,String,String)>=None;
+    let mut skipped_invalid=0usize;
+    let mut processed=0usize;
+    let mut appended=0usize;
+    for mut document in documents {
+        document.remove("_id");
+        let cursor_key=match (document.get_i64("ts_ms"),document.get_str("event_id"),document.get_str("venue")) {
+            (Ok(ts),Ok(event_id),Ok(venue))=>(ts,event_id.to_owned(),venue.to_owned()),
+            _=>return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({
+                "error":"legacy source row is missing a stable backfill cursor key",
+                "last_completed_cursor":last_cursor.map(|(ts,event_id,venue)|serde_json::json!({
+                    "after_ts_ms":ts,"after_event_id":event_id,"after_venue":venue
+                }))
+            })))
+        };
+        let event=match mongodb::bson::from_document::<MarketEvent>(document) {
+            Ok(event) if validate_event(&event).is_ok()=>event,
+            _=>{
+                skipped_invalid+=1;
+                last_cursor=Some(cursor_key);
+                continue;
+            }
+        };
+        match persist_set_ledger_records(&s.events,&s.set_ledger_records,&event).await {
+            Ok(count)=>appended+=count,
+            Err(error)=>{
+                tracing::error!(error=%error,symbol=%symbol,event_id=%event.event_id,"V2 ledger backfill append failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+                    "error":"backfill append failed; resume from last_completed_cursor",
+                    "last_completed_cursor":last_cursor.map(|(ts,event_id,venue)|serde_json::json!({
+                        "after_ts_ms":ts,"after_event_id":event_id,"after_venue":venue
+                    }))
+                })));
+            }
+        }
+        processed+=1;
+        last_cursor=Some(cursor_key);
+    }
+    let raw_count=match s.events.count_documents(doc!{"symbol":&symbol},None).await {
+        Ok(count)=>count,
+        Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"V2 ledger backfill source count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backfill source count failed"})));
+        }
+    };
+    let observation_count=match s.set_ledger_records.count_documents(doc!{"symbol":&symbol,"record_type":"observation"},None).await {
+        Ok(count)=>count,
+        Err(error)=>{
+            tracing::error!(error=%error,symbol=%symbol,"V2 ledger backfill observation count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backfill ledger count failed"})));
+        }
+    };
+    (StatusCode::OK,Json(serde_json::json!({
+        "symbol":symbol,
+        "batch_size":batch_size,
+        "processed_valid_events":processed,
+        "skipped_invalid_events":skipped_invalid,
+        "new_records_inserted":appended,
+        "source_event_count":raw_count,
+        "durable_observation_count":observation_count,
+        "remaining_observation_count_lower_bound":raw_count.saturating_sub(observation_count),
+        "has_more":has_more,
+        "next_cursor":last_cursor.map(|(ts,event_id,venue)|serde_json::json!({
+            "after_ts_ms":ts,"after_event_id":event_id,"after_venue":venue
+        })),
+        "resume_note":"Repeat with next_cursor fields until has_more is false. Re-running a page is safe because ledger record IDs are deterministic."
+    })))
+}
+
+
+pub(crate) async fn audit_set_ledger(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<LedgerIntegrityQuery>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    let symbol=q.symbol.unwrap_or_default();
+    if symbol.trim().is_empty() || symbol.len()>96 {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"a valid symbol is required"})));
+    }
+    let limit=q.limit.unwrap_or(1000).clamp(1,5000);
+    let source_count=match s.events.count_documents(doc!{"symbol":&symbol},None).await {
+        Ok(count)=>count,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger integrity source count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity source count failed"})));}
+    };
+    let observation_count=match s.set_ledger_records.count_documents(doc!{"symbol":&symbol,"record_type":"observation"},None).await {
+        Ok(count)=>count,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger integrity observation count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity observation count failed"})));}
+    };
+    let truncated_relation_observations=match s.set_ledger_records.count_documents(doc!{"symbol":&symbol,"record_type":"observation","relation_edges_truncated":true},None).await {
+        Ok(count)=>count,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger relation coverage count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"relation coverage count failed"})));}
+    };
+    let source_options=FindOptions::builder().sort(doc!{"ts_ms":1,"event_id":1,"venue":1}).limit(limit).build();
+    let mut source_cursor=match s.events.find(doc!{"symbol":&symbol},Some(source_options)).await {
+        Ok(cursor)=>cursor,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger integrity source query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity source query failed"})));}
+    };
+    let mut scanned=0usize;
+    let mut invalid=0usize;
+    let mut missing=0usize;
+    let mut hash_mismatches=0usize;
+    let mut sample=Vec::new();
+    while let Some(mut document)=match source_cursor.try_next().await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger integrity source cursor failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity source read failed"})));}
+    } {
+        document.remove("_id");
+        let event=match mongodb::bson::from_document::<MarketEvent>(document) {
+            Ok(event) if validate_event(&event).is_ok()=>event,
+            _=>{invalid+=1;continue;}
+        };
+        scanned+=1;
+        let source_key=format!("{}:{}:{}",event.venue,event.symbol,event.event_id);
+        let record_id=format!("observation|{}",source_key);
+        let record=match s.set_ledger_records.find_one(doc!{"_id":&record_id},None).await {
+            Ok(value)=>value,
+            Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger observation lookup failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity observation lookup failed"})));}
+        };
+        match record {
+            None=>{
+                missing+=1;
+                if sample.len()<25 {sample.push(serde_json::json!({"record_id":record_id,"issue":"missing_observation"}));}
+            }
+            Some(record)=>{
+                let expected=match set_ledger::source_hash(&event) {
+                    Ok(value)=>value,
+                    Err(error)=>{tracing::error!(error=%error,"source hash calculation failed");
+                        return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"source hash calculation failed"})));}
+                };
+                if record.get_str("source_event_hash_sha256").ok()!=Some(expected.as_str()) {
+                    hash_mismatches+=1;
+                    if sample.len()<25 {sample.push(serde_json::json!({"record_id":record_id,"issue":"source_hash_mismatch"}));}
+                }
+            }
+        }
+    }
+    let relation_count=match s.set_ledger_records.count_documents(doc!{"symbol":&symbol,"record_type":"relation_edge"},None).await {
+        Ok(count)=>count,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger relation count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity relation count failed"})));}
+    };
+    let relation_options=FindOptions::builder().limit(limit).build();
+    let mut relation_cursor=match s.set_ledger_records.find(doc!{"symbol":&symbol,"record_type":"relation_edge"},Some(relation_options)).await {
+        Ok(cursor)=>cursor,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger relation query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity relation query failed"})));}
+    };
+    let mut relations_scanned=0usize;
+    let mut malformed_relations=0usize;
+    let mut relation_endpoints=Vec::<(String,String)>::new();
+    let mut endpoint_ids=HashSet::<String>::new();
+    while let Some(record)=match relation_cursor.try_next().await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger relation cursor failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity relation read failed"})));}
+    } {
+        relations_scanned+=1;
+        let source=record.get_str("source_event_key").ok().map(|key|format!("observation|{key}"));
+        let target=record.get_str("target_event_key").ok().map(|key|format!("observation|{key}"));
+        let relation_id=record.get_str("relation_id").ok();
+        let expected_sets=match relation_id {
+            Some("buy_trades_before_liquidations")=>Some(("buy_trades","liquidations")),
+            Some("sell_trades_before_liquidations")=>Some(("sell_trades","liquidations")),
+            Some("funding_before_open_interest")=>Some(("funding_events","open_interest_events")),
+            _=>None,
+        };
+        let source_ts=record.get_i64("source_event_time_ms").ok();
+        let target_ts=record.get_i64("target_event_time_ms").ok();
+        let lag=record.get_i64("lag_ms").ok();
+        let window=record.get_i64("window_ms").ok();
+        let expected_id=match (&source,&target,relation_id) {
+            (Some(source),Some(target),Some(relation_id))=>Some(format!("relation|{relation_id}|{}|{}",source.trim_start_matches("observation|"),target.trim_start_matches("observation|"))),
+            _=>None,
+        };
+        let valid=source.is_some() && target.is_some() && source!=target && expected_sets.is_some()
+            && expected_sets==Some((record.get_str("source_set").unwrap_or(""),record.get_str("target_set").unwrap_or("")))
+            && source_ts.zip(target_ts).zip(lag).zip(window).is_some_and(|(((source_ts,target_ts),lag),window)|
+                target_ts.saturating_sub(source_ts)==lag && lag>0 && window>0 && window<=60_000 && lag<=window)
+            && expected_id.as_deref()==record.get_str("record_id").ok();
+        if !valid {
+            malformed_relations+=1;
+            if sample.len()<25 {sample.push(serde_json::json!({"record_id":record.get_str("record_id").unwrap_or("unknown"),"issue":"malformed_relation_semantics"}));}
+            continue;
+        }
+        let (Some(source),Some(target))=(source,target) else {continue;};
+        endpoint_ids.insert(source.clone());
+        endpoint_ids.insert(target.clone());
+        relation_endpoints.push((source,target));
+    }
+    // Resolve all relation endpoints in one bounded query instead of issuing
+    // two database round trips per edge during large integrity scans.
+    let mut found_endpoints=HashSet::<String>::new();
+    if !endpoint_ids.is_empty() {
+        let ids=endpoint_ids.into_iter().collect::<Vec<_>>();
+        let endpoint_options=FindOptions::builder().limit(ids.len() as i64).build();
+        let mut endpoint_cursor=match s.set_ledger_records.find(doc!{"_id":{"$in":&ids},"record_type":"observation"},Some(endpoint_options)).await {
+            Ok(cursor)=>cursor,
+            Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger relation endpoint batch query failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity endpoint batch query failed"})));}
+        };
+        while let Some(record)=match endpoint_cursor.try_next().await {
+            Ok(value)=>value,
+            Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"ledger relation endpoint batch cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"integrity endpoint batch read failed"})));}
+        } {
+            if let Ok(id)=record.get_str("_id") {found_endpoints.insert(id.to_owned());}
+        }
+    }
+    let mut orphan_relations=0usize;
+    for (source,target) in relation_endpoints {
+        if !found_endpoints.contains(&source) || !found_endpoints.contains(&target) {
+            orphan_relations+=1;
+            if sample.len()<25 {sample.push(serde_json::json!({"source":source,"target":target,"issue":"relation_endpoint_missing"}));}
+        }
+    }
+    (StatusCode::OK,Json(serde_json::json!({
+        "symbol":symbol,
+        "source_event_count":source_count,
+        "observation_record_count":observation_count,
+        "source_events_scanned":scanned,
+        "invalid_source_events_skipped":invalid,
+        "missing_observations":missing,
+        "source_hash_mismatches":hash_mismatches,
+        "relation_record_count":relation_count,
+        "relation_records_scanned":relations_scanned,
+        "orphan_relations":orphan_relations,
+        "malformed_relations":malformed_relations,
+        "truncated_relation_observations":truncated_relation_observations,
+        "relation_coverage_complete":truncated_relation_observations==0,
+        "scan_limit":limit,
+        "source_scan_complete":scanned as u64+invalid as u64==source_count,
+        "relation_scan_complete":relations_scanned as u64==relation_count,
+        "integrity_passed":missing==0 && hash_mismatches==0 && orphan_relations==0 && malformed_relations==0 && invalid==0 && scanned as u64+invalid as u64==source_count && relations_scanned as u64==relation_count,
+        "sample_issues":sample
+    })))
+}
+
+/// Rebuild the finite-set projection exclusively from durable observation records.
+/// Hash checks make missing, malformed, or altered source evidence visible.
+pub(crate) async fn reconstruct_set_ledger(State(s):State<AppState>,Query(q):Query<HistoryQuery>)->impl IntoResponse {
+    let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
+    if symbol.trim().is_empty() || symbol.len()>96 {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"a valid symbol is required"})));
+    }
+    let limit=q.limit.unwrap_or(500).clamp(1,1000);
+    let mut source_filter=doc!{"symbol":&symbol};
+    if let Some(venue)=q.venue.as_deref(){source_filter.insert("venue",venue);}
+    let mut observation_filter=source_filter.clone(); observation_filter.insert("record_type","observation");
+    let mut relation_filter=source_filter.clone(); relation_filter.insert("record_type","relation_edge");
+    let mut truncated_filter=observation_filter.clone(); truncated_filter.insert("relation_edges_truncated",true);
+    let options=FindOptions::builder().sort(doc!{"event_time_ms":1,"record_id":1}).limit(limit+1).build();
+    let mut cursor=match s.set_ledger_records.find(observation_filter.clone(),Some(options)).await {
+        Ok(cursor)=>cursor,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable observation reconstruction query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable observation ledger unavailable","symbol":symbol})));}
+    };
+    let mut events=Vec::<MarketEvent>::new();
+    let mut invalid_observations=0usize;
+    let mut hash_mismatches=0usize;
+    let mut scanned=0usize;
+    let mut truncated=false;
+    while let Some(record)=match cursor.try_next().await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable observation reconstruction cursor failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable observation ledger read failed","symbol":symbol})));}
+    } {
+        scanned+=1;
+        if scanned>limit as usize {truncated=true;break;}
+        let source=match record.get_document("source_event") {
+            Ok(document)=>document.clone(),
+            Err(_)=>{invalid_observations+=1;continue;},
+        };
+        let event=match mongodb::bson::from_document::<MarketEvent>(source) {
+            Ok(event) if validate_event(&event).is_ok()=>event,
+            _=>{invalid_observations+=1;continue;},
+        };
+        let expected_hash=match set_ledger::source_hash(&event) {
+            Ok(hash)=>hash,
+            Err(error)=>{tracing::error!(error=%error,"durable source hash calculation failed");
+                return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"source hash calculation failed"})));}
+        };
+        if record.get_str("source_event_hash_sha256").ok()!=Some(expected_hash.as_str()) {
+            // Never let altered evidence silently influence a reconstructed set.
+            hash_mismatches+=1;
+            continue;
+        }
+        events.push(event);
+    }
+    let observation_count=match s.set_ledger_records.count_documents(observation_filter.clone(),None).await {
+        Ok(count)=>count,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable observation count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable observation count unavailable"})));}
+    };
+    let source_count=match s.events.count_documents(source_filter.clone(),None).await {
+        Ok(count)=>count,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"raw source event count failed during reconstruction");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"raw source event count unavailable"})));}
+    };
+    let relation_count=match s.set_ledger_records.count_documents(relation_filter.clone(),None).await {
+        Ok(count)=>count,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable relation count failed during reconstruction");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable relation count unavailable"})));}
+    };
+    let truncated_relation_observations=match s.set_ledger_records.count_documents(truncated_filter.clone(),None).await {
+        Ok(count)=>count,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"relation coverage count failed during reconstruction");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"relation coverage count unavailable"})));}
+    };
+    let projection=set_ledger::build(&symbol,&events,invalid_observations+hash_mismatches,limit as usize,truncated);
+    let mut response=serde_json::to_value(projection).unwrap_or_default();
+    if let Some(object)=response.as_object_mut() {
+        object.insert("reconstruction_source".into(),serde_json::json!("mongodb.set_relation_ledger.observation.source_event"));
+        object.insert("durable_observation_count".into(),serde_json::json!(observation_count));
+        object.insert("durable_relation_record_count".into(),serde_json::json!(relation_count));
+        object.insert("truncated_relation_observations".into(),serde_json::json!(truncated_relation_observations));
+        object.insert("relation_coverage_complete".into(),serde_json::json!(truncated_relation_observations==0));
+        object.insert("raw_source_event_count".into(),serde_json::json!(source_count));
+        object.insert("observations_scanned".into(),serde_json::json!(events.len()+invalid_observations+hash_mismatches));
+        object.insert("invalid_observations".into(),serde_json::json!(invalid_observations));
+        object.insert("source_hash_mismatches".into(),serde_json::json!(hash_mismatches));
+        object.insert("observation_scan_complete".into(),serde_json::json!(!truncated && events.len()+invalid_observations+hash_mismatches==observation_count as usize));
+        object.insert("coverage_complete".into(),serde_json::json!(!truncated && invalid_observations==0 && hash_mismatches==0 && observation_count==source_count && truncated_relation_observations==0));
+        object.insert("note".into(),serde_json::json!("Sets and relation summaries were reconstructed from durable observation records. Persisted relation edges remain separately auditable; this projection does not authorize decisions or orders."));
+    }
+    (StatusCode::OK,Json(response))
+}
+pub(crate) async fn get_set_ledger(State(s):State<AppState>,Query(q):Query<HistoryQuery>)->impl IntoResponse {
+    let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
+    if symbol.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"symbol is required"})));
+    }
+    let limit=q.limit.unwrap_or(500).clamp(1,1000);
+    let mut source_filter=doc!{"symbol":&symbol};
+    if let Some(venue)=q.venue.as_deref(){source_filter.insert("venue",venue);}
+    let mut relation_filter=source_filter.clone(); relation_filter.insert("record_type","relation_edge");
+    let mut observation_filter=source_filter.clone(); observation_filter.insert("record_type","observation");
+    let mut truncated_filter=source_filter.clone(); truncated_filter.insert("relation_scan_truncated",true);
+    let options=FindOptions::builder().sort(doc!{"ts_ms":-1,"event_id":-1,"venue":-1}).limit(limit + 1).build();
+    let mut cursor=match s.events.find(source_filter.clone(),Some(options)).await {
+        Ok(cursor)=>cursor,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"set ledger event query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"set ledger evidence unavailable","symbol":symbol}))); }
+    };
+    let mut events=Vec::new();
+    let mut skipped_invalid_events=0usize;
+    let mut scanned_documents=0usize;
+    let mut universe_truncated=false;
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document))=>{
+                scanned_documents += 1;
+                if scanned_documents > limit as usize { universe_truncated = true; break; }
+                document.remove("_id");
+                match mongodb::bson::from_document::<MarketEvent>(document) {
+                    Ok(event) if validate_event(&event).is_ok()=>events.push(event),
+                    Ok(_)=>skipped_invalid_events+=1,
+                    Err(error)=>{skipped_invalid_events+=1;tracing::warn!(error=%error,symbol=%symbol,"skipping malformed event in set ledger");}
+                }
+            }
+            Ok(None)=>break,
+            Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"set ledger event cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"set ledger evidence read failed","symbol":symbol}))); }
+        }
+    }
+    events.reverse();
+    let ledger=set_ledger::build(&symbol,&events,skipped_invalid_events,limit as usize,universe_truncated);
+    let mut response=serde_json::to_value(ledger).unwrap_or_default();
+    let durable_count=match s.set_ledger_records.count_documents(source_filter.clone(),None).await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable ledger count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable set ledger unavailable","symbol":symbol}))); }
+    };
+    let relation_count=match s.set_ledger_records.count_documents(relation_filter.clone(),None).await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable relation count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable relation ledger unavailable","symbol":symbol}))); }
+    };
+    let source_event_count=match s.events.count_documents(source_filter.clone(),None).await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable history source count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable history source count unavailable","symbol":symbol}))); }
+    };
+    let observation_count=match s.set_ledger_records.count_documents(observation_filter.clone(),None).await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable history observation count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable history observation count unavailable","symbol":symbol}))); }
+    };
+    let durable_history_complete=source_event_count==observation_count;
+    let truncated_relation_scans=match s.set_ledger_records.count_documents(truncated_filter.clone(),None).await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable relation coverage count failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable relation coverage count unavailable","symbol":symbol}))); }
+    };
+    let record_options=FindOptions::builder().sort(doc!{"event_time_ms":-1,"record_type":1}).limit(limit as i64).build();
+    let mut record_cursor=match s.set_ledger_records.find(source_filter.clone(),Some(record_options)).await {
+        Ok(cursor)=>cursor,
+        Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable ledger records query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable ledger records unavailable","symbol":symbol}))); }
+    };
+    let mut durable_records=Vec::new();
+    loop {
+        match record_cursor.try_next().await {
+            Ok(Some(mut document))=>{document.remove("_id");durable_records.push(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default());}
+            Ok(None)=>break,
+            Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable ledger cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable ledger read failed","symbol":symbol}))); }
+        }
+    }
+    if let Some(object)=response.as_object_mut() {
+        object.insert("persistence".into(),serde_json::json!("append_only_mongodb_records_for_ingested_events"));
+        object.insert("durable_record_count".into(),serde_json::json!(durable_count));
+        object.insert("durable_relation_count".into(),serde_json::json!(relation_count));
+        object.insert("durable_records".into(),serde_json::Value::Array(durable_records));
+        object.insert("source_event_count".into(),serde_json::json!(source_event_count));
+        object.insert("durable_observation_count".into(),serde_json::json!(observation_count));
+        object.insert("truncated_relation_scans".into(),serde_json::json!(truncated_relation_scans));
+        object.insert("relation_coverage_complete".into(),serde_json::json!(truncated_relation_scans==0));
+        object.insert("durable_history_complete".into(),serde_json::json!(durable_history_complete));
+        object.insert("durable_history_note".into(),serde_json::json!(if durable_history_complete {
+            "Every raw source event has an observation record. Check relation_scan_truncated on records for bounded-neighbour coverage."
+        } else {
+            "Historical source events remain without observation records; run the authenticated resumable backfill and then audit integrity."
+        }));
+    }
+    (StatusCode::OK,Json(response))
+}
+pub(crate) async fn get_vector_history(State(s):State<AppState>,Query(q):Query<HistoryQuery>)->impl IntoResponse {
+    let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into()).trim().to_ascii_uppercase();
+    if symbol.is_empty() || symbol.len()>96 {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid instrument symbol"})));
+    }
+    if let Some(at_ms)=q.at_ms {
+        if at_ms<=0 {
+            return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"at_ms must be a positive Unix timestamp in milliseconds"})));
+        }
+        let mut filter=doc!{"symbol":&symbol,"strategy_key":"qoin-vector-baseline","window_end_ms":{"$lte":at_ms}};
+        if let Some(venue)=q.venue.as_deref(){filter.insert("venue",venue);}
+        let options=FindOneOptions::builder().sort(doc!{"window_end_ms":-1}).build();
+        return match s.state_paced_decisions.find_one(filter,Some(options)).await {
+            Ok(Some(mut document))=>{
+                document.remove("_id");
+                (StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default()))
+            }
+            Ok(None)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({
+                "error":"no state-paced decision exists at or before this timestamp",
+                "symbol":symbol,"at_ms":at_ms
+            }))),
+            Err(error)=>{
+                tracing::error!(%error,"historical state-paced decision lookup failed");
+                (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"historical decision storage unavailable"})))
+            }
+        };
+    }
+    let limit=q.limit.unwrap_or(120).clamp(1,500);
+    let mut filter=doc!{"symbol":&symbol,"strategy_key":"qoin-vector-baseline"};
+    if let Some(venue)=q.venue.as_deref(){filter.insert("venue",venue);}
+    let options=FindOptions::builder().sort(doc!{"window_end_ms":-1}).limit(limit).build();
+    let mut cursor=match s.state_paced_decisions.find(filter,Some(options)).await {
+        Ok(cursor)=>cursor,
+        Err(error)=>{
+            tracing::error!(error=%error,"state-paced decision history query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision history unavailable","symbol":symbol})));
+        }
+    };
+    let mut items=Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(mut document))=>{
+                document.remove("_id");
+                items.push(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default());
+            }
+            Ok(None)=>break,
+            Err(error)=>{
+                tracing::error!(error=%error,"state-paced decision history cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"decision history read failed","symbol":symbol})));
+            }
+        }
+    }
+    items.reverse();
+    (StatusCode::OK,Json(serde_json::json!({"symbol":symbol,"items":items,"count":items.len(),"limit":limit})))
+}
+async fn fetch_registry_json(
+    client: &reqwest::Client,
+    url: &str,
+    query: &[(&str, &str)],
+    max_bytes: usize,
+) -> Result<serde_json::Value, String> {
+    let response = client.get(url).query(query).send().await
+        .map_err(|error| format!("provider request failed: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("provider returned HTTP {}", status.as_u16()));
+    }
+    if response.content_length().is_some_and(|length| length > max_bytes as u64) {
+        return Err("provider response exceeded the registry size limit".into());
+    }
+    let bytes = response.bytes().await
+        .map_err(|error| format!("provider response read failed: {error}"))?;
+    if bytes.len() > max_bytes {
+        return Err("provider response exceeded the registry size limit".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "provider returned invalid JSON".into())
+}
+
+pub(crate) async fn build_instrument_registry() -> serde_json::Value {
+    use std::{sync::OnceLock, time::Instant};
+    static REGISTRY_CACHE: OnceLock<tokio::sync::Mutex<Option<(Instant, serde_json::Value)>>> = OnceLock::new();
+    let cache = REGISTRY_CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
+    let mut cached = cache.lock().await;
+    if let Some((created_at, payload)) = cached.as_ref() {
+        if created_at.elapsed() < std::time::Duration::from_secs(300) {
+            return payload.clone();
+        }
+    }
+
+    let finnhub_key = env::var("FINNHUB_API_KEY").unwrap_or_default();
+    let binance_enabled = stream_enabled("QOIN_BINANCE_STREAM_ENABLED", true);
+    let binance_coinm_enabled = stream_enabled("QOIN_BINANCE_COINM_STREAM_ENABLED", true);
+    let binance_options_enabled = stream_enabled("QOIN_BINANCE_OPTIONS_STREAM_ENABLED", true);
+    let mut items = serde_json::json!([
+      {"symbol":"BTC/USD","engine_symbol":"BTCUSDT","name":"Bitcoin","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"Bitcoin perpetual · USDT quote","quote_currency":"USDT"},
+      {"symbol":"ETH/USD","engine_symbol":"ETHUSDT","name":"Ethereum","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"Ether perpetual · USDT quote","quote_currency":"USDT"},
+      {"symbol":"BTC/USD","engine_symbol":"BTCUSD_COINBASE","name":"Bitcoin","asset_class":"Crypto","venue":"Coinbase Advanced Trade","venue_id":"coinbase_advanced_trade","provider":"Coinbase public market stream","description":"Bitcoin spot · USD quote","quote_currency":"USD"},
+      {"symbol":"ETH/USD","engine_symbol":"ETHUSD_COINBASE","name":"Ethereum","asset_class":"Crypto","venue":"Coinbase Advanced Trade","venue_id":"coinbase_advanced_trade","provider":"Coinbase public market stream","description":"Ether spot · USD quote","quote_currency":"USD"},
+      {"symbol":"SOL/USD","engine_symbol":"SOLUSD_COINBASE","name":"Solana","asset_class":"Crypto","venue":"Coinbase Advanced Trade","venue_id":"coinbase_advanced_trade","provider":"Coinbase public market stream","description":"Solana spot · USD quote","quote_currency":"USD"},
+      {"symbol":"BTC/USD","engine_symbol":"BTCUSD_KRAKEN","name":"Bitcoin","asset_class":"Crypto","venue":"Kraken Spot","venue_id":"kraken_spot","provider":"Kraken public market stream","description":"Bitcoin spot · USD quote","quote_currency":"USD"},
+      {"symbol":"ETH/USD","engine_symbol":"ETHUSD_KRAKEN","name":"Ethereum","asset_class":"Crypto","venue":"Kraken Spot","venue_id":"kraken_spot","provider":"Kraken public market stream","description":"Ether spot · USD quote","quote_currency":"USD"},
+      {"symbol":"SOL/USD","engine_symbol":"SOLUSD_KRAKEN","name":"Solana","asset_class":"Crypto","venue":"Kraken Spot","venue_id":"kraken_spot","provider":"Kraken public market stream","description":"Solana spot · USD quote","quote_currency":"USD"},
+      {"symbol":"SOL/USD","engine_symbol":"SOLUSDT","name":"Solana","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"Solana perpetual · USDT quote","quote_currency":"USDT"},
+      {"symbol":"BNB/USD","engine_symbol":"BNBUSDT","name":"BNB","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"BNB perpetual · USDT quote","quote_currency":"USDT"},
+      {"symbol":"XRP/USD","engine_symbol":"XRPUSDT","name":"XRP","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"XRP perpetual · USDT quote","quote_currency":"USDT"},
+      {"symbol":"DOGE/USD","engine_symbol":"DOGEUSDT","name":"Dogecoin","asset_class":"Crypto","venue":"Binance USD-M","venue_id":"binance_usdm","provider":"Binance public market stream","description":"Dogecoin perpetual · USDT quote","quote_currency":"USDT"},
+      {"symbol":"AAPL","engine_symbol":"AAPL","name":"Apple","asset_class":"Equities","venue":"NASDAQ","venue_id":"finnhub","provider":"Finnhub","description":"Apple Inc. · common stock","quote_currency":"USD"},
+      {"symbol":"MSFT","engine_symbol":"MSFT","name":"Microsoft","asset_class":"Equities","venue":"NASDAQ","venue_id":"finnhub","provider":"Finnhub","description":"Microsoft Corporation · common stock","quote_currency":"USD"},
+      {"symbol":"NVDA","engine_symbol":"NVDA","name":"NVIDIA","asset_class":"Equities","venue":"NASDAQ","venue_id":"finnhub","provider":"Finnhub","description":"NVIDIA Corporation · common stock","quote_currency":"USD"},
+      {"symbol":"AMZN","engine_symbol":"AMZN","name":"Amazon","asset_class":"Equities","venue":"NASDAQ","venue_id":"finnhub","provider":"Finnhub","description":"Amazon.com Inc. · common stock","quote_currency":"USD"},
+      {"symbol":"GOOGL","engine_symbol":"GOOGL","name":"Alphabet","asset_class":"Equities","venue":"NASDAQ","venue_id":"finnhub","provider":"Finnhub","description":"Alphabet Inc. · Class A","quote_currency":"USD"},
+      {"symbol":"META","engine_symbol":"META","name":"Meta Platforms","asset_class":"Equities","venue":"NASDAQ","venue_id":"finnhub","provider":"Finnhub","description":"Meta Platforms Inc. · common stock","quote_currency":"USD"},
+      {"symbol":"TSLA","engine_symbol":"TSLA","name":"Tesla","asset_class":"Equities","venue":"NASDAQ","venue_id":"finnhub","provider":"Finnhub","description":"Tesla Inc. · common stock","quote_currency":"USD"},
+      {"symbol":"EUR/USD","engine_symbol":"OANDA:EUR_USD","name":"Euro / US Dollar","asset_class":"FX","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Major FX pair","quote_currency":"USD"},
+      {"symbol":"GBP/USD","engine_symbol":"OANDA:GBP_USD","name":"Pound / US Dollar","asset_class":"FX","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Major FX pair","quote_currency":"USD"},
+      {"symbol":"USD/JPY","engine_symbol":"OANDA:USD_JPY","name":"US Dollar / Yen","asset_class":"FX","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Major FX pair","quote_currency":"JPY"},
+      {"symbol":"AUD/USD","engine_symbol":"OANDA:AUD_USD","name":"Australian Dollar / US Dollar","asset_class":"FX","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Major FX pair","quote_currency":"USD"},
+      {"symbol":"SPX500","engine_symbol":"OANDA:SPX500_USD","name":"S&P 500","asset_class":"Indices","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"US large-cap equity index CFD reference","quote_currency":"USD"},
+      {"symbol":"NAS100","engine_symbol":"OANDA:NAS100_USD","name":"NASDAQ 100","asset_class":"Indices","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"US technology-heavy equity index reference","quote_currency":"USD"},
+      {"symbol":"US30","engine_symbol":"OANDA:US30_USD","name":"Dow Jones 30","asset_class":"Indices","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"US blue-chip equity index reference","quote_currency":"USD"},
+      {"symbol":"GER40","engine_symbol":"OANDA:DE30_EUR","name":"DAX 40","asset_class":"Indices","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"German equity index reference","quote_currency":"EUR"},
+      {"symbol":"XAU/USD","engine_symbol":"OANDA:XAU_USD","name":"Gold","asset_class":"Commodities","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Gold spot reference","quote_currency":"USD"},
+      {"symbol":"XAG/USD","engine_symbol":"OANDA:XAG_USD","name":"Silver","asset_class":"Commodities","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Silver spot reference","quote_currency":"USD"},
+      {"symbol":"WTI","engine_symbol":"OANDA:WTICO_USD","name":"WTI Crude Oil","asset_class":"Commodities","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"US crude oil reference","quote_currency":"USD"},
+      {"symbol":"BRENT","engine_symbol":"OANDA:BCO_USD","name":"Brent Crude","asset_class":"Commodities","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Brent crude oil reference","quote_currency":"USD"},
+      {"symbol":"NATGAS","engine_symbol":"OANDA:NATGAS_USD","name":"Natural Gas","asset_class":"Commodities","venue":"OANDA","venue_id":"finnhub","provider":"Finnhub","description":"Natural gas reference","quote_currency":"USD"}
+    ]).as_array().cloned().unwrap_or_default();
+
+    let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(8))
+        .build().ok();
+    let mut provider_status = serde_json::json!({
+        "finnhub_stocks": if finnhub_key.trim().is_empty() {"not_configured"} else {"pending"},
+        "finnhub_forex": if finnhub_key.trim().is_empty() {"not_configured"} else {"pending"},
+        "binance_usdm": "pending",
+        "binance_coinm": "pending",
+        "binance_options": "pending"
+    });
+
+    if let Some(client) = http.as_ref() {
+        let (stock_result, exchanges_result, usdm_result, coinm_result, options_result) = tokio::join!(
+            async {
+                if finnhub_key.trim().is_empty() { return Ok(serde_json::Value::Null); }
+                fetch_registry_json(client, "https://finnhub.io/api/v1/stock/symbol",
+                    &[("exchange", "US"), ("token", finnhub_key.as_str())], 24 * 1024 * 1024).await
+            },
+            async {
+                if finnhub_key.trim().is_empty() { return Ok(serde_json::Value::Null); }
+                fetch_registry_json(client, "https://finnhub.io/api/v1/forex/exchange",
+                    &[("token", finnhub_key.as_str())], 256 * 1024).await
+            },
+            fetch_registry_json(client, "https://fapi.binance.com/fapi/v1/exchangeInfo", &[], 16 * 1024 * 1024),
+            fetch_registry_json(client, "https://dapi.binance.com/dapi/v1/exchangeInfo", &[], 16 * 1024 * 1024),
+            fetch_registry_json(client, "https://eapi.binance.com/eapi/v1/exchangeInfo", &[], 16 * 1024 * 1024)
+        );
+
+        if !finnhub_key.trim().is_empty() {
+            match stock_result {
+                Ok(payload) => {
+                    if let Some(rows) = payload.as_array() {
+                        let mut added = 0usize;
+                        for row in rows {
+                            let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("").trim();
+                            let kind = row.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                            if symbol.is_empty() || symbol.len() > 48
+                                || !kind.eq_ignore_ascii_case("Common Stock") {
+                                continue;
+                            }
+                            let name = row.get("description").and_then(|v| v.as_str()).unwrap_or(symbol);
+                            let venue = row.get("mic").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or("US listed");
+                            let currency = row.get("currency").and_then(|v| v.as_str()).unwrap_or("USD");
+                            items.push(serde_json::json!({
+                                "symbol": row.get("displaySymbol").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(symbol),
+                                "engine_symbol": symbol, "name": name, "asset_class": "Equities",
+                                "venue": venue, "venue_id": "finnhub", "provider": "Finnhub symbol catalogue",
+                                "provider_status": "catalogue_available", "description": format!("{kind} · {name}"),
+                                "quote_currency": currency
+                            }));
+                            added += 1;
+                        }
+                        provider_status["finnhub_stocks"] = serde_json::json!({"status":"ok","count":added});
+                    } else {
+                        provider_status["finnhub_stocks"] = serde_json::json!({"status":"invalid_response"});
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(error=%error, "Finnhub stock symbol catalogue unavailable");
+                    provider_status["finnhub_stocks"] = serde_json::json!({"status":"unavailable","message":error});
+                }
+            }
+
+            let exchange_names = match exchanges_result {
+                Ok(payload) => payload.as_array().cloned().unwrap_or_default().into_iter()
+                    .filter_map(|value| value.as_str().map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned))
+                    .take(12).collect::<Vec<_>>(),
+                Err(error) => {
+                    tracing::warn!(error=%error, "Finnhub FX exchange catalogue unavailable");
+                    provider_status["finnhub_forex"] = serde_json::json!({"status":"unavailable","message":error});
+                    Vec::new()
+                }
+            };
+            let forex_results = futures_util::future::join_all(exchange_names.iter().map(|exchange| {
+                let finnhub_key = finnhub_key.clone();
+                async move {
+                    let result = fetch_registry_json(client, "https://finnhub.io/api/v1/forex/symbol",
+                        &[("exchange", exchange.as_str()), ("token", finnhub_key.as_str())], 4 * 1024 * 1024).await;
+                    (exchange.clone(), result)
+                }
+            })).await;
+            let mut forex_count = 0usize;
+            let mut forex_failures = Vec::new();
+            if exchange_names.is_empty() && provider_status["finnhub_forex"].as_str() == Some("pending") {
+                forex_failures.push("provider returned no supported exchanges".to_owned());
+            }
+            for (exchange, result) in forex_results {
+                match result {
+                    Ok(payload) => {
+                        if let Some(rows) = payload.as_array() {
+                            for row in rows {
+                                let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("").trim();
+                                if symbol.is_empty() || symbol.len() > 64 { continue; }
+                                let display = row.get("displaySymbol").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(symbol);
+                                let name = row.get("description").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(display);
+                                let quote = display.split('/').nth(1).unwrap_or("USD");
+                                items.push(serde_json::json!({
+                                    "symbol": display, "engine_symbol": symbol, "name": name, "asset_class": "FX",
+                                    "venue": exchange, "venue_id": "finnhub", "provider": "Finnhub FX symbol catalogue",
+                                    "provider_status": "catalogue_available", "description": format!("Spot FX · {exchange}"),
+                                    "quote_currency": quote
+                                }));
+                                forex_count += 1;
+                            }
+                        } else {
+                            forex_failures.push(format!("{exchange}: invalid response"));
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(exchange, error=%error, "Finnhub FX symbol catalogue unavailable");
+                        forex_failures.push(format!("{exchange}: {error}"));
+                    }
+                }
+            }
+            if provider_status["finnhub_forex"].as_str() == Some("pending") || !forex_failures.is_empty() {
+                provider_status["finnhub_forex"] = if forex_failures.is_empty() {
+                    serde_json::json!({"status":"ok","count":forex_count})
+                } else {
+                    serde_json::json!({"status":"partial","count":forex_count,"errors":forex_failures})
+                };
+            }
+        }
+
+        for (venue_id, status_key, result) in [
+            ("binance_usdm", "binance_usdm", usdm_result),
+            ("binance_coinm", "binance_coinm", coinm_result),
+        ] {
+            match result {
+                Ok(payload) => {
+                    if let Some(rows) = payload.get("symbols").and_then(|v| v.as_array()) {
+                        let mut added = 0usize;
+                        for row in rows {
+                            if row.get("status").and_then(|v| v.as_str()) != Some("TRADING") { continue; }
+                            let contract_type = row.get("contractType").and_then(|v| v.as_str()).unwrap_or("");
+                            if !["PERPETUAL", "CURRENT_QUARTER", "NEXT_QUARTER"].contains(&contract_type) { continue; }
+                            let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("");
+                            let base = row.get("baseAsset").and_then(|v| v.as_str()).unwrap_or("");
+                            let quote = row.get("quoteAsset").and_then(|v| v.as_str()).unwrap_or("");
+                            if symbol.is_empty() || base.is_empty() || quote.is_empty() { continue; }
+                            let margin = row.get("marginAsset").and_then(|v| v.as_str()).unwrap_or(quote);
+                            let expiry_ts_ms = row.get("deliveryDate").and_then(|v| v.as_i64()).filter(|value| *value > 0);
+                            let filters = row.get("filters").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                            let filter_value = |filter_type: &str, field: &str| filters.iter()
+                                .find(|filter| filter.get("filterType").and_then(|v| v.as_str()) == Some(filter_type))
+                                .and_then(|filter| filter.get(field)).and_then(|v| v.as_str());
+                            let tick_size = filter_value("PRICE_FILTER", "tickSize").unwrap_or("");
+                            let quantity_step = filter_value("LOT_SIZE", "stepSize").unwrap_or("");
+                            let contract_size = row.get("contractSize").and_then(|v| v.as_str()).unwrap_or("1");
+                            let display = if contract_type == "PERPETUAL" { format!("{base}/{quote} PERP") } else { format!("{base}/{quote} {contract_type}") };
+                            items.push(serde_json::json!({
+                                "symbol": display, "engine_symbol": symbol, "name": format!("{base} {contract_type}"),
+                                "asset_class": "Derivatives", "venue": if venue_id == "binance_usdm" {"Binance USD-M"} else {"Binance COIN-M"},
+                                "venue_id": venue_id, "provider": "Binance public exchangeInfo",
+                                "provider_status": "catalogue_available",
+                                "description": format!("{contract_type} futures contract · {margin} margined"),
+                                "quote_currency": quote, "base_currency": base, "settlement_currency": margin,
+                                "contract_type": contract_type, "contract_multiplier": contract_size,
+                                "tick_size": tick_size, "quantity_step": quantity_step,
+                                "expiry_ts_ms": expiry_ts_ms
+                            }));
+                            added += 1;
+                        }
+                        provider_status[status_key] = serde_json::json!({"status":"ok","count":added});
+                    } else {
+                        provider_status[status_key] = serde_json::json!({"status":"invalid_response"});
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(venue_id, error=%error, "Binance derivatives catalogue unavailable");
+                    provider_status[status_key] = serde_json::json!({"status":"unavailable","message":error});
+                }
+            }
+        }
+
+        match options_result {
+            Ok(payload) => {
+                if let Some(rows) = payload.get("optionSymbols").and_then(|v| v.as_array()) {
+                    let mut added = 0usize;
+                    for row in rows {
+                        if row.get("status").and_then(|v| v.as_str()) != Some("TRADING") { continue; }
+                        let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("");
+                        let underlying = row.get("underlying").and_then(|v| v.as_str()).unwrap_or("");
+                        let quote = row.get("quoteAsset").and_then(|v| v.as_str()).unwrap_or("USDT");
+                        let side = row.get("side").and_then(|v| v.as_str()).unwrap_or("");
+                        let strike = row.get("strikePrice").and_then(|v| v.as_str()).unwrap_or("");
+                        let Some(expiry_ts_ms) = row.get("expiryDate").and_then(|v| v.as_i64()) else { continue; };
+                        if symbol.is_empty() || underlying.is_empty() || !["CALL", "PUT"].contains(&side) {
+                            continue;
+                        }
+                        let base = underlying.strip_suffix(quote).unwrap_or(underlying);
+                        let contract_type = row.get("contractType").and_then(|v| v.as_str()).unwrap_or("CRYPTO_OPTIONS");
+                        items.push(serde_json::json!({
+                            "symbol": symbol, "engine_symbol": symbol, "name": format!("{base} {side} {strike}"),
+                            "asset_class": "Derivatives", "venue": "Binance Options", "venue_id": "binance_options",
+                            "provider": "Binance public options exchangeInfo", "provider_status": "catalogue_available",
+                            "description": format!("{contract_type} {side} option · strike {strike} · expiry {expiry_ts_ms}"),
+                            "quote_currency": quote, "underlying": underlying, "expiry_ts_ms": expiry_ts_ms,
+                            "strike_price": strike, "option_right": side, "contract_type": contract_type,
+                            "base_currency": base, "settlement_currency": quote,
+                            "contract_multiplier": "1", "tick_size": "0.00000001", "quantity_step": "0.00000001"
+                        }));
+                        added += 1;
+                    }
+                    provider_status["binance_options"] = serde_json::json!({"status":"ok","count":added});
+                } else {
+                    provider_status["binance_options"] = serde_json::json!({"status":"invalid_response"});
+                }
+            }
+            Err(error) => {
+                tracing::warn!(error=%error, "Binance options catalogue unavailable");
+                provider_status["binance_options"] = serde_json::json!({"status":"unavailable","message":error});
+            }
+        }
+    } else {
+        provider_status["binance_usdm"] = serde_json::json!({"status":"http_client_unavailable"});
+        provider_status["binance_coinm"] = serde_json::json!({"status":"http_client_unavailable"});
+        provider_status["binance_options"] = serde_json::json!({"status":"http_client_unavailable"});
+        if !finnhub_key.trim().is_empty() {
+            provider_status["finnhub_stocks"] = serde_json::json!({"status":"http_client_unavailable"});
+            provider_status["finnhub_forex"] = serde_json::json!({"status":"http_client_unavailable"});
+        }
+    }
+
+    for row in &mut items {
+        let venue_id = row.get("venue_id").and_then(|v| v.as_str()).unwrap_or_default();
+        if venue_id == "coinbase_advanced_trade" {
+            let enabled = stream_enabled("QOIN_COINBASE_STREAM_ENABLED", true);
+            row["provider_status"] = serde_json::json!(if enabled {"public_stream_enabled"} else {"stream_disabled"});
+        } else if venue_id == "kraken_spot" {
+            let enabled = stream_enabled("QOIN_KRAKEN_STREAM_ENABLED", true);
+            row["provider_status"] = serde_json::json!(if enabled {"public_stream_enabled"} else {"stream_disabled"});
+        } else if venue_id == "binance_usdm" {
+            row["provider_status"] = serde_json::json!(if binance_enabled {"catalogue_available_stream_configurable"} else {"stream_disabled"});
+        } else if venue_id == "binance_coinm" {
+            row["provider_status"] = serde_json::json!(if binance_coinm_enabled {"catalogue_available_stream_configurable"} else {"stream_disabled"});
+        } else if venue_id == "binance_options" {
+            row["provider_status"] = serde_json::json!(if binance_options_enabled {"catalogue_available_stream_configurable"} else {"stream_disabled"});
+        } else if venue_id == "finnhub" && row.get("provider_status").and_then(|v| v.as_str()) != Some("catalogue_available") {
+            row["provider_status"] = serde_json::json!(if finnhub_key.trim().is_empty() {"seed_only_requires_FINNHUB_API_KEY"} else {"provider_key_configured"});
+        }
+    }
+    let count = items.len();
+    let payload = serde_json::json!({
+        "source":"Qoin multi-provider instrument registry",
+        "providers":provider_status,
+        "items":items,
+        "count":count,
+        "generated_at":chrono::Utc::now().to_rfc3339()
+    });
+    *cached = Some((Instant::now(), payload.clone()));
+    payload
+}
+
+
+
+fn canonical_definition_from_registry_item(
+    item: &serde_json::Value,
+) -> Option<crate::market_instrument::InstrumentDefinition> {
+    use rust_decimal::Decimal;
+    use std::str::FromStr;
+    use crate::market_instrument::{InstrumentDefinition, MarketClass, OptionRight, SettlementType};
+    let text = |key: &str| item.get(key).and_then(serde_json::Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    let asset_class = text("asset_class")?;
+    let venue_id = text("venue_id")?;
+    let native_symbol = text("engine_symbol")?;
+    let quote_currency = text("quote_currency")?.to_ascii_uppercase();
+    let settlement_currency = text("settlement_currency").unwrap_or(&quote_currency).to_ascii_uppercase();
+    let decimal = |key: &str| text(key).and_then(|value| Decimal::from_str(value).ok()).filter(|value| *value > Decimal::ZERO);
+    let contract_multiplier = decimal("contract_multiplier").unwrap_or(Decimal::ONE);
+    let (market_class, base_currency, underlying_instrument_id, expiry_ts_ms, strike_price, option_right, settlement_type) =
+        match asset_class {
+            "FX" => {
+                let pair = text("symbol")?.split('/').collect::<Vec<_>>();
+                if pair.len() != 2 { return None; }
+                (MarketClass::Forex, Some(pair[0].to_ascii_uppercase()), None, None, None, None, None)
+            }
+            "Equities" => (MarketClass::Equity, None, None, None, None, None, None),
+            "Derivatives" => {
+                let contract_type = text("contract_type")?;
+                let base = text("base_currency")?.to_ascii_uppercase();
+                let underlying = text("underlying").map(str::to_owned)
+                    .unwrap_or_else(|| format!("{base}{quote_currency}"));
+                if contract_type == "CRYPTO_OPTIONS" || text("option_right").is_some() {
+                    let right = match text("option_right")? {
+                        "CALL" => OptionRight::Call, "PUT" => OptionRight::Put, _ => return None,
+                    };
+                    let expiry = item.get("expiry_ts_ms").and_then(serde_json::Value::as_i64).filter(|v| *v > 0)?;
+                    let strike = decimal("strike_price")?;
+                    (MarketClass::Option, Some(base), Some(format!("{venue_id}:{underlying}")),
+                        Some(expiry), Some(strike), Some(right), Some(SettlementType::Cash))
+                } else if contract_type == "PERPETUAL" {
+                    (MarketClass::PerpetualSwap, Some(base), Some(format!("{venue_id}:{underlying}")),
+                        None, None, None, Some(SettlementType::Cash))
+                } else {
+                    let expiry = item.get("expiry_ts_ms").and_then(serde_json::Value::as_i64).filter(|v| *v > 0)?;
+                    (MarketClass::Future, Some(base), Some(format!("{venue_id}:{underlying}")),
+                        Some(expiry), None, None, Some(SettlementType::Cash))
+                }
+            }
+            _ => return None,
+        };
+    let tick_size = decimal("tick_size").or_else(|| match market_class {
+        MarketClass::Forex if quote_currency == "JPY" => Some(Decimal::new(1, 3)),
+        MarketClass::Forex => Some(Decimal::new(1, 5)),
+        MarketClass::Equity => Some(Decimal::new(1, 2)),
+        _ => None,
+    })?;
+    let quantity_step = decimal("quantity_step").or_else(|| match market_class {
+        MarketClass::Forex | MarketClass::Equity => Some(Decimal::ONE),
+        _ => None,
+    })?;
+    let definition = InstrumentDefinition {
+        instrument_id: format!("{venue_id}:{native_symbol}"),
+        market_class, venue_id: venue_id.to_owned(), native_symbol: native_symbol.to_owned(),
+        underlying_instrument_id, base_currency, quote_currency, settlement_currency,
+        contract_multiplier, tick_size, quantity_step, expiry_ts_ms, strike_price, option_right, settlement_type,
+    };
+    definition.validate().ok()?;
+    Some(definition)
+}
+
+pub(crate) async fn sync_registry_definitions(state: &AppState, payload: &serde_json::Value) -> (usize, usize) {
+    use futures_util::StreamExt;
+    let Some(items) = payload.get("items").and_then(serde_json::Value::as_array) else { return (0, 0); };
+    let definitions = items.iter().filter_map(canonical_definition_from_registry_item).collect::<Vec<_>>();
+    let skipped_at_normalization = items.len().saturating_sub(definitions.len());
+    let collection = state.market_instrument_definitions.clone();
+    let results = futures_util::stream::iter(definitions)
+        .map(|definition| {
+            let collection = collection.clone();
+            async move {
+                let filter = doc! { "venue_id": &definition.venue_id, "native_symbol": &definition.native_symbol };
+                let document = match mongodb::bson::to_document(&definition) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::warn!(error=%error, "registry definition serialization failed");
+                        return false;
+                    }
+                };
+                match collection.replace_one(
+                    filter, document, Some(mongodb::options::ReplaceOptions::builder().upsert(true).build()),
+                ).await {
+                    Ok(_) => true,
+                    Err(error) => {
+                        tracing::warn!(error=%error,venue=%definition.venue_id,symbol=%definition.native_symbol,
+                            "provider catalogue instrument registration failed");
+                        false
+                    }
+                }
+            }
+        })
+        .buffer_unordered(16)
+        .collect::<Vec<_>>()
+        .await;
+    let registered = results.iter().filter(|success| **success).count();
+    let failed = results.len().saturating_sub(registered);
+    (registered, skipped_at_normalization + failed)
+}
+
+/// Register or replace an explicit canonical market instrument mapping.
+/// Protected by the internal ingestion credential; this does not enable execution.
+pub(crate) async fn put_market_instrument_definition(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(definition): Json<crate::market_instrument::InstrumentDefinition>,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if let Err(error) = definition.validate() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"invalid_instrument_definition","detail":error.to_string()
+        })));
+    }
+    if crate::asset_universe::AssetClass::from_market_class(definition.market_class).is_none() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"unsupported_weight_asset_class",
+            "detail":"Only canonical Forex, equity, and derivative definitions enter the shared weight book."
+        })));
+    }
+    let filter = doc! {
+        "venue_id": &definition.venue_id,
+        "native_symbol": &definition.native_symbol,
+    };
+    let document = match mongodb::bson::to_document(&definition) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"instrument_definition_serialization_failed"}))),
+    };
+    match s.market_instrument_definitions.replace_one(
+            filter, document, Some(mongodb::options::ReplaceOptions::builder().upsert(true).build()),
+    ).await {
+        Ok(_) => (StatusCode::OK, Json(serde_json::json!({
+            "status":"registered",
+            "instrument_id":definition.instrument_id,
+            "market_class":definition.market_class,
+            "venue_id":definition.venue_id,
+            "native_symbol":definition.native_symbol,
+            "execution_enabled":false
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error,venue=%definition.venue_id,symbol=%definition.native_symbol,
+                "canonical instrument definition persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"instrument_registry_unavailable"})))
+        }
+    }
+}
+
+
+pub(crate) async fn get_asset_universe_weights(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    match state.weight_book.snapshot() {
+        Ok(mut snapshot) => {
+            let total_instruments = snapshot.instruments.len();
+            snapshot.instruments.truncate(100);
+            (StatusCode::OK, Json(serde_json::json!({
+                "status":"ok",
+                "total_instruments":total_instruments,
+                "returned_instruments":snapshot.instruments.len(),
+                "active_weighted_instruments":snapshot.active_weighted_instruments,
+                "counts_by_asset":snapshot.counts_by_asset,
+                "instruments":snapshot.instruments,
+                "persistence":"mongodb"
+            })))
+        }
+        Err(error) => {
+            tracing::error!(error=%error, "asset universe weight snapshot failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"weight_snapshot_unavailable"})))
+        }
+    }
+}
+
+pub(crate) async fn get_instruments(State(state): State<AppState>) -> impl IntoResponse {
+    let payload = build_instrument_registry().await;
+    let (registered, skipped) = sync_registry_definitions(&state, &payload).await;
+    tracing::info!(registered, skipped, "provider instrument catalogue synchronized to canonical MongoDB registry");
+    (StatusCode::OK, Json(payload))
+}
+
+pub(crate) async fn get_stock_instruments(State(state): State<AppState>) -> impl IntoResponse {
+    let mut payload = build_instrument_registry().await;
+    let (registered, skipped) = sync_registry_definitions(&state, &payload).await;
+    tracing::info!(registered, skipped, "stock instrument catalogue synchronized to canonical MongoDB registry");
+    if let Some(items) = payload.get_mut("items").and_then(serde_json::Value::as_array_mut) {
+        items.retain(|item| item.get("asset_class").and_then(|v| v.as_str()) == Some("Equities"));
+        let count = items.len();
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("source".into(), serde_json::json!("Qoin equities registry"));
+            object.insert("count".into(), serde_json::json!(count));
+        }
+    }
+    (StatusCode::OK, Json(payload))
+}
+pub(crate) async fn get_calendar()->impl IntoResponse {
+    let key=env::var("FINNHUB_API_KEY").unwrap_or_default();
+    if key.trim().is_empty() {
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "source":"Finnhub","status":"not_configured","items":[],
+            "message":"Set FINNHUB_API_KEY to load sourced economic-calendar events."
+        })));
+    }
+    let from=chrono::Utc::now().date_naive();
+    let to=from+chrono::Duration::days(7);
+    let from_text=from.format("%Y-%m-%d").to_string();
+    let to_text=to.format("%Y-%m-%d").to_string();
+    let response=match reqwest::Client::new().get("https://finnhub.io/api/v1/calendar/economic")
+        .query(&[("from",from_text.as_str()),("to",to_text.as_str()),("token",key.as_str())]).send().await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::warn!(error=%error,"Finnhub economic calendar request failed");
+            return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"source":"Finnhub","status":"provider_unavailable","items":[]}))); }
+    };
+    if !response.status().is_success() {
+        tracing::warn!(status=%response.status(),"Finnhub calendar provider returned non-success");
+        return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"source":"Finnhub","status":"provider_error","items":[]})));
+    }
+    let payload:serde_json::Value=match response.json().await {
+        Ok(value)=>value,
+        Err(_)=>return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"source":"Finnhub","status":"invalid_provider_response","items":[]})))
+    };
+    let items=payload.get("economicCalendar").and_then(|v|v.get("events")).and_then(|v|v.as_array())
+        .cloned().unwrap_or_default().into_iter().map(|event|serde_json::json!({
+            "country":event.get("country").and_then(|v|v.as_str()).unwrap_or(""),
+            "event":event.get("event").and_then(|v|v.as_str()).unwrap_or(""),
+            "impact":event.get("impact").and_then(|v|v.as_str()).unwrap_or(""),
+            "actual":event.get("actual").cloned().unwrap_or(serde_json::Value::Null),
+            "previous":event.get("prev").cloned().unwrap_or(serde_json::Value::Null),
+            "estimate":event.get("estimate").cloned().unwrap_or(serde_json::Value::Null),
+            "time":event.get("time").and_then(|v|v.as_str()).unwrap_or(""),
+            "unit":event.get("unit").and_then(|v|v.as_str()).unwrap_or("")
+        })).collect::<Vec<_>>();
+    (StatusCode::OK,Json(serde_json::json!({"source":"Finnhub economic calendar","status":"ok","from":from_text,"to":to_text,"items":items,"count":items.len()})))
+}
+pub(crate) async fn get_news(Query(query):Query<NewsQuery>)->impl IntoResponse {
+    let key=env::var("FINNHUB_API_KEY").unwrap_or_default();
+    if key.trim().is_empty() {
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "source":"Finnhub","status":"not_configured","items":[],
+            "message":"Set FINNHUB_API_KEY to load sourced live headlines. No placeholder headlines are generated."
+        })));
+    }
+    let category=query.category.unwrap_or_else(||"general".into());
+    if !["general","forex","crypto","merger"].contains(&category.as_str()) {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"category must be general, forex, crypto, or merger"})));
+    }
+    let response=match reqwest::Client::new().get("https://finnhub.io/api/v1/news")
+        .query(&[("category",category.as_str()),("token",key.as_str())]).send().await {
+        Ok(value)=>value,
+        Err(error)=>{tracing::warn!(error=%error,"Finnhub news request failed");
+            return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"source":"Finnhub","status":"provider_unavailable","items":[],"message":"News provider request failed."}))); }
+    };
+    if !response.status().is_success() {
+        let status=response.status();
+        tracing::warn!(status=%status,"Finnhub news provider returned non-success");
+        return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"source":"Finnhub","status":"provider_error","items":[],"message":"News provider rejected the request."})));
+    }
+    let payload:serde_json::Value=match response.json().await {
+        Ok(value)=>value,
+        Err(_)=>return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"source":"Finnhub","status":"invalid_provider_response","items":[]})))
+    };
+    let items=payload.as_array().cloned().unwrap_or_default().into_iter().filter_map(|item|{
+        let headline=item.get("headline")?.as_str()?.trim();
+        let url=item.get("url")?.as_str()?.trim();
+        if headline.is_empty()||!url.starts_with("https://"){return None;}
+        Some(serde_json::json!({
+            "id":item.get("id").cloned().unwrap_or(serde_json::Value::Null),
+            "headline":headline,"summary":item.get("summary").and_then(|v|v.as_str()).unwrap_or(""),
+            "source":item.get("source").and_then(|v|v.as_str()).unwrap_or("Finnhub"),
+            "url":url,"image":item.get("image").and_then(|v|v.as_str()).unwrap_or(""),
+            "published_at_ms":item.get("datetime").and_then(|v|v.as_i64()).unwrap_or(0)*1000,
+            "related":item.get("related").and_then(|v|v.as_str()).unwrap_or(""),
+            "category":item.get("category").and_then(|v|v.as_str()).unwrap_or(category.as_str())
+        }))
+    }).collect::<Vec<_>>();
+    (StatusCode::OK,Json(serde_json::json!({"source":"Finnhub","status":"ok","items":items,"count":items.len()})))
+}
+
+pub(crate) fn subscription_set(symbol: Option<String>, symbols: Option<String>) -> HashSet<String> {
+    symbols.or(symbol).unwrap_or_default().split(',').map(str::trim)
+        .filter(|v| !v.is_empty()).map(|v| v.to_ascii_uppercase()).collect()
+}
+pub(crate) async fn stream_ws(State(state): State<AppState>, Query(query): Query<StreamQuery>, ws: WebSocketUpgrade) -> impl IntoResponse {
+    let symbols = subscription_set(query.symbol, query.symbols);
+    ws.on_upgrade(move |socket| stream_connection(socket, state, symbols))
+}
+pub(crate) async fn stream_connection(mut socket: WebSocket, state: AppState, mut symbols: HashSet<String>) {
+    let hello = serde_json::json!({"type":"stream.ready","protocol_version":1,
+        "subscribed_symbols":symbols,"server_ts_ms":chrono::Utc::now().timestamp_millis(),
+        "note":"Read-only market observations and research vectors; no order execution."});
+    if socket.send(Message::Text(hello.to_string())).await.is_err() { return; }
+    let mut updates = state.stream.subscribe();
+    loop {
+        tokio::select! {
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Text(text))) => {
+                    if let Ok(command) = serde_json::from_str::<serde_json::Value>(&text) {
+                        if command.get("type").and_then(|v|v.as_str()) == Some("subscribe") {
+                            let requested = command.get("symbols").and_then(|v|v.as_array())
+                                .map(|items| items.iter().filter_map(|v|v.as_str())
+                                    .map(|v|v.trim().to_ascii_uppercase()).filter(|v|!v.is_empty()).collect::<HashSet<_>>())
+                                .or_else(||command.get("symbol").and_then(|v|v.as_str())
+                                    .map(|v|[v.trim().to_ascii_uppercase()].into_iter().collect()));
+                            if let Some(next)=requested { symbols=next;
+                                let ack=serde_json::json!({"type":"stream.subscribed","subscribed_symbols":symbols,
+                                    "server_ts_ms":chrono::Utc::now().timestamp_millis()});
+                                if socket.send(Message::Text(ack.to_string())).await.is_err(){break;}
+                            }
+                        }
+                    }
+                }
+                Some(Ok(Message::Ping(payload))) => if socket.send(Message::Pong(payload)).await.is_err(){break;},
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                _ => {}
+            },
+            update = updates.recv() => match update {
+                Ok(value) => {
+                    let symbol=value.get("symbol").and_then(|v|v.as_str()).unwrap_or_default().to_ascii_uppercase();
+                    if !symbols.is_empty() && !symbols.contains(&symbol) {continue;}
+                    if socket.send(Message::Text(value.to_string())).await.is_err(){break;}
+                }
+                Err(broadcast::error::RecvError::Lagged(missed)) => {
+                    let gap=serde_json::json!({"type":"stream.gap","missed_updates":missed,
+                        "server_ts_ms":chrono::Utc::now().timestamp_millis(),
+                        "note":"Backpressure dropped updates. Refresh REST snapshots before trusting the live view."});
+                    if socket.send(Message::Text(gap.to_string())).await.is_err(){break;}
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    }
+}
+pub(crate) fn stream_number(value: Option<&serde_json::Value>) -> Option<f64> {
+    value.and_then(|v|v.as_f64().or_else(||v.as_str().and_then(|s|s.parse::<f64>().ok())))
+}
+pub(crate) async fn submit_market_event(client: &reqwest::Client, endpoint: &str, event: &MarketEvent, provider: &str) {
+    let maintenance_token = match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
+        Ok(token) if token.len() >= 32 && !token.trim().is_empty() => token,
+        _ => {
+            tracing::error!(provider, "market event submission disabled: QOIN_LEDGER_MAINTENANCE_TOKEN is missing or too short");
+            return;
+        }
+    };
+    match client.post(endpoint)
+        .header("x-qoin-ledger-maintenance-token", maintenance_token)
+        .json(event).send().await {
+        Ok(response) if !response.status().is_success() => {
+            let status=response.status();
+            let body=response.text().await.unwrap_or_default();
+            tracing::warn!(provider=%provider,symbol=%event.symbol,event_id=%event.event_id,status=%status,
+                response=%body.chars().take(300).collect::<String>(),"provider observation rejected by engine ingestion");
+        }
+        Ok(_) => {}
+        Err(error) => tracing::warn!(provider=%provider,symbol=%event.symbol,event_id=%event.event_id,
+            error=%error,"provider observation could not reach engine ingestion"),
+    }
+}
+
+
+pub(crate) async fn submit_market_instrument_definition(
+    client: &reqwest::Client,
+    endpoint: &str,
+    definition: &crate::market_instrument::InstrumentDefinition,
+    provider: &str,
+) {
+    if let Err(error) = definition.validate() {
+        tracing::warn!(provider, venue=%definition.venue_id, symbol=%definition.native_symbol,
+            error=%error, "provider instrument definition failed canonical validation");
+        return;
+    }
+    let maintenance_token = match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
+        Ok(token) if token.len() >= 32 && !token.trim().is_empty() => token,
+        _ => {
+            tracing::error!(provider, "instrument registration disabled: QOIN_LEDGER_MAINTENANCE_TOKEN is missing or too short");
+            return;
+        }
+    };
+    for attempt in 0..3_u32 {
+        match client.post(endpoint)
+            .header("x-qoin-ledger-maintenance-token", maintenance_token.as_str())
+            .json(definition).send().await {
+            Ok(response) if response.status().is_success() => {
+                tracing::debug!(provider, venue=%definition.venue_id,
+                    symbol=%definition.native_symbol, "provider instrument registered in canonical registry");
+                return;
+            }
+            Ok(response) => {
+                let status = response.status();
+                let retryable = status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+                let body = response.text().await.unwrap_or_default();
+                tracing::warn!(provider, venue=%definition.venue_id, symbol=%definition.native_symbol,
+                    status=%status, attempt=attempt+1,
+                    response=%body.chars().take(300).collect::<String>(),
+                    "provider instrument registration request rejected");
+                if !retryable || attempt == 2 { return; }
+            }
+            Err(error) => {
+                tracing::warn!(provider, venue=%definition.venue_id, symbol=%definition.native_symbol,
+                    attempt=attempt+1, error=%error,
+                    "provider instrument registration request failed");
+                if attempt == 2 { return; }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(1_u64 << attempt)).await;
+    }
+}
+
+/// Exness account-scoped tick ingestion. Each account resolves its own access point,
+/// discovers its available instruments, and reconnects with bounded backoff.
+
+
+fn exness_condition_decimal(
+    conditions: &serde_json::Value,
+    keys: &[&str],
+) -> Option<rust_decimal::Decimal> {
+    let nested = conditions.get("conditions").unwrap_or(conditions);
+    keys.iter().find_map(|key| {
+        let value = nested.get(*key).or_else(|| conditions.get(*key))?;
+        let raw = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+        rust_decimal::Decimal::from_str_exact(&raw).ok()
+    }).filter(|value| *value > rust_decimal::Decimal::ZERO)
+}
+
+fn is_supported_fx_currency(code: &str) -> bool {
+    const CURRENCIES: &[&str] = &[
+        "USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SEK", "NOK",
+        "DKK", "PLN", "CZK", "HUF", "TRY", "ZAR", "MXN", "SGD", "HKD", "CNY",
+        "CNH", "THB", "INR", "KRW", "BRL", "ILS", "AED", "SAR", "QAR", "KWD",
+        "BHD", "OMR", "JOD", "EGP", "PKR", "MYR", "IDR", "PHP", "TWD", "CLP",
+        "COP", "PEN", "ARS", "NGN", "KES", "GHS",
+    ];
+    CURRENCIES.contains(&code)
+}
+
+fn is_exness_forex_candidate(symbol: &str) -> bool {
+    let symbol = symbol.trim().to_ascii_uppercase();
+    symbol.len() == 6 && symbol.bytes().all(|byte| byte.is_ascii_alphabetic())
+        && is_supported_fx_currency(&symbol[..3])
+        && is_supported_fx_currency(&symbol[3..])
+}
+
+fn exness_forex_instrument_definition(
+    symbol: &str,
+    conditions: &serde_json::Value,
+) -> Option<crate::market_instrument::InstrumentDefinition> {
+    let symbol = symbol.trim().to_ascii_uppercase();
+    if !is_exness_forex_candidate(&symbol) {
+        return None;
+    }
+    let definition = crate::market_instrument::InstrumentDefinition {
+        instrument_id: format!("exness:{symbol}"),
+        market_class: crate::market_instrument::MarketClass::Forex,
+        venue_id: "exness".to_owned(),
+        native_symbol: format!("{symbol}_EXNESS"),
+        underlying_instrument_id: None,
+        base_currency: Some(symbol[..3].to_owned()),
+        quote_currency: symbol[3..].to_owned(),
+        settlement_currency: symbol[3..].to_owned(),
+        contract_multiplier: exness_condition_decimal(conditions,
+            &["contract_size", "contractSize", "contract_multiplier", "contractMultiplier"])?,
+        tick_size: exness_condition_decimal(conditions,
+            &["tick_size", "tickSize", "price_step", "priceStep", "min_price_step", "minPriceStep"])?,
+        quantity_step: exness_condition_decimal(conditions,
+            &["lot_step", "lotStep", "volume_step", "volumeStep", "min_volume_step", "minVolumeStep"])?,
+        expiry_ts_ms: None,
+        strike_price: None,
+        option_right: None,
+        settlement_type: None,
+    };
+    definition.validate().ok().map(|_| definition)
+}
+
+#[cfg(test)]
+mod exness_registry_definition_tests {
+    use super::exness_forex_instrument_definition;
+    use serde_json::json;
+
+    #[test]
+    fn exness_forex_registration_requires_verified_currency_and_contract_steps() {
+        let conditions = json!({
+            "contract_size": 100_000,
+            "tick_size": 0.00001,
+            "lot_step": 0.01
+        });
+        let definition = exness_forex_instrument_definition("EURUSD", &conditions)
+            .expect("complete EURUSD conditions should produce a canonical Forex definition");
+        assert_eq!(definition.instrument_id, "exness:EURUSD");
+        assert_eq!(definition.native_symbol, "EURUSD_EXNESS");
+        assert_eq!(definition.market_class, crate::market_instrument::MarketClass::Forex);
+        assert!(exness_forex_instrument_definition("XAUUSD", &conditions).is_none());
+        assert!(exness_forex_instrument_definition("BTCUSD", &conditions).is_none());
+        assert!(exness_forex_instrument_definition("EURUSD", &json!({
+            "contract_size": 100_000,
+            "lot_step": 0.01
+        })).is_none());
+    }
+}
+
+pub(crate) async fn spawn_exness_stream(
+    axum_addr: String,
+    environment: Arc<crate::broker_env::BrokerEnvironment>,
+) {
+    let Some(credentials) = environment.credentials("exness") else {
+        tracing::info!("Exness live tick stream enabled but no Exness credentials are configured");
+        return;
+    };
+    let account_ids = credentials.account_ids().to_vec();
+    if account_ids.is_empty() { return; }
+    let endpoint = format!("http://{axum_addr}/internal/events");
+    let registry_endpoint = format!("http://{axum_addr}/internal/instrument-definitions");
+    let http = reqwest::Client::new();
+    let mut account_tasks = tokio::task::JoinSet::new();
+    for account_id in account_ids {
+        let client = match crate::exness_api::ExnessApiClient::from_credentials(credentials, &account_id) {
+            Ok(client) => client,
+            Err(error) => {
+                tracing::warn!(account_id=%account_id,error=%error,"Exness stream credentials rejected");
+                continue;
+            }
+        };
+        let stream_endpoint = endpoint.clone();
+        let stream_registry_endpoint = registry_endpoint.clone();
+        let stream_http = http.clone();
+        let stream_account_id = account_id.clone();
+        account_tasks.spawn(async move {
+            let mut discovery_backoff = 5_u64;
+            loop {
+                match client.get_account_details().await {
+                    Ok(account) => {
+                        let trade_mode = account.get("settings").and_then(|value| value.get("trade_mode"))
+                            .and_then(serde_json::Value::as_str).unwrap_or("");
+                        if trade_mode == "trading_disabled" {
+                            tracing::warn!(account_id=%stream_account_id,"Exness account has trading_disabled mode; live tick subscription is unavailable");
+                            return;
+                        }
+                        break;
+                    }
+                    Err(error) => {
+                        tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=discovery_backoff,"Exness account preflight failed");
+                        tokio::time::sleep(Duration::from_secs(discovery_backoff)).await;
+                        discovery_backoff = (discovery_backoff * 2).min(60);
+                    }
+                }
+            }
+            let instruments = loop {
+                match client.get_instruments().await {
+                    Ok(values) if !values.is_empty() => break values,
+                    Ok(_) => tracing::warn!(account_id=%stream_account_id,"Exness returned an empty instrument directory"),
+                    Err(error) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=discovery_backoff,"Exness instrument discovery failed"),
+                }
+                tokio::time::sleep(Duration::from_secs(discovery_backoff)).await;
+                discovery_backoff = (discovery_backoff * 2).min(60);
+            };
+            // Exness symbols are account-scoped. Register only Forex pairs for
+            // which the broker returns complete contract increments; never guess
+            // tick size, quantity step or contract multiplier from the symbol.
+            for (index, instrument) in instruments.iter().enumerate() {
+                if !is_exness_forex_candidate(instrument) { continue; }
+                match client.get_instrument_conditions(instrument).await {
+                    Ok(conditions) => {
+                        if let Some(definition) = exness_forex_instrument_definition(instrument, &conditions) {
+                            submit_market_instrument_definition(
+                                &stream_http, &stream_registry_endpoint, &definition, "exness",
+                            ).await;
+                        } else {
+                            tracing::warn!(account_id=%stream_account_id, instrument,
+                                "Exness Forex contract conditions omit valid contract size, tick size or lot step; canonical registration skipped");
+                        }
+                    }
+                    Err(error) => tracing::debug!(account_id=%stream_account_id, instrument,
+                        error=%error, "Exness instrument conditions unavailable; canonical registration skipped"),
+                }
+                if index + 1 < instruments.len() {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+            let (max_connections, min_reconnect_seconds) = match client.get_limits().await {
+                Ok(limits) => {
+                    let websocket = limits.get("limits").and_then(|value| value.get("websocket"));
+                    let max_connections = websocket.and_then(|value| value.get("global_account_limits"))
+                        .and_then(|value| value.get("max_active_connections"))
+                        .and_then(serde_json::Value::as_u64)
+                        .map(|value| value.max(1).min(10) as usize).unwrap_or(1);
+                    let connection_rate = websocket.and_then(|value| value.get("connection_rate"));
+                    let connection_wait = connection_rate.and_then(|value| {
+                        let limit = value.get("limit")?.as_f64()?;
+                        let window = value.get("window_seconds")?.as_f64()?;
+                        (limit > 0.0 && window > 0.0).then_some((window / limit).ceil() as u64)
+                    }).unwrap_or(1);
+                    let tick_endpoint = websocket.and_then(|value| value.get("endpoints"))
+                        .and_then(serde_json::Value::as_array)
+                        .and_then(|items| items.iter().find(|item| item.get("path").and_then(serde_json::Value::as_str)
+                            .is_some_and(|path| path.ends_with("/ws/ticks"))));
+                    let subscription_wait = tick_endpoint.and_then(|endpoint| endpoint.get("subscription_operation_rate"))
+                        .and_then(serde_json::Value::as_object)
+                        .map(|rates| rates.values().filter_map(|value| {
+                            let limit = value.get("limit")?.as_f64()?;
+                            let window = value.get("window_seconds")?.as_f64()?;
+                            (limit > 0.0 && window > 0.0).then_some((window / limit).ceil() as u64)
+                        }).max().unwrap_or(1))
+                        .unwrap_or(1);
+                    (max_connections, connection_wait.max(subscription_wait).clamp(1, 60))
+                }
+                Err(error) => {
+                    tracing::warn!(account_id=%stream_account_id,error=%error,"Exness WebSocket limits unavailable; using one connection");
+                    (1, 1)
+                }
+            };
+            let needed_connections = (instruments.len() + 99) / 100;
+            let connection_count = max_connections.min(needed_connections).max(1);
+            let chunk_size = (instruments.len() + connection_count - 1) / connection_count;
+            if chunk_size > 100 {
+                tracing::error!(account_id=%stream_account_id,instruments=instruments.len(),max_connections,
+                    "Exness instrument set exceeds the safe per-connection subscription size; stream not started");
+                return;
+            }
+            let mut chunk_tasks = tokio::task::JoinSet::new();
+            for (chunk_index, instrument_chunk) in instruments.chunks(chunk_size.max(1)).enumerate() {
+                let launch_delay = Duration::from_secs(min_reconnect_seconds.saturating_mul(chunk_index as u64));
+                let stream_symbols = instrument_chunk.to_vec();
+                let stream_client_base = client.clone();
+                let stream_endpoint = stream_endpoint.clone();
+                let stream_http = stream_http.clone();
+                let stream_account_id = stream_account_id.clone();
+                chunk_tasks.spawn(async move {
+                    tokio::time::sleep(launch_delay).await;
+                    let mut backoff = min_reconnect_seconds;
+                    loop {
+                        let (sender, mut receiver) = tokio::sync::mpsc::channel(512);
+                        let stream_client = stream_client_base.clone();
+                        let stream_symbols = stream_symbols.clone();
+                        let mut stream_tasks = tokio::task::JoinSet::new();
+                        stream_tasks.spawn(async move {
+                            stream_client.stream_ticks_once(&stream_symbols, sender).await
+                        });
+                        while let Some(tick) = receiver.recv().await {
+                            let ts_ms = tick.observed_at_ms;
+                            let midpoint = (tick.bid + tick.ask) / 2.0;
+                            let event = MarketEvent {
+                                event_id: format!("exness_tick:{}:{}:{}:{}", tick.instrument, ts_ms, tick.bid, tick.ask),
+                                venue: "exness".into(),
+                                symbol: format!("{}_EXNESS", tick.instrument.to_ascii_uppercase()),
+                                event_type: "book".into(), ts_ms,
+                                price: Some(midpoint), size: None, side: None,
+                                bid: Some(tick.bid), ask: Some(tick.ask),
+                                bid_size: None, ask_size: None, funding_rate: None,
+                                open_interest: None, liquidation_side: None,
+                            };
+                            if validate_event(&event).is_ok() {
+                                submit_market_event(&stream_http, &stream_endpoint, &event, "exness").await;
+                            }
+                        }
+                        let outcome = stream_tasks.join_next().await;
+                        stream_client_base.invalidate_access_point().await;
+                        match outcome {
+                            Some(Ok(Ok(()))) => tracing::info!(account_id=%stream_account_id,"Exness tick stream ended"),
+                            Some(Ok(Err(error))) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick stream disconnected"),
+                            Some(Err(error)) => tracing::warn!(account_id=%stream_account_id,error=%error,retry_seconds=backoff,"Exness tick task failed"),
+                            None => tracing::warn!(account_id=%stream_account_id,"Exness tick stream task exited without a result"),
+                        }
+                        tokio::time::sleep(Duration::from_secs(backoff)).await;
+                        backoff = (backoff * 2).min(60).max(min_reconnect_seconds);
+                    }
+                });
+            }
+            while let Some(result) = chunk_tasks.join_next().await {
+                if let Err(error) = result {
+                    tracing::error!(account_id=%stream_account_id,error=%error,
+                        "Exness account stream connection task failed");
+                }
+            }
+        });
+    }
+    while let Some(result) = account_tasks.join_next().await {
+        if let Err(error) = result {
+            tracing::error!(error=%error, "Exness account worker task failed");
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum RegistryStreamProvider {
+    Finnhub,
+    BinanceUsdm,
+    BinanceCoinm,
+    BinanceOptions,
+}
+
+fn rotate_registry_subscription_window(
+    requested: Vec<String>,
+    discovered: Vec<String>,
+    limit: usize,
+    offset: usize,
+) -> Vec<String> {
+    if limit == 0 { return Vec::new(); }
+    let mut seen = std::collections::HashSet::new();
+    let mut universe = requested.into_iter().chain(discovered)
+        .map(|symbol| symbol.trim().to_owned())
+        .filter(|symbol| !symbol.is_empty() && seen.insert(symbol.to_ascii_uppercase()))
+        .collect::<Vec<_>>();
+    if universe.is_empty() { return universe; }
+    if universe.len() > limit {
+        let start = offset % universe.len();
+        universe.rotate_left(start);
+    }
+    universe.truncate(limit);
+    universe
+}
+
+fn registry_stream_symbols(
+    catalogue: &serde_json::Value,
+    provider: &RegistryStreamProvider,
+    offset: usize,
+) -> Vec<String> {
+    if matches!(&provider, RegistryStreamProvider::Finnhub)
+        && env::var("FINNHUB_API_KEY").map(|value| value.trim().is_empty()).unwrap_or(true) {
+        return Vec::new();
+    }
+    let (venue, override_name, limit) = match provider {
+        RegistryStreamProvider::Finnhub => ("finnhub", "QOIN_FINNHUB_STREAM_SYMBOLS",
+            env::var("QOIN_FINNHUB_MAX_SUBSCRIPTIONS").ok()
+                .and_then(|value| value.parse::<usize>().ok()).unwrap_or(50).clamp(1, 10_000)),
+        RegistryStreamProvider::BinanceUsdm => ("binance_usdm", "QOIN_BINANCE_STREAM_SYMBOLS", usize::MAX),
+        RegistryStreamProvider::BinanceCoinm => ("binance_coinm", "QOIN_BINANCE_COINM_STREAM_SYMBOLS", usize::MAX),
+        RegistryStreamProvider::BinanceOptions => ("binance_options", "QOIN_BINANCE_OPTIONS_STREAM_SYMBOLS", usize::MAX),
+    };
+    let discovered = catalogue.get("items").and_then(|items| items.as_array())
+        .map(|items| items.iter()
+            .filter(|item| item.get("venue_id").and_then(|value| value.as_str()) == Some(venue))
+            .filter(|item| match provider {
+                RegistryStreamProvider::Finnhub => matches!(
+                    item.get("asset_class").and_then(|value| value.as_str()),
+                    Some("Equities" | "FX")
+                ),
+                _ => true,
+            })
+            .filter_map(|item| item.get("engine_symbol").and_then(|value| value.as_str()).map(str::to_owned))
+            .collect::<Vec<_>>())
+        .unwrap_or_default();
+    let requested = env::var(override_name).ok()
+        .map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty())
+            .map(str::to_owned).collect::<Vec<_>>())
+        .unwrap_or_default();
+    rotate_registry_subscription_window(requested, discovered, limit, offset)
+}
+
+#[cfg(test)]
+mod registry_subscription_tests {
+    use super::rotate_registry_subscription_window;
+
+    #[test]
+    fn configured_symbols_do_not_suppress_newly_discovered_catalogue_symbols() {
+        let symbols = rotate_registry_subscription_window(
+            vec!["CUSTOM".into()],
+            vec!["AAPL".into(), "MSFT".into()],
+            3,
+            0,
+        );
+        assert_eq!(symbols, vec!["CUSTOM", "AAPL", "MSFT"]);
+    }
+
+    #[test]
+    fn capped_provider_subscriptions_rotate_through_the_full_catalogue() {
+        let universe = (0..7).map(|index| format!("SYM{index}")).collect::<Vec<_>>();
+        let first = rotate_registry_subscription_window(Vec::new(), universe.clone(), 3, 0);
+        let second = rotate_registry_subscription_window(Vec::new(), universe.clone(), 3, 3);
+        let third = rotate_registry_subscription_window(Vec::new(), universe, 3, 6);
+        let covered = first.into_iter().chain(second).chain(third).collect::<std::collections::HashSet<_>>();
+        assert_eq!(covered.len(), 7, "rotating capped subscriptions must eventually cover every discovered instrument");
+    }
+
+    #[test]
+    fn subscription_rotation_deduplicates_case_insensitively_and_handles_empty_catalogues() {
+        assert_eq!(
+            rotate_registry_subscription_window(
+                vec!["eurusd".into(), "EURUSD".into()],
+                vec!["GBPUSD".into()],
+                2,
+                0,
+            ),
+            vec!["eurusd", "GBPUSD"],
+        );
+        assert!(rotate_registry_subscription_window(Vec::new(), Vec::new(), 10, 0).is_empty());
+    }
+}
+
+/// Refresh provider subscriptions from the same canonical registry exposed to
+/// the clients. The registry itself is cached for five minutes; this supervisor
+/// checks every minute and restarts its child stream only when the universe changes.
+/// JoinSet ownership ensures a lost MongoDB lease cancels the provider connection.
+pub(crate) async fn spawn_registry_market_stream(
+    axum_addr: String,
+    provider: RegistryStreamProvider,
+) {
+    let mut active_symbols = Vec::<String>::new();
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut subscription_offset = 0usize;
+    loop {
+        let catalogue = build_instrument_registry().await;
+        let symbols = registry_stream_symbols(&catalogue, &provider, subscription_offset);
+        if symbols != active_symbols {
+            tasks.abort_all();
+            while tasks.join_next().await.is_some() {}
+            if !symbols.is_empty() {
+                let address = axum_addr.clone();
+                let subscribed = symbols.clone();
+                match &provider {
+                    RegistryStreamProvider::Finnhub => {
+                        match env::var("FINNHUB_API_KEY") {
+                            Ok(token) if !token.trim().is_empty() => {
+                                tasks.spawn(async move { spawn_finnhub_stream(address, token, subscribed).await; });
+                            }
+                            _ => tracing::info!("Finnhub registry stream is not configured; FINNHUB_API_KEY is empty"),
+                        }
+                    }
+                    RegistryStreamProvider::BinanceUsdm => {
+                        let oi_address = address.clone();
+                        let oi_symbols = subscribed.clone();
+                        tasks.spawn(async move { spawn_binance_stream(address, subscribed).await; });
+                        tasks.spawn(async move { spawn_binance_open_interest(oi_address, oi_symbols).await; });
+                    }
+                    RegistryStreamProvider::BinanceCoinm => {
+                        let oi_address = address.clone();
+                        let oi_symbols = subscribed.clone();
+                        tasks.spawn(async move { spawn_binance_coinm_stream(address, subscribed).await; });
+                        tasks.spawn(async move { spawn_binance_coinm_open_interest(oi_address, oi_symbols).await; });
+                    }
+                    RegistryStreamProvider::BinanceOptions => {
+                        tasks.spawn(async move { spawn_binance_options_stream(address, subscribed).await; });
+                    }
+                }
+                tracing::info!(provider=?std::mem::discriminant(&provider),
+                    subscription_count=symbols.len(),
+                    "provider subscriptions refreshed from canonical instrument registry");
+            } else {
+                tracing::warn!(provider=?std::mem::discriminant(&provider),
+                    "provider registry contains no eligible instruments; no subscriptions were fabricated");
+            }
+            active_symbols = symbols;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(60)) => {
+                // Finnhub limits each connection to a bounded subscription set.
+                // Rotate the window so every discovered catalogue symbol receives
+                // live coverage over successive intervals instead of starving after
+                // the first page of a large provider catalogue.
+                if matches!(&provider, RegistryStreamProvider::Finnhub) {
+                    subscription_offset = subscription_offset.saturating_add(
+                        env::var("QOIN_FINNHUB_MAX_SUBSCRIPTIONS").ok()
+                            .and_then(|value| value.parse::<usize>().ok())
+                            .unwrap_or(50).clamp(1, 10_000)
+                    );
+                }
+            }
+            result = tasks.join_next(), if !tasks.is_empty() => {
+                tracing::warn!(?result, "registry-driven provider stream task exited; it will be restarted");
+                active_symbols.clear();
+            }
+        }
+    }
+}
+
+fn binance_subscription_chunks(symbols: Vec<String>, chunk_size: usize) -> Vec<Vec<String>> {
+    if chunk_size == 0 { return Vec::new(); }
+    let mut unique = std::collections::HashSet::new();
+    let normalized = symbols.into_iter()
+        .map(|symbol| symbol.trim().to_ascii_uppercase())
+        .filter(|symbol| !symbol.is_empty() && unique.insert(symbol.clone()))
+        .collect::<Vec<_>>();
+    normalized.chunks(chunk_size).map(|chunk| chunk.to_vec()).collect()
+}
+
+/// Bound futures subscriptions to 100 contracts per combined-stream connection.
+/// Each chunk reconnects independently and the JoinSet is cancelled if the leased
+/// provider worker is stopped or any child task fails.
+async fn spawn_binance_futures_chunks(
+    axum_addr: String,
+    symbols: Vec<String>,
+    venue: &'static str,
+    websocket_base: &'static str,
+    provider_source: &'static str,
+) {
+    if symbols.is_empty() { return; }
+    let chunks = binance_subscription_chunks(symbols, 100);
+    let contract_count = chunks.iter().map(Vec::len).sum::<usize>();
+    tracing::info!(venue, contracts=contract_count, connections=chunks.len(),
+        "Binance futures subscriptions partitioned into bounded combined-stream connections");
+    let mut tasks = tokio::task::JoinSet::new();
+    for chunk in chunks {
+        let address = axum_addr.clone();
+        tasks.spawn(async move {
+            spawn_binance_derivatives_stream(
+                address, chunk, venue, websocket_base, provider_source, false,
+            ).await;
+        });
+    }
+    while let Some(result) = tasks.join_next().await {
+        if let Err(error) = result {
+            tracing::error!(venue, error=%error,
+                "Binance futures subscription chunk failed; restarting leased provider worker");
+            return;
+        }
+    }
+}
+
+pub(crate) async fn spawn_binance_stream(axum_addr: String, symbols: Vec<String>) {
+    spawn_binance_futures_chunks(
+        axum_addr, symbols, "binance_usdm", "wss://fstream.binance.com", "binance_usdm",
+    ).await;
+}
+
+pub(crate) async fn spawn_binance_coinm_stream(axum_addr: String, symbols: Vec<String>) {
+    spawn_binance_futures_chunks(
+        axum_addr, symbols, "binance_coinm", "wss://dstream.binance.com", "binance_coinm",
+    ).await;
+}
+
+/// Binance Options can expose thousands of contracts. Keep each combined stream
+/// below the venue's per-connection subscription limit and tie all child tasks to
+/// this future so loss of the distributed worker lease cancels every connection.
+pub(crate) async fn spawn_binance_options_stream(axum_addr: String, symbols: Vec<String>) {
+    if symbols.is_empty() { return; }
+    let chunks = symbols.chunks(100).map(|chunk| chunk.to_vec()).collect::<Vec<_>>();
+    let mut tasks = tokio::task::JoinSet::new();
+    for chunk in chunks {
+        let address = axum_addr.clone();
+        tasks.spawn(async move {
+            spawn_binance_derivatives_stream(
+                address, chunk, "binance_options", "wss://fstream.binance.com/public",
+                "binance_options", true,
+            ).await;
+        });
+    }
+    while let Some(result) = tasks.join_next().await {
+        if let Err(error) = result {
+            tracing::error!(error=%error, "Binance Options market stream chunk failed; restarting the leased worker");
+            return;
+        }
+    }
+}
+
+fn parse_binance_derivatives_message(
+    envelope: &serde_json::Value,
+    venue: &str,
+) -> Option<MarketEvent> {
+    let data = envelope.get("data").unwrap_or(envelope);
+    let event_name = data.get("e").and_then(|value| value.as_str()).unwrap_or_default();
+    let symbol = data.get("s").and_then(|value| value.as_str())
+        .or_else(|| envelope.get("stream").and_then(|value| value.as_str())
+            .and_then(|stream| stream.split('@').next()))
+        .unwrap_or_default().to_ascii_uppercase();
+    if symbol.is_empty() { return None; }
+    let timestamp = data.get("E").and_then(|value| value.as_i64())
+        .or_else(|| data.get("T").and_then(|value| value.as_i64()))?;
+    let depth_side = |levels: Option<&Vec<serde_json::Value>>| -> Option<(f64, f64)> {
+        let levels = levels?;
+        let mut total = 0.0_f64;
+        let mut best = None;
+        for level in levels {
+            let pair = level.as_array()?;
+            let price = stream_number(pair.first())?;
+            let quantity = stream_number(pair.get(1))?;
+            if price <= 0.0 || quantity < 0.0 { return None; }
+            if best.is_none() { best = Some(price); }
+            total += quantity;
+        }
+        best.filter(|price| *price > 0.0).map(|price| (price, total))
+    };
+    if data.get("b").and_then(|value| value.as_array()).is_some()
+        && data.get("a").and_then(|value| value.as_array()).is_some() {
+        let (bid, bid_depth) = depth_side(data.get("b").and_then(|value| value.as_array()))?;
+        let (ask, ask_depth) = depth_side(data.get("a").and_then(|value| value.as_array()))?;
+        let update_id = data.get("u").or_else(|| data.get("lastUpdateId"))
+            .map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
+        return Some(MarketEvent {
+            event_id: format!("depth20:{symbol}:{update_id}"), venue: venue.into(), symbol,
+            event_type: "book".into(), ts_ms: timestamp, price: None, size: None, side: None,
+            bid: Some(bid), ask: Some(ask), bid_size: Some(bid_depth), ask_size: Some(ask_depth),
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        });
+    }
+    if event_name == "24hrTicker" {
+        return Some(MarketEvent {
+            event_id: format!("ticker:{symbol}:{timestamp}"), venue: venue.into(), symbol,
+            event_type: "ticker".into(), ts_ms: timestamp, price: stream_number(data.get("c")),
+            size: stream_number(data.get("Q")), side: None,
+            bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        });
+    }
+    if event_name == "trade" {
+        let id = data.get("t").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
+        return Some(MarketEvent {
+            event_id: format!("trade:{symbol}:{id}"), venue: venue.into(), symbol,
+            event_type: "trade".into(), ts_ms: timestamp, price: stream_number(data.get("p")),
+            size: stream_number(data.get("q")),
+            side: Some(if data.get("m").and_then(|value| value.as_bool()).unwrap_or(false) { "sell" } else { "buy" }.into()),
+            bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        });
+    }
+    if data.get("b").is_some() && data.get("a").is_some() && data.get("u").is_some() {
+        let id = data.get("u").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string());
+        return Some(MarketEvent {
+            event_id: format!("book:{symbol}:{id}"), venue: venue.into(), symbol,
+            event_type: "book".into(), ts_ms: timestamp, price: None, size: None, side: None,
+            bid: stream_number(data.get("b")), ask: stream_number(data.get("a")),
+            bid_size: stream_number(data.get("B")), ask_size: stream_number(data.get("A")),
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        });
+    }
+    if event_name == "markPriceUpdate" {
+        return Some(MarketEvent {
+            event_id: format!("funding:{symbol}:{timestamp}"), venue: venue.into(), symbol,
+            event_type: "mark_price".into(), ts_ms: timestamp, price: stream_number(data.get("p")),
+            size: None, side: None, bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: stream_number(data.get("r")), open_interest: None, liquidation_side: None,
+        });
+    }
+    if event_name == "forceOrder" {
+        let order = data.get("o").unwrap_or(data);
+        let side = order.get("S").and_then(|value| value.as_str()).unwrap_or_default();
+        let liquidation_side = match side { "SELL" => Some("long"), "BUY" => Some("short"), _ => None };
+        let id = format!(
+            "{}:{}:{}:{}",
+            order.get("T").map(|value| value.to_string()).unwrap_or_else(|| timestamp.to_string()),
+            side,
+            order.get("p").and_then(|value| value.as_str()).unwrap_or(""),
+            order.get("q").and_then(|value| value.as_str()).unwrap_or("")
+        );
+        return Some(MarketEvent {
+            event_id: format!("liquidation:{symbol}:{id}"), venue: venue.into(), symbol,
+            event_type: "liquidation".into(),
+            ts_ms: order.get("T").and_then(|value| value.as_i64()).unwrap_or(timestamp),
+            price: stream_number(order.get("p")), size: stream_number(order.get("q")), side: None,
+            bid: None, ask: None, bid_size: None, ask_size: None, funding_rate: None,
+            open_interest: None, liquidation_side: liquidation_side.map(str::to_owned),
+        });
+    }
+    None
+}
+
+#[cfg(test)]
+mod binance_options_stream_tests {
+    use super::parse_binance_derivatives_message;
+    use serde_json::json;
+
+    #[test]
+    fn options_ticker_updates_last_contract_price() {
+        let envelope = json!({
+            "stream": "btc-261225-100000-c@ticker",
+            "data": {
+                "e": "24hrTicker", "E": 1_800_000_000_000_i64,
+                "s": "BTC-261225-100000-C", "c": "1250.5", "Q": "0.2"
+            }
+        });
+        let event = parse_binance_derivatives_message(&envelope, "binance_options")
+            .expect("options ticker should become a market event");
+        assert_eq!(event.event_type, "ticker");
+        assert_eq!(event.symbol, "BTC-261225-100000-C");
+        assert_eq!(event.price, Some(1250.5));
+    }
+}
+
+async fn spawn_binance_derivatives_stream(
+    axum_addr: String,
+    symbols: Vec<String>,
+    venue: &'static str,
+    websocket_base: &'static str,
+    provider_source: &'static str,
+    options_market: bool,
+) {
+    if symbols.is_empty() { return; }
+    let mut stream_names = Vec::new();
+    for symbol in &symbols {
+        let symbol = symbol.to_ascii_lowercase();
+        if options_market {
+            // Binance European options use optionTrade rather than the
+            // USD-M/COIN-M trade stream name. Ticker and book streams are
+            // contract-specific and remain on the public derivatives endpoint.
+            stream_names.push(format!("{symbol}@optionTrade"));
+            stream_names.push(format!("{symbol}@depth20@100ms"));
+            stream_names.push(format!("{symbol}@bookTicker"));
+            stream_names.push(format!("{symbol}@ticker"));
+        } else {
+            stream_names.push(format!("{symbol}@trade"));
+            stream_names.push(format!("{symbol}@depth20@100ms"));
+            stream_names.push(format!("{symbol}@bookTicker"));
+            stream_names.push(format!("{symbol}@markPrice@1s"));
+            stream_names.push(format!("{symbol}@forceOrder"));
+        }
+    }
+    let streams = stream_names.join("/");
+    let url = format!("{websocket_base}/stream?streams={streams}");
+    let client = reqwest::Client::new();
+    let endpoint = format!("http://{axum_addr}/internal/events");
+    let mut backoff = 1_u64;
+    loop {
+        match connect_async(&url).await {
+            Ok((mut socket, _)) => {
+                tracing::info!(venue, symbols=?symbols, "connected to Binance derivative public market streams");
+                backoff = 1;
+                while let Some(message) = socket.next().await {
+                    let message = match message {
+                        Ok(value) => value,
+                        Err(error) => {
+                            tracing::warn!(venue, error=%error, "Binance derivative stream disconnected");
+                            break;
+                        }
+                    };
+                    let text = match message.to_text() { Ok(value) => value, Err(_) => continue };
+                    let envelope: serde_json::Value = match serde_json::from_str(text) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            tracing::warn!(venue, error=%error, "invalid Binance derivative stream JSON");
+                            continue;
+                        }
+                    };
+                    if let Some(event) = parse_binance_derivatives_message(&envelope, venue) {
+                        submit_market_event(&client, &endpoint, &event, provider_source).await;
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(error=%error, venue, retry_seconds=backoff, "Binance derivative stream connection failed"),
+        }
+        tokio::time::sleep(Duration::from_secs(backoff)).await;
+        backoff = (backoff * 2).min(30);
+    }
+}
+pub(crate) async fn get_strategy(State(s):State<AppState>)->impl IntoResponse{
+    match s.active_strategy.read(){Ok(v)=>(StatusCode::OK,Json(serde_json::to_value(&*v).unwrap_or_default())),
+        Err(_)=>(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"strategy lock poisoned"})))}
+}
+pub(crate) async fn put_strategy(State(s):State<AppState>, headers: HeaderMap, Json(strategy):Json<EdgeStrategy>)->impl IntoResponse{
+    if !ledger_maintenance_token_authorized(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized"})));
+    }
+    if let Err(message)=strategy.validate(){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":message})));}
+    let mut stored=strategy.clone();
+    stored.updated_at_ms=chrono::Utc::now().timestamp_millis();
+    let doc=match mongodb::bson::to_document(&stored){Ok(v)=>v,Err(_)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"strategy serialization failed"})))};
+    let options=UpdateOptions::builder().upsert(true).build();
+    if let Err(e)=s.strategies.update_one(doc!{"strategy_key":STRATEGY_KEY},doc!{"$set":doc},Some(options)).await{
+        tracing::error!(error=%e,"strategy map persistence failed");
+        return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"strategy map persistence failed"})));
+    }
+    match s.active_strategy.write(){Ok(mut current)=>*current=stored.clone(),Err(_)=>return(StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"strategy lock poisoned after persistence"})))}
+    (StatusCode::OK,Json(serde_json::json!({"status":"legacy_strategy_updated","legacy_only":true,"applies_to_active_vector_engine":false,"strategy":stored,"live_trading":false})))
+}
+
+#[cfg(test)]
+mod market_stream_tests {
+    use super::*;
+
+    #[test]
+    fn kraken_trade_messages_normalize_into_canonical_events() {
+        let payload=serde_json::json!({
+            "channel":"trade","type":"update","data":[{
+                "symbol":"BTC/USD","side":"buy","price":65000.25,"qty":0.01,
+                "trade_id":123456,"timestamp":"2026-11-09T12:00:00.123Z"
+            }]
+        });
+        let events=parse_kraken_trade_message(&payload);
+        assert_eq!(events.len(),1);
+        assert_eq!(events[0].venue,"kraken_spot");
+        assert_eq!(events[0].symbol,"BTCUSD_KRAKEN");
+        assert_eq!(events[0].event_id,"kraken_trade:123456");
+        assert_eq!(events[0].side.as_deref(),Some("buy"));
+        assert_eq!(events[0].ts_ms,1_794_225_600_123);
+    }
+
+    #[test]
+    fn kraken_parser_rejects_snapshots_and_malformed_trades() {
+        assert!(parse_kraken_trade_message(&serde_json::json!({"channel":"trade","type":"snapshot","data":[]})).is_empty());
+        let payload=serde_json::json!({"channel":"trade","type":"update","data":[{
+            "symbol":"BTC/USD","side":"unknown","price":"1","qty":"1",
+            "trade_id":1,"timestamp":"not-a-time"
+        }]});
+        assert!(parse_kraken_trade_message(&payload).is_empty());
+    }
+
+    #[test]
+    fn coinbase_market_trade_messages_normalize_into_canonical_events() {
+        let payload=serde_json::json!({
+            "channel":"market_trades",
+            "events":[{"type":"update","trades":[{
+                "trade_id":"12345","product_id":"BTC-USD","price":"65000.25",
+                "size":"0.012","side":"BUY","time":"2026-11-09T12:00:00.123Z"
+            }]}]
+        });
+        let events=parse_coinbase_trade_message(&payload);
+        assert_eq!(events.len(),1);
+        assert_eq!(events[0].venue,"coinbase_advanced_trade");
+        assert_eq!(events[0].symbol,"BTCUSD_COINBASE");
+        assert_eq!(events[0].event_id,"coinbase_trade:12345");
+        assert_eq!(events[0].side.as_deref(),Some("buy"));
+        assert_eq!(events[0].ts_ms,1_794_225_600_123);
+    }
+
+    #[test]
+    fn coinbase_parser_rejects_wrong_channels_and_malformed_trades() {
+        assert!(parse_coinbase_trade_message(&serde_json::json!({"channel":"ticker","events":[]})).is_empty());
+        let payload=serde_json::json!({
+            "channel":"market_trades",
+            "events":[{"trades":[{"trade_id":"bad","product_id":"BTC-USD","side":"BUY",
+                "time":"not-a-time","price":"NaN","size":"1"}]}]
+        });
+        assert!(parse_coinbase_trade_message(&payload).is_empty());
+    }
+
+    #[test]
+    fn websocket_symbol_subscriptions_are_trimmed_uppercase_and_deduplicated() {
+        let symbols = subscription_set(None, Some(" btcusdt, ETHUSDT,btcusdt, ,solusdt ".into()));
+        assert_eq!(symbols.len(), 3);
+        assert!(symbols.contains("BTCUSDT"));
+        assert!(symbols.contains("ETHUSDT"));
+        assert!(symbols.contains("SOLUSDT"));
+    }
+
+    #[test]
+    fn stream_numbers_accept_provider_string_and_numeric_values() {
+        assert_eq!(stream_number(Some(&serde_json::json!("123.45"))), Some(123.45));
+        assert_eq!(stream_number(Some(&serde_json::json!(0.25))), Some(0.25));
+        assert_eq!(stream_number(Some(&serde_json::json!("not-a-number"))), None);
+        assert_eq!(stream_number(None), None);
+    }
+
+    #[test]
+    fn market_event_validation_rejects_unknown_types_and_invalid_sides() {
+        let base = MarketEvent {
+            event_id: "test-1".into(), venue: "test".into(), symbol: "BTCUSDT".into(),
+            event_type: "trade".into(), ts_ms: 1_700_000_000_000, price: Some(100.0),
+            size: Some(1.0), side: Some("buy".into()), bid: None, ask: None,
+            bid_size: None, ask_size: None, funding_rate: None, open_interest: None,
+            liquidation_side: None,
+        };
+        assert!(validate_event(&base).is_ok());
+        let mut unknown = base.clone();
+        unknown.event_type = "order".into();
+        assert!(validate_event(&unknown).is_err());
+        let mut invalid_side = base.clone();
+        invalid_side.side = Some("BUY".into());
+        assert!(validate_event(&invalid_side).is_err());
+        let mut invalid_liquidation = base;
+        invalid_liquidation.liquidation_side = Some("up".into());
+        assert!(validate_event(&invalid_liquidation).is_err());
+    }
+
+    #[test]
+    fn market_event_validation_rejects_non_finite_and_crossed_book_data() {
+        let base = MarketEvent {
+            event_id: "test-1".into(), venue: "test".into(), symbol: "BTCUSDT".into(),
+            event_type: "trade".into(), ts_ms: 1_700_000_000_000, price: Some(100.0),
+            size: Some(1.0), side: Some("buy".into()), bid: None, ask: None,
+            bid_size: None, ask_size: None, funding_rate: None, open_interest: None,
+            liquidation_side: None,
+        };
+        assert!(validate_event(&base).is_ok());
+        let mut non_finite = base.clone();
+        non_finite.price = Some(f64::NAN);
+        assert!(validate_event(&non_finite).is_err());
+        let mut crossed = base;
+        crossed.bid = Some(101.0);
+        crossed.ask = Some(100.0);
+        assert!(validate_event(&crossed).is_err());
+    }
+
+    #[test]
+    fn live_state_tracks_aggregated_depth_and_quote_volume() {
+        let mut state=SymbolState::default();
+        let trade=MarketEvent{
+            event_id:"trade-1".into(),venue:"binance_usdm".into(),symbol:"BTCUSDT".into(),
+            event_type:"trade".into(),ts_ms:1_700_000_000_000,price:Some(100.0),size:Some(2.0),
+            side:Some("buy".into()),bid:None,ask:None,bid_size:None,ask_size:None,
+            funding_rate:None,open_interest:None,liquidation_side:None,
+        };
+        apply(&mut state,&trade);
+        assert_eq!(state.total_trade_quote_volume,200.0);
+        assert_eq!(state.signed_quote_flow,200.0);
+        assert_eq!(state.trade_count,1);
+        let book=MarketEvent{
+            event_id:"depth-1".into(),venue:"binance_usdm".into(),symbol:"BTCUSDT".into(),
+            event_type:"book".into(),ts_ms:1_700_000_000_100,price:None,size:None,side:None,
+            bid:Some(99.0),ask:Some(101.0),bid_size:Some(12.0),ask_size:Some(8.0),
+            funding_rate:None,open_interest:None,liquidation_side:None,
+        };
+        apply(&mut state,&book);
+        assert_eq!(state.best_bid,Some(99.0));
+        assert_eq!(state.best_ask,Some(101.0));
+        assert_eq!(state.bid_depth_size,Some(12.0));
+        assert_eq!(state.ask_depth_size,Some(8.0));
+        assert!((state.liquidity_imbalance-0.2).abs()<1.0e-12);
+    }
+
+}
+
+
+#[cfg(test)]
+mod execution_route_auth_tests {
+    use super::{constant_time_token_match, market_ingestion_token_is_valid};
+
+    #[test]
+    fn market_ingestion_requires_a_32_character_secret() {
+        assert!(!market_ingestion_token_is_valid(None));
+        assert!(!market_ingestion_token_is_valid(Some("true")));
+        assert!(!market_ingestion_token_is_valid(Some("1234567890123456789012345678901")));
+        assert!(market_ingestion_token_is_valid(Some("12345678901234567890123456789012")));
+    }
+
+    #[test]
+    fn accepts_only_exact_execution_tokens() {
+        assert!(constant_time_token_match(b"operator-token-123", b"operator-token-123"));
+        assert!(!constant_time_token_match(b"operator-token-123", b"operator-token-124"));
+        assert!(!constant_time_token_match(b"operator-token-123", b"operator-token-1234"));
+        assert!(!constant_time_token_match(b"operator-token-123", b""));
+    }
+}
+
+
+#[cfg(test)]
+mod vector_ingestion_tests {
+    use super::*;
+
+    fn event(event_id: &str, event_type: &str, ts_ms: i64) -> MarketEvent {
+        MarketEvent {
+            event_id: event_id.into(),
+            venue: "test".into(),
+            symbol: "BTCUSDT".into(),
+            event_type: event_type.into(),
+            ts_ms,
+            price: None,
+            size: None,
+            side: None,
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        }
+    }
+
+    #[test]
+    fn live_event_order_matches_deterministic_recovery_order() {
+        let mut state = SymbolState::default();
+        let current = event("b", "trade", 10_000);
+        apply(&mut state, &current);
+
+        let older_timestamp = event("z", "trade", 9_999);
+        let earlier_same_timestamp = event("a", "trade", 10_000);
+        let later_same_timestamp = event("c", "trade", 10_000);
+
+        assert!(!event_follows_state(&older_timestamp, &state));
+        assert!(!event_follows_state(&earlier_same_timestamp, &state));
+        assert!(event_follows_state(&later_same_timestamp, &state));
+    }
+
+    #[test]
+    fn mark_price_does_not_overwrite_last_trade_and_derives_basis() {
+        let mut state = SymbolState::default();
+        let mut trade = event("trade-1", "trade", 1_000);
+        trade.price = Some(100.0);
+        trade.size = Some(1.0);
+        trade.side = Some("buy".into());
+        apply(&mut state, &trade);
+
+        let mut mark = event("mark-1", "mark_price", 2_000);
+        mark.price = Some(101.0);
+        mark.funding_rate = Some(0.001);
+        apply(&mut state, &mark);
+
+        assert_eq!(state.last_price, Some(100.0));
+        assert_eq!(state.mark_price, Some(101.0));
+        assert_eq!(state.basis_bps, Some(100.0));
+        assert_eq!(state.funding_rate, Some(0.001));
+        assert_eq!(state.last_funding_ts_ms, Some(2_000));
+    }
+
+    #[test]
+    fn trades_without_aggressor_side_do_not_fabricate_directional_order_flow() {
+        let mut state = SymbolState::default();
+        let mut trade = event("unclassified-trade", "trade", 1_000);
+        trade.price = Some(100.0);
+        trade.size = Some(5.0);
+        apply(&mut state, &trade);
+
+        assert_eq!(state.trade_count, 1);
+        assert_eq!(state.total_trade_size, 5.0);
+        assert_eq!(state.classified_trade_size, 0.0);
+        assert_eq!(state.last_signed_trade_ts_ms, None);
+        assert_eq!(state.order_flow_imbalance, 0.0);
+    }
+
+    #[test]
+    fn book_depth_is_separate_from_decayed_trade_flow() {
+        let mut state = SymbolState::default();
+        let mut trade = event("trade-1", "trade", 1_000);
+        trade.price = Some(100.0);
+        trade.size = Some(10.0);
+        trade.side = Some("buy".into());
+        apply(&mut state, &trade);
+        assert_eq!(state.order_flow_imbalance, 1.0);
+
+        let mut book = event("book-1", "book", 61_000);
+        book.bid = Some(100.0);
+        book.ask = Some(100.02);
+        book.bid_size = Some(30.0);
+        book.ask_size = Some(10.0);
+        apply(&mut state, &book);
+
+        assert!((state.signed_flow - 5.0).abs() < 1e-12);
+        assert!((state.total_trade_size - 5.0).abs() < 1e-12);
+        assert!((state.order_flow_imbalance - 1.0).abs() < 1e-12);
+        assert!((state.liquidity_imbalance - 0.5).abs() < 1e-12);
+        let stale = event("stale", "book", 61_001);
+        apply(&mut state, &stale);
+        assert_eq!(state.order_flow_imbalance, 0.0);
+    }
+
+    #[test]
+    fn liquidation_pressure_is_signed_and_decays_with_event_time() {
+        let mut state = SymbolState::default();
+        let mut liquidation = event("liq-1", "liquidation", 1_000);
+        liquidation.liquidation_side = Some("long".into());
+        apply(&mut state, &liquidation);
+        assert_eq!(state.liquidation_pressure, -1.0);
+        assert_eq!(state.last_liquidation_ts_ms, Some(1_000));
+
+        let next = event("trade-1", "trade", 61_000);
+        apply(&mut state, &next);
+        assert!((state.liquidation_pressure + 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn open_interest_force_is_a_relative_change_not_an_absolute_level() {
+        let mut state = SymbolState::default();
+        let mut first = event("oi-1", "open_interest", 1_000);
+        first.open_interest = Some(1_000.0);
+        apply(&mut state, &first);
+        assert_eq!(state.last_open_interest_change_ts_ms, None);
+        let mut second = event("oi-2", "open_interest", 2_000);
+        second.open_interest = Some(1_100.0);
+        apply(&mut state, &second);
+
+        assert_eq!(state.open_interest, Some(1_100.0));
+        assert_eq!(state.last_open_interest_change_ts_ms, Some(2_000));
+        assert!((state.open_interest_change - 0.1).abs() < 1e-12);
+    }
+}
+
+
+#[cfg(test)]
+mod venue_state_key_tests {
+    use super::venue_state_key;
+    #[test]
+    fn same_symbol_on_distinct_venues_has_independent_state_keys() {
+        assert_ne!(venue_state_key("binance_usdm","BTCUSDT"), venue_state_key("coinbase_advanced_trade","BTCUSDT"));
+    }
+    #[test]
+    fn venue_state_keys_normalize_case_and_whitespace() {
+        assert_eq!(venue_state_key(" BINANCE_USDM ","btcusdt"), "binance_usdm|BTCUSDT");
+    }
+}
+
+
+#[cfg(test)]
+mod investment_plan_tests {
+    use super::{validate_investment_plan, InvestmentPlanRequest};
+
+    #[test]
+    fn accepts_a_kenyan_monthly_savings_intention() {
+        let plan = validate_investment_plan(InvestmentPlanRequest {
+            goal: "Long-term financial security".into(),
+            currency: "KES".into(),
+            monthly_contribution_minor: 300_000,
+            target_amount_minor: Some(36_000_000),
+            horizon_months: 120,
+        }).unwrap();
+        assert_eq!(plan.goal, "Long-term financial security");
+        assert_eq!(plan.currency, "KES");
+        assert_eq!(plan.monthly_contribution_minor, 300_000);
+        assert_eq!(plan.horizon_months, 120);
+    }
+
+    #[test]
+    fn rejects_invalid_currency_goal_amount_and_horizon() {
+        let base = InvestmentPlanRequest {
+            goal: "Security".into(), currency: "KES".into(),
+            monthly_contribution_minor: 10_000, target_amount_minor: None, horizon_months: 12,
+        };
+        let mut invalid = base.clone();
+        invalid.currency = "XXX".into();
+        assert!(validate_investment_plan(invalid).is_err());
+        let mut invalid = base.clone();
+        invalid.goal = " ".into();
+        assert!(validate_investment_plan(invalid).is_err());
+        let mut invalid = base.clone();
+        invalid.monthly_contribution_minor = 0;
+        assert!(validate_investment_plan(invalid).is_err());
+        let mut invalid = base;
+        invalid.horizon_months = 0;
+        assert!(validate_investment_plan(invalid).is_err());
+    }
+}
+
+#[cfg(test)]
+mod stream_flag_tests {
+    use super::parse_env_bool;
+
+    #[test]
+    fn public_stream_flags_default_on_and_accept_common_false_values() {
+        assert!(parse_env_bool(None, true));
+        assert!(parse_env_bool(Some("true"), false));
+        assert!(parse_env_bool(Some("TRUE"), false));
+        for value in ["false", "FALSE", "0", "off", "no"] {
+            assert!(!parse_env_bool(Some(value), true), "{value}");
+        }
+        assert!(!parse_env_bool(None, false));
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UserPreferencesPayload { archived_symbols: Option<Vec<String>>, broker_selections: Option<Vec<String>> }
+pub(crate) async fn get_qoin_user_preferences(State(s):State<AppState>, headers:HeaderMap)->Result<Json<serde_json::Value>,StatusCode>{
+ let uid=qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await?;
+ ensure_user_record(&s.users,&uid).await?;
+ let user=s.users.find_one(doc!{"_id":&uid},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::NOT_FOUND)?;
+ let strings=|key:&str,limit:usize|user.get_array(key).ok().map(|items|items.iter().filter_map(|v|v.as_str().map(str::to_owned)).take(limit).collect::<Vec<_>>()).unwrap_or_default();
+ Ok(Json(serde_json::json!({"archived_symbols":strings("archived_symbols",500),"broker_selections":strings("broker_selections",20)})))
+}
+pub(crate) async fn update_qoin_user_preferences(State(s):State<AppState>,headers:HeaderMap,Json(p):Json<UserPreferencesPayload>)->Result<Json<serde_json::Value>,StatusCode>{
+ let uid=qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await?;
+ if p.archived_symbols.is_none()&&p.broker_selections.is_none(){return Err(StatusCode::BAD_REQUEST)}
+ let mut changes=doc!{"updated_at":mongodb::bson::DateTime::now()};
+ if let Some(symbols)=p.archived_symbols{
+  if symbols.len()>500||symbols.iter().any(|v|v.trim().is_empty()||v.len()>40){return Err(StatusCode::BAD_REQUEST)}
+  let archived=symbols.into_iter().map(|v|v.trim().to_ascii_uppercase()).collect::<std::collections::HashSet<_>>().into_iter().collect::<Vec<_>>();
+  changes.insert("archived_symbols",archived);
+ }
+ if let Some(selections)=p.broker_selections{
+  if selections.len()>20||selections.iter().any(|v|v.trim().is_empty()||v.len()>80){return Err(StatusCode::BAD_REQUEST)}
+  let brokers=selections.into_iter().collect::<std::collections::HashSet<_>>().into_iter().collect::<Vec<_>>();
+  changes.insert("broker_selections",brokers);
+ }
+ ensure_user_record(&s.users,&uid).await?;
+ s.users.update_one(doc!{"_id":&uid},doc!{"$set":changes},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ Ok(Json(serde_json::json!({"success":true})))
+}
+
+#[cfg(test)]
+mod state_paced_decision_view_tests {
+    use super::*;
+
+    #[test]
+    fn broker_book_midpoints_update_price_and_volatility_without_fabricating_trades() {
+        let mut state = SymbolState::default();
+        state.symbol = "EURUSD".into();
+        state.venue = "exness".into();
+        let first = MarketEvent {
+            event_id:"quote-1".into(), venue:"exness".into(), symbol:"EURUSD".into(),
+            event_type:"book".into(), ts_ms:1_000, price:Some(1.1000), size:None, side:None,
+            bid:Some(1.0999), ask:Some(1.1001), bid_size:None, ask_size:None,
+            funding_rate:None, open_interest:None, liquidation_side:None,
+        };
+        apply(&mut state, &first);
+        let second = MarketEvent {
+            event_id:"quote-2".into(), venue:"exness".into(), symbol:"EURUSD".into(),
+            event_type:"book".into(), ts_ms:2_000, price:Some(1.1002), size:None, side:None,
+            bid:Some(1.1001), ask:Some(1.1003), bid_size:None, ask_size:None,
+            funding_rate:None, open_interest:None, liquidation_side:None,
+        };
+        apply(&mut state, &second);
+        assert_eq!(state.last_price, Some(1.1002));
+        assert!(state.ewma_abs_return > 0.0);
+        assert_eq!(state.trade_count, 0);
+        assert_eq!(state.total_trade_size, 0.0);
+    }
+
+    #[test]
+    fn vector_trace_unsigned_counts_are_normalized_before_bson_persistence() {
+        let mut trace = serde_json::json!({
+            "active_force_count": 7_usize,
+            "diagnostics": {"active_force_count": 7_u64},
+            "nested": [{"count": 3_u64}],
+            "decision_vector": [0.7, 0.2]
+        });
+        crate::state_paced::normalize_bson_json_numbers(&mut trace).unwrap();
+        let document = mongodb::bson::to_document(&trace)
+            .expect("normalized vector trace must serialize to BSON");
+        assert_eq!(document.get_i64("active_force_count").unwrap(), 7);
+        assert_eq!(document.get_document("diagnostics").unwrap().get_i64("active_force_count").unwrap(), 7);
+        assert_eq!(document.get_array("nested").unwrap()[0].as_document().unwrap().get_i64("count").unwrap(), 3);
+    }
+
+    #[test]
+    fn vector_trace_integer_overflow_fails_closed_before_bson_persistence() {
+        let mut trace = serde_json::json!({"count": u64::MAX});
+        assert!(crate::state_paced::normalize_bson_json_numbers(&mut trace).is_err());
+    }
+
+    #[test]
+    fn algorithm_decision_view_uses_state_paced_record_and_never_authorizes_orders() {
+        let document = doc! {
+            "decision_id":"decision-1",
+            "session_id":"live:binance_usdm:BTCUSDT",
+            "venue":"binance_usdm",
+            "symbol":"BTCUSDT",
+            "window_start_ms":1_i64,
+            "window_end_ms":2_i64,
+            "model_version":"qoin-state-paced-v1",
+            "strategy_key":"qoin-vector-baseline",
+            "decision":"BUY",
+            "size":0.0,
+            "trigger_angle":0.25,
+            "entry_trace":{"entry_score":0.42},
+            "risk_results":{"daily_realized_loss_bps_available":false,"execution_authorized":false,"broker_order_submitted":false}
+        };
+        let payload = state_paced_decision_payload(document, "qoin-vector-baseline", "edge-map-v1").unwrap();
+        assert_eq!(payload["decision"], "BUY");
+        assert_eq!(payload["action"], "buy");
+        assert_eq!(payload["decision_id"], "decision-1");
+        assert_eq!(payload["model_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["strategy_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["state_paced_authoritative"], true);
+        assert_eq!(payload["live_decision_authority"], true);
+        assert_eq!(payload["execution_authorized"], false);
+        assert_eq!(payload["orders_authorized"], false);
+        assert_eq!(payload["research_only"], false);
+        assert_eq!(payload["score"], 0.42);
+        assert_eq!(payload["angle_radians"], 0.25);
+    }
+
+    #[test]
+    fn mechanics_payload_promotes_real_vector_trace_without_overriding_exit_decision() {
+        let document = doc! {
+            "decision_id":"decision-vector-close",
+            "session_id":"live:test-broker:EURUSD",
+            "venue":"test-broker",
+            "symbol":"EURUSD",
+            "window_start_ms":1_i64,
+            "window_end_ms":2_i64,
+            "model_version":"qoin-state-paced-v1",
+            "decision":"CLOSE_HARD_RISK",
+            "risk_results":{"execution_authorized":false,"broker_order_submitted":false},
+            "vector_trace":{
+                "decision":"BUY",
+                "feature_names":["order_flow_imbalance","liquidity_imbalance"],
+                "raw_inputs":{"order_flow_imbalance":0.4},
+                "attention":[[0.6,0.4],[0.3,0.7]],
+                "attended_features":[0.8,-0.2],
+                "decision_vector":[0.7,0.1],
+                "feature_trace":[{"name":"order_flow_imbalance","directional_contribution":0.3}],
+                "diagnostics":{"alignment_passed":true}
+            }
+        };
+        let payload = state_paced_decision_payload(
+            document, "qoin-vector-baseline", "edge-map-v1"
+        ).unwrap();
+        assert_eq!(payload["decision"], "CLOSE");
+        assert_eq!(payload["action"], "close");
+        assert_eq!(payload["decision_label"], "CLOSE_HARD_RISK");
+        assert_eq!(payload["feature_names"][0], "order_flow_imbalance");
+        assert_eq!(payload["raw_inputs"]["order_flow_imbalance"], 0.4);
+        assert_eq!(payload["attention"][0][0], 0.6);
+        assert_eq!(payload["attended_features"][1], -0.2);
+        assert_eq!(payload["decision_vector"][0], 0.7);
+        assert_eq!(payload["feature_trace"][0]["directional_contribution"], 0.3);
+        assert_eq!(payload["diagnostics"]["alignment_passed"], true);
+        assert_eq!(payload["execution_authorized"], false);
+        assert_eq!(payload["broker_order_submitted"], false);
+    }
+
+    #[test]
+    fn state_paced_exit_labels_are_normalized_without_losing_the_original_reason() {
+        let document = doc! {
+            "decision_id":"decision-close",
+            "decision":"CLOSE_HARD_RISK",
+            "risk_results":{"execution_authorized":false,"broker_order_submitted":false}
+        };
+        let payload = state_paced_decision_payload(document, "qoin-vector-baseline", "edge-map-v1").unwrap();
+        assert_eq!(payload["decision"], "CLOSE");
+        assert_eq!(payload["action"], "close");
+        assert_eq!(payload["decision_label"], "CLOSE_HARD_RISK");
+        assert_eq!(payload["orders_authorized"], false);
+    }
+
+    #[test]
+    fn live_ingestion_payload_is_state_paced_authoritative_but_never_executable() {
+        let payload = state_paced_live_decision_payload(serde_json::json!({
+            "decision":"BUY",
+            "action":"buy",
+            "model_version":"qoin-seven-force-vector-v1",
+            "strategy_version":"baseline-v2"
+        }));
+        assert_eq!(payload["model_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["input_model_version"], "qoin-seven-force-vector-v1");
+        assert_eq!(payload["strategy_version"], "qoin-state-paced-v1");
+        assert_eq!(payload["input_strategy_version"], "baseline-v2");
+        assert_eq!(payload["state_paced_authoritative"], true);
+        assert_eq!(payload["decision_authority"], "state_paced_live");
+        assert_eq!(payload["research_only"], false);
+        assert_eq!(payload["live_decision_authority"], true);
+        assert_eq!(payload["execution_authorized"], false);
+        assert_eq!(payload["orders_authorized"], false);
+        assert_eq!(payload["broker_order_submitted"], false);
+    }
+
+    #[test]
+    fn session_checkpoints_are_throttled_between_decision_transitions() {
+        assert!(state_paced_checkpoint_due(0, 1_000));
+        assert!(!state_paced_checkpoint_due(1_000, 30_999));
+        assert!(state_paced_checkpoint_due(1_000, 31_000));
+        assert!(!state_paced_checkpoint_due(31_000, 30_000));
+    }
+}
+
+#[cfg(test)]
+mod finnhub_market_semantics_tests {
+    use super::{finnhub_event_type, validate_event};
+    use crate::models::MarketEvent;
+
+    #[test]
+    fn oanda_fx_and_cfd_ticks_are_not_misclassified_as_executed_trades() {
+        for symbol in [
+            "OANDA:EUR_USD", "OANDA:GBP_USD", "OANDA:SPX500_USD",
+            "OANDA:XAU_USD", "oanda:wtico_usd",
+        ] {
+            assert_eq!(finnhub_event_type(symbol), "mark_price");
+        }
+    }
+
+    #[test]
+    fn listed_equity_trade_symbols_remain_trade_prints() {
+        for symbol in ["AAPL", "MSFT", "NVDA", "AMZN"] {
+            assert_eq!(finnhub_event_type(symbol), "trade");
+        }
+    }
+
+    #[test]
+    fn price_only_fx_reference_events_do_not_require_trade_size() {
+        let event = MarketEvent {
+            event_id: "fx-price-only-1".into(),
+            venue: "finnhub".into(),
+            symbol: "OANDA:EUR_USD".into(),
+            event_type: finnhub_event_type("OANDA:EUR_USD").into(),
+            ts_ms: 1_800_000_000_000,
+            price: Some(1.08),
+            size: None,
+            side: None,
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        assert!(validate_event(&event).is_ok());
+    }
+}
+
+
+
+#[cfg(test)]
+mod canonical_registry_mapping_tests {
+    use super::canonical_definition_from_registry_item;
+    use crate::market_instrument::MarketClass;
+
+    #[test]
+    fn provider_catalogue_maps_spot_fx_and_common_equities() {
+        let fx = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"FX","symbol":"EUR/USD","engine_symbol":"OANDA:EUR_USD",
+            "venue_id":"finnhub","quote_currency":"USD"
+        })).unwrap();
+        assert_eq!(fx.market_class, MarketClass::Forex);
+        assert_eq!(fx.base_currency.as_deref(), Some("EUR"));
+        assert!(fx.validate().is_ok());
+
+        let stock = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"Equities","symbol":"AAPL","engine_symbol":"AAPL",
+            "venue_id":"finnhub","quote_currency":"USD"
+        })).unwrap();
+        assert_eq!(stock.market_class, MarketClass::Equity);
+        assert!(stock.validate().is_ok());
+    }
+
+    #[test]
+    fn provider_catalogue_maps_contractual_derivatives_only_with_required_terms() {
+        let perpetual = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"Derivatives","symbol":"BTC/USDT PERP","engine_symbol":"BTCUSDT",
+            "venue_id":"binance_usdm","quote_currency":"USDT","base_currency":"BTC",
+            "settlement_currency":"USDT","contract_type":"PERPETUAL",
+            "tick_size":"0.1","quantity_step":"0.001","contract_multiplier":"1"
+        })).unwrap();
+        assert_eq!(perpetual.market_class, MarketClass::PerpetualSwap);
+        assert!(perpetual.validate().is_ok());
+
+        let future = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"Derivatives","symbol":"BTC/USDT CURRENT_QUARTER","engine_symbol":"BTCUSDT_20261225",
+            "venue_id":"binance_usdm","quote_currency":"USDT","base_currency":"BTC",
+            "settlement_currency":"USDT","contract_type":"CURRENT_QUARTER",
+            "expiry_ts_ms":1_900_000_000_000_i64,"tick_size":"0.1","quantity_step":"0.001",
+            "contract_multiplier":"1"
+        })).unwrap();
+        assert_eq!(future.market_class, MarketClass::Future);
+        assert!(future.validate().is_ok());
+
+        let option = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"Derivatives","symbol":"BTC-USD-CALL","engine_symbol":"BTC-USD-CALL",
+            "venue_id":"binance_options","quote_currency":"USDT","base_currency":"BTC",
+            "settlement_currency":"USDT","underlying":"BTCUSDT","contract_type":"CRYPTO_OPTIONS",
+            "expiry_ts_ms":1_900_000_000_000_i64,"strike_price":"50000","option_right":"CALL",
+            "tick_size":"0.00000001","quantity_step":"0.00000001","contract_multiplier":"1"
+        })).unwrap();
+        assert_eq!(option.market_class, MarketClass::Option);
+        assert!(option.validate().is_ok());
+    }
+
+    #[test]
+    fn unsupported_catalogue_classes_are_not_guessed_into_the_weight_book() {
+        let crypto = serde_json::json!({
+            "asset_class":"Crypto","symbol":"BTC/USD","engine_symbol":"BTCUSDT",
+            "venue_id":"binance_usdm","quote_currency":"USDT"
+        });
+        assert!(canonical_definition_from_registry_item(&crypto).is_none());
+        let index = serde_json::json!({
+            "asset_class":"Indices","symbol":"SPX500","engine_symbol":"OANDA:SPX500_USD",
+            "venue_id":"finnhub","quote_currency":"USD"
+        });
+        assert!(canonical_definition_from_registry_item(&index).is_none());
+    }
+}
+
+
+/// Durable scanner intent is separate from the paper operating cycle.
+/// It controls discovery only; it never authorizes broker orders or moves funds.
+fn scanner_lease_expired(document: &Document, now_ms: i64) -> bool {
+    document.get_i64("lease_expires_at_ms").unwrap_or(0) <= now_ms
+}
+
+/// Suppress the live opportunity count whenever a worker that had entered an
+/// active lifecycle state loses its lease. Workers in the initial "requested"
+/// state have not acquired a lease yet and must remain visibly pending.
+fn scanner_lease_should_suppress_live_count(document: &Document, now_ms: i64) -> bool {
+    document.get_str("desired_state").ok() == Some("running")
+        && matches!(
+            document.get_str("status").unwrap_or_default(),
+            "starting" | "running" | "scanning" | "active"
+        )
+        && scanner_lease_expired(document, now_ms)
+}
+
+#[cfg(test)]
+mod scanner_lease_tests {
+    use super::{scanner_lease_expired, scanner_lease_should_suppress_live_count};
+    use mongodb::bson::doc;
+
+    #[test]
+    fn expired_or_missing_lease_is_not_treated_as_live() {
+        assert!(scanner_lease_expired(&doc! { "lease_expires_at_ms": 99_i64 }, 100));
+        assert!(scanner_lease_expired(&doc! {}, 100));
+    }
+
+    #[test]
+    fn unexpired_lease_remains_live() {
+        assert!(!scanner_lease_expired(&doc! { "lease_expires_at_ms": 101_i64 }, 100));
+    }
+
+    #[test]
+    fn expired_lease_suppresses_live_count_for_every_active_worker_state() {
+        for status in ["starting", "running", "scanning", "active"] {
+            let state = doc! {
+                "desired_state": "running",
+                "status": status,
+                "lease_expires_at_ms": 99_i64
+            };
+            assert!(scanner_lease_should_suppress_live_count(&state, 100), "{status}");
+        }
+    }
+
+    #[test]
+    fn requested_or_stopped_scanner_is_not_misreported_as_a_crashed_worker() {
+        let requested = doc! {
+            "desired_state": "running",
+            "status": "requested",
+            "lease_expires_at_ms": 0_i64
+        };
+        let stopped = doc! {
+            "desired_state": "stopped",
+            "status": "stopped",
+            "lease_expires_at_ms": 0_i64
+        };
+        assert!(!scanner_lease_should_suppress_live_count(&requested, 100));
+        assert!(!scanner_lease_should_suppress_live_count(&stopped, 100));
+    }
+}
+
+pub(crate) async fn get_scanner_state(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let controls: Collection<Document> = s.database.collection("scanner_controls");
+    match controls.find_one(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            document.remove("owner_uid");
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let suppress_live_count = scanner_lease_should_suppress_live_count(&document, now_ms);
+            let mut state = serde_json::to_value(document).unwrap_or_default();
+            // A crashed or disconnected worker must never leave a stale Live N
+            // visible indefinitely. Keep desired_state intact so a recovered
+            // supervisor can reclaim the generation, but suppress live counts.
+            if suppress_live_count {
+                if let Some(object) = state.as_object_mut() {
+                    object.insert("status".into(), serde_json::Value::String("stale".into()));
+                    object.insert("scanner_worker".into(), serde_json::Value::String("lease_expired".into()));
+                    object.insert("active_opportunities".into(), serde_json::Value::from(0));
+                    object.insert("lease_expired".into(), serde_json::Value::Bool(true));
+                    object.insert("message".into(), serde_json::Value::String(
+                        "Scanner heartbeat expired. No active opportunities are being reported until a worker reacquires its lease.".into()
+                    ));
+                }
+            }
+            (StatusCode::OK, Json(state))
+        }
+        Ok(None) => (StatusCode::OK, Json(serde_json::json!({
+            "desired_state":"stopped",
+            "status":"stopped",
+            "active_opportunities":0,
+            "instruments_observed":0,
+            "directional_signals_observed":0,
+            "scanner_worker":"not_started",
+            "execution_enabled":false,
+            "execution_mode":"disabled",
+            "message":"Scanner is stopped. No worker lease is held."
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, "scanner state read failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner state unavailable"})))
+        }
+    }
+}
+
+pub(crate) async fn get_scanner_opportunities(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let fresh_cutoff_ms = now_ms.saturating_sub(120_000);
+    let opportunities: Collection<Document> = s.database.collection("instrument_opportunities");
+    let signal_history: Collection<Document> = s.database.collection("market_signal_history");
+    let mut cursor = match opportunities.find(
+        doc! {
+            "owner_uid": &owner_uid,
+            "status": "active",
+            "validation_state": "validated",
+            "edge_validated": true,
+            "cost_model_verified": true,
+            "risk_approved": true,
+            "net_edge_bps": { "$gt": 0.0 },
+            "signal_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
+            "validation_evidence_observed_at_ms": {
+                "$gte": fresh_cutoff_ms,
+                "$lte": now_ms
+            },
+            "validation_evidence_expires_at_ms": { "$gt": now_ms },
+            "expires_at_ms": { "$gt": now_ms },
+            "execution_authorized": false
+        },
+        Some(FindOptions::builder().sort(doc! {"signal_ts_ms": -1}).limit(100).build()),
+    ).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "validated scanner archive query failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"validated opportunities are unavailable"})));
+        }
+    };
+    let mut items = Vec::new();
+    loop {
+        match cursor.try_next().await {
+            Ok(Some(document)) => {
+                let signal_id = match document.get_object_id("signal_snapshot_id") {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "validated Archive row has no immutable source signal id");
+                        continue;
+                    }
+                };
+                let mut signal = match signal_history.find_one(doc! { "_id": signal_id }, None).await {
+                    Ok(Some(value)) => value,
+                    Ok(None) => {
+                        tracing::warn!(owner_uid=%owner_uid, signal_id=%signal_id,
+                            "validated Archive row source signal is missing; hiding incomplete row");
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::error!(error=%error, owner_uid=%owner_uid,
+                            "validated Archive source signal lookup failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"validated opportunity measurements are unavailable"})));
+                    }
+                };
+                signal.remove("_id");
+                signal.insert("symbol", document.get_str("native_symbol").unwrap_or_default());
+                signal.insert("venue", document.get_str("venue_id").unwrap_or_default());
+                signal.insert("execution_authorized", false);
+                signal.insert("orders_authorized", false);
+                let saved_decision = match mongodb::bson::from_document::<serde_json::Value>(signal) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::warn!(error=%error, owner_uid=%owner_uid,
+                            "validated Archive source signal could not be serialized");
+                        continue;
+                    }
+                };
+                items.push(serde_json::json!({
+                    "instrument_id": document.get_str("instrument_id").unwrap_or_default(),
+                    "signal_snapshot_id": signal_id.to_hex(),
+                    "saved_decision": saved_decision,
+                    "validation_evidence_id": document.get_object_id("validation_evidence_id").map(|value| value.to_hex()).unwrap_or_default(),
+                    "validation_evidence_observed_at_ms": document.get_i64("validation_evidence_observed_at_ms").unwrap_or_default(),
+                    "validation_evidence_expires_at_ms": document.get_i64("validation_evidence_expires_at_ms").unwrap_or_default(),
+                    "portfolio_risk_snapshot_id": document.get_str("portfolio_risk_snapshot_id").unwrap_or_default(),
+                    "venue_id": document.get_str("venue_id").unwrap_or_default(),
+                    "native_symbol": document.get_str("native_symbol").unwrap_or_default(),
+                    "market_class": document.get("market_class").cloned().unwrap_or(mongodb::bson::Bson::Null),
+                    "decision": document.get_str("decision").unwrap_or_default(),
+                    "strategy_version": document.get_str("strategy_version").unwrap_or_default(),
+                    "signal_ts_ms": document.get_i64("signal_ts_ms").unwrap_or_default(),
+                    "gross_edge_bps": document.get_f64("gross_edge_bps").unwrap_or_default(),
+                    "spread_cost_bps": document.get_f64("spread_cost_bps").unwrap_or_default(),
+                    "commission_cost_bps": document.get_f64("commission_cost_bps").unwrap_or_default(),
+                    "slippage_cost_bps": document.get_f64("slippage_cost_bps").unwrap_or_default(),
+                    "net_edge_bps": document.get_f64("net_edge_bps").unwrap_or_default(),
+                    "validated_at_ms": document.get_i64("validated_at_ms").unwrap_or_default(),
+                    "expires_at_ms": document.get_i64("expires_at_ms").unwrap_or_default(),
+                    "validation_state": "validated"
+                }));
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "validated scanner archive cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"validated opportunities are unavailable"})));
+            }
+        }
+    }
+    let count = items.len();
+    (StatusCode::OK, Json(serde_json::json!({"items":items,"count":count,"as_of_ms":now_ms})))
+}
+
+fn scanner_start_request_filter(owner_uid: &str) -> Document {
+    // A repeated Start must not increment the fencing generation while an
+    // existing worker is healthy. The unique owner index turns a concurrent
+    // upsert race into a duplicate-key result, which the handler treats as
+    // an idempotent already-running request.
+    doc! { "owner_uid": owner_uid, "desired_state": { "$ne": "running" } }
+}
+
+#[cfg(test)]
+mod scanner_start_idempotency_tests {
+    use super::scanner_start_request_filter;
+
+    #[test]
+    fn start_filter_does_not_match_an_already_running_scanner() {
+        let filter = scanner_start_request_filter("owner-a");
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+        assert_eq!(
+            filter.get_document("desired_state").unwrap().get_str("$ne").unwrap(),
+            "running"
+        );
+    }
+}
+
+pub(crate) async fn start_scanner(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let preferences: Collection<Document> = s.database.collection("trading_preferences");
+    let Some(saved_preferences) = (match preferences.find_one(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "scanner preferences lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner settings could not be loaded"})));
+        }
+    }) else {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Configure brokers, instruments and learning phases in Settings before starting the scanner."})));
+    };
+    if saved_preferences.get_bool("scanner_enabled").unwrap_or(false) != true {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Scanner is disabled in Trading Settings. Enable it before starting."})));
+    }
+    let selected_brokers = saved_preferences.get_array("selected_broker_ids").cloned().unwrap_or_default();
+    let selected_instruments = saved_preferences.get_array("selected_instruments").cloned().unwrap_or_default();
+    let phase_durations = saved_preferences.get_array("phase_durations_minutes").cloned().unwrap_or_default();
+    if selected_brokers.is_empty() || selected_instruments.is_empty() || phase_durations.is_empty() {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Trading Settings must include at least one broker, instrument and learning phase."})));
+    }
+    let scope = saved_preferences.get_str("scanner_instrument_scope").unwrap_or("selected_only");
+    let selected_account_ids = saved_preferences.get_array("selected_account_ids").ok().cloned();
+    if selected_account_ids.as_ref().is_some_and(|ids| ids.is_empty()) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Select at least one connected broker account, or remove the account filter to use all selected broker accounts."})));
+    }
+    let controls: Collection<Document> = s.database.collection("scanner_controls");
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let mut scanner_set_fields = doc!{
+        "desired_state":"running",
+        "status":"requested",
+        "scanner_worker":"requested",
+        "updated_at_ms":now_ms,
+        "last_error":mongodb::bson::Bson::Null,
+        "active_opportunities":0,
+        "instruments_observed":0,
+        "directional_signals_observed":0,
+        "live_scanner_enabled":true,
+        "live_trading_enabled":true,
+        "selected_broker_ids":selected_brokers,
+        "selected_instruments":&selected_instruments,
+        "phase_durations_minutes":&phase_durations,
+        "phase_count":phase_durations.len() as i64,
+        "total_duration_minutes":phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>(),
+        "scanner_instrument_scope":scope,
+        "execution_enabled":true,
+        "execution_mode":"live",
+        "scanner_version":"multi-asset-v1"
+    };
+    if let Some(account_ids) = selected_account_ids {
+        scanner_set_fields.insert("selected_account_ids", account_ids);
+    }
+    let update = doc!{"$set": scanner_set_fields, "$setOnInsert":{
+        "created_at_ms":now_ms,
+        "lease_owner":mongodb::bson::Bson::Null,
+        "lease_expires_at_ms":0_i64,
+        "lease_generation":0_i64,
+        "heartbeat_at_ms":0_i64
+    },"$inc":{"generation":1_i64}};
+    let start_result = controls.update_one(
+        scanner_start_request_filter(&owner_uid),
+        update,
+        Some(UpdateOptions::builder().upsert(true).build()),
+    ).await;
+    if let Err(error) = start_result {
+        // Concurrent or repeated Start while already running can hit the unique
+        // owner index during the conditional upsert. Confirm durable running
+        // state before treating that race as idempotent.
+        match controls.find_one(doc!{"owner_uid":&owner_uid,"desired_state":"running"}, None).await {
+            Ok(Some(_)) => {
+                return (StatusCode::ACCEPTED, Json(serde_json::json!({
+                    "desired_state":"running",
+                    "status":"already_running",
+                    "execution_enabled":true,
+                    "execution_mode":"live",
+                    "message":"Scanner is already requested or running; its generation was not changed."
+                })));
+            }
+            Ok(None) => {
+                tracing::error!(error=%error, "scanner start request persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner start request could not be saved"})));
+            }
+            Err(read_error) => {
+                tracing::error!(error=%error, read_error=%read_error, "scanner start idempotency check failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner start state could not be verified"})));
+            }
+        }
+    }
+    (StatusCode::ACCEPTED, Json(serde_json::json!({
+        "desired_state":"running",
+        "status":"requested",
+        "active_opportunities":0,
+        "instruments_observed":0,
+        "directional_signals_observed":0,
+        "scanner_worker":"requested",
+        "execution_enabled":true,
+        "execution_mode":"live",
+        "message":"Scanner start requested. A worker must acquire a MongoDB lease before scanning is reported active."
+    })))
+}
+
+pub(crate) async fn stop_scanner(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let controls: Collection<Document> = s.database.collection("scanner_controls");
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    match controls.update_one(doc!{"owner_uid":&owner_uid},
+        doc!{"$set":{
+            "desired_state":"stopped",
+            "status":"stop_requested",
+            "scanner_worker":"stop_requested",
+            "updated_at_ms":now_ms,
+            "active_opportunities":0,
+            "instruments_observed":0,
+            "directional_signals_observed":0,
+            "execution_enabled":false,
+            "execution_mode":"disabled"
+        }}, None).await {
+        Ok(result) if result.matched_count == 0 => (StatusCode::OK, Json(serde_json::json!({
+            "desired_state":"stopped","status":"stopped","active_opportunities":0,
+            "instruments_observed":0,"directional_signals_observed":0,
+            "execution_enabled":false,"execution_mode":"disabled","message":"Scanner was already stopped."
+        }))),
+        Ok(_) => (StatusCode::ACCEPTED, Json(serde_json::json!({
+            "desired_state":"stopped",
+            "status":"stop_requested",
+            "scanner_worker":"stop_requested",
+            "active_opportunities":0,
+            "instruments_observed":0,
+            "directional_signals_observed":0,
+            "execution_enabled":false,
+            "execution_mode":"disabled",
+            "message":"Stop requested. Existing positions are not force-closed; no new entries are authorized."
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, "scanner stop request persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"scanner stop request could not be saved"})))
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod binance_derivatives_stream_tests {
+    use super::*;
+
+    #[test]
+    fn futures_subscription_chunks_are_unique_normalized_and_bounded() {
+        let symbols = vec![
+            "btcusdt".to_owned(), " ETHUSDT ".to_owned(), "BTCUSDT".to_owned(),
+            "".to_owned(), "solusdt".to_owned(),
+        ];
+        let chunks = binance_subscription_chunks(symbols, 2);
+        assert_eq!(chunks, vec![
+            vec!["BTCUSDT".to_owned(), "ETHUSDT".to_owned()],
+            vec!["SOLUSDT".to_owned()],
+        ]);
+        assert!(binance_subscription_chunks(vec!["BTCUSDT".into()], 0).is_empty());
+    }
+
+    #[test]
+    fn coinm_trade_event_keeps_venue_and_contract_identity() {
+        let payload = serde_json::json!({
+            "stream": "btcusd_perp@trade",
+            "data": {
+                "e": "trade", "E": 1_800_000_000_123_i64, "T": 1_800_000_000_122_i64,
+                "s": "BTCUSD_PERP", "t": 77, "p": "65000.5", "q": "2", "m": false
+            }
+        });
+        let event = parse_binance_derivatives_message(&payload, "binance_coinm").unwrap();
+        assert_eq!(event.venue, "binance_coinm");
+        assert_eq!(event.symbol, "BTCUSD_PERP");
+        assert_eq!(event.event_type, "trade");
+        assert_eq!(event.side.as_deref(), Some("buy"));
+        assert_eq!(event.event_id, "trade:BTCUSD_PERP:77");
+        assert_eq!(event.price, Some(65000.5));
+        assert_eq!(event.size, Some(2.0));
+    }
+
+    #[test]
+    fn options_depth_event_preserves_real_bid_ask_and_sequence() {
+        let payload = serde_json::json!({
+            "stream": "btc-270101-100000-c@depth20@100ms",
+            "data": {
+                "e": "depthUpdate", "E": 1_800_000_000_123_i64, "T": 1_800_000_000_122_i64,
+                "s": "BTC-270101-100000-C", "u": 987,
+                "b": [["125.5", "4"], ["125.0", "6"]],
+                "a": [["126.0", "3"], ["126.5", "5"]]
+            }
+        });
+        let event = parse_binance_derivatives_message(&payload, "binance_options").unwrap();
+        assert_eq!(event.venue, "binance_options");
+        assert_eq!(event.symbol, "BTC-270101-100000-C");
+        assert_eq!(event.event_type, "book");
+        assert_eq!(event.event_id, "depth20:BTC-270101-100000-C:987");
+        assert_eq!(event.bid, Some(125.5));
+        assert_eq!(event.ask, Some(126.0));
+        assert_eq!(event.bid_size, Some(10.0));
+        assert_eq!(event.ask_size, Some(8.0));
+    }
+
+    #[test]
+    fn derivative_event_without_provider_timestamp_is_rejected() {
+        let payload = serde_json::json!({
+            "data": { "e": "trade", "s": "BTCUSD_PERP", "p": "65000", "q": "1", "t": 5 }
+        });
+        assert!(parse_binance_derivatives_message(&payload, "binance_coinm").is_none());
+    }
+}
+
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub(crate) struct TradingPreferencesInput {
+    #[serde(default)]
+    pub selected_broker_ids: Vec<String>,
+    #[serde(default)]
+    pub selected_instruments: Vec<String>,
+    #[serde(default)]
+    pub phase_durations_minutes: Vec<i64>,
+    #[serde(default)]
+    pub scanner_enabled: bool,
+    #[serde(default)]
+    pub scanner_instrument_scope: String,
+    #[serde(default)]
+    pub selected_account_ids: Option<Vec<String>>,
+}
+
+fn validate_trading_preferences(input: &TradingPreferencesInput) -> Result<(), &'static str> {
+    if input.selected_broker_ids.is_empty() {
+        return Err("Select at least one broker.");
+    }
+    if input.selected_broker_ids.iter().any(|id| {
+        id.trim().is_empty() || id.len() > 64 ||
+        !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    }) {
+        return Err("Broker identifiers must be valid provider IDs.");
+    }
+    if input.selected_instruments.is_empty() || input.selected_instruments.len() > 250 {
+        return Err("Select between 1 and 250 instruments.");
+    }
+    if input.selected_instruments.iter().any(|symbol| {
+        symbol.trim().is_empty() || symbol.len() > 64 ||
+        !symbol.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' ))
+    }) {
+        return Err("Instrument symbols must be valid and no longer than 64 characters.");
+    }
+    if input.phase_durations_minutes.is_empty() || input.phase_durations_minutes.len() > 24 ||
+       input.phase_durations_minutes.iter().any(|minutes| !(1..=720).contains(minutes)) {
+        return Err("Configure 1 to 24 phases, each between 1 and 720 minutes.");
+    }
+    if !matches!(input.scanner_instrument_scope.as_str(), "selected_only" | "discover_more") {
+        return Err("scanner_instrument_scope must be selected_only or discover_more.");
+    }
+    if input.selected_account_ids.as_ref().is_some_and(|ids| {
+        let mut unique = HashSet::new();
+        ids.is_empty() || ids.len() > 50 || ids.iter().any(|id| {
+            let Some((broker_id, account_id)) = id.split_once(':') else { return true; };
+            broker_id.is_empty() || broker_id.len() > 64
+                || !broker_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+                || account_id.trim().is_empty() || account_id.len() > 128
+                || account_id.chars().any(char::is_control)
+                || !unique.insert(id)
+        })
+    }) {
+        return Err("Select between 1 and 50 unique broker:account subaccounts.");
+    }
+    Ok(())
+}
+
+pub(crate) async fn get_trading_preferences(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    let preferences: Collection<Document> = s.database.collection("trading_preferences");
+    match preferences.find_one(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            document.remove("owner_uid");
+            (StatusCode::OK, Json(serde_json::to_value(document).unwrap_or_default()))
+        }
+        Ok(None) => (StatusCode::OK, Json(serde_json::json!({
+            "selected_broker_ids":[],
+            "selected_instruments":[],
+            "phase_durations_minutes":[10,20,30],
+            "scanner_enabled":false,
+            "scanner_instrument_scope":"selected_only",
+            "configured":false
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "trading preferences read failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"trading preferences are unavailable"})))
+        }
+    }
+}
+
+pub(crate) async fn put_trading_preferences(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<TradingPreferencesInput>,
+) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    if let Err(message) = validate_trading_preferences(&input) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message})));
+    }
+    let mut authorized_brokers = Vec::new();
+    let mut authorized_accounts: Vec<(String, String)> = Vec::new();
+    let mut broker_cursor = match s.broker_accounts.find(
+        doc!{"owner_uid":&owner_uid,"status":"active","trading_enabled":true},
+        Some(FindOptions::builder().limit(250).build())
+    ).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "authorized broker selection lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"authorized broker accounts could not be verified"})));
+        }
+    };
+    loop {
+        match broker_cursor.try_next().await {
+            Ok(Some(document)) => {
+                if let Ok(id) = document.get_str("broker_id") {
+                    authorized_brokers.push(id.to_ascii_lowercase());
+                }
+                if let (Ok(broker_id), Ok(account_id)) = (document.get_str("broker_id"), document.get_str("account_id")) {
+                    authorized_accounts.push((broker_id.to_ascii_lowercase(), account_id.to_owned()));
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "authorized broker cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"authorized broker accounts could not be verified"})));
+            }
+        }
+    }
+    if input.selected_broker_ids.iter().any(|id| !authorized_brokers.iter().any(|authorized| authorized == &id.trim().to_ascii_lowercase())) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Every selected broker must have an active, trading-enabled account linked to this user."})));
+    }
+    if input.selected_account_ids.as_ref().is_some_and(|ids| {
+        ids.iter().any(|id| {
+            let Some((selected_broker, selected_account)) = id.split_once(':') else { return true; };
+            authorized_accounts.iter().filter(|(broker_id, authorized_id)| {
+                broker_id.eq_ignore_ascii_case(selected_broker)
+                    && authorized_id == selected_account
+                    && input.selected_broker_ids.iter()
+                        .any(|selected| selected.trim().eq_ignore_ascii_case(broker_id))
+            }).count() != 1
+        })
+    }) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Every selected broker:account pair must resolve to exactly one active, trading-enabled account linked to this user."})));
+    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let preferences: Collection<Document> = s.database.collection("trading_preferences");
+    let selected_broker_ids: Vec<String> = input.selected_broker_ids.iter()
+        .map(|value| value.trim().to_ascii_lowercase()).collect();
+    let selected_instruments: Vec<String> = input.selected_instruments.iter()
+        .map(|value| value.trim().to_ascii_uppercase()).collect();
+    let mut preference_fields = doc! {
+        "selected_broker_ids":&selected_broker_ids,
+        "selected_instruments":&selected_instruments,
+        "phase_durations_minutes":input.phase_durations_minutes.clone(),
+        "phase_count":input.phase_durations_minutes.len() as i64,
+        "total_duration_minutes":input.phase_durations_minutes.iter().sum::<i64>(),
+        "scanner_enabled":input.scanner_enabled,
+        "scanner_instrument_scope":&input.scanner_instrument_scope,
+        "updated_at_ms":now_ms
+    };
+    if let Some(account_ids) = input.selected_account_ids.as_ref() {
+        preference_fields.insert("selected_account_ids", account_ids.clone());
+    }
+    let mut update = doc! {
+        "$set": preference_fields,
+        "$setOnInsert":{"owner_uid":&owner_uid,"created_at_ms":now_ms}
+    };
+    if input.selected_account_ids.is_none() {
+        update.insert("$unset", doc! { "selected_account_ids": "" });
+    }
+    match preferences.update_one(doc!{"owner_uid":&owner_uid}, update,
+        Some(UpdateOptions::builder().upsert(true).build())).await {
+        Ok(_) => (StatusCode::OK, Json(serde_json::json!({
+            "selected_broker_ids":selected_broker_ids,
+            "selected_instruments":selected_instruments,
+            "phase_durations_minutes":input.phase_durations_minutes,
+            "phase_count":input.phase_durations_minutes.len(),
+            "total_duration_minutes":input.phase_durations_minutes.iter().sum::<i64>(),
+            "scanner_enabled":input.scanner_enabled,
+            "scanner_instrument_scope":input.scanner_instrument_scope,
+            "selected_account_ids":input.selected_account_ids.clone().unwrap_or_default(),
+            "configured":true,
+            "updated_at_ms":now_ms
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "trading preferences persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"trading preferences could not be saved"})))
+        }
+    }
+}
+
+#[cfg(test)]
+mod trading_preferences_validation_tests {
+    use super::{validate_trading_preferences, TradingPreferencesInput};
+
+    fn valid() -> TradingPreferencesInput {
+        TradingPreferencesInput {
+            selected_broker_ids: vec!["oanda".into()],
+            selected_instruments: vec!["EURUSD".into(), "GBPUSD".into()],
+            phase_durations_minutes: vec![10, 20, 30],
+            scanner_enabled: true,
+            scanner_instrument_scope: "selected_only".into(),
+            selected_account_ids: None,
+        }
+    }
+
+    #[test]
+    fn accepts_multiple_phases_and_instruments() {
+        assert!(validate_trading_preferences(&valid()).is_ok());
+    }
+
+    #[test]
+    fn rejects_empty_broker_instrument_and_phase_selections() {
+        let mut input = valid();
+        input.selected_broker_ids.clear();
+        assert!(validate_trading_preferences(&input).is_err());
+        let mut input = valid();
+        input.selected_instruments.clear();
+        assert!(validate_trading_preferences(&input).is_err());
+        let mut input = valid();
+        input.phase_durations_minutes.clear();
+        assert!(validate_trading_preferences(&input).is_err());
+    }
+
+    #[test]
+    fn accepts_exact_broker_account_keys() {
+        let mut input = valid();
+        input.selected_account_ids = Some(vec!["oanda:account-123".into()]);
+        assert!(validate_trading_preferences(&input).is_ok());
+    }
+
+    #[test]
+    fn rejects_ambiguous_plain_account_ids_and_duplicate_keys() {
+        let mut input = valid();
+        input.selected_account_ids = Some(vec!["12345".into()]);
+        assert!(validate_trading_preferences(&input).is_err());
+        let mut input = valid();
+        input.selected_account_ids = Some(vec!["oanda:12345".into(), "oanda:12345".into()]);
+        assert!(validate_trading_preferences(&input).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_durations_and_scanner_scope() {
+        let mut input = valid();
+        input.phase_durations_minutes = vec![0, 721];
+        assert!(validate_trading_preferences(&input).is_err());
+        let mut input = valid();
+        input.scanner_instrument_scope = "everything".into();
+        assert!(validate_trading_preferences(&input).is_err());
+    }
+}

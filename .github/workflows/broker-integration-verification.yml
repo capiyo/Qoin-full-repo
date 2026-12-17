@@ -1,0 +1,86 @@
+name: Broker integration verification
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "backend/rust-axum/**"
+      - "frontend/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/broker-integration-verification.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: broker-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-tests:
+    name: Rust unit and integration tests
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      QOIN_TEST_MONGODB_URI: mongodb://127.0.0.1:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend/rust-axum
+      - name: Run Rust test suite
+        run: cargo test --manifest-path backend/rust-axum/Cargo.toml --all-targets
+      - name: Run MongoDB-backed account isolation test
+        run: >-
+          cargo test --manifest-path backend/rust-axum/Cargo.toml
+          mongodb_scanner_account_filter_isolates_owner_broker_and_exact_subaccount
+          -- --ignored
+
+  frontend-build:
+    name: Frontend typecheck and production build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: false
+      # This repository intentionally has no committed pnpm lockfile yet.
+      # Install from the workspace manifests rather than failing setup on a missing lock.
+      - run: pnpm install --no-frozen-lockfile
+      - name: Build web application
+        run: pnpm build:web
+
+  provider-contract-tests:
+    name: Provider stream contract tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend/rust-axum
+      - name: Run cTrader, IG and Binance Spot adapter tests
+        run: >-
+          cargo test --manifest-path backend/rust-axum/Cargo.toml
+          ctrader_broker_adapter
+          --no-fail-fast
+      - name: Run IG adapter tests
+        run: cargo test --manifest-path backend/rust-axum/Cargo.toml ig_broker_adapter --no-fail-fast
+      - name: Run Binance Spot adapter tests
+        run: cargo test --manifest-path backend/rust-axum/Cargo.toml binance_spot_broker_adapter --no-fail-fast

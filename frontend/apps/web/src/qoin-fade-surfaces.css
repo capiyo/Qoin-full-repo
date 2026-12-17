@@ -1,0 +1,2074 @@
+/* Funspot visual parity: quiet, atmospheric surfaces that dissolve into Qoin's canvas.
+   Keep content and engine semantics untouched; this layer changes presentation only. */
+:root {
+  --qoin-canvas: #FFFFFF;
+  --qoin-ink: #1D4ED8;
+  --qoin-muted: #7B8494;
+  --qoin-accent: #2563EB;
+  --qoin-hairline: rgba(210, 235, 216, .075);
+  --qoin-surface-top: rgba(29, 51, 37, .34);
+  --qoin-surface-bottom: rgba(8, 9, 11, .04);
+}
+.qoin-shell,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-lists,
+.qoin-shell .qoin-home-slide,
+.qoin-shell .qoin-list-view,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .desktop-mechanics-dock,
+.qoin-shell .instrument-page-shell,
+.qoin-shell .instrument-page {
+  color: var(--qoin-ink);
+  background-color: var(--qoin-canvas) !important;
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-synthesis: none;
+}
+.qoin-shell :where(button,input,select,textarea) { font-family: inherit; }
+.qoin-shell :where(h1,h2,h3,h4,p,small,span,label,button) { font-synthesis: none; }
+
+/* Funspot's type scale: compact labels, readable 12–14px body copy, restrained headings. */
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-instrument-card *,
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-mechanics-screen *,
+.qoin-shell .qoin-mechanics-backdrop,
+.qoin-shell .qoin-mechanics-backdrop * {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card .asset-copy strong { font-size: 13px !important; line-height: 1.35 !important; font-weight: 700 !important; letter-spacing: -.015em; }
+.qoin-shell .instrument-card.qoin-instrument-card .asset-copy small { font-size: 10px !important; line-height: 1.4 !important; }
+.qoin-shell .instrument-list-value strong { font-size: 12px !important; font-weight: 700 !important; }
+.qoin-shell .instrument-list-value small { font-size: 9px !important; letter-spacing: .035em; }
+.qoin-shell .qoin-home-columns :where(p,span,small,label) { line-height: 1.5; }
+
+/* Archive and Explore: no opaque card slabs. Each row blends into the page;
+   only subtle edge light and content hierarchy define the item. */
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-home-columns .qoin-instrument-card,
+.qoin-shell .qoin-home-columns .explore-compact-card,
+.qoin-shell .qoin-home-columns .archive-swipe-card,
+.qoin-shell .desktop-archive-list .instrument-card.qoin-instrument-card {
+  background: linear-gradient(112deg, rgba(30, 55, 39, .22), rgba(17, 29, 21, .08) 58%, rgba(8, 9, 11, 0)) !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--qoin-hairline) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  transition: background .2s ease, border-color .2s ease;
+}
+.qoin-shell .instrument-card.qoin-instrument-card:hover,
+.qoin-shell .qoin-home-columns .qoin-instrument-card:hover {
+  background: linear-gradient(112deg, rgba(42, 76, 51, .30), rgba(18, 32, 23, .12) 60%, transparent) !important;
+  border-bottom-color: rgba(104, 169, 255, .17) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.qoin-shell .archive-card-face,
+.qoin-shell .archive-card-live-face,
+.qoin-shell .archive-card-chart-face,
+.qoin-shell .qoin-card-pager,
+.qoin-shell .qoin-home-columns .qoin-card-pager {
+  background: linear-gradient(145deg, rgba(30, 54, 38, .22), rgba(8, 9, 11, .10) 62%, rgba(8, 9, 11, 0)) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-card-face { border-radius: 0 !important; }
+.qoin-shell .archive-card-face-heading,
+.qoin-shell .archive-broker-heading { color: var(--qoin-muted); }
+.qoin-shell .archive-broker-section,
+.qoin-shell .archive-broker-item,
+.qoin-shell .archive-chart-placeholder,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .explore-social-actions,
+.qoin-shell .qoin-home-columns .qoin-model-primary,
+.qoin-shell .qoin-home-columns .qoin-model-stat-grid > div {
+  background: linear-gradient(110deg, rgba(35, 62, 43, .22), rgba(8, 9, 11, .04)) !important;
+  border-color: rgba(210, 235, 216, .07) !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-home-columns .qoin-meta-chip,
+.qoin-shell .qoin-home-columns .qoin-mode-switch,
+.qoin-shell .qoin-home-columns .qoin-algorithm-picker select {
+  background: rgba(35, 58, 41, .28) !important;
+  border-color: rgba(210, 235, 216, .08) !important;
+  color: #b9c9bd !important;
+}
+.qoin-shell .qoin-home-columns .qoin-mechanics-action {
+  background: linear-gradient(105deg, rgba(104, 169, 255, .94), rgba(104, 169, 255, .82)) !important;
+  color: #FFFFFF !important;
+  box-shadow: none !important;
+}
+.qoin-shell .asset-mark { box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
+
+/* Mechanics is the same visual world, not a stack of opaque panels. */
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-mechanics-screen > *,
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .qoin-mechanics-decision-strip,
+.qoin-shell .feature-space-panel,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .decision-insight-panel,
+.qoin-shell .vector-map,
+.qoin-shell .attention-panel,
+.qoin-shell .mechanics-panel,
+.qoin-shell .qoin-mechanics-screen .trading-chart,
+.qoin-shell .qoin-mechanics-screen .chart-container {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .qoin-mechanics-decision-strip,
+.qoin-shell .feature-space-panel,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .decision-insight-panel,
+.qoin-shell .attention-panel,
+.qoin-shell .mechanics-panel {
+  border: 0 !important;
+  border-top: 1px solid var(--qoin-hairline) !important;
+  border-radius: 0 !important;
+  background: linear-gradient(105deg, rgba(29, 52, 36, .24), rgba(8, 9, 11, .03) 72%, transparent) !important;
+  color: var(--qoin-muted) !important;
+}
+.qoin-shell .qoin-mechanics-canvas {
+  display: block;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .qoin-mechanics-screen .qoin-mechanics-decision-strip {
+  min-height: 48px;
+  border-bottom: 1px solid var(--qoin-hairline) !important;
+}
+.qoin-shell .qoin-mechanics-screen :where(h1,h2,h3,h4,strong) { color: var(--qoin-ink); }
+.qoin-shell .qoin-mechanics-screen :where(p,small,span,label) { color: var(--qoin-muted); }
+.qoin-shell .qoin-mechanics-back,
+.qoin-shell .qoin-mechanics-chart-toolbar button {
+  border: 1px solid rgba(104, 169, 255, .15) !important;
+  background: rgba(31, 55, 38, .25) !important;
+  color: var(--qoin-accent) !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-mechanics-backdrop { background: rgba(4, 9, 6, .72) !important; backdrop-filter: blur(12px); }
+.qoin-shell .qoin-mechanics-sheet {
+  border: 1px solid rgba(104, 169, 255, .13) !important;
+  border-radius: 18px !important;
+  background: linear-gradient(145deg, rgba(25, 45, 31, .94), rgba(12, 20, 15, .97)) !important;
+  box-shadow: 0 24px 70px rgba(0,0,0,.32) !important;
+  color: var(--qoin-ink);
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+}
+.qoin-shell .qoin-mechanics-detail-grid,
+.qoin-shell .qoin-mechanics-detail-row {
+  border-color: rgba(210, 235, 216, .08) !important;
+}
+.qoin-shell .qoin-mechanics-detail-grid > span,
+.qoin-shell .qoin-mechanics-detail-row {
+  background: linear-gradient(100deg, rgba(35, 62, 43, .20), rgba(8, 9, 11, .02)) !important;
+  border-radius: 8px;
+}
+.qoin-shell .qoin-mechanics-detail-grid b,
+.qoin-shell .qoin-mechanics-detail-row b { color: var(--qoin-ink) !important; }
+
+/* Charts and data visualizations stay legible while their containing surfaces fade. */
+.qoin-shell .qoin-historical-chart-frame,
+.qoin-shell .archive-chart-stage,
+.qoin-shell .archive-chart-stage > *,
+.qoin-shell .trading-chart,
+.qoin-shell .chart-frame {
+  background: transparent !important;
+  border-color: rgba(210, 235, 216, .08) !important;
+  box-shadow: none !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .instrument-card.qoin-instrument-card { padding: 12px 0 !important; }
+  .qoin-shell .qoin-mechanics-screen { padding-inline: 14px !important; gap: 12px !important; }
+  .qoin-shell .qoin-live-data-grid { gap: 6px 9px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qoin-shell .instrument-card.qoin-instrument-card { transition: none !important; }
+}
+
+
+/* Final Funspot FeedItem/PostCard parity.
+   Funspot owns a 10px feed gutter; content itself uses 14px horizontal insets,
+   a 12px metadata-to-copy rhythm, 10px media spacing and a 14px floor. */
+.qoin-shell .qoin-home-columns .instrument-list > .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-home-slide .instrument-list > .instrument-card.qoin-instrument-card,
+.qoin-shell .desktop-archive-list > .instrument-card.qoin-instrument-card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+.qoin-shell .explore-social-card > .card-main,
+.qoin-shell .explore-social-card > .explore-social-description,
+.qoin-shell .explore-social-card > .explore-comment-preview,
+.qoin-shell .explore-social-card > .explore-social-actions {
+  width: auto !important;
+  margin-left: 14px !important;
+  margin-right: 14px !important;
+}
+.qoin-shell .explore-social-card > .card-main {
+  min-height: 44px !important;
+  margin-top: 14px !important;
+  margin-bottom: 12px !important;
+  gap: 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  text-align: left !important;
+}
+.qoin-shell .explore-social-card .asset-mark,
+.qoin-shell .archive-card-live-face .asset-mark {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  flex: 0 0 34px !important;
+  display: grid !important;
+  place-items: center !important;
+  border-radius: 50% !important;
+  box-shadow: none !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+.qoin-shell .explore-social-card .asset-copy,
+.qoin-shell .archive-card-live-face .asset-copy {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  gap: 3px !important;
+}
+.qoin-shell .explore-social-card .asset-copy strong,
+.qoin-shell .archive-card-live-face .asset-copy strong {
+  color: var(--qoin-ink) !important;
+  font-size: 14px !important;
+  line-height: 1.3 !important;
+  font-weight: 600 !important;
+  letter-spacing: -.01em !important;
+}
+.qoin-shell .explore-social-card .asset-copy small,
+.qoin-shell .archive-card-live-face .asset-copy small {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  font-weight: 400 !important;
+  letter-spacing: .015em !important;
+}
+.qoin-shell .explore-social-description {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding: 0 !important;
+  color: var(--qoin-ink) !important;
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+  font-weight: 400 !important;
+}
+.qoin-shell .explore-social-card > .explore-comment-preview {
+  display: block !important;
+  min-height: 0 !important;
+  margin-top: 10px !important;
+  margin-bottom: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+}
+.qoin-shell .explore-social-card > .explore-social-actions {
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 16px !important;
+  min-height: 32px !important;
+  margin-top: 12px !important;
+  margin-bottom: 14px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .explore-social-actions button {
+  min-height: 32px !important;
+  padding: 0 4px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+}
+.qoin-shell .explore-social-actions button.liked { color: var(--qoin-accent) !important; }
+.qoin-shell .explore-social-card .open-arrow {
+  width: 28px !important;
+  height: 28px !important;
+  flex: 0 0 28px !important;
+  display: grid !important;
+  place-items: center !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 20px !important;
+}
+
+/* Archive uses the same author/caption/footer rhythm; its two swipe faces
+   remain functional, but neither face becomes a nested opaque card. */
+.qoin-shell .archive-swipe-card .archive-card-face-viewport,
+.qoin-shell .archive-swipe-card .archive-card-face-track {
+  width: 100% !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-live-face {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  padding: 14px 14px 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: linear-gradient(112deg, rgba(30,55,39,.15), rgba(17,29,21,.045) 58%, transparent) !important;
+}
+.qoin-shell .archive-card-live-face .archive-card-face-heading {
+  min-height: 18px !important;
+  margin: 0 0 12px !important;
+  padding: 0 !important;
+  color: var(--qoin-muted) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+}
+.qoin-shell .archive-card-live-face .archive-card-face-heading strong {
+  color: var(--qoin-ink) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-card-live-face .archive-card-face-heading span {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+}
+.qoin-shell .archive-card-live-face .card-main-row { margin: 0 0 12px !important; }
+.qoin-shell .archive-card-live-face .card-main {
+  min-height: 44px !important;
+  gap: 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-card-live-face .instrument-list-value {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+  margin-left: auto !important;
+  text-align: right !important;
+}
+.qoin-shell .archive-card-live-face .instrument-list-value strong {
+  color: var(--qoin-ink) !important;
+  font-size: 13px !important;
+  line-height: 1.3 !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-card-live-face .instrument-list-value small {
+  color: var(--qoin-muted) !important;
+  font-size: 9px !important;
+  line-height: 1.4 !important;
+  letter-spacing: .04em !important;
+}
+.qoin-shell .archive-card-live-face .archive-broker-section {
+  margin: 0 !important;
+  padding: 10px 0 0 !important;
+  border: 0 !important;
+  border-top: 1px solid var(--qoin-hairline) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-broker-heading {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin: 0 0 7px !important;
+  font-size: 11px !important;
+  line-height: 1.4 !important;
+}
+.qoin-shell .archive-broker-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+}
+.qoin-shell .archive-broker-item {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  min-height: 30px !important;
+  padding: 5px 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(210,235,216,.045) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-broker-item strong {
+  color: var(--qoin-ink) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-broker-item span {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  text-align: right !important;
+}
+.qoin-shell .archive-card-live-face > .archive-comment-preview {
+  min-height: 0 !important;
+  margin: 10px 0 0 !important;
+  padding: 0 0 14px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-card-chart-face {
+  padding: 14px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: linear-gradient(112deg, rgba(30,55,39,.12), transparent 72%) !important;
+}
+.qoin-shell .archive-card-chart-face .archive-backtest-button {
+  margin-top: 12px !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .explore-social-card > .card-main {
+    margin-top: 12px !important;
+  }
+  .qoin-shell .explore-social-card > .explore-social-actions {
+    margin-bottom: 12px !important;
+  }
+  .qoin-shell .archive-swipe-card .archive-card-live-face {
+    padding: 12px 12px 0 !important;
+  }
+  .qoin-shell .archive-card-live-face .archive-broker-item {
+    min-height: 32px !important;
+  }
+}
+
+
+/* High-specificity parity overrides for legacy Explore and mobile selectors. */
+.qoin-shell .qoin-home-slide.qoin-explore-slide .instrument-list > .explore-social-card,
+.qoin-shell .qoin-home-slide.qoin-list-view .instrument-list > .archive-swipe-card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--qoin-hairline) !important;
+  border-radius: 0 !important;
+  background: linear-gradient(112deg, rgba(30,55,39,.15), rgba(17,29,21,.045) 58%, transparent) !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card > .card-main {
+  min-height: 44px !important;
+  margin: 14px 14px 12px !important;
+  padding: 0 !important;
+  gap: 10px !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .asset-mark {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  flex: 0 0 34px !important;
+  border-radius: 50% !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .asset-copy {
+  display: flex !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  gap: 3px !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .asset-copy strong {
+  font-size: 14px !important;
+  line-height: 1.3 !important;
+  font-weight: 600 !important;
+  letter-spacing: -.01em !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .asset-copy small {
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  font-weight: 400 !important;
+  letter-spacing: .015em !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card > .explore-social-description {
+  margin: 0 14px !important;
+  padding: 0 !important;
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+  font-weight: 400 !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card > .explore-comment-preview {
+  min-height: 0 !important;
+  margin: 10px 14px 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card > .explore-social-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 16px !important;
+  min-height: 32px !important;
+  margin: 12px 14px 14px !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card .explore-social-actions button {
+  min-height: 32px !important;
+  padding: 0 4px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  padding: 14px 14px 0 !important;
+  background: linear-gradient(112deg, rgba(30,55,39,.15), rgba(17,29,21,.045) 58%, transparent) !important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face .card-main {
+  min-height: 44px !important;
+  padding: 0 !important;
+  gap: 10px !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face .asset-mark {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  flex: 0 0 34px !important;
+  border-radius: 50% !important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face .asset-copy strong {
+  font-size: 14px !important;
+  line-height: 1.3 !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face .asset-copy small {
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card > .card-main {
+    margin-top: 12px !important;
+  }
+  .qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face {
+    padding: 12px 12px 0 !important;
+  }
+}
+
+
+/* Archive card editorial layout: left-aligned, scannable research hierarchy. */
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face {
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+  padding: 16px 16px 0 !important;
+  gap: 0 !important;
+}
+.qoin-shell .archive-card-topline,
+.qoin-shell .archive-instrument-header,
+.qoin-shell .archive-market-summary,
+.qoin-shell .archive-broker-heading,
+.qoin-shell .archive-discussion-heading,
+.qoin-shell .archive-card-social-footer {
+  width: 100% !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-card-topline {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin: 0 0 16px !important;
+}
+.qoin-shell .archive-live-indicator {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  color: var(--qoin-accent) !important;
+  font-size: 9px !important;
+  line-height: 1.4 !important;
+  font-weight: 700 !important;
+  letter-spacing: .09em !important;
+}
+.qoin-shell .archive-live-indicator i {
+  display: block !important;
+  width: 6px !important;
+  height: 6px !important;
+  border-radius: 50% !important;
+  background: var(--qoin-accent) !important;
+  box-shadow: 0 0 8px rgba(104,169,255,.4) !important;
+}
+.qoin-shell .archive-algorithm-label {
+  color: var(--qoin-muted) !important;
+  font-size: 9px !important;
+  line-height: 1.4 !important;
+  text-align: right !important;
+}
+.qoin-shell .archive-instrument-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin: 0 0 16px !important;
+}
+.qoin-shell .archive-instrument-identity {
+  display: flex !important;
+  align-items: center !important;
+  gap: 11px !important;
+  min-width: 0 !important;
+}
+.qoin-shell .archive-instrument-identity .asset-mark {
+  width: 42px !important;
+  height: 42px !important;
+  min-width: 42px !important;
+  flex: 0 0 42px !important;
+  border-radius: 50% !important;
+  font-size: 14px !important;
+}
+.qoin-shell .archive-instrument-identity .asset-copy {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 4px !important;
+  min-width: 0 !important;
+}
+.qoin-shell .archive-instrument-identity .asset-copy strong {
+  color: var(--qoin-ink) !important;
+  font-size: 16px !important;
+  line-height: 1.25 !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-instrument-identity .asset-copy small {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+}
+.qoin-shell .archive-open-link {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 30px !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--qoin-hairline) !important;
+  border-radius: 7px !important;
+  background: rgba(104,169,255,.035) !important;
+  color: var(--qoin-accent) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-market-summary {
+  display: grid !important;
+  grid-template-columns: 1.2fr 1fr 1fr !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  margin: 0 0 13px !important;
+  padding: 12px 0 !important;
+  border-top: 1px solid var(--qoin-hairline) !important;
+  border-bottom: 1px solid var(--qoin-hairline) !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-market-summary > div {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  min-width: 0 !important;
+  gap: 6px !important;
+  padding: 0 10px !important;
+  border-left: 1px solid var(--qoin-hairline) !important;
+}
+.qoin-shell .archive-market-summary > div:first-child {
+  padding-left: 0 !important;
+  border-left: 0 !important;
+}
+.qoin-shell .archive-data-label {
+  color: var(--qoin-muted) !important;
+  font-size: 8px !important;
+  line-height: 1.3 !important;
+  letter-spacing: .08em !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-market-summary strong {
+  max-width: 100% !important;
+  overflow: hidden !important;
+  color: var(--qoin-ink) !important;
+  font-size: 12px !important;
+  line-height: 1.3 !important;
+  font-weight: 650 !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+.qoin-shell .archive-market-summary .archive-action-value { color: var(--qoin-accent) !important; }
+.qoin-shell .archive-market-summary .archive-action-muted { color: var(--qoin-muted) !important; }
+.qoin-shell .archive-instrument-description {
+  margin: 0 0 15px !important;
+  color: var(--qoin-muted) !important;
+  font-size: 12px !important;
+  line-height: 1.55 !important;
+  text-align: left !important;
+}
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-broker-section {
+  width: 100% !important;
+  margin: 0 0 14px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-broker-heading {
+  margin: 0 0 7px !important;
+}
+.qoin-shell .archive-broker-heading strong,
+.qoin-shell .archive-discussion-heading strong {
+  color: var(--qoin-ink) !important;
+  font-size: 11px !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-broker-heading span,
+.qoin-shell .archive-discussion-heading span {
+  color: var(--qoin-muted) !important;
+  font-size: 8px !important;
+  letter-spacing: .07em !important;
+}
+.qoin-shell .archive-broker-list {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  column-gap: 16px !important;
+}
+.qoin-shell .archive-broker-item {
+  min-height: 29px !important;
+  padding: 5px 0 !important;
+  border-bottom: 1px solid rgba(210,235,216,.055) !important;
+}
+.qoin-shell .archive-broker-item strong { font-size: 10px !important; }
+.qoin-shell .archive-broker-item span {
+  max-width: 62% !important;
+  font-size: 8px !important;
+  line-height: 1.3 !important;
+}
+.qoin-shell .archive-card-discussion {
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 12px 0 12px !important;
+  border-top: 1px solid var(--qoin-hairline) !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-discussion-heading {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin: 0 0 10px !important;
+}
+.qoin-shell .archive-mock-comment {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 9px !important;
+  margin: 0 0 10px !important;
+  text-align: left !important;
+}
+.qoin-shell .archive-comment-avatar {
+  display: grid !important;
+  place-items: center !important;
+  width: 27px !important;
+  height: 27px !important;
+  flex: 0 0 27px !important;
+  border-radius: 50% !important;
+  background: rgba(104,169,255,.12) !important;
+  color: var(--qoin-accent) !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+}
+.qoin-shell .archive-mock-comment > div {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+.qoin-shell .archive-mock-comment strong {
+  color: var(--qoin-ink) !important;
+  font-size: 10px !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-mock-comment p {
+  margin: 3px 0 0 !important;
+  color: var(--qoin-muted) !important;
+  font-size: 11px !important;
+  line-height: 1.45 !important;
+}
+.qoin-shell .archive-comment-composer {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  margin: 0 0 8px !important;
+}
+.qoin-shell .archive-comment-composer input {
+  display: block !important;
+  flex: 1 1 auto !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  height: 36px !important;
+  padding: 0 11px !important;
+  border: 1px solid var(--qoin-hairline) !important;
+  border-radius: 7px !important;
+  outline: none !important;
+  background: rgba(4,12,8,.22) !important;
+  color: var(--qoin-ink) !important;
+  font: inherit !important;
+  font-size: 11px !important;
+}
+.qoin-shell .archive-comment-composer input:focus {
+  border-color: rgba(104,169,255,.38) !important;
+}
+.qoin-shell .archive-comment-composer input::placeholder { color: var(--qoin-muted) !important; }
+.qoin-shell .archive-comment-composer button {
+  height: 36px !important;
+  padding: 0 12px !important;
+  border: 1px solid rgba(104,169,255,.22) !important;
+  border-radius: 7px !important;
+  background: rgba(104,169,255,.09) !important;
+  color: var(--qoin-accent) !important;
+  font-size: 10px !important;
+  font-weight: 650 !important;
+}
+.qoin-shell .archive-comment-composer button:disabled {
+  opacity: .38 !important;
+  cursor: not-allowed !important;
+}
+.qoin-shell .archive-card-social-footer {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  min-height: 30px !important;
+  border-top: 1px solid rgba(210,235,216,.055) !important;
+}
+.qoin-shell .archive-like-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 30px !important;
+  padding: 0 4px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+}
+.qoin-shell .archive-like-button span { font-size: 15px !important; }
+.qoin-shell .archive-like-button b {
+  color: var(--qoin-muted) !important;
+  font-size: 10px !important;
+  font-weight: 500 !important;
+}
+.qoin-shell .archive-like-button.liked,
+.qoin-shell .archive-like-button.liked b { color: var(--qoin-accent) !important; }
+@media (max-width: 650px) {
+  .qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card .archive-card-live-face {
+    padding: 13px 12px 0 !important;
+  }
+  .qoin-shell .archive-instrument-identity .asset-copy strong { font-size: 14px !important; }
+  .qoin-shell .archive-market-summary { grid-template-columns: 1fr 1fr 1fr !important; }
+  .qoin-shell .archive-market-summary > div { padding: 0 7px !important; }
+  .qoin-shell .archive-market-summary strong { font-size: 10px !important; }
+  .qoin-shell .archive-broker-list { column-gap: 10px !important; }
+}
+
+
+/* Surface parity: Archive, Explore, comments and Mechanics sit directly on
+   the homepage canvas. No tinted card fills, outlines, shadows or nested panels. */
+.qoin-shell,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-lists,
+.qoin-shell .qoin-home-slide,
+.qoin-shell .qoin-list-view,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .qoin-home-columns > .home-column,
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-mechanics-screen > *,
+.qoin-shell .instrument-page-shell,
+.qoin-shell .instrument-page {
+  background: var(--qoin-canvas, #FFFFFF) !important;
+  background-color: var(--qoin-canvas, #FFFFFF) !important;
+}
+
+/* Archive and Explore cards are content groups, not boxed surfaces. */
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-home-columns .qoin-instrument-card,
+.qoin-shell .qoin-home-columns .explore-compact-card,
+.qoin-shell .qoin-home-columns .archive-swipe-card,
+.qoin-shell .desktop-archive-list .instrument-card.qoin-instrument-card,
+.qoin-shell .qoin-home-slide.qoin-list-view .archive-swipe-card,
+.qoin-shell .qoin-home-slide.qoin-explore-slide .explore-social-card,
+.qoin-shell .archive-card-face,
+.qoin-shell .archive-card-live-face,
+.qoin-shell .archive-card-chart-face,
+.qoin-shell .archive-card-face-viewport,
+.qoin-shell .archive-card-face-track,
+.qoin-shell .explore-social-card {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Remove leftover tinted sub-panels and comment boxes. */
+.qoin-shell .archive-broker-section,
+.qoin-shell .archive-broker-item,
+.qoin-shell .archive-card-discussion,
+.qoin-shell .archive-mock-comment,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .explore-social-description,
+.qoin-shell .explore-social-actions,
+.qoin-shell .explore-social-card > .card-main,
+.qoin-shell .qoin-home-columns .qoin-model-primary,
+.qoin-shell .qoin-home-columns .qoin-model-stat-grid > div {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-card-discussion,
+.qoin-shell .archive-broker-section,
+.qoin-shell .archive-broker-item,
+.qoin-shell .archive-card-social-footer,
+.qoin-shell .archive-market-summary {
+  border-color: rgba(210, 235, 216, .045) !important;
+}
+.qoin-shell .archive-comment-composer input {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(210, 235, 216, .12) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-comment-composer button,
+.qoin-shell .archive-open-link {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Mechanics is a full-page continuation of the homepage, not a white modal
+   or a collection of individually colored panels. */
+.qoin-shell .vector-modal.mechanics-modal,
+.qoin-shell .vector-modal.mechanics-modal .modal-header,
+.qoin-shell .vector-modal.mechanics-modal .modal-body,
+.qoin-shell .vector-modal.mechanics-modal .modal-footer,
+.qoin-shell .vector-modal.mechanics-modal .mechanics-tabs,
+.qoin-shell .vector-modal.mechanics-modal .vector-space-mechanics,
+.qoin-shell .vector-modal.mechanics-modal .set-relationship-visual,
+.qoin-shell .qoin-live-data-panel,
+.qoin-shell .qoin-mechanics-decision-strip,
+.qoin-shell .feature-space-panel,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .decision-insight-panel,
+.qoin-shell .attention-panel,
+.qoin-shell .mechanics-panel,
+.qoin-shell .qoin-mechanics-screen .trading-chart,
+.qoin-shell .qoin-mechanics-screen .chart-container,
+.qoin-shell .qoin-mechanics-screen .vector-map,
+.qoin-shell .qoin-mechanics-screen .chart-frame {
+  background: var(--qoin-canvas, #FFFFFF) !important;
+  background-color: var(--qoin-canvas, #FFFFFF) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .vector-modal.mechanics-modal .modal-header,
+.qoin-shell .vector-modal.mechanics-modal .modal-footer,
+.qoin-shell .vector-modal.mechanics-modal .mechanics-tabs {
+  border-bottom: 1px solid rgba(210, 235, 216, .07) !important;
+  border-top: 0 !important;
+}
+.qoin-shell .vector-modal.mechanics-modal .mechanics-tabs button.active {
+  background: rgba(104, 169, 255, .08) !important;
+}
+
+
+/* Backtesting workspace follows the same seamless homepage surface. */
+.qoin-shell .backtest-arena,
+.qoin-shell .backtest-panel,
+.qoin-shell .backtest-method-panel,
+.qoin-shell .backtest-data-coverage,
+.qoin-shell .backtest-metrics,
+.qoin-shell .backtest-results,
+.qoin-shell .backtest-result-panel,
+.qoin-shell .backtest-summary,
+.qoin-shell .backtest-trades,
+.qoin-shell .backtest-fills,
+.qoin-shell .backtest-assumptions,
+.qoin-shell .backtest-stress-panel {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .backtest-arena .attention-heading,
+.qoin-shell .backtest-panel .attention-heading,
+.qoin-shell .backtest-data-coverage {
+  border-color: rgba(210, 235, 216, .055) !important;
+}
+
+
+/* Archive pager: three full-width horizontal pages (overview, chart, backtest). */
+.qoin-shell .archive-swipe-card .archive-card-face-viewport {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scroll-snap-type: x mandatory !important;
+  overscroll-behavior-x: contain !important;
+  scrollbar-width: none !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-face-viewport::-webkit-scrollbar { display: none !important; }
+.qoin-shell .archive-swipe-card .archive-card-face-track {
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  align-items: stretch !important;
+  width: 100% !important;
+  min-width: 100% !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-face {
+  display: flex !important;
+  flex: 0 0 100% !important;
+  flex-direction: column !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-width: 100% !important;
+  max-width: 100% !important;
+  min-height: 440px !important;
+  scroll-snap-align: start !important;
+  scroll-snap-stop: always !important;
+  padding: 16px !important;
+  background: transparent !important;
+}
+.qoin-shell .archive-card-page-heading {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  width: 100% !important;
+  margin: 0 0 12px !important;
+  color: var(--qoin-muted) !important;
+  font-size: 9px !important;
+  letter-spacing: .08em !important;
+}
+.qoin-shell .archive-card-page-heading > div {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+}
+.qoin-shell .archive-card-page-heading strong {
+  color: var(--qoin-ink) !important;
+  font-size: 14px !important;
+  letter-spacing: 0 !important;
+}
+.qoin-shell .archive-card-chart-face .archive-chart-stage {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 360px !important;
+  height: 100% !important;
+  margin: 0 !important;
+}
+.qoin-shell .archive-card-chart-face .archive-chart-stage > *,
+.qoin-shell .archive-card-chart-face .trading-chart,
+.qoin-shell .archive-card-chart-face .chart-frame {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 360px !important;
+  height: 100% !important;
+}
+.qoin-shell .archive-card-chart-face .archive-chart-placeholder {
+  display: grid !important;
+  flex: 1 1 auto !important;
+  place-items: center !important;
+  min-height: 360px !important;
+  width: 100% !important;
+}
+.qoin-shell .archive-card-backtest-face {
+  align-items: stretch !important;
+  text-align: left !important;
+  overflow-y: auto !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-panel {
+  width: 100% !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-controls {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-controls label {
+  min-width: 0 !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-controls input,
+.qoin-shell .archive-card-backtest-face .backtest-controls select {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+.qoin-shell .archive-card-backtest-face .backtest-metrics {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-face {
+    min-height: 420px !important;
+    padding: 13px 12px !important;
+  }
+  .qoin-shell .archive-card-chart-face .archive-chart-stage,
+  .qoin-shell .archive-card-chart-face .archive-chart-stage > *,
+  .qoin-shell .archive-card-chart-face .trading-chart,
+  .qoin-shell .archive-card-chart-face .chart-frame,
+  .qoin-shell .archive-card-chart-face .archive-chart-placeholder {
+    min-height: 340px !important;
+  }
+  .qoin-shell .archive-card-backtest-face .backtest-controls {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+
+/* Keep each horizontal page at its own natural ChatCard-like height.
+   The backtest workspace is a compact preview until the user asks for More. */
+.qoin-shell .archive-swipe-card .archive-card-face-track {
+  align-items: flex-start !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-face {
+  align-self: flex-start !important;
+  min-height: 0 !important;
+  height: fit-content !important;
+}
+.qoin-shell .archive-card-backtest-face .archive-backtest-preview {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  padding: 8px 0 12px;
+}
+.qoin-shell .archive-card-backtest-face .archive-backtest-preview p {
+  max-width: 560px;
+  margin: 0;
+  color: var(--qoin-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.qoin-shell .archive-backtest-more,
+.qoin-shell .archive-backtest-less {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--qoin-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.qoin-shell .archive-backtest-less {
+  margin: 14px 0 4px;
+}
+
+.qoin-shell .archive-swipe-card .archive-card-face-viewport {
+  overflow-y: hidden !important;
+  transition: height .18s ease !important;
+}
+
+
+/* The chart page is intentionally a full-height page; other faces remain
+   content-sized so the Backtesting workspace cannot stretch Live. */
+.qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-chart-face {
+  align-self: stretch !important;
+  min-height: 440px !important;
+  height: 440px !important;
+  max-height: 440px !important;
+}
+.qoin-shell .archive-card-chart-face .archive-chart-stage {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  width: 100% !important;
+}
+.qoin-shell .archive-card-chart-face .archive-chart-stage > .qoin-trading-chart-panel,
+.qoin-shell .archive-card-chart-face .archive-chart-stage > .qoin-historical-chart {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+.qoin-shell .archive-card-chart-face .qoin-trading-chart-frame,
+.qoin-shell .archive-card-chart-face .qoin-historical-chart-frame {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  height: auto !important;
+}
+.qoin-shell .archive-card-chart-face .qoin-trading-chart-frame iframe {
+  display: block !important;
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-chart-face {
+    min-height: 420px !important;
+    height: 420px !important;
+    max-height: 420px !important;
+  }
+}
+
+
+/* Final Funspot theme parity layer.
+   One shared night canvas; feed cards dissolve into it. Raised blue is
+   reserved for controls and active states, exactly as in Funspot. */
+:root {
+  color-scheme: dark;
+  --qoin-canvas: #FFFFFF;
+  --qoin-bg: #FFFFFF;
+  --qoin-ink: #1D4ED8;
+  --qoin-text: #1D4ED8;
+  --qoin-muted: #7B8494;
+  --qoin-accent: #2563EB;
+  --qoin-blue: #2563EB;
+  --qoin-blue: #2563EB;
+  --qoin-canvas: #FFFFFF;
+  --qoin-surface: #F4F6FA;
+  --qoin-surface-raised: #F4F6FA;
+  --qoin-hairline: rgba(255,255,255,.045);
+}
+
+html, body, #root,
+.qoin-shell,
+.qoin-shell > .topbar,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .qoin-home-columns > .home-column,
+.qoin-shell .qoin-home-columns .content-section,
+.qoin-shell .qoin-home-lists,
+.qoin-shell .qoin-home-slide,
+.qoin-shell .qoin-list-view,
+.qoin-shell .desktop-profile-sidebar,
+.qoin-shell .desktop-funspot-profile,
+.qoin-shell .desktop-archive-column,
+.qoin-shell .desktop-mechanics-dock,
+.qoin-shell .instrument-page-shell,
+.qoin-shell .instrument-page,
+.qoin-shell .instrument-page-body,
+.qoin-shell .qoin-mechanics-screen,
+.qoin-shell .qoin-mechanics-screen > *,
+.qoin-shell .qoin-mechanics-canvas,
+.qoin-shell .qoin-trading-chart-panel,
+.qoin-shell .qoin-trading-chart-heading,
+.qoin-shell .qoin-trading-chart-frame,
+.qoin-shell .qoin-historical-chart,
+.qoin-shell .qoin-historical-chart-frame,
+.qoin-shell .modal-header,
+.qoin-shell .modal-body,
+.qoin-shell .modal-footer,
+.qoin-shell .vector-modal,
+.qoin-shell .mechanics-modal {
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  color: #1D4ED8 !important;
+}
+
+/* Funspot header: same canvas, blue styling, restrained divider. */
+.qoin-shell > .topbar {
+  border: 0 !important;
+  border-bottom: 1px solid rgba(255,255,255,.08) !important;
+}
+.qoin-shell > .topbar .brand,
+.qoin-shell > .topbar .desktop-header-nav-item.active,
+.qoin-shell .desktop-sidebar-bottom button:hover,
+.qoin-shell .desktop-profile-link:hover {
+  color: #2563EB !important;
+}
+.qoin-shell > .topbar .brand-mark,
+.qoin-shell .desktop-mechanics-mark,
+.qoin-shell .desktop-funspot-avatar {
+  background: #F4F6FA !important;
+  color: #2563EB !important;
+}
+.qoin-shell .desktop-header-nav-item:hover,
+.qoin-shell .desktop-header-nav-item.active,
+.qoin-shell .desktop-sidebar-bottom button:hover,
+.qoin-shell .desktop-profile-link:hover {
+  background-color: #F4F6FA !important;
+}
+
+/* Archive and Explore are feed rows, not blue-tinted floating cards. */
+.qoin-shell .instrument-card,
+.qoin-shell .instrument-card.qoin-instrument-card,
+.qoin-shell .archive-swipe-card,
+.qoin-shell .explore-social-card,
+.qoin-shell .explore-compact-card,
+.qoin-shell .archive-card-face,
+.qoin-shell .archive-card-live-face,
+.qoin-shell .archive-card-chart-face,
+.qoin-shell .archive-card-backtest-face,
+.qoin-shell .archive-card-face-viewport,
+.qoin-shell .archive-card-face-track,
+.qoin-shell .explore-social-description,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-social-actions,
+.qoin-shell .archive-inline-chart,
+.qoin-shell .archive-broker-section,
+.qoin-shell .archive-broker-item,
+.qoin-shell .archive-card-news-item,
+.qoin-shell .archive-card-news-empty,
+.qoin-shell .archive-card-face-switch,
+.qoin-shell .archive-card-face-switch > button,
+.qoin-shell .archive-card-pager,
+.qoin-shell .qoin-card-pager,
+.qoin-shell .qoin-demo-instrument,
+.qoin-shell .algorithm-card,
+.qoin-shell .coverage-card,
+.qoin-shell .market-pulse-panel,
+.qoin-shell .explore-note,
+.qoin-shell .empty-state {
+  border-color: transparent !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #1D4ED8 !important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card:hover,
+.qoin-shell .archive-swipe-card:hover,
+.qoin-shell .explore-social-card:hover,
+.qoin-shell .archive-card-news-item:hover,
+.qoin-shell .archive-card-face-switch > button:hover {
+  background: transparent !important;
+  transform: none !important;
+}
+.qoin-shell .instrument-card.qoin-instrument-card::before,
+.qoin-shell .instrument-card.qoin-instrument-card::after,
+.qoin-shell .archive-swipe-card::before,
+.qoin-shell .archive-swipe-card::after,
+.qoin-shell .explore-social-card::before,
+.qoin-shell .explore-social-card::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* Text and semantic accents use Funspot's exact dark palette. */
+.qoin-shell :is(h1,h2,h3,h4,strong,.asset-copy strong,.qoin-card-primary > strong) {
+  color: #1D4ED8;
+}
+.qoin-shell :is(p,small,label,.asset-copy small,.asset-description,.disclaimer,
+  .explore-comment-body,.explore-comment-empty,.archive-comment-preview,
+  .qoin-card-secondary small,.qoin-card-reason small) {
+  color: #7B8494;
+}
+.qoin-shell :is(.eyebrow,.qoin-card-kicker,.qoin-signal-state,.open-arrow,
+  .archive-card-face-heading,.explore-comment-author,.text-action,
+  .auth-gate-switch,.qoin-mechanics-decision-state) {
+  color: #2563EB !important;
+}
+.qoin-shell .connection-dot.connected,
+.qoin-shell .archive-face-live-dot {
+  background: #2563EB !important;
+  box-shadow: 0 0 0 3px rgba(104, 169, 255, .12) !important;
+}
+
+/* Raised surfaces are limited to inputs, compact controls and selected tabs. */
+.qoin-shell :is(input,select,textarea,.search-box,.qoin-meta-chip,.filter,
+  .qoin-mode-switch,.qoin-algorithm-picker select,.archive-card-face-switch > button,
+  .archive-card-news-item,.archive-card-news-empty,.archive-comment-composer,
+  .explore-comment-input,.qoin-mechanics-sheet,.account-menu,.auth-panel,
+  .notification-panel,.profile-menu,.vector-intro,.feature-space-panel,
+  .decision-trace-panel,.live-state-panel,.attention-panel,.backtest-panel,
+  .backtest-method-panel,.trace-source,.raw-tape,.set-ledger-panel,
+  .qoin-live-data-panel,.backtest-data-coverage,.backtest-metrics > div) {
+  border-color: rgba(255,255,255,.045) !important;
+  background: #F4F6FA !important;
+  color: #1D4ED8 !important;
+  box-shadow: none !important;
+}
+.qoin-shell :is(input,select,textarea)::placeholder {
+  color: #7B8494 !important;
+}
+.qoin-shell :is(.qoin-meta-chip.is-live,.filter.active,
+  .archive-card-face-switch > button.active,.qoin-mode-switch button.active,
+  .qoin-mechanics-screen .mechanics-tabs button.active) {
+  border-color: transparent !important;
+  background: #FFFFFF !important;
+  color: #2563EB !important;
+}
+.qoin-shell :is(button,.primary-button,.qoin-mechanics-action,.archive-card-backtest-button) {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+}
+.qoin-shell .primary-button,
+.qoin-shell .qoin-mechanics-action,
+.qoin-shell .archive-card-backtest-button {
+  border: 0 !important;
+  background: #2563EB !important;
+  color: #FFFFFF !important;
+}
+.qoin-shell .floating-navigation {
+  border: 0 !important;
+  background: #F4F6FA !important;
+  box-shadow: 0 8px 24px rgba(0,0,0,.24) !important;
+}
+.qoin-shell .floating-nav-item {
+  background: transparent !important;
+  color: #7B8494 !important;
+}
+.qoin-shell .floating-nav-item.active {
+  background: #2563EB !important;
+  color: #FFFFFF !important;
+}
+
+/* Comments, mechanics and backtesting share the homepage canvas.
+   Their data is presented as open content; only controls are raised. */
+.qoin-shell .explore-comment-preview,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-social-actions,
+.qoin-shell .qoin-mechanics-topbar,
+.qoin-shell .qoin-mechanics-decision-strip,
+.qoin-shell .qoin-mechanics-detail-grid,
+.qoin-shell .qoin-mechanics-detail-row,
+.qoin-shell .backtest-panel,
+.qoin-shell .backtest-method-panel,
+.qoin-shell .backtest-data-coverage,
+.qoin-shell .backtest-metrics,
+.qoin-shell .backtest-results,
+.qoin-shell .decision-trace-panel,
+.qoin-shell .feature-space-panel,
+.qoin-shell .live-state-panel,
+.qoin-shell .attention-panel,
+.qoin-shell .trace-source,
+.qoin-shell .raw-tape,
+.qoin-shell .set-ledger-panel,
+.qoin-shell .trace-table-wrap,
+.qoin-shell .trace-details,
+.qoin-shell .qoin-live-data-panel {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-mechanics-sheet {
+  border: 0 !important;
+  border-radius: 16px 16px 0 0 !important;
+  background: #FFFFFF !important;
+}
+.qoin-shell .qoin-mechanics-screen button:focus-visible,
+.qoin-shell :is(button,a,input,select,textarea,[role="button"]):focus-visible {
+  outline: 2px solid #2563EB !important;
+  outline-offset: 3px !important;
+}
+
+
+/* News rows stay in the feed flow too; only actual controls get a raised surface. */
+.qoin-shell .archive-card-news-item,
+.qoin-shell .archive-card-news-empty {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+.qoin-shell .archive-card-news-item:hover {
+  background: transparent !important;
+}
+
+
+/* Research ledgers and their expandable rows remain part of the same page,
+   not nested blue styling. */
+.qoin-shell .set-ledger-panel details,
+.qoin-shell [aria-label="Research decision and evidence ledger"] details,
+.qoin-shell .qoin-mechanics-screen .trace-details,
+.qoin-shell .backtest-panel details {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+
+/* Mechanics is a full-page workspace: nested research sections inherit the
+   homepage canvas instead of reintroducing boxed blue styling. */
+.qoin-shell [aria-label="Version 2 set and relation ledger"],
+.qoin-shell .qoin-mechanics-screen :is(section,article,aside,.panel,
+  .set-cardinality-map,.set-overlap-map,.relation-flow-map,
+  .set-relationship-visual,.set-venn-wrap,.set-ledger-panel,
+  .decision-trace-panel,.feature-space-panel,.live-state-panel,
+  .attention-panel,.backtest-panel,.backtest-method-panel,
+  .backtest-results,.backtest-metrics,.trace-table-wrap,.trace-details) {
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-mechanics-screen :is(input,select,textarea,button) {
+  color-scheme: dark;
+}
+
+
+/* The full Comments view follows the same canvas as Archive, Explore and Mechanics. */
+.qoin-shell .qoin-comments-backdrop {
+  background: rgba(0,0,0,.72) !important;
+}
+.qoin-shell .qoin-comments-surface,
+.qoin-shell .qoin-comments-header,
+.qoin-shell .qoin-comments-list,
+.qoin-shell .qoin-comment,
+.qoin-shell .qoin-comments-empty,
+.qoin-shell .qoin-comment-composer {
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  box-shadow: none !important;
+  color: #EAECEF !important;
+}
+.qoin-shell .qoin-comments-header h2,
+.qoin-shell .qoin-comment strong,
+.qoin-shell .qoin-comments-empty strong {
+  color: #EAECEF !important;
+}
+.qoin-shell .qoin-comments-header .eyebrow {
+  color: #F0B90B !important;
+}
+.qoin-shell .qoin-comment-composer .primary-button {
+  color: #FFFFFF !important;
+}
+.qoin-shell .qoin-comment time,
+.qoin-shell .qoin-comment p,
+.qoin-shell .qoin-comments-empty p {
+  color: #B7BDC6 !important;
+}
+.qoin-shell .qoin-comments-close,
+.qoin-shell .qoin-comments-back {
+  border: 0 !important;
+  background: transparent !important;
+  color: #F0B90B !important;
+}
+.qoin-shell .qoin-comment-composer textarea {
+  border: 1px solid #2B3139 !important;
+  border-radius: 8px !important;
+  background: #181A20 !important;
+  color: #EAECEF !important;
+  caret-color: #F0B90B !important;
+}
+.qoin-shell .qoin-comment-composer textarea::placeholder {
+  color: #7B8494 !important;
+}
+.qoin-shell .qoin-comment-composer .primary-button {
+  border: 0 !important;
+  background: #2563EB !important;
+  color: #FFFFFF !important;
+}
+
+/* This ledger can also appear inside Archive cards, not only Mechanics. */
+.qoin-shell [aria-label="Research decision and evidence ledger"] {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  box-shadow: none !important;
+}
+
+
+/* FINAL SURFACE RULE: cards are content, not containers.
+   Every card must disappear into the exact homepage canvas. Keep blue for
+   semantic accents and actions only; never use it as a card fill. */
+.qoin-shell {
+  --qoin-canvas: #FFFFFF;
+}
+.qoin-shell,
+.qoin-shell .qoin-workspace,
+.qoin-shell .qoin-home-lists,
+.qoin-shell .qoin-home-slide,
+.qoin-shell .qoin-list-view,
+.qoin-shell .qoin-home-columns,
+.qoin-shell .desktop-archive-list,
+.qoin-shell .instrument-page-shell,
+.qoin-shell .instrument-page {
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  background-image: none !important;
+}
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+) {
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+):hover,
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+):focus-within {
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+)::before,
+.qoin-shell :is(
+  [class*="card"],
+  [class*="Card"],
+  [class*="panel"],
+  [class*="Panel"],
+  [class*="surface"],
+  [class*="Surface"]
+)::after {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+
+/* Speech-bubble comment composer: neutral monochrome controls, no blue focus/send state. */
+.qoin-shell .qoin-comment-composer {
+  position: relative !important;
+  display: flex !important;
+  align-items: flex-end !important;
+  gap: 8px !important;
+  width: 100% !important;
+  padding: 8px 10px 8px 16px !important;
+  border: 1px solid rgba(255,255,255,.12) !important;
+  border-radius: 22px 22px 22px 7px !important;
+  background: #F4F6FA !important;
+  box-sizing: border-box !important;
+  box-shadow: none !important;
+  transition: border-color .15s ease, background-color .15s ease !important;
+}
+.qoin-shell .qoin-comment-composer:focus-within {
+  border-color: rgba(255,255,255,.20) !important;
+  background: #F4F6FA !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-comment-composer textarea {
+  display: block !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 38px !important;
+  max-height: 112px !important;
+  margin: 0 !important;
+  padding: 10px 12px !important;
+  resize: none !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 8px !important;
+  outline: 0 !important;
+  background: #181A20 !important;
+  box-shadow: none !important;
+  color: #EAECEF !important;
+  caret-color: #F0B90B !important;
+  font: inherit !important;
+  line-height: 20px !important;
+}
+.qoin-shell .qoin-comment-composer textarea:focus,
+.qoin-shell .qoin-comment-composer textarea:focus-visible {
+  outline: 0 !important;
+  border: 1px solid #F0B90B !important;
+  background: #181A20 !important;
+  box-shadow: 0 0 0 2px rgba(240,185,11,.12) !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send {
+  display: inline-flex !important;
+  flex: 0 0 34px !important;
+  width: 34px !important;
+  height: 34px !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 1px 1px 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: #2563EB !important;
+  font-size: 19px !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  transition: color .15s ease, opacity .15s ease !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send:not(:disabled):hover {
+  background: transparent !important;
+  color: #8FC0FF !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send:focus,
+.qoin-shell .qoin-comment-composer .qoin-comment-send:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send:disabled {
+  opacity: .38 !important;
+  cursor: default !important;
+}
+
+
+/* Desktop mechanics: market and chats are separate scroll regions with hidden scrollbars. */
+@media (min-width: 960px) {
+  .qoin-shell .qoin-mechanics-screen {
+    display: flex !important;
+    flex-direction: column !important;
+    height: calc(100dvh - 72px) !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  .qoin-shell .qoin-mechanics-desktop-columns {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.65fr) minmax(300px, .85fr) !important;
+    align-items: stretch !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    gap: 28px !important;
+  }
+  .qoin-shell .qoin-mechanics-market-column,
+  .qoin-shell .qoin-mechanics-chat-column {
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior-y: contain !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+  .qoin-shell .qoin-mechanics-market-column::-webkit-scrollbar,
+  .qoin-shell .qoin-mechanics-chat-column::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+  .qoin-shell .qoin-mechanics-chat-column {
+    padding: 0 8px 28px 0 !important;
+  }
+  .qoin-shell .qoin-mechanics-market-column .qoin-mechanics-canvas {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: 560px !important;
+  }
+}
+@media (max-width: 959px) {
+  .qoin-shell .qoin-mechanics-desktop-columns {
+    display: contents !important;
+  }
+  .qoin-shell .qoin-mechanics-market-column,
+  .qoin-shell .qoin-mechanics-chat-column {
+    overflow: visible !important;
+    height: auto !important;
+  }
+}
+
+
+/* Qoin card cleanup — one typography scale, one neutral palette, no text dividers. */
+.qoin-shell .qoin-home-slide .instrument-list > :is(.explore-social-card,.archive-swipe-card),
+.qoin-shell .qoin-home-columns .instrument-list > :is(.explore-social-card,.archive-swipe-card),
+.qoin-shell .desktop-archive-list > .archive-swipe-card,
+.qoin-shell .qoin-home-columns .instrument-card.qoin-instrument-card {
+  color: #1D4ED8 !important;
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell .qoin-home-slide .instrument-list > :is(.explore-social-card,.archive-swipe-card)::before,
+.qoin-shell .qoin-home-slide .instrument-list > :is(.explore-social-card,.archive-swipe-card)::after,
+.qoin-shell .qoin-home-columns .instrument-list > :is(.explore-social-card,.archive-swipe-card)::before,
+.qoin-shell .qoin-home-columns .instrument-list > :is(.explore-social-card,.archive-swipe-card)::after {
+  content: none !important;
+  display: none !important;
+}
+/* Remove the horizontal rules between rows/sections inside a card; spacing does the grouping. */
+.qoin-shell .archive-card-live-face .archive-broker-section,
+.qoin-shell .archive-card-live-face .archive-broker-item,
+.qoin-shell .archive-card-discussion,
+.qoin-shell .archive-card-social-footer,
+.qoin-shell .archive-market-summary,
+.qoin-shell .archive-comment-preview,
+.qoin-shell .explore-comment-preview,
+.qoin-shell .explore-social-actions,
+.qoin-shell .archive-card-face-heading,
+.qoin-shell .archive-card-face-switch,
+.qoin-shell .archive-card-pager,
+.qoin-shell .qoin-card-pager {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+}
+/* Shared type scale: consistent size and weight across Archive and Explore. */
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-synthesis: none !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .asset-copy strong,
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .archive-card-face-heading strong {
+  color: #1D4ED8 !important;
+  font-size: 14px !important;
+  line-height: 1.35 !important;
+  font-weight: 600 !important;
+  letter-spacing: -.01em !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.explore-social-description,.archive-comment-preview,.explore-comment-preview,.archive-card-discussion p) {
+  color: #D5DAE2 !important;
+  font-size: 13px !important;
+  line-height: 1.55 !important;
+  font-weight: 400 !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.asset-copy small,.archive-card-face-heading span,.archive-broker-item span,.instrument-list-value small,.archive-discussion-heading small,time) {
+  color: #7B8494 !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  font-weight: 400 !important;
+  letter-spacing: 0 !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.archive-broker-heading,.archive-discussion-heading,.explore-social-actions button,.archive-open-link) {
+  color: #AEB6C2 !important;
+  font-size: 11px !important;
+  line-height: 1.4 !important;
+  font-weight: 500 !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .instrument-list-value strong,
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) .archive-broker-item strong {
+  color: #1D4ED8 !important;
+  font-size: 13px !important;
+  line-height: 1.35 !important;
+  font-weight: 600 !important;
+}
+/* Eliminate inherited green tint and reserve blue for interactive accents. */
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.archive-broker-section,.archive-broker-item,.archive-chart-placeholder,.explore-comment-preview,.explore-social-actions,.archive-card-discussion,.archive-card-social-footer,.archive-market-summary) {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+.qoin-shell :is(.explore-social-card,.archive-swipe-card,.qoin-instrument-card) :is(.liked,.archive-open-link:hover) {
+  color: #2563EB !important;
+}
+/* Speech-bubble composer with a blue send glyph; never render a filled Post button. */
+.qoin-shell .qoin-comment-composer {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: #0B0E11 !important;
+}
+.qoin-shell .qoin-comment-composer:focus-within {
+  border-color: transparent !important;
+  background: #0B0E11 !important;
+}
+.qoin-shell .qoin-comment-composer textarea {
+  border: 1px solid #2B3139 !important;
+  border-radius: 8px !important;
+  background: #181A20 !important;
+  color: #EAECEF !important;
+  font-family: inherit !important;
+  font-size: 13px !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send {
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: #F0B90B !important;
+  font-size: 20px !important;
+}
+.qoin-shell .qoin-comment-composer .qoin-comment-send:not(:disabled):hover {
+  background: transparent !important;
+  color: #8FC0FF !important;
+}
+
+
+/* Neutralize nested legacy green card faces as well as their outer wrappers. */
+.qoin-shell :is(.archive-card-face,.archive-card-live-face,.archive-card-chart-face,.archive-card-face-viewport,.archive-card-face-track,.qoin-card-pager,.archive-card-pager) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.qoin-shell :is(.archive-broker-section,.archive-broker-item,.archive-card-discussion,.archive-card-social-footer,.archive-market-summary,.archive-comment-preview,.explore-comment-preview,.explore-social-actions,.archive-card-face-heading,.archive-card-face-switch,.archive-card-pager,.qoin-card-pager) {
+  border-inline: 0 !important;
+  border-block: 0 !important;
+  outline: 0 !important;
+}
+
+
+/* Give Archive swipe page 02 (the full market chart) a taller viewing area. */
+.qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-chart-face {
+  min-height: 600px !important;
+  height: 600px !important;
+  max-height: 600px !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .archive-chart-stage {
+  min-height: 0 !important;
+  flex: 1 1 0 !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-panel,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart {
+  min-height: 0 !important;
+  height: 100% !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-frame,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-frame {
+  min-height: 0 !important;
+  height: 100% !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-chart-face {
+    min-height: 540px !important;
+    height: 540px !important;
+    max-height: 540px !important;
+  }
+}
+
+
+/* Archive chart face: make the chart plot itself consume the entire space
+   beneath the small page heading, not merely stretch the outer card. */
+.qoin-shell .archive-swipe-card .archive-card-face-track > .archive-card-chart-face {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face > .archive-chart-stage {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  align-self: stretch !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face > .archive-chart-stage > .qoin-trading-chart-panel,
+.qoin-shell .archive-swipe-card .archive-card-chart-face > .archive-chart-stage > .qoin-historical-chart {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  flex-direction: column !important;
+  align-self: stretch !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  margin: 0 !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-heading {
+  flex: 0 0 auto !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-frame,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-frame {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  align-self: stretch !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 0 !important;
+  overflow: hidden !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-trading-chart-frame iframe,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-frame svg {
+  display: block !important;
+  flex: 1 1 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-meta,
+.qoin-shell .archive-swipe-card .archive-card-chart-face .qoin-historical-chart-note {
+  flex: 0 0 auto !important;
+}

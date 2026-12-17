@@ -1,0 +1,150 @@
+# Render Blueprint for the Qoin master branch.
+# Provision a MongoDB database (for example, MongoDB Atlas) and supply
+# QOIN_MONGODB_URI before the first deploy. Trading stays disabled.
+services:
+  - type: pserv
+    name: qoin-axum
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    branch: master
+    autoDeployTrigger: commit
+    dockerContext: .
+    dockerfilePath: ./backend/rust-axum/Dockerfile
+    envVars:
+      - key: QOIN_AXUM_ADDR
+        value: 0.0.0.0:8081
+      - key: QOIN_AXUM_INTERNAL_ADDR
+        value: 127.0.0.1:8081
+      - key: QOIN_MONGODB_URI
+        sync: false
+      - key: QOIN_MONGODB_DATABASE
+        value: qoin
+      - key: QOIN_AUTH_SECRET
+        generateValue: true
+      - key: FIREBASE_PROJECT_ID
+        value: funzy-d56d7
+      - key: QOIN_RESEND_API_KEY
+        sync: false
+      - key: QOIN_AUTH_EMAIL_FROM
+        sync: false
+      - key: QOIN_EXECUTION_TOKEN
+        generateValue: true
+      - key: QOIN_LIVE_EXECUTION_APPROVED
+        value: "false"
+      - key: QOIN_LEDGER_MAINTENANCE_TOKEN
+        generateValue: true
+      - key: QOIN_SET_RELATION_LEDGER_WRITES_ENABLED
+        value: "false"
+      - key: QOIN_V2_RELATIONSHIP_LEDGER_WRITES_ENABLED
+        value: "false"
+      - key: QOIN_DATASET_MANIFEST_WRITES_ENABLED
+        value: "false"
+      - key: QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED
+        value: "false"
+      - key: QOIN_LEGACY_BACKTEST_JOBS_ENABLED
+        value: "false"
+      - key: QOIN_LEGACY_MARKET_VECTOR_STORE_ENABLED
+        value: "false"
+      - key: QOIN_LEGACY_MARKET_STATE_STORE_ENABLED
+        value: "false"
+      - key: QOIN_LEGACY_PAPER_SESSION_ARCHIVE_READS_ENABLED
+        value: "false"
+      - key: QOIN_STATE_PACED_WINDOW_MS
+        value: "300000"
+      - key: QOIN_STATE_PACED_RING_CAPACITY
+        value: "12"
+      - key: QOIN_STATE_PACED_MIN_OBSERVATIONS
+        value: "30"
+      - key: QOIN_STATE_PACED_MIN_VALID_WINDOWS
+        value: "8"
+      - key: QOIN_STATE_PACED_MAX_FEED_GAP_MS
+        value: "30000"
+      - key: QOIN_STATE_PACED_DECAY_HALF_LIFE_WINDOWS
+        value: "6"
+      - key: QOIN_STATE_PACED_LEARNING_ONLY_MS
+        value: "3600000"
+      - key: QOIN_STATE_PACED_LEARNED_WEIGHT
+        value: "0.20"
+      - key: QOIN_STATE_PACED_LIVE_WEIGHT
+        value: "0.80"
+      - key: QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS
+        value: "86400"
+      - key: QOIN_STATE_PACED_BACKTEST_RETENTION
+        value: "100"
+      - key: QOIN_STATE_PACED_MAX_ACTIVE_SESSIONS
+        value: "256"
+      - key: QOIN_BROKER_EXNESS_API_KEY
+        sync: false
+      - key: QOIN_BROKER_EXNESS_API_SECRET
+        sync: false
+      - key: QOIN_BROKER_EXNESS_ACCOUNT_IDS
+        sync: false
+      - key: QOIN_BROKER_EXNESS_BASE_URL
+        sync: false
+      - key: QOIN_EXNESS_STREAM_ENABLED
+        value: "true"
+      - key: QOIN_BINANCE_STREAM_ENABLED
+        value: "true"
+      - key: QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED
+        value: "false"
+      - key: QOIN_BINANCE_BACKFILL_SYMBOLS
+        value: "BTCUSDT,ETHUSDT,SOLUSDT"
+      - key: QOIN_BINANCE_BACKFILL_DAYS
+        value: "1"
+      - key: QOIN_COINBASE_STREAM_ENABLED
+        value: "true"
+      - key: QOIN_KRAKEN_STREAM_ENABLED
+        value: "true"
+      - key: RUST_LOG
+        value: info
+
+  - type: web
+    name: qoin-gateway
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    branch: master
+    autoDeployTrigger: commit
+    dockerContext: .
+    dockerfilePath: ./backend/cpp-drogon/Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: QOIN_AXUM_HOSTPORT
+        fromService:
+          type: pserv
+          name: qoin-axum
+          property: hostport
+      - key: QOIN_DROGON_HOST
+        value: 0.0.0.0
+      - key: QOIN_DROGON_PORT
+        value: "10000"
+      - key: QOIN_CORS_ORIGINS
+        value: https://qoiny.netlify.app,https://funspot.co.ke,https://www.funspot.co.ke
+
+  - type: web
+    name: qoin-web
+    runtime: static
+    branch: master
+    autoDeployTrigger: commit
+    buildCommand: corepack enable && corepack prepare pnpm@9.12.0 --activate && pnpm install --no-frozen-lockfile && pnpm --filter @qoin/react-web build
+    staticPublishPath: frontend/apps/web/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_QOIN_API_URL
+        value: https://qoin-full-repo.onrender.com
+      - key: VITE_FIREBASE_API_KEY
+        value: AIzaSyCWMGz6AIRXgu7GVZiJWlkvO6tVZADf5tY
+      - key: VITE_FIREBASE_AUTH_DOMAIN
+        value: funzy-d56d7.firebaseapp.com
+      - key: VITE_FIREBASE_PROJECT_ID
+        value: funzy-d56d7
+      - key: VITE_FIREBASE_STORAGE_BUCKET
+        value: funzy-d56d7.firebasestorage.app
+      - key: VITE_FIREBASE_MESSAGING_SENDER_ID
+        value: "661929781606"
+      - key: VITE_FIREBASE_APP_ID
+        value: 1:661929781606:web:3f306a659ae64ac7f780a7

@@ -1,0 +1,50 @@
+name: Qoin engine checks
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  python-reference-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run reference tests
+        env:
+          PYTHONPATH: backend
+        run: python -m unittest discover -s backend/tests -v
+      - name: Compile the MT5 bridge Python module
+        run: python -m py_compile backend/mt5-bridge/mt5_bridge.py
+      - name: Validate event schema JSON
+        run: python -c "import json; json.load(open('shared/contracts/market-event.schema.json'))"
+
+  rust-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile and run Rust tests
+        run: cargo test --manifest-path backend/rust-axum/Cargo.toml
+      - name: Verify Python parity against authoritative Rust decisions
+        env:
+          PYTHONPATH: backend
+        run: python -m unittest discover -s backend/tests -p "test_live_rust_parity.py" -v
+      - name: Run 12-seed live-engine null and ablation research
+        env:
+          PYTHONPATH: backend
+        run: python -m research.live_engine_ablation --seeds 12 --steps 8000
+      - name: Preserve live-engine ablation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-engine-null-ablation-report
+          path: backend/research/live_engine_ablation_report.json
+          if-no-files-found: error
+

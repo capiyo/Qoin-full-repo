@@ -1,0 +1,1364 @@
+import { DEMO_MECHANICS_CHATS, DEMO_PROFILE, DEMO_CONTENT_NOTICE } from "@qoin/core";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Alert, Share } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
+import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
+import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+
+type Market = QoinInstrument["asset_class"];
+type Instrument = {
+  symbol: string;
+  engineSymbol: string;
+  name: string;
+  market: Market;
+  detail: string;
+  venue: string;
+  engineVenue: string;
+  provider: string;
+  providerStatus?: string;
+  quoteCurrency?: string;
+  archived: boolean;
+  tint: string;
+  demo?: boolean;
+  demoPrice?: number;
+  validatedDecision?: "BUY" | "SELL";
+  validatedNetEdgeBps?: number;
+  signalSnapshotId?: string;
+  savedDecision?: QoinVectorDecision;
+  validationEvidenceId?: string;
+  validationEvidenceObservedAtMs?: number;
+  validationEvidenceExpiresAtMs?: number;
+  portfolioRiskSnapshotId?: string;
+};
+
+const MOBILE_DEMO_ARCHIVE: Instrument[] = [
+  { symbol: "EURUSD", engineSymbol: "EURUSD", name: "Euro / US Dollar", market: "FX" as Market, detail: "Rate differentials and macro-event sensitivity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "GBPUSD", engineSymbol: "GBPUSD", name: "British Pound / US Dollar", market: "FX" as Market, detail: "UK-US rate repricing and session liquidity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "USDJPY", engineSymbol: "USDJPY", name: "US Dollar / Japanese Yen", market: "FX" as Market, detail: "Yield spread, intervention risk and carry dynamics.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "JPY", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "AUDUSD", engineSymbol: "AUDUSD", name: "Australian Dollar / US Dollar", market: "FX" as Market, detail: "Commodity sensitivity and Asia-Pacific session liquidity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "AAPL", engineSymbol: "AAPL", name: "Apple", market: "Equities" as Market, detail: "Consumer devices, services and ecosystem demand.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "MSFT", engineSymbol: "MSFT", name: "Microsoft", market: "Equities" as Market, detail: "Cloud infrastructure, software subscriptions and enterprise AI.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "NVDA", engineSymbol: "NVDA", name: "NVIDIA", market: "Equities" as Market, detail: "Accelerated computing, data-centre demand and chip supply.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "SPX500", engineSymbol: "SPX500", name: "S&P 500 Index", market: "Indices" as Market, detail: "Market breadth, volatility regime and macro positioning.", venue: "Demo Index Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "XAUUSD", engineSymbol: "XAUUSD", name: "Gold / US Dollar", market: "Commodities" as Market, detail: "Real-yield sensitivity and defensive allocation research.", venue: "Demo Commodity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+  { symbol: "WTI", engineSymbol: "WTI", name: "West Texas Intermediate", market: "Commodities" as Market, detail: "Inventory events, term structure and supply risk.", venue: "Demo Commodity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
+];
+
+type MarketCardComment = { id: string; author: string; body: string; createdAt: number };
+type MarketCardSocial = { liked: boolean; likes: number; comments: MarketCardComment[] };
+
+type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onWalletRequested?: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
+
+function Text(props: TextProps) {
+  const flattened = StyleSheet.flatten(props.style);
+  const weight = flattened?.fontWeight;
+  const fontFamily = flattened?.fontFamily ?? (weight === "700" || weight === "800" || weight === "900" || weight === "bold" ? "DMSans_700Bold" : weight === "500" || weight === "600" ? "DMSans_500Medium" : "DMSans_400Regular");
+  return <NativeText {...props} style={[{ fontFamily }, props.style]} />;
+}
+
+function TextInput(props: TextInputProps) {
+  return <NativeTextInput {...props} selectionColor={props.selectionColor ?? "#F0B90B"} style={[{ fontFamily: "DMSans_400Regular" }, props.style]} />;
+}
+type QoinNotification = { id: string; symbol: string; title: string; body: string; kind: "signal" | "liquidation"; createdAt: number; read: boolean; details: string };
+const QOIN_FEATURE_SHORT_NAMES = ["OFI", "LQTY", "VOL", "FUND", "OIΔ", "LIQ", "BASIS"] as const;
+const QOIN_FEATURE_EXPLANATIONS: Record<string, string> = {
+  order_flow_imbalance: "Whether recent trades show more aggressive buying or selling.",
+  liquidity_imbalance: "Whether more visible orders are waiting on the buy side or sell side.",
+  volatility: "How widely the instrument's price has been moving.",
+  funding_pressure: "The recurring funding payment that can influence leveraged positions.",
+  open_interest_change: "Whether outstanding derivatives contracts are rising or falling.",
+  liquidation_pressure: "Forced position closures observed in the market data.",
+  basis: "The price difference between related spot and derivatives markets.",
+};
+
+type PercentageWidth = `${number}%`;
+
+function percentageWidth(value: number, total: number): PercentageWidth {
+  if (!Number.isFinite(value) || !Number.isFinite(total) || total <= 0) return "0%";
+  const percentage = Math.max(0, Math.min(100, (value / total) * 100));
+  return `${percentage}%`;
+}
+
+function FeatureSpace({ decision }: { decision: QoinVectorDecision | null }) {
+  const labels = QOIN_FEATURE_SHORT_NAMES;
+  const rawValues = QOIN_FEATURE_NAMES.map((name) => decision?.features?.[name]);
+  const values = rawValues.map((value) => value == null ? null : Math.max(-1, Math.min(1, value / 3)));
+  const coordinates = values.map((value, index) => {
+    if (value == null) return null;
+    const angle = -Math.PI / 2 + index * Math.PI * 2 / labels.length;
+    const radius = 18 + value * 14;
+    return (50 + Math.cos(angle) * radius) + "," + (50 + Math.sin(angle) * radius);
+  });
+  const completeProfile = coordinates.every((point) => point !== null);
+  return <View style={styles.featureSpacePanel}>
+    <Text style={styles.attentionTitle}>Seven-force feature space</Text>
+    <Text style={styles.attentionCaption}>Normalized engine inputs · not a learned embedding</Text>
+    <Svg viewBox="0 0 100 100" width="100%" height={190}>
+      {[14,24,34].map((radius) => <Polygon key={radius} points={labels.map((_,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return (50+Math.cos(a)*radius)+","+(50+Math.sin(a)*radius); }).join(" ")} fill="none" stroke="#2B3139" strokeWidth=".5" />)}
+      {labels.map((label,i) => { const a=-Math.PI/2+i*Math.PI*2/labels.length; return <React.Fragment key={label}><Line x1="50" y1="50" x2={50+Math.cos(a)*35} y2={50+Math.sin(a)*35} stroke="#2B3139" strokeWidth=".5" /><SvgText x={50+Math.cos(a)*43} y={50+Math.sin(a)*43} fill="#848E9C" fontSize="4.5" fontFamily="DMSans_400Regular" textAnchor="middle">{label}</SvgText></React.Fragment>; })}
+      {completeProfile ? <Polygon points={coordinates.join(" ")} fill="#F0B90B" fillOpacity=".16" stroke="#F0B90B" strokeWidth="1.2" /> : <SvgText x="50" y="52" fill="#848E9C" fontSize="5" fontFamily="DMSans_400Regular" textAnchor="middle">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</SvgText>}
+    </Svg>
+    <View style={styles.featureValues}>{QOIN_FEATURE_NAMES.map((name,index) => <View key={name} style={styles.featureValue}><Text style={styles.metricLabel}>{labels[index]}</Text><Text style={styles.metricValue}>{rawValues[index]?.toFixed(3) ?? "—"}</Text></View>)}</View>
+    <Text style={styles.disclaimer}>OFI = trade buying/selling pressure · LQTY = visible order-book balance · VOL = price movement range · FUND = derivatives funding · OIΔ = change in open positions · LIQ = forced liquidations · BASIS = spot/derivatives price gap. Missing inputs stay blank.</Text>
+  </View>;
+}
+
+
+function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
+  const gates = decision.diagnostics;
+  const rows = decision.feature_trace || [];
+  const gateRows: [string, boolean | undefined][] = [
+    ["Spread supplied", gates?.spread_present], ["Spread within limit", gates?.spread_within_limit], ["Quote fresh", gates?.spread_fresh],
+    ["Alignment threshold", gates?.alignment_passed], ["Magnitude threshold", gates?.magnitude_passed],
+    ["Angular threshold", gates?.angle_passed],
+  ];
+  return <View style={styles.tracePanel}>
+    <Text style={styles.attentionTitle}>Decision trace · nothing hidden</Text>
+    <Text style={styles.attentionCaption}>Exact calculations and parameters for {decision.strategy_version || "this decision"}</Text>
+    {decision.input_event ? <View style={styles.traceSource}>
+      <Text style={styles.engineLabel}>Trigger event · {decision.input_event.event_type} · {decision.input_event.venue}</Text>
+      <Text style={styles.traceValue}>{decision.input_event.event_id}</Text>
+      <Text style={styles.attentionCaption}>{new Date(decision.input_event.event_ts_ms).toLocaleString()} · {decision.input_event.state_event_count} accumulated events</Text>
+    </View> : null}
+    <ScrollView horizontal showsHorizontalScrollIndicator>
+      <View>
+        <View style={styles.traceTableRow}>
+          {["Feature","Raw","Transform","Scale","Normalized","Clamped","Bull term","Bear term","OI interaction"].map((label) => <Text key={label} style={[styles.traceCell,styles.traceHead]}>{label}</Text>)}
+        </View>
+        {rows.map((item) => <View key={item.name} style={styles.traceTableRow}>
+          {[item.name.replaceAll("_"," "),item.raw_value.toPrecision(4),item.transform,String(item.scale),item.normalized_value.toFixed(4),item.clamped_value.toFixed(4),item.bullish_weighted_term.toFixed(4),item.bearish_weighted_term.toFixed(4),item.interaction_contribution?.toFixed(4) ?? "—"].map((value,index) => <Text key={index} style={styles.traceCell}>{value}</Text>)}
+        </View>)}
+      </View>
+    </ScrollView>
+    <View style={styles.traceGateGrid}>
+      {gateRows.map(([label,value]) => <View key={label} style={styles.traceGate}>
+        <Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value == null ? "Not reported" : value ? "PASS" : "FAIL"}</Text>
+      </View>)}
+    </View>
+    <Text style={styles.disclaimer}>Angle {decision.angle_degrees?.toFixed(4) ?? "—"}° · angle limit {gates?.angle_limit_radians?.toFixed(4) ?? "—"} rad · score limit {gates?.signal_threshold ?? "—"} · spread limit {gates?.spread_limit_bps ?? "—"} bps. {decision.reason || ""}</Text>
+    <Text style={styles.traceSubhead}>Raw inputs (null means not supplied)</Text>
+    <Text selectable style={styles.traceJson}>{JSON.stringify({ ...decision.raw_inputs, liquidation_side: decision.liquidation_side }, null, 2)}</Text>
+    <Text style={styles.traceSubhead}>Exact strategy parameter snapshot</Text>
+    <Text selectable style={styles.traceJson}>{JSON.stringify(decision.strategy_parameters || null, null, 2)}</Text>
+    <Text style={styles.traceSubhead}>Complete serialized decision</Text>
+    <Text selectable style={styles.traceJson}>{JSON.stringify(decision, null, 2)}</Text>
+  </View>;
+}
+
+
+function historicalProviderId(provider: string, venue: string): string {
+  const id=provider.trim().toLowerCase();
+  const venueId=venue.trim().toLowerCase();
+  if(id.startsWith("mt5_")) return id;
+  if(id.includes("exness")) return "exness_public_tick_history";
+  if(id.includes("binance")) return "binance_usdm";
+  if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
+  return id;
+}
+function historicalDataMode(provider: string, venue: string): "trade_level"|"proxy" {
+  const id=historicalProviderId(provider,venue);
+  return id==="exness_public_tick_history"||id.startsWith("mt5_")?"proxy":"trade_level";
+}
+
+function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onRequireAuth }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; authenticated: boolean; onRequireAuth: () => void }) {
+  const [from,setFrom]=useState("");
+  const [to,setTo]=useState("");
+  const [sourceProvider,setSourceProvider]=useState(historicalProviderId(provider,venue));
+  const [datasetId,setDatasetId]=useState("");
+  const [dataMode,setDataMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState("");
+  const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
+  useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setDataMode(historicalDataMode(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
+
+  const run=async()=>{
+    if(!authenticated){onRequireAuth();return;}
+    const start=Date.parse(from),end=Date.parse(to);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||end<=start){setStatus("Enter a valid bounded start and end date.");return;}
+    if(!sourceProvider.trim()){setStatus("Backtest data source is unavailable.");return;}
+    setBusy(true);setStatus("");setResult(null);
+    try{
+      const output=await runQoinStatePacedBacktest({provider:sourceProvider.trim(),dataset_id:datasetId.trim()||undefined,symbol,venue,range_start_ms:start,range_end_ms:end,data_mode:dataMode,max_events:250000});
+      setResult(output);setStatus("Backtest complete.");
+    }catch(error){setStatus(error instanceof Error?error.message:"Backtest failed.");}
+    finally{setBusy(false);}
+  };
+  return <View style={styles.mobileBacktest}>
+    <Text style={styles.attentionTitle}>Backtest</Text>
+    <View style={styles.backtestInputs}>
+      {[["Start date · YYYY-MM-DD",from,setFrom],["End date · YYYY-MM-DD",to,setTo]].map(([label,value,setter])=><View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput} placeholder="YYYY-MM-DD"/></View>)}
+    </View>
+    <Pressable onPress={()=>void run()} disabled={busy} style={[styles.backtestRun,busy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{busy?"Running…":"Run backtest"}</Text></Pressable>
+    {status?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>:null}
+    {result?<>
+      <View style={styles.backtestMetrics}>
+        {[["Events",String(result.events_processed)],["Windows",String(result.windows_processed)],["Valid",String(result.valid_windows)],["BUY / SELL / WAIT",String(result.run.aggregate_metrics.buy_count??0)+" / "+String(result.run.aggregate_metrics.sell_count??0)+" / "+String(result.run.aggregate_metrics.wait_count??0)]].map(([label,value])=><View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
+      </View>
+      {result.decisions.slice(-30).map((decision,index)=><View key={decision.decision_at_ms+":"+index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Score {decision.score==null?"—":decision.score.toFixed(5)}</Text></View>)}
+    </>:null}
+  </View>;
+}
+const MOBILE_BROKER_DIRECTORY = [
+  {id:"binance_usdm",name:"Binance USD-M",kind:"Crypto exchange",status:"Funspot execution adapter pending",selectable:true},
+  {id:"coinbase_advanced_trade",name:"Coinbase Advanced Trade",kind:"Crypto exchange",status:"API listed · Funspot adapter pending",selectable:true},
+  {id:"kraken_spot",name:"Kraken Spot",kind:"Crypto exchange",status:"API listed · Funspot adapter pending",selectable:true},
+  {id:"bybit",name:"Bybit",kind:"Crypto exchange",status:"API listed · Funspot adapter pending",selectable:true},
+  {id:"okx",name:"OKX",kind:"Crypto exchange",status:"API listed · Funspot adapter pending",selectable:true},
+  {id:"bitget",name:"Bitget",kind:"Crypto exchange",status:"API listed · Funspot adapter pending",selectable:true},
+  {id:"gate_io",name:"Gate.io",kind:"Crypto exchange",status:"API listed · Funspot adapter pending",selectable:true},
+  {id:"kucoin",name:"KuCoin",kind:"Crypto exchange",status:"API listed · Funspot adapter pending",selectable:true},
+  {id:"deribit",name:"Deribit",kind:"Crypto exchange",status:"API listed · Funspot adapter pending",selectable:true},
+  {id:"hyperliquid",name:"Hyperliquid",kind:"Crypto exchange",status:"Wallet authorization and adapter pending",selectable:true},
+  {id:"oanda",name:"OANDA",kind:"Forex broker",status:"v20 API listed · Funspot adapter pending",selectable:true},
+  {id:"ig",name:"IG",kind:"Forex broker",status:"API listed · account eligibility and adapter pending",selectable:true},
+  {id:"fxcm",name:"FXCM",kind:"Forex broker",status:"Trading API listed · Funspot adapter pending",selectable:true},
+  {id:"capital_com",name:"Capital.com",kind:"Forex broker",status:"REST/WebSocket API listed · adapter pending",selectable:true},
+  {id:"deriv",name:"Deriv",kind:"Forex broker",status:"WebSocket API listed · account authorization pending",selectable:true},
+  {id:"xtb",name:"XTB",kind:"Forex broker",status:"xAPI access must be confirmed",selectable:true},
+  {id:"pepperstone",name:"Pepperstone",kind:"Forex broker",status:"cTrader API route · Funspot adapter pending",selectable:true},
+  {id:"ic_markets",name:"IC Markets",kind:"Forex broker",status:"cTrader API route · Funspot adapter pending",selectable:true},
+  {id:"forex_com",name:"FOREX.com",kind:"Forex broker",status:"REST API · regional eligibility pending",selectable:true},
+  {id:"cmc_markets",name:"CMC Markets",kind:"Forex broker",status:"API access and Funspot adapter pending",selectable:true},
+  {id:"hfm",name:"HFM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"No account minimum stated for Cent/Premium; payment rail unconfirmed",fundingStatus:"payment_minimum_unconfirmed"},
+  {id:"xm",name:"XM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"$5 (published estimate)",fundingStatus:"above_kes_200_target"},
+  {id:"exness",name:"Exness",kind:"Forex broker",status:"Native signed market-data API · order execution disabled",selectable:true,minimumDeposit:"$10 (published estimate)",fundingStatus:"above_kes_200_target"},
+  {id:"fxpesa",name:"FXPesa",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"Around $10 (published estimate)",fundingStatus:"above_kes_200_target"},
+  {id:"fxtm",name:"FXTM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"$30 (published estimate)",fundingStatus:"above_kes_200_target"},
+] as const;
+
+function MobileBrokerCollectionPanel() {
+  const [directory,setDirectory]=useState<Array<{id:string;name:string;kind:string;status:string;selectable:boolean;minimumDeposit?:string;fundingStatus?:string}>>([...MOBILE_BROKER_DIRECTORY]);
+  const [selected,setSelected]=useState<string[]>([]);
+  const [capital,setCapital]=useState("200");
+  const [currency,setCurrency]=useState("KES");
+  const [preferencesReady,setPreferencesReady]=useState(false);
+  const [readiness,setReadiness]=useState<{selected_count:number;execution_ready_count:number;connected_account_count:number;can_submit:boolean;dispatch_enabled:boolean;message:string;blockers:string[]}|null>(null);
+  useEffect(()=>{
+    let active=true;
+    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,kind:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:"Funspot "+broker.execution_status.replaceAll("_"," "),selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status})));}).catch(()=>undefined);
+    void AsyncStorage.getItem("qoin:broker-routing-preferences").then((raw)=>{
+      if(!active||!raw)return;
+      try{const parsed:unknown=JSON.parse(raw);if(Array.isArray(parsed))setSelected(parsed.filter((id):id is string=>typeof id==="string"&&MOBILE_BROKER_DIRECTORY.some((broker)=>broker.id===id&&broker.selectable)).slice(0,20));}catch{/* Ignore invalid local preference data. */}
+    }).catch(()=>undefined).then(async()=>{try{const remote=await getQoinBrokerSelections();if(active&&remote.length)setSelected(remote);}catch{/* Guest users retain device-local preferences. */}}).finally(()=>{if(active)setPreferencesReady(true);});
+    return()=>{active=false;};
+  },[]);
+  useEffect(()=>{if(preferencesReady){void AsyncStorage.setItem("qoin:broker-routing-preferences",JSON.stringify(selected)).catch(()=>undefined);void saveQoinBrokerSelections(selected).catch(()=>undefined);}},[selected,preferencesReady]);
+  useEffect(()=>{
+    let active=true;
+    void getQoinBrokerReadiness(selected).then((result)=>{if(active)setReadiness(result);}).catch(()=>{if(active)setReadiness(null);});
+    return()=>{active=false;};
+  },[selected]);
+  const amount=Number(capital),valid=Number.isFinite(amount)&&amount>0;
+  const perAccount=valid&&selected.length?amount/selected.length:null;
+  return <View style={{gap:11,padding:14,borderWidth:0,borderColor:"transparent",borderRadius:0,backgroundColor:"transparent"}}>
+    <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Funspot’s execution-readiness check. Users verify their email with Funspot; broker credentials are provisioned by the operator and are not entered here. Trades remain blocked until each selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
+    {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:0,borderTopColor:"transparent"}}>
+      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color: "#848E9C",fontSize:8}}>{broker.kind}</Text></View>
+        {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"rgba(240,185,11,0.12)":"rgba(240,185,11,0.08)"}}><Text style={{color:selected.includes(broker.id)?"#F0B90B":"#F0B90B",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color: "#848E9C",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
+      </View>
+      <Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{broker.status}</Text>
+      {broker.minimumDeposit?<Text style={{color: "#848E9C",fontSize:8}}>Published minimum: {broker.minimumDeposit}</Text>:null}
+      {broker.fundingStatus?<Text style={{color: "#848E9C",fontSize:8}}>KSh 200 target: {broker.fundingStatus.replaceAll("_"," ")}</Text>:null}
+    </View>)}
+    <View accessibilityLiveRegion="polite" style={{gap:5,padding:11,borderRadius:0,backgroundColor:"transparent"}}><Text style={styles.engineLabel}>TRADE CONNECTION STATUS</Text><Text style={styles.engineValue}>{readiness?`${readiness.connected_account_count} connected · ${readiness.execution_ready_count}/${readiness.selected_count} ready · ${readiness.dispatch_enabled?"Dispatch enabled":"Dispatch blocked"}`:"Checking selected providers…"}</Text><Text style={styles.coverageDisclaimer}>{readiness?.message||"Waiting for broker readiness API."}</Text>{readiness?.blockers?.map((item)=><Text key={item} style={styles.coverageDisclaimer}>{item}</Text>)}</View>
+    <View style={{gap:7,padding:11,borderRadius:0,backgroundColor:"transparent"}}>
+      <Text style={styles.engineLabel}>PORTFOLIO BASE CURRENCY</Text>
+      <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{["USD","EUR","GBP","KES","USDT"].map((value)=><Pressable key={value} onPress={()=>setCurrency(value)} style={{paddingVertical:6,paddingHorizontal:10,borderRadius:18,backgroundColor:currency===value?"#1E2329":"#1E2329",borderWidth:1,borderColor:currency===value?"#F0B90B":"#2B3139"}}><Text style={{color:currency===value?"#F0B90B":"#848E9C",fontSize:8,fontWeight:"800"}}>{value}</Text></Pressable>)}</View>
+      <Text style={styles.engineLabel}>EQUAL TARGET NOTIONAL · {currency} · PREVIEW</Text>
+      <TextInput value={capital} onChangeText={setCapital} keyboardType="decimal-pad" accessibilityLabel={"Portfolio notional in "+currency+" for allocation preview"} style={styles.backtestInput} placeholder="Portfolio notional"/>
+      <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={styles.attentionCaption}>Selected venue preferences</Text><Text style={styles.engineValue}>{selected.length}</Text></View>
+      <View style={{flexDirection:"row",justifyContent:"space-between"}}><Text style={styles.attentionCaption}>Illustrative target per selected venue · {currency}</Text><Text style={styles.engineValue}>{perAccount==null?"—":perAccount.toLocaleString(undefined,{maximumFractionDigits:2})}</Text></View>
+    </View>
+    <Text style={styles.coverageDisclaimer}>{selected.length?"Signed-in preferences are saved to the user profile and checked by the backend readiness API. Account linking and server-side eligibility checks remain required.":"No execution account is connected. Select a listed adapter to save a local preference."} KSh 200 is Funspot’s target onboarding balance, not a promise that a broker accepts that deposit or can execute an order at that size. Equal split is a target notional, not a guaranteed fill. Every selected account must pass minimum, margin, risk and readiness checks or the complete plan is blocked; no account is skipped, consolidated or given another account’s share.</Text>
+  </View>;
+}
+
+function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { authenticated: boolean; accountKey: string; onRequireAuth: () => void }) {
+  const [observation,setObservation]=useState("5"),[evaluation,setEvaluation]=useState("60"),[session,setSession]=useState("480");
+  const [symbol,setSymbol]=useState("BTCUSDT"),[venue,setVenue]=useState("binance_usdm"),[currency,setCurrency]=useState("USDT");
+  const [capital,setCapital]=useState("100"),[notional,setNotional]=useState("25"),[fee,setFee]=useState("10"),[slippage,setSlippage]=useState("5");
+  const [cycle,setCycle]=useState<QoinOperatingCycleSnapshot|null>(null),[paper,setPaper]=useState<QoinPaperSessionSnapshot|null>(null);
+  const [status,setStatus]=useState(""),[busy,setBusy]=useState(false);
+  const loadedForUser = useRef<string | null>(null);
+  useEffect(()=>{
+    if(!authenticated)return;
+    let active=true;
+    const load=()=>Promise.all([getQoinOperatingCycle(),getQoinPaperSession()]).then(([c,p])=>{
+      if(!active)return;setCycle(c);setPaper(p);
+      if(loadedForUser.current!==accountKey){setObservation(String(c.config.observation_minutes));setEvaluation(String(c.config.weight_evaluation_minutes));setSession(String(c.config.session_minutes));
+        const savedAccount=c.config.paper_accounts[0];if(savedAccount){setSymbol(savedAccount.symbol);setVenue(savedAccount.venue);setCurrency(savedAccount.quote_currency);setCapital(String(savedAccount.initial_cash));setNotional(String(savedAccount.notional_per_trade));setFee(String(savedAccount.fee_bps));setSlippage(String(savedAccount.slippage_bps));}else{setSymbol("BTCUSDT");setVenue("binance_usdm");setCurrency("USDT");setCapital("100");setNotional("25");setFee("10");setSlippage("5");}
+        loadedForUser.current=accountKey;}
+    }).catch(error=>{if(active)setStatus(error instanceof Error?error.message:"Operating cycle unavailable.");});
+    void load();const timer=setInterval(()=>{void load();},5000);return()=>{active=false;clearInterval(timer);};
+  },[authenticated,accountKey]);
+  const account:QoinOperatingCycleConfig["paper_accounts"][number]={
+    symbol:symbol.trim().toUpperCase(),venue:venue.trim(),quote_currency:currency.trim().toUpperCase(),
+    initial_cash:Number(capital),notional_per_trade:Number(notional),contract_multiplier:1,quantity_step:0.000001,
+    reinvest_profits:true,fee_bps:Number(fee),slippage_bps:Number(slippage),
+  };
+  const durations=[Number(observation),Number(evaluation),Number(session)];
+  const valid=durations.every(Number.isInteger)&&durations[0]>=1&&durations[0]<=120&&durations[1]>=1&&durations[1]<=720&&durations[2]>=1&&durations[2]<=1440&&Boolean(account.symbol&&account.venue&&account.quote_currency)&&[account.initial_cash,account.notional_per_trade,account.fee_bps,account.slippage_bps].every(Number.isFinite)&&account.initial_cash>0&&account.notional_per_trade>0&&account.notional_per_trade<=account.initial_cash&&account.fee_bps>=0&&account.fee_bps<=100&&account.slippage_bps>=0&&account.slippage_bps<=100;
+  const act=async(action:"configure"|"start"|"stop")=>{
+    if(!authenticated){onRequireAuth();return;}
+    if(action==="configure"&&!valid){setStatus("Check instrument, venue, currency, capital, notional and costs.");return;}
+    setBusy(true);setStatus("");
+    try{
+      if(action==="configure")await configureQoinOperatingCycle({observation_minutes:Number(observation),weight_evaluation_minutes:Number(evaluation),session_minutes:Number(session),mode:"paper",paper_accounts:[account]});
+      else if(action==="start")await startQoinOperatingCycle();else await stopQoinOperatingCycle();
+      const [c,p]=await Promise.all([getQoinOperatingCycle(),getQoinPaperSession()]);setCycle(c);setPaper(p);
+      setStatus(action==="stop"?"Cycle stopped.":action==="start"?"Paper cycle started.":"Configuration saved.");
+    }catch(error){setStatus(error instanceof Error?error.message:"Operating cycle action failed.");}finally{setBusy(false);}
+  };
+  const fields:[[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string],[string,string,(v:string)=>void,string]]=[
+    ["Observation minutes",observation,setObservation,"numeric"],["Weight evaluation minutes",evaluation,setEvaluation,"numeric"],["Paper session minutes",session,setSession,"numeric"],
+    ["Engine symbol",symbol,setSymbol,"default"],["Venue ID",venue,setVenue,"default"],["Quote currency",currency,setCurrency,"default"],
+    ["Starting capital",capital,setCapital,"decimal-pad"],["Entry notional",notional,setNotional,"decimal-pad"],["Fee (bps)",fee,setFee,"decimal-pad"],["Slippage (bps)",slippage,setSlippage,"decimal-pad"]
+  ];
+  return <View style={styles.tracePanel}>
+    <Text style={styles.attentionTitle}>Operating cycle</Text><Text style={styles.attentionCaption}>Observe → evaluate weights → bounded paper session</Text>
+    {!authenticated?<Pressable style={styles.backtestRun} onPress={onRequireAuth}><Text style={styles.backtestRunText}>Sign in to configure</Text></Pressable>:<>
+      {fields.map(([label,value,setter,keyboard])=><View key={label} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={setter} keyboardType={keyboard as "numeric"|"decimal-pad"|"default"} editable={!cycle?.active} style={styles.backtestInput}/></View>)}
+      <View style={styles.traceGateGrid}>
+        <Pressable disabled={busy||Boolean(cycle?.active)} onPress={()=>void act("configure")} style={styles.backtestRun}><Text style={styles.backtestRunText}>Save configuration</Text></Pressable>
+        <Pressable disabled={busy||Boolean(cycle?.active)} onPress={()=>void act("start")} style={styles.backtestRun}><Text style={styles.backtestRunText}>Start paper cycle</Text></Pressable>
+        <Pressable disabled={busy||!cycle?.active} onPress={()=>void act("stop")} style={styles.backtestRun}><Text style={styles.backtestRunText}>Stop cycle</Text></Pressable>
+      </View>
+      {cycle?<View style={styles.backtestMetrics}>{[
+        ["Phase",cycle.phase.replaceAll("_"," ")],["Remaining",Math.ceil(cycle.phase_seconds_remaining/60)+" min"],["Elapsed",Math.floor(cycle.elapsed_seconds/60)+" min"],
+        ["Observations",String(cycle.observations)],["Evaluations",String(cycle.signal_evaluations)],["BUY / SELL / WAIT",cycle.buy_signals+" / "+cycle.sell_signals+" / "+cycle.wait_signals],
+        ["Mean alignment",cycle.mean_alignment?.toFixed(4)??"—"]
+      ].map(([label,value])=><View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}</View>:null}
+      {paper?.accounts?.map(a=><View key={a.venue+":"+a.symbol} style={styles.backtestFill}>
+        <Text style={styles.attentionTitle}>{a.symbol} · {a.venue}</Text><Text style={styles.engineValue}>Equity {a.quote_currency} {a.equity.toFixed(2)} · Net P/L {a.net_pnl.toFixed(2)}</Text>
+        <Text style={styles.disclaimer}>Cash {a.cash.toFixed(2)} · Fees {a.fees_paid.toFixed(2)} · Drawdown {a.max_drawdown_pct.toFixed(2)}% · Win rate {a.win_rate_pct.toFixed(1)}% · Entries/exits {a.entries}/{a.exits}</Text>
+      </View>)}
+      <Text style={styles.disclaimer}>Paper/research only. Live execution is disabled by the server contract. No broker orders are sent.</Text>
+      {status?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>:null}
+    </>}
+  </View>;
+}
+
+
+
+function DemoMechanicsChatLibrary() {
+  const [expanded,setExpanded]=useState<string|null>(null);
+  return <View style={{marginTop:18,padding:12,borderRadius:0,backgroundColor:"transparent",borderWidth:0,borderColor:"transparent",gap:8}}>
+    <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>MECHANICS LIBRARY · SAMPLE</Text>
+    <Text style={{color: "#EAECEF",fontSize:16,fontWeight:"800"}}>Research conversations</Text>
+    <Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>Twenty structured examples covering model mechanics, market data, risk and research validation.</Text>
+    {DEMO_MECHANICS_CHATS.map((chat,index)=><View key={chat.id} style={{borderRadius:0,backgroundColor:"transparent",overflow:"hidden"}}>
+      <Pressable onPress={()=>setExpanded((current)=>current===chat.id?null:chat.id)} style={{padding:11,flexDirection:"row",alignItems:"center",gap:9}}><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>{String(index+1).padStart(2,"0")}</Text><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:10,fontWeight:"800"}}>{chat.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.topic} · {chat.updated}</Text></View><Text style={{color: "#F0B90B",fontSize:16}}>{expanded===chat.id?"−":"+"}</Text></Pressable>
+      {expanded===chat.id?<View style={{padding:10,paddingTop:0,gap:8}}><View style={{padding:9,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QUESTION</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14,marginTop:4}}>{chat.prompt}</Text></View><View style={{padding:9,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QOIN EXPLANATION · SAMPLE</Text><Text style={{color: "#EAECEF",fontSize:9,lineHeight:14,marginTop:4}}>{chat.response}</Text></View><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>NEXT CHECK</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{chat.followUp}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.method}</Text></View>:null}
+    </View>)}
+    <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
+  </View>;
+}
+
+export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested, onHeaderVisibilityChange, onNavigateTab }: Props) {
+  const insets = useSafeAreaInsets();
+  const lastScrollYRef = useRef(0);
+  const chromeIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [homeHeaderVisible, setHomeHeaderVisible] = useState(true);
+  const setChromeVisibility = (visible: boolean) => {
+    setHomeHeaderVisible(visible);
+    onHeaderVisibilityChange?.(visible);
+  };
+  useEffect(() => {
+    lastScrollYRef.current = 0;
+    if (chromeIdleTimerRef.current) clearTimeout(chromeIdleTimerRef.current);
+    setChromeVisibility(true);
+    return () => {
+      if (chromeIdleTimerRef.current) clearTimeout(chromeIdleTimerRef.current);
+    };
+  }, [mode, onHeaderVisibilityChange]);
+  const handleWorkspaceScroll = (event: { nativeEvent: { contentOffset: { y: number } } }) => {
+    const nextY = Math.max(0, event.nativeEvent.contentOffset.y);
+    if (searchFocused || selected || commentsTarget) {
+      if (chromeIdleTimerRef.current) clearTimeout(chromeIdleTimerRef.current);
+      setChromeVisibility(true);
+      lastScrollYRef.current = nextY;
+      return;
+    }
+    if (Math.abs(nextY - lastScrollYRef.current) > 1) setChromeVisibility(false);
+    if (chromeIdleTimerRef.current) clearTimeout(chromeIdleTimerRef.current);
+    chromeIdleTimerRef.current = setTimeout(() => setChromeVisibility(true), 180);
+    lastScrollYRef.current = nextY;
+  };
+  const [items, setItems] = useState<Instrument[]>([]);
+  const [instrumentSearch, setInstrumentSearch] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [stockRegistrySymbols, setStockRegistrySymbols] = useState<Set<string>>(() => new Set());
+  const [selected, setSelected] = useState<Instrument | null>(null);
+  const [vector, setVector] = useState<QoinVectorDecision | null>(null);
+  const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
+  const [catalogueStatus, setCatalogueStatus] = useState("loading");
+  const [vectorLoading, setVectorLoading] = useState(false);
+  const [vectorError, setVectorError] = useState("");
+  const [registryError, setRegistryError] = useState("");
+  const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }>>({});
+  const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
+  const [streamStatus, setStreamStatus] = useState("disconnected");
+  const [lastEvent, setLastEvent] = useState<QoinStreamUpdate["event"] | null>(null);
+  const [news, setNews] = useState<QoinNewsItem[]>([]);
+  const [newsStatus, setNewsStatus] = useState("loading");
+  const [newsCategory] = useState("general");
+  const [macroEvents, setMacroEvents] = useState<QoinMacroEvent[]>([]);
+  const [calendarStatus, setCalendarStatus] = useState("loading");
+  const [notifications, setNotifications] = useState<QoinNotification[]>([]);
+  const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
+  const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
+  const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
+  const [scannerBusy, setScannerBusy] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
+  const [cardSocial, setCardSocial] = useState<Record<string, MarketCardSocial>>({});
+  const [cardSocialReady, setCardSocialReady] = useState(false);
+  const [commentsTarget, setCommentsTarget] = useState<Instrument | null>(null);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string, 0 | 1>>({});
+  const [selectedAlgorithmBySymbol, setSelectedAlgorithmBySymbol] = useState<Record<string,string>>({});
+  const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
+  const [algorithmPickerSymbol, setAlgorithmPickerSymbol] = useState<string|null>(null);
+  const selectedAlgorithmId = selected ? (selectedAlgorithmBySymbol[selected.engineSymbol] === "qoin-measure-ledger-v2" ? "qoin-vector-baseline" : selectedAlgorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
+  const selectedAlgorithm = catalogue?.algorithms.find((item)=>item.algorithm_id===selectedAlgorithmId);
+  const [viewModeBySymbol, setViewModeBySymbol] = useState<Record<string, "live" | "backtest">>({});
+  const [viewModesReady, setViewModesReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem("qoin:explore-social:v1").then((raw) => {
+      if (!active) return;
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as Record<string, Partial<MarketCardSocial>>;
+          const normalized: Record<string, MarketCardSocial> = {};
+          for (const [key, value] of Object.entries(parsed)) {
+            normalized[key] = {
+              liked: Boolean(value?.liked),
+              likes: Math.max(0, Number(value?.likes) || 0),
+              comments: Array.isArray(value?.comments) ? value.comments.filter((comment): comment is MarketCardComment =>
+                Boolean(comment && typeof comment.id === "string" && typeof comment.author === "string" &&
+                  typeof comment.body === "string" && typeof comment.createdAt === "number")) : [],
+            };
+          }
+          setCardSocial(normalized);
+        } catch {
+          setCardSocial({});
+        }
+      }
+      setCardSocialReady(true);
+    }).catch(() => { if (active) setCardSocialReady(true); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (cardSocialReady) void AsyncStorage.setItem("qoin:explore-social:v1", JSON.stringify(cardSocial)).catch(() => undefined);
+  }, [cardSocial, cardSocialReady]);
+
+  const selectedMode = selected ? (selected.demo ? "live" : viewModeBySymbol[selected.symbol] || "live") : "live";
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem("qoin:archive-card-modes").then((raw) => {
+      if (!active) return;
+      if (raw) {
+        try {
+          const parsed: unknown = JSON.parse(raw);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            const valid = Object.fromEntries(Object.entries(parsed).filter((entry) => entry[1] === "live" || entry[1] === "backtest")) as Record<string, "live" | "backtest">;
+            setViewModeBySymbol(valid);
+          }
+        } catch { /* Ignore malformed local preference data and use live mode. */ }
+      }
+      setViewModesReady(true);
+    }).catch(() => { if (active) setViewModesReady(true); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (viewModesReady) void AsyncStorage.setItem("qoin:archive-card-modes", JSON.stringify(viewModeBySymbol)).catch(() => undefined);
+  }, [viewModeBySymbol, viewModesReady]);
+  const cardTouchStart = useRef<Record<string, number>>({});
+  const pendingAlgorithmActionRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
+  const pendingAccountPageRef = useRef<"profile" | "notifications" | null>(null);
+  useEffect(() => {
+    let active = true;
+    try {
+      const unsubscribe = subscribeQoinAuth((user) => {
+        if (!active) return;
+        setQoinUser(user);
+        if (user && pendingAccountPageRef.current) {
+          const pending = pendingAccountPageRef.current;
+          pendingAccountPageRef.current = null;
+          if (pending === "profile") setProfileOpen(true);
+          else setNotificationsOpen(true);
+        }
+      });
+      return () => { active = false; unsubscribe(); };
+    } catch {
+      return () => { active = false; };
+    }
+  }, []);
+  useEffect(()=>{
+    let active=true;
+    if(!qoinUser){setSelectedAlgorithmBySymbol({});setAlgorithmDecisions({});return;}
+    setSelectedAlgorithmBySymbol({});setAlgorithmDecisions({});
+    getQoinAlgorithmSelections().then(({items})=>{
+      if(active)setSelectedAlgorithmBySymbol(Object.fromEntries(items.map((item)=>[item.symbol,item.algorithm_id==="qoin-flow-momentum"||item.algorithm_id==="qoin-measure-ledger-v2"?"qoin-vector-baseline":item.algorithm_id])));
+    }).catch((error:unknown)=>{if(active)Alert.alert("Algorithm selections unavailable",error instanceof Error?error.message:"Could not load saved algorithms.");});
+    return()=>{active=false;};
+  },[qoinUser?.uid]);
+  useEffect(()=>{
+    if(!qoinUser||!items.length){setAlgorithmDecisions({});return;}
+    let active=true;
+    const load=()=>{void Promise.all(items.map(async(item)=>{
+      try{return [item.symbol,await getQoinAlgorithmDecision(item.engineSymbol)] as const;}catch{return null;}
+    })).then((results)=>{if(active)setAlgorithmDecisions((current)=>({...current,...Object.fromEntries(results.filter((entry):entry is NonNullable<typeof entry>=>entry!==null))}));});};
+    load();const timer=setInterval(load,10000);
+    return()=>{active=false;clearInterval(timer);};
+  },[qoinUser?.uid,items,selectedAlgorithmBySymbol]);
+  const selectCardAlgorithm=async(item:Instrument,algorithmId:string)=>{
+    if(!qoinUser){pendingAlgorithmActionRef.current={symbol:item.symbol,algorithmId};requireAuthentication("Sign in to save this research approach as your personal default.");return;}
+    const manifest=catalogue?.algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
+    if(!manifest)return;
+    const previous=selectedAlgorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
+    setSelectedAlgorithmBySymbol((current)=>({...current,[item.engineSymbol]:algorithmId}));
+    try{
+      await saveQoinAlgorithmSelection({symbol:item.engineSymbol,algorithm_id:manifest.algorithm_id,version:manifest.version});
+      const decision=await getQoinAlgorithmDecision(item.engineSymbol);
+      setAlgorithmDecisions((current)=>({...current,[item.symbol]:decision}));
+      if(selected?.symbol===item.symbol){setVector(decision);}
+      setAlgorithmPickerSymbol(null);
+    }catch(error){
+      setSelectedAlgorithmBySymbol((current)=>({...current,[item.engineSymbol]:previous}));
+      Alert.alert("Algorithm switch failed",error instanceof Error?error.message:"The backend did not save this algorithm selection.");
+    }
+  };
+  useEffect(()=>{
+    if(!qoinUser||!pendingAlgorithmActionRef.current||!catalogue?.algorithms.length)return;
+    const pending=pendingAlgorithmActionRef.current;
+    const item=items.find((candidate)=>candidate.symbol===pending.symbol);
+    const ready=catalogue.algorithms.some((candidate)=>candidate.algorithm_id===pending.algorithmId&&candidate.status==="active");
+    if(!item||!ready)return;
+    pendingAlgorithmActionRef.current=null;
+    void selectCardAlgorithm(item,pending.algorithmId);
+  },[qoinUser?.uid,items,catalogue?.algorithms]);
+  const previousActionRef = useRef<Record<string, string>>({});
+  const notifiedEventIdsRef = useRef<Set<string>>(new Set());
+  const unreadNotifications = notifications.filter((item) => !item.read).length;
+  const activeLiveCount = scannerSnapshot?.active_opportunities ?? 0;
+  const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
+  const scannerStale = scannerSnapshot?.status === "stale";
+  const scannerStarting = scannerSnapshot?.desired_state === "running" && !marketScanning && !scannerStale;
+  const scannerRecovering = scannerSnapshot?.desired_state === "running" && scannerStale;
+  const scannerStopping = scannerSnapshot?.desired_state === "stopped" && scannerSnapshot?.status === "stop_requested";
+  const toggleMarketScanner = async () => {
+    if (!qoinUser) { onAuthRequested(); return; }
+    if (scannerBusy) return;
+    setScannerBusy(true);
+    try {
+      const next = scannerSnapshot?.desired_state === "running"
+        ? await stopQoinScanner()
+        : await startQoinScanner();
+      setScannerSnapshot(next);
+    } catch (error) {
+      Alert.alert("Scanner unavailable", error instanceof Error ? error.message : "Scanner control could not be saved.");
+    } finally {
+      setScannerBusy(false);
+    }
+  };
+  const addNotification = (notification: QoinNotification) => {
+    setNotifications((current) => current.some((item) => item.id === notification.id) ? current : [notification, ...current].slice(0, 100));
+    void recordQoinNotification({ event_id: notification.id, symbol: notification.symbol, title: notification.title, body: notification.body, kind: notification.kind, details: notification.details })
+      .then((stored) => setNotifications((current) => current.map((item) => item.id === notification.id ? { ...item, id: stored.id } : item)))
+      .catch(() => { /* Keep the local live alert available during API outages. */ });
+  };
+  useEffect(() => {
+    if (!qoinUser) { setScannerSnapshot(null); return; }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const snapshot = await getQoinScannerState();
+        if (active) setScannerSnapshot(snapshot);
+      } catch {
+        // Retain the last confirmed scanner state during temporary network loss.
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 5_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [qoinUser?.uid]);
+  useEffect(() => {
+    setValidatedOpportunities([]);
+    if (!qoinUser) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const result = await getQoinValidatedOpportunities();
+        if (active) setValidatedOpportunities(result.items);
+      } catch {
+        // Fail closed: never retain another owner's or an expired cached Archive list.
+        if (active) setValidatedOpportunities([]);
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 15_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [qoinUser?.uid]);
+  useEffect(() => {
+    if (!qoinUser) { setNotifications([]); return; }
+    let active = true;
+    void getQoinNotifications().then((result) => { if (active) setNotifications(result.notifications); })
+      .catch(() => { /* Keep local stream notifications available if history is offline. */ });
+    return () => { active = false; };
+  }, [qoinUser?.uid]);
+  useEffect(() => {
+    if (!qoinUser) { setNotificationPreferences(null); setNotificationPreferencesStatus("Sign in to manage alert preferences."); return; }
+    let active = true;
+    setNotificationPreferencesStatus("Loading preferences…");
+    void getQoinNotificationPreferences().then((preferences) => {
+      if (!active) return;
+      setNotificationPreferences(preferences);
+      setNotificationPreferencesStatus("Preferences synced to your Qoin account.");
+    }).catch(() => { if (active) setNotificationPreferencesStatus("Notification preferences are unavailable right now."); });
+    return () => { active = false; };
+  }, [qoinUser?.uid]);
+  const changeNotificationPreference = async (key: keyof QoinNotificationPreferences, checked: boolean) => {
+    if (!notificationPreferences) return;
+    const previous = notificationPreferences;
+    const next = { ...previous, [key]: checked };
+    setNotificationPreferences(next);
+    setNotificationPreferencesStatus("Saving preferences…");
+    try {
+      await updateQoinNotificationPreferences(next);
+      setNotificationPreferencesStatus("Preferences saved to your Qoin account.");
+    } catch (error) {
+      setNotificationPreferences(previous);
+      setNotificationPreferencesStatus(error instanceof Error ? error.message : "Could not save preferences.");
+    }
+  };
+  const archived = useMemo(() => {
+    if (!validatedOpportunities.length) return MOBILE_DEMO_ARCHIVE;
+    return validatedOpportunities.map((opportunity) => {
+    const instrument = items.find((item) =>
+      item.engineVenue === opportunity.venue_id
+      && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
+      && item.engineSymbol.length > 0
+    );
+    const opportunityDetail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
+    if (instrument) return {
+      ...instrument,
+      archived: true,
+      detail: opportunityDetail,
+      validatedDecision: opportunity.decision,
+      validatedNetEdgeBps: opportunity.net_edge_bps,
+      signalSnapshotId: opportunity.signal_snapshot_id,
+      savedDecision: opportunity.saved_decision,
+      validationEvidenceId: opportunity.validation_evidence_id,
+      validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
+      validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
+      portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
+    };
+    return {
+      symbol: opportunity.native_symbol,
+      engineSymbol: opportunity.native_symbol,
+      name: opportunity.native_symbol,
+      market: (opportunity.market_class || "Unknown") as Market,
+      detail: opportunityDetail,
+      venue: opportunity.venue_id,
+      engineVenue: opportunity.venue_id,
+      provider: opportunity.venue_id,
+      providerStatus: "Validated scanner opportunity",
+      archived: true,
+      tint: "#F0B90B",
+      validatedDecision: opportunity.decision,
+      validatedNetEdgeBps: opportunity.net_edge_bps,
+      signalSnapshotId: opportunity.signal_snapshot_id,
+      savedDecision: opportunity.saved_decision,
+      validationEvidenceId: opportunity.validation_evidence_id,
+      validationEvidenceObservedAtMs: opportunity.validation_evidence_observed_at_ms,
+      validationEvidenceExpiresAtMs: opportunity.validation_evidence_expires_at_ms,
+      portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
+    };
+    });
+  }, [items, validatedOpportunities]);
+  const instruments = items;
+  const discovered = useMemo(() => items.filter((item) => !item.archived && ["equity", "equities", "stocks"].includes(item.market.toLowerCase())), [items]);
+  const stockInstruments = useMemo(() => items.filter((item) => !item.archived && (stockRegistrySymbols.has(item.engineSymbol.toUpperCase()) || /equity|equities|stock|etf/i.test(item.market))), [items, stockRegistrySymbols]);
+  const forexInstruments = useMemo(() => items.filter((item) => !item.archived && /forex|foreign.?exchange|currency|\bfx\b/i.test(item.market + " " + item.symbol)), [items]);
+  const derivativeInstruments = useMemo(() => items.filter((item) => !item.archived && /derivative|future|option|perpetual|swap|index|indices|commodity/i.test(item.market + " " + item.symbol)), [items]);
+  const requireAuthentication = (_reason = "Sign in to access this private Qoin feature.") => {
+    setAccountOpen(false);
+    onAuthRequested();
+  };
+  const cardSocialId = (item: Instrument) => mode === "Archive" ? "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase() : "market:" + item.symbol.toUpperCase();
+  const toggleCardLike = (item: Instrument) => {
+    const key = cardSocialId(item);
+    setCardSocial((current) => {
+      const previous = current[key] || { liked: false, likes: 0, comments: [] };
+      const liked = !previous.liked;
+      return { ...current, [key]: { ...previous, liked, likes: Math.max(0, previous.likes + (liked ? 1 : -1)) } };
+    });
+  };
+  const openCardComments = (item: Instrument) => {
+    setCommentsTarget(item);
+    setCommentDraft("");
+  };
+  const submitCardComment = () => {
+    if (!commentsTarget || !commentDraft.trim()) return;
+    const key = cardSocialId(commentsTarget);
+    const comment: MarketCardComment = {
+      id: "comment-" + Date.now(),
+      author: qoinUser?.displayName || qoinUser?.email?.split("@")[0] || "Guest",
+      body: commentDraft.trim(),
+      createdAt: Date.now(),
+    };
+    setCardSocial((current) => {
+      const previous = current[key] || { liked: false, likes: 0, comments: [] };
+      return { ...current, [key]: { ...previous, comments: [...previous.comments, comment] } };
+    });
+    setCommentDraft("");
+  };
+  const openInstrument = (item: Instrument) => {
+    setSelected(item);
+  };
+  const switchInstrumentMode = (item: Instrument, nextMode: "live" | "backtest") => {
+    setViewModeBySymbol((current) => ({ ...current, [item.symbol]: nextMode }));
+    setSelected(item);
+  };
+  useEffect(() => { let active = true; getQoinAlgorithmCatalogue().then((data) => { if (active) { setCatalogue(data); setCatalogueStatus("loaded"); } }).catch(() => { if (active) setCatalogueStatus("unavailable"); }); return () => { active = false; }; }, []);
+  useEffect(() => {
+    let active = true;
+    getQoinInstruments().then(({ items }) => {
+      if (!active) return;
+      const colors = ["#F0B90B", "#F0B90B", "#F8D12F", "#B7BDC6", "#F6465D", "#848E9C"];
+      const canonicalItems = items.filter((item): item is typeof item & { venue_id: string } =>
+        typeof item.venue_id === "string" && item.venue_id.trim().length > 0);
+      const missingVenueCount = items.length - canonicalItems.length;
+      setRegistryError(missingVenueCount ? `${missingVenueCount} registry entries were excluded because they lack a canonical venue ID.` : "");
+      setItems(canonicalItems.map((item, index) => ({
+        symbol: item.symbol, engineSymbol: item.engine_symbol, name: item.name,
+        market: item.asset_class, detail: item.description, venue: item.venue, engineVenue: item.venue_id, provider: item.provider, providerStatus: item.provider_status, quoteCurrency: item.quote_currency || undefined,
+        archived: false, tint: colors[index % colors.length],
+      })));
+    }).catch((error: unknown) => { if (active) setRegistryError("Market data is temporarily unavailable. Please try again shortly."); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    getQoinStocksInstruments()
+      .then(({ items }) => {
+        if (active) setStockRegistrySymbols(new Set(items.map((item) => item.engine_symbol.toUpperCase())));
+      })
+      .catch(() => {
+        if (active) setStockRegistrySymbols(new Set());
+      });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      setNewsStatus("loading");
+      getQoinNews(newsCategory).then((result) => {
+        if (!active) return;
+        setNews(result.items);
+        setNewsStatus(result.status === "ok" ? "connected" : result.message || result.status);
+      }).catch((error: unknown) => {
+        if (active) setNewsStatus(error instanceof Error ? error.message : "News provider unavailable");
+      });
+    };
+    load();
+    const timer = setInterval(load, 5 * 60 * 1000);
+    return () => { active = false; clearInterval(timer); };
+  }, [newsCategory]);
+  useEffect(() => {
+    let active = true;
+    const load = () => getQoinCalendar().then((result) => {
+      if (!active) return;
+      setMacroEvents(result.items);
+      setCalendarStatus(result.status === "ok" ? "connected" : result.message || result.status);
+    }).catch((error: unknown) => { if (active) setCalendarStatus(error instanceof Error ? error.message : "Calendar provider unavailable"); });
+    load();
+    const timer = setInterval(load, 15 * 60 * 1000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+  const data = mode === "Archive" ? archived : mode === "Forex" ? forexInstruments : mode === "Stocks" ? stockInstruments : derivativeInstruments;
+  const normalizedSearch = instrumentSearch.trim().toLowerCase();
+  const filteredData = useMemo(() => normalizedSearch ? data.filter((item) => [item.name, item.symbol, item.market, item.detail, item.venue, item.engineVenue, item.provider, item.providerStatus].filter(Boolean).join(" ").toLowerCase().includes(normalizedSearch)) : data, [data, normalizedSearch]);
+  void news;
+  void newsStatus;
+  void newsCategory;
+  void macroEvents;
+  void calendarStatus;
+  void MobileBrokerCollectionPanel;
+  void MobileOperatingCyclePanel;
+  useEffect(() => {
+    
+  },[selected?.engineSymbol,selectedAlgorithmId]);
+
+  useEffect(() => {
+    if (!selected || selected.demo) {
+      setVector(null);
+      setVectorError("");
+      setVectorLoading(false);
+      return;
+    }
+    if (selected.savedDecision) {
+      setVector(selected.savedDecision);
+      setVectorError("");
+      setVectorLoading(false);
+      return;
+    }
+    let current = true;
+    setVector(null);
+    setVectorError("");
+    setVectorLoading(true);
+    (qoinUser ? getQoinAlgorithmDecision(selected.engineSymbol, selected.engineVenue) : getInstrumentVector(selected.engineSymbol, selected.engineVenue)).then((result) => {
+      if (!current) return;
+      if (result.action || result.decision_vector) {
+        setVector(result);
+        setLiveBySymbol((current) => ({ ...current, [selected.engineSymbol.toUpperCase()]: { ...current[selected.engineSymbol.toUpperCase()], decision: result } }));
+      } else {
+        setVectorError(result.reason || "No persisted engine vector exists for this instrument yet.");
+      }
+    }).catch((error: unknown) => {
+      if (current) setVectorError("Research data is temporarily unavailable. Please try again.");
+    }).finally(() => {
+      if (current) setVectorLoading(false);
+    });
+    return () => { current = false; };
+  }, [selected?.engineSymbol, selected?.signalSnapshotId, selectedAlgorithmId, qoinUser?.uid]);
+  useEffect(() => {
+    if (!selected || selected.demo) { setMarketState(null); setLastEvent(null); return; }
+    let active = true;
+    getQoinMarketState(selected.engineSymbol, selected.engineVenue).then(state=>{if(active)setMarketState(state);}).catch(()=>undefined);
+    return()=>{active=false;};
+  },[selected?.engineSymbol,selectedAlgorithmId]);
+
+  useEffect(() => {
+    const symbols=Array.from(new Set(items.map(item=>item.engineSymbol)));
+    if(!symbols.length)return;
+    let active=true;
+    const unsubscribe=subscribeQoinStream(symbols,(update)=>{
+      if(!active)return;
+      if(update.type==="market.update"&&update.symbol){
+        const symbol=update.symbol.toUpperCase();
+        if(update.decision?.action){
+          const action=update.decision.action.toUpperCase(),previous=previousActionRef.current[symbol];
+          if((action==="BUY"||action==="SELL")&&previous!==action){
+            addNotification({id:"decision-"+symbol+"-"+action+"-"+(update.server_ts_ms||Date.now()),symbol,title:symbol+" state-paced decision: "+action,body:(update.decision.reason||"The state-paced decision changed.")+" Magnitude "+(update.decision.magnitude??0).toFixed(3)+". No broker order was submitted; execution remains separately gated.",kind:"signal",createdAt:update.server_ts_ms||Date.now(),read:false,details:JSON.stringify(update.decision,null,2)});
+          }
+          previousActionRef.current[symbol]=action;
+        }
+        if(update.event&&(update.event.event_type==="liquidation"||update.event.liquidation_side)){
+          const eventId=update.event.event_id||symbol+"-"+(update.event.ts_ms||update.server_ts_ms||Date.now());
+          if(!notifiedEventIdsRef.current.has(eventId)){
+            notifiedEventIdsRef.current.add(eventId);
+            addNotification({id:"liquidation-"+eventId,symbol,title:symbol+" liquidation event",body:"Liquidation side: "+(update.event.liquidation_side||update.event.side||"not supplied")+". Price: "+(update.event.price??"not supplied")+".",kind:"liquidation",createdAt:update.event.ts_ms||update.server_ts_ms||Date.now(),read:false,details:JSON.stringify(update.event,null,2)});
+          }
+        }
+        setLiveBySymbol(current=>({...current,[symbol]:{state:update.state,decision:update.decision,event:update.event}}));
+        if(selected?.engineSymbol.toUpperCase()===symbol){
+          if(update.state)setMarketState(update.state);
+          if(update.event){
+            setLastEvent(update.event);
+          }
+          if(update.decision&&selectedAlgorithmId==="qoin-vector-baseline"&&!selected.signalSnapshotId){
+            setVector(update.decision);
+          }
+        }
+      }
+      if(update.type==="stream.gap"){
+        setStreamStatus("gap — resynchronizing state-paced snapshots");
+        if(selected){
+          void Promise.all([
+            qoinUser?getQoinAlgorithmDecision(selected.engineSymbol,selected.engineVenue):getInstrumentVector(selected.engineSymbol,selected.engineVenue),
+            getQoinMarketState(selected.engineSymbol,selected.engineVenue),
+          ]).then(([decision,state])=>{
+            if(!active)return;
+            if(!selected.signalSnapshotId&&(decision.action||decision.decision_vector))setVector(decision);
+            setMarketState(state);
+          }).catch(()=>{if(active)setVectorError("State-paced snapshot resynchronization failed.");});
+        }
+      }
+    },setStreamStatus);
+    return()=>{active=false;unsubscribe();};
+  },[items,selected?.engineSymbol,selectedAlgorithmId,qoinUser?.uid]);
+
+  useEffect(() => {
+    const current = selected ? liveBySymbol[selected.engineSymbol.toUpperCase()] : undefined;
+    setMarketState(current?.state || null);
+    setLastEvent(current?.event || null);
+  }, [selected?.engineSymbol, liveBySymbol]);
+
+
+  return (
+    <SafeAreaView style={styles.screen} edges={["top"]}>
+      <View pointerEvents={homeHeaderVisible ? "auto" : "none"} style={[styles.homeHeader, { opacity: homeHeaderVisible ? 1 : 0, transform: [{ translateY: homeHeaderVisible ? 0 : -104 }] }]}>
+        <View style={styles.topline}><Text style={styles.brand}>Funspot</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}><Text style={styles.notificationGlyph}>🔔</Text>{unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel={scannerRecovering?"Scanner recovering":scannerStarting?"Scanner starting; stop scanner":scannerStopping?"Scanner stopping":marketScanning?`Live ${activeLiveCount}; stop scanner`:"Start scanner"} accessibilityState={{ disabled: scannerBusy || scannerStopping }} disabled={scannerBusy || scannerStopping} onPress={() => void toggleMarketScanner()} style={{paddingHorizontal:11,paddingVertical:7,borderRadius:18,backgroundColor:marketScanning?"#F0B90B":"transparent",borderWidth:1,borderColor:"#F0B90B"}}><Text style={{color:marketScanning?"#0B0E11":"#F0B90B",fontSize:10,fontWeight:"900"}}>{scannerRecovering?"Recovering…":scannerStarting?"Starting…":scannerStopping?"Stopping…":marketScanning?`Live ${activeLiveCount}`:"Start"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
+        <View style={styles.search}><Text style={styles.searchIcon}>⌕</Text><NativeTextInput value={instrumentSearch} onChangeText={setInstrumentSearch} onFocus={() => { setSearchFocused(true); setChromeVisibility(true); }} onBlur={() => setSearchFocused(false)} placeholder="Search markets or symbols" placeholderTextColor="#848E9C" accessibilityLabel="Search instruments" returnKeyType="search" autoCapitalize="none" style={styles.searchInput} /></View>
+      </View>
+      <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={[styles.content, { paddingBottom: Math.max(68, insets.bottom + 60) }]} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
+        {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
+         {filteredData.length ? <View style={styles.instrumentList}>
+          {filteredData.map((item) => {
+            const snapshot = liveBySymbol[item.engineSymbol.toUpperCase()];
+            const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
+            const archiveAction = mode === "Archive" ? item.validatedDecision : undefined;
+            const archiveEdge = item.validatedNetEdgeBps;
+            const social = cardSocial[cardSocialId(item)] || { liked: false, likes: 0, comments: [] };
+            const latestComment = social.comments[social.comments.length - 1];
+            const eventAgeMs = snapshot?.event?.ts_ms != null ? Date.now() - snapshot.event.ts_ms : null;
+            const marketStatus = item.demo ? "Sample"
+              : eventAgeMs != null ? (eventAgeMs >= 0 && eventAgeMs <= 15_000 ? "Live" : "Stale")
+              : snapshot?.state ? "Market data" : (decision || archiveAction) ? "Signal" : "Waiting";
+            const displayedValue = mode === "Archive" ? (item.demo ? "—" : archiveEdge == null ? "—" : archiveEdge.toFixed(2) + " bps") : ((snapshot?.state?.last_price ?? snapshot?.state?.mark_price)?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? (item.demoPrice?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"));
+            const priceMetricLabel = snapshot?.state?.last_price != null ? "Last price" : snapshot?.state?.mark_price != null ? "Mark price" : "Last price";
+            const formatCardAction = (value?: string) => value ? value.slice(0, 1).toUpperCase() + value.slice(1).toLowerCase() : "No signal";
+            const displayedAction = mode === "Archive" ? (item.demo ? "Sample only" : archiveAction ? formatCardAction(archiveAction) : "Not validated") : formatCardAction(decision?.action);
+            return <View key={item.engineVenue + ":" + item.symbol} style={styles.marketChatCard}>
+              <Pressable android_ripple={{ color: "transparent" }} accessibilityRole="button" accessibilityLabel={"Open " + item.name + " mechanics"} onPress={() => openInstrument(item)} style={styles.marketCardContent}>
+                <View style={styles.marketCardMeta}>
+                  <View style={styles.marketCardIdentity}>
+                    <View style={styles.marketCardAvatar}><Text style={styles.marketCardAvatarText}>{item.symbol.slice(0,1)}</Text></View>
+                    <View style={styles.marketCardName}>
+                      <Text numberOfLines={1} style={styles.marketCardNameText}>{item.name}</Text>
+                      <Text style={styles.marketCardSymbol}>{item.symbol}</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.marketCardStatus, !item.demo && marketStatus === "Live" && styles.marketCardStatusActive]}>{marketStatus}</Text>
+                </View>
+
+                <View style={styles.marketCardSecondary}>
+                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>{item.market}</Text>
+                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>· {item.provider || "Provider unavailable"}</Text>
+                  <Text numberOfLines={1} style={styles.marketCardSecondaryText}>· {item.venue || "Venue unavailable"}</Text>
+                </View>
+
+                <View style={styles.marketCardPreview}>
+                  <Text style={styles.marketCardPreviewMark}>●</Text>
+                  <View style={styles.marketCardPreviewCopy}>
+                    <Text style={styles.marketCardPreviewLabel}>Market brief</Text>
+                    <Text numberOfLines={3} style={styles.marketCardPreviewText}>{item.demo ? "Sample instrument; no live market feed is connected." : item.detail || item.name + " is listed in the " + item.market + " market."}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.marketCardResult}>
+                  <View style={styles.marketCardMetric}>
+                    <Text style={styles.marketCardMetricLabel}>{mode === "Archive" ? "Validated net edge" : priceMetricLabel}</Text>
+                    <Text numberOfLines={1} style={styles.marketCardMetricValue}>{displayedValue}</Text>
+                  </View>
+                  <View style={styles.marketCardMetric}>
+                    <Text style={styles.marketCardMetricLabel}>{mode === "Archive" ? "Validated action" : "Engine assessment"}</Text>
+                    <Text numberOfLines={1} style={styles.marketCardMetricAction}>{displayedAction}</Text>
+                  </View>
+                  <View style={styles.marketCardMetric}>
+                    <Text style={styles.marketCardMetricLabel}>Spread</Text>
+                    <Text numberOfLines={1} style={styles.marketCardMetricValue}>{snapshot?.state?.spread_bps == null ? "—" : snapshot.state.spread_bps.toFixed(2) + " bps"}</Text>
+                    {snapshot?.state?.best_bid != null || snapshot?.state?.best_ask != null ? <Text numberOfLines={1} style={styles.marketCardMetricLabel}>Bid {snapshot?.state?.best_bid == null ? "—" : snapshot.state.best_bid.toLocaleString(undefined,{maximumFractionDigits:8})} · Ask {snapshot?.state?.best_ask == null ? "—" : snapshot.state.best_ask.toLocaleString(undefined,{maximumFractionDigits:8})}</Text> : null}
+                    {snapshot?.state?.funding_rate != null ? <Text numberOfLines={1} style={styles.marketCardMetricLabel}>Funding {snapshot.state.funding_rate.toFixed(5)}</Text> : null}
+                    {snapshot?.state?.open_interest != null ? <Text numberOfLines={1} style={styles.marketCardMetricLabel}>Open interest {snapshot.state.open_interest.toLocaleString(undefined,{maximumFractionDigits:2})}</Text> : null}
+                    {snapshot?.state?.basis_bps != null ? <Text numberOfLines={1} style={styles.marketCardMetricLabel}>Basis {snapshot.state.basis_bps.toFixed(2)} bps</Text> : null}
+                  </View>
+                </View>
+
+                <View style={styles.marketCardActivity}>
+                  <Text style={styles.marketCardActivityText}>7 variables · 7 × 7 measurements</Text>
+                  <Text style={styles.marketCardActivityText}>{social.comments.length ? social.comments.length + (social.comments.length === 1 ? " comment" : " comments") : "Market discussion"}</Text>
+                </View>
+
+                <View style={styles.marketCardCommentPreview}>
+                  <Text style={styles.marketCardCommentMark}>◦</Text>
+                  <Text numberOfLines={1} style={styles.marketCardCommentText}>{latestComment ? latestComment.author + ": " + latestComment.body : "Be the first to comment on this instrument"}</Text>
+                </View>
+              </Pressable>
+
+              <View style={styles.marketCardFooter}>
+                <View style={styles.marketCardFooterTop}>
+                  <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={styles.marketCardCommentPrompt}>
+                    <Text numberOfLines={1} style={styles.marketCardCommentPromptText}>{social.comments.length ? "Join the discussion" : "Add a market comment…"}</Text>
+                  </Pressable>
+                  <Text numberOfLines={1} style={styles.marketCardFooterSymbol}>{item.symbol} · {item.market}</Text>
+                </View>
+                <View style={styles.marketCardActions}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Open live mechanics for " + item.symbol} onPress={() => switchInstrumentMode(item, "live")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Live</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Backtest " + item.symbol} onPress={() => switchInstrumentMode(item, "backtest")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>◷</Text><Text style={styles.marketCardActionLabel}>Backtest</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Share " + item.symbol} onPress={() => void Share.share({ message: item.symbol + " · " + item.name })} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Share</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Like " + item.symbol + "; " + social.likes + " likes"} accessibilityState={{ selected: social.liked }} onPress={() => toggleCardLike(item)} style={styles.marketCardAction}><Text style={[styles.marketCardActionIcon, social.liked && styles.marketCardActionLiked]}>{social.liked ? "♥" : "♡"}</Text><Text style={styles.marketCardActionLabel}>{social.likes}</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Open comments for " + item.symbol + "; " + social.comments.length + " comments"} onPress={() => openCardComments(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>☰</Text><Text style={styles.marketCardActionLabel}>{social.comments.length}</Text></Pressable>
+                </View>
+              </View>
+            </View>;
+          })}
+        </View> : <View style={styles.empty}><Text style={styles.emptyTitle}>{normalizedSearch ? "No instruments match your search." : mode === "Archive" ? "No validated opportunities are available yet." : mode === "Forex" ? "No forex instruments are currently listed." : mode === "Stocks" ? "No stocks instruments are currently listed." : "No derivatives instruments are currently listed."}</Text></View>}
+
+
+      </ScrollView>
+
+      <Modal visible={Boolean(commentsTarget)} transparent animationType="slide" onRequestClose={() => setCommentsTarget(null)}>
+        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" }}>
+          <Pressable style={{ flex: 1 }} onPress={() => setCommentsTarget(null)} />
+          <View style={{ height: "60%", maxHeight: "60%", backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: 13, paddingHorizontal: 16, paddingBottom: 18 }}>
+            <View style={{ width: 34, height: 4, borderRadius: 3, alignSelf: "center", backgroundColor: "#2B3139", marginBottom: 14 }} />
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingBottom: 12 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text style={{ color: "#F0B90B", fontSize: 8, fontWeight: "800", letterSpacing: 1 }}>MARKET DISCUSSION</Text>
+                <Text numberOfLines={1} style={{ color: "#EAECEF", fontSize: 15, fontWeight: "800" }}>{commentsTarget?.symbol} · {commentsTarget?.name}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close discussion" onPress={() => setCommentsTarget(null)} style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}><Text style={{ color: "#848E9C", fontSize: 22 }}>×</Text></Pressable>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 12 }}>
+              {(commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).length
+                ? (commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).map((comment) => <View key={comment.id} style={{ paddingVertical: 10 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <Text style={{ color: "#EAECEF", fontSize: 10, fontWeight: "800" }}>{comment.author}</Text>
+                      <Text style={{ color: "#848E9C", fontSize: 8 }}>{new Date(comment.createdAt).toLocaleString()}</Text>
+                    </View>
+                    <Text style={{ color: "#B7BDC6", fontSize: 11, lineHeight: 16, marginTop: 5 }}>{comment.body}</Text>
+                  </View>)
+                : <View style={{ paddingVertical: 24, alignItems: "center", gap: 5 }}>
+                    <Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "700" }}>No comments yet</Text>
+                    <Text style={{ color: "#848E9C", fontSize: 9 }}>Be the first to join this market discussion.</Text>
+                  </View>}
+            </ScrollView>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 10 }}>
+              <TextInput value={commentDraft} onChangeText={setCommentDraft} placeholder="Write a comment…" placeholderTextColor="#848E9C" multiline selectionColor="#F0B90B" underlineColorAndroid="transparent" style={{ flex: 1, minWidth: 0, minHeight: 40, maxHeight: 90, color: "#EAECEF", fontSize: 11, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#181A20" }} />
+              <Pressable accessibilityRole="button" accessibilityLabel="Send comment" disabled={!commentDraft.trim()} onPress={submitCardComment} style={{ paddingHorizontal: 12, paddingVertical: 9, opacity: commentDraft.trim() ? 1 : .45 }}>
+                <Text style={{ color: "#F0B90B", fontSize: 10, fontWeight: "800" }}>Send</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={accountOpen} transparent animationType="fade" onRequestClose={() => setAccountOpen(false)}>
+        <Pressable style={styles.accountShade} onPress={() => setAccountOpen(false)}><Pressable style={styles.accountSheet} onPress={(event) => event.stopPropagation()}>
+          <View style={styles.accountIdentity}><View style={styles.accountAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || (qoinUser ? "Funspot member" : "Guest")}</Text><Text style={styles.accountEmail}>{qoinUser?.email || (qoinUser ? "Signed in" : "Browse Funspot without an account")}</Text></View></View>
+          {qoinUser ? <>
+            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); setProfileOpen(true); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
+            {onWalletRequested ? <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); onWalletRequested(); }}><Text style={styles.accountActionText}>Wallet · M-Pesa</Text></Pressable> : null}
+            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); setNotificationsOpen(true); }}><Text style={styles.accountActionText}>Notifications {unreadNotifications ? "· " + unreadNotifications + " unread" : ""}</Text></Pressable>
+            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); void signOutQoinUser().catch((error) => Alert.alert("Sign out failed", error instanceof Error ? error.message : "Try again.")); }}><Text style={styles.accountActionText}>Sign out</Text></Pressable>
+          </> : <>
+            <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); pendingAccountPageRef.current = "profile"; requireAuthentication("Sign in to view and manage your Qoin profile."); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
+            {onWalletRequested ? <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); onWalletRequested(); }}><Text style={styles.accountActionText}>Wallet · M-Pesa</Text></Pressable> : null}
+            <Text style={styles.accountActionText}>Public research is available without signing in.</Text>
+          </>}
+        </Pressable></Pressable>
+      </Modal>
+      <Modal visible={profileOpen} transparent animationType="slide" onRequestClose={() => setProfileOpen(false)}>
+        <View style={styles.sheetShade}><ScrollView style={styles.profileModal} contentContainerStyle={{ paddingBottom: Math.max(20, insets.bottom + 12) }} keyboardShouldPersistTaps="handled">
+          <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
+          <View style={styles.profileIdentity}><View style={styles.profileAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Funspot member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
+          <Text style={styles.profileUidLabel}>FUNSPOT ACCOUNT ID</Text><Text selectable style={styles.profileUid}>{qoinUser?.uid || ""}</Text>
+          <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:9}}>
+            <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color: "#EAECEF",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
+            <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color: "#848E9C",fontSize:7}}>{item.label}</Text></View>)}</View>
+            <Text style={{color: "#EAECEF",fontSize:9,fontWeight:"800"}}>Research interests</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.interests.join(" · ")}</Text>
+            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:0,borderTopColor:"transparent",gap:2}}><Text style={{color: "#F0B90B",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{item.detail}</Text></View>)}
+            <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
+          </View>
+          <View style={{padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:8}}>
+            <Text style={{color: "#F0B90B",fontSize:9,fontWeight:"800",letterSpacing:1}}>ACCOUNT PREFERENCES</Text>
+            <Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>Research notifications</Text>
+            {notificationPreferences ? ([
+              ["market_alerts","Market research updates","Changes affecting saved instruments"],
+              ["security_alerts","Security alerts","Important account and access events"],
+              ["system_alerts","System updates","Service availability and platform notices"],
+            ] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><Pressable key={key} onPress={()=>void changeNotificationPreference(key,!notificationPreferences[key])} style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,paddingVertical:8,borderTopWidth:1,borderTopColor:"#2B3139"}}><View style={{flex:1,gap:2}}><Text style={{color: "#848E9C",fontSize:10,fontWeight:"700"}}>{label}</Text><Text style={{color: "#848E9C",fontSize:8}}>{description}</Text></View><Text style={{color:notificationPreferences[key]?"#F0B90B":"#848E9C",fontSize:9,fontWeight:"800"}}>{notificationPreferences[key]?"ON":"OFF"}</Text></Pressable>) : <Text style={{color: "#848E9C",fontSize:9}}>{notificationPreferencesStatus}</Text>}
+            {notificationPreferences ? <Text style={{color: "#848E9C",fontSize:8}}>{notificationPreferencesStatus}</Text> : null}
+          </View>
+          <Pressable style={styles.backtestRun} onPress={() => { setProfileOpen(false); setAccountOpen(true); }}><Text style={styles.backtestRunText}>Account options</Text></Pressable>
+        </ScrollView></View>
+      </Modal>
+      <Modal visible={notificationsOpen} transparent animationType="slide" onRequestClose={() => setNotificationsOpen(false)}>
+        <View style={styles.sheetShade}><View style={[styles.notificationModal, { paddingBottom: Math.max(12, insets.bottom) }]}>
+          <View style={styles.modalHeader}><View><Text style={styles.kicker}>LIVE ENGINE EVENTS</Text><Text style={styles.modalTitle}>Notifications</Text><Text style={styles.assetMeta}>{unreadNotifications} unread · saved history</Text></View><Pressable onPress={() => setNotificationsOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
+          <View style={styles.notificationActions}><Pressable onPress={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}><Text style={styles.notificationActionText}>Mark all read</Text></Pressable></View>
+          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.notificationContent}>{notifications.length ? notifications.map((item) => <View key={item.id} style={[styles.notificationItem, item.read && styles.notificationRead]}><Text style={styles.notificationMeta}>{item.kind.toUpperCase()} · {item.symbol} · {new Date(item.createdAt).toLocaleTimeString()}</Text><Text style={styles.notificationTitle}>{item.title}</Text><Text style={styles.notificationBody}>{item.body}</Text><Text style={styles.notificationPayload}>{item.details}</Text></View>) : <Text style={styles.noteCopy}>No alerts yet. Signal transitions and liquidation events from the live stream will appear here.</Text>}</ScrollView>
+        </View></View>
+      </Modal>
+      <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
+        {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => setSelected(null)} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
+          <View style={styles.modalHeader}><View><Text style={styles.kicker}>BACKTEST</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "transparent" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
+          <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={styles.modalContent}>
+            <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run a backtest.")} />
+          </ScrollView>
+          <View style={styles.modalActions}><Pressable style={styles.closeAction} onPress={() => setSelected(null)}><Text style={styles.closeActionText}>Close</Text></Pressable></View>
+        </View>}</SafeAreaView> : null}
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  tracePanel: { gap: 10, padding: 13, borderRadius: 16, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
+  mechanicsTabs: { flexDirection: "row", gap: 6, padding: 6, marginBottom: 12, borderRadius: 13, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
+  mechanicsTab: { flex: 1, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: 9 },
+  mechanicsTabActive: { backgroundColor: "transparent" },
+  mechanicsTabText: { color: "#848E9C", fontSize: 10, fontWeight: "700" },
+  mechanicsTabTextActive: { color: "#F0B90B" },
+  mechanicsSetView: { gap: 13 },
+  setOverlap: { flexDirection: "row", alignItems: "center", gap: 7, padding: 12, borderRadius: 11, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
+  setVenn: { alignItems: "center", gap: 5, padding: 10, borderRadius: 11, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
+  setVennUnion: { flexDirection: "row", alignItems: "center", gap: 8 },
+  setOverlapSide: { flex: 1, alignItems: "center", gap: 4 },
+  setOverlapMiddle: { flex: 1.1, alignItems: "center", gap: 4, paddingHorizontal: 6, borderLeftWidth: 1, borderRightWidth: 1, borderColor: "transparent" },
+  setOverlapCount: { color: "#F0B90B", fontSize: 18, fontWeight: "800" },
+  vectorOutputBridge: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 11, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent" },
+  mobileBacktest: { gap: 11, padding: 13, borderRadius: 0, borderWidth: 0, borderColor: "transparent", backgroundColor: "#0B0E11" },
+  backtestInputs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  backtestInputWrap: { flexGrow: 1, flexBasis: "30%", minWidth: 85, gap: 5 },
+  backtestInput: { borderWidth: 1, borderColor: "#2B3139", borderRadius: 6, paddingHorizontal: 9, paddingVertical: 7, color: "#EAECEF", backgroundColor: "#181A20", fontSize: 12 },
+  backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 0, backgroundColor: "#0B0E11" },
+  backtestDisabled: { opacity: 0.55 },
+  backtestRunText: { color: "#F0B90B", fontWeight: "800", fontSize: 11 },
+  backtestMetrics: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  backtestMetric: { width: "48%", gap: 4, padding: 9, borderRadius: 0, backgroundColor: "#0B0E11" },
+  backtestFill: { paddingVertical: 8, borderBottomWidth: 0, borderBottomColor: "transparent", gap: 4 },
+  traceSource: { gap: 4, padding: 10, borderRadius: 10, backgroundColor: "transparent" },
+  traceValue: { color: "#EAECEF", fontSize: 10, fontWeight: "700" },
+  traceTableRow: { flexDirection: "row", borderBottomWidth: 0, borderBottomColor: "transparent" },
+  traceCell: { width: 104, paddingHorizontal: 7, paddingVertical: 8, color: "#848E9C", fontSize: 8 },
+  traceHead: { color: "#EAECEF", fontWeight: "800", backgroundColor: "transparent" },
+  traceGateGrid: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  traceGate: { width: "48%", gap: 4, padding: 9, borderRadius: 9, backgroundColor: "transparent" },
+  traceSubhead: { color: "#EAECEF", fontSize: 10, fontWeight: "800", marginTop: 5 },
+  traceJson: { color: "#848E9C", backgroundColor: "transparent", padding: 9, borderRadius: 9, fontSize: 8, lineHeight: 12 },
+
+  screen: { flex: 1, backgroundColor: "#0B0E11" },
+  topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  notificationButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
+  notificationGlyph: { color: "#F0B90B", fontSize: 18 },
+  notificationBadge: { position: "absolute", right: -5, top: -5, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, backgroundColor: "#F0B90B", alignItems: "center", justifyContent: "center" },
+  notificationBadgeText: { color: "#0B0E11", fontSize: 7, fontWeight: "800" },
+  notificationModal: { width: "100%", maxHeight: "88%", flexShrink: 1, backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" },
+  notificationActions: { flexDirection: "row", justifyContent: "flex-end", gap: 18, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 0, borderBottomColor: "transparent" },
+  notificationActionText: { color: "#F0B90B", fontSize: 10, fontWeight: "700" },
+  notificationContent: { flexGrow: 1, padding: 14, paddingBottom: 20 },
+  notificationItem: { paddingVertical: 12, borderBottomWidth: 0, borderBottomColor: "transparent" },
+  notificationRead: { opacity: 0.6 },
+  notificationMeta: { color: "#848E9C", fontSize: 8, fontWeight: "800" },
+  notificationTitle: { color: "#EAECEF", fontSize: 11, fontWeight: "800", marginTop: 6 },
+  notificationBody: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 4 },
+  notificationPayload: { color: "#848E9C", fontSize: 7, lineHeight: 11, marginTop: 7 },
+
+  homeHeader: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 20, backgroundColor: "#0B0E11" },
+  content: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 104, paddingBottom: 0 },
+  topline: { height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
+  marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "transparent" },
+  marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
+  marketChip: { minHeight: 30, justifyContent: "center", paddingHorizontal: 6, paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: "transparent", borderRadius: 0, backgroundColor: "transparent" },
+  marketChipActive: { borderBottomColor: "#F0B90B", backgroundColor: "transparent" },
+  marketChipText: { color: "#848E9C", fontSize: 10, fontWeight: "500" },
+  marketChipTextActive: { color: "#F0B90B" },
+  brand: { color: "#F0B90B", fontSize: 15, fontWeight: "700", letterSpacing: -0.3 },
+  avatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center" },
+  avatarText: { color: "#F0B90B", fontWeight: "800" },
+  avatarImage: { width: 28, height: 28, borderRadius: 14 },
+  accountShade: { flex: 1, justifyContent: "flex-start", alignItems: "flex-end", paddingTop: 58, paddingHorizontal: 16, backgroundColor: "rgba(0,0,0,0.62)" },
+  accountSheet: { width: 270, padding: 12, borderRadius: 12, backgroundColor: "#0B0E11" },
+  accountIdentity: { flexDirection: "row", alignItems: "center", gap: 10, padding: 9, marginBottom: 4 },
+  accountAvatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  accountAvatarImage: { width: 38, height: 38, borderRadius: 19 },
+  accountName: { color: "#EAECEF", fontSize: 12, fontWeight: "800" },
+  accountEmail: { color: "#848E9C", fontSize: 9, marginTop: 3 },
+  accountAction: { paddingVertical: 12, paddingHorizontal: 10, borderRadius: 11 },
+  accountActionText: { color: "#848E9C", fontSize: 11, fontWeight: "600" },
+  profileModal: { width: "100%", maxHeight: "88%", flexGrow: 0, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: "#0B0E11", overflow: "hidden" },
+  profileIdentity: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18, paddingVertical: 16 },
+  profileAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  profileUidLabel: { color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1, paddingHorizontal: 18, marginTop: 8 },
+  profileUid: { color: "#848E9C", fontSize: 9, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 15 },
+  hero: { paddingTop: 24, paddingBottom: 25 },
+  kicker: { color: "#F0B90B", fontSize: 9, fontWeight: "800", letterSpacing: 1.5, marginBottom: 7 },
+  heroTitle: { color: "#EAECEF", fontSize: 42, lineHeight: 46, fontWeight: "800", letterSpacing: -1.7 },
+  blue: { color: "#F0B90B" },
+  heroCopy: { color: "#848E9C", fontSize: 12, lineHeight: 18, marginTop: 10, maxWidth: 300 },
+  headingRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", marginBottom: 16 },
+  heading: { color: "#EAECEF", fontSize: 24, fontWeight: "800", letterSpacing: -.5 },
+  subheading: { color: "#848E9C", fontSize: 10, marginTop: 4 },
+  count: { color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1 },
+  exchangePicker: { marginBottom: 12, padding: 11, borderWidth: 0, borderRadius: 12, backgroundColor: "#0B0E11", gap: 7 },
+  exchangeChips: { flexDirection: "row", gap: 6, paddingVertical: 4 },
+  exchangeChip: { paddingHorizontal: 10, paddingVertical: 7, borderWidth: 1, borderColor: "#2B3139", borderRadius: 18, backgroundColor: "#181A20" },
+  exchangeChipActive: { borderColor: "#F0B90B", backgroundColor: "#0B0E11" },
+  exchangeChipText: { color: "#848E9C", fontSize: 9, fontWeight: "600" },
+  exchangeChipTextActive: { color: "#F0B90B" },
+  exchangeReset: { alignSelf: "flex-end", color: "#F0B90B", fontSize: 9, fontWeight: "700", paddingVertical: 3 },
+  search: { width: "100%", minWidth: 0, height: 42, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#2B3139", borderRadius: 8, backgroundColor: "#181A20", paddingHorizontal: 12, marginBottom: 12 },
+  searchIcon: { color: "#848E9C", fontSize: 21, marginRight: 8 },
+  searchInput: { flex: 1, minWidth: 0, color: "#EAECEF", fontSize: 12, paddingVertical: 0 },
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 14 },
+  filter: { borderWidth: 0, borderColor: "transparent", borderRadius: 18, paddingVertical: 6, paddingHorizontal: 11, backgroundColor: "#0B0E11" },
+  filterActive: { borderColor: "transparent", backgroundColor: "#0B0E11" },
+  filterText: { color: "#848E9C", fontSize: 10, fontWeight: "600" },
+  filterTextActive: { color: "#F0B90B" },
+  coverageSection: { marginTop: 8, marginBottom: 18, paddingTop: 15, borderTopWidth: 0, borderTopColor: "transparent", borderBottomWidth: 0, borderBottomColor: "transparent", paddingBottom: 14 },
+  coverageHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 11 },
+  coverageHeadingCopy: { flex: 1 },
+  coverageSubheading: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 3 },
+  coverageStatus: { color: "#F0B90B", backgroundColor: "#0B0E11", borderRadius: 14, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 5, fontSize: 8, fontWeight: "800" },
+  coverageCard: { padding: 9, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, marginBottom: 8 },
+  coverageCardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  coverageName: { color: "#EAECEF", fontSize: 11, fontWeight: "800" },
+  coverageTag: { color: "#848E9C", fontSize: 8, textTransform: "uppercase" },
+  coveragePrimary: { color: "#F0B90B", fontSize: 20, fontWeight: "800", marginVertical: 8 },
+  coverageUnit: { color: "#848E9C", fontSize: 9, fontWeight: "500" },
+  coverageLine: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 4 },
+  coverageNote: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 8 },
+  coverageDisclaimer: { color: "#848E9C", fontSize: 9, lineHeight: 14, marginTop: 5 },
+  card: { padding: 11, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 8, marginBottom: 9, shadowColor: "#000", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
+  cardMain: { flexDirection: "row", alignItems: "center" },
+  assetMark: { width: 37, height: 37, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  assetMarkText: { color: "#FFFFFF", fontWeight: "800", fontSize: 15 },
+  assetCopy: { flex: 1, marginLeft: 11 },
+  assetName: { color: "#EAECEF", fontSize: 12, fontWeight: "700" },
+  assetMeta: { color: "#848E9C", fontSize: 9, marginTop: 4 },
+  arrow: { color: "#848E9C", fontSize: 17 },
+  detail: { color: "#848E9C", fontSize: 9, marginTop: 8 },
+  providerLine: { color: "#848E9C", fontSize: 8, marginTop: 4 },
+  cardLiveRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 8 },
+  cardLivePrice: { color: "#EAECEF", fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  cardLiveDecision: { color: "#F0B90B", fontSize: 8, fontWeight: "800" },
+  addButton: { marginTop: 12, alignSelf: "flex-start", paddingVertical: 5 },
+  addText: { color: "#F0B90B", fontSize: 10, fontWeight: "700" },
+  empty: { padding: 28, borderWidth: 0, borderStyle: "dashed", borderColor: "transparent", borderRadius: 14, alignItems: "center" },
+  emptyTitle: { color: "#EAECEF", fontSize: 13, fontWeight: "700" },
+  emptyCopy: { color: "#848E9C", fontSize: 10, textAlign: "center", marginTop: 6 },
+  note: { marginTop: 15, padding: 14, borderWidth: 0, borderColor: "transparent", borderRadius: 12, backgroundColor: "transparent" },
+  newsSection: { marginTop: 23, paddingTop: 18, borderTopWidth: 0, borderTopColor: "transparent" },
+  macroSection: { marginTop: 20, paddingTop: 17, borderTopWidth: 0, borderTopColor: "transparent" },
+  macroItem: { padding: 11, borderWidth: 0, borderColor: "transparent", borderRadius: 10, backgroundColor: "transparent", marginBottom: 7 },
+  macroValues: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8, marginTop: 7 },
+  newsTitle: { color: "#EAECEF", fontSize: 19, fontWeight: "800", marginBottom: 5 },
+  newsItem: { padding: 12, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 11, marginBottom: 8 },
+  newsMeta: { color: "#848E9C", fontSize: 8 },
+  newsHeadline: { color: "#EAECEF", fontSize: 12, fontWeight: "700", lineHeight: 17, marginTop: 7 },
+  newsSummary: { color: "#848E9C", fontSize: 10, lineHeight: 15, marginTop: 5 },
+  noteTitle: { color: "#848E9C", fontSize: 11, fontWeight: "700" },
+  noteCopy: { color: "#848E9C", fontSize: 10, lineHeight: 15, marginTop: 5 },
+  footer: { color: "#848E9C", fontSize: 8, fontWeight: "700", letterSpacing: 1, textAlign: "center", marginTop: 25 },
+  modalShade: { flex: 1, justifyContent: "flex-start", backgroundColor: "#0B0E11" },
+  sheetShade: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" },
+  modalCard: { flex: 1, width: "100%", height: "100%", maxHeight: "100%", backgroundColor: "#0B0E11", borderRadius: 0, overflow: "hidden" },
+  modalHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", padding: 19, borderBottomWidth: 0, borderBottomColor: "transparent", backgroundColor: "#0B0E11" },
+  modalTitle: { color: "#EAECEF", fontSize: 22, fontWeight: "800" },
+  close: { width: 31, height: 31, borderRadius: 0, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center" },
+  closeText: { color: "#848E9C", fontSize: 20 },
+  modalContent: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 15, paddingBottom: 18, backgroundColor: "#0B0E11" },
+  mapTitle: { color: "#848E9C", fontSize: 12, fontWeight: "700" },
+  mapCopy: { color: "#848E9C", fontSize: 10, marginTop: 4 },
+  mapWrap: { width: "100%", marginTop: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 12, overflow: "hidden" },
+  legend: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12, marginVertical: 14 },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  legendDot: { width: 7, height: 7, borderRadius: 4 },
+  legendText: { color: "#848E9C", fontSize: 9 },
+  metric: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 9, borderBottomWidth: 0, borderBottomColor: "transparent" },
+  metricLabel: { color: "#848E9C", fontSize: 10, textTransform: "capitalize" },
+  metricValue: { color: "#848E9C", fontSize: 10, fontWeight: "700" },
+  engineMetrics: { flexDirection: "row", flexWrap: "wrap", gap: 9, marginVertical: 12 },
+  engineLabel: { color: "#848E9C", fontSize: 8, textTransform: "uppercase", letterSpacing: .5 },
+  engineValue: { color: "#EAECEF", fontSize: 12, fontWeight: "700", marginTop: 4 },
+  attentionHint: { color: "#848E9C", fontSize: 8, marginTop: 5 },
+  attentionPanel: { marginTop: 14, padding: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 11, backgroundColor: "transparent" },
+  livePanel: { marginTop: 12, padding: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 11, backgroundColor: "transparent" },
+  liveHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 9 },
+  liveGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  liveMetric: { width: "47%", gap: 4 },
+  featureSpacePanel: { marginTop: 14, padding: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 11, backgroundColor: "transparent" },
+  strategyPanel: { marginTop: 14, padding: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 11, backgroundColor: "transparent" },
+  contributionPanel: { marginTop: 14, padding: 10, borderWidth: 0, borderColor: "transparent", borderRadius: 11, backgroundColor: "transparent" },
+  contributionRow: { paddingVertical: 8, borderTopWidth: 0, borderTopColor: "transparent" },
+  strategyGates: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginVertical: 10 },
+  strategyWeightRow: { paddingVertical: 8, borderTopWidth: 0, borderTopColor: "transparent" },
+  strategyWeightValues: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 6, marginTop: 5 },
+  rawTape: { marginTop: 14, borderWidth: 0, borderColor: "transparent", borderRadius: 11, overflow: "hidden" },
+  rawTapeToggle: { padding: 11, flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "transparent" },
+  rawEvent: { padding: 9, borderTopWidth: 0, borderTopColor: "transparent" },
+  featureValues: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 7 },
+  featureValue: { width: "30%", flexDirection: "row", justifyContent: "space-between" },
+  attentionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 9 },
+  attentionTitle: { color: "#848E9C", fontSize: 10, fontWeight: "700" },
+  attentionCaption: { color: "#848E9C", fontSize: 8 },
+  attentionRow: { flexDirection: "row", alignItems: "center", gap: 3, marginBottom: 3 },
+  attentionRowLabel: { width: 36, color: "#848E9C", fontSize: 8, fontWeight: "700" },
+  attentionAxis: { flex: 1, color: "#848E9C", fontSize: 7, fontWeight: "700", textAlign: "center" },
+  attentionCell: { flex: 1, minWidth: 0, height: 25, borderRadius: 4, alignItems: "center", justifyContent: "center" },
+  attentionValue: { fontSize: 8, fontVariant: ["tabular-nums"] },
+  disclaimer: { color: "#848E9C", fontSize: 9, lineHeight: 14, padding: 11, backgroundColor: "transparent", borderRadius: 9, marginTop: 15 },
+  modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, padding: 14, borderTopWidth: 0, borderTopColor: "transparent" },
+  closeAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 0, backgroundColor: "#0B0E11" },
+  closeActionText: { color: "#848E9C", fontSize: 11, fontWeight: "700" },
+  saveAction: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 0, backgroundColor: "#0B0E11" },
+  saveActionText: { color: "#F0B90B", fontSize: 11, fontWeight: "700" },
+
+  cardMetaRow: { flexDirection: "row", flexWrap: "wrap", gap: 5, marginLeft: 48, marginTop: 9, marginBottom: 9 },
+  cardMetaChip: { overflow: "hidden", color: "#848E9C", backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent", borderRadius: 12, paddingHorizontal: 7, paddingVertical: 4, fontSize: 7, fontWeight: "800", letterSpacing: 0.3 },
+  cardMetaLive: { color: "#F0B90B", borderColor: "transparent", backgroundColor: "transparent" },
+  cardPager: { flexDirection: "row", minHeight: 82, gap: 8, padding: 8, borderRadius: 13, borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent" },
+  cardPagerPrimary: { flex: 1, justifyContent: "center", gap: 5, minWidth: 0 },
+  cardKicker: { color: "#848E9C", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
+  cardPagerValue: { color: "#EAECEF", fontSize: 16, fontWeight: "800", fontVariant: ["tabular-nums"] },
+  cardPagerStatus: { color: "#F0B90B", fontSize: 7, fontWeight: "900", letterSpacing: 0.8 },
+  cardPagerNegative: { color: "#848E9C" },
+  cardPagerSecondary: { width: "39%", justifyContent: "center", gap: 4, paddingLeft: 9, borderLeftWidth: 0, borderLeftColor: "transparent" },
+  cardMetaLabel: { color: "#848E9C", fontSize: 7, fontWeight: "800" },
+  cardMetaValue: { color: "#848E9C", fontSize: 9, fontWeight: "700" },
+  cardPagerReason: { flex: 1, justifyContent: "center", gap: 5, minWidth: 0, paddingLeft: 9, borderLeftWidth: 0, borderLeftColor: "transparent" },
+  cardReasonText: { color: "#848E9C", fontSize: 8, lineHeight: 12 },
+  cardPagerFooter: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: 48, marginTop: 8 },
+  cardPagerDots: { flexDirection: "row", alignItems: "center", gap: 5 },
+  cardPagerDot: { width: 6, height: 6, borderRadius: 4, backgroundColor: "#2B3139" },
+  cardPagerDotActive: { width: 18, backgroundColor: "#F0B90B" },
+  cardSwipeHint: { color: "#848E9C", fontSize: 7, fontWeight: "800", letterSpacing: 1 },
+
+
+  marketChatCard: { width: "100%", minWidth: 0, marginBottom: 10, paddingTop: 12, paddingBottom: 8, backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 },
+  marketCardContent: { minWidth: 0, paddingHorizontal: 12 },
+  marketCardMeta: { minHeight: 24, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  marketCardIdentity: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7 },
+  marketCardAvatar: { width: 24, height: 24, flexBasis: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(240,185,11,0.10)" },
+  marketCardAvatarText: { color: "#F0B90B", fontSize: 10, fontWeight: "800" },
+  marketCardName: { flex: 1, minWidth: 0, gap: 1 },
+  marketCardNameText: { color: "#EAECEF", fontSize: 14, fontWeight: "700" },
+  marketCardSymbol: { color: "#848E9C", fontSize: 9, lineHeight: 12 },
+  marketCardStatus: { flexShrink: 0, color: "#848E9C", fontSize: 11, fontWeight: "700" },
+  marketCardStatusActive: { color: "#F0B90B" },
+  marketCardSecondary: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginLeft: 31, marginTop: 3 },
+  marketCardSecondaryText: { color: "#848E9C", fontSize: 11, lineHeight: 14 },
+  marketCardPreview: { flexDirection: "row", alignItems: "flex-start", gap: 7, marginTop: 8 },
+  marketCardPreviewMark: { color: "#848E9C", fontSize: 12, paddingTop: 1 },
+  marketCardPreviewCopy: { flex: 1, minWidth: 0, gap: 2 },
+  marketCardPreviewLabel: { color: "#848E9C", fontSize: 10, fontWeight: "700" },
+  marketCardPreviewText: { color: "#B7BDC6", fontSize: 13, lineHeight: 17 },
+  marketCardResult: { flexDirection: "row", gap: 8, marginTop: 9 },
+  marketCardMetric: { flex: 1, minWidth: 0, gap: 3 },
+  marketCardMetricLabel: { color: "#848E9C", fontSize: 9, fontWeight: "700", lineHeight: 12 },
+  marketCardMetricValue: { color: "#EAECEF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  marketCardMetricAction: { color: "#F0B90B", fontSize: 12, fontWeight: "700" },
+  marketCardActivity: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 4, marginTop: 8 },
+  marketCardActivityText: { color: "#848E9C", fontSize: 10, lineHeight: 13 },
+  marketCardCommentPreview: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 },
+  marketCardCommentMark: { color: "#848E9C", fontSize: 15, lineHeight: 18 },
+  marketCardCommentText: { flex: 1, minWidth: 0, color: "#B7BDC6", fontSize: 12 },
+  marketCardFooter: { minWidth: 0, marginTop: 10, paddingHorizontal: 12 },
+  marketCardFooterTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  marketCardCommentPrompt: { flex: 1, minWidth: 0 },
+  marketCardCommentPromptText: { color: "#B7BDC6", fontSize: 10 },
+  marketCardFooterSymbol: { flexShrink: 0, color: "#848E9C", fontSize: 9 },
+  marketCardActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 2, marginTop: 7 },
+  marketCardAction: { flex: 1, minWidth: 0, minHeight: 30, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 },
+  marketCardActionIcon: { color: "#F0B90B", fontSize: 15, lineHeight: 18 },
+  marketCardActionLabel: { color: "#848E9C", fontSize: 9 },
+  marketCardActionLiked: { color: "#F6465D" },
+  instrumentList: { width: "100%", gap: 0 },
+  instrumentListRow: { flexDirection: "column", justifyContent: "space-between", minWidth: 0, overflow: "hidden" },
+  instrumentListMain: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, gap: 8 },
+  instrumentListCopy: { flex: 1, minWidth: 0, gap: 2 },
+  instrumentListValue: { minWidth: 76, alignItems: "flex-end", gap: 3 },
+  listAdd: { width: 28, height: 28, alignItems: "center", justifyContent: "center", marginLeft: 8 },
+  
+});
