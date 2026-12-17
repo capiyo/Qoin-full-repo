@@ -113,7 +113,7 @@ pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQue
  let refresh=token.get(&p.refresh_token_field).and_then(|v|v.as_str()).map(str::to_owned);
  let token_type=token.get("token_type").and_then(|v|v.as_str()).unwrap_or("Bearer").to_owned();
  let refresh_available=refresh.is_some();
- let expires_in=token.get(&p.expires_in_field).and_then(|v|v.as_i64()).unwrap_or(3600).clamp(60,31_536_000);
+ let expires_in=json_i64(token.get(&p.expires_in_field),3600).clamp(60,31_536_000);
  let key_raw=std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let key=URL_SAFE_NO_PAD.decode(&key_raw).or_else(|_|STANDARD.decode(&key_raw)).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if key.len()!=32{return Err(StatusCode::SERVICE_UNAVAILABLE);}
@@ -341,7 +341,7 @@ pub(crate) async fn access_token_for(database:&mongodb::Database,http_client:&re
  let access=renewed.get(&p.access_token_field).and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
  let refresh_new=renewed.get(&p.refresh_token_field).and_then(|v|v.as_str()).unwrap_or(&refresh).to_owned();
  let token_type=renewed.get("token_type").and_then(|v|v.as_str()).unwrap_or("Bearer").to_owned();
- let duration=renewed.get(&p.expires_in_field).and_then(|v|v.as_i64()).unwrap_or(3600).clamp(60,31_536_000);
+ let duration=json_i64(renewed.get(&p.expires_in_field),3600).clamp(60,31_536_000);
  let plain=serde_json::to_vec(&serde_json::json!({"access_token":access,"refresh_token":refresh_new,"token_type":token_type})).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
  let mut nonce_new=[0u8;12];OsRng.fill_bytes(&mut nonce_new);
  let encrypted=cipher.encrypt(Nonce::from_slice(&nonce_new),plain.as_ref()).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
