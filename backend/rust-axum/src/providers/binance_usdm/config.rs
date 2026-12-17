@@ -89,6 +89,8 @@ mod tests {
             environment: Environment::Mainnet,
             base_url: "https://fapi.binance.com",
             recv_window_ms: 5_000,
+            leverage: 1,
+            margin_type: "ISOLATED",
         };
         assert!(testnet.is_testnet());
         assert!(!mainnet.is_testnet());
