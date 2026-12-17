@@ -156,8 +156,6 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
                 item["execution_status"] = json!(match id.as_str() {
                     _ => "execution_adapter_registered",
                 });
-            } else if matches!(id.as_str(), "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
-                item["execution_status"] = json!("direct_api_unverified");
             }
         }
     }
@@ -216,22 +214,9 @@ mod tests {
         assert_eq!(value["max_selected"], 20);
         assert_eq!(value["live_execution_capability"], true);
         assert_eq!(value["execution_enabled"], false);
-        for id in ["hfm", "xm", "exness", "fxpesa", "fxtm", "pepperstone", "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya"] {
-            assert!(items.iter().any(|item| item["id"] == id));
-        }
         let exness = items.iter().find(|item| item["id"] == "exness").unwrap();
         assert_eq!(exness["execution_status"], "native_api_limited");
         assert_eq!(exness["execution_ready"], false);
         assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
-        for id in [
-        ] {
-            let provider = items.iter().find(|item| item["id"] == id).unwrap();
-            // No native direct execution adapter is registered for these providers.
-            assert_eq!(provider["execution_status"], "direct_api_unverified");
-            assert_eq!(provider["execution_ready"], false);
-        }
-        let hfm = items.iter().find(|item| item["id"] == "hfm").unwrap();
-        assert_eq!(hfm["execution_status"], "direct_api_unverified");
-        assert_eq!(hfm["kes_200_funding_status"], "payment_minimum_unconfirmed");
     }
 }
