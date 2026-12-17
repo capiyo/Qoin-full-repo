@@ -48,6 +48,7 @@ mod broker_env;
 mod broker_credentials;
 mod broker_oauth;
 mod ig_broker_adapter;
+mod ctrader_broker_adapter;
 mod broker_env_api;
 mod exness_api;
 mod exness_broker_adapter;
