@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "generated_from_master": "ee0514f60a968f87cdabffc881d3a80fe2caa6e4",
-  "purpose": "Inventory and implementation-status audit. This file is not a production-readiness certification.",
+  "purpose": "Inventory of currently retained native-API provider coverage. Terminal-bridge-only providers are retired and excluded.",
   "counts": {
-    "public_catalogue": 32,
-    "kenya_configuration": 18
+    "public_catalogue": 21,
+    "kenya_configuration": 9
   },
   "canonical_aliases": [
     {
@@ -245,24 +245,6 @@
       ]
     },
     {
-      "id": "fxpesa",
-      "name": "EGM Securities / FXPesa",
-      "legal_entity": "EGM Securities Ltd",
-      "jurisdictions": [
-        "KE"
-      ],
-      "configured_status": "implemented",
-      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
-      "live_ready": false,
-      "verification_required": [
-        "API availability",
-        "exact instruments",
-        "execution model",
-        "fees and spreads",
-        "minimum order size"
-      ]
-    },
-    {
       "id": "scfm_scope",
       "name": "SCFM Ltd / Scope Markets",
       "legal_entity": "SCFM Ltd",
@@ -299,41 +281,6 @@
       ]
     },
     {
-      "id": "hfm",
-      "name": "HFM",
-      "legal_entity": "Confirm Kenya contracting entity",
-      "jurisdictions": [
-        "KE:entity_and_eligibility_to_confirm"
-      ],
-      "configured_status": "implemented",
-      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
-      "live_ready": false,
-      "verification_required": [
-        "exact Kenya contracting entity and CMA permissions",
-        "approved broker bridge/API bridge or API access",
-        "account and instrument discovery",
-        "lot minimums, fees and margin"
-      ]
-    },
-    {
-      "id": "windsor",
-      "name": "Windsor Brokers",
-      "legal_entity": "Confirm Kenya contracting entity",
-      "jurisdictions": [
-        "KE:entity_and_eligibility_to_confirm"
-      ],
-      "configured_status": "implemented",
-      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
-      "live_ready": false,
-      "verification_required": [
-        "contracting entity",
-        "licence status",
-        "API",
-        "instrument list",
-        "fees"
-      ]
-    },
-    {
       "id": "exness",
       "name": "Exness Kenya",
       "legal_entity": "Confirm exact Exness legal entity",
@@ -350,60 +297,6 @@
         "instrument list",
         "fees",
         "confirm API-supported instrument category and exact symbol"
-      ]
-    },
-    {
-      "id": "ingot_ke",
-      "name": "INGOT Kenya",
-      "legal_entity": "Confirm exact INGOT legal entity",
-      "jurisdictions": [
-        "KE:entity_and_eligibility_to_confirm"
-      ],
-      "configured_status": "implemented",
-      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
-      "live_ready": false,
-      "verification_required": [
-        "contracting entity",
-        "licence status",
-        "API",
-        "instrument list",
-        "fees"
-      ]
-    },
-    {
-      "id": "admirals",
-      "name": "Admirals",
-      "legal_entity": "Confirm Kenya contracting entity",
-      "jurisdictions": [
-        "KE:entity_and_eligibility_to_confirm"
-      ],
-      "configured_status": "implemented",
-      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
-      "live_ready": false,
-      "verification_required": [
-        "contracting entity",
-        "licence status",
-        "API",
-        "instrument list",
-        "fees"
-      ]
-    },
-    {
-      "id": "fp_markets",
-      "name": "FP Markets",
-      "legal_entity": "Confirm Kenya contracting entity",
-      "jurisdictions": [
-        "KE:entity_and_eligibility_to_confirm"
-      ],
-      "configured_status": "implemented",
-      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
-      "live_ready": false,
-      "verification_required": [
-        "contracting entity",
-        "licence status",
-        "API",
-        "instrument list",
-        "fees"
       ]
     },
     {
@@ -458,58 +351,6 @@
         "API",
         "instrument list",
         "fees"
-      ]
-    },
-    {
-      "id": "ava_trade_kenya",
-      "name": "AvaTrade Kenya",
-      "legal_entity": "Confirm exact AvaTrade legal entity",
-      "jurisdictions": [
-        "KE:entity_and_eligibility_to_confirm"
-      ],
-      "configured_status": "implemented",
-      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
-      "live_ready": false,
-      "verification_required": [
-        "contracting entity",
-        "licence status",
-        "API",
-        "instrument list",
-        "fees"
-      ]
-    },
-    {
-      "id": "xm",
-      "name": "XM",
-      "legal_entity": "Confirm exact Kenya contracting entity",
-      "jurisdictions": [
-        "KE:entity_and_eligibility_to_confirm"
-      ],
-      "configured_status": "implemented",
-      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
-      "live_ready": false,
-      "verification_required": [
-        "Kenya contracting entity and regulatory permissions",
-        "approved broker bridge/API bridge/API access",
-        "account and instrument discovery",
-        "fees, lot minimums and margin"
-      ]
-    },
-    {
-      "id": "fxtm",
-      "name": "FXTM",
-      "legal_entity": "Confirm exact Kenya contracting entity",
-      "jurisdictions": [
-        "KE:entity_and_eligibility_to_confirm"
-      ],
-      "configured_status": "implemented",
-      "implementation_class": "shared_broker bridge_bridge_conditional_or_exness_native",
-      "live_ready": false,
-      "verification_required": [
-        "Kenya contracting entity and regulatory permissions",
-        "broker approval for bridge/API",
-        "account and instrument discovery",
-        "fees, lot minimums and margin"
       ]
     }
   ],
