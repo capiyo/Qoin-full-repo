@@ -1,2 +1,0 @@
-MetaTrader5>=5.0.45,<6
-pymongo>=4.6,<5
