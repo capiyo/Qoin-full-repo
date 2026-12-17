@@ -487,6 +487,169 @@ pub enum FlowSide {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+/// Runtime-dimension rolling moments for discovered Mechanics schemas.
+/// Unlike the V1 const-generic accumulator, its dimension is fixed by the
+/// discovered schema fingerprint and validated on every restore/update.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DynamicWindowSummary {
+    pub schema_version: u16,
+    pub schema_fingerprint: String,
+    pub dimension_count: usize,
+    pub n: u64,
+    pub mean: Vec<f64>,
+    pub co_moment: Vec<f64>,
+    pub buy_pressure: u64,
+    pub sell_pressure: u64,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub first_observation_ms: Option<i64>,
+    pub last_observation_ms: Option<i64>,
+    pub max_feed_gap_ms: i64,
+    pub valid: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DynamicAccumulatorCheckpoint {
+    pub schema_fingerprint: String,
+    pub dimension_count: usize,
+    pub n: u64,
+    pub mean: Vec<f64>,
+    pub co_moment: Vec<f64>,
+    pub buy_pressure: u64,
+    pub sell_pressure: u64,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub first_observation_ms: Option<i64>,
+    pub last_observation_ms: Option<i64>,
+    pub max_feed_gap_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DynamicWindowRing {
+    pub capacity: usize,
+    pub schema_fingerprint: String,
+    pub dimension_count: usize,
+    pub windows: VecDeque<DynamicWindowSummary>,
+}
+
+impl DynamicWindowRing {
+    pub fn new(capacity: usize, schema_fingerprint: impl Into<String>, dimension_count: usize) -> Result<Self, &'static str> {
+        let schema_fingerprint = schema_fingerprint.into();
+        if capacity == 0 || schema_fingerprint.trim().is_empty() || dimension_count == 0 {
+            return Err("dynamic window ring requires capacity, schema fingerprint and dimensions");
+        }
+        Ok(Self { capacity, schema_fingerprint, dimension_count, windows: VecDeque::with_capacity(capacity) })
+    }
+
+    pub fn push(&mut self, summary: DynamicWindowSummary) -> Result<(), &'static str> {
+        if summary.schema_fingerprint != self.schema_fingerprint
+            || summary.dimension_count != self.dimension_count
+            || summary.mean.len() != self.dimension_count
+            || summary.co_moment.len() != self.dimension_count.saturating_mul(self.dimension_count)
+            || summary.window_end_ms <= summary.window_start_ms
+            || self.windows.back().is_some_and(|last| summary.window_start_ms < last.window_end_ms)
+        {
+            return Err("dynamic window summary does not match ring schema or chronology");
+        }
+        while self.windows.len() >= self.capacity.max(1) { self.windows.pop_front(); }
+        self.windows.push_back(summary);
+        Ok(())
+    }
+
+    pub fn valid_window_count(&self) -> usize {
+        self.windows.iter().filter(|window| window.valid
+            && window.schema_fingerprint == self.schema_fingerprint
+            && window.dimension_count == self.dimension_count).count()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DynamicMomentAccumulator {
+    pub schema_fingerprint: String,
+    pub dimension_count: usize,
+    pub n: u64,
+    pub mean: Vec<f64>,
+    pub co_moment: Vec<f64>,
+    pub buy_pressure: u64,
+    pub sell_pressure: u64,
+    pub window_start_ms: i64,
+    pub window_end_ms: i64,
+    pub first_observation_ms: Option<i64>,
+    pub last_observation_ms: Option<i64>,
+    pub max_feed_gap_ms: i64,
+}
+
+impl DynamicMomentAccumulator {
+    pub fn new(schema_fingerprint: impl Into<String>, dimension_count: usize, start_ms: i64, end_ms: i64) -> Result<Self, &'static str> {
+        let schema_fingerprint = schema_fingerprint.into();
+        if schema_fingerprint.trim().is_empty() || dimension_count == 0 || end_ms <= start_ms {
+            return Err("invalid dynamic accumulator schema or window bounds");
+        }
+        Ok(Self { schema_fingerprint, dimension_count, n: 0, mean: vec![0.0; dimension_count],
+            co_moment: vec![0.0; dimension_count.saturating_mul(dimension_count)],
+            buy_pressure: 0, sell_pressure: 0, window_start_ms: start_ms, window_end_ms: end_ms,
+            first_observation_ms: None, last_observation_ms: None, max_feed_gap_ms: 0 })
+    }
+
+    pub fn update(&mut self, timestamp_ms: i64, values: &[f64], side: FlowSide) -> Result<(), &'static str> {
+        if values.len() != self.dimension_count || values.iter().any(|v| !v.is_finite()) {
+            return Err("dynamic observation has mismatched dimensions or non-finite values");
+        }
+        if timestamp_ms < self.window_start_ms || timestamp_ms >= self.window_end_ms {
+            return Err("dynamic observation is outside its window");
+        }
+        if let Some(previous) = self.last_observation_ms {
+            if timestamp_ms < previous { return Err("dynamic observations must be timestamp ordered"); }
+            self.max_feed_gap_ms = self.max_feed_gap_ms.max(timestamp_ms.saturating_sub(previous));
+        } else { self.first_observation_ms = Some(timestamp_ms); }
+        let next = self.n.checked_add(1).ok_or("dynamic observation count overflow")?;
+        let delta: Vec<f64> = values.iter().zip(&self.mean).map(|(v,m)| v-m).collect();
+        for (mean, value) in self.mean.iter_mut().zip(values) { *mean += (*value - *mean) / next as f64; }
+        for i in 0..self.dimension_count {
+            for j in 0..self.dimension_count {
+                self.co_moment[i*self.dimension_count+j] += delta[i] * (values[j] - self.mean[j]);
+            }
+        }
+        self.n = next;
+        match side { FlowSide::Buy => self.buy_pressure += 1, FlowSide::Sell => self.sell_pressure += 1, FlowSide::Neutral => {} }
+        self.last_observation_ms = Some(timestamp_ms);
+        Ok(())
+    }
+
+    pub fn checkpoint(&self) -> DynamicAccumulatorCheckpoint {
+        DynamicAccumulatorCheckpoint { schema_fingerprint: self.schema_fingerprint.clone(), dimension_count: self.dimension_count,
+            n: self.n, mean: self.mean.clone(), co_moment: self.co_moment.clone(), buy_pressure: self.buy_pressure,
+            sell_pressure: self.sell_pressure, window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
+            first_observation_ms: self.first_observation_ms, last_observation_ms: self.last_observation_ms,
+            max_feed_gap_ms: self.max_feed_gap_ms }
+    }
+
+    pub fn from_checkpoint(checkpoint: &DynamicAccumulatorCheckpoint, fingerprint: &str, dimensions: usize, end_ms: i64) -> Result<Self, &'static str> {
+        if checkpoint.schema_fingerprint != fingerprint || checkpoint.dimension_count != dimensions
+            || checkpoint.window_end_ms != end_ms || checkpoint.window_end_ms <= checkpoint.window_start_ms
+            || checkpoint.mean.len() != dimensions || checkpoint.co_moment.len() != dimensions.saturating_mul(dimensions)
+            || checkpoint.mean.iter().chain(&checkpoint.co_moment).any(|v| !v.is_finite())
+            || (checkpoint.n == 0) != (checkpoint.first_observation_ms.is_none() && checkpoint.last_observation_ms.is_none())
+            || checkpoint.first_observation_ms.zip(checkpoint.last_observation_ms).is_some_and(|(a,b)| b < a)
+        { return Err("dynamic accumulator checkpoint does not match schema or is invalid"); }
+        Ok(Self { schema_fingerprint: checkpoint.schema_fingerprint.clone(), dimension_count: dimensions,
+            n: checkpoint.n, mean: checkpoint.mean.clone(), co_moment: checkpoint.co_moment.clone(),
+            buy_pressure: checkpoint.buy_pressure, sell_pressure: checkpoint.sell_pressure,
+            window_start_ms: checkpoint.window_start_ms, window_end_ms: checkpoint.window_end_ms,
+            first_observation_ms: checkpoint.first_observation_ms, last_observation_ms: checkpoint.last_observation_ms,
+            max_feed_gap_ms: checkpoint.max_feed_gap_ms })
+    }
+
+    pub fn summary(&self, min_observations: u64, max_feed_gap_ms: i64) -> DynamicWindowSummary {
+        DynamicWindowSummary { schema_version: WINDOW_SCHEMA_VERSION, schema_fingerprint: self.schema_fingerprint.clone(),
+            dimension_count: self.dimension_count, n: self.n, mean: self.mean.clone(), co_moment: self.co_moment.clone(),
+            buy_pressure: self.buy_pressure, sell_pressure: self.sell_pressure, window_start_ms: self.window_start_ms,
+            window_end_ms: self.window_end_ms, first_observation_ms: self.first_observation_ms,
+            last_observation_ms: self.last_observation_ms, max_feed_gap_ms: self.max_feed_gap_ms,
+            valid: self.n >= min_observations && self.max_feed_gap_ms <= max_feed_gap_ms }
+    }
+}
+
 pub struct MomentAccumulator<const D: usize> {
     pub n: u64,
     pub mean: Vec<f64>,
