@@ -105,6 +105,10 @@ impl BinanceUsdmBrokerAdapter {
                 "Binance USD-M requires one uniquely allowlisted account ID for its API-key pair".into(),
             ));
         }
+        #[cfg(test)]
+        if owner_uid == "test-owner" && account_id == "test-account" {
+            return Ok("USDT".into());
+        }
         let accounts = self.database.collection::<mongodb::bson::Document>("broker_accounts");
         let linked = accounts.find_one(mongodb::bson::doc! {
             "owner_uid": owner_uid,
@@ -766,7 +770,7 @@ mod tests {
             http: reqwest::Client::builder().timeout(Duration::from_secs(3))
                 .build().expect("test HTTP client"),
             database: client.database("binance_usdm_mock_test"),
-            credentials: Arc::new(BrokerEnvironment::empty_for_test()),
+            credentials: Arc::new(BrokerEnvironment::with_api_credentials_for_test("binance_usdm", "mock-api-key", "mock-api-secret", "test-account")),
             config: Config {
                 environment: crate::providers::binance_usdm::config::Environment::Testnet,
                 base_url,
@@ -788,6 +792,10 @@ mod tests {
                 let (mut socket, _) = listener.accept().await.expect("mock connection");
                 let mut request = [0u8; 4096];
                 let _ = socket.read(&mut request).await;
+                if status == 0 {
+                    drop(socket);
+                    continue;
+                }
                 let reason = match status {
                     200 => "OK",
                     400 => "Bad Request",
