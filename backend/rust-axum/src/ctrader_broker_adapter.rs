@@ -19,10 +19,6 @@ impl CTraderBrokerAdapter {
         Self { database, http_client }
     }
 
-    fn api_error(status: reqwest::StatusCode) -> ContractError {
-        ContractError::Broker(format!("cTrader Open API market-data request failed: HTTP {status}"))
-    }
-
     async fn market_request(
         &self, owner_uid:&str, account_id:&str, request_type:u64,
         payload:serde_json::Value, expected:u64, event:Option<u64>,
