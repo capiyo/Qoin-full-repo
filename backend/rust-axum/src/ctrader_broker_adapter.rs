@@ -311,8 +311,9 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         let event=self.market_request(owner_uid,account_id,2127,
             serde_json::json!({"ctidTraderAccountId":numeric,"symbolId":[symbol_id],"subscribeToSpotTimestamp":true}),
             2128,Some(2131)).await?;
-        if Self::integer(event.get("symbolId"))!=Some(symbol_id){
-            return Err(ContractError::InvalidInstrument("cTrader spot event symbol ID does not match the selected instrument".into()));
+        if Self::integer(event.get("symbolId"))!=Some(symbol_id)
+            ||Self::unsigned(event.get("ctidTraderAccountId"))!=Some(numeric){
+            return Err(ContractError::InvalidInstrument("cTrader spot event account or symbol identity does not match the selected instrument".into()));
         }
         let bid=Self::unsigned(event.get("bid")).filter(|value|*value>0)
             .ok_or_else(||ContractError::Unsupported("cTrader spot event omitted bid".into()))?;
