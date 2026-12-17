@@ -1717,6 +1717,60 @@ mod tests {
         }
     }
     #[test]
+    fn runtime_accumulator_supports_market_schemas_below_and_above_seven() {
+        for dimensions in [2usize, 4, 12] {
+            let mut accumulator = DynamicMomentAccumulator::new(
+                format!("schema-{dimensions}"), dimensions, 1_000, 301_000,
+            ).unwrap();
+            let values = (0..dimensions).map(|i| (i as f64 + 1.0) * 0.25).collect::<Vec<_>>();
+            accumulator.update(1_100, &values, FlowSide::Buy).unwrap();
+            let second = values.iter().map(|v| v * 2.0).collect::<Vec<_>>();
+            accumulator.update(1_200, &second, FlowSide::Sell).unwrap();
+            assert_eq!(accumulator.mean.len(), dimensions);
+            assert_eq!(accumulator.co_moment.len(), dimensions * dimensions);
+            assert_eq!(accumulator.n, 2);
+
+            let checkpoint = accumulator.checkpoint();
+            let restored = DynamicMomentAccumulator::from_checkpoint(
+                &checkpoint, &format!("schema-{dimensions}"), dimensions, 301_000,
+            ).unwrap();
+            assert_eq!(restored, accumulator);
+            let summary = restored.summary(2, 10_000);
+            assert!(summary.valid);
+            assert_eq!(summary.dimension_count, dimensions);
+
+            let mut ring = DynamicWindowRing::new(2, format!("schema-{dimensions}"), dimensions).unwrap();
+            ring.push(summary).unwrap();
+            assert_eq!(ring.valid_window_count(), 1);
+        }
+    }
+
+    #[test]
+    fn runtime_accumulator_rejects_wrong_dimensions_and_schema_restore() {
+        let mut accumulator = DynamicMomentAccumulator::new("forex-schema", 3, 0, 300_000).unwrap();
+        assert!(accumulator.update(1, &[1.0, 2.0], FlowSide::Neutral).is_err());
+        assert!(accumulator.update(1, &[1.0, f64::NAN, 3.0], FlowSide::Neutral).is_err());
+        let checkpoint = accumulator.checkpoint();
+        assert!(DynamicMomentAccumulator::from_checkpoint(&checkpoint, "other-schema", 3, 300_000).is_err());
+        assert!(DynamicMomentAccumulator::from_checkpoint(&checkpoint, "forex-schema", 7, 300_000).is_err());
+        assert!(DynamicWindowRing::new(2, "empty-schema", 0).is_err());
+    }
+
+    #[test]
+    fn dynamic_window_ring_rejects_cross_schema_and_out_of_order_windows() {
+        let mut ring = DynamicWindowRing::new(3, "equity-schema", 2).unwrap();
+        let mut accumulator = DynamicMomentAccumulator::new("equity-schema", 2, 0, 300_000).unwrap();
+        accumulator.update(10, &[1.0, 2.0], FlowSide::Buy).unwrap();
+        let first = accumulator.summary(1, 10_000);
+        ring.push(first.clone()).unwrap();
+        assert!(ring.push(first).is_err());
+
+        let mut foreign = DynamicMomentAccumulator::new("other-schema", 2, 300_000, 600_000).unwrap();
+        foreign.update(300_010, &[1.0, 2.0], FlowSide::Sell).unwrap();
+        assert!(ring.push(foreign.summary(1, 10_000)).is_err());
+    }
+
+    #[test]
     fn ring_is_bounded_and_counts_only_valid_dimensionally_correct_windows() {
         let mut ring = WindowRing::<7> {
             capacity: 2,
