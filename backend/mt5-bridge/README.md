@@ -11,8 +11,12 @@ its HTTPS JSON contract; no broker password is stored in Qoin.
 - Remote binding requires a TLS certificate and private key.
 - Set `QOIN_MT5_BRIDGE_TOKEN` to a random secret of at least 32 characters.
 - Set `QOIN_MT5_ACCOUNT_MAP` to a JSON mapping of broker IDs to explicitly allowed
-  MT5 login IDs, e.g. `{"exness":["123456"]}`. The configured account must be the one currently logged in to this terminal.
-- The active terminal login must match the requested account ID on every request.
+  MT5 login IDs, e.g. `{"exness":["123456"]}`.
+- Set `QOIN_MT5_SERVER_MAP` to a JSON mapping of broker IDs to the exact MT5 trade-server
+  names shown in the terminal account details, e.g. `{"exness":["REPLACE_WITH_EXACT_MT5_SERVER_NAME"]}`.
+  Never guess a server name. A provider without both an account and exact server allowlist is rejected.
+- Every request verifies the active terminal login and exact trade-server name against the
+  requested broker ID, preventing a matching account number on another broker from being accepted.
 - Run one bridge process/terminal per account. Set `QOIN_MT5_TERMINAL_PATH` when more than one terminal is installed. MT5's Python API uses the active terminal session; it cannot safely multiplex unrelated terminal logins.
 - Configure `QOIN_MONGODB_URI` and `QOIN_MONGODB_DATABASE` on the bridge host.
   Use a restricted MongoDB user for the Qoin execution journal collection.
