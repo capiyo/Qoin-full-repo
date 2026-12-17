@@ -13,7 +13,7 @@ use crate::{
 use async_trait::async_trait;
 use futures_util::{SinkExt, StreamExt};
 use rust_decimal::Decimal;
-use std::{collections::HashMap, str::FromStr, sync::Arc, time::Duration};
+use std::{collections::HashMap, str::FromStr, sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 const DEFAULT_BASE_URL: &str = "https://api.binance.com";
@@ -26,8 +26,13 @@ fn binance_spot_next_reconnect_delay(current: Duration) -> Duration {
     (current * 2).min(Duration::from_secs(30))
 }
 
+fn binance_spot_stream_is_idle(last_requested_ms: i64, now_ms: i64) -> bool {
+    now_ms.saturating_sub(last_requested_ms) > 120_000
+}
+
 struct BinanceSpotStreamTask {
     symbols: tokio::sync::watch::Sender<Vec<String>>,
+    last_requested_ms: Arc<AtomicI64>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -166,6 +171,70 @@ impl BinanceSpotBrokerAdapter {
         Ok(())
     }
 
+    fn eligible_symbols(payload: &serde_json::Value, account_currency: &str) -> Result<Vec<String>, ContractError> {
+        let symbols = payload.get("symbols").and_then(serde_json::Value::as_array)
+            .ok_or_else(|| ContractError::Broker("Binance Spot exchangeInfo omitted symbols".into()))?;
+        let mut eligible = symbols.iter().filter(|symbol| {
+            symbol.get("status").and_then(serde_json::Value::as_str) == Some("TRADING")
+                && symbol.get("isSpotTradingAllowed").and_then(serde_json::Value::as_bool) == Some(true)
+                && symbol.get("quoteAsset").and_then(serde_json::Value::as_str)
+                    .is_some_and(|value| value.eq_ignore_ascii_case(account_currency))
+        }).filter_map(|symbol| symbol.get("symbol").and_then(serde_json::Value::as_str).map(str::to_owned))
+          .filter(|symbol| Self::symbol(symbol).is_ok()).collect::<Vec<_>>();
+        eligible.sort(); eligible.dedup();
+        if eligible.is_empty() {
+            return Err(ContractError::Unsupported(format!(
+                "Binance Spot returned no active Spot pairs quoted in the linked account valuation currency {account_currency}"
+            )));
+        }
+        Ok(eligible)
+    }
+
+    fn normalize_instrument_spec(
+        market: &serde_json::Value, symbol: &str, account_currency: &str,
+    ) -> Result<InstrumentSpec, ContractError> {
+        if market.get("status").and_then(serde_json::Value::as_str) != Some("TRADING")
+            || market.get("isSpotTradingAllowed").and_then(serde_json::Value::as_bool) != Some(true)
+        {
+            return Err(ContractError::Unsupported("Binance Spot market is not enabled for Spot trading".into()));
+        }
+        let base = market.get("baseAsset").and_then(serde_json::Value::as_str)
+            .ok_or_else(|| ContractError::Broker("Binance Spot base asset is missing".into()))?.to_owned();
+        let quote = market.get("quoteAsset").and_then(serde_json::Value::as_str)
+            .ok_or_else(|| ContractError::Broker("Binance Spot quote asset is missing".into()))?.to_owned();
+        if !quote.eq_ignore_ascii_case(account_currency) {
+            return Err(ContractError::Unsupported("Binance Spot pair quote asset does not match the linked account valuation currency".into()));
+        }
+        let tick_size = Self::filter_decimal(market, "PRICE_FILTER", "tickSize")?;
+        let lot_filter = market.get("filters").and_then(serde_json::Value::as_array)
+            .and_then(|filters| filters.iter().find(|filter| filter.get("filterType").and_then(serde_json::Value::as_str) == Some("LOT_SIZE")))
+            .ok_or_else(|| ContractError::Unsupported("Binance Spot LOT_SIZE filter is unavailable".into()))?;
+        let quantity_step = lot_filter.get("stepSize").and_then(serde_json::Value::as_str)
+            .and_then(|value| Decimal::from_str(value).ok())
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Unsupported("Binance Spot LOT_SIZE.stepSize is invalid".into()))?;
+        let minimum_quantity = lot_filter.get("minQty").and_then(serde_json::Value::as_str)
+            .and_then(|value| Decimal::from_str(value).ok())
+            .filter(|value| *value > Decimal::ZERO)
+            .ok_or_else(|| ContractError::Unsupported("Binance Spot LOT_SIZE.minQty is invalid".into()))?;
+        let minimum_notional = market.get("filters").and_then(serde_json::Value::as_array)
+            .and_then(|filters| filters.iter().find(|filter| matches!(filter.get("filterType").and_then(serde_json::Value::as_str),Some("MIN_NOTIONAL"|"NOTIONAL"))))
+            .and_then(|filter| filter.get("minNotional").and_then(serde_json::Value::as_str))
+            .and_then(|value| Decimal::from_str(value).ok())
+            .filter(|value| *value >= Decimal::ZERO);
+        let spec = InstrumentSpec {
+            instrument_id: symbol.to_owned(), broker_id: "binance_spot".into(), venue_id: "binance_spot".into(),
+            broker_symbol: symbol.to_owned(), asset_class: crate::broker_contract::AssetClass::Crypto,
+            base_currency: Some(base), quote_currency: quote.clone(), settlement_currency: quote,
+            quantity_unit: crate::broker_contract::QuantityUnit::BaseUnits,
+            contract_multiplier: Decimal::ONE, tick_size, quantity_step, minimum_quantity,
+            minimum_notional, price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: chrono::Utc::now().timestamp_millis(),
+        };
+        spec.validate()?;
+        Ok(spec)
+    }
+
     fn exchange_symbol(payload: &serde_json::Value, symbol: &str) -> Result<serde_json::Value, ContractError> {
         payload.get("symbols").and_then(serde_json::Value::as_array)
             .and_then(|items| items.iter().find(|item| item.get("symbol").and_then(serde_json::Value::as_str) == Some(symbol)))
@@ -206,9 +275,14 @@ impl BinanceSpotBrokerAdapter {
     async fn run_account_stream(
         owner_uid: String, account_id: String, mut symbols_rx: tokio::sync::watch::Receiver<Vec<String>>,
         cache: BinanceSpotQuoteCache, base_url: String,
+        last_requested_ms: Arc<AtomicI64>,
     ) {
         let mut retry = Duration::from_secs(1);
+        let mut liveness = tokio::time::interval(Duration::from_secs(30));
         loop {
+            if binance_spot_stream_is_idle(last_requested_ms.load(Ordering::Relaxed), chrono::Utc::now().timestamp_millis()) {
+                return;
+            }
             let mut symbols = symbols_rx.borrow().clone();
             symbols.sort(); symbols.dedup();
             if symbols.is_empty() { return; }
@@ -236,6 +310,11 @@ impl BinanceSpotBrokerAdapter {
             loop {
                 tokio::select! {
                     changed = symbols_rx.changed() => { if changed.is_err(){return;} break; }
+                    _ = liveness.tick() => {
+                        if binance_spot_stream_is_idle(last_requested_ms.load(Ordering::Relaxed), chrono::Utc::now().timestamp_millis()) {
+                            return;
+                        }
+                    }
                     message = socket.next() => {
                         let Some(message) = message else { break; };
                         match message {
@@ -299,19 +378,7 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
         let account_currency = self.authorize_account(owner_uid, account_id).await?;
         self.verify_trading_account().await?;
         let payload = self.get_json("/api/v3/exchangeInfo", &[]).await?;
-        let symbols = payload.get("symbols").and_then(serde_json::Value::as_array)
-            .ok_or_else(|| ContractError::Broker("Binance Spot exchangeInfo omitted symbols".into()))?;
-        let mut eligible = symbols.iter().filter(|symbol| {
-            symbol.get("status").and_then(serde_json::Value::as_str) == Some("TRADING")
-                && symbol.get("isSpotTradingAllowed").and_then(serde_json::Value::as_bool).unwrap_or(false)
-                && symbol.get("quoteAsset").and_then(serde_json::Value::as_str).is_some_and(|value| value.eq_ignore_ascii_case(&account_currency))
-        }).filter_map(|symbol| symbol.get("symbol").and_then(serde_json::Value::as_str).map(str::to_owned))
-          .filter(|symbol| Self::symbol(symbol).is_ok()).collect::<Vec<_>>();
-        eligible.sort(); eligible.dedup();
-        if eligible.is_empty() {
-            return Err(ContractError::Unsupported(format!("Binance Spot returned no active Spot pairs quoted in the linked account valuation currency {account_currency}")));
-        }
-        Ok(eligible)
+        Self::eligible_symbols(&payload, &account_currency)
     }
 
     async fn ensure_quote_streams(
@@ -324,9 +391,11 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
             return Err(ContractError::Unsupported("Binance Spot account stream accepts 1 to 100 instruments per subscription window".into()));
         }
         let key=(owner_uid.to_owned(),account_id.to_owned());
+        let now_ms=chrono::Utc::now().timestamp_millis();
         let mut streams=self.streams.lock().await;
         if let Some(existing)=streams.get(&key) {
             if !existing.task.is_finished() {
+                existing.last_requested_ms.store(now_ms,Ordering::Relaxed);
                 if binance_spot_subscription_changed(existing.symbols.borrow().as_slice(), &symbols) {
                     existing.symbols.send_replace(symbols);
                 }
@@ -338,8 +407,12 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
         let cache=self.quote_cache.clone();
         let owner=owner_uid.to_owned(); let account=account_id.to_owned();
         let base=self.base_url.clone();
-        let task=tokio::spawn(async move{Self::run_account_stream(owner,account,symbols_rx,cache,base).await;});
-        streams.insert(key,BinanceSpotStreamTask{symbols:symbols_tx,task});
+        let last_requested_ms=Arc::new(AtomicI64::new(now_ms));
+        let stream_liveness=last_requested_ms.clone();
+        let task=tokio::spawn(async move{
+            Self::run_account_stream(owner,account,symbols_rx,cache,base,stream_liveness).await;
+        });
+        streams.insert(key,BinanceSpotStreamTask{symbols:symbols_tx,last_requested_ms,task});
         let _ = account_currency;
         Ok(())
     }
@@ -369,46 +442,7 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
         let symbol = Self::symbol(instrument_id)?;
         let payload = self.get_json("/api/v3/exchangeInfo", &[("symbol", symbol.clone())]).await?;
         let market = Self::exchange_symbol(&payload, &symbol)?;
-        if market.get("status").and_then(serde_json::Value::as_str) != Some("TRADING")
-            || market.get("isSpotTradingAllowed").and_then(serde_json::Value::as_bool) != Some(true)
-        {
-            return Err(ContractError::Unsupported("Binance Spot market is not enabled for Spot trading".into()));
-        }
-        let base = market.get("baseAsset").and_then(serde_json::Value::as_str)
-            .ok_or_else(|| ContractError::Broker("Binance Spot base asset is missing".into()))?.to_owned();
-        let quote = market.get("quoteAsset").and_then(serde_json::Value::as_str)
-            .ok_or_else(|| ContractError::Broker("Binance Spot quote asset is missing".into()))?.to_owned();
-        if !quote.eq_ignore_ascii_case(&account_currency) {
-            return Err(ContractError::Unsupported("Binance Spot pair quote asset does not match the linked account valuation currency".into()));
-        }
-        let tick_size = Self::filter_decimal(&market, "PRICE_FILTER", "tickSize")?;
-        let lot_filter = market.get("filters").and_then(serde_json::Value::as_array)
-            .and_then(|filters| filters.iter().find(|filter| filter.get("filterType").and_then(serde_json::Value::as_str) == Some("LOT_SIZE")))
-            .ok_or_else(|| ContractError::Unsupported("Binance Spot LOT_SIZE filter is unavailable".into()))?;
-        let quantity_step = lot_filter.get("stepSize").and_then(serde_json::Value::as_str)
-            .and_then(|value| Decimal::from_str(value).ok())
-            .filter(|value| *value > Decimal::ZERO)
-            .ok_or_else(|| ContractError::Unsupported("Binance Spot LOT_SIZE.stepSize is invalid".into()))?;
-        let minimum_quantity = lot_filter.get("minQty").and_then(serde_json::Value::as_str)
-            .and_then(|value| Decimal::from_str(value).ok())
-            .filter(|value| *value > Decimal::ZERO)
-            .ok_or_else(|| ContractError::Unsupported("Binance Spot LOT_SIZE.minQty is invalid".into()))?;
-        let minimum_notional = market.get("filters").and_then(serde_json::Value::as_array)
-            .and_then(|filters| filters.iter().find(|filter| matches!(filter.get("filterType").and_then(serde_json::Value::as_str),Some("MIN_NOTIONAL"|"NOTIONAL"))))
-            .and_then(|filter| filter.get("minNotional").and_then(serde_json::Value::as_str))
-            .and_then(|value| Decimal::from_str(value).ok())
-            .filter(|value| *value >= Decimal::ZERO);
-        let spec = InstrumentSpec {
-            instrument_id: symbol.clone(), broker_id: "binance_spot".into(), venue_id: "binance_spot".into(),
-            broker_symbol: symbol, asset_class: crate::broker_contract::AssetClass::Crypto,
-            base_currency: Some(base), quote_currency: quote.clone(), settlement_currency: quote,
-            quantity_unit: crate::broker_contract::QuantityUnit::BaseUnits,
-            contract_multiplier: Decimal::ONE, tick_size, quantity_step, minimum_quantity,
-            minimum_notional, price_currency_to_account_rate: Decimal::ONE,
-            conversion_rate_observed_at_ms: chrono::Utc::now().timestamp_millis(),
-        };
-        spec.validate()?;
-        Ok(spec)
+        Self::normalize_instrument_spec(&market, &symbol, &account_currency)
     }
 
     async fn latest_quote(
@@ -478,6 +512,12 @@ mod tests {
     }
 
     #[test]
+    fn spot_stream_expires_after_two_minutes_without_scanner_refresh() {
+        assert!(!binance_spot_stream_is_idle(1_000, 121_000));
+        assert!(binance_spot_stream_is_idle(1_000, 121_001));
+    }
+
+    #[test]
     fn spot_subscription_updates_are_idempotent_and_reconnect_backoff_is_capped() {
         assert!(!binance_spot_subscription_changed(&["BTCUSDT".into()], &["BTCUSDT".into()]));
         assert!(binance_spot_subscription_changed(&["BTCUSDT".into()], &["BTCUSDT".into(), "ETHUSDT".into()]));
@@ -491,6 +531,40 @@ mod tests {
         let allowed=vec!["BTCUSDT".to_owned()];
         let stale=serde_json::json!({"data":{"s":"BTCUSDT","E":now-31_000,"b":"65000","a":"65001"}});
         assert!(BinanceSpotBrokerAdapter::parse_ticker_event(&stale,"account",&allowed).is_none());
+    }
+
+    #[test]
+    fn exchange_catalogue_is_scoped_to_spot_status_and_account_quote_currency() {
+        let payload=serde_json::json!({"symbols":[
+            {"symbol":"BTCUSDT","status":"TRADING","isSpotTradingAllowed":true,"quoteAsset":"USDT"},
+            {"symbol":"ETHUSDT","status":"BREAK","isSpotTradingAllowed":true,"quoteAsset":"USDT"},
+            {"symbol":"BNBUSDT","status":"TRADING","isSpotTradingAllowed":false,"quoteAsset":"USDT"},
+            {"symbol":"BTCFDUSD","status":"TRADING","isSpotTradingAllowed":true,"quoteAsset":"FDUSD"}
+        ]});
+        assert_eq!(BinanceSpotBrokerAdapter::eligible_symbols(&payload,"USDT").unwrap(),vec!["BTCUSDT"]);
+        assert!(BinanceSpotBrokerAdapter::eligible_symbols(&payload,"EUR").is_err());
+    }
+
+    #[test]
+    fn normalized_spot_spec_uses_exchange_filters_and_account_valuation_currency() {
+        let market=serde_json::json!({
+            "symbol":"BTCUSDT","status":"TRADING","isSpotTradingAllowed":true,
+            "baseAsset":"BTC","quoteAsset":"USDT","filters":[
+                {"filterType":"PRICE_FILTER","tickSize":"0.10"},
+                {"filterType":"LOT_SIZE","stepSize":"0.00001","minQty":"0.0001"},
+                {"filterType":"NOTIONAL","minNotional":"5.00"}
+            ]
+        });
+        let spec=BinanceSpotBrokerAdapter::normalize_instrument_spec(&market,"BTCUSDT","USDT").unwrap();
+        assert_eq!(spec.base_currency.as_deref(),Some("BTC"));
+        assert_eq!(spec.quote_currency,"USDT");
+        assert_eq!(spec.settlement_currency,"USDT");
+        assert_eq!(spec.tick_size,Decimal::new(10,2));
+        assert_eq!(spec.quantity_step,Decimal::new(1,5));
+        assert_eq!(spec.minimum_quantity,Decimal::new(1,4));
+        assert_eq!(spec.minimum_notional,Some(Decimal::new(500,2)));
+        assert_eq!(spec.price_currency_to_account_rate,Decimal::ONE);
+        assert!(BinanceSpotBrokerAdapter::normalize_instrument_spec(&market,"BTCUSDT","USD").is_err());
     }
 
     #[test]

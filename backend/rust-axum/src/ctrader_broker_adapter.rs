@@ -19,6 +19,58 @@ struct CTraderStreamTask {
     consumer: tokio::task::JoinHandle<()>,
 }
 
+fn reconcile_ctrader_account_subscriptions(
+    desired: &mut HashMap<String, (Vec<i64>, i64)>,
+    account_id: &str,
+    symbol_ids: Vec<i64>,
+    now_ms: i64,
+) -> Vec<(String, Vec<i64>, i64)> {
+    desired.retain(|_, (_, updated_at_ms)| now_ms.saturating_sub(*updated_at_ms) <= 120_000);
+    desired.insert(account_id.to_owned(), (symbol_ids, now_ms));
+    desired.iter().map(|(account, (symbols, updated_at_ms))|
+        (account.clone(), symbols.clone(), *updated_at_ms)
+    ).collect()
+}
+
+fn ctrader_stream_tasks_live(stream_finished: bool, consumer_finished: bool) -> bool {
+    !stream_finished && !consumer_finished
+}
+
+#[cfg(test)]
+mod account_stream_tests {
+    use super::{reconcile_ctrader_account_subscriptions, ctrader_stream_tasks_live};
+    use std::collections::HashMap;
+
+    #[test]
+    fn ctrader_subscriptions_update_and_expire_per_account_without_cross_talk() {
+        let mut desired = HashMap::new();
+        let first = reconcile_ctrader_account_subscriptions(&mut desired, "account-a", vec![11,12], 1_000);
+        assert_eq!(first.len(), 1);
+        let second = reconcile_ctrader_account_subscriptions(&mut desired, "account-b", vec![21], 2_000);
+        assert_eq!(second.len(), 2);
+        let updated = reconcile_ctrader_account_subscriptions(&mut desired, "account-a", vec![13], 3_000);
+        let by_account = updated.into_iter()
+            .map(|(account, symbols, updated_at_ms)| (account, (symbols, updated_at_ms)))
+            .collect::<HashMap<_, _>>();
+        assert_eq!(by_account["account-a"].0, vec![13]);
+        assert_eq!(by_account["account-b"].0, vec![21]);
+        let refreshed = reconcile_ctrader_account_subscriptions(&mut desired, "account-b", vec![21], 123_001);
+        let by_account = refreshed.into_iter()
+            .map(|(account, symbols, updated_at_ms)| (account, (symbols, updated_at_ms)))
+            .collect::<HashMap<_, _>>();
+        assert_eq!(by_account.len(), 1);
+        assert!(by_account.contains_key("account-b"));
+    }
+
+    #[test]
+    fn ctrader_restarts_when_either_stream_or_consumer_task_has_stopped() {
+        assert!(ctrader_stream_tasks_live(false, false));
+        assert!(!ctrader_stream_tasks_live(true, false));
+        assert!(!ctrader_stream_tasks_live(false, true));
+        assert!(!ctrader_stream_tasks_live(true, true));
+    }
+}
+
 pub struct CTraderBrokerAdapter {
     database: mongodb::Database,
     http_client: reqwest::Client,
@@ -182,10 +234,9 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         let mut streams=self.streams.lock().await;
         if let Some(existing)=streams.get_mut(&key){
             if !existing.stream.is_finished()&&!existing.consumer.is_finished(){
-                existing.desired.retain(|_,(_,updated)|now_ms.saturating_sub(*updated)<=120_000);
-                existing.desired.insert(account_id.to_owned(),(symbol_ids,now_ms));
-                let desired=existing.desired.iter().map(|(account,(symbols,updated))|
-                    (account.clone(),symbols.clone(),*updated)).collect::<Vec<_>>();
+                let desired = reconcile_ctrader_account_subscriptions(
+                    &mut existing.desired, account_id, symbol_ids, now_ms,
+                );
                 existing.symbols.send_replace(desired);
                 return Ok(());
             }
