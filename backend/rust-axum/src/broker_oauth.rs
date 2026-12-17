@@ -332,7 +332,7 @@ pub(crate) async fn ctrader_market_data_batch(
  let account_result=ctrader_receive_payload(&mut socket,2103).await?;
  let authorized_id=account_result.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64);
  if authorized_id!=Some(account_numeric){return Err(StatusCode::UNAUTHORIZED);}
- let mut results=Vec::with_capacity(requests.len()+usize::from(followup_event_type.is_some()));
+ let mut results=Vec::with_capacity(requests.len()+if followup_event_type.is_some(){1}else{0});
  for (index,(request_type,payload,response_type)) in requests.into_iter().enumerate(){
    let request=serde_json::json!({"clientMsgId":format!("funspot-market-{request_type}-{index}"),
      "payloadType":request_type,"payload":payload});
