@@ -967,3 +967,23 @@ body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
   cursor: pointer;
 }
 .qoin-backtest-open-mechanics:hover { border-color: #f0b90b; }
+
+
+/* Minimal Mechanics surface: instrument title, 3D field and persisted run log only. */
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-title span,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-header-outcome,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-backtest-trigger,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-chart-trigger,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-replay-timeline,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-replay-feature-trace,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal-header > div > span,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal-header p,
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-modal-foot {
+  display: none !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-vector-title {
+  justify-content: center !important;
+}
+#root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-persistent-backtests > header span {
+  display: none !important;
+}
