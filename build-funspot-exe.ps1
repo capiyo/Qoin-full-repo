@@ -27,6 +27,11 @@ if (-not (Test-Path $DesktopDir)) {
     Stop-Build "Tauri desktop project was not found at $DesktopDir"
 }
 
+$AppIcon = Join-Path $RepoRoot "frontend\assets\iconia.png"
+if (-not (Test-Path $AppIcon)) {
+    Stop-Build "The original Funspot icon was not found at $AppIcon"
+}
+
 $Branch = (& git -C $RepoRoot branch --show-current 2>$null)
 if ($LASTEXITCODE -ne 0) {
     Stop-Build "Git is required, and this folder must be a Git checkout."
