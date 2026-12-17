@@ -4228,3 +4228,37 @@ html, body, #root, #root * {
   font-size: 12px;
   font-weight: 600;
 }
+
+
+/* Desktop profile column shares the Binance dark workspace canvas.
+   Remove the legacy white canvas from the profile surface and its content. */
+@media (min-width: 1100px) {
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-profile-column {
+    background: #0B0E11 !important;
+    background-color: #0B0E11 !important;
+    background-image: none !important;
+    color: #EAECEF !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-profile-column > .desktop-profile-identity,
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-profile-column > .desktop-profile-details,
+  html[data-qoin-platform="desktop"] .qoin-workspace > .desktop-profile-column > .desktop-profile-details > div {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy strong,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details > div > strong {
+    color: #EAECEF !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy span,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-copy small,
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details > div > span {
+    color: #848E9C !important;
+  }
+  html[data-qoin-platform="desktop"] .desktop-profile-column .desktop-profile-details > div {
+    border-bottom-color: rgba(132, 142, 156, .16) !important;
+  }
+}
