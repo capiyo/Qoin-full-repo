@@ -345,13 +345,28 @@ def order_margin(broker_id: str, account_id: str, payload: dict):
     order_type_name = order.get("order_type", "market")
     if side not in ("buy", "sell"):
         raise ValueError("side must be buy or sell")
+    price = float(payload.get("reference_price", 0))
     if order_type_name == "limit":
         order_type = terminal.ORDER_TYPE_BUY_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_LIMIT
+        price = float(order.get("limit_price") or price)
     elif order_type_name == "stop":
         order_type = terminal.ORDER_TYPE_BUY_STOP if side == "buy" else terminal.ORDER_TYPE_SELL_STOP
-    else:
+        price = float(order.get("stop_price") or price)
+    elif order_type_name == "stop_limit":
+        order_type = terminal.ORDER_TYPE_BUY_STOP_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_STOP_LIMIT
+        stop_price = float(order.get("stop_price") or 0)
+        limit_price = float(order.get("limit_price") or 0)
+        if stop_price <= 0 or limit_price <= 0:
+            raise ValueError("stop-limit margin requires positive stop and limit prices")
+        if side == "buy" and limit_price >= stop_price:
+            raise ValueError("buy stop-limit execution price must be below its stop trigger")
+        if side == "sell" and limit_price <= stop_price:
+            raise ValueError("sell stop-limit execution price must be above its stop trigger")
+        price = limit_price
+    elif order_type_name == "market":
         order_type = terminal.ORDER_TYPE_BUY if side == "buy" else terminal.ORDER_TYPE_SELL
-    price = float(payload.get("reference_price", 0))
+    else:
+        raise ValueError("unsupported order type for margin estimation")
     volume = float(order.get("quantity", 0))
     if price <= 0 or volume <= 0:
         raise ValueError("positive reference price and quantity are required")
@@ -360,8 +375,6 @@ def order_margin(broker_id: str, account_id: str, payload: dict):
     quantity = Decimal(str(order.get("quantity")))
     if quantity < minimum or quantity > Decimal(str(info.volume_max)) or ((quantity - minimum) / step) != ((quantity - minimum) / step).to_integral_value():
         raise ValueError("quantity is outside broker volume limits or step")
-    if order_type_name == "stop_limit":
-        raise ValueError("MT5 stop-limit is not mapped by this bridge yet")
     margin = terminal.order_calc_margin(order_type, symbol, volume, price)
     if margin is None or margin < 0:
         raise RuntimeError("MT5 could not calculate required margin")
@@ -791,7 +804,7 @@ def order_status(broker_id: str, account_id: str, ticket: str):
             broker_id, account_id, client_id, ticket,
             order_state_name(terminal, order), order.state,
         )
-    history = terminal.history_orders_get(datetime.now(timezone.utc)-timedelta(days=90), datetime.now(timezone.utc))
+    history = terminal.history_orders_get(datetime.now(timezone.utc)-timedelta(days=3650), datetime.now(timezone.utc))
     if history:
         for order in history:
             if str(order.ticket) == str(ticket):
@@ -1141,7 +1154,11 @@ def close_position(broker_id: str, account_id: str, ticket: str, payload: dict):
         if not close_ticket:
             collection.update_one({"client_order_id": reservation_id}, {"$set": {"state": "unknown", "updated_at_ms": now_ms()}})
             raise RuntimeError("MT5 accepted position close without a ticket; reservation retained for reconciliation")
-        receipt = _receipt(broker_id, account_id, client_id, close_ticket, "accepted", result.retcode)
+        receipt = _receipt(
+            broker_id, account_id, client_id, close_ticket,
+            "partially_filled" if result.retcode == terminal.TRADE_RETCODE_DONE_PARTIAL else "accepted",
+            result.retcode,
+        )
         updated = collection.update_one(
             {"client_order_id": reservation_id, "state": "submitting"},
             {"$set": {"state": "accepted", "ticket": str(close_ticket), "receipt": receipt, "updated_at_ms": now_ms()}},
