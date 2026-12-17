@@ -17,6 +17,8 @@ export default function BrokerOAuthConnect() {
   {error?<p className="qoin-live-error" role="alert">{error}</p>:null}
   <div className="qoin-live-account-state" key="ig-session-v3">
    <strong>IG · Session v3</strong>
+   <span>{connections.some(connection=>connection.broker_id==="ig")?"Authorized":"Not connected"}</span>
+   {connections.some(connection=>connection.broker_id==="ig")?<><button type="button" className="qoin-live-review-button" disabled={!!busy} onClick={()=>void discover("ig")}>Refresh IG accounts</button><button type="button" className="qoin-live-review-button" disabled={!!busy} onClick={()=>void revoke("ig")}>Disconnect IG</button></>:null}
    <small>IG uses its official API-key and session-v3 login, not a Google OAuth redirect. Credentials are sent to the backend once; the password is not retained.</small>
    <form onSubmit={event=>{event.preventDefault();void connectIg();}}>
     <label>IG username<input autoComplete="username" value={igIdentifier} onChange={event=>setIgIdentifier(event.target.value)} required maxLength={30}/></label>
