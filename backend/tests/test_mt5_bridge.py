@@ -159,6 +159,15 @@ class FakeTerminal:
 
 
 class Mt5BridgeTests(unittest.TestCase):
+    def test_bridge_provider_allowlist_matches_supported_mt5_catalogue(self):
+        self.assertEqual(BRIDGE.SUPPORTED_BROKERS, {
+            "exness", "hfm", "xm", "fxpesa", "fxtm", "pepperstone",
+            "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets",
+            "ava_trade_kenya",
+        })
+        self.assertNotIn("oanda", BRIDGE.SUPPORTED_BROKERS)
+        self.assertNotIn("binance_spot", BRIDGE.SUPPORTED_BROKERS)
+
     def test_pending_order_modification_is_durable_and_preserves_unspecified_levels(self):
         terminal = FakeTerminal()
         order = SimpleNamespace(
