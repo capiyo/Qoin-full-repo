@@ -440,7 +440,14 @@ pub fn evaluate_adaptive_snapshot(
         let weights = softmax(&logits);
         for (offset, j) in active.iter().enumerate() {
             attention[i][*j] = weights[offset];
-            attended[i] += weights[offset] * values[*j].unwrap();
+            // Each coordinate sends a signed message to every other available
+            // coordinate. Positive learned relationships reinforce the message;
+            // negative relationships attenuate it. The NxN attention matrix
+            // controls how much of that relationship-adjusted message is received.
+            let relationship = learned[i][*j].clamp(-1.0, 1.0);
+            let coupling = (1.0 + config.relationship_strength * relationship)
+                .clamp(0.0, 2.0);
+            attended[i] += weights[offset] * values[*j].unwrap() * coupling;
         }
         attended[i] += row_value;
     }
@@ -582,6 +589,62 @@ mod tests {
         assert!(decision.attention.iter().all(|row| row.len() == 3));
         assert_eq!(decision.feature_names.len(), 3);
         assert!(decision.learned_relationships.iter().all(|row| row.len() == 3));
+    }
+
+    #[test]
+    fn learned_numeric_relationships_change_messages_across_the_full_vector() {
+        let (schema, template) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+
+        // Three jointly observed completed windows establish a strong positive
+        // relationship between order flow and rate spread.
+        for (index, value) in [-0.8_f64, 0.0, 0.8].into_iter().enumerate() {
+            let shift = index as i64 * ADAPTIVE_WINDOW_DURATION_MS;
+            let mut window = template.clone();
+            window.window_start_ms += shift;
+            window.event_time_cutoff_ms += shift;
+            for observation in &mut window.variables {
+                observation.event_time_ms += shift;
+                observation.available_at_ms += shift;
+                observation.value = Some(match observation.key.as_str() {
+                    "order_flow" | "rate_spread" => value,
+                    "session_momentum" => if index == 1 { -0.8 } else { 0.8 },
+                    _ => unreachable!(),
+                });
+                observation.quality = 1.0;
+            }
+            learner.observe_window(&schema, &window).unwrap();
+        }
+
+        let mut current = template;
+        current.window_start_ms += 3 * ADAPTIVE_WINDOW_DURATION_MS;
+        current.event_time_cutoff_ms += 3 * ADAPTIVE_WINDOW_DURATION_MS;
+        for observation in &mut current.variables {
+            observation.event_time_ms += 3 * ADAPTIVE_WINDOW_DURATION_MS;
+            observation.available_at_ms += 3 * ADAPTIVE_WINDOW_DURATION_MS;
+            observation.value = Some(match observation.key.as_str() {
+                "order_flow" | "rate_spread" => 0.5,
+                "session_momentum" => -0.4,
+                _ => unreachable!(),
+            });
+            observation.quality = 1.0;
+        }
+
+        let learned_decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &current, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        let untrained = AdaptiveRelationshipState::new(&schema).unwrap();
+        let untrained_decision = evaluate_adaptive_snapshot(
+            &schema, &untrained, &current, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+
+        assert!(learned_decision.learned_relationships[0][1] > 0.99);
+        assert_eq!(learned_decision.attention.len(), schema.variables.len());
+        assert!(learned_decision.attention.iter().all(|row| row.len() == schema.variables.len()));
+        assert!(
+            learned_decision.attended_features[0] > untrained_decision.attended_features[0],
+            "a learned positive relationship must reinforce the connected coordinate's message"
+        );
     }
 
     #[test]
