@@ -1397,7 +1397,7 @@ export function runQoinBinanceSpotStatePacedBacktest(input: QoinBinanceSpotState
 }
 
 export type QoinBacktestSession = {
-  session_id: string; provider: string; status: "queued" | "running" | "recovering" | "completed" | "failed";
+  session_id: string; provider: string; status: "queued" | "running" | "recovering" | "completed" | "failed" | "cancelled"; cancel_requested?: boolean;
   duration_minutes?: number; duration_ms: number; checkpoint_interval_ms: number; checkpoint_count: number;
   checkpoint_index: number; started_at_ms: number; next_checkpoint_at_ms: number;
   checkpoints: Array<{index:number;at_ms:number;historical_to_ms:number;status:string;run_id?:string;events_processed?:number;windows_processed?:number;simulated_fills?:number;net_pnl?:number;error?:string}>;
@@ -1415,6 +1415,9 @@ export async function getQoinBacktestSessions():Promise<{items:QoinBacktestSessi
 }
 export async function getQoinBacktestSession(sessionId:string):Promise<QoinBacktestSession> {
   return authenticatedQoinRequest("/api/v1/backtest/sessions/"+encodeURIComponent(sessionId));
+}
+export async function cancelQoinBacktestSession(sessionId:string):Promise<{session_id:string;status:string;cancel_requested:boolean}> {
+  return authenticatedQoinRequest("/api/v1/backtest/sessions/cancel",{method:"POST",body:JSON.stringify({session_id:sessionId})});
 }
 
 export type QoinDatasetManifest = {
