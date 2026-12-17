@@ -3087,7 +3087,6 @@ html, body, #root {
   }
   html[data-qoin-platform="desktop"] .qoin-workspace > .qoin-home-lists { display: none !important; }
   html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation { display: none !important; visibility: hidden !important; pointer-events: none !important; }
-  html[data-qoin-platform="desktop"] .desktop-header-navigation { display: none !important; }
 }
 .desktop-profile-identity { display:flex; align-items:center; gap:12px; min-width:0; }
 .desktop-profile-avatar { display:grid; place-items:center; flex:0 0 48px; width:48px; height:48px; overflow:hidden; border-radius:50%; background:var(--qoin-control); color:var(--qoin-blue); font-size:17px; font-weight:800; }
@@ -4264,59 +4263,29 @@ html, body, #root, #root * {
 }
 
 
-/* Tauri/web desktop must retain the same four-destination primary navigation.
-   The desktop layout previously hid the dock without rendering a replacement. */
+
+/* Desktop titlebar: app name, broker directory, search, notifications,
+   profile image and native window controls all share one row. */
 @media (min-width: 651px) {
-  html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation {
-    position: fixed !important;
-    z-index: 300 !important;
-    left: 50% !important;
-    right: auto !important;
-    bottom: 18px !important;
-    display: grid !important;
-    grid-template-columns: repeat(4, 48px) !important;
-    align-items: center !important;
-    justify-items: center !important;
-    gap: 8px !important;
-    width: max-content !important;
-    height: auto !important;
-    padding: 7px 10px !important;
-    border: 1px solid rgba(132, 142, 156, .22) !important;
-    border-radius: 999px !important;
-    background: rgba(17, 20, 24, .97) !important;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, .42) !important;
-    -webkit-backdrop-filter: blur(18px);
-    backdrop-filter: blur(18px);
-    opacity: 1 !important;
-    visibility: visible !important;
-    transform: translateX(-50%) !important;
-    pointer-events: auto !important;
+  .qoin-shell > .topbar { flex: 0 0 66px !important; height: 66px !important; }
+  .qoin-shell .topbar-main-row {
+    display: flex !important; align-items: center !important;
+    gap: clamp(9px, 1vw, 16px) !important;
+    width: 100% !important; min-width: 0 !important; height: 100% !important;
   }
-  html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation > .floating-nav-item {
-    display: grid !important;
-    visibility: visible !important;
-    opacity: 1 !important;
-    place-items: center !important;
-    width: 48px !important;
-    min-width: 48px !important;
-    height: 44px !important;
-    min-height: 44px !important;
-    padding: 0 !important;
-    border: 0 !important;
-    border-radius: 50% !important;
-    background: transparent !important;
-    color: #848E9C !important;
-    box-shadow: none !important;
+  .qoin-shell .topbar-main-row > .brand { flex: 0 0 auto !important; margin: 0 !important; white-space: nowrap !important; }
+  .qoin-shell .topbar-main-row > .header-broker-access {
+    display: flex !important; flex: 1 1 360px !important; width: auto !important;
+    max-width: min(42vw, 560px) !important; min-width: 150px !important;
+    height: 100% !important; overflow: hidden !important; gap: 9px !important;
   }
-  html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation > .floating-nav-item.active {
-    color: #F0B90B !important;
-    background: transparent !important;
-  }
-  html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation > .floating-nav-item > .floating-nav-icon {
-    display: block !important;
-    width: 23px !important;
-    height: 23px !important;
-    color: currentColor !important;
-    stroke: currentColor !important;
-  }
+  .qoin-shell .header-broker-count { flex: 0 0 auto !important; font-size: 9px !important; }
+  .qoin-shell .header-broker-names { display: flex !important; flex: 1 1 auto !important; min-width: 0 !important; overflow-x: auto !important; gap: clamp(9px, .9vw, 15px) !important; }
+  .qoin-shell .header-broker-names button { flex: 0 0 auto !important; width: auto !important; min-width: max-content !important; padding: 5px 0 !important; font-size: 10px !important; }
+  .qoin-shell .funspot-navbar-search { flex: 0 1 clamp(165px, 19vw, 250px) !important; width: clamp(165px, 19vw, 250px) !important; min-width: 145px !important; margin: 0 !important; }
+  .qoin-shell .topbar-right { display: flex !important; flex: 0 0 auto !important; align-items: center !important; gap: 9px !important; margin-left: auto !important; white-space: nowrap !important; }
+  .qoin-shell .header-notifications { flex: 0 0 34px !important; }
+  .qoin-shell .topbar-right > .avatar { flex: 0 0 34px !important; }
+  html[data-qoin-platform="desktop"] .qoin-shell > .floating-navigation { display: none !important; visibility: hidden !important; pointer-events: none !important; }
 }
+@media (max-width: 650px) { .qoin-shell .topbar-main-row > .header-broker-access { display: none !important; } }
