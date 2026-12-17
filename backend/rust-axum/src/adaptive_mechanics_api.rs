@@ -72,14 +72,64 @@ pub(super) async fn discover(
         &request.instrument,
         &request.provider_capabilities,
     ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-    let schema_value = serde_json::to_value(schema)
+    let schema_value = serde_json::to_value(&schema)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let schemas = state.database.collection::<Document>("adaptive_mechanics_schemas");
+    let schema_index = IndexModel::builder()
+        .keys(doc! {
+            "owner_uid": 1_i32,
+            "instrument_id": 1_i32,
+            "venue_id": 1_i32,
+            "schema_fingerprint": 1_i32,
+        })
+        .options(IndexOptions::builder().unique(true).build())
+        .build();
+    schemas.create_index(schema_index, None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let schema_document = mongodb::bson::to_document(&schema)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let schema_filter = doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+    };
+    schemas.replace_one(
+        schema_filter,
+        doc! {
+            "owner_uid": &owner_uid,
+            "instrument_id": &schema.instrument_id,
+            "venue_id": &schema.venue_id,
+            "schema_fingerprint": &schema.schema_fingerprint,
+            "schema_version": 3_i32,
+            "lifecycle_status": "discovered",
+            "schema": schema_document,
+            "discovered_at_ms": now_ms,
+            "updated_at_ms": now_ms,
+        },
+        Some(ReplaceOptions::builder().upsert(true).build()),
+    ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let runs = state.database.collection::<Document>("adaptive_mechanics_discovery_runs");
+    runs.insert_one(doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &schema.instrument_id,
+        "venue_id": &schema.venue_id,
+        "schema_fingerprint": &schema.schema_fingerprint,
+        "variable_count": schema.variables.len() as i64,
+        "discovery_mode": "provider_capability_instrument_intersection",
+        "discovered_at_ms": now_ms,
+    }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
     Ok(Json(json!({
         "owner_uid": owner_uid,
         "engine": "funspot-adaptive-mechanics-v1",
-        "schema_version": 2,
+        "schema_version": 3,
         "discovery_mode": "provider_capability_instrument_intersection",
-        "preview_only": true,
+        "preview_only": false,
+        "lifecycle_status": "discovered",
+        "persisted": true,
         "execution_authorized": false,
         "schema": schema_value
     })))
