@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import { QoinQueryProvider } from "../../../packages/cache/src/QueryProvider";
+import { WebQoinQueryProvider } from "../../../packages/cache/src/WebQueryProvider";
 import { webQoinPersister } from "../../../packages/cache/src/persistence/webPersister";
 import "./styles.css";
 import "./funspot-parity.css";
@@ -27,6 +27,6 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root element");
 createRoot(root).render(
   <React.StrictMode>
-    <QoinQueryProvider persister={webQoinPersister}><App /></QoinQueryProvider>
+    <WebQoinQueryProvider persister={webQoinPersister}><App /></WebQoinQueryProvider>
   </React.StrictMode>,
 );
