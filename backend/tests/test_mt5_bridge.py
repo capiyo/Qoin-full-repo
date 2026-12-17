@@ -267,6 +267,27 @@ class Mt5BridgeTests(unittest.TestCase):
                 })
         self.assertEqual(terminal.send_count, 1)
 
+    def test_stop_limit_pending_amendment_preserves_execution_limit_price(self):
+        terminal = FakeTerminal()
+        terminal.orders = [SimpleNamespace(
+            ticket=12345, symbol="EURUSD", state=0,
+            type=FakeTerminal.ORDER_TYPE_BUY_STOP_LIMIT,
+            price_open=1.1, price_stoplimit=1.095,
+            sl=1.09, tp=1.12, type_time=0, time_expiration=0,
+        )]
+        journal = FakeModificationCollection()
+        account = SimpleNamespace(login=77)
+        with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
+             patch.object(BRIDGE, "_client_id_for_ticket", return_value="client-order-1"), \
+             patch.object(BRIDGE, "order_modification_keys", return_value=journal):
+            BRIDGE.modify_order("hfm", "77", "12345", {
+                "idempotency_key":"modify-stoplimit-123", "stop_loss":"1.095",
+            })
+        self.assertEqual(terminal.send_count, 1)
+        self.assertEqual(terminal.request["action"], terminal.TRADE_ACTION_MODIFY)
+        self.assertEqual(terminal.request["price"], 1.1)
+        self.assertEqual(terminal.request["stoplimit"], 1.095)
+
     def test_pending_order_entry_price_amendment_is_tick_aligned_and_market_side_checked(self):
         terminal = FakeTerminal()
         terminal.orders = [SimpleNamespace(
