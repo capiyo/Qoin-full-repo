@@ -588,3 +588,9 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
   max-width: none !important;
   text-align: left !important;
 }
+
+#root .qoin-shell .qoin-workspace > .funspot-profile-page {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
