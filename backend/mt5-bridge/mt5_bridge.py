@@ -566,16 +566,18 @@ def modify_order(broker_id: str, account_id: str, ticket: str, payload: dict):
             if not valid_market_distance:
                 journal.update_one({"_id": reservation_id}, {"$set": {"status": "rejected", "updated_at_ms": now_ms()}})
                 raise ValueError("new pending entry price is on the wrong side of the live market or inside broker stop distance")
-        result = terminal.order_send({
+        modification_request = {
             "action": terminal.TRADE_ACTION_MODIFY,
             "order": int(ticket),
             "price": float(target_entry_price),
-            "stoplimit": float(stop_limit_price) if is_stop_limit else 0.0,
             "sl": float(stop_loss),
             "tp": float(take_profit),
             "type_time": order.type_time,
             "expiration": order.time_expiration,
-        })
+        }
+        if is_stop_limit:
+            modification_request["stoplimit"] = float(stop_limit_price)
+        result = terminal.order_send(modification_request)
         if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
             journal.update_one({"_id": reservation_id}, {"$set": {"status": "unknown", "updated_at_ms": now_ms()}})
             raise RuntimeError("MT5 order modification outcome is unconfirmed; reconcile before retry")
