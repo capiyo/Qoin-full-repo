@@ -1442,6 +1442,27 @@ fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
+                // Discover and refresh live quote coverage independently for each
+                // selected owner/broker/account. Unsupported adapters remain visible
+                // as unavailable; no global Finnhub symbol is treated as a broker
+                // account instrument or as an executable quote.
+                for account_document in &owner_account_documents {
+                    let broker_id = account_document.get_str("broker_id").unwrap_or_default()
+                        .trim().to_ascii_lowercase();
+                    let account_id = account_document.get_str("account_id").unwrap_or_default().trim();
+                    if broker_id.is_empty() || account_id.is_empty() { continue; }
+                    let (catalogue_count, quote_count) = refresh_broker_account_instrument_quotes(
+                        &state, &owner_uid, &broker_id, account_id,
+                    ).await;
+                    if catalogue_count > 0 {
+                        tracing::info!(
+                            owner_uid=%owner_uid, broker_id=%broker_id, account_id,
+                            catalogue_instruments=catalogue_count, fresh_quotes=quote_count,
+                            "refreshed selected broker account instrument catalogue and live quote coverage"
+                        );
+                    }
+                }
+
                 let market_checks: Collection<Document> =
                     state.database.collection("owner_opportunity_market_checks");
                 let broker_orders: Collection<Document> = state.database.collection("orders");
