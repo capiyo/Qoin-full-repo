@@ -180,10 +180,10 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
             item["adapter_registered"] = json!(registered);
             if registered {
                 item["execution_status"] = json!(match id.as_str() {
-                    "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "direct_api_unverified",
+                    "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "direct_api_unverified",
                     _ => "execution_adapter_registered",
                 });
-            } else if matches!(id.as_str(), "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
+            } else if matches!(id.as_str(), "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
                 item["execution_status"] = json!("direct_api_unverified");
             }
         }
@@ -247,7 +247,7 @@ mod tests {
             assert!(items.iter().any(|item| item["id"] == id));
         }
         let exness = items.iter().find(|item| item["id"] == "exness").unwrap();
-        assert_eq!(exness["execution_status"], "direct_api_unverified");
+        assert_eq!(exness["execution_status"], "native_api_limited");
         assert_eq!(exness["execution_ready"], false);
         assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
         for id in [
@@ -256,8 +256,7 @@ mod tests {
             "ava_trade_kenya",
         ] {
             let provider = items.iter().find(|item| item["id"] == id).unwrap();
-            // The MT5 bridge transport exists, but broker-specific account
-            // connectivity and trading authorization remain unverified.
+            // No native direct execution adapter is registered for these providers.
             assert_eq!(provider["execution_status"], "direct_api_unverified");
             assert_eq!(provider["execution_ready"], false);
         }
