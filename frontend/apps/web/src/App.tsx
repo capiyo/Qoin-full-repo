@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -1123,7 +1123,7 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [instrumentSearch, setInstrumentSearch] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
-  const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | null>(null);
+  const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | "settings" | null>(null);
   const [paymentInitialMode, setPaymentInitialMode] = useState<"deposit" | "withdraw">("deposit");
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
@@ -1133,7 +1133,7 @@ export default function App() {
   const [authCode, setAuthCode] = useState("");
   const [authCodeSent, setAuthCodeSent] = useState(false);
   const pendingAlgorithmRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
-  const pendingAccountPageRef = useRef<"profile" | "notifications" | "payments" | null>(null);
+  const pendingAccountPageRef = useRef<"profile" | "notifications" | "payments" | "settings" | null>(null);
   const pendingPaymentModeRef = useRef<"deposit" | "withdraw">("deposit");
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selected, setSelected] = useState<Instrument | null>(null);
@@ -1194,6 +1194,9 @@ export default function App() {
   const [notifications, setNotifications] = useState<QoinNotification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
+  const [tradingPreferences, setTradingPreferences] = useState<QoinTradingPreferences | null>(null);
+  const [tradingPreferencesStatus, setTradingPreferencesStatus] = useState("Open Settings to load your saved trading configuration.");
+  const [tradingPreferencesSaving, setTradingPreferencesSaving] = useState(false);
   const [, setNotificationsOpen] = useState(false);
   const previousActionRef = useRef<Record<string, string>>({});
   const notifiedEventIdsRef = useRef<Set<string>>(new Set());
@@ -1325,10 +1328,15 @@ export default function App() {
 
   function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; pendingPaymentModeRef.current = "deposit"; }
   function requireAuthentication(reason = "Sign in to access this private Funspot feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
-  function openAccountPage(page: "profile" | "notifications" | "payments", paymentMode: "deposit" | "withdraw" = "deposit") {
-    if (!qoinUser) { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "profile" ? "Sign in to view and manage your Funspot profile." : page === "payments" ? "Sign in to manage your Funspot wallet." : "Sign in to view private research notifications."); return; }
+  function openAccountPage(page: "profile" | "notifications" | "payments" | "settings", paymentMode: "deposit" | "withdraw" = "deposit") {
+    if (!qoinUser) { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "profile" ? "Sign in to view and manage your Funspot profile." : page === "payments" ? "Sign in to manage your Funspot wallet." : page === "settings" ? "Sign in to manage your trading settings." : "Sign in to view private research notifications."); return; }
     if (page === "payments") setPaymentInitialMode(paymentMode);
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
+    if (page === "settings") {
+      setTradingPreferencesStatus("Loading your saved trading settings…");
+      void getQoinTradingPreferences().then(saved => { setTradingPreferences(saved); setTradingPreferencesStatus("Settings loaded from your Funspot account."); })
+        .catch((error: unknown) => setTradingPreferencesStatus(error instanceof Error ? error.message : "Trading settings could not be loaded."));
+    }
   }
   function rememberCardMode(symbol: string, mode: InstrumentMode) {
     const next = { ...cardModesRef.current, [symbol]: mode };
@@ -1825,7 +1833,7 @@ export default function App() {
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>Archive</button>
           <button onClick={() => { setAccountOpen(false); setAccountPage(null); goToHomeSlide("Explore"); closeInstrument(); }}>News</button>
           {qoinUser ? <>
-            <button onClick={() => openAccountPage("profile")}>Profile</button>
+            <button onClick={() => openAccountPage("profile")}>Profile</button>\n            <button onClick={() => openAccountPage("settings")}>Settings</button>
             <button onClick={() => openAccountPage("notifications")}>Notifications <span>{unreadNotifications ? unreadNotifications : ""}</span></button>
             <button onClick={() => openAccountPage("payments")}>Wallet</button>
             <button onClick={() => openAccountPage("payments", "deposit")}>Deposit with M-Pesa</button>
@@ -1892,7 +1900,30 @@ export default function App() {
           </div> : <p className="account-page-status">{notificationPreferencesStatus}</p>}
           {notificationPreferences ? <p className="account-page-status">{notificationPreferencesStatus}</p> : null}
         </section>
-      </main> : accountPage === "notifications" ? <main className="qoin-account-page">
+      </main> : accountPage === "settings" ? <main className="qoin-account-page">
+          <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Trading settings</h1><p>Choose the accounts, instruments and learning phases used by the trading engine and scanner.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
+          {tradingPreferences ? <section className="account-page-card">
+            <div><h2>Authorized brokers</h2><p>Only connected accounts with trading authorization can be selected.</p></div>
+            <div className="account-preference-list">{headerBrokerAccounts.filter(account => account.status === "active" && account.trading_enabled).map(account => <label className="account-preference-row" key={account.broker_id + ":" + account.account_id}><span><strong>{account.broker_id}</strong><small>{account.account_name || account.account_id}</small></span><input type="checkbox" checked={tradingPreferences.selected_broker_ids.includes(account.broker_id)} onChange={event => setTradingPreferences(current => current ? {...current,selected_broker_ids:event.target.checked ? [...new Set([...current.selected_broker_ids,account.broker_id])] : current.selected_broker_ids.filter(id=>id!==account.broker_id)} : current)} /></label>)}</div>
+            {!headerBrokerAccounts.some(account => account.status === "active" && account.trading_enabled) ? <p className="account-page-status">Connect and authorize a broker before selecting it here.</p> : null}
+          </section> : null}
+          {tradingPreferences ? <section className="account-page-card">
+            <h2>Instruments</h2><p>Select the instruments the engine should use. Scanner discovery can optionally expand beyond this list.</p>
+            <div className="account-preference-list">{instruments.filter(item=>!item.demo).map(item=><label className="account-preference-row" key={item.engineVenue+":"+item.engineSymbol}><span><strong>{item.symbol}</strong><small>{item.name} · {item.market}</small></span><input type="checkbox" checked={tradingPreferences.selected_instruments.includes(item.engineSymbol)} onChange={event=>setTradingPreferences(current=>current?{...current,selected_instruments:event.target.checked?[...new Set([...current.selected_instruments,item.engineSymbol])]:current.selected_instruments.filter(symbol=>symbol!==item.engineSymbol)}:current)}/></label>)}</div>
+          </section> : null}
+          {tradingPreferences ? <section className="account-page-card">
+            <h2>Learning phases</h2><p>Each phase has its own duration. The total run duration is calculated from all phases.</p>
+            <div className="account-preference-list">{tradingPreferences.phase_durations_minutes.map((minutes,index)=><label className="account-preference-row" key={index}><span><strong>Phase {index+1}</strong><small>Duration in minutes</small></span><input type="number" min="1" max="720" value={minutes} onChange={event=>setTradingPreferences(current=>current?{...current,phase_durations_minutes:current.phase_durations_minutes.map((value,i)=>i===index?Number(event.target.value):value)}:current)}/><button className="secondary-button" type="button" disabled={tradingPreferences.phase_durations_minutes.length<=1} onClick={()=>setTradingPreferences(current=>current?{...current,phase_durations_minutes:current.phase_durations_minutes.filter((_,i)=>i!==index)}:current)}>Remove</button></label>)}</div>
+            <button className="secondary-button" type="button" disabled={tradingPreferences.phase_durations_minutes.length>=24} onClick={()=>setTradingPreferences(current=>current?{...current,phase_durations_minutes:[...current.phase_durations_minutes,10]}:current)}>Add phase</button>
+            <p className="account-page-status">Total duration: {tradingPreferences.phase_durations_minutes.reduce((sum,value)=>sum+value,0)} minutes · {tradingPreferences.phase_durations_minutes.length} phases</p>
+          </section> : null}
+          {tradingPreferences ? <section className="account-page-card">
+            <h2>Scanner</h2>
+            <label className="account-preference-row"><span><strong>Use scanner</strong><small>When enabled, scanner uses the selected brokers, instruments and phase durations.</small></span><input type="checkbox" checked={tradingPreferences.scanner_enabled} onChange={event=>setTradingPreferences(current=>current?{...current,scanner_enabled:event.target.checked}:current)}/></label>
+            <label className="account-preference-row"><span><strong>Instrument coverage</strong><small>Choose whether scanner can discover additional instruments.</small></span><select value={tradingPreferences.scanner_instrument_scope} onChange={event=>setTradingPreferences(current=>current?{...current,scanner_instrument_scope:event.target.value as "selected_only"|"discover_more"}:current)}><option value="selected_only">Only my selected instruments</option><option value="discover_more">Discover additional instruments</option></select></label>
+          </section> : null}
+          <section className="account-page-card"><div className="account-page-actions"><button className="primary-button" disabled={!tradingPreferences||tradingPreferencesSaving} onClick={()=>{if(!tradingPreferences)return;setTradingPreferencesSaving(true);setTradingPreferencesStatus("Saving settings to your account…");void saveQoinTradingPreferences(tradingPreferences).then(saved=>{setTradingPreferences(saved);setTradingPreferencesStatus("Trading settings saved to MongoDB.");}).catch((error:unknown)=>setTradingPreferencesStatus(error instanceof Error?error.message:"Could not save trading settings.")).finally(()=>setTradingPreferencesSaving(false));}}>{tradingPreferencesSaving?"Saving…":"Save trading settings"}</button></div><p className="account-page-status">{tradingPreferencesStatus}</p></section>
+        </main> : accountPage === "notifications" ? <main className="qoin-account-page">
         <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Notifications</h1><p>Research updates and important system events.</p></div><div className="account-page-actions"><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button><button className="primary-button" onClick={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}>Mark all read</button></div></div>
         <section className="account-page-card">
           <div className="row"><div><h2>Notification centre</h2><p>{unreadNotifications} unread · live engine events</p></div><button className="secondary-button" disabled>Push unavailable</button></div>
