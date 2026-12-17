@@ -60,6 +60,18 @@ cTrader does not use the generic form-POST token exchange or REST account-list e
 
 Set `ctrader_environment` to `demo` for demo accounts. cTrader account discovery uses its official JSON WebSocket messages (application auth 2100/2101, account list 2149/2150); it does not use a REST account endpoint. The cTrader OAuth exchange and account discovery are implemented, but cTrader execution, account snapshots, symbol metadata, pricing, margin, native protection and reconciliation are still not implemented and remain fail-closed. No provider-side revocation endpoint is configured; disconnect removes the local grant without claiming to revoke consent at Spotware.
 
+## IG session-v3
+
+IG's documented flow is not an authorization-code redirect. The user supplies their IG API key, username and password to the authenticated Funspot connection form. The backend sends them once to the official `POST /session` Version 3 endpoint over HTTPS, then encrypts the returned OAuth access/refresh tokens together with the API key and fixed live/demo API base URL. The password is not stored. Refresh uses IG's `POST /session/refresh-token` endpoint; disconnect calls `DELETE /session` before clearing the local grant.
+
+- Live API base: `https://api.ig.com/gateway/deal`
+- Demo API base: `https://demo-api.ig.com/gateway/deal`
+- Session creation: `POST /session`, header `Version: 3`, `X-IG-API-KEY`, JSON `identifier` and `password`.
+- Token refresh: `POST /session/refresh-token`, header `Version: 1`, `X-IG-API-KEY`, JSON `refresh_token`.
+- Account discovery: `GET /accounts`, header `Version: 1`, `X-IG-API-KEY`, and `Authorization: Bearer <access_token>`.
+
+IG session-v3 setup is available at `POST /api/v1/broker-oauth/ig/session`. The returned account list is persisted owner-scoped with `status=pending_verification` and `trading_enabled=false`. The registered IG adapter consumes the shared vault and verifies that the selected account is returned by IG and linked to the same Funspot owner. IG trading methods remain fail-closed until market metadata, account snapshots, pricing, margin, native protection and reconciliation are implemented and tested. API keys and passwords must never be committed to the repository or supplied as deployment-wide shared user credentials.
+
 ## API
 
 - `GET /api/v1/broker-oauth/start?broker_id=...` — authenticated; returns the provider authorization URL.
