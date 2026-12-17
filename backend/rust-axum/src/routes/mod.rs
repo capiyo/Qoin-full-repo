@@ -264,6 +264,7 @@ async fn refresh_broker_account_instrument_quotes(
                 }
                 let Ok(quote_document) = mongodb::bson::to_document(&quote) else { return (symbol, false); };
                 let Ok(spec_document) = mongodb::bson::to_document(&spec) else { return (symbol, false); };
+                let engine_symbol = format!("{}_{}", spec.broker_symbol, broker.to_ascii_uppercase());
                 let filter = doc! {
                     "owner_uid": &owner,
                     "broker_id": &broker,
@@ -275,6 +276,7 @@ async fn refresh_broker_account_instrument_quotes(
                     "broker_id": &broker,
                     "account_id": &account,
                     "instrument_id": &symbol,
+                    "engine_symbol": &engine_symbol,
                     "quote": quote_document,
                     "instrument_spec": spec_document,
                     "observed_at_ms": quote.observed_at_ms,
@@ -1637,24 +1639,29 @@ fn spawn_scanner_worker(state: AppState) {
                 // directional decisions; only existing fresh, quality-gated signals
                 // can enter the opportunity validation pipeline.
                 if instrument_scope == "discover_more" {
-                    let catalogues: Collection<Document> =
-                        state.database.collection("broker_account_instrument_catalogues");
+                    let account_quotes: Collection<Document> =
+                        state.database.collection("broker_account_market_quotes");
                     let mut discovered_symbols = HashSet::new();
                     for account_document in &owner_account_documents {
                         let broker_id = account_document.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
                         let account_id = account_document.get_str("account_id").unwrap_or_default().trim();
                         if broker_id.is_empty() || account_id.is_empty() { continue; }
-                        let catalogue = match catalogues.find_one(doc! {
+                        let mut quote_cursor = match account_quotes.find(doc! {
                             "owner_uid": &owner_uid,
                             "broker_id": &broker_id,
-                            "account_id": account_id
-                        }, None).await {
-                            Ok(Some(value)) => value,
-                            _ => continue,
+                            "account_id": account_id,
+                            "observed_at_ms": { "$gte": now_ms.saturating_sub(30_000_i64), "$lte": now_ms + 5_000_i64 }
+                        }, Some(FindOptions::builder().limit(2_000).build())).await {
+                            Ok(cursor) => cursor,
+                            Err(error) => {
+                                tracing::debug!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                                    account_id, "discovered account quote lookup failed");
+                                continue;
+                            }
                         };
-                        if let Ok(values) = catalogue.get_array("instruments") {
-                            for value in values {
-                                if let Some(symbol) = value.as_str() {
+                        if let Ok(quote_documents) = quote_cursor.try_collect::<Vec<Document>>().await {
+                            for quote_document in quote_documents {
+                                if let Ok(symbol) = quote_document.get_str("engine_symbol") {
                                     let symbol = symbol.trim();
                                     if !symbol.is_empty() {
                                         discovered_symbols.insert(symbol.to_ascii_uppercase());
