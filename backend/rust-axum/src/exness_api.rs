@@ -872,8 +872,8 @@ impl ExnessApiClient {
     }
 
     /// Moves funds between two accounts owned by this Exness client.
-    /// Exness only supports its own platform accounts here; MT4/MT5 accounts
-    /// are rejected by the provider and must never be treated as funded.
+    /// Exness only supports its own platform accounts here; third-party terminal
+    /// accounts are rejected by the provider and must never be treated as funded.
     pub async fn create_internal_transfer(
         &self,
         source_account: &str,
