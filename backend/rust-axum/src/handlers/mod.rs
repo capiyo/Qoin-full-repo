@@ -1799,9 +1799,30 @@ pub(crate) async fn submit_live_order(
             "dispatch_started":false
         })));
     }
-    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
-        Ok(uid) => uid,
-        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))),
+    // The scanner may enter this same guarded order pipeline only through a
+    // server-side service credential. This branch is confined to this handler;
+    // ordinary user requests still require the verified identity token.
+    let scanner_owner = headers.get("x-qoin-scanner-owner")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= 128);
+    let owner_uid = if let Some(scanner_owner) = scanner_owner {
+        let supplied = headers.get("x-qoin-scanner-worker")
+            .and_then(|value| value.to_str().ok()).unwrap_or("");
+        if s.auth_secret.len() < 32
+            || !constant_time_token_match(s.auth_secret.as_bytes(), supplied.as_bytes())
+        {
+            return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
+                "error":"scanner service authentication failed",
+                "dispatch_started":false
+            })));
+        }
+        scanner_owner.to_owned()
+    } else {
+        match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+            Ok(uid) => uid,
+            Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))),
+        }
     };
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable; order rejected","dispatch_started":false})));
