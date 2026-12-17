@@ -523,6 +523,11 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
 function PersistentBacktestsPane({ onOpenMechanics }: { onOpenMechanics?: (result: QoinStatePacedBacktestResult) => void }) {
   const [sessions, setSessions] = useState<QoinBacktestSession[]>([]);
   const [loadError, setLoadError] = useState("");
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     let active = true;
     const refresh = async () => {
@@ -543,9 +548,18 @@ function PersistentBacktestsPane({ onOpenMechanics }: { onOpenMechanics?: (resul
     {loadError ? <p role="status">{loadError}</p> : null}
     {sessions.length ? <ul>{sessions.map(session => {
       const latest = session.checkpoints?.[session.checkpoints.length - 1];
+      const active = ["queued", "running", "recovering"].includes(session.status);
+      const elapsedMs = Math.max(0, Math.min(session.duration_ms, clockNow - session.started_at_ms));
+      const remainingMs = active ? Math.max(0, session.duration_ms - elapsedMs) : 0;
+      const phase = Math.min(session.checkpoint_index + (active ? 1 : 0), session.checkpoint_count);
+      const formatDuration = (value: number) => {
+        const seconds = Math.floor(value / 1000);
+        return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+      };
       return <li key={session.session_id} data-status={session.status}>
         <div><strong>{session.provider.replaceAll("_", " ").toUpperCase()}</strong><span>{session.status.toUpperCase()}</span></div>
-        <small>{session.checkpoint_index}/{session.checkpoint_count} checkpoints · {latest?.simulated_fills ?? 0} simulated fills · started {formatTime(session.started_at_ms)}</small>
+        <small>Phase {phase}/{session.checkpoint_count} · {latest?.simulated_fills ?? 0} simulated fills · started {formatTime(session.started_at_ms)}</small>
+        <small className="qoin-backtest-session-timing" aria-label="Backtest timing">Elapsed {formatDuration(elapsedMs)} · Remaining {formatDuration(remainingMs)}</small>
         {session.error ? <small role="alert">{session.error}</small> : null}
         {session.latest_result ? <small>Latest run {session.latest_result.run.run_id} · {session.latest_result.events_processed.toLocaleString()} events</small> : null}
         {session.latest_result && session.latest_result.decisions.some(item => Boolean(item.adaptive_mechanics || item.vector_trace)) && onOpenMechanics
