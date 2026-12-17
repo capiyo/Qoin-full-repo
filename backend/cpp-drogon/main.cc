@@ -875,13 +875,6 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/mongo");
     }, {drogon::Post});
 
-    // Provider-backed historical streaming replay. Raw ticks are fetched in
-    // bounded pages by Axum and are never appended to the Mongo event archive.
-    drogon::app().registerHandler("/api/v1/backtest/state-paced/mt5-stream", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/mt5-stream");
-    }, {drogon::Post});
-
     // Exness Forex candle pages are fetched on demand and replayed in memory.
     drogon::app().registerHandler("/api/v1/backtest/state-paced/exness-stream", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
