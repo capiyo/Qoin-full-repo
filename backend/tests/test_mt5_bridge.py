@@ -101,6 +101,8 @@ class FakeTerminal:
     ORDER_TYPE_SELL_LIMIT = 3
     ORDER_TYPE_BUY_STOP = 4
     ORDER_TYPE_SELL_STOP = 5
+    ORDER_TYPE_BUY_STOP_LIMIT = 6
+    ORDER_TYPE_SELL_STOP_LIMIT = 7
     ORDER_TIME_GTC = 0
     ORDER_FILLING_FOK = 0
     ORDER_FILLING_IOC = 1
@@ -546,6 +548,38 @@ class Mt5MongoIdempotencyTests(unittest.TestCase):
             return BRIDGE.submit_order(
                 broker, account, payload if payload is not None else self.payload
             )
+
+    def test_stop_limit_orders_map_to_native_mt5_stoplimit_price(self):
+        terminal = FakeTerminal()
+        payload = copy.deepcopy(self.payload)
+        payload["order"].update({
+            "order_type": "stop_limit",
+            "stop_price": "105.0",
+            "limit_price": "104.5",
+        })
+        with patch.object(BRIDGE, "order_keys", return_value=self.collection), \
+             patch.object(BRIDGE, "account_for", return_value=(terminal, SimpleNamespace(login="123456", server="mock"))), \
+             patch.object(BRIDGE, "symbol_for", return_value=self.info):
+            receipt = BRIDGE.submit_order("hfm", "123456", payload)
+        self.assertEqual(receipt["status"], "accepted")
+        self.assertEqual(terminal.request["action"], terminal.TRADE_ACTION_PENDING)
+        self.assertEqual(terminal.request["type"], terminal.ORDER_TYPE_BUY_STOP_LIMIT)
+        self.assertEqual(terminal.request["price"], 105.0)
+        self.assertEqual(terminal.request["stoplimit"], 104.5)
+        self.assertEqual(terminal.send_count, 1)
+
+    def test_stop_limit_rejects_wrong_limit_side_before_broker_send(self):
+        terminal = FakeTerminal()
+        payload = copy.deepcopy(self.payload)
+        payload["order"].update({
+            "order_type": "stop_limit",
+            "stop_price": "105.0",
+            "limit_price": "105.5",
+        })
+        with self.assertRaisesRegex(ValueError, "below its stop trigger"):
+            self._submit(terminal, payload=payload)
+        self.assertEqual(terminal.send_count, 0)
+        self.assertEqual(self.collection.documents, {})
 
     def test_reservation_precedes_send_and_retry_never_sends_twice(self):
         terminal = FakeTerminal()
