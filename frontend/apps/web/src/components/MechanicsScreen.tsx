@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { getQoinBacktestSessions, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
@@ -745,14 +746,14 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
         <tbody>{visibleDecision.feature_trace.map(item=><tr key={item.name}><td>{item.name.replaceAll("_"," ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.normalized_value.toFixed(5)}</td><td>{item.directional_contribution == null ? "—" : item.directional_contribution.toFixed(5)}</td></tr>)}</tbody></table></div>
     </section> : null}
 
-    {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone="mechanics" style={getMechanicsModalOwnerStyle() as React.CSSProperties} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setChartOpen(false); }}>
+    {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone="mechanics" style={getMechanicsModalOwnerStyle() as CSSProperties} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setChartOpen(false); }}>
       <section className="qoin-chart-sheet" role="dialog" aria-modal="true" aria-label={name + " price chart"}>
         <header className="qoin-chart-sheet-header"><div><span>MARKET CHART</span><strong>{name}</strong></div><button type="button" onClick={() => setChartOpen(false)} aria-label="Close chart">×</button></header>
         <div className="qoin-chart-sheet-content"><TradingChart symbol={symbol} market={market} name={name} mode={historicalReplay ? "backtest" : "live"} /></div>
       </section>
     </div>, document.body) : null}
 
-    {activeDomain ? createPortal(<div className="qoin-vector-modal-backdrop" data-modal-zone="mechanics" style={getMechanicsModalOwnerStyle() as React.CSSProperties} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
+    {activeDomain ? createPortal(<div className="qoin-vector-modal-backdrop" data-modal-zone="mechanics" style={getMechanicsModalOwnerStyle() as CSSProperties} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>{activeDomain.feeders.length ? `Center vector plus ${activeDomain.feeders.length} defined feeders · each feeder connects to the center and other feeders.` : "No feeder definitions are currently published for this discovered variable."}</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
         <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? [] : undefined} />
