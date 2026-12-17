@@ -55,7 +55,8 @@ jobs:
         run: pnpm install --no-frozen-lockfile
       - name: Build Windows NSIS installer (.exe)
         if: runner.os == 'Windows'
-        run: pnpm build:desktop -- --bundles nsis
+        working-directory: frontend/apps/desktop
+        run: pnpm tauri:icons && pnpm exec tauri build --bundles nsis
       - name: Build native desktop bundle
         if: runner.os != 'Windows'
         run: pnpm build:desktop
