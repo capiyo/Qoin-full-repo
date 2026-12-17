@@ -1870,7 +1870,9 @@ pub(crate) async fn submit_live_order_for_owner(
         "owner_uid":&owner_uid,
         "desired_state":"running",
         "execution_enabled":true,
-        "execution_mode":"live"
+        "execution_mode":"live",
+        "lease_owner":{"$type":"string"},
+        "lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()}
     }, None).await {
         Ok(value) => value,
         Err(error) => {
