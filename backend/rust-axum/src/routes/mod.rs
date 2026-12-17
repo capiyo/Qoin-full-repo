@@ -141,8 +141,12 @@ async fn ingest_broker_account_quote_into_engine(
         crate::broker_contract::AssetClass::Forex => crate::market_instrument::MarketClass::Forex,
         crate::broker_contract::AssetClass::Equity => crate::market_instrument::MarketClass::Equity,
         crate::broker_contract::AssetClass::Etf => crate::market_instrument::MarketClass::Etf,
-        // Do not guess derivative terms or relabel CFDs/other contracts.
-        _ => return false,
+        crate::broker_contract::AssetClass::Commodity => crate::market_instrument::MarketClass::Commodity,
+        crate::broker_contract::AssetClass::Index => crate::market_instrument::MarketClass::Index,
+        crate::broker_contract::AssetClass::FixedIncome => crate::market_instrument::MarketClass::FixedIncome,
+        crate::broker_contract::AssetClass::Crypto => crate::market_instrument::MarketClass::CryptoSpot,
+        // Do not guess derivative terms or relabel unclassified contracts.
+        crate::broker_contract::AssetClass::Derivative | crate::broker_contract::AssetClass::Other => return false,
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
     if !broker_quote_is_fresh_at(quote.observed_at_ms, now_ms)
