@@ -426,25 +426,39 @@ impl BrokerAdapter for IgBrokerAdapter {
             if chunk.is_empty(){continue;}
             let epics=chunk.join(",");
             let payload=self.get_for_account(owner_uid,account_id,"/markets","2",
-                &[("epics",epics),("filter","SNAPSHOT_ONLY".to_owned())]).await?;
+                &[("epics",epics),("filter","ALL".to_owned())]).await?;
             let markets=payload.get("marketDetails").and_then(serde_json::Value::as_array)
                 .ok_or_else(||ContractError::Broker("IG batch market response omitted marketDetails".into()))?;
-            let mut cache=self.quote_cache.write().await;
+            let observed_now=chrono::Utc::now().timestamp_millis();
+            let mut market_entries=Vec::new();
+            let mut quote_entries=Vec::new();
             for market in markets{
                 let epic=market.get("instrument").and_then(|value|value.get("epic"))
                     .and_then(serde_json::Value::as_str)
                     .or_else(||market.get("epic").and_then(serde_json::Value::as_str));
                 let Some(epic)=epic else{continue;};
                 if !chunk.iter().any(|requested|requested==epic){continue;}
+                market_entries.push(((owner_uid.to_owned(),account_id.to_owned(),epic.to_owned()),
+                    (market.clone(),observed_now)));
                 let Some(snapshot)=market.get("snapshot") else{continue;};
                 let Some(bid)=Self::parse_price(snapshot.get("bid")) else{continue;};
                 let Some(ask)=Self::parse_price(snapshot.get("offer").or_else(||snapshot.get("ask"))) else{continue;};
                 let Some(observed_at_ms)=Self::snapshot_timestamp(snapshot) else{continue;};
                 if bid<=Decimal::ZERO||ask<bid{continue;}
-                cache.insert((owner_uid.to_owned(),account_id.to_owned(),epic.to_owned()),
+                quote_entries.push(((owner_uid.to_owned(),account_id.to_owned(),epic.to_owned()),
                     BrokerQuote{broker_id:"ig".into(),account_id:account_id.into(),
-                        instrument_id:epic.to_owned(),bid,ask,observed_at_ms});
-                received+=1;
+                        instrument_id:epic.to_owned(),bid,ask,observed_at_ms}));
+            }
+            if !market_entries.is_empty(){
+                let mut cache=self.market_cache.write().await;
+                for (key,value) in market_entries{cache.insert(key,value);}
+            }
+            if !quote_entries.is_empty(){
+                let mut cache=self.quote_cache.write().await;
+                for (key,quote) in quote_entries{
+                    cache.insert(key,quote);
+                    received+=1;
+                }
             }
         }
         if received==0{
