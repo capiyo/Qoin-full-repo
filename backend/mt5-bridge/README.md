@@ -1,6 +1,6 @@
 # Qoin MetaTrader 5 bridge
 
-This bridge is a provider-neutral execution/data agent for HFM, XM, FXPesa and FXTM.
+This bridge is the shared provider-neutral MT5 execution/data agent for Exness, HFM, XM, FXPesa, FXTM, Pepperstone, IC Markets, Windsor, INGOT, Admirals, FP Markets and AvaTrade MT5 accounts. A provider is usable only when its exact MT5 account is configured and verified.
 It runs on a Windows host with the MetaTrader 5 desktop terminal installed, logged
 in to exactly one configured broker account at a time. The Rust Qoin backend calls
 its HTTPS JSON contract; no broker password is stored in Qoin.
@@ -11,7 +11,7 @@ its HTTPS JSON contract; no broker password is stored in Qoin.
 - Remote binding requires a TLS certificate and private key.
 - Set `QOIN_MT5_BRIDGE_TOKEN` to a random secret of at least 32 characters.
 - Set `QOIN_MT5_ACCOUNT_MAP` to a JSON mapping of broker IDs to explicitly allowed
-  MT5 login IDs, e.g. `{"hfm":["123456"],"xm":["234567"]}`.
+  MT5 login IDs, e.g. `{"exness":["123456"],"hfm":["234567"]}`.
 - The active terminal login must match the requested account ID on every request.
 - Run one bridge process/terminal per account. Set `QOIN_MT5_TERMINAL_PATH` when more than one terminal is installed. MT5's Python API uses the active terminal session; it cannot safely multiplex unrelated terminal logins.
 - Configure `QOIN_MONGODB_URI` and `QOIN_MONGODB_DATABASE` on the bridge host.
@@ -38,7 +38,7 @@ $env:QOIN_MONGODB_URI = "<restricted-MongoDB-connection-URI>"
 $env:QOIN_MONGODB_DATABASE = "qoin"
 $env:QOIN_MT5_IDEMPOTENCY_COLLECTION = "mt5_order_idempotency"
 $env:QOIN_MT5_BRIDGE_TOKEN = "<random-32+-character-secret>"
-$env:QOIN_MT5_ACCOUNT_MAP = '{"hfm":["123456"]}'
+$env:QOIN_MT5_ACCOUNT_MAP = '{"exness":["123456"],"hfm":["234567"]}'
 $env:QOIN_MT5_TERMINAL_PATH = "C:\Program Files\MetaTrader 5\terminal64.exe"
 
 # Locate the old bridge journal first. The previous bridge used
@@ -59,10 +59,18 @@ The bridge requires a completed Mongo migration marker before reporting ready or
 
 For each provider, configure server-side Render secrets:
 
+- `QOIN_BROKER_EXNESS_API_TOKEN`, `QOIN_BROKER_EXNESS_ACCOUNT_IDS`, `QOIN_BROKER_EXNESS_BASE_URL`
 - `QOIN_BROKER_HFM_API_TOKEN`, `QOIN_BROKER_HFM_ACCOUNT_IDS`, `QOIN_BROKER_HFM_BASE_URL`
 - `QOIN_BROKER_XM_API_TOKEN`, `QOIN_BROKER_XM_ACCOUNT_IDS`, `QOIN_BROKER_XM_BASE_URL`
 - `QOIN_BROKER_FXPESA_API_TOKEN`, `QOIN_BROKER_FXPESA_ACCOUNT_IDS`, `QOIN_BROKER_FXPESA_BASE_URL`
 - `QOIN_BROKER_FXTM_API_TOKEN`, `QOIN_BROKER_FXTM_ACCOUNT_IDS`, `QOIN_BROKER_FXTM_BASE_URL`
+- `QOIN_BROKER_PEPPERSTONE_API_TOKEN`, `QOIN_BROKER_PEPPERSTONE_ACCOUNT_IDS`, `QOIN_BROKER_PEPPERSTONE_BASE_URL`
+- `QOIN_BROKER_IC_MARKETS_API_TOKEN`, `QOIN_BROKER_IC_MARKETS_ACCOUNT_IDS`, `QOIN_BROKER_IC_MARKETS_BASE_URL`
+- `QOIN_BROKER_WINDSOR_API_TOKEN`, `QOIN_BROKER_WINDSOR_ACCOUNT_IDS`, `QOIN_BROKER_WINDSOR_BASE_URL`
+- `QOIN_BROKER_INGOT_KE_API_TOKEN`, `QOIN_BROKER_INGOT_KE_ACCOUNT_IDS`, `QOIN_BROKER_INGOT_KE_BASE_URL`
+- `QOIN_BROKER_ADMIRALS_API_TOKEN`, `QOIN_BROKER_ADMIRALS_ACCOUNT_IDS`, `QOIN_BROKER_ADMIRALS_BASE_URL`
+- `QOIN_BROKER_FP_MARKETS_API_TOKEN`, `QOIN_BROKER_FP_MARKETS_ACCOUNT_IDS`, `QOIN_BROKER_FP_MARKETS_BASE_URL`
+- `QOIN_BROKER_AVA_TRADE_KENYA_API_TOKEN`, `QOIN_BROKER_AVA_TRADE_KENYA_ACCOUNT_IDS`, `QOIN_BROKER_AVA_TRADE_KENYA_BASE_URL`
 
 The base URL must be the bridge HTTPS origin. The API token is the same random
 bridge token. Configure only account IDs that have been explicitly approved and
@@ -96,13 +104,13 @@ Instrument volume, margin, fees and stop distances are checked per account.
 
 ## Connect the bridge to Qoin
 
-For an HFM test account, the bridge host must have `QOIN_MT5_ACCOUNT_MAP={"hfm":["123456789"]}` and a random `QOIN_MT5_BRIDGE_TOKEN`. In the Qoin Render `qoin-axum` service, set:
+For an Exness MT5 test account, the bridge host must have `QOIN_MT5_ACCOUNT_MAP={"exness":["123456789"]}` and a random `QOIN_MT5_BRIDGE_TOKEN`. In the Qoin Render `qoin-axum` service, set:
 
-- `QOIN_BROKER_HFM_API_TOKEN`: the exact same bridge token
-- `QOIN_BROKER_HFM_ACCOUNT_IDS`: `123456789`
-- `QOIN_BROKER_HFM_BASE_URL`: the bridge's public HTTPS origin
+- `QOIN_BROKER_EXNESS_API_TOKEN`: the exact same bridge token
+- `QOIN_BROKER_EXNESS_ACCOUNT_IDS`: `123456789`
+- `QOIN_BROKER_EXNESS_BASE_URL`: the bridge's public HTTPS origin
 
-Repeat with `XM`, `FXPESA`, or `FXTM` and their corresponding `QOIN_BROKER_<ID>_...` settings. The MT5 terminal must be logged into that exact broker account. The current Qoin environment supports one bridge URL/token per provider, so run one isolated bridge service per provider/account. Do not expose the bridge over plain HTTP to the public internet.
+Repeat with `Exness`, `HFM`, `XM`, `FXPESA`, `FXTM`, `Pepperstone`, `IC Markets`, `Windsor`, `INGOT`, `Admirals`, `FP Markets` or `AvaTrade` and their corresponding `QOIN_BROKER_<ID>_...` settings. The MT5 terminal must be logged into that exact broker account. The current Qoin environment supports one bridge URL/token per provider, so run one isolated bridge service per provider/account. Do not expose the bridge over plain HTTP to the public internet.
 
 
 ## Market data and backtesting
