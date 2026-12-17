@@ -1891,6 +1891,98 @@ pub async fn load_active_session_checkpoints(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn adaptive_position_records_preserve_variable_dimensions_without_padding() {
+        for dimensions in [3usize, 12] {
+            let fingerprint = format!("position-schema-{dimensions}");
+            let keys = (0..dimensions).map(|index| format!("feature_{index}")).collect::<Vec<_>>();
+            let values = (0..dimensions).map(|index| Some(index as f64 / 10.0)).collect::<Vec<_>>();
+            let contributions = (0..dimensions).map(|index| index as f64 / 100.0).collect::<Vec<_>>();
+            let window = DynamicPositionWindow {
+                schema_fingerprint: fingerprint.clone(),
+                dimension_count: dimensions,
+                feature_keys: keys,
+                feature_values: values,
+                directional_contributions: contributions,
+                window_start_ms: 1_000,
+                window_end_ms: 301_000,
+                observed_at_ms: 300_000,
+            };
+            let position = DynamicPositionRecord {
+                position_id: format!("position-{dimensions}"),
+                session_id: "session".to_owned(),
+                venue: "venue".to_owned(),
+                symbol: "instrument".to_owned(),
+                status: PositionStatus::Open,
+                side: PositionSide::Long,
+                execution_mode: "paper".to_owned(),
+                entry_price: 100.0,
+                last_mark_price: 101.0,
+                size: 0.5,
+                entry_score: 0.7,
+                schema_fingerprint: fingerprint,
+                entry_features: (0..dimensions).map(|index| index as f64).collect(),
+                entry_snapshot: vec![window],
+                opened_at_ms: 300_000,
+                stop_loss_bps: 50.0,
+                max_hold_ms: 60_000,
+                exit_price: None,
+                exit_snapshot: None,
+                exit_reason: None,
+                realized_pnl: None,
+                closed_at_ms: None,
+            };
+            assert!(position.validate());
+            assert_eq!(position.entry_features.len(), dimensions);
+            assert_eq!(position.entry_snapshot[0].dimension_count, dimensions);
+            let bson = mongodb::bson::to_document(&position).unwrap();
+            let restored: DynamicPositionRecord = mongodb::bson::from_document(bson).unwrap();
+            assert_eq!(restored, position);
+        }
+    }
+
+    #[test]
+    fn adaptive_position_rejects_mixed_schema_or_dimension_snapshots() {
+        let window = DynamicPositionWindow {
+            schema_fingerprint: "schema-a".to_owned(),
+            dimension_count: 2,
+            feature_keys: vec!["a".to_owned(), "b".to_owned()],
+            feature_values: vec![Some(1.0), Some(2.0)],
+            directional_contributions: vec![0.1, -0.2],
+            window_start_ms: 0,
+            window_end_ms: 300_000,
+            observed_at_ms: 10,
+        };
+        let position = DynamicPositionRecord {
+            position_id: "position".to_owned(),
+            session_id: "session".to_owned(),
+            venue: "venue".to_owned(),
+            symbol: "symbol".to_owned(),
+            status: PositionStatus::Open,
+            side: PositionSide::Long,
+            execution_mode: "paper".to_owned(),
+            entry_price: 100.0,
+            last_mark_price: 100.0,
+            size: 1.0,
+            entry_score: 0.5,
+            schema_fingerprint: "schema-a".to_owned(),
+            entry_features: vec![1.0, 2.0],
+            entry_snapshot: vec![window],
+            opened_at_ms: 10,
+            stop_loss_bps: 50.0,
+            max_hold_ms: 60_000,
+            exit_price: None,
+            exit_snapshot: None,
+            exit_reason: None,
+            realized_pnl: None,
+            closed_at_ms: None,
+        };
+        assert!(position.validate());
+        let mut invalid = position.clone();
+        invalid.schema_fingerprint = "schema-b".to_owned();
+        assert!(!invalid.validate());
+    }
+
     fn summary(start: i64, valid: bool) -> V1WindowSummary {
         WindowSummary {
             schema_version: WINDOW_SCHEMA_VERSION,
