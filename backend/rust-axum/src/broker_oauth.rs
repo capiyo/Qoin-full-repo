@@ -285,9 +285,9 @@ fn ctrader_scope_allows(scope:Option<&serde_json::Value>,require_trade_scope:boo
  if require_trade_scope{trade}else{trade||view}
 }
 
-/// Perform a bounded batch of read-only cTrader Open API requests on one
-/// authenticated account WebSocket. This avoids opening a connection per symbol
-/// metadata field while retaining strict owner/account/token validation.
+/// Perform a bounded batch of account-scoped cTrader Open API requests on one
+/// authenticated account WebSocket. Mutation callers must explicitly require
+/// SCOPE_TRADE; read-only callers may use either view or trade permission.
 pub(crate) async fn ctrader_market_data_batch(
  database:&mongodb::Database,
  http_client:&reqwest::Client,
@@ -741,7 +741,7 @@ pub(crate) async fn discover_accounts(State(s):State<AppState>,headers:HeaderMap
 mod ctrader_scope_tests {
  use super::ctrader_scope_allows;
  #[test]
- fn cTrader_trade_requests_reject_view_only_and_unknown_scopes(){
+ fn ctrader_trade_requests_reject_view_only_and_unknown_scopes(){
   let view=serde_json::json!("SCOPE_VIEW");
   let trade=serde_json::json!("SCOPE_TRADE");
   let unknown=serde_json::json!("SCOPE_NONE");
