@@ -182,6 +182,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         let mut streams=self.streams.lock().await;
         if let Some(existing)=streams.get_mut(&key){
             if !existing.stream.is_finished()&&!existing.consumer.is_finished(){
+                existing.desired.retain(|_,(_,updated)|now_ms.saturating_sub(*updated)<=120_000);
                 existing.desired.insert(account_id.to_owned(),(symbol_ids,now_ms));
                 let desired=existing.desired.iter().map(|(account,(symbols,updated))|
                     (account.clone(),symbols.clone(),*updated)).collect::<Vec<_>>();
