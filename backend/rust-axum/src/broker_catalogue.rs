@@ -82,14 +82,12 @@ pub fn catalogue() -> Value {
         "adapter_registered": false,
         "published_minimum_deposit": match *id { "hfm" => "No account minimum stated for Cent/Premium; payment rail minimum unconfirmed", "xm" => "$5 (published estimate; confirm current account/payment method)", "exness" => "$10 (published estimate; confirm current account/payment method)", "fxpesa" => "Around $10 (published estimate; confirm current account/payment method)", "fxtm" => "$30 (published estimate; confirm current account/payment method)", _ => "Not verified" },
         "kes_200_funding_status": match *id { "hfm" => "payment_minimum_unconfirmed", "xm" | "exness" | "fxpesa" | "fxtm" => "above_kes_200_target", _ => "not_verified" },
-        "note": if matches!(*id, "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
+        "note": if matches!(*id, "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
             "Shared MT5 bridge adapter is implemented. It registers only with a configured HTTPS bridge, bearer token and account allowlist; provider/account conformance is still required."
         } else if *id == "ig" {
             "Official IG session-v3 token connection, encrypted token refresh, account discovery and owner-scoped authorization are implemented. Trading remains fail-closed pending native market, margin, protection and reconciliation conformance."
         } else if *id == "ctrader" {
             "Official cTrader OAuth authorization, token refresh, JSON WebSocket account discovery and owner-scoped trading-scope verification are implemented. Trading remains fail-closed pending native account, symbol, quote, margin, protection and reconciliation conformance."
-        } else if *id == "exness" {
-            "Native Exness adapter supports signed account/instrument reads, account-scoped live tick streaming, quote ingestion into the shared state-paced engine, and risk-checked market orders with native attached stops. Live dispatch remains locked behind operator release, wallet, account, risk and kill-switch gates."
         } else if *id == "binance_spot" {
             "Historical Spot aggregate trades stream on demand through the shared Qoin state-paced engine and fully funded long-only cash simulator. This is not a live order adapter."
         } else if *id == "binance_usdm" {
