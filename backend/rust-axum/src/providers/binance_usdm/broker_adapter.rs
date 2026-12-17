@@ -221,9 +221,16 @@ impl BinanceUsdmBrokerAdapter {
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.parse::<u64>().ok())
                 .unwrap_or(1);
-            let body = response.text().await
+            const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+            if response.content_length().is_some_and(|length| length > MAX_RESPONSE_BYTES as u64) {
+                return Err(ContractError::Broker("Binance USD-M response exceeded the size limit".into()));
+            }
+            let body = response.bytes().await
                 .map_err(|_| ContractError::Broker("Binance USD-M response body could not be read".into()))?;
-            let payload: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            if body.len() > MAX_RESPONSE_BYTES {
+                return Err(ContractError::Broker("Binance USD-M response exceeded the size limit".into()));
+            }
+            let payload: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
             if status.is_success() {
                 return Ok(payload);
             }
