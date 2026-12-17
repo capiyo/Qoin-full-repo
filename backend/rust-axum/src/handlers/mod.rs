@@ -5166,7 +5166,6 @@ pub(crate) async fn get_market_provider_health(
         "binance_coinm" => Some("binance-coinm-market"),
         "binance_options" => Some("binance-options-market"),
         "exness" => Some("exness-quotes"),
-        "hfm" | "xm" | "fxpesa" | "fxtm" => Some("mt5-quotes"),
         _ => None,
     };
     let worker_lease = if let Some(key) = worker_key {
@@ -5251,19 +5250,6 @@ pub(crate) async fn get_market_provider_health(
 }
 
 pub(crate) async fn backfill_binance_derivatives(
-    State(_state): State<AppState>,
-    _headers: HeaderMap,
-) -> impl IntoResponse {
-    (
-        StatusCode::GONE,
-        Json(serde_json::json!({
-            "error":"Historical backfill/import is disabled. Backtests stream provider history on demand and MongoDB stores compact run metadata only.",
-            "raw_market_history_persisted":false
-        })),
-    )
-}
-
-pub(crate) async fn backfill_mt5_ticks(
     State(_state): State<AppState>,
     _headers: HeaderMap,
 ) -> impl IntoResponse {
@@ -5496,7 +5482,7 @@ pub(crate) async fn get_market_data_candles(
         "symbol":symbol,"venue":q.venue,"interval":interval,"source":"qoin_historical_only_events",
         "event_count":events.len(),"bar_count":items.len(),"first_event_ts_ms":first_event_ts_ms,
         "last_event_ts_ms":last_event_ts_ms,"truncated":truncated,"items":items,
-        "volume_note":"Volume sums provider event sizes for trade events only; MT5 volume may be broker tick volume. Book midpoint events contribute price but no volume."
+        "volume_note":"Volume sums provider event sizes for trade events only. Book midpoint events contribute price but no volume."
     })))
 }
 
@@ -5628,7 +5614,6 @@ pub(crate) async fn run_mongo_state_paced_backtest(
             "error":"MongoDB historical-event backtesting is disabled. Historical runs must use an on-demand provider stream; MongoDB stores compact run metadata only.",
             "supported_stream_routes":[
                 "/api/v1/backtest/state-paced/exness-stream",
-                "/api/v1/backtest/state-paced/mt5-stream",
                 "/api/v1/backtest/state-paced/binance-usdm-stream"
             ],
             "raw_market_history_persisted":false
@@ -7696,202 +7681,6 @@ pub(crate) async fn submit_market_instrument_definition(
 /// discovers its available instruments, and reconnects with bounded backoff.
 
 
-/// Poll MT5 bridge quotes into the normalized live market-event stream.
-/// Each broker account discovers its own instrument universe unless an explicit
-/// allowlist is configured; account balances never enter this public market-data path.
-pub(crate) async fn spawn_mt5_stream(
-    axum_addr: String,
-    environment: Arc<crate::broker_env::BrokerEnvironment>,
-) {
-    let symbols = env::var("QOIN_MT5_STREAM_SYMBOLS").unwrap_or_default()
-        .split(',').map(str::trim).filter(|value| !value.is_empty())
-        .map(str::to_ascii_uppercase).collect::<Vec<_>>();
-    let max_symbols = env::var("QOIN_MT5_MAX_SYMBOLS").ok()
-        .and_then(|value| value.parse::<usize>().ok()).unwrap_or(100).clamp(1, 5_000);
-    if symbols.is_empty() {
-        tracing::info!(max_symbols, "MT5 market stream will discover and subscribe to available account instruments");
-    }
-    let interval_ms = env::var("QOIN_MT5_STREAM_INTERVAL_MS").ok()
-        .and_then(|value| value.parse::<u64>().ok()).unwrap_or(1000).clamp(250, 10_000);
-    let endpoint = format!("http://{axum_addr}/internal/events");
-    let registry_endpoint = format!("http://{axum_addr}/internal/instrument-definitions");
-    let http = reqwest::Client::new();
-    let mut account_tasks = tokio::task::JoinSet::new();
-    for broker_id in ["hfm", "xm", "fxpesa", "fxtm"] {
-        let Some(credentials) = environment.credentials(broker_id) else { continue; };
-        for account_id in credentials.account_ids().to_vec() {
-            let adapter = Arc::new(crate::broker_mt5_bridge::Mt5BridgeAdapter::new(broker_id, environment.clone()));
-            let stream_symbols = symbols.clone();
-            let stream_endpoint = endpoint.clone();
-            let stream_registry_endpoint = registry_endpoint.clone();
-            let stream_http = http.clone();
-            let stream_account_id = account_id.clone();
-            let stream_broker_id = broker_id;
-            account_tasks.spawn(async move {
-                let mut available_symbols = std::collections::HashMap::<String, String>::new();
-                let mut selected_symbols = Vec::<String>::new();
-                let mut last_discovery = None::<tokio::time::Instant>;
-                let mut discovery_backoff = 5_u64;
-                let mut quote_failures = 0_u32;
-                loop {
-                    let refresh = last_discovery.is_none_or(|last| last.elapsed() >= Duration::from_secs(300))
-                        || selected_symbols.is_empty();
-                    if refresh {
-                        match adapter.list_symbols("qoin-market-data-worker", &stream_account_id).await {
-                            Ok(values) => {
-                                available_symbols = values.into_iter().map(|value| (value.to_ascii_uppercase(), value)).collect();
-                                selected_symbols = if stream_symbols.is_empty() {
-                                    available_symbols.values().cloned().collect::<Vec<_>>()
-                                } else {
-                                    stream_symbols.iter()
-                                        .filter_map(|symbol| available_symbols.get(symbol).cloned()).collect::<Vec<_>>()
-                                };
-                                selected_symbols.sort_by(|left, right| left.to_ascii_uppercase().cmp(&right.to_ascii_uppercase()));
-                                selected_symbols.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
-                                if selected_symbols.len() > max_symbols {
-                                    tracing::warn!(broker_id=stream_broker_id, account_id=%stream_account_id,
-                                        discovered=selected_symbols.len(), configured_limit=max_symbols,
-                                        "MT5 account instrument universe exceeds configured polling limit; excess symbols remain unsubscribed");
-                                    selected_symbols.truncate(max_symbols);
-                                }
-                                // Register only instruments whose broker specification supports
-                                // a truthful canonical Forex or Equity definition. MT5 CFD/other
-                                // contracts without expiry/underlying metadata are not mislabeled
-                                // as listed derivatives.
-                                for symbol in &selected_symbols {
-                                    match adapter.instrument_spec("qoin-market-data-worker", &stream_account_id, symbol).await {
-                                        Ok(spec) => {
-                                            let market_class = match spec.asset_class {
-                                                crate::broker_contract::AssetClass::Forex => Some(crate::market_instrument::MarketClass::Forex),
-                                                crate::broker_contract::AssetClass::Equity => Some(crate::market_instrument::MarketClass::Equity),
-                                                crate::broker_contract::AssetClass::Etf => Some(crate::market_instrument::MarketClass::Etf),
-                                                _ => None,
-                                            };
-                                            if let Some(market_class) = market_class {
-                                                let native_symbol = format!("{}_{}", symbol, stream_broker_id.to_ascii_uppercase());
-                                                let definition = crate::market_instrument::InstrumentDefinition {
-                                                    instrument_id: format!("mt5:{}:{}", stream_broker_id, symbol.to_ascii_uppercase()),
-                                                    market_class,
-                                                    venue_id: stream_broker_id.to_owned(),
-                                                    native_symbol,
-                                                    underlying_instrument_id: None,
-                                                    base_currency: spec.base_currency.clone(),
-                                                    quote_currency: spec.quote_currency.clone(),
-                                                    settlement_currency: spec.settlement_currency.clone(),
-                                                    contract_multiplier: spec.contract_multiplier,
-                                                    tick_size: spec.tick_size,
-                                                    quantity_step: spec.quantity_step,
-                                                    expiry_ts_ms: None,
-                                                    strike_price: None,
-                                                    option_right: None,
-                                                    settlement_type: None,
-                                                };
-                                                submit_market_instrument_definition(
-                                                    &stream_http, &stream_registry_endpoint, &definition, stream_broker_id,
-                                                ).await;
-                                            }
-                                        }
-                                        Err(error) => tracing::debug!(broker_id=stream_broker_id, account_id=%stream_account_id,
-                                            symbol, error=%error, "MT5 instrument specification unavailable during registry refresh"),
-                                    }
-                                }
-                                last_discovery = Some(tokio::time::Instant::now());
-                                discovery_backoff = 5;
-                                if selected_symbols.is_empty() {
-                                    tracing::warn!(broker_id=stream_broker_id,account_id=%stream_account_id,
-                                        "no configured MT5 stream symbols are available on this account");
-                                    tokio::time::sleep(Duration::from_secs(60)).await;
-                                    last_discovery = None;
-                                    continue;
-                                }
-                            }
-                            Err(error) => {
-                                tracing::warn!(broker_id=stream_broker_id,account_id=%stream_account_id,
-                                    error=%error,retry_seconds=discovery_backoff,"MT5 symbol discovery failed");
-                                tokio::time::sleep(Duration::from_secs(discovery_backoff)).await;
-                                discovery_backoff = (discovery_backoff * 2).min(60);
-                                continue;
-                            }
-                        }
-                    }
-                    for symbol in &selected_symbols {
-                        match adapter.latest_quote("qoin-market-data-worker", &stream_account_id, symbol).await {
-                            Ok(quote) => {
-                                quote_failures = 0;
-                                let bid = quote.bid.to_string().parse::<f64>().unwrap_or(0.0);
-                                let ask = quote.ask.to_string().parse::<f64>().unwrap_or(0.0);
-                                let midpoint = (bid + ask) / 2.0;
-                                let depth = adapter.market_depth("qoin-market-data-worker", &stream_account_id, symbol).await.ok();
-                                let sum_depth = |side: &str| -> Option<f64> {
-                                    depth.as_ref()?.get(side)?.as_array().map(|levels| levels.iter()
-                                        .filter_map(|level| level.as_array().and_then(|pair| stream_number(pair.get(1))))
-                                        .filter(|quantity| *quantity > 0.0).sum::<f64>())
-                                };
-                                let bid_depth = depth.as_ref().filter(|value| value.get("supported").and_then(|v|v.as_bool())==Some(true))
-                                    .and_then(|_|sum_depth("bids"));
-                                let ask_depth = depth.as_ref().filter(|value| value.get("supported").and_then(|v|v.as_bool())==Some(true))
-                                    .and_then(|_|sum_depth("asks"));
-                                let depth_ts = depth.as_ref().and_then(|value|value.get("observed_at_ms").and_then(|v|v.as_i64()))
-                                    .unwrap_or(quote.observed_at_ms);
-                                let event = MarketEvent {
-                                    event_id: format!("mt5_quote:{}:{}:{}:{}:{}:{}", stream_broker_id, symbol, quote.observed_at_ms, depth_ts, bid, ask),
-                                    venue: stream_broker_id.into(),
-                                    symbol: format!("{}_{}", symbol, stream_broker_id.to_ascii_uppercase()),
-                                    event_type: "book".into(),
-                                    ts_ms: quote.observed_at_ms,
-                                    price: Some(midpoint), size: None, side: None,
-                                    bid: Some(bid), ask: Some(ask),
-                                    bid_size: bid_depth, ask_size: ask_depth, funding_rate: None,
-                                    open_interest: None, liquidation_side: None,
-                                };
-                                if validate_event(&event).is_ok() {
-                                    submit_market_event(&stream_http, &stream_endpoint, &event, stream_broker_id).await;
-                                }
-                                if let Ok(tick)=adapter.latest_market_tick("qoin-market-data-worker",&stream_account_id,symbol).await {
-                                    let tick_ts=tick.get("time_msc").and_then(|v|v.as_i64()).unwrap_or(quote.observed_at_ms);
-                                    let last=stream_number(tick.get("last"));
-                                    let volume=stream_number(tick.get("volume_real")).filter(|v|*v>0.0)
-                                        .or_else(||stream_number(tick.get("volume")).filter(|v|*v>0.0));
-                                    let side=tick.get("side").and_then(|v|v.as_str()).filter(|v|matches!(*v,"buy"|"sell"));
-                                    if let (Some(price),Some(size))=(last,volume) {
-                                        if price>0.0&&size>0.0 {
-                                            let trade=MarketEvent{
-                                                event_id:format!("mt5_trade:{}:{}:{}:{}:{}:{}",stream_broker_id,symbol,tick_ts,
-                                                    tick.get("flags").map(|v|v.to_string()).unwrap_or_default(),price,size),
-                                                venue:stream_broker_id.into(),
-                                                symbol:format!("{}_{}",symbol,stream_broker_id.to_ascii_uppercase()),
-                                                event_type:"trade".into(),ts_ms:tick_ts,price:Some(price),size:Some(size),
-                                                side:side.map(str::to_owned),bid:None,ask:None,bid_size:None,ask_size:None,
-                                                funding_rate:None,open_interest:None,liquidation_side:None,
-                                            };
-                                            if validate_event(&trade).is_ok(){
-                                                submit_market_event(&stream_http,&stream_endpoint,&trade,stream_broker_id).await;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Err(error) => {
-                                quote_failures += 1;
-                                tracing::debug!(broker_id=stream_broker_id,account_id=%stream_account_id,symbol,error=%error,"MT5 quote poll failed");
-                            }
-                        }
-                    }
-                    if quote_failures >= 5 {
-                        last_discovery = None;
-                    }
-                    tokio::time::sleep(Duration::from_millis(interval_ms)).await;
-                }
-            });
-        }
-    }
-    while let Some(result) = account_tasks.join_next().await {
-        if let Err(error) = result {
-            tracing::error!(error=%error, "MT5 account quote worker task failed");
-        }
-    }
-}
-
 fn exness_condition_decimal(
     conditions: &serde_json::Value,
     keys: &[&str],
@@ -9118,8 +8907,8 @@ mod state_paced_decision_view_tests {
     fn mechanics_payload_promotes_real_vector_trace_without_overriding_exit_decision() {
         let document = doc! {
             "decision_id":"decision-vector-close",
-            "session_id":"live:mt5:EURUSD",
-            "venue":"mt5",
+            "session_id":"live:test-broker:EURUSD",
+            "venue":"test-broker",
             "symbol":"EURUSD",
             "window_start_ms":1_i64,
             "window_end_ms":2_i64,
