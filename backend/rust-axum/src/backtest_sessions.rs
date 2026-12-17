@@ -268,6 +268,7 @@ fn compare_phase_weight_snapshots(
         let left_counts = left.get("pair_counts").and_then(serde_json::Value::as_array);
         let right_counts = right.get("pair_counts").and_then(serde_json::Value::as_array);
         let mut absolute_deltas = Vec::new();
+        let mut attention_deltas = Vec::new();
         let mut supported_pairs = 0usize;
         let mut total_pairs = 0usize;
         if same_schema {
@@ -293,12 +294,32 @@ fn compare_phase_weight_snapshots(
                 }
             }
         }
+        if same_schema {
+            let left_attention = left.get("latest_attention_weights").and_then(serde_json::Value::as_array);
+            let right_attention = right.get("latest_attention_weights").and_then(serde_json::Value::as_array);
+            if let (Some(a), Some(b)) = (left_attention, right_attention) {
+                if a.len() == b.len() {
+                    for row in 0..a.len() {
+                        let (Some(ar), Some(br)) = (a[row].as_array(), b[row].as_array()) else { continue };
+                        if ar.len() != br.len() { continue; }
+                        for col in 0..ar.len() {
+                            if let (Some(x), Some(y)) = (ar[col].as_f64(), br[col].as_f64()) {
+                                if x.is_finite() && y.is_finite() { attention_deltas.push((x-y).abs()); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let sample_coverage = if total_pairs == 0 { 0.0 } else { supported_pairs as f64 / total_pairs as f64 };
         minimum_sample_coverage = minimum_sample_coverage.min(sample_coverage);
         let mean_absolute_drift = if absolute_deltas.is_empty() { 1.0 }
             else { absolute_deltas.iter().sum::<f64>() / absolute_deltas.len() as f64 };
         let max_absolute_drift = absolute_deltas.iter().copied().fold(0.0_f64, f64::max);
-        let stable = same_schema && sample_coverage >= 0.80 && mean_absolute_drift <= 0.15;
+        let mean_attention_drift = if attention_deltas.is_empty() { 1.0 }
+            else { attention_deltas.iter().sum::<f64>() / attention_deltas.len() as f64 };
+        let stable = same_schema && sample_coverage >= 0.80
+            && mean_absolute_drift <= 0.15 && mean_attention_drift <= 0.15;
         all_stable &= stable;
         comparisons.push(serde_json::json!({
             "from_phase": index + 1,
@@ -308,6 +329,8 @@ fn compare_phase_weight_snapshots(
             "sample_coverage": sample_coverage,
             "mean_absolute_relationship_drift": mean_absolute_drift,
             "max_absolute_relationship_drift": max_absolute_drift,
+            "compared_attention_weights": attention_deltas.len(),
+            "mean_absolute_attention_drift": mean_attention_drift,
             "stable": stable
         }));
     }
@@ -620,8 +643,11 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
     let snapshot_valid = learning_snapshot.is_some_and(|snapshot| {
         let keys = snapshot.get("variable_keys").and_then(serde_json::Value::as_array);
         let matrix = snapshot.get("learned_relationship_weights").and_then(serde_json::Value::as_array);
+        let attention = snapshot.get("latest_attention_weights").and_then(serde_json::Value::as_array);
         let counts = snapshot.get("pair_counts").and_then(serde_json::Value::as_array);
         let means = snapshot.get("pair_means_left").and_then(serde_json::Value::as_array);
+        let means_right = snapshot.get("pair_means_right").and_then(serde_json::Value::as_array);
+        let co_moment = snapshot.get("co_moment").and_then(serde_json::Value::as_array);
         let n = keys.map(Vec::len).unwrap_or(0);
         n > 0 && n <= 128
             && matrix.is_some_and(|rows| rows.len() == n && rows.iter().all(|row| {
@@ -629,10 +655,14 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
                     v.as_f64().is_some_and(f64::is_finite)
                 }))
             }))
-            && counts.is_some_and(|values| values.len() == n*n)
-            && means.is_some_and(|values| values.len() == n*n && values.iter().all(|v| {
-                v.as_f64().is_some_and(f64::is_finite)
+            && attention.is_some_and(|rows| rows.len() == n && rows.iter().all(|row| {
+                row.as_array().is_some_and(|values| values.len() == n && values.iter().all(|v| v.as_f64().is_some_and(f64::is_finite)))
             }))
+            && counts.is_some_and(|values| values.len() == n*n)
+            && means.is_some_and(|values| values.len() == n*n && values.iter().all(|v| v.as_f64().is_some_and(f64::is_finite)))
+            && means_right.is_some_and(|values| values.len() == n*n && values.iter().all(|v| v.as_f64().is_some_and(f64::is_finite)))
+            && co_moment.is_some_and(|values| values.len() == n*n && values.iter().all(|v| v.as_f64().is_some_and(f64::is_finite)))
+            && snapshot.get("snapshot_version").and_then(serde_json::Value::as_u64) == Some(1)
             && snapshot.get("schema_fingerprint").and_then(serde_json::Value::as_str).is_some_and(|v| !v.is_empty())
             && snapshot.get("observations").and_then(serde_json::Value::as_u64).is_some()
     });
@@ -673,7 +703,10 @@ mod checkpoint_result_tests {
                 "observations":8,
                 "pair_counts":[8],
                 "pair_means_left":[0.2],
-                "learned_relationship_weights":[[1.0]]
+                "pair_means_right":[0.2],
+                "co_moment":[1.0],
+                "learned_relationship_weights":[[1.0]],
+                "latest_attention_weights":[[1.0]]
             },
             "execution":{
                 "mode":"simulated_only",
@@ -697,6 +730,7 @@ mod checkpoint_result_tests {
         serde_json::json!({
             "schema_fingerprint":fingerprint,
             "learned_relationship_weights":weights,
+            "latest_attention_weights":weights,
             "pair_counts":[10,10,10,10]
         })
     }
