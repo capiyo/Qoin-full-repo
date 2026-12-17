@@ -58,7 +58,6 @@ export function QoinQueryProvider({
       unsubscribe = persistQueryClientSubscribe({
         queryClient: qoinQueryClient,
         persister,
-        maxAge: MAX_AGE,
         buster: BUSTER,
         dehydrateOptions: qoinDehydrateOptions,
       });
@@ -72,7 +71,6 @@ export function QoinQueryProvider({
           void persistQueryClientSave({
             queryClient: qoinQueryClient,
             persister,
-            maxAge: MAX_AGE,
             buster: BUSTER,
             dehydrateOptions: qoinDehydrateOptions,
           });
