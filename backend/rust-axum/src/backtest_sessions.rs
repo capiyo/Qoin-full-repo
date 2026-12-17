@@ -259,9 +259,12 @@ fn compare_phase_weight_snapshots(
     let mut comparisons = Vec::new();
     let mut all_stable = phases.len() >= 2;
     let mut minimum_sample_coverage: f64 = 1.0;
-    for (index, pair) in phases.windows(2).enumerate() {
-        let left = pair[0];
-        let right = pair[1];
+    // Compare every phase pair, not just the latest phase against its
+    // immediate predecessor, so slow cumulative drift cannot be hidden.
+    for left_index in 0..phases.len() {
+      for right_index in (left_index + 1)..phases.len() {
+        let left = phases[left_index];
+        let right = phases[right_index];
         let same_schema = left.get("schema_fingerprint") == right.get("schema_fingerprint");
         let left_matrix = left.get("learned_relationship_weights").and_then(serde_json::Value::as_array);
         let right_matrix = right.get("learned_relationship_weights").and_then(serde_json::Value::as_array);
@@ -322,8 +325,8 @@ fn compare_phase_weight_snapshots(
             && mean_absolute_drift <= 0.15 && mean_attention_drift <= 0.15;
         all_stable &= stable;
         comparisons.push(serde_json::json!({
-            "from_phase": index + 1,
-            "to_phase": index + 2,
+            "from_phase": left_index + 1,
+            "to_phase": right_index + 1,
             "same_schema": same_schema,
             "compared_relationships": absolute_deltas.len(),
             "sample_coverage": sample_coverage,
@@ -333,6 +336,7 @@ fn compare_phase_weight_snapshots(
             "mean_absolute_attention_drift": mean_attention_drift,
             "stable": stable
         }));
+      }
     }
     serde_json::json!({
         "comparison_version": 1,
