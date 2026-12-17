@@ -159,6 +159,32 @@ class FakeTerminal:
 
 
 class Mt5BridgeTests(unittest.TestCase):
+    def test_account_identity_requires_exact_provider_server_and_login(self):
+        account = SimpleNamespace(login=77, server="Exness-MT5Trial")
+        terminal = SimpleNamespace(account_info=lambda: account)
+        with patch.object(BRIDGE, "require_terminal", return_value=terminal), \
+             patch.dict(BRIDGE.ACCOUNT_MAP, {"exness":["77"]}, clear=True), \
+             patch.dict(BRIDGE.SERVER_MAP, {"exness":["Exness-MT5Trial"]}, clear=True):
+            self.assertEqual(BRIDGE.account_for("exness", "77"), (terminal, account))
+
+        with patch.object(BRIDGE, "require_terminal", return_value=terminal), \
+             patch.dict(BRIDGE.ACCOUNT_MAP, {"exness":["77"]}, clear=True), \
+             patch.dict(BRIDGE.SERVER_MAP, {"exness":["Exness-MT5Real"]}, clear=True):
+            with self.assertRaisesRegex(PermissionError, "trade server"):
+                BRIDGE.account_for("exness", "77")
+
+        with patch.object(BRIDGE, "require_terminal", return_value=terminal), \
+             patch.dict(BRIDGE.ACCOUNT_MAP, {"exness":["77"]}, clear=True), \
+             patch.dict(BRIDGE.SERVER_MAP, {}, clear=True):
+            with self.assertRaisesRegex(PermissionError, "server names are not configured"):
+                BRIDGE.account_for("exness", "77")
+
+        with patch.object(BRIDGE, "require_terminal", return_value=terminal), \
+             patch.dict(BRIDGE.ACCOUNT_MAP, {"hfm":["77"]}, clear=True), \
+             patch.dict(BRIDGE.SERVER_MAP, {"hfm":["HFM-Demo"]}, clear=True):
+            with self.assertRaisesRegex(PermissionError, "trade server"):
+                BRIDGE.account_for("hfm", "77")
+
     def test_bridge_provider_allowlist_matches_supported_mt5_catalogue(self):
         self.assertEqual(BRIDGE.SUPPORTED_BROKERS, {
             "exness", "hfm", "xm", "fxpesa", "fxtm", "pepperstone",
