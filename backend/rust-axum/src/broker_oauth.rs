@@ -249,7 +249,7 @@ async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access
    let login=account.get("traderLogin").map(|v|v.to_string()).unwrap_or_default();
    let name=if login.is_empty(){format!("cTrader {}",id)}else{format!("cTrader {}",login)};
    s.broker_accounts.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id},doc!{"$setOnInsert":{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id,"account_name":&name,"account_type":if is_live{"live"}else{"demo"},"status":"pending_verification","trading_enabled":false,"source":"ctrader_open_api_oauth","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"oauth_permission_scope":&permission,"updated_at":DateTime::now()}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-   items.push(serde_json::json!({"broker_id":"ctrader","account_id":id,"name":name,"account_type":if is_live{"live"}else{"demo"},"permission_scope":permission,"status":"pending_verification","trading_enabled":false}));
+   items.push(serde_json::json!({"broker_id":"ctrader","account_id":id,"name":name,"account_type":if is_live{"live"}else{"demo"},"permission_scope":permission.clone(),"status":"pending_verification","trading_enabled":false}));
  }
  if items.is_empty(){return Err(StatusCode::NOT_FOUND);}
  Ok(Json(serde_json::json!({"items":items})))
