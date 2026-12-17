@@ -256,6 +256,7 @@ class Mt5BridgeTests(unittest.TestCase):
         self.assertEqual(terminal.request["price"], 1.1)
         self.assertEqual(terminal.request["sl"], 1.095)
         self.assertEqual(terminal.request["tp"], 1.12)
+        self.assertNotIn("stoplimit", terminal.request)
         self.assertEqual(receipt, replay)
         self.assertEqual(receipt["status"], "modification_acknowledged")
         with patch.object(BRIDGE, "account_for", return_value=(terminal, account)), \
