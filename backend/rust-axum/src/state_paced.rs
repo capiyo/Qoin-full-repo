@@ -555,7 +555,9 @@ impl DynamicWindowRing {
             || summary.first_observation_ms.is_some_and(|timestamp| timestamp < summary.window_start_ms || timestamp >= summary.window_end_ms)
             || summary.last_observation_ms.is_some_and(|timestamp| timestamp < summary.window_start_ms || timestamp >= summary.window_end_ms)
             || summary.first_observation_ms.zip(summary.last_observation_ms).is_some_and(|(first,last)| last < first)
-            || self.windows.back().is_some_and(|last| summary.window_start_ms < last.window_end_ms)
+            // Mechanics snapshots are rolling windows and may overlap; only
+            // their decision-time starts must advance monotonically.
+            || self.windows.back().is_some_and(|last| summary.window_start_ms <= last.window_start_ms)
         {
             return Err("dynamic window summary does not match ring schema or chronology");
         }
