@@ -462,6 +462,12 @@ impl ExnessApiClient {
     pub async fn open_position(
         &self, body: Value, idempotency_key: &str,
     ) -> Result<Value, String> {
+        if !body.get("client_request_id").and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty() && value.len() <= 128) {
+            return Err("Exness position requests require a stable client_request_id for transaction-event reconciliation".into());
+        }
+        // The account event stream must be live before any mutating request.
+        self.ensure_transaction_stream().await?;
         self.reserve_operation("open_position", idempotency_key).await?;
         let origin = self.resolve_access_point().await?;
         let acknowledgement = match self.request_json_at(
@@ -492,6 +498,7 @@ impl ExnessApiClient {
         {
             return Err("invalid Exness position close identity, volume or idempotency key".into());
         }
+        self.ensure_transaction_stream().await?;
         self.reserve_operation("close_position", idempotency_key).await?;
         let origin = self.resolve_access_point().await?;
         let base_path = format!("/v1/trading/accounts/{}/positions/{position_id}", self.account_id);
@@ -527,6 +534,7 @@ impl ExnessApiClient {
         {
             return Err("invalid Exness order amendment identity, body or idempotency key".into());
         }
+        self.ensure_transaction_stream().await?;
         self.reserve_operation("modify_active_order", idempotency_key).await?;
         let origin = self.resolve_access_point().await?;
         let acknowledgement = match self.request_json_at(
