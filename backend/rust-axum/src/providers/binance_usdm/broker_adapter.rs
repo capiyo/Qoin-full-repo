@@ -72,20 +72,29 @@ impl BinanceUsdmBrokerAdapter {
             .map_err(|_| ContractError::Broker(format!("Binance USD-M returned invalid {field}")))
     }
 
-    fn client_order_id(value: &str) -> Result<(), ContractError> {
-        if value.is_empty() || value.len() > 36
-            || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b':' | b'/' | b'_' | b'-'))
-        {
-            return Err(ContractError::InvalidOrder(
-                "Binance USD-M client_order_id must be 1-36 characters using letters, digits, '.', ':', '/', '_' or '-'".into(),
-            ));
+    fn provider_client_order_id(value: &str) -> Result<String, ContractError> {
+        if value.trim().is_empty() || value.len() > 256 {
+            return Err(ContractError::InvalidOrder("client_order_id must contain 1-256 characters".into()));
         }
-        Ok(())
+        if value.len() <= 36
+            && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b':' | b'/' | b'_' | b'-'))
+        {
+            return Ok(value.to_owned());
+        }
+        let digest = Sha256::digest(value.as_bytes());
+        Ok(format!("Q{}", hex::encode(&digest[..16])))
     }
 
     fn stop_client_order_id(value: &str) -> String {
         let digest = Sha256::digest(value.as_bytes());
         format!("S{}", hex::encode(&digest[..16]))
+    }
+
+    fn position_side(side: OrderSide, reduce_only: bool) -> &'static str {
+        match (side, reduce_only) {
+            (OrderSide::Buy, false) | (OrderSide::Sell, true) => "LONG",
+            (OrderSide::Sell, false) | (OrderSide::Buy, true) => "SHORT",
+        }
     }
 
     async fn authorize_account(&self, owner_uid: &str, account_id: &str) -> Result<String, ContractError> {
@@ -288,14 +297,13 @@ impl BinanceUsdmBrokerAdapter {
     async fn configure_symbol(&self, symbol: &str) -> Result<(), ContractError> {
         let margin = self.signed_post("/fapi/v1/marginType", vec![
             ("symbol".into(), symbol.into()),
-            ("marginType".into(), "ISOLATED".into()),
+            ("marginType".into(), self.config.margin_type.into()),
         ]).await;
-        if let Err(ContractError::Rejected(message)) = margin {
-            if !message.contains("-4046") && !message.to_ascii_lowercase().contains("no need to change") {
-                return Err(ContractError::Rejected(message));
-            }
-        } else {
-            margin?;
+        match margin {
+            Ok(_) => {}
+            Err(ContractError::Rejected(message))
+                if message.contains("-4046") || message.to_ascii_lowercase().contains("no need to change") => {}
+            Err(error) => return Err(error),
         }
         let leverage = self.signed_post("/fapi/v1/leverage", vec![
             ("symbol".into(), symbol.into()),
@@ -395,7 +403,7 @@ impl BinanceUsdmBrokerAdapter {
 impl BrokerAdapter for BinanceUsdmBrokerAdapter {
     fn broker_id(&self) -> &'static str { "binance_usdm" }
 
-    fn supports_idempotency_key(&self) -> bool { true }
+    fn supports_idempotency_key(&self) -> bool { false }
 
     async fn authorize_account(
         &self,
@@ -481,9 +489,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             gross_exposure += amount.abs() * entry;
             daily_unrealized += pnl;
         }
-        let pending = self.signed_get("/fapi/v1/openOrders", vec![
-            ("recvWindow".into(), self.config.recv_window_ms.to_string()),
-        ]).await?;
+        let pending = self.signed_get("/fapi/v1/openOrders", vec![]).await?;
         let pending_orders = pending.as_array().map(Vec::len).unwrap_or(0);
         let now = chrono::Utc::now();
         let day_start = now.date_naive().and_hms_opt(0, 0, 0)
@@ -586,12 +592,18 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         order: NormalizedOrder,
         protective_stop_price: Option<Decimal>,
     ) -> Result<BrokerOrderReceipt, ContractError> {
-        Self::client_order_id(&order.client_order_id)?;
+        let provider_client_order_id = Self::provider_client_order_id(&order.client_order_id)?;
         if order.order_type != OrderType::Market {
             return Err(ContractError::Unsupported("Binance USD-M adapter currently submits market orders only".into()));
         }
         let spec = self.instrument_spec(owner_uid, &order.account_id, &order.instrument_id).await?;
         order.validate(&spec)?;
+        if let Some(stop_price) = protective_stop_price {
+            if stop_price <= Decimal::ZERO {
+                return Err(ContractError::InvalidOrder("protective stop price must be positive".into()));
+            }
+            spec.validate_price(stop_price)?;
+        }
         let symbol = Self::symbol(&order.instrument_id)?;
         self.configure_symbol(&symbol).await?;
         let hedge_mode = self.position_mode().await?;
@@ -601,13 +613,10 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             ("side".into(), side.into()),
             ("type".into(), "MARKET".into()),
             ("quantity".into(), order.quantity.normalize().to_string()),
-            ("newClientOrderId".into(), order.client_order_id.clone()),
+            ("newClientOrderId".into(), provider_client_order_id.clone()),
         ];
         if hedge_mode {
-            params.push(("positionSide".into(), match order.side {
-                OrderSide::Buy => "LONG".into(),
-                OrderSide::Sell => "SHORT".into(),
-            }));
+            params.push(("positionSide".into(), Self::position_side(order.side, order.reduce_only).into()));
         } else if order.reduce_only {
             params.push(("reduceOnly".into(), "true".into()));
         }
@@ -626,12 +635,9 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                 )));
             }
         };
-        let receipt = Self::receipt(&response, &order.account_id)?;
+        let mut receipt = Self::receipt(&response, &order.account_id)?;
+        receipt.client_order_id = order.client_order_id.clone();
         if let Some(stop_price) = protective_stop_price {
-            if stop_price <= Decimal::ZERO {
-                return Err(ContractError::InvalidOrder("protective stop price must be positive".into()));
-            }
-            spec.validate_price(stop_price)?;
             let stop_side = if order.side == OrderSide::Buy { "SELL" } else { "BUY" };
             let stop_id = Self::stop_client_order_id(&order.client_order_id);
             let mut stop_params = vec![
@@ -666,12 +672,16 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         client_order_id: &str,
     ) -> Result<Option<BrokerOrderReceipt>, ContractError> {
         self.authorize_account(owner_uid, account_id).await?;
-        Self::client_order_id(client_order_id)?;
+        let provider_client_order_id = Self::provider_client_order_id(client_order_id)?;
         let payload = self.signed_get("/fapi/v1/order", vec![
-            ("origClientOrderId".into(), client_order_id.into()),
+            ("origClientOrderId".into(), provider_client_order_id),
         ]).await;
         match payload {
-            Ok(value) => Ok(Some(Self::receipt(&value, account_id)?)),
+            Ok(value) => {
+                let mut receipt = Self::receipt(&value, account_id)?;
+                receipt.client_order_id = client_order_id.into();
+                Ok(Some(receipt))
+            },
             Err(ContractError::Rejected(message)) if message.contains("-2013") || message.to_ascii_lowercase().contains("order does not exist") => Ok(None),
             Err(error) => Err(error),
         }
