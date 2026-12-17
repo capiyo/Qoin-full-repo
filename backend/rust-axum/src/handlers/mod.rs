@@ -1790,7 +1790,7 @@ pub(crate) async fn get_live_orders(
 pub(crate) async fn submit_live_order(
     State(s): State<AppState>,
     headers: HeaderMap,
-    Json(submission): Json<BrokerOrderSubmission>,
+    Json(mut submission): Json<BrokerOrderSubmission>,
 ) -> impl IntoResponse {
     if !execution_token_authorized(&headers) {
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"})));
@@ -1820,6 +1820,14 @@ pub(crate) async fn submit_live_order(
             Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))),
         }
     };
+    let (lease_owner, lease_generation) = match crate::live_execution::current_scanner_lease(&s, &owner_uid).await {
+        Ok(lease) => lease,
+        Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":error,"dispatch_started":false
+        }))),
+    };
+    submission.scanner_lease_owner = Some(lease_owner);
+    submission.scanner_lease_generation = Some(lease_generation);
     submit_live_order_for_owner(s, owner_uid, submission).await
 }
 
@@ -1866,28 +1874,20 @@ pub(crate) async fn submit_live_order_for_owner(
     if !enabled {
         return (StatusCode::LOCKED, Json(serde_json::json!({"error":"trading kill switch is engaged; order rejected"})));
     }
-    let scanner_control = match s.database.collection::<Document>("scanner_controls").find_one(doc!{
-        "owner_uid":&owner_uid,
-        "desired_state":"running",
-        "execution_enabled":true,
-        "execution_mode":"live",
-        "lease_owner":{"$type":"string"},
-        "lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()}
-    }, None).await {
-        Ok(value) => value,
-        Err(error) => {
-            tracing::error!(error=%error, owner_uid=%owner_uid, "scanner execution control lookup failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"scanner execution control is unavailable; order rejected",
-                "dispatch_started":false
-            })));
-        }
-    };
-    if scanner_control.is_none() {
-        return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"scanner has not been started for this owner; execution_enabled is false",
+    match crate::live_execution::scanner_lease_is_current(
+        &s,
+        &owner_uid,
+        submission.scanner_lease_owner.as_deref(),
+        submission.scanner_lease_generation,
+    ).await {
+        Ok(true) => {}
+        Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"scanner lease is missing, expired or has been replaced",
             "dispatch_started":false
-        })));
+        }))),
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error,"dispatch_started":false
+        }))),
     }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     if broker_id.is_empty() || broker_id.len() > 64 {
