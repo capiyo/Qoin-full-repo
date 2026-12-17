@@ -559,7 +559,7 @@ impl BrokerAdapter for IgBrokerAdapter {
             .filter(|value|*value>Decimal::ZERO)
             .ok_or_else(||ContractError::Unsupported("IG instrument lot size is unavailable".into()))?;
         let (quantity_unit,multiplier)=match instrument.get("unit").and_then(serde_json::Value::as_str).unwrap_or_default(){
-            "AMOUNT"=>(crate::broker_contract::QuantityUnit::BaseUnits,Decimal::ONE),
+            "AMOUNT"=>(if asset_class==AssetClass::Forex{crate::broker_contract::QuantityUnit::BaseUnits}else{crate::broker_contract::QuantityUnit::Units},Decimal::ONE),
             "SHARES"=>(crate::broker_contract::QuantityUnit::Shares,Decimal::ONE),
             "CONTRACTS"=>{
                 let value=instrument.get("contractSize").and_then(serde_json::Value::as_str)
