@@ -89,7 +89,6 @@ provider_adapter!(KucoinAdapter, "kucoin");
 provider_adapter!(DeribitAdapter, "deribit");
 provider_adapter!(HyperliquidAdapter, "hyperliquid");
 provider_adapter!(OandaAdapter, "oanda");
-provider_adapter!(IgAdapter, "ig");
 provider_adapter!(FxcmAdapter, "fxcm");
 provider_adapter!(CapitalComAdapter, "capital_com");
 provider_adapter!(DerivAdapter, "deriv");
