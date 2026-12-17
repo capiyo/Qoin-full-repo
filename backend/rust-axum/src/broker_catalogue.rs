@@ -182,7 +182,6 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
             item["adapter_registered"] = json!(registered);
             if registered {
                 item["execution_status"] = json!(match id.as_str() {
-                    "exness" => "mt5_bridge_adapter_registered",
                     "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "mt5_bridge_adapter_registered",
                     _ => "execution_adapter_registered",
                 });
