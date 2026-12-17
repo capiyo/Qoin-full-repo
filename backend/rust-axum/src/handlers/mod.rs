@@ -2417,20 +2417,11 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     if mapping.is_none() {
                         return Err("active owner-scoped broker account mapping is unavailable".into());
                     }
-                    let authorized = if broker_id == "exness" {
-                        let connections = state.database.collection::<Document>("broker_connections");
-                        matches!(connections.find_one(doc! {
-                            "owner_uid": &owner_uid, "broker_id": "exness",
-                            "account_id": &account_id, "status": "active"
-                        }, None).await, Ok(Some(_)))
-                    } else {
-                        state.broker_environment.account_authorized(&broker_id, &account_id)
-                    };
-                    if !authorized {
-                        return Err("broker account credentials are no longer authorized".into());
-                    }
                     let adapter = state.broker_registry.resolve(&broker_id)
                         .map_err(|error| format!("broker adapter unavailable: {error}"))?;
+                    adapter.authorize_account(
+                        &owner_uid, &account_id, &state.broker_environment, &state.database
+                    ).await.map_err(|error| format!("broker account credentials are no longer authorized: {error}"))?;
                     let mut receipt = if let Ok(stored) = record.get_document("broker_receipt") {
                         mongodb::bson::from_document::<broker_contract::BrokerOrderReceipt>(stored.clone())
                             .map_err(|error| format!("stored broker receipt is invalid: {error}"))?
@@ -2657,18 +2648,11 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                     if mapping.is_none() {
                         return Err("active owner-scoped broker account mapping is unavailable".into());
                     }
-                    let authorized = if broker_id == "exness" {
-                        let connections = state.database.collection::<Document>("broker_connections");
-                        matches!(connections.find_one(doc! {
-                            "owner_uid": &owner_uid, "broker_id": &broker_id,
-                            "account_id": &account_id, "status": "active"
-                        }, None).await, Ok(Some(_)))
-                    } else {
-                        state.broker_environment.account_authorized(&broker_id, &account_id)
-                    };
-                    if !authorized {
-                        return Err("broker account credentials are no longer authorized".into());
-                    }
+                    let adapter = state.broker_registry.resolve(&broker_id)
+                        .map_err(|error| format!("broker adapter unavailable: {error}"))?;
+                    adapter.authorize_account(
+                        &owner_uid, &account_id, &state.broker_environment, &state.database
+                    ).await.map_err(|error| format!("broker account credentials are no longer authorized: {error}"))?;
                     let receipt_doc = record.get_document("receipt")
                         .map_err(|_| "broker operation receipt is missing; manual reconciliation is required".to_owned())?
                         .clone();
@@ -2681,8 +2665,6 @@ fn spawn_broker_position_operation_recovery_worker(state: AppState) {
                     {
                         return Err("provider receipt identity does not match owner-scoped operation".into());
                     }
-                    let adapter = state.broker_registry.resolve(&broker_id)
-                        .map_err(|error| format!("broker adapter unavailable: {error}"))?;
                     let provider = adapter.order_status(&owner_uid, &account_id, &receipt.broker_order_id)
                         .await.map_err(|error| format!("provider operation status unavailable: {error}"))?;
                     if !provider.broker_id.eq_ignore_ascii_case(&broker_id)
