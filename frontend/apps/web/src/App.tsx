@@ -601,7 +601,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   return <section className="backtest-state-paced">
     <h3>State-paced historical replay</h3>
     <p className="disclaimer">Runs the same bounded rolling-window engine used by live ingestion. Historical source data is read-only; only compact run metadata is retained in MongoDB.</p>
-    <div className="backtest-fields">
+    {!busy ? <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
       <label>Broker / historical data source <select value={sourceProvider} onChange={event=>{setSourceProvider(event.target.value);setAccountId("");setResult(null);setStatus("");}}>
@@ -619,7 +619,11 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       {sourceProvider==="exness"?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
       <label>Backtest duration (minutes) <input type="number" inputMode="numeric" min={1} max={720} step={1} required value={durationMinutes} onChange={event=>setDurationMinutes(Math.max(0,Math.min(720,Math.trunc(Number(event.target.value)||0))))} disabled={busy} aria-describedby="backtest-duration-help"/><small id="backtest-duration-help">Choose any whole number from 1 to 720 minutes (12 hours).</small></label>
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
-    </div>
+    </div> : <div className="backtest-running-summary" aria-live="polite">
+      <strong>Historical simulation {session?.cancel_requested?"cancelling":"running"}</strong>
+      <p>{symbol} · {sourceProvider} · {new Date(from).toLocaleString()} — {new Date(to).toLocaleString()}</p>
+      <small>Historical replay only. No broker orders or live account changes are submitted.</small>
+    </div>}
     {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Starting backtest…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>}
     {session?<div className="backtest-session-progress" aria-live="polite">
       <div className="backtest-metrics">
