@@ -198,7 +198,8 @@ pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner
  let trade_scope=scope.and_then(serde_json::Value::as_i64)==Some(1)||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_TRADE");
  if !trade_scope{return Err(StatusCode::UNAUTHORIZED);}
  let accounts=result.get("ctidTraderAccount").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
- let found=accounts.iter().any(|account|account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).as_deref()==Some(account_id));
+ let expected_live=p.ctrader_environment=="live";
+ let found=accounts.iter().any(|account|account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).as_deref()==Some(account_id)&&account.get("isLive").and_then(serde_json::Value::as_bool).unwrap_or(expected_live)==expected_live);
  if found{Ok(())}else{Err(StatusCode::UNAUTHORIZED)}
 }
 async fn discover_ig_accounts(s:&AppState,owner_uid:&str)->Result<Json<serde_json::Value>,StatusCode>{
