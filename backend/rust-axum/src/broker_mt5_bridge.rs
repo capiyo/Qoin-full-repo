@@ -250,6 +250,11 @@ impl Mt5BridgeAdapter {
 impl BrokerAdapter for Mt5BridgeAdapter {
     fn broker_id(&self) -> &'static str { self.id }
 
+    // The bridge reserves client_order_id in MongoDB with a majority-acknowledged
+    // unique index before order_send. Retries replay the stored receipt or fail closed
+    // while the first outcome is unresolved, providing durable order idempotency.
+    fn supports_idempotency_key(&self) -> bool { true }
+
     async fn capabilities(
         &self, owner_uid: &str, account_id: &str, instrument_id: &str,
     ) -> Result<BrokerCapabilities, ContractError> {
