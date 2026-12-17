@@ -1854,6 +1854,75 @@ mod tests {
         assert_eq!(result.directional_contributions.len(), 7);
     }
 
+    #[test]
+    fn shared_adaptive_profile_window_is_causal_and_schema_aligned_for_live_and_replay() {
+        let base = 1_700_000_000_000_i64;
+        let event = MarketEvent {
+            event_id: "adaptive-live-replay-parity".into(),
+            venue: "binance_usdm".into(),
+            symbol: "BTCUSDT".into(),
+            event_type: "trade".into(),
+            ts_ms: base + 1_000,
+            price: Some(50_000.0),
+            size: Some(0.25),
+            side: Some("buy".into()),
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        let state = SymbolState {
+            symbol: "BTCUSDT".into(),
+            last_event_ts_ms: Some(base + 950),
+            last_trade_ts_ms: Some(base + 950),
+            last_signed_trade_ts_ms: Some(base + 950),
+            classified_trade_size: 0.25,
+            last_book_ts_ms: Some(base + 900),
+            spread_bps: Some(2.0),
+            liquidity_available: true,
+            liquidity_imbalance: 0.3,
+            trade_count: 2,
+            order_flow_imbalance: 0.4,
+            ewma_abs_return: 0.02,
+            funding_rate: Some(0.0001),
+            last_funding_ts_ms: Some(base + 900),
+            open_interest: Some(10_000.0),
+            last_open_interest_change_ts_ms: Some(base + 940),
+            open_interest_change: 0.05,
+            liquidation_events: 1,
+            last_liquidation_ts_ms: Some(base + 970),
+            liquidation_pressure: -0.2,
+            state_quality: 0.95,
+            ..SymbolState::default()
+        };
+
+        let (schema, snapshot) = adaptive_profile_window(
+            &event, &state, qoin_vector_engine::MarketProfile::Derivatives,
+            "canonical:BTCUSDT", "binance_usdm",
+        ).unwrap();
+
+        assert_eq!(schema.variables.len(), 4);
+        assert_eq!(snapshot.variables.len(), 4);
+        assert_eq!(snapshot.instrument_id, schema.instrument_id);
+        assert_eq!(snapshot.venue_id, schema.venue_id);
+        assert_eq!(snapshot.event_time_cutoff_ms, event.ts_ms);
+        assert_eq!(snapshot.window_start_ms, event.ts_ms - ADAPTIVE_WINDOW_DURATION_MS);
+        for observation in &snapshot.variables {
+            let definition = schema.variables.iter().find(|item| item.key == observation.key).unwrap();
+            assert_eq!(observation.source, definition.source);
+            assert!(observation.event_time_ms <= snapshot.event_time_cutoff_ms);
+            assert!(observation.available_at_ms <= snapshot.event_time_cutoff_ms);
+        }
+
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        assert!(evaluate_adaptive_snapshot(
+            &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
+        ).is_ok());
+    }
+
     fn synthetic_events(window_count: usize) -> Vec<MarketEvent> {
         synthetic_fixture_events("BTCUSDT", "synthetic_fixture", 300_000, window_count, 30)
     }
