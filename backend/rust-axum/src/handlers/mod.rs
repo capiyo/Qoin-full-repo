@@ -3565,6 +3565,8 @@ pub(crate) async fn ingest(
             last_checkpoint_at_ms: 0,
             pending_decision: None,
             pending_position: None,
+            adaptive_ring: None,
+            adaptive_in_progress: None,
         }
     });
 
