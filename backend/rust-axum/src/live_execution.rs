@@ -1528,22 +1528,6 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response();
     }
-    // Resolve the selected account's current risk snapshot before delegating
-    // to the shared portfolio preflight. This supplies the live account's
-    // authoritative daily-loss source without coupling market-data sessions
-    // (which are shared across users) to a particular broker account.
-    let Some(position_risk) = state.state_paced_config.position_risk.as_ref() else {
-        return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"state-paced position-risk settings are incomplete; live execution remains locked",
-            "dispatch_started":false
-        }))).into_response();
-    };
-    if !position_risk.validate() {
-        return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"state-paced position-risk settings are invalid; live execution remains locked",
-            "dispatch_started":false
-        }))).into_response();
-    }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     let account_id = submission.order.account_id.trim();
     match state.broker_accounts.find_one(doc! {
@@ -1701,37 +1685,6 @@ pub(crate) async fn dispatch_state_paced_order(
         projected_open_positions=aggregate_approval.projected_open_positions,
         "owner-wide aggregate portfolio risk approved before live dispatch"
     );
-    let daily_loss_limit_bps = match position_risk.max_daily_loss_bps.to_string().parse::<Decimal>() {
-        Ok(value) => value,
-        Err(_) => return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"state-paced daily-loss limit cannot be represented safely",
-            "dispatch_started":false
-        }))).into_response(),
-    };
-    let daily_loss_limit = match account_snapshot.equity.checked_mul(daily_loss_limit_bps)
-        .and_then(|value| value.checked_div(Decimal::from(10_000))) {
-        Some(value) if value > Decimal::ZERO => value,
-        _ => return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"state-paced daily-loss budget is invalid",
-            "dispatch_started":false
-        }))).into_response(),
-    };
-    let current_daily_loss = match account_snapshot.current_daily_loss() {
-        Ok(value) => value,
-        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error":error.to_string(),
-            "dispatch_started":false
-        }))).into_response(),
-    };
-    if current_daily_loss >= daily_loss_limit {
-        return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"broker account has reached the state-paced daily-loss limit",
-            "daily_loss_account_currency":current_daily_loss.to_string(),
-            "daily_loss_limit_account_currency":daily_loss_limit.to_string(),
-            "dispatch_started":false
-        }))).into_response();
-    }
-
     // A decision may be executed only once per Qoin owner, even if a client
     // retries with a different client_order_id. The partial unique index below
     // provides the final race-safe enforcement at the durable order ledger.
