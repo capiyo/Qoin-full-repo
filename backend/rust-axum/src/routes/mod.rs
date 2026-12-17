@@ -1134,6 +1134,40 @@ fn spawn_scanner_worker(state: AppState) {
                 };
                 let generation = request.get_i64("generation").unwrap_or_default();
                 if generation <= 0 { continue; }
+                // Scanner execution is constrained by the user's persisted Settings.
+                // Empty broker selections fail closed; an empty instrument selection
+                // must never silently widen the scanner to the entire market.
+                let selected_broker_ids: Vec<String> = request.get_array("selected_broker_ids")
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|value| value.as_str().map(|value| value.trim().to_ascii_lowercase()))
+                    .filter(|value| !value.is_empty())
+                    .collect();
+                let selected_instruments: std::collections::HashSet<String> = request.get_array("selected_instruments")
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|value| value.as_str().map(|value| value.trim().to_ascii_uppercase()))
+                    .filter(|value| !value.is_empty())
+                    .collect();
+                let instrument_scope = request.get_str("scanner_instrument_scope")
+                    .unwrap_or("selected_only");
+                if selected_broker_ids.is_empty()
+                    || selected_instruments.is_empty()
+                    || !matches!(instrument_scope, "selected_only" | "discover_more")
+                {
+                    tracing::warn!(owner_uid=%owner_uid, "scanner settings are incomplete or invalid; refusing broad discovery");
+                    let _ = controls.update_one(
+                        doc! { "owner_uid": &owner_uid, "generation": generation, "desired_state": "running" },
+                        doc! { "$set": {
+                            "status": "configuration_error",
+                            "last_error": "Select at least one authorized broker and instrument; choose a valid scanner scope."
+                        }},
+                        None,
+                    ).await;
+                    continue;
+                }
                 let lease_filter = doc! {
                     "owner_uid": &owner_uid,
                     "generation": generation,
@@ -1193,7 +1227,14 @@ fn spawn_scanner_worker(state: AppState) {
                     }
                 };
                 let candidate_documents: Vec<Document> = match candidates.try_collect().await {
-                    Ok(documents) => documents,
+                    Ok(documents) => documents.into_iter().filter(|candidate| {
+                        if instrument_scope == "discover_more" {
+                            return true;
+                        }
+                        let instrument_id = candidate.get_str("instrument_id").unwrap_or_default().trim().to_ascii_uppercase();
+                        let native_symbol = candidate.get_str("native_symbol").unwrap_or_default().trim().to_ascii_uppercase();
+                        selected_instruments.contains(&instrument_id) || selected_instruments.contains(&native_symbol)
+                    }).collect(),
                     Err(error) => {
                         tracing::warn!(error=%error, owner_uid=%owner_uid, "scanner opportunity candidate cursor failed");
                         continue;
@@ -1202,7 +1243,12 @@ fn spawn_scanner_worker(state: AppState) {
                 // Resolve only this owner's active broker accounts. The adapters perform
                 // authenticated, read-only provider calls; this worker never submits orders.
                 let mut owner_accounts = match state.broker_accounts.find(
-                    doc! { "owner_uid": &owner_uid, "status": "active", "trading_enabled": true },
+                    doc! {
+                        "owner_uid": &owner_uid,
+                        "status": "active",
+                        "trading_enabled": true,
+                        "broker_id": { "$in": &selected_broker_ids }
+                    },
                     Some(FindOptions::builder().limit(50).build()),
                 ).await {
                     Ok(cursor) => cursor,
