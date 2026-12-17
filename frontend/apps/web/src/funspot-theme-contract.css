@@ -594,3 +594,147 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
   width: 100% !important;
   max-width: 100% !important;
 }
+
+
+/* Desktop/Tauri application chrome contract.
+   Keep the custom titlebar and broker directory mounted on every desktop route. */
+@media (min-width: 651px) {
+  #root .qoin-shell > .topbar {
+    display: flex !important;
+    position: relative !important;
+    z-index: 10000 !important;
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    min-height: 58px !important;
+    height: auto !important;
+    padding: 8px 18px !important;
+    overflow: visible !important;
+    background: #0B0E11 !important;
+  }
+  #root .qoin-shell > .topbar > .topbar-main-row {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    flex-flow: row nowrap !important;
+    align-items: center !important;
+    gap: 14px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 42px !important;
+  }
+  #root .qoin-shell > .topbar .header-broker-access {
+    display: flex !important;
+    flex: 0 1 auto !important;
+    align-items: center !important;
+    gap: 9px !important;
+    min-width: 0 !important;
+    max-width: min(44vw, 600px) !important;
+    overflow: hidden !important;
+    white-space: nowrap !important;
+  }
+  #root .qoin-shell > .topbar .header-broker-count {
+    flex: 0 0 auto !important;
+    color: #848E9C !important;
+    font-size: 9px !important;
+    font-weight: 700 !important;
+    letter-spacing: .08em !important;
+  }
+  #root .qoin-shell > .topbar .header-broker-names {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    align-items: center !important;
+    gap: 10px !important;
+    min-width: 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: none !important;
+  }
+  #root .qoin-shell > .topbar .header-broker-names::-webkit-scrollbar {
+    display: none !important;
+  }
+  #root .qoin-shell > .topbar .header-broker-names button {
+    flex: 0 0 auto !important;
+    padding: 4px 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: #B7BDC6 !important;
+    font: 500 11px/1.2 var(--fs-font, "DM Sans", sans-serif) !important;
+    white-space: nowrap !important;
+  }
+  #root .qoin-shell > .topbar .header-broker-names button.is-authenticated {
+    color: #0ECB81 !important;
+  }
+  #root .qoin-shell > .topbar .funspot-navbar-search {
+    display: flex !important;
+    flex: 1 1 220px !important;
+    align-items: center !important;
+    gap: 8px !important;
+    min-width: 150px !important;
+    max-width: 360px !important;
+    height: 36px !important;
+    margin: 0 !important;
+    padding: 0 11px !important;
+    border: 1px solid #2B3139 !important;
+    border-radius: 8px !important;
+    background: #181A20 !important;
+    color: #848E9C !important;
+  }
+  #root .qoin-shell > .topbar .funspot-navbar-search input {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 100% !important;
+    padding: 0 !important;
+    border: 0 !important;
+    outline: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    font-size: 12px !important;
+  }
+  #root .qoin-shell > .topbar .topbar-right {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    align-items: center !important;
+    gap: 10px !important;
+    min-width: max-content !important;
+    margin-left: auto !important;
+  }
+  #root .qoin-shell > .topbar .funspot-native-window-actions {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    align-items: center !important;
+    gap: 4px !important;
+    margin-left: 8px !important;
+  }
+  #root .qoin-shell > .topbar .funspot-native-window-actions button {
+    display: grid !important;
+    place-items: center !important;
+    width: 34px !important;
+    height: 30px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 5px !important;
+    background: transparent !important;
+    color: #EAECEF !important;
+    font-size: 17px !important;
+  }
+  #root .qoin-shell > .topbar .funspot-native-window-actions button:hover {
+    background: #2B3139 !important;
+  }
+  #root .qoin-shell > .topbar .funspot-native-window-actions .funspot-native-close:hover {
+    background: #F6465D !important;
+    color: #FFFFFF !important;
+  }
+  /* Desktop and Tauri use the textual header, never the mobile floating dock. */
+  #root .qoin-shell > .floating-navigation {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+}
+@media (max-width: 650px) {
+  #root .qoin-shell > .floating-navigation {
+    display: grid !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+}
