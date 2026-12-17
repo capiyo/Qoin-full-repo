@@ -350,6 +350,54 @@ fn compare_phase_weight_snapshots(
     })
 }
 
+/// Persist every phase as its own insert-once MongoDB document. The
+/// deterministic _id makes recovery/retries idempotent and prevents a later
+/// phase from overwriting an earlier phase's learner weights.
+async fn persist_phase_weight_snapshot_once(
+    collection: &mongodb::Collection<Document>,
+    owner_uid: &str,
+    session_id: &str,
+    phase_index: i64,
+    run_id: &str,
+    snapshot: &serde_json::Value,
+) -> Result<(), String> {
+    if owner_uid.trim().is_empty() || session_id.trim().is_empty()
+        || phase_index <= 0 || run_id.trim().is_empty() || !snapshot.is_object()
+    {
+        return Err("phase weight persistence identity or snapshot is invalid".to_owned());
+    }
+    let id = format!("{owner_uid}:{session_id}:{phase_index}");
+    let snapshot_bson = mongodb::bson::to_bson(snapshot)
+        .map_err(|error| format!("phase weight snapshot serialization failed: {error}"))?;
+    let filter = doc! { "_id": &id };
+    let insert = doc! {
+        "_id": &id,
+        "owner_uid": owner_uid,
+        "session_id": session_id,
+        "phase_index": phase_index,
+        "run_id": run_id,
+        "learning_snapshot": snapshot_bson.clone(),
+        "created_at_ms": chrono::Utc::now().timestamp_millis()
+    };
+    collection.update_one(
+        filter.clone(),
+        doc! { "$setOnInsert": insert },
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|error| format!("phase weight snapshot insert failed: {error}"))?;
+    let stored = collection.find_one(filter, None).await
+        .map_err(|error| format!("phase weight snapshot verification failed: {error}"))?
+        .ok_or_else(|| "phase weight snapshot disappeared after persistence".to_owned())?;
+    if stored.get("learning_snapshot") != Some(&snapshot_bson)
+        || stored.get_str("owner_uid").ok() != Some(owner_uid)
+        || stored.get_str("session_id").ok() != Some(session_id)
+        || stored.get_i64("phase_index").ok() != Some(phase_index)
+        || stored.get_str("run_id").ok() != Some(run_id)
+    {
+        return Err(format!("phase {phase_index} conflicts with an earlier persisted learner snapshot"));
+    }
+    Ok(())
+}
+
 fn compact_result(value: &serde_json::Value) -> serde_json::Value {
     let mut result = value.clone();
     if let Some(object) = result.as_object_mut() {
@@ -466,6 +514,37 @@ async fn run_session(
                 let fills = value.pointer("/execution/fills_total").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let pnl = value.pointer("/execution/net_pnl").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                 let learning_snapshot = value.get("adaptive_learning_snapshot").cloned();
+                let Some(snapshot) = learning_snapshot.as_ref() else {
+                    tracing::error!(session_id=%session_id, checkpoint, "provider result omitted its required adaptive learner snapshot");
+                    let _ = state.backtest_sessions.update_one(
+                        filter.clone(),
+                        doc! { "$set": {
+                            "status":"failed",
+                            "error":"provider result omitted its required adaptive learner snapshot",
+                            "active_owner_uid":mongodb::bson::Bson::Null,
+                            "worker_lease_expires_at_ms":0_i64,
+                            "updated_at_ms":completed_at
+                        } }, None
+                    ).await;
+                    return;
+                };
+                let phase_collection = state.database.collection::<Document>("backtest_phase_weights");
+                if let Err(error) = persist_phase_weight_snapshot_once(
+                    &phase_collection, &owner_uid, &session_id, checkpoint, run_id, snapshot,
+                ).await {
+                    tracing::error!(error=%error, session_id=%session_id, checkpoint, "phase learner snapshot could not be durably persisted");
+                    let _ = state.backtest_sessions.update_one(
+                        filter.clone(),
+                        doc! { "$set": {
+                            "status":"failed",
+                            "error":&error,
+                            "active_owner_uid":mongodb::bson::Bson::Null,
+                            "worker_lease_expires_at_ms":0_i64,
+                            "updated_at_ms":completed_at
+                        } }, None
+                    ).await;
+                    return;
+                }
                 let weight_comparison = compare_phase_weight_snapshots(&checkpoints, learning_snapshot.as_ref());
                 checkpoints.push(serde_json::json!({
                     "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
