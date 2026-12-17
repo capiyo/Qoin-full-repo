@@ -4,9 +4,32 @@ const TYPE_TAG = "__qoin_cache_type";
 const MAX_QUERIES = 150;
 const MAX_BYTES = 2_000_000;
 const LIST_LIMIT = 50;
-const HIGH_VOLUME_LIST = /^(items|notifications|events|history|experiments|trades|candles|positions|orders|fills|transactions|comments|messages)$/i;
+const HIGH_VOLUME_LIST = /^(messages|chatMessages|items|comments|exploreComments|replies|notifications|events|transitions|chats|agents|exploreAgents|tasks|artifacts|workspaces|memories|documents|history|posts|votes|voters|followers|following|fixtures|channels|memberships|sessions|conversations|entries|logs|nodes|task_nodes|search_results|moderationReports|trades|candles|positions|orders|fills|transactions|experiments)$/i;
+const priorities: Record<string, number> = {
+  qoinVector: 100, qoinVectorHistory: 98, marketState: 96, marketCandles: 94,
+  backtestResults: 92, paperSession: 90, paperSessionHistory: 88, brokerAccounts: 86,
+  brokerCatalogue: 84, brokerReadiness: 82, setLedger: 80, marketEvents: 78,
+  datasetManifests: 76, marketCoverage: 74, strategy: 72, investmentPlan: 70,
+  notifications: 68, notificationPreferences: 66, news: 64, instruments: 62,
+  calendar: 60, researchExperiments: 58, archivedSymbols: 56, brokerSelections: 54,
+  algorithmSelections: 52, algorithmCatalogue: 50, qoinMemory: 48, qoinRetrievalTrace: 46,
+  qoinIndexStatus: 44,
+};
 
-function utf8ByteLength(value: string): number { return new TextEncoder().encode(value).byteLength; }
+function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes += 1;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) { bytes += 4; index += 1; }
+      else bytes += 3;
+    } else bytes += 3;
+  }
+  return bytes;
+}
 
 function bound(value: unknown, field = "", depth = 0): unknown {
   if (depth > 16) return null;
@@ -14,29 +37,37 @@ function bound(value: unknown, field = "", depth = 0): unknown {
   if (typeof Blob !== "undefined" && value instanceof Blob) return undefined;
   if (typeof value === "string") {
     if (/^data:(image|video|audio)\//i.test(value)) return undefined;
-    if (/(base64|binary|blob|bytes|data_uri|inline_data|raw_data|file_content|image_data|attachment_data)/i.test(field) && value.length > 1024) return undefined;
+    if (/(base64|binary|blob|bytes|data_uri|inline_data|raw_data|file_content|image_data|video_data|attachment_data)/i.test(field) && value.length > 1024) return undefined;
     if (/^(content|payload_json|text)$/i.test(field) && value.length > 64 * 1024) return undefined;
     return value;
   }
   if (Array.isArray(value)) {
+    // Preserve model vectors and numeric matrices exactly; list retention is for
+    // record collections such as messages, comments and notifications.
     if (value.length > 0 && value.every(item => typeof item === "number" && Number.isFinite(item))) return value;
     const bounded = HIGH_VOLUME_LIST.test(field) ? value.slice(-LIST_LIMIT) : value;
     return bounded.map(item => bound(item, "", depth + 1)).filter(item => item !== undefined);
   }
   if (!value || typeof value !== "object" || value instanceof Date) return value;
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([key, child]) => !/(base64|binary|blob|bytes|data_uri|inline_data|raw_data|file_content|image_data|attachment_data)/i.test(key) || typeof child !== "string" || child.length <= 1024)
+  const originalEntries = Object.entries(value as Record<string, unknown>);
+  const entries = originalEntries
+    .filter(([key, child]) => !/(base64|binary|blob|bytes|data_uri|inline_data|raw_data|file_content|image_data|video_data|attachment_data)/i.test(key) || typeof child !== "string" || child.length <= 1024)
     .map(([key, child]) => [key, bound(child, key, depth + 1)] as const)
     .filter((entry): entry is readonly [string, unknown] => entry[1] !== undefined);
+  // If an attachment wrapper contained only stripped binary fields, omit the
+  // wrapper too instead of persisting an empty object that looks like metadata.
+  if (originalEntries.length > 0 && entries.length === 0) return undefined;
   return Object.fromEntries(entries);
 }
 
 export function compactPersistedClient(client: PersistedClient): PersistedClient {
   const ranked = client.clientState.queries.map((query, index) => {
     const domain = String(query.queryKey[0] ?? "");
-    const next = { ...query, state: { ...query.state, data: bound(query.state.data, domain) } };
-    return { index, query: next, updatedAt: query.state.dataUpdatedAt ?? 0, size: utf8ByteLength(JSON.stringify(next)) };
-  }).sort((a, b) => b.updatedAt - a.updatedAt);
+    // Persisted snapshots are displayable offline, but must never be treated
+    // as authoritative after a reload. Force an HTTP refresh on hydration.
+    const next = { ...query, state: { ...query.state, data: bound(query.state.data, domain), dataUpdatedAt: 0 } };
+    return { index, query: next, priority: priorities[domain] ?? 10, updatedAt: query.state.dataUpdatedAt ?? 0, size: utf8ByteLength(JSON.stringify(next)) };
+  }).sort((a, b) => b.priority - a.priority || b.updatedAt - a.updatedAt);
   const keep = new Set<number>();
   let bytes = 0;
   for (const entry of ranked) {
@@ -62,6 +93,8 @@ export function deserializePersistedClient(value: string): PersistedClient {
     if (!item || typeof item !== "object" || Array.isArray(item)) return item;
     const tagged = item as Record<string, unknown>;
     if (tagged[TYPE_TAG] === "Date" && typeof tagged.value === "string") return new Date(tagged.value);
+    // Returning undefined from JSON.parse's reviver deletes the object key.
+    // Restore a sentinel first, then assign an explicit undefined value below.
     if (tagged[TYPE_TAG] === "Undefined") return undefinedSentinel;
     return item;
   });
