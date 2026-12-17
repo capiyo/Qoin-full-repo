@@ -401,8 +401,9 @@ def order_margin(broker_id: str, account_id: str, payload: dict):
     else:
         raise ValueError("unsupported order type for margin estimation")
     volume = float(order.get("quantity", 0))
-    if price <= 0 or volume <= 0:
-        raise ValueError("positive reference price and quantity are required")
+    if (not Decimal(str(price)).is_finite() or Decimal(str(price)) <= 0
+            or not Decimal(str(volume)).is_finite() or Decimal(str(volume)) <= 0):
+        raise ValueError("finite positive reference price and quantity are required")
     step = Decimal(str(info.volume_step))
     minimum = Decimal(str(info.volume_min))
     quantity = Decimal(str(order.get("quantity")))
@@ -615,15 +616,29 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
     if bool(order.get("reduce_only")):
         raise ValueError("reduce_only is not supported until an explicit position ticket is supplied")
     protective_stop = payload.get("protective_stop_price")
-    if protective_stop is None or Decimal(str(protective_stop)) <= 0:
-        raise ValueError("opening orders require a native protective stop")
+    try:
+        protective_stop_decimal = Decimal(str(protective_stop))
+        quantity = Decimal(str(order.get("quantity", "0")))
+        minimum_volume = Decimal("0")
+    except Exception as error:
+        raise ValueError("protective stop and quantity must be valid decimal values") from error
+    if not protective_stop_decimal.is_finite() or protective_stop_decimal <= 0:
+        raise ValueError("opening orders require a finite positive native protective stop")
     symbol = str(order.get("instrument_id", ""))
     info = symbol_for(terminal, symbol)
-    volume = float(order.get("quantity", 0))
-    if volume < info.volume_min or volume > info.volume_max:
-        raise ValueError("quantity is outside broker volume limits")
-    step = Decimal(str(info.volume_step))
-    units = Decimal(str(order.get("quantity"))) / step
+    try:
+        minimum_volume = Decimal(str(info.volume_min))
+        maximum_volume = Decimal(str(info.volume_max))
+        step = Decimal(str(info.volume_step))
+    except Exception as error:
+        raise RuntimeError("MT5 returned invalid volume metadata") from error
+    if (not quantity.is_finite() or not minimum_volume.is_finite()
+            or not maximum_volume.is_finite() or not step.is_finite()
+            or quantity < minimum_volume or quantity > maximum_volume
+            or step <= 0):
+        raise ValueError("quantity is outside finite broker volume limits")
+    volume = float(quantity)
+    units = quantity / step
     if units != units.to_integral_value():
         raise ValueError("quantity does not match broker volume step")
     side = order.get("side")
@@ -638,6 +653,8 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
         if tick is None:
             raise RuntimeError("no current tick for market order")
         price = tick.ask if side == "buy" else tick.bid
+        if not Decimal(str(price)).is_finite() or Decimal(str(price)) <= 0:
+            raise RuntimeError("MT5 returned a non-finite market execution price")
     elif order_type_name in ("limit", "stop", "stop_limit"):
         action = terminal.TRADE_ACTION_PENDING
         if order_type_name == "limit":
@@ -650,14 +667,14 @@ def submit_order(broker_id: str, account_id: str, payload: dict):
             native_type = terminal.ORDER_TYPE_BUY_STOP_LIMIT if side == "buy" else terminal.ORDER_TYPE_SELL_STOP_LIMIT
             price = float(order.get("stop_price") or 0)
             stop_limit_price = float(order.get("limit_price") or 0)
-            if stop_limit_price <= 0:
-                raise ValueError("stop-limit order requires a positive limit execution price")
+            if not Decimal(str(stop_limit_price)).is_finite() or stop_limit_price <= 0:
+                raise ValueError("stop-limit order requires a finite positive limit execution price")
             if side == "buy" and stop_limit_price >= price:
                 raise ValueError("buy stop-limit execution price must be below its stop trigger")
             if side == "sell" and stop_limit_price <= price:
                 raise ValueError("sell stop-limit execution price must be above its stop trigger")
-        if price <= 0:
-            raise ValueError("pending order requires a valid limit/stop price")
+        if not Decimal(str(price)).is_finite() or price <= 0:
+            raise ValueError("pending order requires a finite positive limit/stop price")
     else:
         raise ValueError("unsupported order type")
 
