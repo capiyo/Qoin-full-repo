@@ -58,3 +58,8 @@ Remaining release gates include:
 ## Branch policy
 
 `master` is the sole authoritative development, integration, verification and release branch. Historical branches are read-only reference material. See [BRANCH_POLICY.md](BRANCH_POLICY.md).
+
+
+## Terminal bridge removal
+
+The shared terminal bridge integration has been removed. It required a separately hosted Windows terminal environment and is not part of the supported execution architecture. Provider integrations must use their own direct API implementation and pass adapter conformance tests. Current provider capabilities must be read from the Rust provider registry; catalogue presence does not imply historical or live readiness.
