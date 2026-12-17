@@ -9221,6 +9221,34 @@ pub(crate) async fn put_trading_preferences(
     if let Err(message) = validate_trading_preferences(&input) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message})));
     }
+    let mut authorized_brokers = Vec::new();
+    let mut broker_cursor = match s.broker_accounts.find(
+        doc!{"owner_uid":&owner_uid,"status":"active","trading_enabled":true},
+        Some(FindOptions::builder().limit(250).build())
+    ).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "authorized broker selection lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"authorized broker accounts could not be verified"})));
+        }
+    };
+    loop {
+        match broker_cursor.try_next().await {
+            Ok(Some(document)) => {
+                if let Ok(id) = document.get_str("broker_id") {
+                    authorized_brokers.push(id.to_ascii_lowercase());
+                }
+            }
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, "authorized broker cursor failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"authorized broker accounts could not be verified"})));
+            }
+        }
+    }
+    if input.selected_broker_ids.iter().any(|id| !authorized_brokers.iter().any(|authorized| authorized == &id.trim().to_ascii_lowercase())) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Every selected broker must have an active, trading-enabled account linked to this user."})));
+    }
     let now_ms = chrono::Utc::now().timestamp_millis();
     let preferences: Collection<Document> = s.database.collection("trading_preferences");
     let selected_broker_ids: Vec<String> = input.selected_broker_ids.iter()
