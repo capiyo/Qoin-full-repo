@@ -13,7 +13,8 @@ use std::{collections::HashMap, sync::Arc};
 
 type CTraderQuoteCache = Arc<tokio::sync::RwLock<HashMap<(String,String,String),BrokerQuote>>>;
 struct CTraderStreamTask {
-    symbols: tokio::sync::watch::Sender<Vec<i64>>,
+    symbols: tokio::sync::watch::Sender<Vec<(String,Vec<i64>,i64)>>,
+    desired: HashMap<String,(Vec<i64>,i64)>,
     stream: tokio::task::JoinHandle<()>,
     consumer: tokio::task::JoinHandle<()>,
 }
@@ -22,18 +23,21 @@ pub struct CTraderBrokerAdapter {
     database: mongodb::Database,
     http_client: reqwest::Client,
     quote_cache: CTraderQuoteCache,
-    streams: Arc<tokio::sync::Mutex<HashMap<(String,String),CTraderStreamTask>>>,
+    streams: Arc<tokio::sync::Mutex<HashMap<String,CTraderStreamTask>>>,
+    metadata_lock: Arc<tokio::sync::Mutex<()>>,
 }
 impl CTraderBrokerAdapter {
     pub fn new(database: mongodb::Database, http_client: reqwest::Client) -> Self {
         Self { database, http_client, quote_cache:Arc::new(tokio::sync::RwLock::new(HashMap::new())),
-            streams:Arc::new(tokio::sync::Mutex::new(HashMap::new())) }
+            streams:Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            metadata_lock:Arc::new(tokio::sync::Mutex::new(())) }
     }
 
     async fn market_request(
         &self, owner_uid:&str, account_id:&str, request_type:u64,
         payload:serde_json::Value, expected:u64, event:Option<u64>,
     )->Result<serde_json::Value,ContractError>{
+        let _guard=self.metadata_lock.lock().await;
         crate::broker_oauth::ctrader_market_data_request(
             &self.database,&self.http_client,owner_uid,account_id,request_type,payload,expected,event,
         ).await.map_err(|status|ContractError::Broker(format!(
@@ -75,6 +79,7 @@ impl CTraderBrokerAdapter {
     )->Result<(serde_json::Value,serde_json::Value,serde_json::Value,serde_json::Value),ContractError>{
         let account_numeric=account_id.parse::<u64>()
             .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let _guard=self.metadata_lock.lock().await;
         let responses=crate::broker_oauth::ctrader_market_data_batch(
             &self.database,&self.http_client,owner_uid,account_id,
             vec![
@@ -110,12 +115,14 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             return Err(ContractError::InvalidAccount("verified owner and cTrader account are required".into()));
         }
         let token=self.oauth_access_token(owner_uid,&self.database,&self.http_client).await?;
+        let _guard=self.metadata_lock.lock().await;
         crate::broker_oauth::ctrader_account_authorized(&self.database,owner_uid,account_id,&token)
             .await.map_err(|_|ContractError::InvalidAccount("cTrader account is not authorized for this Funspot owner or requires reconnection".into()))
     }
 
     async fn discover_instruments(&self,owner_uid:&str,account_id:&str)->Result<Vec<String>,ContractError>{
         let numeric=account_id.parse::<u64>().map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let _guard=self.metadata_lock.lock().await;
         let responses=crate::broker_oauth::ctrader_market_data_batch(
             &self.database,&self.http_client,owner_uid,account_id,
             vec![
@@ -170,13 +177,15 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         if symbol_ids.is_empty(){
             return Err(ContractError::InvalidInstrument("cTrader live subscription requires native symbol IDs".into()));
         }
-        let key=(owner_uid.to_owned(),account_id.to_owned());
+        let key=owner_uid.to_owned();
+        let now_ms=chrono::Utc::now().timestamp_millis();
         let mut streams=self.streams.lock().await;
-        if let Some(existing)=streams.get(&key){
+        if let Some(existing)=streams.get_mut(&key){
             if !existing.stream.is_finished()&&!existing.consumer.is_finished(){
-                // Same symbol set refreshes the worker's liveness lease without
-                // tearing down and recreating native subscriptions.
-                existing.symbols.send_replace(symbol_ids);
+                existing.desired.insert(account_id.to_owned(),(symbol_ids,now_ms));
+                let desired=existing.desired.iter().map(|(account,(symbols,updated))|
+                    (account.clone(),symbols.clone(),*updated)).collect::<Vec<_>>();
+                existing.symbols.send_replace(desired);
                 return Ok(());
             }
         }
@@ -184,36 +193,36 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             previous.stream.abort();
             previous.consumer.abort();
         }
-        let (symbols_tx,symbols_rx)=tokio::sync::watch::channel(symbol_ids);
+        let mut desired_map=HashMap::new();
+        desired_map.insert(account_id.to_owned(),(symbol_ids.clone(),now_ms));
+        let initial=vec![(account_id.to_owned(),symbol_ids,now_ms)];
+        let (symbols_tx,symbols_rx)=tokio::sync::watch::channel(initial);
         let (quotes_tx,mut quotes_rx)=tokio::sync::mpsc::channel::<serde_json::Value>(4096);
         let database=self.database.clone();
         let http_client=self.http_client.clone();
         let stream_owner=owner_uid.to_owned();
-        let stream_account=account_id.to_owned();
         let stream=tokio::spawn(async move{
             if let Err(status)=crate::broker_oauth::ctrader_quote_stream(
-                &database,&http_client,&stream_owner,&stream_account,symbols_rx,quotes_tx,
+                &database,&http_client,&stream_owner,symbols_rx,quotes_tx,
             ).await{
-                tracing::warn!(owner_uid=%stream_owner,account_id=%stream_account,status=%status,
-                    "cTrader native account spot stream stopped");
+                tracing::warn!(owner_uid=%stream_owner,status=%status,
+                    "cTrader multiplexed owner spot stream stopped");
             }
         });
         let cache=self.quote_cache.clone();
         let cache_owner=owner_uid.to_owned();
-        let cache_account=account_id.to_owned();
         let consumer=tokio::spawn(async move{
-            let mut latest_parts=HashMap::<i64,(Option<u64>,Option<u64>,i64)>::new();
+            let mut latest_parts=HashMap::<(String,i64),(Option<u64>,Option<u64>,i64)>::new();
             while let Some(event)=quotes_rx.recv().await{
+                let Some(account_id)=event.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64)
+                    .map(|value|value.to_string())
+                    .or_else(||event.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)) else{continue;};
                 let Some(symbol_id)=CTraderBrokerAdapter::integer(event.get("symbolId")).filter(|value|*value>0) else{continue;};
-                let parts=latest_parts.entry(symbol_id).or_insert((None,None,0));
+                let parts=latest_parts.entry((account_id.clone(),symbol_id)).or_insert((None,None,0));
                 let timestamp=CTraderBrokerAdapter::integer(event.get("timestamp")).filter(|value|*value>0);
                 if timestamp.is_some_and(|value|value<parts.2){continue;}
-                if let Some(bid)=CTraderBrokerAdapter::unsigned(event.get("bid")).filter(|value|*value>0){
-                    parts.0=Some(bid);
-                }
-                if let Some(ask)=CTraderBrokerAdapter::unsigned(event.get("ask")).filter(|value|*value>0){
-                    parts.1=Some(ask);
-                }
+                if let Some(bid)=CTraderBrokerAdapter::unsigned(event.get("bid")).filter(|value|*value>0){parts.0=Some(bid);}
+                if let Some(ask)=CTraderBrokerAdapter::unsigned(event.get("ask")).filter(|value|*value>0){parts.1=Some(ask);}
                 if let Some(timestamp)=timestamp{parts.2=timestamp;}
                 let (Some(raw_bid),Some(raw_ask),observed_at_ms)=*parts else{continue;};
                 let now_ms=chrono::Utc::now().timestamp_millis();
@@ -222,16 +231,12 @@ impl BrokerAdapter for CTraderBrokerAdapter {
                 let scale=Decimal::from(100_000_i64);
                 let Some(bid)=Decimal::from(raw_bid).checked_div(scale) else{continue;};
                 let Some(ask)=Decimal::from(raw_ask).checked_div(scale) else{continue;};
-                let quote=BrokerQuote{
-                    broker_id:"ctrader".into(),account_id:cache_account.clone(),
-                    instrument_id:symbol_id.to_string(),bid,ask,observed_at_ms,
-                };
-                cache.write().await.insert(
-                    (cache_owner.clone(),cache_account.clone(),symbol_id.to_string()),quote,
-                );
+                let quote=BrokerQuote{broker_id:"ctrader".into(),account_id:account_id.clone(),
+                    instrument_id:symbol_id.to_string(),bid,ask,observed_at_ms};
+                cache.write().await.insert((cache_owner.clone(),account_id,symbol_id.to_string()),quote);
             }
         });
-        streams.insert(key,CTraderStreamTask{symbols:symbols_tx,stream,consumer});
+        streams.insert(key,CTraderStreamTask{symbols:symbols_tx,desired:desired_map,stream,consumer});
         Ok(())
     }
 
@@ -292,8 +297,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
 
     async fn latest_quote(&self,owner_uid:&str,account_id:&str,instrument_id:&str)->Result<BrokerQuote,ContractError>{
         let cache_key=(owner_uid.to_owned(),account_id.to_owned(),instrument_id.to_owned());
-        let stream_key=(owner_uid.to_owned(),account_id.to_owned());
-        let stream_active=self.streams.lock().await.get(&stream_key)
+        let stream_active=self.streams.lock().await.get(owner_uid)
             .is_some_and(|stream|!stream.stream.is_finished());
         let wait_until=tokio::time::Instant::now()+std::time::Duration::from_secs(3);
         loop{
