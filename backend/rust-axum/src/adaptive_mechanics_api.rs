@@ -95,20 +95,22 @@ pub(super) async fn discover(
         "venue_id": &schema.venue_id,
         "schema_fingerprint": &schema.schema_fingerprint,
     };
-    schemas.replace_one(
+    schemas.update_one(
         schema_filter,
         doc! {
-            "owner_uid": &owner_uid,
-            "instrument_id": &schema.instrument_id,
-            "venue_id": &schema.venue_id,
-            "schema_fingerprint": &schema.schema_fingerprint,
-            "schema_version": 3_i32,
-            "lifecycle_status": "discovered",
-            "schema": schema_document,
-            "discovered_at_ms": now_ms,
-            "updated_at_ms": now_ms,
+            "$setOnInsert": {
+                "owner_uid": &owner_uid,
+                "instrument_id": &schema.instrument_id,
+                "venue_id": &schema.venue_id,
+                "schema_fingerprint": &schema.schema_fingerprint,
+                "schema_version": 3_i32,
+                "lifecycle_status": "discovered",
+                "schema": schema_document,
+                "discovered_at_ms": now_ms,
+            },
+            "$set": { "last_discovered_at_ms": now_ms },
         },
-        Some(ReplaceOptions::builder().upsert(true).build()),
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
     ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let runs = state.database.collection::<Document>("adaptive_mechanics_discovery_runs");
