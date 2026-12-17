@@ -3813,21 +3813,128 @@ pub(crate) async fn ingest(
                                     &definition,
                                 ).ok();
                                 if let Some(profile) = profile {
-                                    match crate::state_paced_backtest::evaluate_market_profile_state(
-                                        &event,
-                                        &snapshot,
-                                        profile,
-                                        &definition.instrument_id,
-                                        &definition.venue_id,
+                                    // Live ingestion and replay share the same causal,
+                                    // provider-derived schema and feature extractor.
+                                    match crate::state_paced_backtest::adaptive_profile_window(
+                                        &event, &snapshot, profile,
+                                        &definition.instrument_id, &definition.venue_id,
                                     ) {
-                                        Ok(decision) => {
-                                            market_mechanics_action = Some(decision.decision.to_owned());
-                                            market_mechanics_decision =
-                                                serde_json::to_value(decision).ok();
+                                        Ok((schema, adaptive_snapshot)) => {
+                                            let adaptive_states: Collection<Document> =
+                                                s.database.collection("adaptive_mechanics_runtime_states");
+                                            let state_filter = doc! {
+                                                "instrument_id": &definition.instrument_id,
+                                                "venue_id": &definition.venue_id,
+                                                "schema_fingerprint": &schema.schema_fingerprint,
+                                            };
+                                            let stored = match adaptive_states.find_one(
+                                                state_filter.clone(), None,
+                                            ).await {
+                                                Ok(value) => value,
+                                                Err(error) => {
+                                                    tracing::warn!(error=%error,
+                                                        instrument_id=%definition.instrument_id,
+                                                        "adaptive live learner recovery failed closed");
+                                                    None
+                                                }
+                                            };
+                                            let mut learner = match stored {
+                                                Some(document) => document.get_document("learner")
+                                                    .ok()
+                                                    .and_then(|value| mongodb::bson::from_document::<
+                                                        crate::adaptive_mechanics::AdaptiveRelationshipState
+                                                    >(value.clone()).ok())
+                                                    .unwrap_or_else(|| crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema)
+                                                        .expect("validated adaptive schema")),
+                                                None => crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema)
+                                                    .expect("validated adaptive schema"),
+                                            };
+                                            if learner.first_window_start_ms.is_none() {
+                                                learner.first_window_start_ms = Some(adaptive_snapshot.window_start_ms);
+                                            }
+                                            let already_observed = learner.last_window_end_ms
+                                                .is_some_and(|last| last >= adaptive_snapshot.event_time_cutoff_ms);
+                                            if already_observed {
+                                                market_mechanics_action = Some("WAIT".to_owned());
+                                                market_mechanics_decision = Some(serde_json::json!({
+                                                    "action":"neutral",
+                                                    "reason":"adaptive window was already processed",
+                                                    "schema_fingerprint":schema.schema_fingerprint,
+                                                    "feature_names":schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>(),
+                                                    "coverage":0.0
+                                                }));
+                                            } else {
+                                                match crate::adaptive_mechanics::evaluate_adaptive_snapshot(
+                                                    &schema, &learner, &adaptive_snapshot,
+                                                    &crate::adaptive_mechanics::AdaptiveMechanicsConfig::default(),
+                                                ) {
+                                                    Ok(decision) => {
+                                                        market_mechanics_action = Some(match decision.action.as_str() {
+                                                            "buy" => "BUY",
+                                                            "sell" => "SELL",
+                                                            _ => "WAIT",
+                                                        }.to_owned());
+                                                        market_mechanics_decision =
+                                                            serde_json::to_value(&decision).ok();
+                                                        // Evaluate first, then learn from this completed window.
+                                                        // A failed Mongo write leaves the old checkpoint authoritative.
+                                                        if !adaptive_snapshot.variables.is_empty() {
+                                                            if let Err(error) = learner.observe_window(
+                                                                &schema, &adaptive_snapshot,
+                                                            ) {
+                                                                tracing::warn!(error=%error,
+                                                                    instrument_id=%definition.instrument_id,
+                                                                    "adaptive live observation rejected");
+                                                            } else {
+                                                                match mongodb::bson::to_document(&learner) {
+                                                                    Ok(learner_doc) => {
+                                                                        let update = doc! { "$set": {
+                                                                            "instrument_id": &definition.instrument_id,
+                                                                            "venue_id": &definition.venue_id,
+                                                                            "schema_fingerprint": &schema.schema_fingerprint,
+                                                                            "schema": mongodb::bson::to_bson(&schema).unwrap_or(mongodb::bson::Bson::Null),
+                                                                            "learner": learner_doc,
+                                                                            "updated_at_ms": event.ts_ms,
+                                                                        }};
+                                                                        if let Err(error) = adaptive_states.update_one(
+                                                                            state_filter,
+                                                                            update,
+                                                                            Some(UpdateOptions::builder().upsert(true).build()),
+                                                                        ).await {
+                                                                            tracing::error!(error=%error,
+                                                                                instrument_id=%definition.instrument_id,
+                                                                                "adaptive live learner checkpoint persistence failed");
+                                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                                            market_mechanics_decision = Some(serde_json::json!({
+                                                                                "action":"neutral",
+                                                                                "reason":"adaptive learner checkpoint could not be persisted",
+                                                                                "schema_fingerprint":schema.schema_fingerprint
+                                                                            }));
+                                                                        }
+                                                                    }
+                                                                    Err(error) => {
+                                                                        tracing::error!(error=%error,
+                                                                            "adaptive live learner serialization failed");
+                                                                        market_mechanics_action = Some("WAIT".to_owned());
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    Err(error) => {
+                                                        tracing::warn!(error=%error,
+                                                            instrument_id=%definition.instrument_id,
+                                                            "adaptive live mechanics evaluation failed closed");
+                                                        market_mechanics_action = Some("WAIT".to_owned());
+                                                    }
+                                                }
+                                            }
                                         }
                                         Err(error) => {
-                                            tracing::warn!(error=%error, instrument_id=%definition.instrument_id,
-                                                "market-specific live mechanics evaluation failed closed");
+                                            tracing::warn!(error=%error,
+                                                instrument_id=%definition.instrument_id,
+                                                "adaptive live feature extraction failed closed");
+                                            market_mechanics_action = Some("WAIT".to_owned());
                                         }
                                     }
                                 }
