@@ -14,6 +14,8 @@ import {
   setQoinCachePersister,
 } from "./queryClient";
 
+declare const __DEV__: boolean;
+
 const MAX_AGE = 24 * 60 * 60 * 1000;
 const BUSTER = "qoin-cache-v1";
 
