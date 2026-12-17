@@ -45,7 +45,7 @@ async fn ingest_broker_account_quote_into_engine(
     };
     if spec.validate().is_err()
         || quote.broker_id != broker_id
-        || quote.instrument_id != spec.broker_symbol
+        || quote.instrument_id != spec.instrument_id
         || quote.bid <= Decimal::ZERO
         || quote.ask < quote.bid
     {
