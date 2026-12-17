@@ -565,9 +565,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exness_is_routed_through_the_shared_mt5_bridge() {
-        assert_eq!(supported_mt5_id("Exness"), Some("exness"));
-        assert_eq!(supported_mt5_id(" exness "), Some("exness"));
+    fn supported_mt5_brokers_share_one_execution_bridge() {
+        for broker_id in [
+            "exness", "hfm", "xm", "fxpesa", "fxtm", "pepperstone",
+            "ic_markets", "windsor", "ingot_ke", "admirals", "fp_markets",
+            "ava_trade_kenya",
+        ] {
+            assert_eq!(supported_mt5_id(broker_id), Some(broker_id));
+        }
+        assert_eq!(supported_mt5_id(" ExNeSs "), Some("exness"));
         assert_eq!(supported_mt5_id("unknown_broker"), None);
     }
 
