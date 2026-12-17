@@ -1824,6 +1824,14 @@ pub(crate) async fn submit_live_order(
             Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))),
         }
     };
+    submit_live_order_for_owner(s, owner_uid, submission).await
+}
+
+pub(crate) async fn submit_live_order_for_owner(
+    s: AppState,
+    owner_uid: String,
+    submission: BrokerOrderSubmission,
+) -> impl IntoResponse {
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable; order rejected","dispatch_started":false})));
     }
