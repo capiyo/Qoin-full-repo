@@ -54,7 +54,8 @@ pub(crate) async fn start(State(s):State<AppState>,headers:HeaderMap,Query(q):Qu
  let state=random_token(32);let verifier=random_token(48);let challenge=URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
  let expires=now_ms()+10*60*1000;
  let states=s.database.collection::<Document>("broker_oauth_states");
- states.insert_one(doc!{"state_hash":hash(&state),"owner_uid":owner_uid,"broker_id":&q.broker_id,"code_verifier":verifier,"expires_at_ms":expires,"created_at":DateTime::now()},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ states.create_index(mongodb::IndexModel::builder().keys(doc!{"expires_at":1}).options(mongodb::options::IndexOptions::builder().expire_after(std::time::Duration::from_secs(0)).build()).build(),None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ states.insert_one(doc!{"state_hash":hash(&state),"owner_uid":owner_uid,"broker_id":&q.broker_id,"code_verifier":verifier,"expires_at_ms":expires,"expires_at":DateTime::from_millis(expires),"created_at":DateTime::now()},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let mut url=url::Url::parse(&p.authorization_url).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  {let mut pairs=url.query_pairs_mut();pairs.append_pair("response_type","code").append_pair("client_id",&p.client_id).append_pair("redirect_uri",&p.redirect_uri).append_pair("state",&state).append_pair("code_challenge",&challenge).append_pair("code_challenge_method","S256");if !p.scopes.is_empty(){pairs.append_pair("scope",&p.scopes.join(" "));}}
  Ok(Json(StartResponse{authorization_url:url.to_string(),state_expires_at_ms:expires,broker_id:q.broker_id}))
