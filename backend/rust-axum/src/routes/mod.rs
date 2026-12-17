@@ -1601,6 +1601,7 @@ async fn record_state_paced_execution(
     let acknowledged_at_bson = option_i64(acknowledged_at_ms);
     let now_ms = chrono::Utc::now().timestamp_millis();
     let attempt = doc! {
+        "owner_uid": owner_uid,
         "broker_id": broker_id,
         "account_id": account_id,
         "status": status,
@@ -1636,7 +1637,6 @@ async fn record_state_paced_execution(
     };
     let decisions = state.database.collection::<Document>("state_paced_decisions");
     if let Err(error) = decisions.update_one(doc! {
-        "owner_uid": owner_uid,
         "decision_id": decision_id
     }, update, None).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
