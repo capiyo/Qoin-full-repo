@@ -1121,7 +1121,7 @@ export default function App() {
   const [headerBrokerAccounts, setHeaderBrokerAccounts] = useState<QoinBrokerAccount[]>([]);
   const [researchExperiments] = useState<QoinResearchExperiment[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [instrumentSearch, setInstrumentSearch] = useState("");
+  const [instrumentSearch] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | "settings" | null>(null);
   const [paymentInitialMode, setPaymentInitialMode] = useState<"deposit" | "withdraw">("deposit");
