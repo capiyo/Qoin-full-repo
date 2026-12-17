@@ -24,21 +24,21 @@ pub fn catalogue() -> Value {
         ("capital_com","Capital.com","forex_broker","forex_cfds","REST + WebSocket","adapter_scaffolded",true),
         ("deriv","Deriv","forex_broker","forex_synthetics_options","WebSocket + REST","adapter_scaffolded",true),
         ("xtb","XTB","forex_broker","forex_cfds","xAPI socket/WebSocket","adapter_scaffolded",true),
-        ("pepperstone","Pepperstone","forex_broker","forex_cfds","MT5 terminal Python bridge; cTrader Open API is a separate, unimplemented route","mt5_bridge_available",true),
-        ("ic_markets","IC Markets","forex_broker","forex_cfds","MT5 terminal Python bridge; cTrader Open API is a separate, unimplemented route","mt5_bridge_available",true),
+        ("pepperstone","Pepperstone","forex_broker","forex_cfds","Direct broker API not yet verified; cTrader Open API availability depends on account and broker entity","direct_api_unverified",false),
+        ("ic_markets","IC Markets","forex_broker","forex_cfds","Direct broker API not yet verified; cTrader Open API availability depends on account and broker entity","direct_api_unverified",false),
         ("ctrader","cTrader Open API","forex_broker","forex_cfds","OAuth 2.0 authorization + JSON WebSocket account discovery; execution adapter not yet implemented","oauth_account_discovery_available",true),
         ("forex_com","FOREX.com","forex_broker","forex_cfds","REST API; regional eligibility required","adapter_scaffolded",true),
         ("cmc_markets","CMC Markets","forex_broker","forex_cfds","REST API; account eligibility required","adapter_scaffolded",true),
-        ("hfm","HFM","forex_broker","forex_cfds","MT5 terminal Python bridge; direct public retail REST API not verified","mt5_bridge_available",true),
-        ("xm","XM","forex_broker","forex_cfds","MT5 terminal Python bridge; partner API is not trading API","mt5_bridge_available",true),
-        ("exness","Exness","forex_broker","forex_cfds","MT5 terminal bridge; Exness MT5 accounts use the shared MT5 execution path","mt5_bridge_available",true),
-        ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","MT5 terminal Python bridge; public trading API unverified","mt5_bridge_available",true),
-        ("fxtm","FXTM","forex_broker","forex_cfds","MT5 terminal Python bridge; direct API access to confirm","mt5_bridge_available",true),
-        ("windsor","Windsor Brokers","forex_broker","forex_cfds","MT5 terminal Python bridge; provider account and entity eligibility required","mt5_bridge_available",true),
-        ("ingot_ke","INGOT Kenya","forex_broker","forex_cfds","MT5 terminal Python bridge; Kenya entity and account eligibility required","mt5_bridge_available",true),
-        ("admirals","Admirals","forex_broker","forex_cfds","MT5 terminal Python bridge; account type and jurisdiction eligibility required","mt5_bridge_available",true),
-        ("fp_markets","FP Markets","forex_broker","forex_cfds","MT5 terminal Python bridge; Kenya entity and account eligibility required","mt5_bridge_available",true),
-        ("ava_trade_kenya","AvaTrade Kenya","forex_broker","forex_cfds","MT5 terminal Python bridge; Kenya entity and MT5 account eligibility required","mt5_bridge_available",true),
+        ("hfm","HFM","forex_broker","forex_cfds","No verified direct retail trading API in this integration; connection disabled pending official API confirmation","direct_api_unverified",false),
+        ("xm","XM","forex_broker","forex_cfds","Partner API is not a trading API; direct order API not verified","direct_api_unverified",false),
+        ("exness","Exness","forex_broker","forex_cfds","Native signed Exness Trader API; eligible Exness Terminal accounts only; execution capability remains limited and is not yet registered in the generic broker runtime","native_api_limited",false),
+        ("fxpesa","FXPesa / EGM Securities","forex_broker","forex_cfds","Public direct trading API not verified; connection disabled pending provider confirmation","direct_api_unverified",false),
+        ("fxtm","FXTM","forex_broker","forex_cfds","Direct trading API access not verified; connection disabled pending provider confirmation","direct_api_unverified",false),
+        ("windsor","Windsor Brokers","forex_broker","forex_cfds","Direct trading API not verified for the selected legal entity","direct_api_unverified",false),
+        ("ingot_ke","INGOT Kenya","forex_broker","forex_cfds","Direct trading API not verified for the Kenya entity","direct_api_unverified",false),
+        ("admirals","Admirals","forex_broker","forex_cfds","Direct trading API not verified for the selected entity/account","direct_api_unverified",false),
+        ("fp_markets","FP Markets","forex_broker","forex_cfds","Direct trading API not verified for the Kenya entity","direct_api_unverified",false),
+        ("ava_trade_kenya","AvaTrade Kenya","forex_broker","forex_cfds","Direct trading API not verified for the Kenya entity","direct_api_unverified",false),
     ];
     let items: Vec<Value> = providers.iter().map(|(id,name,kind,assets,api,status,selectable)| json!({
         "id": id, "name": name, "provider_kind": kind, "asset_classes": assets,
@@ -83,7 +83,7 @@ pub fn catalogue() -> Value {
         "published_minimum_deposit": match *id { "hfm" => "No account minimum stated for Cent/Premium; payment rail minimum unconfirmed", "xm" => "$5 (published estimate; confirm current account/payment method)", "exness" => "$10 (published estimate; confirm current account/payment method)", "fxpesa" => "Around $10 (published estimate; confirm current account/payment method)", "fxtm" => "$30 (published estimate; confirm current account/payment method)", _ => "Not verified" },
         "kes_200_funding_status": match *id { "hfm" => "payment_minimum_unconfirmed", "xm" | "exness" | "fxpesa" | "fxtm" => "above_kes_200_target", _ => "not_verified" },
         "note": if matches!(*id, "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
-            "Shared MT5 bridge adapter is implemented. It registers only with a configured HTTPS bridge, bearer token and account allowlist; provider/account conformance is still required."
+            "No terminal bridge is used. A native broker API must be verified and implemented before this provider can be connected."
         } else if *id == "ig" {
             "Official IG session-v3 token connection, encrypted token refresh, account discovery and owner-scoped authorization are implemented. Trading remains fail-closed pending native market, margin, protection and reconciliation conformance."
         } else if *id == "ctrader" {
@@ -180,11 +180,11 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
             item["adapter_registered"] = json!(registered);
             if registered {
                 item["execution_status"] = json!(match id.as_str() {
-                    "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "mt5_bridge_adapter_registered",
+                    "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya" => "direct_api_unverified",
                     _ => "execution_adapter_registered",
                 });
             } else if matches!(id.as_str(), "exness" | "hfm" | "xm" | "fxpesa" | "fxtm" | "pepperstone" | "ic_markets" | "windsor" | "ingot_ke" | "admirals" | "fp_markets" | "ava_trade_kenya") {
-                item["execution_status"] = json!("mt5_bridge_not_configured");
+                item["execution_status"] = json!("direct_api_unverified");
             }
         }
     }
@@ -247,7 +247,7 @@ mod tests {
             assert!(items.iter().any(|item| item["id"] == id));
         }
         let exness = items.iter().find(|item| item["id"] == "exness").unwrap();
-        assert_eq!(exness["execution_status"], "mt5_bridge_available");
+        assert_eq!(exness["execution_status"], "direct_api_unverified");
         assert_eq!(exness["execution_ready"], false);
         assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
         for id in [
@@ -258,11 +258,11 @@ mod tests {
             let provider = items.iter().find(|item| item["id"] == id).unwrap();
             // The MT5 bridge transport exists, but broker-specific account
             // connectivity and trading authorization remain unverified.
-            assert_eq!(provider["execution_status"], "mt5_bridge_available");
+            assert_eq!(provider["execution_status"], "direct_api_unverified");
             assert_eq!(provider["execution_ready"], false);
         }
         let hfm = items.iter().find(|item| item["id"] == "hfm").unwrap();
-        assert_eq!(hfm["execution_status"], "mt5_bridge_available");
+        assert_eq!(hfm["execution_status"], "direct_api_unverified");
         assert_eq!(hfm["kes_200_funding_status"], "payment_minimum_unconfirmed");
     }
 }
