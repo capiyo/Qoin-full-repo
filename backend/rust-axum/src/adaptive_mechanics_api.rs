@@ -65,6 +65,9 @@ pub(super) async fn discover(
     Json(request): Json<DiscoverAdaptiveSchemaRequest>,
 ) -> Result<Json<Value>, StatusCode> {
     let owner_uid = authenticated_owner_uid(&state, &headers).await?;
+    // Discovery metadata must be anchored to the authoritative instrument registry;
+    // authenticated clients cannot invent venue or market classifications.
+    require_canonical_instrument(&state, &request.instrument).await?;
     let schema = discover_adaptive_schema(
         &request.instrument,
         &request.provider_capabilities,
