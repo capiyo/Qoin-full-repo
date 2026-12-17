@@ -325,3 +325,45 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
     white-space: nowrap;
   }
 }
+
+
+/* Final desktop layout contract: constrain the three-pane workspace to the
+   viewport and give the Archive list—not its column—the vertical scroll. */
+@media (min-width: 1100px) {
+  #root .qoin-shell {
+    display: flex !important;
+    height: 100dvh !important;
+    min-height: 0 !important;
+    max-height: 100dvh !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+  #root .workspace.qoin-workspace:not(.research-route-active) {
+    height: 0 !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+    flex: 1 1 0% !important;
+    overflow: hidden !important;
+  }
+  #root .qoin-workspace > .desktop-archive-column {
+    display: flex !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+  #root .desktop-archive-column > .desktop-archive-list {
+    display: flex !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+    flex: 1 1 0% !important;
+    flex-direction: column !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin !important;
+  }
+}
