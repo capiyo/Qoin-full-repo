@@ -364,7 +364,7 @@ pub(crate) async fn connect_ig_session_v3(State(s):State<AppState>,headers:Heade
  let access=oauth.get("access_token").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?;
  let refresh=oauth.get("refresh_token").and_then(serde_json::Value::as_str).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?;
  let expires=json_i64(oauth.get("expires_in"),60).clamp(1,86400);
- let token_set=serde_json::json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","api_key":&input.api_key,"base_url":base});
+ let mut token_set=serde_json::json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","api_key":&input.api_key,"base_url":base});
  input.api_key.zeroize();
  let key_raw=std::env::var("QOIN_BROKER_OAUTH_TOKEN_KEY").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let key=URL_SAFE_NO_PAD.decode(&key_raw).or_else(|_|STANDARD.decode(&key_raw)).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
@@ -372,6 +372,7 @@ pub(crate) async fn connect_ig_session_v3(State(s):State<AppState>,headers:Heade
  use aes_gcm::{aead::{Aead,KeyInit},Aes256Gcm,Nonce};
  let cipher=Aes256Gcm::new_from_slice(&key).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let plaintext=zeroize::Zeroizing::new(serde_json::to_vec(&token_set).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?);
+ if let Some(serde_json::Value::String(secret))=token_set.get_mut("api_key"){secret.zeroize();}
  drop(token_set);
  let mut nonce=[0u8;12];OsRng.fill_bytes(&mut nonce);
  let encrypted=cipher.encrypt(Nonce::from_slice(&nonce),plaintext.as_ref()).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
