@@ -26,6 +26,22 @@ use crate::{handlers, models::{AppState, BrokerOrderSubmission}};
 const PORTFOLIO_RISK_LOCK_LEASE_MS: i64 = 120_000;
 const PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS: u64 = 30;
 
+fn parse_owner_portfolio_risk_lock_enabled(value: Option<&str>) -> Result<bool, &'static str> {
+    match value.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        None | Some("0") | Some("false") | Some("no") | Some("off") => Ok(false),
+        Some("1") | Some("true") | Some("yes") | Some("on") => Ok(true),
+        _ => Err("QOIN_OWNER_PORTFOLIO_RISK_LOCK_ENABLED must be a boolean"),
+    }
+}
+
+fn owner_portfolio_risk_lock_enabled() -> Result<bool, &'static str> {
+    match std::env::var("QOIN_OWNER_PORTFOLIO_RISK_LOCK_ENABLED") {
+        Ok(value) => parse_owner_portfolio_risk_lock_enabled(Some(&value)),
+        Err(std::env::VarError::NotPresent) => Ok(false),
+        Err(_) => Err("QOIN_OWNER_PORTFOLIO_RISK_LOCK_ENABLED is not valid UTF-8"),
+    }
+}
+
 /// Resolve account authorization through the selected provider adapter.
 /// Shared execution never inspects provider names or provider credential stores.
 async fn broker_account_authorized(
@@ -1628,20 +1644,32 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response(),
     };
+    let risk_lock_enabled = match owner_portfolio_risk_lock_enabled() {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":error,"dispatch_started":false
+        }))).into_response(),
+    };
     let lock_id = format!("{}:{}", std::process::id(), ObjectId::new().to_hex());
-    if let Err(reason) = acquire_owner_portfolio_risk_lock(
-        &state, &owner_uid, &lock_id, now_ms,
-    ).await {
-        tracing::warn!(owner_uid=%owner_uid, reason=%reason,
-            "concurrent live order blocked by owner portfolio risk reservation");
-        return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":format!("owner portfolio risk is currently reserved by another live order: {reason}"),
-            "dispatch_started":false
-        }))).into_response();
+    if risk_lock_enabled {
+        if let Err(reason) = acquire_owner_portfolio_risk_lock(
+            &state, &owner_uid, &lock_id, now_ms,
+        ).await {
+            tracing::warn!(owner_uid=%owner_uid, reason=%reason,
+                "concurrent live order blocked by owner portfolio risk reservation");
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":format!("owner portfolio risk is currently reserved by another live order: {reason}"),
+                "dispatch_started":false
+            }))).into_response();
+        }
     }
-    let lock_heartbeat = spawn_owner_portfolio_risk_lock_heartbeat(
-        state.clone(), owner_uid.clone(), lock_id.clone(),
-    );
+    let lock_heartbeat = if risk_lock_enabled {
+        Some(spawn_owner_portfolio_risk_lock_heartbeat(
+            state.clone(), owner_uid.clone(), lock_id.clone(),
+        ))
+    } else {
+        None
+    };
     let response = async {
     let portfolio_snapshot = match load_owner_portfolio_snapshot(
         &state,
@@ -1719,18 +1747,20 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response();
     }
-    match owner_portfolio_risk_lock_is_owned(
-        &state, &owner_uid, &lock_id, chrono::Utc::now().timestamp_millis(),
-    ).await {
-        Ok(true) => {}
-        Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":"owner portfolio risk reservation expired before approval persistence",
-            "dispatch_started":false
-        }))).into_response(),
-        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error":error,
-            "dispatch_started":false
-        }))).into_response(),
+    if risk_lock_enabled {
+        match owner_portfolio_risk_lock_is_owned(
+            &state, &owner_uid, &lock_id, chrono::Utc::now().timestamp_millis(),
+        ).await {
+            Ok(true) => {}
+            Ok(false) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"owner portfolio risk reservation expired before approval persistence",
+                "dispatch_started":false
+            }))).into_response(),
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":error,
+                "dispatch_started":false
+            }))).into_response(),
+        }
     }
     let snapshot_bson = match mongodb::bson::to_bson(&portfolio_snapshot) {
         Ok(value) => value,
@@ -1768,25 +1798,27 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response();
     }
-    match owner_portfolio_risk_lock_is_owned(
-        &state, &owner_uid, &lock_id, chrono::Utc::now().timestamp_millis(),
-    ).await {
-        Ok(true) => {}
-        Ok(false) => {
-            let _ = approval_collection.update_one(
-                doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
-                doc! { "$set": { "status": "blocked_risk_reservation_lost", "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
-                None,
-            ).await;
-            return (StatusCode::LOCKED, Json(serde_json::json!({
-                "error":"owner portfolio risk reservation was lost before broker dispatch",
+    if risk_lock_enabled {
+        match owner_portfolio_risk_lock_is_owned(
+            &state, &owner_uid, &lock_id, chrono::Utc::now().timestamp_millis(),
+        ).await {
+            Ok(true) => {}
+            Ok(false) => {
+                let _ = approval_collection.update_one(
+                    doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
+                    doc! { "$set": { "status": "blocked_risk_reservation_lost", "updated_at_ms": chrono::Utc::now().timestamp_millis() } },
+                    None,
+                ).await;
+                return (StatusCode::LOCKED, Json(serde_json::json!({
+                    "error":"owner portfolio risk reservation was lost before broker dispatch",
+                    "dispatch_started":false
+                }))).into_response();
+            }
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":error,
                 "dispatch_started":false
-            }))).into_response();
+            }))).into_response(),
         }
-        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error":error,
-            "dispatch_started":false
-        }))).into_response(),
     }
     let response = handlers::submit_live_order_for_owner(state.clone(), owner_uid.clone(), submission.clone()).await.into_response();
     let approval_status = if response.status().is_success() { "dispatch_accepted" } else { "execution_blocked" };
@@ -1801,9 +1833,11 @@ pub(crate) async fn dispatch_state_paced_order(
     response
 
     }.await;
-    lock_heartbeat.abort();
-    let _ = lock_heartbeat.await;
-    release_owner_portfolio_risk_lock(&state, &owner_uid, &lock_id).await;
+    if let Some(lock_heartbeat) = lock_heartbeat {
+        lock_heartbeat.abort();
+        let _ = lock_heartbeat.await;
+        release_owner_portfolio_risk_lock(&state, &owner_uid, &lock_id).await;
+    }
     response
 }
 
@@ -1831,6 +1865,14 @@ mod tests {
         assert_eq!(position_operation_status_after_reconciliation("partial_close_filled"), "incomplete");
         assert_eq!(position_operation_status_after_reconciliation("protection_confirmed"), "reconciled");
         assert_eq!(position_operation_status_after_reconciliation("provider_rejected"), "rejected");
+    }
+
+    #[test]
+    fn owner_portfolio_risk_lock_is_configurable_and_disabled_by_default() {
+        assert_eq!(parse_owner_portfolio_risk_lock_enabled(None), Ok(false));
+        assert_eq!(parse_owner_portfolio_risk_lock_enabled(Some("true")), Ok(true));
+        assert_eq!(parse_owner_portfolio_risk_lock_enabled(Some("0")), Ok(false));
+        assert!(parse_owner_portfolio_risk_lock_enabled(Some("sometimes")).is_err());
     }
 
     #[test]
