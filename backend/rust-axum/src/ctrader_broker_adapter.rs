@@ -260,10 +260,18 @@ impl BrokerAdapter for CTraderBrokerAdapter {
 
     async fn latest_quote(&self,owner_uid:&str,account_id:&str,instrument_id:&str)->Result<BrokerQuote,ContractError>{
         let cache_key=(owner_uid.to_owned(),account_id.to_owned(),instrument_id.to_owned());
-        if let Some(quote)=self.quote_cache.read().await.get(&cache_key).cloned(){
-            let now_ms=chrono::Utc::now().timestamp_millis();
-            if quote.observed_at_ms>0&&quote.observed_at_ms<=now_ms+5_000
-                &&now_ms.saturating_sub(quote.observed_at_ms)<=5_000{return Ok(quote);}
+        let stream_key=(owner_uid.to_owned(),account_id.to_owned());
+        let stream_active=self.streams.lock().await.get(&stream_key)
+            .is_some_and(|stream|!stream.stream.is_finished());
+        let wait_until=tokio::time::Instant::now()+std::time::Duration::from_secs(3);
+        loop{
+            if let Some(quote)=self.quote_cache.read().await.get(&cache_key).cloned(){
+                let now_ms=chrono::Utc::now().timestamp_millis();
+                if quote.observed_at_ms>0&&quote.observed_at_ms<=now_ms+5_000
+                    &&now_ms.saturating_sub(quote.observed_at_ms)<=5_000{return Ok(quote);}
+            }
+            if !stream_active||tokio::time::Instant::now()>=wait_until{break;}
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         let symbol_id=instrument_id.parse::<i64>()
             .map_err(|_|ContractError::InvalidInstrument("cTrader instrument key must be its native symbol ID".into()))?;
