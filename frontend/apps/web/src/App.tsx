@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { getQoinWalletBalance, getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinMt5StatePacedBacktest, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
 
 const EXNESS_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
@@ -498,7 +498,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [sourceProvider,setSourceProvider]=useState(historicalProviderId(provider,venue));
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
-  const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:{fills:unknown[];fills_total:number;fills_truncated:boolean;final_equity:number;net_pnl:number;net_return_pct:number;max_drawdown_pct:number;trade_count:number;win_rate_pct:number|null;profit_factor:number|null;fees_paid:number;slippage_paid:number;assumptions:string[]}})|null>(null);
+  const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:QoinStatePacedExecutionSummary})|null>(null);
   const [session,setSession]=useState<QoinBacktestSession|null>(null);
   const [sessionError,setSessionError]=useState("");
   const [brokerAccounts,setBrokerAccounts]=useState<QoinBrokerAccount[]>([]);
@@ -598,6 +598,13 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       setSessionError(error instanceof Error?error.message:"Backtest cancellation could not be confirmed.");
     }
   };
+  const equityCurve=result?.execution?.equity_curve??[];
+  const equityValues=equityCurve.map(point=>point.equity).filter(Number.isFinite);
+  const equityMin=equityValues.length?Math.min(...equityValues):0;
+  const equityMax=equityValues.length?Math.max(...equityValues):1;
+  const equitySpan=Math.max(equityMax-equityMin,Number.EPSILON);
+  const equityPoints=equityCurve.map((point,index)=>`${equityCurve.length<2?50:index/(equityCurve.length-1)*100},${38-(point.equity-equityMin)/equitySpan*34}`).join(" ");
+  const executionFills=(result?.execution?.fills??[]).filter((fill):fill is Record<string,unknown>=>Boolean(fill&&typeof fill==="object"&&!Array.isArray(fill)));
   return <section className="backtest-state-paced">
     <h3>State-paced historical replay</h3>
     <p className="disclaimer">Runs the same bounded rolling-window engine used by live ingestion. Historical source data is read-only; only compact run metadata is retained in MongoDB.</p>
@@ -661,10 +668,37 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         <div><span>Simulated fills</span><strong>{result.execution.fills_total.toLocaleString()}</strong></div>
         <div><span>Final equity</span><strong>{result.execution.final_equity.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
         <div><span>Net P/L</span><strong>{result.execution.net_pnl.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
-        <div><span>Return / drawdown</span><strong>{result.execution.net_return_pct.toFixed(2)}% / {result.execution.max_drawdown_pct.toFixed(2)}%</strong></div>
+        <div><span>Net return</span><strong>{result.execution.net_return_pct.toFixed(2)}%</strong></div>
+        <div><span>Maximum drawdown</span><strong>{result.execution.max_drawdown_pct.toFixed(2)}%</strong></div>
         <div><span>Completed trades</span><strong>{result.execution.trade_count}</strong></div>
-        <div><span>Fees / slippage</span><strong>{(result.execution.fees_paid+result.execution.slippage_paid).toFixed(2)}</strong></div>
+        <div><span>Win rate</span><strong>{result.execution.win_rate_pct==null?"—":result.execution.win_rate_pct.toFixed(2)+"%"}</strong></div>
+        <div><span>Profit factor</span><strong>{result.execution.profit_factor==null?"—":result.execution.profit_factor.toFixed(3)}</strong></div>
+        <div><span>Fees paid</span><strong>{result.execution.fees_paid.toFixed(2)}</strong></div>
+        <div><span>Slippage cost</span><strong>{result.execution.slippage_paid.toFixed(2)}</strong></div>
       </div>:null}
+      {result.execution && equityCurve.length>1 ? <section className="backtest-equity-report" aria-label="Simulated equity curve">
+        <div className="backtest-progress-heading"><strong>Equity curve</strong><span>{equityCurve.length.toLocaleString()} observed points · virtual account</span></div>
+        <svg viewBox="0 0 100 42" role="img" aria-label={`Equity from ${equityCurve[0].equity.toFixed(2)} to ${equityCurve[equityCurve.length-1].equity.toFixed(2)}`} preserveAspectRatio="none">
+          <line x1="0" y1="38" x2="100" y2="38" stroke="currentColor" opacity=".18" strokeWidth=".5"/>
+          <polyline points={equityPoints} fill="none" stroke="#F0B90B" strokeWidth="1.35" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round"/>
+        </svg>
+        <div><span>Low {equityMin.toLocaleString(undefined,{maximumFractionDigits:2})}</span><span>High {equityMax.toLocaleString(undefined,{maximumFractionDigits:2})}</span><strong>Latest {equityCurve[equityCurve.length-1].equity.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
+      </section>:null}
+      {result.execution ? <section className="backtest-fill-report" aria-label="Simulated trade history">
+        <div className="backtest-progress-heading"><strong>Simulated trade history</strong><span>{result.execution.fills_total.toLocaleString()} fills{result.execution.fills_truncated?" · displayed history is truncated":""}</span></div>
+        {executionFills.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Time</th><th>Side</th><th>Price</th><th>Quantity</th><th>Fee</th><th>Slippage</th><th>Realized P/L</th><th>Equity after</th></tr></thead><tbody>
+          {executionFills.slice(-100).map((fill,index)=><tr key={String(fill.order_id??fill.event_id??index)+"-"+index}>
+            <td>{Number.isFinite(Number(fill.ts_ms))?new Date(Number(fill.ts_ms)).toLocaleString():"—"}</td>
+            <td>{String(fill.action??"—")}</td>
+            <td>{Number.isFinite(Number(fill.price))?Number(fill.price).toLocaleString(undefined,{maximumFractionDigits:8}):"—"}</td>
+            <td>{Number.isFinite(Number(fill.quantity))?Number(fill.quantity).toLocaleString(undefined,{maximumFractionDigits:6}):"—"}</td>
+            <td>{Number.isFinite(Number(fill.fee))?Number(fill.fee).toFixed(4):"—"}</td>
+            <td>{Number.isFinite(Number(fill.slippage_cost))?Number(fill.slippage_cost).toFixed(4):"—"}</td>
+            <td>{Number.isFinite(Number(fill.realized_pnl))?Number(fill.realized_pnl).toFixed(4):"—"}</td>
+            <td>{Number.isFinite(Number(fill.equity_after))?Number(fill.equity_after).toFixed(2):"—"}</td>
+          </tr>)}
+        </tbody></table></div> : <p className="disclaimer">No simulated fills were produced for this historical range. WAIT decisions and rejected entries remain in the decision audit above.</p>}
+      </section>:null}
       <p className="disclaimer">Run {result.run.run_id} · {result.run.data_mode} · {result.run.dataset_hash.slice(0,20)}… · simulated only; no live orders. {result.execution?.assumptions?.[0]||""}</p>
       {onOpenMechanics && result.decisions.some(item => Boolean(item.adaptive_mechanics || item.vector_trace))
         ? <button type="button" className="secondary-button" onClick={()=>onOpenMechanics(result)}>Open Mechanics</button>
