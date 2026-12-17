@@ -116,18 +116,37 @@ impl BrokerAdapter for CTraderBrokerAdapter {
 
     async fn discover_instruments(&self,owner_uid:&str,account_id:&str)->Result<Vec<String>,ContractError>{
         let numeric=account_id.parse::<u64>().map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
-        let payload=self.market_request(owner_uid,account_id,2114,
-            serde_json::json!({"ctidTraderAccountId":numeric,"includeArchivedSymbols":false}),2115,None).await?;
-        let symbols=payload.get("symbol").and_then(serde_json::Value::as_array)
+        let responses=crate::broker_oauth::ctrader_market_data_batch(
+            &self.database,&self.http_client,owner_uid,account_id,
+            vec![
+                (2114,serde_json::json!({"ctidTraderAccountId":numeric,"includeArchivedSymbols":false}),2115),
+                (2112,serde_json::json!({"ctidTraderAccountId":numeric}),2113),
+            ],None,
+        ).await.map_err(|status|ContractError::Broker(format!(
+            "cTrader account symbol catalogue failed with HTTP {status}"
+        )))?;
+        if responses.len()!=2{return Err(ContractError::Broker("cTrader symbol catalogue response was incomplete".into()));}
+        let symbols=responses[0].get("symbol").and_then(serde_json::Value::as_array)
             .ok_or_else(||ContractError::Broker("cTrader symbols response omitted symbol catalogue".into()))?;
+        let assets=responses[1].get("asset").and_then(serde_json::Value::as_array)
+            .ok_or_else(||ContractError::Broker("cTrader asset response omitted asset catalogue".into()))?;
+        let asset_name=|id:i64|assets.iter().find(|asset|Self::integer(asset.get("assetId"))==Some(id))
+            .and_then(|asset|asset.get("name").and_then(serde_json::Value::as_str));
         let mut result=std::collections::BTreeSet::new();
         for symbol in symbols {
             if symbol.get("enabled").and_then(serde_json::Value::as_bool)==Some(false){continue;}
+            let (Some(base_id),Some(quote_id))=(
+                Self::integer(symbol.get("baseAssetId")),Self::integer(symbol.get("quoteAssetId"))
+            ) else{continue;};
+            let (Some(base),Some(quote))=(asset_name(base_id),asset_name(quote_id)) else{continue;};
+            if !Self::is_currency_code(base)||!Self::is_currency_code(quote){continue;}
             if let Some(id)=Self::integer(symbol.get("symbolId")).filter(|value|*value>0){
                 result.insert(id.to_string());
             }
         }
-        if result.is_empty(){return Err(ContractError::Unsupported("cTrader returned no enabled account symbols".into()));}
+        if result.is_empty(){return Err(ContractError::Unsupported(
+            "cTrader returned no enabled FX symbols for the selected account".into()
+        ));}
         Ok(result.into_iter().collect())
     }
 
