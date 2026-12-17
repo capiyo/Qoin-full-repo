@@ -7619,9 +7619,29 @@ pub(crate) enum RegistryStreamProvider {
     BinanceOptions,
 }
 
+fn rotate_registry_subscription_window(
+    requested: Vec<String>,
+    discovered: Vec<String>,
+    limit: usize,
+    offset: usize,
+) -> Vec<String> {
+    if limit == 0 { return Vec::new(); }
+    let mut seen = std::collections::HashSet::new();
+    let mut universe = requested.into_iter().chain(discovered)
+        .map(|symbol| symbol.trim().to_owned())
+        .filter(|symbol| !symbol.is_empty() && seen.insert(symbol.to_ascii_uppercase()))
+        .collect::<Vec<_>>();
+    if universe.is_empty() { return universe; }
+    let start = offset % universe.len();
+    universe.rotate_left(start);
+    universe.truncate(limit);
+    universe
+}
+
 fn registry_stream_symbols(
     catalogue: &serde_json::Value,
     provider: &RegistryStreamProvider,
+    offset: usize,
 ) -> Vec<String> {
     if matches!(&provider, RegistryStreamProvider::Finnhub)
         && env::var("FINNHUB_API_KEY").map(|value| value.trim().is_empty()).unwrap_or(true) {
@@ -7650,14 +7670,49 @@ fn registry_stream_symbols(
         .unwrap_or_default();
     let requested = env::var(override_name).ok()
         .map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty())
-            .map(|value| value.to_owned()).collect::<Vec<_>>())
-        .filter(|symbols| !symbols.is_empty())
-        .unwrap_or(discovered);
-    let mut seen = std::collections::HashSet::new();
-    requested.into_iter()
-        .filter(|symbol| seen.insert(symbol.to_ascii_uppercase()))
-        .take(limit)
-        .collect()
+            .map(str::to_owned).collect::<Vec<_>>())
+        .unwrap_or_default();
+    rotate_registry_subscription_window(requested, discovered, limit, offset)
+}
+
+#[cfg(test)]
+mod registry_subscription_tests {
+    use super::rotate_registry_subscription_window;
+
+    #[test]
+    fn configured_symbols_do_not_suppress_newly_discovered_catalogue_symbols() {
+        let symbols = rotate_registry_subscription_window(
+            vec!["CUSTOM".into()],
+            vec!["AAPL".into(), "MSFT".into()],
+            3,
+            0,
+        );
+        assert_eq!(symbols, vec!["CUSTOM", "AAPL", "MSFT"]);
+    }
+
+    #[test]
+    fn capped_provider_subscriptions_rotate_through_the_full_catalogue() {
+        let universe = (0..7).map(|index| format!("SYM{index}")).collect::<Vec<_>>();
+        let first = rotate_registry_subscription_window(Vec::new(), universe.clone(), 3, 0);
+        let second = rotate_registry_subscription_window(Vec::new(), universe.clone(), 3, 3);
+        let third = rotate_registry_subscription_window(Vec::new(), universe, 3, 6);
+        let covered = first.into_iter().chain(second).chain(third).collect::<std::collections::HashSet<_>>();
+        assert_eq!(covered.len(), 7, "rotating capped subscriptions must eventually cover every discovered instrument");
+    }
+
+    #[test]
+    fn subscription_rotation_deduplicates_case_insensitively_and_handles_empty_catalogues() {
+        assert_eq!(
+            rotate_registry_subscription_window(
+                vec!["eurusd".into(), "EURUSD".into()],
+                vec!["GBPUSD".into()],
+                2,
+                0,
+            ),
+            vec!["eurusd", "GBPUSD"],
+        );
+        assert!(rotate_registry_subscription_window(Vec::new(), Vec::new(), 10, 0).is_empty());
+    }
 }
 
 /// Refresh provider subscriptions from the same canonical registry exposed to
@@ -7670,9 +7725,10 @@ pub(crate) async fn spawn_registry_market_stream(
 ) {
     let mut active_symbols = Vec::<String>::new();
     let mut tasks = tokio::task::JoinSet::new();
+    let mut subscription_offset = 0usize;
     loop {
         let catalogue = build_instrument_registry().await;
-        let symbols = registry_stream_symbols(&catalogue, &provider);
+        let symbols = registry_stream_symbols(&catalogue, &provider, subscription_offset);
         if symbols != active_symbols {
             tasks.abort_all();
             while tasks.join_next().await.is_some() {}
@@ -7714,7 +7770,17 @@ pub(crate) async fn spawn_registry_market_stream(
             active_symbols = symbols;
         }
         tokio::select! {
-            _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+            _ = tokio::time::sleep(Duration::from_secs(60)) => {
+                // Finnhub limits each connection to a bounded subscription set.
+                // Rotate the window so every discovered catalogue symbol receives
+                // live coverage over successive intervals instead of starving after
+                // the first page of a large provider catalogue.
+                subscription_offset = subscription_offset.saturating_add(
+                    env::var("QOIN_FINNHUB_MAX_SUBSCRIPTIONS").ok()
+                        .and_then(|value| value.parse::<usize>().ok())
+                        .unwrap_or(50).clamp(1, 10_000)
+                );
+            }
             result = tasks.join_next(), if !tasks.is_empty() => {
                 tracing::warn!(?result, "registry-driven provider stream task exited; it will be restarted");
                 active_symbols.clear();
