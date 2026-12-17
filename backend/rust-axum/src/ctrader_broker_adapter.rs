@@ -152,8 +152,9 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         let mut streams=self.streams.lock().await;
         if let Some(existing)=streams.get(&key){
             if !existing.stream.is_finished()&&!existing.consumer.is_finished(){
-                let current=existing.symbols.borrow().clone();
-                if current!=symbol_ids { existing.symbols.send_replace(symbol_ids); }
+                // Same symbol set refreshes the worker's liveness lease without
+                // tearing down and recreating native subscriptions.
+                existing.symbols.send_replace(symbol_ids);
                 return Ok(());
             }
         }
