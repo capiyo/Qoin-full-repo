@@ -145,6 +145,27 @@ impl BrokerEnvironment {
         Self { providers: BTreeMap::new() }
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_api_credentials_for_test(
+        provider_id: &str,
+        api_key: &str,
+        api_secret: &str,
+        account_id: &str,
+    ) -> Self {
+        let credentials = BrokerCredentials {
+            api_key: Some(Secret(api_key.to_owned())),
+            api_secret: Some(Secret(api_secret.to_owned())),
+            api_token: None,
+            passphrase: None,
+            account_ids: vec![account_id.to_owned()],
+            base_url: None,
+            payments_base_url: None,
+        };
+        Self {
+            providers: BTreeMap::from([(provider_id.to_ascii_lowercase(), credentials)]),
+        }
+    }
+
     pub fn from_env() -> Result<Self, String> {
         let mut providers = BTreeMap::new();
         for provider in crate::providers::PROVIDERS {
