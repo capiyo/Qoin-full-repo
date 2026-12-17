@@ -118,6 +118,15 @@ where
 }
 
 
+const MAX_CANONICAL_BROKER_QUOTE_AGE_MS: i64 = 30_000;
+const MAX_CANONICAL_BROKER_QUOTE_FUTURE_SKEW_MS: i64 = 5_000;
+
+fn broker_quote_is_fresh_at(observed_at_ms: i64, now_ms: i64) -> bool {
+    observed_at_ms > 0
+        && observed_at_ms <= now_ms.saturating_add(MAX_CANONICAL_BROKER_QUOTE_FUTURE_SKEW_MS)
+        && now_ms.saturating_sub(observed_at_ms) <= MAX_CANONICAL_BROKER_QUOTE_AGE_MS
+}
+
 /// Validate a broker account's native contract and submit its fresh quote to the
 /// same canonical instrument registry and state-paced ingestion path used by
 /// exchange streams. This is read-only market data; it never dispatches orders.
@@ -135,7 +144,9 @@ async fn ingest_broker_account_quote_into_engine(
         // Do not guess derivative terms or relabel CFDs/other contracts.
         _ => return false,
     };
-    if spec.validate().is_err()
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    if !broker_quote_is_fresh_at(quote.observed_at_ms, now_ms)
+        || spec.validate().is_err()
         || quote.broker_id != broker_id
         || quote.instrument_id != spec.instrument_id
         || quote.bid <= Decimal::ZERO
@@ -3723,7 +3734,7 @@ pub(crate) async fn run(){
 
 #[cfg(test)]
 mod scanner_lease_fencing_tests {
-    use super::{scanner_instrument_matches_scope, scanner_lease_owner_filter};
+    use super::{broker_quote_is_fresh_at, scanner_instrument_matches_scope, scanner_lease_owner_filter};
     use std::collections::HashSet;
 
     #[test]
