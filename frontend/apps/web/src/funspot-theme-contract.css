@@ -367,3 +367,123 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
     scrollbar-width: thin !important;
   }
 }
+
+/* Guest/member profile is a fixed-screen view: no internal scrolling or
+   reserved bottom-nav padding inside the workspace. Keep the vertical detail
+   lists while tightening spacing so the complete profile fits the viewport. */
+#root .qoin-shell .qoin-workspace > .funspot-profile-page {
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+  padding: 8px 14px !important;
+  gap: 6px !important;
+}
+#root .qoin-shell .funspot-profile-page > .account-page-heading {
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+}
+#root .qoin-shell .funspot-profile-page > .funspot-profile-hero {
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+  padding: 8px 10px !important;
+}
+#root .qoin-shell .funspot-profile-page > .funspot-profile-grid {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  min-height: 0 !important;
+}
+#root .qoin-shell .funspot-profile-page > .funspot-profile-grid > .funspot-profile-card {
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 5px 10px !important;
+}
+#root .qoin-shell .funspot-profile-page .funspot-profile-card > .eyebrow {
+  margin: 0 0 3px !important;
+  font-size: 9px !important;
+}
+#root .qoin-shell .funspot-profile-page .funspot-profile-detail {
+  min-height: 0 !important;
+  padding: 3px 0 !important;
+  font-size: 10px !important;
+  line-height: 1.2 !important;
+}
+#root .qoin-shell .funspot-profile-page .funspot-profile-detail strong {
+  font-size: 10px !important;
+}
+#root .qoin-shell .funspot-profile-page > .demo-profile-section {
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+  padding: 6px 10px !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-bio {
+  margin: 2px 0 !important;
+  font-size: 10px !important;
+  line-height: 1.3 !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-profile-top h2 {
+  font-size: 13px !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-interest-list {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 3px !important;
+}
+#root .qoin-shell .funspot-profile-page .demo-interest-list > span {
+  padding: 2px 5px !important;
+  font-size: 9px !important;
+}
+#root .qoin-shell .funspot-profile-page > .funspot-profile-guest-note {
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+  padding: 6px 10px !important;
+}
+#root .qoin-shell .funspot-profile-page .funspot-profile-guest-note p {
+  margin: 2px 0 0 !important;
+  font-size: 9px !important;
+  line-height: 1.25 !important;
+}
+@media (max-width: 700px) {
+  #root .qoin-shell .qoin-workspace > .funspot-profile-page {
+    padding: 6px 9px !important;
+    gap: 4px !important;
+  }
+  #root .qoin-shell .funspot-profile-page .account-page-heading h1 {
+    font-size: 18px !important;
+  }
+  #root .qoin-shell .funspot-profile-page .account-page-heading p:not(.eyebrow) {
+    font-size: 9px !important;
+  }
+  #root .qoin-shell .funspot-profile-page > .funspot-profile-hero {
+    padding: 5px 8px !important;
+  }
+  #root .qoin-shell .funspot-profile-page .account-page-avatar {
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    font-size: 16px !important;
+  }
+  #root .qoin-shell .funspot-profile-page .funspot-profile-join {
+    padding: 6px 8px !important;
+    font-size: 9px !important;
+  }
+  #root .qoin-shell .funspot-profile-page > .funspot-profile-grid > .funspot-profile-card {
+    padding: 4px 8px !important;
+  }
+  #root .qoin-shell .funspot-profile-page .funspot-profile-detail {
+    padding: 2px 0 !important;
+    font-size: 9px !important;
+  }
+  #root .qoin-shell .funspot-profile-page .funspot-profile-detail strong {
+    font-size: 9px !important;
+  }
+  #root .qoin-shell .funspot-profile-page > .demo-profile-section {
+    padding: 4px 8px !important;
+  }
+  #root .qoin-shell .funspot-profile-page > .funspot-profile-guest-note {
+    padding: 4px 8px !important;
+  }
+}
+
