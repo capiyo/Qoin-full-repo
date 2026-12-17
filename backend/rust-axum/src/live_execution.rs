@@ -1989,7 +1989,7 @@ mod tests {
     fn close_execution_reports_require_complete_ordered_identity_matched_fills() {
         use crate::broker_contract::BrokerExecutionReport;
         let report = |execution_id: &str, time: i64, fill: &str, cumulative: &str| BrokerExecutionReport {
-            broker_id: "mt5".into(),
+            broker_id: "test-broker".into(),
             account_id: "account-1".into(),
             broker_order_id: "9001".into(),
             execution_id: execution_id.into(),
