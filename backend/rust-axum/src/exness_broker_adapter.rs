@@ -508,7 +508,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             position_inventory: true, close_positions: true, partial_close_positions: true,
             position_protection: true, execution_history: true, commission_schedule: commission_schedule_available,
             order_reconciliation: true, position_reconciliation: true, financing_costs: false,
-            account_discovery: false, account_snapshots: true, instrument_discovery: false, instrument_specifications: true,
+            account_discovery: false, account_snapshots: true, instrument_discovery: true, instrument_specifications: true,
             internal_account_transfers: true, wallet_to_broker_funding: false, broker_to_wallet_withdrawals: false,
         })
     }
@@ -628,6 +628,13 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             pending_orders,
             observed_at_ms: now_ms,
         })
+    }
+
+    async fn discover_instruments(
+        &self, owner_uid: &str, account_id: &str,
+    ) -> Result<Vec<String>, ContractError> {
+        let client = self.client(owner_uid, account_id).await?;
+        client.get_instruments().await.map_err(ContractError::Broker)
     }
 
     async fn instrument_spec(
