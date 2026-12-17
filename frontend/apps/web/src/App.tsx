@@ -719,7 +719,24 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
   const comments = social?.comments || [];
   const latestComment = comments[comments.length - 1];
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [chartOpen, setChartOpen] = useState(false);
+
+  useEffect(() => {
+    if (!chartOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const previousOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = "hidden";
+    document.body.style.overscrollBehavior = "none";
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setChartOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.overscrollBehavior = previousOverscroll;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [chartOpen]);
 
   useEffect(() => {
     if (!historyOpen) return;
@@ -848,8 +865,8 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>
             <span aria-hidden="true">◷</span><small>Backtest</small>
           </button>
-          <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); const shareData = { title: item.name, text: item.symbol + " · " + item.name }; if (navigator.share) { void navigator.share(shareData).catch(() => undefined); } else if (navigator.clipboard?.writeText) { void navigator.clipboard.writeText(shareData.text).then(() => setCopied(true)).catch(() => setCopied(false)); } }} title="Share instrument">
-            <span aria-hidden="true">↗</span><small>{copied ? "Copied" : "Share"}</small>
+          <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setChartOpen(true); }} title="Open market chart" aria-label={"Open chart for " + item.name}>
+            <span aria-hidden="true">▥</span><small>Chart</small>
           </button>
           <button type="button" className={social?.liked ? "market-card-action is-liked" : "market-card-action"} aria-label={"Like instrument; " + (social?.likes ?? 0) + " likes"} aria-pressed={Boolean(social?.liked)} onClick={(event) => { event.stopPropagation(); onLike?.(); }} disabled={!onLike}>
             <span aria-hidden="true">{social?.liked ? "♥" : "♡"}</span><small>{social?.likes ?? 0}</small>
@@ -860,6 +877,12 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         </div>
       </footer>
     </article>
+    {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setChartOpen(false); }}>
+      <section className="qoin-chart-sheet" role="dialog" aria-modal="true" aria-label={item.name + " price chart"}>
+        <header className="qoin-chart-sheet-header"><div><span>MARKET CHART</span><strong>{item.name}</strong></div><button type="button" onClick={() => setChartOpen(false)} aria-label="Close chart">×</button></header>
+        <div className="qoin-chart-sheet-content"><TradingChart symbol={item.engineSymbol} market={item.market} name={item.name} venue={item.engineVenue} mode="live" /></div>
+      </section>
+    </div>, document.body) : null}
     {historyOpen ? createPortal(<div className="funspot-history-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
       <section className="funspot-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " backtest"}>
         <div className="funspot-history-sheet-handle" aria-hidden="true" />
