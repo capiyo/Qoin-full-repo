@@ -758,6 +758,110 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener, task::JoinHandle};
+
+    async fn test_adapter(base_url: String) -> BinanceUsdmBrokerAdapter {
+        let client = mongodb::Client::with_uri_str("mongodb://127.0.0.1:27017")
+            .await.expect("MongoDB client construction");
+        let base_url: &'static str = Box::leak(base_url.into_boxed_str());
+        BinanceUsdmBrokerAdapter {
+            http: reqwest::Client::builder().timeout(Duration::from_secs(3))
+                .build().expect("test HTTP client"),
+            database: client.database("binance_usdm_mock_test"),
+            credentials: Arc::new(BrokerEnvironment::empty_for_test()),
+            config: Config {
+                environment: crate::providers::binance_usdm::config::Environment::Testnet,
+                base_url,
+                recv_window_ms: 5_000,
+                leverage: 1,
+                margin_type: "ISOLATED",
+            },
+            clock_offset_ms: AtomicI64::new(0),
+        }
+    }
+
+    async fn mock_server(
+        responses: Vec<(u16, String, String)>,
+    ) -> (String, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("mock listener");
+        let address = listener.local_addr().expect("mock listener address");
+        let task = tokio::spawn(async move {
+            for (status, headers, body) in responses {
+                let (mut socket, _) = listener.accept().await.expect("mock connection");
+                let mut request = [0u8; 4096];
+                let _ = socket.read(&mut request).await;
+                let reason = match status {
+                    200 => "OK",
+                    400 => "Bad Request",
+                    418 => "I'm a teapot",
+                    429 => "Too Many Requests",
+                    _ => "Mock Response",
+                };
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n{body}",
+                    body.len(),
+                );
+                socket.write_all(response.as_bytes()).await.expect("mock response");
+            }
+        });
+        (format!("http://{address}"), task)
+    }
+
+    #[tokio::test]
+    async fn mock_http_server_returns_exchange_metadata() {
+        let (url, server) = mock_server(vec![(
+            200,
+            String::new(),
+            r#"{"serverTime":1700000000000,"symbols":[]}"#.into(),
+        )]).await;
+        let adapter = test_adapter(url).await;
+        let payload = adapter.public_get("/fapi/v1/time", vec![]).await.unwrap();
+        assert_eq!(payload["serverTime"], 1_700_000_000_000i64);
+        server.await.expect("mock server task");
+    }
+
+    #[tokio::test]
+    async fn mock_http_server_rate_limit_uses_retry_after_for_read_only_calls() {
+        let (url, server) = mock_server(vec![
+            (429, "Retry-After: 1\r\n".into(), r#"{"code":-1003,"msg":"Too many requests"}"#.into()),
+            (200, String::new(), r#"{"ok":true}"#.into()),
+        ]).await;
+        let adapter = test_adapter(url).await;
+        let payload = adapter.public_get("/fapi/v1/exchangeInfo", vec![]).await.unwrap();
+        assert_eq!(payload["ok"], true);
+        server.await.expect("mock server task");
+    }
+
+    #[tokio::test]
+    async fn mock_http_server_maps_insufficient_margin_to_definitive_rejection() {
+        let (url, server) = mock_server(vec![(
+            400,
+            String::new(),
+            r#"{"code":-2019,"msg":"Margin is insufficient."}"#.into(),
+        )]).await;
+        let adapter = test_adapter(url).await;
+        let result = adapter.request_json(
+            Method::POST, "/fapi/v1/order", &[], false, false,
+        ).await;
+        assert!(matches!(result, Err(ContractError::Rejected(message)) if message.contains("insufficient margin")));
+        server.await.expect("mock server task");
+    }
+
+    #[tokio::test]
+    async fn ambiguous_mock_post_transport_failure_is_reported_as_unknown() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("mock listener");
+        let address = listener.local_addr().expect("mock listener address");
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.expect("mock connection");
+            drop(socket);
+        });
+        let adapter = test_adapter(format!("http://{address}")).await;
+        let result = adapter.request_json(
+            Method::POST, "/fapi/v1/order", &[], false, false,
+        ).await;
+        assert!(matches!(result, Err(ContractError::Broker(message)) if message.contains("result is unknown")));
+        server.await.expect("mock server task");
+    }
 
     #[test]
     fn provider_client_order_id_is_deterministic_and_binance_compatible() {
