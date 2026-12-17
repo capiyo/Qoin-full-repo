@@ -29,9 +29,9 @@ const MULTI_ASSET: &[AssetClass] = &[AssetClass::Forex, AssetClass::Equity, Asse
 pub static PROVIDERS: &[ProviderDescriptor] = &[
     ProviderDescriptor { id: "binance_spot", display_name: "Binance Spot", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: true, live: false },
     ProviderDescriptor { id: "binance_usdm", display_name: "Binance USD-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: true, live: false },
-    ProviderDescriptor { id: "binance_coinm", display_name: "Binance COIN-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: true, live: false },
-    ProviderDescriptor { id: "coinbase_advanced_trade", display_name: "Coinbase Advanced Trade", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: true, live: false },
-    ProviderDescriptor { id: "kraken_spot", display_name: "Kraken Spot", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: true, live: false },
+    ProviderDescriptor { id: "binance_coinm", display_name: "Binance COIN-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: false, live: false },
+    ProviderDescriptor { id: "coinbase_advanced_trade", display_name: "Coinbase Advanced Trade", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: false, live: false },
+    ProviderDescriptor { id: "kraken_spot", display_name: "Kraken Spot", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: false, live: false },
     ProviderDescriptor { id: "bybit", display_name: "Bybit", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: false, live: false },
     ProviderDescriptor { id: "okx", display_name: "OKX", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: false, live: false },
     ProviderDescriptor { id: "bitget", display_name: "Bitget", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: false, live: false },
@@ -48,7 +48,7 @@ pub static PROVIDERS: &[ProviderDescriptor] = &[
     ProviderDescriptor { id: "ctrader", display_name: "cTrader Open API", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, live: false },
     ProviderDescriptor { id: "forex_com", display_name: "FOREX.com", asset_classes: FOREX, requires_account: true, live_ready: false, historical: false, live: false },
     ProviderDescriptor { id: "cmc_markets", display_name: "CMC Markets", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, live: false },
-    ProviderDescriptor { id: "exness", display_name: "Exness", asset_classes: FOREX, requires_account: true, live_ready: false, historical: false, live: false },
+    ProviderDescriptor { id: "exness", display_name: "Exness", asset_classes: FOREX, requires_account: true, live_ready: false, historical: true, live: false },
     ProviderDescriptor { id: "alpaca", display_name: "Alpaca", asset_classes: EQUITIES, requires_account: true, live_ready: false, historical: false, live: false },
 ];
 
