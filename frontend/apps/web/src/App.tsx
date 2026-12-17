@@ -966,34 +966,26 @@ export function BrokerCollectionPanel() {
 
 function LiveFundingStatus({ authenticated, onRequireAuth }: { authenticated: boolean; onRequireAuth: () => void }) {
   const [balanceKes, setBalanceKes] = useState<number | null>(null);
-  const [walletStatus, setWalletStatus] = useState("Checking Funspot wallet…");
   useEffect(() => {
     if (!authenticated) {
       setBalanceKes(null);
-      setWalletStatus("Sign in to view your cleared Funspot wallet balance.");
       return;
     }
     let active = true;
     const refresh = () => {
       void getQoinWalletBalance().then((wallet) => {
-        if (!active) return;
-        setBalanceKes(wallet.balance_kes);
-        setWalletStatus("Balance reflects cleared wallet funds; pending M-Pesa deposits are not spendable.");
-      }).catch((error: unknown) => {
-        if (!active) return;
-        setBalanceKes(null);
-        setWalletStatus(error instanceof Error ? error.message : "Funspot wallet balance unavailable.");
+        if (active) setBalanceKes(wallet.balance_kes);
+      }).catch(() => {
+        if (active) setBalanceKes(null);
       });
     };
     refresh();
     const timer = window.setInterval(refresh, 10000);
     return () => { active = false; window.clearInterval(timer); };
   }, [authenticated]);
-  return <section className="live-funding-status" aria-label="Live trading funding eligibility">
-    <div><strong>Live account · Funspot wallet</strong><span>{authenticated && balanceKes !== null ? "KES " + balanceKes.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : authenticated ? "Balance unavailable" : "Not authenticated"}</span></div>
-    <p>{walletStatus}</p>
+  return <section className="live-funding-status" aria-label="Funspot wallet">
+    <div><strong>Funspot wallet</strong><span>{authenticated && balanceKes !== null ? "KES " + balanceKes.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</span></div>
     {!authenticated ? <button className="secondary-button" onClick={onRequireAuth}>Sign in</button> : null}
-    <p className="disclaimer">Live trading is locked: the Funspot server currently reports real-money execution disabled. A funded wallet is necessary but does not enable broker orders; no Live Start/Pause/Stop controls are exposed until the backend execution adapter, risk checks and operational approvals are enabled.</p>
   </section>;
 }
 
