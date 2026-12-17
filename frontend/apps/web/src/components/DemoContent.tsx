@@ -39,9 +39,6 @@ export function DemoProfileSummary() {
     <p className="qoin-demo-profile-label">SAMPLE PROFILE · DEMO ONLY · NOT YOUR ACCOUNT ACTIVITY</p>
     <div className="demo-profile-top"><div className="demo-profile-avatar">AM</div><div><h2>{DEMO_PROFILE.name}</h2></div></div>
     <p className="demo-profile-bio">{DEMO_PROFILE.bio}</p>
-    <div className="demo-profile-columns">
-      <div><div className="demo-interest-list">{DEMO_PROFILE.interests.map((item) => <span key={item}>{item}</span>)}</div></div>
-      <div>{DEMO_PROFILE.activity.map((item) => <div className="demo-activity" key={item.title}><b>{item.title}</b><small>{item.detail}</small></div>)}</div>
-    </div>
+    <div className="demo-interest-list">{DEMO_PROFILE.interests.map((item) => <span key={item}>{item}</span>)}</div>
   </section>;
 }
