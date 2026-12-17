@@ -3991,6 +3991,22 @@ pub(crate) async fn ingest(
                                                 match mongodb::bson::to_document(shadow) {
                                                     Ok(mut signal_document) => {
                                                         signal_document.remove("_id");
+                                                        // Market-signal snapshots are consumed downstream. Publish the
+                                                        // adaptive decision as their strategy output; retain the old
+                                                        // seven-force values only as explicitly named diagnostics.
+                                                        signal_document.insert("legacy_shadow_decision", &shadow.action);
+                                                        signal_document.insert("legacy_shadow_score", shadow.score);
+                                                        signal_document.insert("strategy_version", "adaptive-mechanics-v1");
+                                                        signal_document.insert("model_version", "adaptive-mechanics-v1");
+                                                        signal_document.insert("decision", market_mechanics_action.as_deref().unwrap_or("WAIT"));
+                                                        signal_document.insert("action", match market_mechanics_action.as_deref() {
+                                                            Some("BUY") => "buy",
+                                                            Some("SELL") => "sell",
+                                                            _ => "wait",
+                                                        });
+                                                        signal_document.insert("adaptive_mechanics", market_mechanics_decision.as_ref()
+                                                            .and_then(|value| mongodb::bson::to_bson(value).ok())
+                                                            .unwrap_or(mongodb::bson::Bson::Null));
                                                         signal_document.insert("instrument_id", &definition.instrument_id);
                                                         signal_document.insert("market_class", mongodb::bson::to_bson(&definition.market_class).unwrap_or(mongodb::bson::Bson::Null));
                                                         signal_document.insert("venue_id", &definition.venue_id);
@@ -4011,7 +4027,7 @@ pub(crate) async fn ingest(
                                                         let history_filter = doc! {
                                                             "venue_id": &definition.venue_id,
                                                             "native_symbol": &definition.native_symbol,
-                                                            "strategy_version": &shadow.strategy_version,
+                                                            "strategy_version": "adaptive-mechanics-v1",
                                                             "event_id": &event.event_id
                                                         };
                                                         let mut history_document = signal_document.clone();
@@ -4030,7 +4046,7 @@ pub(crate) async fn ingest(
                                                                         let snapshot_filter = doc! {
                                                                             "venue_id": &definition.venue_id,
                                                                             "native_symbol": &definition.native_symbol,
-                                                                            "strategy_version": &shadow.strategy_version
+                                                                            "strategy_version": "adaptive-mechanics-v1"
                                                                         };
                                                                         let snapshot_update = doc! { "$set": signal_document };
                                                                         if let Err(error) = signal_snapshots.update_one(
