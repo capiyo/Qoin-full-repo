@@ -41,7 +41,7 @@ async fn broker_account_authorized(
         }
     };
     if let Err(error) = adapter.authorize_account(
-        owner_uid, account_id, &state.broker_environment
+        owner_uid, account_id, &state.broker_environment, &state.database
     ).await {
         tracing::warn!(error=%error, broker_id=%broker_id, "broker adapter rejected account authorization");
         return false;
