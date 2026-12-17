@@ -205,6 +205,93 @@ impl ExnessApiClient {
         Ok(self)
     }
 
+    /// Persist an idempotency reservation before any mutating Exness request.
+    /// A repeated key is never dispatched again; callers must reconcile the
+    /// existing record because a previous network failure may have been ambiguous.
+    async fn reserve_operation(&self, action: &str, idempotency_key: &str) -> Result<(), String> {
+        if action.trim().is_empty() || idempotency_key.len() < 5 || idempotency_key.len() > 128
+            || !idempotency_key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~')) {
+            return Err("invalid Exness operation action or idempotency key".into());
+        }
+        let (database, owner_uid) = self.tick_persistence.as_ref()
+            .ok_or_else(|| "Exness trading requires an authenticated durable operation journal".to_string())?;
+        let operations = database.collection::<mongodb::bson::Document>("broker_operations");
+        operations.create_index(
+            mongodb::IndexModel::builder()
+                .keys(mongodb::bson::doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "idempotency_key": 1 })
+                .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                .build(),
+            None,
+        ).await.map_err(|_| "Exness operation idempotency index is unavailable; trading is blocked".to_string())?;
+        let now = timestamp_ms()?;
+        let identity = format!("{owner_uid}:exness:{}:{idempotency_key}", self.account_id);
+        let id = format!("{:x}", Sha256::digest(identity.as_bytes()));
+        let record = mongodb::bson::doc! {
+            "_id": id, "owner_uid": owner_uid, "broker_id": "exness",
+            "account_id": &self.account_id, "idempotency_key": idempotency_key,
+            "action": action, "status": "dispatch_reserved",
+            "created_at_ms": now, "updated_at_ms": now,
+        };
+        operations.insert_one(record, None).await.map_err(|_| {
+            "Exness idempotency key is already reserved or the operation journal is unavailable; reconcile it instead of resubmitting".to_string()
+        })?;
+        Ok(())
+    }
+
+    async fn record_operation_ack(
+        &self, idempotency_key: &str, action: &str, payload: &Value,
+    ) -> Result<String, String> {
+        let (database, owner_uid) = self.tick_persistence.as_ref()
+            .ok_or_else(|| "Exness operation journal is unavailable".to_string())?;
+        let operation_id = payload.get("operation_id")
+            .or_else(|| payload.get("data").and_then(|data| data.get("operation_id")))
+            .and_then(Value::as_str).unwrap_or_default();
+        let now = timestamp_ms()?;
+        let raw = mongodb::bson::to_bson(payload)
+            .map_err(|_| "Exness acknowledgement could not be encoded for the operation journal".to_string())?;
+        let result = database.collection::<mongodb::bson::Document>("broker_operations").update_one(
+            mongodb::bson::doc! {
+                "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id,
+                "idempotency_key": idempotency_key, "action": action, "status": "dispatch_reserved"
+            },
+            mongodb::bson::doc! { "$set": {
+                "status": if operation_id.is_empty() { "acknowledgement_unresolved" } else { "accepted" },
+                "provider_operation_id": operation_id, "provider_acknowledgement": raw,
+                "updated_at_ms": now
+            } },
+            None,
+        ).await.map_err(|_| "Exness acknowledgement could not be persisted; execution outcome requires reconciliation".to_string())?;
+        if result.matched_count != 1 {
+            return Err("Exness acknowledgement has no matching durable dispatch reservation; outcome requires manual reconciliation".into());
+        }
+        if operation_id.is_empty() {
+            return Err("Exness accepted or responded to the request without an operation ID; outcome is unresolved and must not be resubmitted".into());
+        }
+        Ok(operation_id.to_owned())
+    }
+
+    async fn mark_operation_state(&self, operation_id: &str, status: &str, payload: Option<&Value>) -> Result<(), String> {
+        let (database, owner_uid) = self.tick_persistence.as_ref()
+            .ok_or_else(|| "Exness operation journal is unavailable".to_string())?;
+        let mut fields = mongodb::bson::doc! { "status": status, "updated_at_ms": timestamp_ms()? };
+        if let Some(payload) = payload {
+            fields.insert("provider_operation_status", mongodb::bson::to_bson(payload)
+                .map_err(|_| "Exness operation status could not be encoded".to_string())?);
+        }
+        let result = database.collection::<mongodb::bson::Document>("broker_operations").update_one(
+            mongodb::bson::doc! {
+                "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id,
+                "provider_operation_id": operation_id
+            },
+            mongodb::bson::doc! { "$set": fields },
+            None,
+        ).await.map_err(|_| "Exness operation state could not be persisted".to_string())?;
+        if result.matched_count != 1 {
+            return Err("Exness operation status has no owner-scoped journal record".into());
+        }
+        Ok(())
+    }
+
     async fn persist_live_tick(&self, tick: &ExnessTick) -> Result<(), String> {
         let (database, owner_uid) = self.tick_persistence.as_ref().ok_or_else(|| "Exness tick persistence is not configured for an authenticated owner".to_string())?;
         validate_instrument(&tick.instrument)?;
@@ -356,12 +443,21 @@ impl ExnessApiClient {
     pub async fn open_position(
         &self, body: Value, idempotency_key: &str,
     ) -> Result<Value, String> {
+        self.reserve_operation("open_position", idempotency_key).await?;
         let origin = self.resolve_access_point().await?;
-        self.request_json_at(
+        let acknowledgement = match self.request_json_at(
             &origin, reqwest::Method::POST,
             &format!("/v1/trading/accounts/{}/positions", self.account_id),
             Some(body), idempotency_key,
-        ).await
+        ).await {
+            Ok(value) => value,
+            Err(error) => {
+                self.mark_operation_state_by_key(idempotency_key, "submission_unknown").await?;
+                return Err(format!("Exness submission outcome is ambiguous or rejected ({error}); reconcile before any retry"));
+            }
+        };
+        self.record_operation_ack(idempotency_key, "open_position", &acknowledgement).await?;
+        Ok(acknowledgement)
     }
 
     /// Close all or part of an owner-verified open position. Exness returns an
@@ -377,6 +473,7 @@ impl ExnessApiClient {
         {
             return Err("invalid Exness position close identity, volume or idempotency key".into());
         }
+        self.reserve_operation("close_position", idempotency_key).await?;
         let origin = self.resolve_access_point().await?;
         let base_path = format!("/v1/trading/accounts/{}/positions/{position_id}", self.account_id);
         let path = if let Some(quantity) = volume {
@@ -386,7 +483,15 @@ impl ExnessApiClient {
         } else {
             base_path
         };
-        self.request_json_at(&origin, reqwest::Method::DELETE, &path, None, idempotency_key).await
+        let acknowledgement = match self.request_json_at(&origin, reqwest::Method::DELETE, &path, None, idempotency_key).await {
+            Ok(value) => value,
+            Err(error) => {
+                self.mark_operation_state_by_key(idempotency_key, "submission_unknown").await?;
+                return Err(format!("Exness close outcome is ambiguous or rejected ({error}); reconcile before any retry"));
+            }
+        };
+        self.record_operation_ack(idempotency_key, "close_position", &acknowledgement).await?;
+        Ok(acknowledgement)
     }
 
     /// Amend an active Exness order, including the SLTP order attached to a position.
@@ -403,12 +508,21 @@ impl ExnessApiClient {
         {
             return Err("invalid Exness order amendment identity, body or idempotency key".into());
         }
+        self.reserve_operation("modify_active_order", idempotency_key).await?;
         let origin = self.resolve_access_point().await?;
-        self.request_json_at(
+        let acknowledgement = match self.request_json_at(
             &origin, reqwest::Method::PATCH,
             &format!("/v1/trading/accounts/{}/orders/{order_id}", self.account_id),
             Some(body), idempotency_key,
-        ).await
+        ).await {
+            Ok(value) => value,
+            Err(error) => {
+                self.mark_operation_state_by_key(idempotency_key, "submission_unknown").await?;
+                return Err(format!("Exness amendment outcome is ambiguous or rejected ({error}); reconcile before any retry"));
+            }
+        };
+        self.record_operation_ack(idempotency_key, "modify_active_order", &acknowledgement).await?;
+        Ok(acknowledgement)
     }
 
     pub async fn get_operation_status(&self, operation_id: &str) -> Result<Value, String> {
