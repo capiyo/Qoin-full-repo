@@ -11,8 +11,6 @@ use mongodb::bson::doc;
 use rust_decimal::{prelude::FromPrimitive, Decimal};
 use std::str::FromStr;
 
-static IG_ACCOUNT_SESSION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 pub struct IgBrokerAdapter {
     database: mongodb::Database,
     http_client: reqwest::Client,
@@ -27,7 +25,9 @@ impl IgBrokerAdapter {
         &self, owner_uid: &str, account_id: &str, path: &str, version: &str,
         query: &[(&str, String)],
     ) -> Result<serde_json::Value, ContractError> {
-        let _guard = IG_ACCOUNT_SESSION_LOCK.lock().await;
+        // OAuth v3 access tokens identify the client; IG-ACCOUNT-ID selects
+        // the exact subaccount on each request. This avoids mutable session
+        // switching and is safe for concurrent multi-account quote requests.
         let linked = self.database.collection::<mongodb::bson::Document>("broker_accounts")
             .find_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","account_id":account_id,"oauth_authorized":true},None)
             .await.map_err(|_| ContractError::Broker("IG owner/account mapping lookup failed".into()))?;
@@ -37,22 +37,14 @@ impl IgBrokerAdapter {
         let token = self.oauth_access_token(owner_uid, &self.database, &self.http_client).await?;
         let (api_key, base) = crate::broker_oauth::ig_session_api_context(&self.database, owner_uid)
             .await.map_err(|_| ContractError::InvalidAccount("IG session requires reconnection".into()))?;
-        let base = base.trim_end_matches('/');
-        let headers = |request: reqwest::RequestBuilder, version: &str| {
-            request.header("X-IG-API-KEY", api_key.as_str())
-                .header("Authorization", format!("Bearer {token}"))
-                .header("Version", version)
-                .header("Accept", "application/json; charset=UTF-8")
-        };
-        let switched = headers(self.http_client.put(format!("{base}/session")), "1")
-            .json(&serde_json::json!({"accountId":account_id,"defaultAccount":false}))
-            .send().await.map_err(|_| ContractError::Broker("IG account selection request failed".into()))?;
-        if !switched.status().is_success() {
-            return Err(ContractError::InvalidAccount("IG could not select the linked account for market data".into()));
-        }
-        let response = headers(self.http_client.get(format!("{base}{path}")), version)
-            .query(query).send().await
-            .map_err(|_| ContractError::Broker("IG market-data request failed".into()))?;
+        let response = self.http_client.get(format!("{}{path}", base.trim_end_matches('/')))
+            .header("X-IG-API-KEY", api_key)
+            .header("Authorization", format!("Bearer {token}"))
+            .header("IG-ACCOUNT-ID", account_id)
+            .header("Version", version)
+            .header("Accept", "application/json; charset=UTF-8")
+            .query(query)
+            .send().await.map_err(|_| ContractError::Broker("IG market-data request failed".into()))?;
         if !response.status().is_success() {
             return Err(ContractError::Broker(format!("IG market-data endpoint returned HTTP {}", response.status())));
         }
