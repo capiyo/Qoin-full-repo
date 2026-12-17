@@ -206,16 +206,15 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             while let Some(event)=quotes_rx.recv().await{
                 let Some(symbol_id)=CTraderBrokerAdapter::integer(event.get("symbolId")).filter(|value|*value>0) else{continue;};
                 let parts=latest_parts.entry(symbol_id).or_insert((None,None,0));
+                let timestamp=CTraderBrokerAdapter::integer(event.get("timestamp")).filter(|value|*value>0);
+                if timestamp.is_some_and(|value|value<parts.2){continue;}
                 if let Some(bid)=CTraderBrokerAdapter::unsigned(event.get("bid")).filter(|value|*value>0){
                     parts.0=Some(bid);
                 }
                 if let Some(ask)=CTraderBrokerAdapter::unsigned(event.get("ask")).filter(|value|*value>0){
                     parts.1=Some(ask);
                 }
-                if let Some(timestamp)=CTraderBrokerAdapter::integer(event.get("timestamp")).filter(|value|*value>0){
-                    if timestamp<parts.2{continue;}
-                    parts.2=timestamp;
-                }
+                if let Some(timestamp)=timestamp{parts.2=timestamp;}
                 let (Some(raw_bid),Some(raw_ask),observed_at_ms)=*parts else{continue;};
                 let now_ms=chrono::Utc::now().timestamp_millis();
                 if observed_at_ms<=0||observed_at_ms>now_ms+5_000
