@@ -287,6 +287,7 @@ pub(crate) async fn ctrader_market_data_batch(
  account_id:&str,
  requests:Vec<(u64,serde_json::Value,u64)>,
  followup_event_type:Option<u64>,
+ require_trade_scope:bool,
 )->Result<Vec<serde_json::Value>,StatusCode>{
  if requests.is_empty()||requests.len()>16{return Err(StatusCode::BAD_REQUEST);}
  let linked=database.collection::<Document>("broker_accounts")
@@ -312,9 +313,13 @@ pub(crate) async fn ctrader_market_data_batch(
  socket.send(Message::Text(accounts_request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let accounts_response=ctrader_receive_payload(&mut socket,2150).await?;
  let scope=accounts_response.get("permissionScope");
- let permitted_scope=scope.and_then(serde_json::Value::as_i64).is_some_and(|value|value==0||value==1)
-   ||scope.and_then(serde_json::Value::as_str).is_some_and(|value|value=="SCOPE_VIEW"||value=="SCOPE_TRADE");
- if !permitted_scope{return Err(StatusCode::UNAUTHORIZED);}
+ let view_scope=scope.and_then(serde_json::Value::as_i64)==Some(0)
+   ||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_VIEW");
+ let trade_scope=scope.and_then(serde_json::Value::as_i64)==Some(1)
+   ||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_TRADE");
+ if (require_trade_scope&&!trade_scope)||(!require_trade_scope&&!view_scope&&!trade_scope){
+   return Err(StatusCode::UNAUTHORIZED);
+ }
  let expected_live=provider.ctrader_environment=="live";
  let accounts=accounts_response.get("ctidTraderAccount").and_then(serde_json::Value::as_array)
    .ok_or(StatusCode::BAD_GATEWAY)?;
@@ -512,9 +517,28 @@ pub(crate) async fn ctrader_market_data_request(
  followup_event_type:Option<u64>,
 )->Result<serde_json::Value,StatusCode>{
  let mut results=ctrader_market_data_batch(database,http_client,owner_uid,account_id,
-   vec![(request_payload_type,request_payload,expected_response_type)],followup_event_type).await?;
+   vec![(request_payload_type,request_payload,expected_response_type)],followup_event_type,false).await?;
  if followup_event_type.is_some(){results.pop().ok_or(StatusCode::BAD_GATEWAY)}
  else{results.into_iter().next().ok_or(StatusCode::BAD_GATEWAY)}
+}
+
+/// Native cTrader mutation request. Unlike the market-data helper, this
+/// requires the OAuth grant to carry SCOPE_TRADE before any payload is sent.
+pub(crate) async fn ctrader_trade_request(
+ database:&mongodb::Database,
+ http_client:&reqwest::Client,
+ owner_uid:&str,
+ account_id:&str,
+ request_payload_type:u64,
+ request_payload:serde_json::Value,
+ expected_response_type:u64,
+)->Result<serde_json::Value,StatusCode>{
+ let mut results=ctrader_market_data_batch(
+   database,http_client,owner_uid,account_id,
+   vec![(request_payload_type,request_payload,expected_response_type)],
+   None,true,
+ ).await?;
+ results.pop().ok_or(StatusCode::BAD_GATEWAY)
 }
 
 /// Returns a provider access token to a trusted backend adapter. Expiring grants
