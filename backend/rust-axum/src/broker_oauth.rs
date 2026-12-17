@@ -702,7 +702,7 @@ pub(crate) async fn discover_accounts(State(s):State<AppState>,headers:HeaderMap
    let currency=p.account_currency_path.as_deref().and_then(|path|row.pointer(path)).and_then(serde_json::Value::as_str).unwrap_or("");
    s.broker_accounts.update_one(
      doc!{"owner_uid":&owner_uid,"broker_id":&q.broker_id,"account_id":&id},
-     doc!{"$setOnInsert":{"owner_uid":&owner_uid,"broker_id":&q.broker_id,"account_id":id,"account_name":name,"account_type":account_type,"base_currency":currency,"status":"pending_verification","trading_enabled":false,"source":"broker_oauth_account_discovery","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"updated_at":DateTime::now()}},
+     doc!{"$setOnInsert":{"owner_uid":&owner_uid,"broker_id":&q.broker_id,"account_id":&id,"account_name":&name,"account_type":account_type,"base_currency":currency,"status":"pending_verification","trading_enabled":false,"source":"broker_oauth_account_discovery","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"updated_at":DateTime::now()}},
      mongodb::options::UpdateOptions::builder().upsert(true).build()
    ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
    items.push(serde_json::json!({"broker_id":q.broker_id,"account_id":id,"name":name,"status":"pending_verification","trading_enabled":false}));
