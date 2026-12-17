@@ -109,9 +109,23 @@ pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap)->Result<Jso
 }
 pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Query<StartQuery>)->Result<Json<serde_json::Value>,StatusCode>{
  let (owner_uid,_)=owner(&s,&headers).await?;if !valid_id(&q.broker_id){return Err(StatusCode::BAD_REQUEST);}
+ let providers=registry()?;let provider=providers.get(&q.broker_id);
+ let provider_revocation=if let Some(p)=provider.filter(|p|p.revocation_url.is_some()){
+   match access_token(&s,&owner_uid,&q.broker_id).await {
+     Ok(token)=>{
+       let endpoint=p.revocation_url.as_ref().expect("checked above");
+       let mut form=vec![("token",token.as_str()),("client_id",p.client_id.as_str())];
+       let mut request=s.http_client.post(endpoint).form(&form);
+       if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
+       else{form.push(("client_secret",p.client_secret.as_str()));request=s.http_client.post(endpoint).form(&form);}
+       match request.send().await{Ok(response) if response.status().is_success()=>"revoked",_=>"revocation_failed"}
+     },
+     Err(_)=>"revocation_failed"
+   }
+ }else{"not_supported"};
  let c=s.database.collection::<Document>("broker_oauth_connections");
- c.update_one(doc!{"owner_uid":owner_uid,"broker_id":&q.broker_id},doc!{"$set":{"status":"revoked","encrypted_tokens":mongodb::bson::Bson::Null,"nonce":mongodb::bson::Bson::Null,"revoked_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- Ok(Json(serde_json::json!({"revoked":true,"broker_id":q.broker_id})))
+ c.update_one(doc!{"owner_uid":&owner_uid,"broker_id":&q.broker_id},doc!{"$set":{"status":"revoked","encrypted_tokens":mongodb::bson::Bson::Null,"nonce":mongodb::bson::Bson::Null,"provider_revocation":provider_revocation,"revoked_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ Ok(Json(serde_json::json!({"revoked":true,"broker_id":q.broker_id,"provider_revocation":provider_revocation})))
 }
 
 /// Returns a provider access token to a trusted backend adapter. Expiring grants
