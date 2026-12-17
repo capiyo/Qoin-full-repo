@@ -2075,6 +2075,18 @@ mod tests {
             forex.variables.iter().map(|item| &item.key).collect::<Vec<_>>(),
             derivatives.variables.iter().map(|item| &item.key).collect::<Vec<_>>(),
         );
+        for schema in [&forex, &stocks, &derivatives] {
+            for variable in &schema.variables {
+                assert_eq!(
+                    variable.source,
+                    format!(
+                        "state_paced_rolling:{}:{}:{}",
+                        schema.venue_id, schema.instrument_id.split(':').last().unwrap_or_default(),
+                        variable.key,
+                    ),
+                );
+            }
+        }
     }
 
     #[tokio::test]
