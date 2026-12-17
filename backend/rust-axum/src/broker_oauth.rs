@@ -179,16 +179,16 @@ pub(crate) async fn access_token_for(database:&mongodb::Database,http_client:&re
  let refresh=tokens.get("refresh_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
  let p=registry()?.remove(broker_id).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
  let mut form=vec![("grant_type","refresh_token".to_owned()),("refresh_token",refresh.clone()),("client_id",p.client_id.clone())];
- if p.client_auth=="post"{form.push(("client_secret",p.client_secret.clone()));}
+ if matches!(p.client_auth.as_str(),"post"|"query"){form.push(("client_secret",p.client_secret.clone()));}
  let mut request=if p.token_method=="get"{http_client.get(&p.token_url).query(&form)}else{http_client.post(&p.token_url).form(&form)};
- if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
+ if p.client_auth=="basic"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
  let response=request.send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  if !response.status().is_success(){c.update_one(doc!{"owner_uid":owner_uid,"broker_id":broker_id},doc!{"$set":{"status":"reauthorization_required","refresh_failed_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;return Err(StatusCode::UNAUTHORIZED);}
  let renewed:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
- let access=renewed.get("access_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
- let refresh_new=renewed.get("refresh_token").and_then(|v|v.as_str()).unwrap_or(&refresh).to_owned();
+ let access=renewed.get(&p.access_token_field).and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::BAD_GATEWAY)?.to_owned();
+ let refresh_new=renewed.get(&p.refresh_token_field).and_then(|v|v.as_str()).unwrap_or(&refresh).to_owned();
  let token_type=renewed.get("token_type").and_then(|v|v.as_str()).unwrap_or("Bearer").to_owned();
- let duration=renewed.get("expires_in").and_then(|v|v.as_i64()).unwrap_or(3600).clamp(60,31_536_000);
+ let duration=renewed.get(&p.expires_in_field).and_then(|v|v.as_i64()).unwrap_or(3600).clamp(60,31_536_000);
  let plain=serde_json::to_vec(&serde_json::json!({"access_token":access,"refresh_token":refresh_new,"token_type":token_type})).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
  let mut nonce_new=[0u8;12];OsRng.fill_bytes(&mut nonce_new);
  let encrypted=cipher.encrypt(Nonce::from_slice(&nonce_new),plain.as_ref()).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
