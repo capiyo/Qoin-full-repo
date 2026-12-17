@@ -1340,13 +1340,6 @@ export function runQoinStatePacedBacktest(_input: QoinLegacyStatePacedBacktestRe
   return Promise.reject(new Error("This generic historical replay path has been retired. Select a supported provider-specific stream and its account/contract before backtesting."));
 }
 
-export type QoinMt5StatePacedBacktestRequest = {
-  broker_id: string; account_id: string; instrument: string;
-  asset_class: "forex" | "derivatives" | "stocks";
-  from_ms: number; to_ms: number; max_events?: number; window_minutes?: number;
-  initial_capital?: number; fee_bps?: number; slippage_bps?: number;
-  latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
-};
 export type QoinStatePacedExecutionSummary = {
   mode: "simulated_only"; orders_submitted: false; fills: unknown[]; fills_total: number; fills_truncated: boolean;
   equity_curve: Array<{ ts_ms: number; equity: number; mark_price: number; exposure_pct: number }>;
@@ -1355,13 +1348,6 @@ export type QoinStatePacedExecutionSummary = {
   profit_factor: number | null; fees_paid: number; slippage_paid: number;
   assumptions: string[];
 };
-/** Fetches bounded MT5 tick-history pages on demand, replays state-paced decisions, then simulates fills. */
-export function runQoinMt5StatePacedBacktest(input: QoinMt5StatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
-  return authenticatedQoinRequest("/api/v1/backtest/state-paced/mt5-stream", {
-    method: "POST", body: JSON.stringify(input),
-  });
-}
-
 export type QoinExnessStatePacedBacktestRequest = {
   account_id: string; instrument: string; asset_class: "forex";
   timeframe?: "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
