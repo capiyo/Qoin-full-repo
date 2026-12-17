@@ -44,7 +44,7 @@ fn registry()->Result<Registry,StatusCode>{
  let raw=std::env::var("QOIN_BROKER_OAUTH_PROVIDERS").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if raw.len()>64*1024{return Err(StatusCode::SERVICE_UNAVAILABLE);}
  let parsed:Registry=serde_json::from_str(&raw).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&matches!(p.client_auth.as_str(),""|"basic"|"post")&&matches!(p.token_method.as_str(),"get"|"post")&&!p.access_token_field.is_empty()&&!p.refresh_token_field.is_empty()&&!p.expires_in_field.is_empty()&&p.authorization_params.len()<=32&&p.authorization_params.iter().all(|(k,v)|!k.is_empty()&&k.len()<=64&&v.len()<=512&&!k.bytes().chain(v.bytes()).any(|b|b.is_ascii_control()))&&!p.client_id.is_empty()&&p.client_id.len()<=512&&!p.client_secret.is_empty()&&p.client_secret.len()<=4096&&p.scopes.len()<=64&&p.scopes.iter().all(|scope|!scope.is_empty()&&scope.len()<=128&&!scope.bytes().any(|b|b.is_ascii_control()))).collect())
+ Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&matches!(p.client_auth.as_str(),""|"basic"|"post"|"query")&&matches!(p.token_method.as_str(),"get"|"post")&&!p.access_token_field.is_empty()&&!p.refresh_token_field.is_empty()&&!p.expires_in_field.is_empty()&&p.authorization_params.len()<=32&&p.authorization_params.iter().all(|(k,v)|!k.is_empty()&&k.len()<=64&&v.len()<=512&&!k.bytes().chain(v.bytes()).any(|b|b.is_ascii_control()))&&!p.client_id.is_empty()&&p.client_id.len()<=512&&!p.client_secret.is_empty()&&p.client_secret.len()<=4096&&p.scopes.len()<=64&&p.scopes.iter().all(|scope|!scope.is_empty()&&scope.len()<=128&&!scope.bytes().any(|b|b.is_ascii_control()))).collect())
 }
 fn valid_id(s:&str)->bool{!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_'||b==b'-')}
 fn valid_https(s:&str)->bool{url::Url::parse(s).is_ok_and(|u|u.scheme()=="https"&&u.host_str().is_some())}
@@ -97,9 +97,9 @@ pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQue
  let providers=registry()?;let p=providers.get(&broker).ok_or(StatusCode::NOT_FOUND)?;
  let mut form=vec![("grant_type","authorization_code".to_owned()),("code",code.clone()),("redirect_uri",p.redirect_uri.clone()),("client_id",p.client_id.clone())];
  if p.pkce{form.push(("code_verifier",verifier));}
- if p.client_auth=="post"{form.push(("client_secret",p.client_secret.clone()));}
+ if matches!(p.client_auth.as_str(),"post"|"query"){form.push(("client_secret",p.client_secret.clone()));}
  let mut request=if p.token_method=="get"{http_client.get(&p.token_url).query(&form)}else{http_client.post(&p.token_url).form(&form)};
- if p.client_auth!="post"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
+ if p.client_auth=="basic"{request=request.basic_auth(&p.client_id,Some(&p.client_secret));}
  let response=request.send().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  if !response.status().is_success(){tracing::warn!(broker_id=%broker,status=%response.status(),"broker OAuth token exchange rejected");return Err(StatusCode::BAD_GATEWAY);}
  let token:serde_json::Value=response.json().await.map_err(|_|StatusCode::BAD_GATEWAY)?;
