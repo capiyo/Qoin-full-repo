@@ -166,8 +166,12 @@ pub(super) async fn observe(
         &config,
     ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
 
-    relationships.observe_window(&schema, &request.snapshot)
-        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    // Empty schemas and windows with no valid observations are persisted as
+    // neutral checkpoints, but never advance the relationship learner.
+    if request.snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
+        relationships.observe_window(&schema, &request.snapshot)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    }
 
     let schema_document = mongodb::bson::to_document(&schema)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
