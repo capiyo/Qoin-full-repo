@@ -1,15 +1,18 @@
 use crate::*;
 use axum::{body::to_bytes, response::Response};
 
-const SESSION_MS: i64 = 60 * 60 * 1_000;
+const DEFAULT_DURATION_MINUTES: i64 = 60;
+const MIN_DURATION_MINUTES: i64 = 15;
+const MAX_DURATION_MINUTES: i64 = 720;
 const CHECKPOINTS: i64 = 6;
-const CHECKPOINT_MS: i64 = SESSION_MS / CHECKPOINTS;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct StartBacktestSession {
     provider: String,
     request: serde_json::Value,
+    #[serde(default)]
+    duration_minutes: Option<i64>,
 }
 
 fn session_filter(session_id: &str, owner_uid: &str) -> Document {
@@ -25,6 +28,15 @@ pub(crate) async fn start(
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
+    let duration_minutes = input.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
+    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes)
+        || ![15, 30, 60, 120, 240, 480, 720].contains(&duration_minutes) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"duration_minutes must be one of 15, 30, 60, 120, 240, 480 or 720"
+        })));
+    }
+    let duration_ms = duration_minutes * 60 * 1_000;
+    let checkpoint_interval_ms = duration_ms / CHECKPOINTS;
     let provider = input.provider.trim().to_ascii_lowercase();
     if !matches!(provider.as_str(), "binance_usdm" | "binance_spot" | "exness" | "mt5") {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"unsupported historical stream provider"})));
@@ -76,9 +88,10 @@ pub(crate) async fn start(
     let document = doc! {
         "session_id": &session_id, "owner_uid": &owner_uid, "active_owner_uid": &owner_uid, "provider": &provider,
         "request": request_bson, "from_ms": from_ms, "to_ms": to_ms,
-        "status": "queued", "duration_ms": SESSION_MS, "checkpoint_interval_ms": CHECKPOINT_MS,
+        "status": "queued", "duration_minutes": duration_minutes,
+        "duration_ms": duration_ms, "checkpoint_interval_ms": checkpoint_interval_ms,
         "checkpoint_index": 0_i64, "checkpoint_count": CHECKPOINTS,
-        "started_at_ms": now_ms, "next_checkpoint_at_ms": now_ms + CHECKPOINT_MS,
+        "started_at_ms": now_ms, "next_checkpoint_at_ms": now_ms + checkpoint_interval_ms,
         "created_at_ms": now_ms, "updated_at_ms": now_ms,
         "checkpoints": mongodb::bson::Bson::Array(vec![]),
         "latest_result": mongodb::bson::Bson::Null, "error": mongodb::bson::Bson::Null,
@@ -98,11 +111,11 @@ pub(crate) async fn start(
     let worker_owner = owner_uid.clone();
     let worker_session = session_id.clone();
     tokio::spawn(async move {
-        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token).await;
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, duration_ms, CHECKPOINTS, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token).await;
     });
     (StatusCode::ACCEPTED, Json(serde_json::json!({
-        "session_id": session_id, "status":"queued", "duration_ms":SESSION_MS,
-        "checkpoint_interval_ms":CHECKPOINT_MS, "checkpoint_count":CHECKPOINTS
+        "session_id": session_id, "status":"queued", "duration_minutes":duration_minutes,
+        "duration_ms":duration_ms, "checkpoint_interval_ms":checkpoint_interval_ms, "checkpoint_count":CHECKPOINTS
     })))
 }
 
@@ -253,6 +266,7 @@ impl Drop for SessionLeaseHeartbeat {
 async fn run_session(
     state: AppState, headers: HeaderMap, owner_uid: String, session_id: String,
     provider: String, request: serde_json::Value, from_ms: i64, to_ms: i64,
+    duration_ms: i64, checkpoint_count: i64,
     completed_checkpoint: i64, started_at_ms: i64,
     mut checkpoints: Vec<serde_json::Value>, mut latest_result: serde_json::Value,
     worker_lease_token: String,
@@ -295,13 +309,14 @@ async fn run_session(
         tracing::warn!(session_id=%session_id, "autonomous backtest worker could not confirm its lease; exiting");
         return;
     }
-    for checkpoint in (completed_checkpoint + 1)..=CHECKPOINTS {
-        let due = started.saturating_add(checkpoint * CHECKPOINT_MS);
+    let checkpoint_interval_ms = duration_ms / checkpoint_count.max(1);
+    for checkpoint in (completed_checkpoint + 1)..=checkpoint_count {
+        let due = started.saturating_add(checkpoint * checkpoint_interval_ms);
         let now = chrono::Utc::now().timestamp_millis();
         if due > now {
             tokio::time::sleep(std::time::Duration::from_millis((due-now) as u64)).await;
         }
-        let cutoff = if checkpoint == CHECKPOINTS { to_ms } else {
+        let cutoff = if checkpoint == checkpoint_count { to_ms } else {
             from_ms.saturating_add(((to_ms-from_ms) as i128 * checkpoint as i128 / CHECKPOINTS as i128) as i64)
         };
         let mut checkpoint_request = request.clone();
@@ -375,10 +390,10 @@ async fn run_session(
                    "worker_lease_token": &worker_lease_token,
                    "status": { "$in": ["queued", "running", "recovering"] } },
             doc!{"$set":{
-            "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<CHECKPOINTS { started.saturating_add((checkpoint+1)*CHECKPOINT_MS) } else { started+SESSION_MS },
+            "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add((checkpoint+1)*checkpoint_interval_ms) } else { started+duration_ms },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
-            "status":if checkpoint==CHECKPOINTS {"completed"} else {"running"},
-            "active_owner_uid":if checkpoint==CHECKPOINTS {mongodb::bson::Bson::Null} else {mongodb::bson::Bson::String(owner_uid.clone())},
+            "status":if checkpoint==checkpoint_count {"completed"} else {"running"},
+            "active_owner_uid":if checkpoint==checkpoint_count {mongodb::bson::Bson::Null} else {mongodb::bson::Bson::String(owner_uid.clone())},
             "worker_lease_expires_at_ms":completed_at+90*1_000
         }},None).await;
         match update {
@@ -433,6 +448,8 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let from_ms=document.get_i64("from_ms").unwrap_or_default();
         let to_ms=document.get_i64("to_ms").unwrap_or_default();
         let completed=document.get_i64("checkpoint_index").unwrap_or_default();
+        let duration_ms=document.get_i64("duration_ms").unwrap_or(DEFAULT_DURATION_MINUTES*60*1_000);
+        let checkpoint_count=document.get_i64("checkpoint_count").unwrap_or(CHECKPOINTS);
         let started=document.get_i64("started_at_ms").unwrap_or(now);
         let request=match document.remove("request").and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok()) {
             Some(value)=>value,None=>{tracing::error!(session_id,"persisted backtest session request is invalid");continue;}
@@ -443,7 +460,9 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let latest_result=document.remove("latest_result")
             .and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok())
             .unwrap_or(serde_json::Value::Null);
-        if session_id.is_empty() || owner_uid.is_empty() || !(0..=CHECKPOINTS).contains(&completed)
+        if session_id.is_empty() || owner_uid.is_empty() || checkpoint_count != CHECKPOINTS
+            || !(0..=checkpoint_count).contains(&completed)
+            || !(MIN_DURATION_MINUTES*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
             || from_ms<=0 || to_ms<=from_ms || !matches!(provider.as_str(),"binance_usdm"|"binance_spot"|"exness"|"mt5") {
             tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
             continue;
@@ -463,7 +482,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
                 let worker_state=state.clone();
                 let worker_headers=backtest_worker_headers(&state,&owner_uid);
                 tokio::spawn(async move {
-                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,completed,started,checkpoints,latest_result,worker_lease_token).await;
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,duration_ms,checkpoint_count,completed,started,checkpoints,latest_result,worker_lease_token).await;
                 });
             }
             Ok(_) => {}
