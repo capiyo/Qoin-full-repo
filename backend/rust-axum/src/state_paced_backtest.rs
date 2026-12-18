@@ -804,10 +804,12 @@ pub(crate) fn build_market_profile_snapshot(
                 },
                 // Provenance is feature-specific: a trade-derived flow value
                 // cannot be mistaken for a book, funding, or open-interest feed.
-                source: available.then(|| format!(
-                    "state_paced_rolling:{}:{}:{}",
-                    event.venue, event.symbol, variable.key,
-                )),
+                source: available.then(|| {
+                    format!(
+                        "state_paced_rolling:{}:{}:{}",
+                        event.venue, event.symbol, variable.key,
+                    )
+                }),
                 event_time_ms: observed_at_ms,
                 available_at_ms,
             }
@@ -936,7 +938,6 @@ fn adaptive_snapshot_from_market_snapshot(
     })
 }
 
-
 /// Build the same provider-capability schema and causal adaptive snapshot used
 /// by historical replay. Live ingestion calls this boundary after extracting
 /// its canonical rolling-state MarketMechanicsSnapshot.
@@ -961,7 +962,9 @@ pub(crate) fn adaptive_profile_window(
         || snapshot.venue_id != venue_id
         || snapshot.event_time_cutoff_ms != event.ts_ms
     {
-        return Err("adaptive live window identity or event-time boundary is inconsistent".to_owned());
+        return Err(
+            "adaptive live window identity or event-time boundary is inconsistent".to_owned(),
+        );
     }
 
     let schema = adaptive_schema_for_profile(profile, instrument_id, venue_id, &event.symbol)?;
@@ -969,10 +972,15 @@ pub(crate) fn adaptive_profile_window(
     if adaptive_snapshot.instrument_id != schema.instrument_id
         || adaptive_snapshot.venue_id != schema.venue_id
         || adaptive_snapshot.variables.iter().any(|observation| {
-            !schema.variables.iter().any(|definition| definition.key == observation.key)
+            !schema
+                .variables
+                .iter()
+                .any(|definition| definition.key == observation.key)
         })
     {
-        return Err("adaptive live snapshot does not match its discovered provider schema".to_owned());
+        return Err(
+            "adaptive live snapshot does not match its discovered provider schema".to_owned(),
+        );
     }
     Ok((schema, adaptive_snapshot))
 }
@@ -1356,10 +1364,13 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         if current_window_start_ms.is_none() {
             current_window_start_ms = Some(target_window_start_ms);
             if !adaptive_mode {
-                accumulator = Some(MomentAccumulator::<7>::new(
-                    target_window_start_ms,
-                    target_window_start_ms.saturating_add(config.window_ms),
-                ).map_err(|error| error.to_owned())?);
+                accumulator = Some(
+                    MomentAccumulator::<7>::new(
+                        target_window_start_ms,
+                        target_window_start_ms.saturating_add(config.window_ms),
+                    )
+                    .map_err(|error| error.to_owned())?,
+                );
             }
         } else if target_window_start_ms > current_window_start_ms.unwrap_or(target_window_start_ms)
         {
@@ -1369,11 +1380,16 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             if windows_to_close > config.ring_capacity as i64 {
                 ring.windows.clear();
                 current_window_start_ms = Some(target_window_start_ms);
-                accumulator = if adaptive_mode { None } else {
-                    Some(MomentAccumulator::<7>::new(
-                        target_window_start_ms,
-                        target_window_start_ms.saturating_add(config.window_ms),
-                    ).map_err(|error| error.to_owned())?)
+                accumulator = if adaptive_mode {
+                    None
+                } else {
+                    Some(
+                        MomentAccumulator::<7>::new(
+                            target_window_start_ms,
+                            target_window_start_ms.saturating_add(config.window_ms),
+                        )
+                        .map_err(|error| error.to_owned())?,
+                    )
                 };
                 boundary_closed = true;
             } else {
@@ -1382,20 +1398,30 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                     let window_end_ms = window_start.saturating_add(config.window_ms);
                     if let Some(current) = accumulator.take() {
                         if current.window_end_ms != window_end_ms {
-                            return Err("legacy accumulator boundary differs from event-time window".to_owned());
+                            return Err(
+                                "legacy accumulator boundary differs from event-time window"
+                                    .to_owned(),
+                            );
                         }
                         ring.push(current.summary(config.min_observations, config.max_feed_gap_ms));
                     }
                     windows_processed += 1;
                     current_window_start_ms = Some(window_end_ms);
-                    accumulator = if adaptive_mode { None } else {
-                        Some(MomentAccumulator::<7>::new(
-                            window_end_ms,
-                            window_end_ms.saturating_add(config.window_ms),
-                        ).map_err(|error| error.to_owned())?)
+                    accumulator = if adaptive_mode {
+                        None
+                    } else {
+                        Some(
+                            MomentAccumulator::<7>::new(
+                                window_end_ms,
+                                window_end_ms.saturating_add(config.window_ms),
+                            )
+                            .map_err(|error| error.to_owned())?,
+                        )
                     };
                     boundary_closed = true;
-                    if window_end_ms >= target_window_start_ms { break; }
+                    if window_end_ms >= target_window_start_ms {
+                        break;
+                    }
                 }
             }
         }
@@ -1423,7 +1449,8 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         }
 
         if let Some(current) = accumulator.as_mut() {
-            current.update(event.ts_ms, &observation.values(), event_flow_side(&event))
+            current
+                .update(event.ts_ms, &observation.values(), event_flow_side(&event))
                 .map_err(|error| error.to_owned())?;
         } else if !adaptive_mode {
             return Err("legacy window accumulator was not initialized".to_owned());
@@ -2222,7 +2249,8 @@ mod tests {
                     variable.source,
                     format!(
                         "state_paced_rolling:{}:{}:{}",
-                        schema.venue_id, schema.instrument_id.split(':').last().unwrap_or_default(),
+                        schema.venue_id,
+                        schema.instrument_id.split(':').last().unwrap_or_default(),
                         variable.key,
                     ),
                 );
@@ -2307,9 +2335,10 @@ mod tests {
             result.decisions[11].reason.as_deref(),
             Some("synthetic_fixture_non_executable")
         );
-        assert!(result.decisions.iter().all(|decision| {
-            decision.action == "wait" && decision.entry_trace.is_none()
-        }));
+        assert!(result
+            .decisions
+            .iter()
+            .all(|decision| { decision.action == "wait" && decision.entry_trace.is_none() }));
     }
 
     #[tokio::test]
