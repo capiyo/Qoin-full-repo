@@ -169,6 +169,11 @@ mod tests {
         assert_eq!(usdm.historical_max_events, Some(1_000_000));
         assert_eq!(usdm.historical_data_mode, Some("Trade-level aggregate trades"));
         assert!(!usdm.historical_requires_account);
+        let coinm = descriptor("binance_coinm").unwrap();
+        assert!(coinm.historical);
+        assert_eq!(coinm.historical_max_events, Some(1_000_000));
+        assert_eq!(coinm.historical_data_mode, Some("Inverse-contract aggregate trades with base-asset settlement"));
+        assert!(!coinm.historical_requires_account);
         let alpaca = descriptor("alpaca").unwrap();
         assert!(!alpaca.historical);
         assert_eq!(alpaca.historical_max_events, None);
