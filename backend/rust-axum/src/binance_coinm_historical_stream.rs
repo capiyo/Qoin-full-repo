@@ -742,6 +742,13 @@ mod funding_query_tests {
     use super::funding_history_query;
 
     #[test]
+    fn coinm_perpetual_symbols_with_underscore_are_accepted() {
+        assert!(BinanceCoinMHistoricalStream::new(
+            "BTCUSD_PERP", 1_700_000_000_000, 1_700_000_100_000, None,
+        ).is_ok());
+    }
+
+    #[test]
     fn funding_query_contains_bounded_symbol_and_time_range() {
         let query = funding_history_query("BTCUSD_PERP", 123, 456);
         let values = url::form_urlencoded::parse(query.as_bytes())
