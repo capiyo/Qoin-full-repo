@@ -1777,7 +1777,7 @@ pub(crate) async fn dispatch_state_paced_order(
     // provides the final race-safe enforcement at the durable order ledger.
     match state.orders.find_one(doc! {
         "owner_uid":&owner_uid,
-        "request.decision_id":decision_id
+        "request.decision_id":&decision_id
     }, None).await {
         Ok(Some(_)) => return (StatusCode::CONFLICT, Json(serde_json::json!({
             "error":"this state-paced decision already has a live order intent; reconcile it instead of submitting again",
