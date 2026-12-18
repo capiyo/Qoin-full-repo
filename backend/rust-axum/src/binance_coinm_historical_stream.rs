@@ -746,7 +746,7 @@ mod funding_query_tests {
     #[test]
     fn coinm_perpetual_symbols_with_underscore_are_accepted() {
         assert!(BinanceCoinMHistoricalStream::new(
-            "BTCUSD_PERP", 1_700_000_000_000, 1_700_000_100_000, None,
+            "BTCUSD_PERP".to_string(), 1_700_000_000_000, 1_700_000_100_000, None,
         ).is_ok());
     }
 
