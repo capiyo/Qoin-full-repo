@@ -1114,6 +1114,21 @@ fn apply_broker_execution_reports(
 ) -> Result<Option<crate::execution_lifecycle::OrderLifecycle>, String> {
     let mut lifecycle = match existing {
         Some(value) => value,
+        None if !reports.is_empty()
+            && matches!(receipt.status.trim().to_ascii_lowercase().as_str(), "rejected" | "failed") =>
+        {
+            // A terminal reject/failure may apply to the unfilled remainder of
+            // an order that already executed partially. Start from Accepted so
+            // authoritative fills can be replayed before interpreting the
+            // terminal remainder status.
+            let mut value = crate::execution_lifecycle::OrderLifecycle::new(
+                receipt.client_order_id.clone(), requested_quantity,
+            ).map_err(|error| format!("order lifecycle initialization failed: {error:?}"))?;
+            value.apply(crate::execution_lifecycle::BrokerEvent::Accepted {
+                broker_order_id: receipt.broker_order_id.clone(),
+            }).map_err(|error| format!("broker acceptance transition failed: {error:?}"))?;
+            value
+        }
         None => match broker_receipt_lifecycle(receipt, requested_quantity)? {
             Some(value) => value,
             None if !receipt.broker_order_id.trim().is_empty() => {
@@ -1170,6 +1185,22 @@ fn apply_broker_execution_reports(
         {
             lifecycle.apply(crate::execution_lifecycle::BrokerEvent::Cancelled)
                 .map_err(|error| format!("broker cancellation transition failed: {error:?}"))?;
+        }
+        "rejected" if lifecycle.filled_quantity == rust_decimal::Decimal::ZERO
+            && lifecycle.status != crate::execution_lifecycle::OrderStatus::Rejected =>
+        {
+            lifecycle.apply(crate::execution_lifecycle::BrokerEvent::Rejected {
+                reason_code: receipt.raw_status.as_deref().filter(|value| !value.trim().is_empty())
+                    .unwrap_or("broker_rejected").to_owned(),
+            }).map_err(|error| format!("broker rejection transition failed: {error:?}"))?;
+        }
+        "failed" if lifecycle.filled_quantity == rust_decimal::Decimal::ZERO
+            && lifecycle.status != crate::execution_lifecycle::OrderStatus::Failed =>
+        {
+            lifecycle.apply(crate::execution_lifecycle::BrokerEvent::Failed {
+                reason_code: receipt.raw_status.as_deref().filter(|value| !value.trim().is_empty())
+                    .unwrap_or("broker_failed").to_owned(),
+            }).map_err(|error| format!("broker failure transition failed: {error:?}"))?;
         }
         "filled" if lifecycle.status != crate::execution_lifecycle::OrderStatus::Filled => {
             return Err("broker reports the order filled but reconciled executions do not total the requested quantity".into());
@@ -1477,6 +1508,18 @@ mod broker_receipt_lifecycle_tests {
             None, &cancelled_receipt, rust_decimal::Decimal::from(1), &[report],
         ).expect("valid partial fill followed by cancellation").unwrap();
         assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::Cancelled);
+        assert_eq!(lifecycle.filled_quantity, "0.4".parse().unwrap());
+    }
+
+    #[test]
+    fn rejected_remainder_preserves_authoritative_partial_execution() {
+        let report = execution_report("deal-reject-partial", "0.4", "0.4", "100", "-0.1", 1000);
+        let mut rejected_receipt = receipt("rejected");
+        rejected_receipt.status = "rejected".to_owned();
+        let lifecycle = apply_broker_execution_reports(
+            None, &rejected_receipt, rust_decimal::Decimal::from(1), &[report],
+        ).expect("partial execution before terminal rejection is valid").unwrap();
+        assert_eq!(lifecycle.status, crate::execution_lifecycle::OrderStatus::PartiallyFilled);
         assert_eq!(lifecycle.filled_quantity, "0.4".parse().unwrap());
     }
 
@@ -2580,12 +2623,20 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     let filled_quantity = lifecycle.as_ref()
                         .map(|value| value.filled_quantity)
                         .unwrap_or(rust_decimal::Decimal::ZERO);
-                    let terminal_without_fills = matches!(
-                        receipt.status.trim().to_ascii_lowercase().as_str(), "rejected" | "failed"
-                    ) && filled_quantity == rust_decimal::Decimal::ZERO;
+                    let terminal_broker_status = matches!(
+                        receipt.status.trim().to_ascii_lowercase().as_str(),
+                        "rejected" | "failed" | "cancelled" | "canceled" | "expired"
+                    );
+                    let execution_history_available = reports.is_some();
+                    let terminal_without_fills = terminal_broker_status
+                        && execution_history_available
+                        && filled_quantity == rust_decimal::Decimal::ZERO;
+                    let terminal_partial_fill = terminal_broker_status
+                        && execution_history_available
+                        && filled_quantity > rust_decimal::Decimal::ZERO;
                     let execution_complete = lifecycle.as_ref().is_some_and(|value|
                         value.status == crate::execution_lifecycle::OrderStatus::Filled
-                    );
+                    ) || terminal_partial_fill;
                     let requested_stop = submission.preflight.protective_stop_price;
                     let protection_confirmed = if terminal_without_fills || requested_stop.is_none() {
                         requested_stop.is_none()
@@ -2616,7 +2667,7 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         "protective_stop_confirmed": protection_confirmed,
                         "protective_stop_reconciliation": if requested_stop.is_none() { "not_requested" } else if terminal_without_fills { "not_applicable" } else if protection_confirmed { "confirmed" } else if filled_quantity > rust_decimal::Decimal::ZERO { "unconfirmed" } else { "awaiting_fill" },
                         "reconciliation_required": !complete,
-                        "status": if complete && !terminal_without_fills { "filled" } else if complete { broker_receipt_ledger_status(&receipt.status) } else { "reconciliation_required" },
+                        "status": if complete && execution_complete && filled_quantity == submission.order.quantity { "filled" } else if complete && terminal_partial_fill { "partially_filled" } else if complete { broker_receipt_ledger_status(&receipt.status) } else { "reconciliation_required" },
                         "recovery_last_attempt_at_ms": now,
                         "updated_at_ms": now,
                         "updated_at": mongodb::bson::DateTime::from_millis(now)
