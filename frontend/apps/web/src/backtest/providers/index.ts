@@ -18,7 +18,7 @@ export function normalizeHistoricalAssetClass(value: string, providerId = ""): H
   if (/deriv|index|indices|commodit|future|option|swap|perpetual/i.test(value)) return "derivatives";
   if (/stock|equity|etf/i.test(value)) return "stocks";
   if (/forex|foreign exchange|^fx$/i.test(value)) return "forex";
-  if (/crypto|digital asset/i.test(value)) return providerId.toLowerCase().includes("binance_usdm") ? "derivatives" : "crypto_spot";
+  if (/crypto|digital asset/i.test(value)) return /binance_(usdm|coinm)/i.test(providerId) ? "derivatives" : "crypto_spot";
   return null;
 }
 
