@@ -1004,7 +1004,7 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
-    use super::{build_final_session_context, compare_phase_weight_snapshots, phase_elapsed_ms, validate_checkpoint_result};
+    use super::{build_final_session_context, compare_phase_weight_snapshots, historical_provider_supported, phase_elapsed_ms, validate_checkpoint_result};
     use serde_json::json;
 
     fn valid_result() -> serde_json::Value {
@@ -1042,6 +1042,7 @@ mod checkpoint_result_tests {
     fn historical_provider_allowlist_excludes_terminal_and_execution_adapters() {
         assert!(historical_provider_supported("binance_usdm"));
         assert!(historical_provider_supported("binance_spot"));
+        assert!(historical_provider_supported("binance_coinm"));
         assert!(historical_provider_supported("exness"));
         assert!(!historical_provider_supported("ctrader"));
         assert!(!historical_provider_supported("ig"));
