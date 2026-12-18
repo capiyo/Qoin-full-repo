@@ -1863,13 +1863,13 @@ mod tests {
             position_protection: false, execution_history: false, commission_schedule: false,
             order_reconciliation: false, position_reconciliation: false, financing_costs: false, account_discovery: false, account_snapshots: false, instrument_discovery: false, instrument_specifications: false, internal_account_transfers: false, wallet_to_broker_funding: false, broker_to_wallet_withdrawals: false,
         };
-        assert!(validate_capabilities(&order, &capabilities).is_ok());
+        assert!(validate_capabilities(&order, &capabilities, true).is_ok());
         let mut unsupported = order.clone();
         unsupported.order_type = OrderType::Limit;
-        assert!(validate_capabilities(&unsupported, &capabilities).is_err());
+        assert!(validate_capabilities(&unsupported, &capabilities, true).is_err());
         let mut no_protection = capabilities;
         no_protection.native_protective_orders = false;
-        assert!(validate_capabilities(&order, &no_protection).is_err());
+        assert!(validate_capabilities(&order, &no_protection, true).is_err());
     }
 
     #[test]
