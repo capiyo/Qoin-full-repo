@@ -83,14 +83,17 @@ impl BinanceSpotBrokerAdapter {
             ));
         }
         let accounts = self.database.collection::<mongodb::bson::Document>("broker_accounts");
+        // A verified credential connection is read-only until a separate,
+        // audited operator/user authorization enables trading. Account discovery,
+        // quotes and valuation must still work while trading_enabled is false.
         let linked = accounts.find_one(mongodb::bson::doc! {
             "owner_uid": owner_uid, "broker_id": "binance_spot", "account_id": account_id,
-            "status": "active", "trading_enabled": true
+            "status": "active"
         }, None).await
             .map_err(|_| ContractError::Broker("Binance Spot owner/account mapping lookup failed".into()))?
             .ok_or_else(|| ContractError::InvalidAccount("Binance Spot account is not active and linked to this owner".into()))?;
         let owner_count = accounts.count_documents(mongodb::bson::doc! {
-            "broker_id": "binance_spot", "account_id": account_id, "status": "active", "trading_enabled": true
+            "broker_id": "binance_spot", "account_id": account_id, "status": "active"
         }, None).await
             .map_err(|_| ContractError::Broker("Binance Spot account ownership check failed".into()))?;
         if owner_count != 1 {
