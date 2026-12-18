@@ -900,7 +900,7 @@ export function BrokerCollectionPanel() {
       {accountsError?<p className="account-page-status">{accountsError}</p>:accounts.length?<div className="qoin-connected-broker-list">{accounts.map((account)=><article key={account.broker_id+":"+account.account_id}>
         <div><strong>{account.account_name}</strong><small>{account.broker_id.toUpperCase()} · {account.account_type.toUpperCase()} · {account.base_currency}</small></div>
         <span className={account.trading_enabled?"is-enabled":"is-locked"}>{account.trading_enabled?"Trading enabled":"Trading locked"}</span>
-      </article>)}</div>:<p className="account-page-status">No broker accounts have been mapped to this Funspot account yet. Provider account mapping is completed by the Funspot operator after server-side account verification.</p>}
+      </article>)}</div>:<p className="account-page-status">No broker accounts are linked yet. Connect a supported provider below; each connection is verified server-side and remains trading-disabled until separately authorized.</p>}
     </section>
     <BinanceSpotCredentialConnect onConnected={() => { void getQoinBrokerAccounts().then(result => setAccounts(result.items)).catch(error => setAccountsError(error instanceof Error ? error.message : "Connected broker accounts could not be refreshed.")); }} />
     <div className="broker-directory-grid">{directory.map((broker)=><article className="broker-directory-card" key={broker.id}>
