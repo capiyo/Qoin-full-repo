@@ -741,7 +741,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
 
 #[cfg(test)]
 mod funding_query_tests {
-    use super::funding_history_query;
+    use super::{funding_history_query, BinanceCoinMHistoricalStream};
 
     #[test]
     fn coinm_perpetual_symbols_with_underscore_are_accepted() {
