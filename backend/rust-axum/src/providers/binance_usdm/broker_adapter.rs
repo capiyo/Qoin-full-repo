@@ -17,6 +17,7 @@ use async_trait::async_trait;
 use hmac::{Hmac, Mac};
 use reqwest::{Method, StatusCode};
 use rust_decimal::Decimal;
+use sha2::Sha256;
 use serde_json::Value;
 use std::{
     str::FromStr,
@@ -168,9 +169,33 @@ impl BinanceUsdmBrokerAdapter {
     }
 
     async fn sync_clock(&self) -> Result<(), ContractError> {
-        let payload = self.request_json(Method::GET, "/fapi/v1/time", &[], false, false).await?;
+        // This must not call request_json: signed timestamp failures are retried
+        // through sync_clock, so sharing that helper would create async recursion.
+        let response = self.http.get(format!("{}{}/fapi/v1/time", self.config.base_url, ""))
+            .send().await.map_err(|_| ContractError::Broker(
+                "Binance USD-M server-time request failed".into()
+            ))?;
+        if !response.status().is_success() {
+            return Err(ContractError::Broker(format!(
+                "Binance USD-M server-time endpoint returned HTTP {}",
+                response.status().as_u16()
+            )));
+        }
+        const MAX_TIME_RESPONSE_BYTES: usize = 64 * 1024;
+        if response.content_length().is_some_and(|length| length > MAX_TIME_RESPONSE_BYTES as u64) {
+            return Err(ContractError::Broker("Binance USD-M server-time response exceeded the size limit".into()));
+        }
+        let body = response.bytes().await.map_err(|_| ContractError::Broker(
+            "Binance USD-M server-time response could not be read".into()
+        ))?;
+        if body.len() > MAX_TIME_RESPONSE_BYTES {
+            return Err(ContractError::Broker("Binance USD-M server-time response exceeded the size limit".into()));
+        }
+        let payload: Value = serde_json::from_slice(&body).map_err(|_| ContractError::Broker(
+            "Binance USD-M server-time response was malformed".into()
+        ))?;
         let server_time = payload.get("serverTime").and_then(Value::as_i64)
-            .ok_or_else(|| ContractError::Broker("Binance USD-M server-time response was malformed".into()))?;
+            .ok_or_else(|| ContractError::Broker("Binance USD-M server-time response omitted serverTime".into()))?;
         self.clock_offset_ms.store(
             server_time.saturating_sub(chrono::Utc::now().timestamp_millis()),
             Ordering::Relaxed,
