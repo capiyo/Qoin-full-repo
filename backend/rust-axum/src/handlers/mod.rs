@@ -2577,12 +2577,12 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     let lifecycle = apply_broker_execution_reports(
                         existing_lifecycle, &receipt, submission.order.quantity, &durable_reports
                     )?;
-                    let terminal_without_fills = matches!(
-                        receipt.status.trim().to_ascii_lowercase().as_str(), "rejected" | "failed"
-                    );
                     let filled_quantity = lifecycle.as_ref()
                         .map(|value| value.filled_quantity)
                         .unwrap_or(rust_decimal::Decimal::ZERO);
+                    let terminal_without_fills = matches!(
+                        receipt.status.trim().to_ascii_lowercase().as_str(), "rejected" | "failed"
+                    ) && filled_quantity == rust_decimal::Decimal::ZERO;
                     let execution_complete = lifecycle.as_ref().is_some_and(|value|
                         value.status == crate::execution_lifecycle::OrderStatus::Filled
                     );
@@ -2614,7 +2614,7 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         "execution_reports_complete": execution_complete || terminal_without_fills,
                         "protective_stop_required": requested_stop.is_some(),
                         "protective_stop_confirmed": protection_confirmed,
-                        "protective_stop_reconciliation": if requested_stop.is_none() { "not_requested" } else if protection_confirmed { "confirmed" } else if filled_quantity > rust_decimal::Decimal::ZERO { "unconfirmed" } else { "awaiting_fill" },
+                        "protective_stop_reconciliation": if requested_stop.is_none() { "not_requested" } else if terminal_without_fills { "not_applicable" } else if protection_confirmed { "confirmed" } else if filled_quantity > rust_decimal::Decimal::ZERO { "unconfirmed" } else { "awaiting_fill" },
                         "reconciliation_required": !complete,
                         "status": if complete && !terminal_without_fills { "filled" } else if complete { broker_receipt_ledger_status(&receipt.status) } else { "reconciliation_required" },
                         "recovery_last_attempt_at_ms": now,
