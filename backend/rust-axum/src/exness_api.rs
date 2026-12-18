@@ -2020,6 +2020,65 @@ async fn authorized_client(
 }
 
 #[derive(Debug, Deserialize)]
+pub(crate) struct BrokerCredentialDisconnectRequest {
+    broker_id: String,
+    account_id: Option<String>,
+}
+
+/// List only non-secret metadata for the authenticated user's linked broker credentials.
+pub(crate) async fn list_broker_credentials(
+    State(state):State<crate::models::AppState>,headers:HeaderMap,
+)->impl IntoResponse {
+    let owner_uid=match qoin_uid_from_headers(state.identity_verifier.as_ref(),&headers).await {
+        Ok(uid)=>uid,Err(_)=>return (StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+    };
+    let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let mut cursor=match connections.find(doc!{"owner_uid":&owner_uid},None).await {
+        Ok(cursor)=>cursor,Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker connection list is unavailable"}))),
+    };
+    let mut items=Vec::new();
+    while let Some(record)=match futures_util::TryStreamExt::try_next(&mut cursor).await {
+        Ok(value)=>value,Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker connection list could not be read"}))),
+    } {
+        items.push(serde_json::json!({
+            "broker_id":record.get_str("broker_id").unwrap_or(""),
+            "account_id":record.get_str("account_id").unwrap_or(""),
+            "status":record.get_str("status").unwrap_or("unknown"),
+            "credential_version":record.get_i32("credential_version").unwrap_or(1),
+        }));
+    }
+    (StatusCode::OK,Json(serde_json::json!({"connections":items})))
+}
+
+/// Revoke one linked account or all accounts for a provider. Revocation disables
+/// trading mappings as well as the encrypted credential connection.
+pub(crate) async fn disconnect_broker_credentials(
+    State(state):State<crate::models::AppState>,headers:HeaderMap,
+    Json(request):Json<BrokerCredentialDisconnectRequest>,
+)->impl IntoResponse {
+    let owner_uid=match qoin_uid_from_headers(state.identity_verifier.as_ref(),&headers).await {
+        Ok(uid)=>uid,Err(_)=>return (StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+    };
+    if request.broker_id.is_empty() || request.broker_id.len()>48
+        || !request.broker_id.bytes().all(|byte|byte.is_ascii_lowercase()||byte.is_ascii_digit()||byte==b'_')
+        || request.account_id.as_ref().is_some_and(|id|id.trim().is_empty()||id.len()>128)
+    {
+        return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"valid broker and optional account identifiers are required"})));
+    }
+    let mut filter=doc!{"owner_uid":&owner_uid,"broker_id":&request.broker_id};
+    if let Some(account_id)=request.account_id.as_deref(){filter.insert("account_id",account_id);}
+    let now=mongodb::bson::DateTime::now();
+    let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let revoked=match connections.update_many(filter.clone(),doc!{"$set":{"status":"revoked","updated_at":now}},None).await {
+        Ok(result)=>result.modified_count,Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker credentials could not be revoked"}))),
+    };
+    let mappings=match state.broker_accounts.update_many(filter,doc!{"$set":{"status":"revoked","trading_enabled":false,"updated_at":now}},None).await {
+        Ok(result)=>result.modified_count,Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker account trading access could not be disabled"}))),
+    };
+    (StatusCode::OK,Json(serde_json::json!({"connected":false,"broker_id":request.broker_id,"revoked_connections":revoked,"disabled_accounts":mappings})))
+}
+
+#[derive(Debug, Deserialize)]
 pub(crate) struct ExnessCredentialConnectRequest {
     sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
 }
