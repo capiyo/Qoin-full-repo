@@ -1742,6 +1742,11 @@ pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
             "sell" => "buy".to_owned(),
             _ => side,
         });
+        event.liquidation_side = event.liquidation_side.map(|side| match side.as_str() {
+            "long" => "short".to_owned(),
+            "short" => "long".to_owned(),
+            _ => side,
+        });
         event.funding_rate = event.funding_rate.map(|rate| -rate);
         inverse_events.push(event);
     }
