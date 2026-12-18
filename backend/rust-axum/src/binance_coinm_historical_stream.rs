@@ -626,6 +626,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         replay_events, &result.decisions, DEFAULT_MODEL_VERSION, initial_capital,
         spec.contract_size_quote.to_string().parse::<f64>().unwrap_or(0.0),
         fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps,
+        spec.quantity_step.to_string().parse::<f64>().unwrap_or(0.0),
     ) {
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
