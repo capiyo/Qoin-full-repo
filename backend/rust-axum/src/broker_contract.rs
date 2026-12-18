@@ -1380,6 +1380,19 @@ mod tests {
     }
 
     #[test]
+    fn healthy_read_only_account_snapshot_is_valid_but_not_trade_authorized() {
+        let account = BrokerAccountSnapshot {
+            broker_id: "binance_spot".into(), account_id: "spot-account".into(),
+            account_currency: "USDT".into(), balance: Some(d("125")),
+            account_healthy: true, trading_enabled: false, equity: d("125"),
+            available_margin: d("100"), gross_exposure: d("25"),
+            daily_realized_pnl: Decimal::ZERO, daily_unrealized_pnl: Decimal::ZERO,
+            open_positions: 0, pending_orders: 0, observed_at_ms: 1,
+        };
+        assert!(account.validate().is_ok());
+    }
+
+    #[test]
     fn account_loss_uses_realized_and_unrealized_pnl() {
         let account = BrokerAccountSnapshot {
             broker_id: "broker".into(), account_id: "account".into(),
