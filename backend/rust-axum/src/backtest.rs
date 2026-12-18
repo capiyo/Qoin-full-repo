@@ -1041,7 +1041,8 @@ pub(crate) fn replay_with_state_paced_decisions_with_policy_and_step(
     market_impact_bps: f64,
     allow_short: bool,
     quantity_step: Option<f64>,
-) -> Result<ReplayResult, String> {    if decisions.windows(2).any(|pair| pair[1].decision_at_ms <= pair[0].decision_at_ms) {
+) -> Result<ReplayResult, String> {
+    if decisions.windows(2).any(|pair| pair[1].decision_at_ms <= pair[0].decision_at_ms) {
         return Err("state-paced decisions must be strictly ordered by decision timestamp".into());
     }
     let event_keys: std::collections::HashSet<(i64, String)> =
