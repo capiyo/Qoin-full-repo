@@ -182,8 +182,10 @@ impl BinanceCoinMHistoricalStream {
                     event_id: format!("funding:{timestamp:020}"),
                     venue: "binance_coinm".into(),
                     symbol: self.symbol.clone(),
-                    event_type: if mark_price.is_some() { "mark_price" } else { "funding" }.into(),
+                    event_type: "funding".into(),
                     ts_ms: timestamp,
+                    // Binance's funding response may include the exact settlement mark.
+                    // The inverse execution engine uses it for this funding instant.
                     price: mark_price,
                     size: None,
                     side: None,
@@ -195,6 +197,25 @@ impl BinanceCoinMHistoricalStream {
                     open_interest: None,
                     liquidation_side: None,
                 });
+                if let Some(mark_price) = mark_price {
+                    funding.push(MarketEvent {
+                        event_id: format!("funding_mark_price:{timestamp:020}"),
+                        venue: "binance_coinm".into(),
+                        symbol: self.symbol.clone(),
+                        event_type: "mark_price".into(),
+                        ts_ms: timestamp,
+                        price: Some(mark_price),
+                        size: None,
+                        side: None,
+                        bid: None,
+                        ask: None,
+                        bid_size: None,
+                        ask_size: None,
+                        funding_rate: None,
+                        open_interest: None,
+                        liquidation_side: None,
+                    });
+                }
             }
             let Some(last_timestamp) = last_timestamp else { break; };
             if rows.len() < 1_000 || last_timestamp >= self.to_ms { break; }
