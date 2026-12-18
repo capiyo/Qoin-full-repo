@@ -2279,7 +2279,7 @@ pub(crate) async fn connect_binance_spot_credentials(
         "owner_uid":&owner_uid, "broker_id":"binance_spot", "account_id":&account_id,
         "credential_fingerprint":&fingerprint,
         "status":"active", "credential_version":1, "encryption_algorithm":"RSA-OAEP-256+A256GCM",
-        "sealed_envelope":envelope, "validated_at":now, "updated_at":now
+        "sealed_envelope":envelope, "validated_at":now.clone(), "updated_at":now
     };
     if connections.update_one(
         doc!{"owner_uid":&owner_uid,"broker_id":"binance_spot","account_id":&account_id},
