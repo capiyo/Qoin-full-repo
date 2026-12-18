@@ -56,7 +56,7 @@ pub static PROVIDERS: &[ProviderDescriptor] = &[
     ProviderDescriptor { id: "ctrader", display_name: "cTrader Open API", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "forex_com", display_name: "FOREX.com", asset_classes: FOREX, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "cmc_markets", display_name: "CMC Markets", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
-    ProviderDescriptor { id: "exness", display_name: "Exness", asset_classes: FOREX, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Provider candle history"), historical_requires_account: true, live: false },
+    ProviderDescriptor { id: "exness", display_name: "Exness", asset_classes: FOREX, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(250_000), historical_data_mode: Some("Provider candle history"), historical_requires_account: true, live: false },
     ProviderDescriptor { id: "alpaca", display_name: "Alpaca", asset_classes: EQUITIES, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
 ];
 
@@ -94,6 +94,23 @@ pub fn is_configured(id: &str, environment: &BrokerEnvironment) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn historical_catalogue_limits_match_stream_enforcement() {
+        let exness = descriptor("exness").unwrap();
+        assert!(exness.historical);
+        assert_eq!(exness.historical_max_events, Some(250_000));
+        assert_eq!(exness.historical_data_mode, Some("Provider candle history"));
+        assert!(exness.historical_requires_account);
+        let usdm = descriptor("binance_usdm").unwrap();
+        assert_eq!(usdm.historical_max_events, Some(1_000_000));
+        assert_eq!(usdm.historical_data_mode, Some("Trade-level aggregate trades"));
+        assert!(!usdm.historical_requires_account);
+        let alpaca = descriptor("alpaca").unwrap();
+        assert!(!alpaca.historical);
+        assert_eq!(alpaca.historical_max_events, None);
+        assert_eq!(alpaca.historical_data_mode, None);
+    }
 
     #[test]
     fn descriptor_ids_are_unique_and_names_are_nonempty() {
