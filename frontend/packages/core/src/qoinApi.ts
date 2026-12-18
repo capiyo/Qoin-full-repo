@@ -1400,8 +1400,15 @@ export function runQoinBinanceSpotStatePacedBacktest(input: QoinBinanceSpotState
   return runQoinProviderStatePacedBacktest("binance_spot", input as unknown as Record<string, unknown>);
 }
 
-/** COIN-M capital, P&L, fees and funding are denominated in the verified margin coin. */
-export type QoinBinanceCoinMStatePacedBacktestRequest = QoinBinanceUsdMStatePacedBacktestRequest;
+/**
+ * COIN-M initial_capital is denominated in the contract's verified margin /
+ * settlement asset (for example BTC for BTCUSD_PERP), not in quote currency.
+ */
+export type QoinBinanceCoinMStatePacedBacktestRequest = {
+  symbol: string; from_ms: number; to_ms: number; max_events?: number; window_minutes?: number;
+  initial_capital?: number; fee_bps?: number; slippage_bps?: number;
+  latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
+};
 export function runQoinBinanceCoinMStatePacedBacktest(input: QoinBinanceCoinMStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
   return runQoinProviderStatePacedBacktest("binance_coinm", input as unknown as Record<string, unknown>);
 }
