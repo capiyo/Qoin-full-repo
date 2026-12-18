@@ -881,21 +881,11 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/mongo");
     }, {drogon::Post});
 
-    // Exness Forex candle pages are fetched on demand and replayed in memory.
-    drogon::app().registerHandler("/api/v1/backtest/state-paced/exness-stream", [](const drogon::HttpRequestPtr& req,
+    // One provider-neutral endpoint; Rust validates the provider and dispatches
+    // to its registered historical adapter.
+    drogon::app().registerHandler("/api/v1/backtest/run", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/exness-stream");
-    }, {drogon::Post});
-
-    // Binance USD-M aggregate trades provide verified trade-level derivatives history.
-    drogon::app().registerHandler("/api/v1/backtest/state-paced/binance-usdm-stream", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/binance-usdm-stream");
-    }, {drogon::Post});
-    // Binance Spot aggregate trades use the same state-paced engine with cash-only execution.
-    drogon::app().registerHandler("/api/v1/backtest/state-paced/binance-spot-stream", [](const drogon::HttpRequestPtr& req,
-        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/binance-spot-stream");
+        proxyPostJson(req, std::move(cb), "/internal/backtest/run");
     }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/calendar", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
