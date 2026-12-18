@@ -180,6 +180,10 @@ pub(crate) async fn authenticated_request(
     url.query_pairs_mut().append_pair("signature", &signature);
 
     let client = Client::builder()
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(5))
+        // Never forward signed query strings or API-key headers across redirects.
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|_| "Binance futures HTTP client could not be initialized".to_string())?;
