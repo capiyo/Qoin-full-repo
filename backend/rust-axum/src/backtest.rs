@@ -1791,6 +1791,113 @@ pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
 }
 
 #[cfg(test)]
+mod coinm_inverse_tests {
+    use super::*;
+    use crate::state_paced_backtest::StatePacedBacktestDecision;
+
+    fn trade(id: &str, ts_ms: i64, price: f64, side: &str) -> ReplayEvent {
+        ReplayEvent {
+            event_id: id.into(), venue: "binance_coinm".into(), symbol: "BTCUSD_PERP".into(),
+            event_type: "trade".into(), ts_ms, price: Some(price), size: Some(1_000.0),
+            side: Some(side.into()), bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        }
+    }
+
+    fn decision(ts_ms: i64, event_id: &str, action: &str) -> StatePacedBacktestDecision {
+        StatePacedBacktestDecision {
+            decision_at_ms: ts_ms, decision_event_id: event_id.into(),
+            window_start_ms: ts_ms - 1_000, window_end_ms: ts_ms, valid_windows: 8,
+            action: action.into(), score: Some(0.8), reason: Some("inverse accounting fixture".into()),
+            entry_trace: None, vector_trace: None, market_mechanics: None, adaptive_mechanics: None,
+        }
+    }
+
+    fn run(events: Vec<ReplayEvent>, decisions: &[StatePacedBacktestDecision]) -> ReplayResult {
+        replay_with_coinm_inverse_state_paced_decisions(
+            events, decisions, "coinm-test-v1", 1.0, 100.0,
+            0.0, 0.0, 0, 1.0, 0.0,
+        ).expect("inverse COIN-M replay should succeed")
+    }
+
+    #[test]
+    fn inverse_long_profit_is_settled_in_base_coin_when_price_rises() {
+        let events = vec![
+            trade("signal-buy", 1_000, 10_000.0, "buy"),
+            trade("fill-buy", 2_000, 10_000.0, "buy"),
+            trade("signal-sell", 3_000, 11_000.0, "sell"),
+            trade("fill-sell", 4_000, 11_000.0, "sell"),
+        ];
+        let result = run(events, &[
+            decision(1_000, "signal-buy", "buy"),
+            decision(3_000, "signal-sell", "sell"),
+        ]);
+        let expected = 100.0 * (1.0 / 10_000.0 - 1.0 / 11_000.0) * 100.0;
+        assert!((result.net_pnl - expected).abs() < 1e-9);
+        assert!((result.final_equity - (1.0 + expected)).abs() < 1e-9);
+        assert_eq!(result.fills[0].action, "BUY_OPEN");
+        assert_eq!(result.fills[1].action, "SELL_CLOSE");
+        assert!((result.fills[0].quantity - 100.0).abs() < 1e-9);
+        assert!((result.fills[0].price - 10_000.0).abs() < 1e-9);
+        assert!((result.turnover_quote - 20_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn inverse_short_profit_is_settled_in_base_coin_when_price_falls() {
+        let events = vec![
+            trade("signal-sell", 1_000, 10_000.0, "sell"),
+            trade("fill-sell", 2_000, 10_000.0, "sell"),
+            trade("signal-buy", 3_000, 9_000.0, "buy"),
+            trade("fill-buy", 4_000, 9_000.0, "buy"),
+        ];
+        let result = run(events, &[
+            decision(1_000, "signal-sell", "sell"),
+            decision(3_000, "signal-buy", "buy"),
+        ]);
+        let expected = 100.0 * (1.0 / 9_000.0 - 1.0 / 10_000.0) * 100.0;
+        assert!((result.net_pnl - expected).abs() < 1e-9);
+        assert_eq!(result.fills[0].action, "SELL_OPEN");
+        assert_eq!(result.fills[1].action, "BUY_CLOSE");
+    }
+
+    #[test]
+    fn positive_funding_rate_debits_inverse_long_in_base_coin() {
+        let events = vec![
+            trade("signal-buy", 1_000, 10_000.0, "buy"),
+            trade("fill-buy", 2_000, 10_000.0, "buy"),
+            ReplayEvent {
+                event_id: "funding".into(), venue: "binance_coinm".into(), symbol: "BTCUSD_PERP".into(),
+                event_type: "funding".into(), ts_ms: 2_500, price: Some(10_000.0), size: None,
+                side: None, bid: None, ask: None, bid_size: None, ask_size: None,
+                funding_rate: Some(0.001), open_interest: None, liquidation_side: None,
+            },
+            trade("signal-close", 3_000, 10_000.0, "sell"),
+            trade("fill-close", 4_000, 10_000.0, "sell"),
+        ];
+        let result = run(events, &[
+            decision(1_000, "signal-buy", "buy"),
+            decision(3_000, "signal-close", "sell"),
+        ]);
+        assert_eq!(result.funding_settlements, 1);
+        assert!((result.net_funding_cashflow + 0.001).abs() < 1e-12);
+        assert!((result.final_equity - 0.999).abs() < 1e-12);
+    }
+
+    #[test]
+    fn inverse_execution_rejects_invalid_contract_face_value_and_wrong_venue() {
+        let events = vec![trade("one", 1_000, 10_000.0, "buy")];
+        assert!(replay_with_coinm_inverse_state_paced_decisions(
+            events.clone(), &[], "test", 1.0, 0.0, 0.0, 0.0, 0, 1.0, 0.0,
+        ).is_err());
+        let mut wrong = events;
+        wrong[0].venue = "binance_usdm".into();
+        assert!(replay_with_coinm_inverse_state_paced_decisions(
+            wrong, &[], "test", 1.0, 100.0, 0.0, 0.0, 0, 1.0, 0.0,
+        ).is_err());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::edge_strategy::EdgeStrategy;
