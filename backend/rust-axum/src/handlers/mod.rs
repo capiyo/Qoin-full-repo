@@ -2639,7 +2639,7 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     ) || terminal_partial_fill;
                     let requested_stop = submission.preflight.protective_stop_price;
                     let protection_confirmed = if terminal_without_fills || requested_stop.is_none() {
-                        requested_stop.is_none()
+                        false
                     } else if filled_quantity > rust_decimal::Decimal::ZERO {
                         let positions = adapter.open_positions(&owner_uid, &account_id).await
                             .map_err(|error| format!("broker position inventory unavailable for protective-stop confirmation: {error}"))?;
@@ -2656,7 +2656,8 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     } else {
                         false
                     };
-                    let complete = terminal_without_fills || (execution_complete && protection_confirmed);
+                    let protection_requirement_satisfied = requested_stop.is_none() || protection_confirmed;
+                    let complete = terminal_without_fills || (execution_complete && protection_requirement_satisfied);
                     let receipt_doc = mongodb::bson::to_document(&receipt)
                         .map_err(|error| format!("broker receipt serialization failed: {error}"))?;
                     let mut fields = doc! {
