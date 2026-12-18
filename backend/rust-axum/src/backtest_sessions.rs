@@ -324,9 +324,14 @@ async fn run_provider(
 ) -> Result<serde_json::Value, String> {
     let response: Response = match provider {
         "binance_usdm" => {
-            let input: crate::binance_historical_stream::BinanceUsdMStatePacedBacktestRequest =
+            let input: crate::providers::binance_usdm::historical_stream::BinanceUsdMStatePacedBacktestRequest =
                 serde_json::from_value(request).map_err(|error|error.to_string())?;
-            crate::binance_historical_stream::run_binance_usdm_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+            crate::providers::binance_usdm::historical_stream::run_binance_usdm_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+        }
+        "binance_coinm" => {
+            let input: crate::binance_coinm_historical_stream::BinanceCoinMStatePacedBacktestRequest =
+                serde_json::from_value(request).map_err(|error|error.to_string())?;
+            crate::binance_coinm_historical_stream::run_binance_coinm_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
         }
         "binance_spot" => {
             let input: crate::binance_spot_historical_stream::BinanceSpotStatePacedBacktestRequest =
