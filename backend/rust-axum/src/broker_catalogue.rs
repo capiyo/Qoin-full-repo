@@ -8,7 +8,7 @@ pub fn catalogue() -> Value {
     let providers = [
         ("binance_spot","Binance Spot","exchange","crypto_spot","REST historical aggregate trades","historical_backtest_available",true),
         ("binance_usdm","Binance USD-M","exchange","crypto_derivatives","REST historical trades, funding, mark price and recent open interest","historical_backtest_proxy_available",true),
-        ("binance_coinm","Binance COIN-M","exchange","crypto_derivatives","DAPI historical trades and funding","inverse_execution_pending",false),
+        ("binance_coinm","Binance COIN-M","exchange","crypto_derivatives","DAPI historical trades, funding, mark prices and retained open interest","historical_inverse_backtest_available_execution_disabled",false),
         ("coinbase_advanced_trade","Coinbase Advanced Trade","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
         ("kraken_spot","Kraken Spot","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
         ("bybit","Bybit","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
@@ -58,6 +58,7 @@ pub fn catalogue() -> Value {
         }, "execution_status": status, "selectable": selectable,
         "execution_ready": false,
         "adapter_registered": false,
+        "connection_note": if *id == "exness" {
             "No terminal bridge is used. A native broker API must be verified and implemented before this provider can be connected."
         } else if *id == "ig" {
             "Official IG session-v3 token connection, encrypted token refresh, account discovery and owner-scoped authorization are implemented. Trading remains fail-closed pending native market, margin, protection and reconciliation conformance."
@@ -68,7 +69,7 @@ pub fn catalogue() -> Value {
         } else if *id == "binance_usdm" {
             "Historical USD-M trades, funding, mark-price and retained open-interest observations stream on demand through the shared Qoin state-paced engine. Execution is a 1x long/short cash-equivalent proxy; futures margin, liquidation and contract-specific collateral are not modeled."
         } else if *id == "binance_coinm" {
-            "Historical DAPI ingestion exists, but backtests are disabled until inverse-contract P&L, base-asset fees/funding and verified contract metadata are integrated. Not selectable for execution."
+            "Historical COIN-M DAPI replay uses verified contract face value and inverse-price accounting. P&L, fees and funding settle in the verified margin coin; live execution remains disabled."
         } else {
             "Provider-specific adapter remains fail-closed until its documented API is implemented and conformance-tested."
         }
