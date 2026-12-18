@@ -21,8 +21,6 @@ pub(crate) struct SealedCredentialEnvelope {
 /// Provider-neutral decrypted credential payload. Provider handlers validate the fields
 /// they require. Defaults preserve compatibility with the existing Exness payload while
 /// allowing API-key, token/passphrase and private-key providers to share one vault format.
-#[derive(Deserialize)]
-#[serde(default, deny_unknown_fields)]
 pub(crate) struct UserBrokerCredentials {
     pub(crate) api_key: String,
     pub(crate) api_secret: String,
@@ -34,7 +32,20 @@ pub(crate) struct UserBrokerCredentials {
     pub(crate) payments_api_host: String,
 }
 
-impl Default for UserBrokerCredentials {
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct UserBrokerCredentialsWire {
+    api_key: String,
+    api_secret: String,
+    api_token: String,
+    passphrase: String,
+    account_id: String,
+    private_signing_key: String,
+    trader_gateway: String,
+    payments_api_host: String,
+}
+
+impl Default for UserBrokerCredentialsWire {
     fn default() -> Self {
         Self {
             api_key: String::new(),
@@ -46,6 +57,25 @@ impl Default for UserBrokerCredentials {
             trader_gateway: String::new(),
             payments_api_host: String::new(),
         }
+    }
+}
+
+impl<'de> Deserialize<'de> for UserBrokerCredentials {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let wire = UserBrokerCredentialsWire::deserialize(deserializer)?;
+        Ok(Self {
+            api_key: wire.api_key,
+            api_secret: wire.api_secret,
+            api_token: wire.api_token,
+            passphrase: wire.passphrase,
+            account_id: wire.account_id,
+            private_signing_key: wire.private_signing_key,
+            trader_gateway: wire.trader_gateway,
+            payments_api_host: wire.payments_api_host,
+        })
     }
 }
 
@@ -181,7 +211,7 @@ pub(crate) async fn load_user_credentials(
     let envelope = mongodb::bson::from_document::<SealedCredentialEnvelope>(envelope_document)
         .map_err(|_| "stored broker credential envelope is invalid".to_string())?;
     validate_envelope_shape(&envelope)?;
-    decrypt_user_credentials(&envelope)
+    decrypt_exness_credentials(&envelope)
 }
 
 pub(crate) fn validate_envelope_shape(envelope: &SealedCredentialEnvelope) -> Result<(), String> {
