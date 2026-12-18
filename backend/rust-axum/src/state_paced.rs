@@ -250,9 +250,21 @@ impl DynamicPositionWindow {
             && self.feature_values.len() == self.dimension_count
             && self.directional_contributions.len() == self.dimension_count
             && self.feature_keys.iter().all(|key| !key.trim().is_empty())
-            && self.feature_keys.iter().collect::<std::collections::HashSet<_>>().len() == self.dimension_count
-            && self.feature_values.iter().flatten().all(|value| value.is_finite())
-            && self.directional_contributions.iter().all(|value| value.is_finite())
+            && self
+                .feature_keys
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                == self.dimension_count
+            && self
+                .feature_values
+                .iter()
+                .flatten()
+                .all(|value| value.is_finite())
+            && self
+                .directional_contributions
+                .iter()
+                .all(|value| value.is_finite())
             && self.window_end_ms > self.window_start_ms
             && self.observed_at_ms >= self.window_start_ms
             && self.observed_at_ms < self.window_end_ms
@@ -290,21 +302,33 @@ impl DynamicPositionRecord {
         !self.position_id.trim().is_empty()
             && !self.session_id.trim().is_empty()
             && !self.schema_fingerprint.trim().is_empty()
-            && self.entry_price.is_finite() && self.entry_price > 0.0
-            && self.last_mark_price.is_finite() && self.last_mark_price > 0.0
-            && self.size.is_finite() && self.size > 0.0
+            && self.entry_price.is_finite()
+            && self.entry_price > 0.0
+            && self.last_mark_price.is_finite()
+            && self.last_mark_price > 0.0
+            && self.size.is_finite()
+            && self.size > 0.0
             && self.entry_score.is_finite()
-            && self.stop_loss_bps.is_finite() && self.stop_loss_bps > 0.0
+            && self.stop_loss_bps.is_finite()
+            && self.stop_loss_bps > 0.0
             && self.max_hold_ms > 0
             && !self.entry_features.is_empty()
             && self.entry_features.iter().all(|value| value.is_finite())
-            && self.entry_snapshot.iter().all(|window| window.validate()
-                && window.schema_fingerprint == self.schema_fingerprint
-                && window.feature_values.len() == self.entry_features.len())
-            && self.exit_snapshot.as_ref().is_none_or(|windows| windows.iter().all(|window|
-                window.validate() && window.schema_fingerprint == self.schema_fingerprint
-                    && window.feature_values.len() == self.entry_features.len()))
-            && self.exit_price.is_none_or(|value| value.is_finite() && value > 0.0)
+            && self.entry_snapshot.iter().all(|window| {
+                window.validate()
+                    && window.schema_fingerprint == self.schema_fingerprint
+                    && window.feature_values.len() == self.entry_features.len()
+            })
+            && self.exit_snapshot.as_ref().is_none_or(|windows| {
+                windows.iter().all(|window| {
+                    window.validate()
+                        && window.schema_fingerprint == self.schema_fingerprint
+                        && window.feature_values.len() == self.entry_features.len()
+                })
+            })
+            && self
+                .exit_price
+                .is_none_or(|value| value.is_finite() && value > 0.0)
             && self.realized_pnl.is_none_or(f64::is_finite)
     }
 }
@@ -623,12 +647,21 @@ pub struct DynamicWindowRing {
 }
 
 impl DynamicWindowRing {
-    pub fn new(capacity: usize, schema_fingerprint: impl Into<String>, dimension_count: usize) -> Result<Self, &'static str> {
+    pub fn new(
+        capacity: usize,
+        schema_fingerprint: impl Into<String>,
+        dimension_count: usize,
+    ) -> Result<Self, &'static str> {
         let schema_fingerprint = schema_fingerprint.into();
         if capacity == 0 || schema_fingerprint.trim().is_empty() || dimension_count == 0 {
             return Err("dynamic window ring requires capacity, schema fingerprint and dimensions");
         }
-        Ok(Self { capacity, schema_fingerprint, dimension_count, windows: VecDeque::with_capacity(capacity) })
+        Ok(Self {
+            capacity,
+            schema_fingerprint,
+            dimension_count,
+            windows: VecDeque::with_capacity(capacity),
+        })
     }
 
     pub fn push(&mut self, summary: DynamicWindowSummary) -> Result<(), &'static str> {
@@ -646,15 +679,22 @@ impl DynamicWindowRing {
         {
             return Err("dynamic window summary does not match ring schema or chronology");
         }
-        while self.windows.len() >= self.capacity.max(1) { self.windows.pop_front(); }
+        while self.windows.len() >= self.capacity.max(1) {
+            self.windows.pop_front();
+        }
         self.windows.push_back(summary);
         Ok(())
     }
 
     pub fn valid_window_count(&self) -> usize {
-        self.windows.iter().filter(|window| window.valid
-            && window.schema_fingerprint == self.schema_fingerprint
-            && window.dimension_count == self.dimension_count).count()
+        self.windows
+            .iter()
+            .filter(|window| {
+                window.valid
+                    && window.schema_fingerprint == self.schema_fingerprint
+                    && window.dimension_count == self.dimension_count
+            })
+            .count()
     }
 }
 
@@ -675,18 +715,38 @@ pub struct DynamicMomentAccumulator {
 }
 
 impl DynamicMomentAccumulator {
-    pub fn new(schema_fingerprint: impl Into<String>, dimension_count: usize, start_ms: i64, end_ms: i64) -> Result<Self, &'static str> {
+    pub fn new(
+        schema_fingerprint: impl Into<String>,
+        dimension_count: usize,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> Result<Self, &'static str> {
         let schema_fingerprint = schema_fingerprint.into();
         if schema_fingerprint.trim().is_empty() || dimension_count == 0 || end_ms <= start_ms {
             return Err("invalid dynamic accumulator schema or window bounds");
         }
-        Ok(Self { schema_fingerprint, dimension_count, n: 0, mean: vec![0.0; dimension_count],
+        Ok(Self {
+            schema_fingerprint,
+            dimension_count,
+            n: 0,
+            mean: vec![0.0; dimension_count],
             co_moment: vec![0.0; dimension_count.saturating_mul(dimension_count)],
-            buy_pressure: 0, sell_pressure: 0, window_start_ms: start_ms, window_end_ms: end_ms,
-            first_observation_ms: None, last_observation_ms: None, max_feed_gap_ms: 0 })
+            buy_pressure: 0,
+            sell_pressure: 0,
+            window_start_ms: start_ms,
+            window_end_ms: end_ms,
+            first_observation_ms: None,
+            last_observation_ms: None,
+            max_feed_gap_ms: 0,
+        })
     }
 
-    pub fn update(&mut self, timestamp_ms: i64, values: &[f64], side: FlowSide) -> Result<(), &'static str> {
+    pub fn update(
+        &mut self,
+        timestamp_ms: i64,
+        values: &[f64],
+        side: FlowSide,
+    ) -> Result<(), &'static str> {
         if values.len() != self.dimension_count || values.iter().any(|v| !v.is_finite()) {
             return Err("dynamic observation has mismatched dimensions or non-finite values");
         }
@@ -694,57 +754,125 @@ impl DynamicMomentAccumulator {
             return Err("dynamic observation is outside its window");
         }
         if let Some(previous) = self.last_observation_ms {
-            if timestamp_ms < previous { return Err("dynamic observations must be timestamp ordered"); }
-            self.max_feed_gap_ms = self.max_feed_gap_ms.max(timestamp_ms.saturating_sub(previous));
-        } else { self.first_observation_ms = Some(timestamp_ms); }
-        let next = self.n.checked_add(1).ok_or("dynamic observation count overflow")?;
-        let delta: Vec<f64> = values.iter().zip(&self.mean).map(|(v,m)| v-m).collect();
-        for (mean, value) in self.mean.iter_mut().zip(values) { *mean += (*value - *mean) / next as f64; }
+            if timestamp_ms < previous {
+                return Err("dynamic observations must be timestamp ordered");
+            }
+            self.max_feed_gap_ms = self
+                .max_feed_gap_ms
+                .max(timestamp_ms.saturating_sub(previous));
+        } else {
+            self.first_observation_ms = Some(timestamp_ms);
+        }
+        let next = self
+            .n
+            .checked_add(1)
+            .ok_or("dynamic observation count overflow")?;
+        let delta: Vec<f64> = values.iter().zip(&self.mean).map(|(v, m)| v - m).collect();
+        for (mean, value) in self.mean.iter_mut().zip(values) {
+            *mean += (*value - *mean) / next as f64;
+        }
         for i in 0..self.dimension_count {
             for j in 0..self.dimension_count {
-                self.co_moment[i*self.dimension_count+j] += delta[i] * (values[j] - self.mean[j]);
+                self.co_moment[i * self.dimension_count + j] +=
+                    delta[i] * (values[j] - self.mean[j]);
             }
         }
         self.n = next;
-        match side { FlowSide::Buy => self.buy_pressure += 1, FlowSide::Sell => self.sell_pressure += 1, FlowSide::Neutral => {} }
+        match side {
+            FlowSide::Buy => self.buy_pressure += 1,
+            FlowSide::Sell => self.sell_pressure += 1,
+            FlowSide::Neutral => {}
+        }
         self.last_observation_ms = Some(timestamp_ms);
         Ok(())
     }
 
     pub fn checkpoint(&self) -> DynamicAccumulatorCheckpoint {
-        DynamicAccumulatorCheckpoint { schema_fingerprint: self.schema_fingerprint.clone(), dimension_count: self.dimension_count,
-            n: self.n, mean: self.mean.clone(), co_moment: self.co_moment.clone(), buy_pressure: self.buy_pressure,
-            sell_pressure: self.sell_pressure, window_start_ms: self.window_start_ms, window_end_ms: self.window_end_ms,
-            first_observation_ms: self.first_observation_ms, last_observation_ms: self.last_observation_ms,
-            max_feed_gap_ms: self.max_feed_gap_ms }
+        DynamicAccumulatorCheckpoint {
+            schema_fingerprint: self.schema_fingerprint.clone(),
+            dimension_count: self.dimension_count,
+            n: self.n,
+            mean: self.mean.clone(),
+            co_moment: self.co_moment.clone(),
+            buy_pressure: self.buy_pressure,
+            sell_pressure: self.sell_pressure,
+            window_start_ms: self.window_start_ms,
+            window_end_ms: self.window_end_ms,
+            first_observation_ms: self.first_observation_ms,
+            last_observation_ms: self.last_observation_ms,
+            max_feed_gap_ms: self.max_feed_gap_ms,
+        }
     }
 
-    pub fn from_checkpoint(checkpoint: &DynamicAccumulatorCheckpoint, fingerprint: &str, dimensions: usize, end_ms: i64) -> Result<Self, &'static str> {
-        if checkpoint.schema_fingerprint != fingerprint || checkpoint.dimension_count != dimensions
-            || checkpoint.window_end_ms != end_ms || checkpoint.window_end_ms <= checkpoint.window_start_ms
-            || checkpoint.mean.len() != dimensions || checkpoint.co_moment.len() != dimensions.saturating_mul(dimensions)
-            || checkpoint.mean.iter().chain(&checkpoint.co_moment).any(|v| !v.is_finite())
-            || (checkpoint.n == 0 && (checkpoint.first_observation_ms.is_some() || checkpoint.last_observation_ms.is_some()))
-            || (checkpoint.n > 0 && (checkpoint.first_observation_ms.is_none() || checkpoint.last_observation_ms.is_none()))
-            || checkpoint.first_observation_ms.is_some_and(|timestamp| timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms)
-            || checkpoint.last_observation_ms.is_some_and(|timestamp| timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms)
-            || checkpoint.first_observation_ms.zip(checkpoint.last_observation_ms).is_some_and(|(a,b)| b < a)
-        { return Err("dynamic accumulator checkpoint does not match schema or is invalid"); }
-        Ok(Self { schema_fingerprint: checkpoint.schema_fingerprint.clone(), dimension_count: dimensions,
-            n: checkpoint.n, mean: checkpoint.mean.clone(), co_moment: checkpoint.co_moment.clone(),
-            buy_pressure: checkpoint.buy_pressure, sell_pressure: checkpoint.sell_pressure,
-            window_start_ms: checkpoint.window_start_ms, window_end_ms: checkpoint.window_end_ms,
-            first_observation_ms: checkpoint.first_observation_ms, last_observation_ms: checkpoint.last_observation_ms,
-            max_feed_gap_ms: checkpoint.max_feed_gap_ms })
+    pub fn from_checkpoint(
+        checkpoint: &DynamicAccumulatorCheckpoint,
+        fingerprint: &str,
+        dimensions: usize,
+        end_ms: i64,
+    ) -> Result<Self, &'static str> {
+        if checkpoint.schema_fingerprint != fingerprint
+            || checkpoint.dimension_count != dimensions
+            || checkpoint.window_end_ms != end_ms
+            || checkpoint.window_end_ms <= checkpoint.window_start_ms
+            || checkpoint.mean.len() != dimensions
+            || checkpoint.co_moment.len() != dimensions.saturating_mul(dimensions)
+            || checkpoint
+                .mean
+                .iter()
+                .chain(&checkpoint.co_moment)
+                .any(|v| !v.is_finite())
+            || (checkpoint.n == 0
+                && (checkpoint.first_observation_ms.is_some()
+                    || checkpoint.last_observation_ms.is_some()))
+            || (checkpoint.n > 0
+                && (checkpoint.first_observation_ms.is_none()
+                    || checkpoint.last_observation_ms.is_none()))
+            || checkpoint.first_observation_ms.is_some_and(|timestamp| {
+                timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms
+            })
+            || checkpoint.last_observation_ms.is_some_and(|timestamp| {
+                timestamp < checkpoint.window_start_ms || timestamp >= checkpoint.window_end_ms
+            })
+            || checkpoint
+                .first_observation_ms
+                .zip(checkpoint.last_observation_ms)
+                .is_some_and(|(a, b)| b < a)
+        {
+            return Err("dynamic accumulator checkpoint does not match schema or is invalid");
+        }
+        Ok(Self {
+            schema_fingerprint: checkpoint.schema_fingerprint.clone(),
+            dimension_count: dimensions,
+            n: checkpoint.n,
+            mean: checkpoint.mean.clone(),
+            co_moment: checkpoint.co_moment.clone(),
+            buy_pressure: checkpoint.buy_pressure,
+            sell_pressure: checkpoint.sell_pressure,
+            window_start_ms: checkpoint.window_start_ms,
+            window_end_ms: checkpoint.window_end_ms,
+            first_observation_ms: checkpoint.first_observation_ms,
+            last_observation_ms: checkpoint.last_observation_ms,
+            max_feed_gap_ms: checkpoint.max_feed_gap_ms,
+        })
     }
 
     pub fn summary(&self, min_observations: u64, max_feed_gap_ms: i64) -> DynamicWindowSummary {
-        DynamicWindowSummary { schema_version: WINDOW_SCHEMA_VERSION, schema_fingerprint: self.schema_fingerprint.clone(),
-            dimension_count: self.dimension_count, n: self.n, mean: self.mean.clone(), co_moment: self.co_moment.clone(),
-            buy_pressure: self.buy_pressure, sell_pressure: self.sell_pressure, window_start_ms: self.window_start_ms,
-            window_end_ms: self.window_end_ms, first_observation_ms: self.first_observation_ms,
-            last_observation_ms: self.last_observation_ms, max_feed_gap_ms: self.max_feed_gap_ms,
-            valid: self.n >= min_observations && self.max_feed_gap_ms <= max_feed_gap_ms }
+        DynamicWindowSummary {
+            schema_version: WINDOW_SCHEMA_VERSION,
+            schema_fingerprint: self.schema_fingerprint.clone(),
+            dimension_count: self.dimension_count,
+            n: self.n,
+            mean: self.mean.clone(),
+            co_moment: self.co_moment.clone(),
+            buy_pressure: self.buy_pressure,
+            sell_pressure: self.sell_pressure,
+            window_start_ms: self.window_start_ms,
+            window_end_ms: self.window_end_ms,
+            first_observation_ms: self.first_observation_ms,
+            last_observation_ms: self.last_observation_ms,
+            max_feed_gap_ms: self.max_feed_gap_ms,
+            valid: self.n >= min_observations && self.max_feed_gap_ms <= max_feed_gap_ms,
+        }
     }
 }
 
@@ -1106,8 +1234,10 @@ impl<const D: usize> SessionState<D> {
             previous_end = Some(window.window_end_ms);
         }
         if let Some(ring) = &self.adaptive_ring {
-            if ring.capacity == 0 || ring.capacity > DEFAULT_RING_CAPACITY
-                || ring.windows.len() > ring.capacity || ring.dimension_count == 0
+            if ring.capacity == 0
+                || ring.capacity > DEFAULT_RING_CAPACITY
+                || ring.windows.len() > ring.capacity
+                || ring.dimension_count == 0
                 || ring.schema_fingerprint.trim().is_empty()
             {
                 return Err("invalid adaptive dynamic ring identity or bounds");
@@ -1117,12 +1247,24 @@ impl<const D: usize> SessionState<D> {
                 if window.schema_fingerprint != ring.schema_fingerprint
                     || window.dimension_count != ring.dimension_count
                     || window.mean.len() != ring.dimension_count
-                    || window.co_moment.len() != ring.dimension_count.saturating_mul(ring.dimension_count)
+                    || window.co_moment.len()
+                        != ring.dimension_count.saturating_mul(ring.dimension_count)
                     || window.window_end_ms <= window.window_start_ms
-                    || window.mean.iter().chain(&window.co_moment).any(|value| !value.is_finite())
-                    || window.first_observation_ms.is_some_and(|timestamp| timestamp < window.window_start_ms || timestamp >= window.window_end_ms)
-                    || window.last_observation_ms.is_some_and(|timestamp| timestamp < window.window_start_ms || timestamp >= window.window_end_ms)
-                    || window.first_observation_ms.zip(window.last_observation_ms).is_some_and(|(first,last)| last < first)
+                    || window
+                        .mean
+                        .iter()
+                        .chain(&window.co_moment)
+                        .any(|value| !value.is_finite())
+                    || window.first_observation_ms.is_some_and(|timestamp| {
+                        timestamp < window.window_start_ms || timestamp >= window.window_end_ms
+                    })
+                    || window.last_observation_ms.is_some_and(|timestamp| {
+                        timestamp < window.window_start_ms || timestamp >= window.window_end_ms
+                    })
+                    || window
+                        .first_observation_ms
+                        .zip(window.last_observation_ms)
+                        .is_some_and(|(first, last)| last < first)
                     || previous_start.is_some_and(|start| window.window_start_ms <= start)
                 {
                     return Err("invalid adaptive dynamic window history");
@@ -1131,7 +1273,10 @@ impl<const D: usize> SessionState<D> {
             }
             if let Some(checkpoint) = &self.adaptive_in_progress {
                 DynamicMomentAccumulator::from_checkpoint(
-                    checkpoint, &ring.schema_fingerprint, ring.dimension_count, checkpoint.window_end_ms,
+                    checkpoint,
+                    &ring.schema_fingerprint,
+                    ring.dimension_count,
+                    checkpoint.window_end_ms,
                 )?;
             }
         } else if self.adaptive_in_progress.is_some() {
@@ -1177,8 +1322,11 @@ impl<const D: usize> SessionState<D> {
                 || position.symbol != self.symbol
                 || position.position_id.trim().is_empty()
                 || !(position.s_entry.len() == D
-                    || self.adaptive_ring.as_ref().is_some_and(|ring|
-                        !position.s_entry.is_empty() && position.s_entry.len() <= ring.dimension_count && ring.dimension_count > 0))
+                    || self.adaptive_ring.as_ref().is_some_and(|ring| {
+                        !position.s_entry.is_empty()
+                            && position.s_entry.len() <= ring.dimension_count
+                            && ring.dimension_count > 0
+                    }))
                 || position.s_entry.iter().any(|value| !value.is_finite())
                 || !position.entry_price.is_finite()
                 || position.entry_price <= 0.0
@@ -1500,15 +1648,22 @@ pub fn dynamic_hard_risk_exit_reason(
     daily_realized_loss_bps: Option<f64>,
     risk: &PositionRiskConfig,
 ) -> Result<Option<ExitReason>, &'static str> {
-    if !position.validate() || !risk.validate()
-        || !mark_price.is_finite() || mark_price <= 0.0
-        || position.stop_loss_bps <= 0.0 || position.max_hold_ms <= 0
+    if !position.validate()
+        || !risk.validate()
+        || !mark_price.is_finite()
+        || mark_price <= 0.0
+        || position.stop_loss_bps <= 0.0
+        || position.max_hold_ms <= 0
     {
         return Err("adaptive position or hard-risk configuration is invalid");
     }
     if let Some(loss_bps) = daily_realized_loss_bps {
-        if !loss_bps.is_finite() { return Err("daily realized loss input must be finite"); }
-        if loss_bps <= -risk.max_daily_loss_bps { return Ok(Some(ExitReason::HardRisk)); }
+        if !loss_bps.is_finite() {
+            return Err("daily realized loss input must be finite");
+        }
+        if loss_bps <= -risk.max_daily_loss_bps {
+            return Ok(Some(ExitReason::HardRisk));
+        }
     }
     if dynamic_position_pnl_bps(position, mark_price)
         .is_some_and(|pnl_bps| pnl_bps <= -position.stop_loss_bps)
@@ -1519,7 +1674,9 @@ pub fn dynamic_hard_risk_exit_reason(
         return Ok(Some(ExitReason::HardRisk));
     }
     if daily_realized_loss_bps.is_none() {
-        return Err("daily realized loss input is unavailable; position lifecycle must fail closed");
+        return Err(
+            "daily realized loss input is unavailable; position lifecycle must fail closed",
+        );
     }
     Ok(None)
 }
@@ -1800,11 +1957,14 @@ pub async fn load_open_position(
     session_id: &str,
 ) -> Result<Option<PositionRecord<7>>, String> {
     let Some(mut document) = collection
-        .find_one(doc! {
-            "session_id": session_id,
-            "status": "open",
-            "position_model": { "$ne": "adaptive_dynamic_v1" }
-        }, None)
+        .find_one(
+            doc! {
+                "session_id": session_id,
+                "status": "open",
+                "position_model": { "$ne": "adaptive_dynamic_v1" }
+            },
+            None,
+        )
         .await
         .map_err(|error| format!("open position lookup failed: {error}"))?
     else {
@@ -1860,17 +2020,26 @@ pub async fn load_open_dynamic_position(
     collection: &Collection<Document>,
     session_id: &str,
 ) -> Result<Option<DynamicPositionRecord>, String> {
-    let Some(mut document) = collection.find_one(doc! {
-        "session_id": session_id,
-        "status": "open",
-        "position_model": "adaptive_dynamic_v1"
-    }, None).await.map_err(|error| format!("adaptive open position lookup failed: {error}"))? else {
+    let Some(mut document) = collection
+        .find_one(
+            doc! {
+                "session_id": session_id,
+                "status": "open",
+                "position_model": "adaptive_dynamic_v1"
+            },
+            None,
+        )
+        .await
+        .map_err(|error| format!("adaptive open position lookup failed: {error}"))?
+    else {
         return Ok(None);
     };
     document.remove("_id");
     let position: DynamicPositionRecord = mongodb::bson::from_document(document)
         .map_err(|error| format!("stored adaptive position is invalid: {error}"))?;
-    if !position.validate() { return Err("stored adaptive position failed schema validation".to_owned()); }
+    if !position.validate() {
+        return Err("stored adaptive position failed schema validation".to_owned());
+    }
     Ok(Some(position))
 }
 
@@ -1878,16 +2047,23 @@ pub async fn persist_dynamic_position_state(
     collection: &Collection<Document>,
     position: &DynamicPositionRecord,
 ) -> Result<bool, String> {
-    if !position.validate() { return Err("adaptive position failed schema validation".to_owned()); }
+    if !position.validate() {
+        return Err("adaptive position failed schema validation".to_owned());
+    }
     let mut document = mongodb::bson::to_document(position).map_err(|error| error.to_string())?;
     document.insert("position_model", "adaptive_dynamic_v1");
     document.remove("_id");
     if position.status == PositionStatus::Open {
-        let result = collection.update_one(
-            doc! { "position_id": &position.position_id },
-            doc! { "$setOnInsert": document },
-            UpdateOptions::builder().upsert(true).build(),
-        ).await.map_err(|error| format!("adaptive position insert-once persistence failed: {error}"))?;
+        let result = collection
+            .update_one(
+                doc! { "position_id": &position.position_id },
+                doc! { "$setOnInsert": document },
+                UpdateOptions::builder().upsert(true).build(),
+            )
+            .await
+            .map_err(|error| {
+                format!("adaptive position insert-once persistence failed: {error}")
+            })?;
         return Ok(result.upserted_id.is_some());
     }
     let result = collection.update_one(
@@ -1895,9 +2071,13 @@ pub async fn persist_dynamic_position_state(
         doc! { "$set": document },
         None,
     ).await.map_err(|error| format!("adaptive position close update failed: {error}"))?;
-    if result.modified_count > 0 { return Ok(true); }
-    let existing = collection.find_one(doc! { "position_id": &position.position_id }, None)
-        .await.map_err(|error| format!("adaptive position idempotency lookup failed: {error}"))?;
+    if result.modified_count > 0 {
+        return Ok(true);
+    }
+    let existing = collection
+        .find_one(doc! { "position_id": &position.position_id }, None)
+        .await
+        .map_err(|error| format!("adaptive position idempotency lookup failed: {error}"))?;
     match existing {
         Some(existing) if existing.get_str("status").ok() == Some("closed") => Ok(false),
         _ => Err("adaptive position close found no matching open position".to_owned()),
@@ -1989,9 +2169,15 @@ mod tests {
     fn adaptive_position_records_preserve_variable_dimensions_without_padding() {
         for dimensions in [3usize, 12] {
             let fingerprint = format!("position-schema-{dimensions}");
-            let keys = (0..dimensions).map(|index| format!("feature_{index}")).collect::<Vec<_>>();
-            let values = (0..dimensions).map(|index| Some(index as f64 / 10.0)).collect::<Vec<_>>();
-            let contributions = (0..dimensions).map(|index| index as f64 / 100.0).collect::<Vec<_>>();
+            let keys = (0..dimensions)
+                .map(|index| format!("feature_{index}"))
+                .collect::<Vec<_>>();
+            let values = (0..dimensions)
+                .map(|index| Some(index as f64 / 10.0))
+                .collect::<Vec<_>>();
+            let contributions = (0..dimensions)
+                .map(|index| index as f64 / 100.0)
+                .collect::<Vec<_>>();
             let window = DynamicPositionWindow {
                 schema_fingerprint: fingerprint.clone(),
                 dimension_count: dimensions,
@@ -2068,8 +2254,14 @@ mod tests {
             max_relationship_angle_radians: 1.0,
             position_size: 1.0,
         };
-        assert_eq!(dynamic_hard_risk_exit_reason(&position, 99.0, 2_000, Some(0.0), &risk).unwrap(), Some(ExitReason::HardRisk));
-        assert_eq!(dynamic_hard_risk_exit_reason(&position, 100.0, 62_000, Some(0.0), &risk).unwrap(), Some(ExitReason::HardRisk));
+        assert_eq!(
+            dynamic_hard_risk_exit_reason(&position, 99.0, 2_000, Some(0.0), &risk).unwrap(),
+            Some(ExitReason::HardRisk)
+        );
+        assert_eq!(
+            dynamic_hard_risk_exit_reason(&position, 100.0, 62_000, Some(0.0), &risk).unwrap(),
+            Some(ExitReason::HardRisk)
+        );
         assert!(dynamic_hard_risk_exit_reason(&position, 100.0, 2_000, None, &risk).is_err());
     }
 
@@ -2136,9 +2328,15 @@ mod tests {
     fn runtime_accumulator_supports_market_schemas_below_and_above_seven() {
         for dimensions in [2usize, 4, 12] {
             let mut accumulator = DynamicMomentAccumulator::new(
-                format!("schema-{dimensions}"), dimensions, 1_000, 301_000,
-            ).unwrap();
-            let values = (0..dimensions).map(|i| (i as f64 + 1.0) * 0.25).collect::<Vec<_>>();
+                format!("schema-{dimensions}"),
+                dimensions,
+                1_000,
+                301_000,
+            )
+            .unwrap();
+            let values = (0..dimensions)
+                .map(|i| (i as f64 + 1.0) * 0.25)
+                .collect::<Vec<_>>();
             accumulator.update(1_100, &values, FlowSide::Buy).unwrap();
             let second = values.iter().map(|v| v * 2.0).collect::<Vec<_>>();
             accumulator.update(1_200, &second, FlowSide::Sell).unwrap();
@@ -2148,14 +2346,19 @@ mod tests {
 
             let checkpoint = accumulator.checkpoint();
             let restored = DynamicMomentAccumulator::from_checkpoint(
-                &checkpoint, &format!("schema-{dimensions}"), dimensions, 301_000,
-            ).unwrap();
+                &checkpoint,
+                &format!("schema-{dimensions}"),
+                dimensions,
+                301_000,
+            )
+            .unwrap();
             assert_eq!(restored, accumulator);
             let summary = restored.summary(2, 10_000);
             assert!(summary.valid);
             assert_eq!(summary.dimension_count, dimensions);
 
-            let mut ring = DynamicWindowRing::new(2, format!("schema-{dimensions}"), dimensions).unwrap();
+            let mut ring =
+                DynamicWindowRing::new(2, format!("schema-{dimensions}"), dimensions).unwrap();
             ring.push(summary).unwrap();
             assert_eq!(ring.valid_window_count(), 1);
         }
@@ -2165,10 +2368,11 @@ mod tests {
     fn dynamic_ring_accepts_overlapping_rolling_windows_in_time_order() {
         let mut ring = DynamicWindowRing::new(3, "rolling-schema", 2).unwrap();
         for (start, cutoff) in [(0_i64, 300_000_i64), (60_000, 360_000), (120_000, 420_000)] {
-            let mut accumulator = DynamicMomentAccumulator::new(
-                "rolling-schema", 2, start, cutoff + 1,
-            ).unwrap();
-            accumulator.update(cutoff, &[0.1, -0.2], FlowSide::Neutral).unwrap();
+            let mut accumulator =
+                DynamicMomentAccumulator::new("rolling-schema", 2, start, cutoff + 1).unwrap();
+            accumulator
+                .update(cutoff, &[0.1, -0.2], FlowSide::Neutral)
+                .unwrap();
             ring.push(accumulator.summary(1, 10_000)).unwrap();
         }
         assert_eq!(ring.windows.len(), 3);
@@ -2178,25 +2382,39 @@ mod tests {
     #[test]
     fn runtime_accumulator_rejects_wrong_dimensions_and_schema_restore() {
         let mut accumulator = DynamicMomentAccumulator::new("forex-schema", 3, 0, 300_000).unwrap();
-        assert!(accumulator.update(1, &[1.0, 2.0], FlowSide::Neutral).is_err());
-        assert!(accumulator.update(1, &[1.0, f64::NAN, 3.0], FlowSide::Neutral).is_err());
+        assert!(accumulator
+            .update(1, &[1.0, 2.0], FlowSide::Neutral)
+            .is_err());
+        assert!(accumulator
+            .update(1, &[1.0, f64::NAN, 3.0], FlowSide::Neutral)
+            .is_err());
         let checkpoint = accumulator.checkpoint();
-        assert!(DynamicMomentAccumulator::from_checkpoint(&checkpoint, "other-schema", 3, 300_000).is_err());
-        assert!(DynamicMomentAccumulator::from_checkpoint(&checkpoint, "forex-schema", 7, 300_000).is_err());
+        assert!(
+            DynamicMomentAccumulator::from_checkpoint(&checkpoint, "other-schema", 3, 300_000)
+                .is_err()
+        );
+        assert!(
+            DynamicMomentAccumulator::from_checkpoint(&checkpoint, "forex-schema", 7, 300_000)
+                .is_err()
+        );
         assert!(DynamicWindowRing::new(2, "empty-schema", 0).is_err());
     }
 
     #[test]
     fn dynamic_window_ring_rejects_cross_schema_and_out_of_order_windows() {
         let mut ring = DynamicWindowRing::new(3, "equity-schema", 2).unwrap();
-        let mut accumulator = DynamicMomentAccumulator::new("equity-schema", 2, 0, 300_000).unwrap();
+        let mut accumulator =
+            DynamicMomentAccumulator::new("equity-schema", 2, 0, 300_000).unwrap();
         accumulator.update(10, &[1.0, 2.0], FlowSide::Buy).unwrap();
         let first = accumulator.summary(1, 10_000);
         ring.push(first.clone()).unwrap();
         assert!(ring.push(first).is_err());
 
-        let mut foreign = DynamicMomentAccumulator::new("other-schema", 2, 300_000, 600_000).unwrap();
-        foreign.update(300_010, &[1.0, 2.0], FlowSide::Sell).unwrap();
+        let mut foreign =
+            DynamicMomentAccumulator::new("other-schema", 2, 300_000, 600_000).unwrap();
+        foreign
+            .update(300_010, &[1.0, 2.0], FlowSide::Sell)
+            .unwrap();
         assert!(ring.push(foreign.summary(1, 10_000)).is_err());
     }
 
@@ -2622,11 +2840,21 @@ mod tests {
             let mut signal = sample_engine_signal();
             signal.decision = EngineDecision::Buy;
             signal.action = "buy".to_owned();
-            let features = (0..dimensions).map(|index| index as f64 / 10.0).collect::<Vec<_>>();
+            let features = (0..dimensions)
+                .map(|index| index as f64 / 10.0)
+                .collect::<Vec<_>>();
             let position = position_from_adaptive_entry(
-                "adaptive-session", "binance_usdm", "BTCUSDT", 300_000,
-                "adaptive-mechanics-v1", &signal, 50_000.0, &features, &risk,
-            ).unwrap();
+                "adaptive-session",
+                "binance_usdm",
+                "BTCUSDT",
+                300_000,
+                "adaptive-mechanics-v1",
+                &signal,
+                50_000.0,
+                &features,
+                &risk,
+            )
+            .unwrap();
             assert_eq!(position.s_entry.len(), dimensions);
             assert!(position.entry_snapshot.is_empty());
             assert_eq!(position.execution_mode, "decision_only");
