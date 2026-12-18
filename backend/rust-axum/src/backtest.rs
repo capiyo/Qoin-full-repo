@@ -1883,6 +1883,28 @@ mod coinm_inverse_tests {
     }
 
     #[test]
+    fn inverse_contract_fills_respect_native_quantity_step() {
+        let events = vec![
+            trade("signal-buy-step", 1_000, 10_000.0, "buy"),
+            trade("fill-buy-step", 2_000, 10_000.0, "buy"),
+            trade("signal-sell-step", 3_000, 11_000.0, "sell"),
+            trade("fill-sell-step", 4_000, 11_000.0, "sell"),
+        ];
+        let result = replay_with_coinm_inverse_state_paced_decisions(
+            events,
+            &[
+                decision(1_000, "signal-buy-step", "buy"),
+                decision(3_000, "signal-sell-step", "sell"),
+            ],
+            "coinm-step-test-v1", 1.0, 100.0,
+            0.0, 0.0, 0, 1.0, 0.0, 3.0,
+        ).expect("lot-step COIN-M replay should succeed");
+        assert!((result.fills[0].quantity - 99.0).abs() < 1e-9);
+        assert!((result.fills[1].quantity - 99.0).abs() < 1e-9);
+        assert!((result.turnover_quote - 19_800.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn inverse_short_profit_is_settled_in_base_coin_when_price_falls() {
         let events = vec![
             trade("signal-sell", 1_000, 10_000.0, "sell"),
