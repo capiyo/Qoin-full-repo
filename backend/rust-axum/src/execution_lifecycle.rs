@@ -247,7 +247,11 @@ impl OrderLifecycle {
                 Err(LifecycleError::ConflictingExecutionReplay)
             };
         }
-        if !matches!(self.status, OrderStatus::Accepted | OrderStatus::PartiallyFilled | OrderStatus::CancelPending | OrderStatus::Cancelled) {
+        if !matches!(
+            self.status,
+            OrderStatus::Accepted | OrderStatus::PartiallyFilled | OrderStatus::CancelPending
+                | OrderStatus::Cancelled | OrderStatus::Rejected | OrderStatus::Failed
+        ) {
             return Err(if self.status == OrderStatus::PendingSubmit {
                 LifecycleError::MissingBrokerOrderId
             } else {
@@ -273,10 +277,10 @@ impl OrderLifecycle {
         self.execution_payloads.insert(execution_id, payload_fingerprint);
         self.status = if next_filled == self.requested_quantity {
             OrderStatus::Filled
-        } else if self.status == OrderStatus::Cancelled {
-            // Preserve the broker-confirmed cancellation of the unfilled
-            // remainder while recording the late-arriving executed quantity.
-            OrderStatus::Cancelled
+        } else if matches!(self.status, OrderStatus::Cancelled | OrderStatus::Rejected | OrderStatus::Failed) {
+            // Preserve the broker-confirmed terminal outcome for the unfilled
+            // remainder while recording late-arriving venue executions.
+            self.status
         } else if self.status == OrderStatus::CancelPending {
             OrderStatus::CancelPending
         } else {
@@ -461,6 +465,24 @@ mod tests {
         assert_eq!(order.status, OrderStatus::CancelPending);
         order.apply(BrokerEvent::Filled { execution_id: "exec-2".into(), quantity: d("7"), price: d("101") }).unwrap();
         assert_eq!(order.status, OrderStatus::Filled);
+    }
+
+    #[test]
+    fn late_execution_after_rejection_preserves_terminal_remainder_status() {
+        let mut order = accepted();
+        order.apply(BrokerEvent::Rejected { reason_code: "remainder_rejected".into() }).unwrap();
+        assert!(order.apply(BrokerEvent::PartialFill {
+            execution_id: "late-rejected-fill".into(),
+            quantity: d("3"),
+            price: d("100"),
+        }).unwrap());
+        assert_eq!(order.status, OrderStatus::Rejected);
+        assert_eq!(order.filled_quantity, d("3"));
+        assert!(!order.apply(BrokerEvent::PartialFill {
+            execution_id: "late-rejected-fill".into(),
+            quantity: d("3"),
+            price: d("100"),
+        }).unwrap());
     }
 
     #[test]
