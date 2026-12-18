@@ -1348,6 +1348,14 @@ export type QoinStatePacedExecutionSummary = {
   profit_factor: number | null; fees_paid: number; slippage_paid: number;
   assumptions: string[];
 };
+export type QoinHistoricalBacktestProvider = {
+  id: string; name: string; asset_classes: string[]; requires_account: boolean;
+  max_events: number | null; data_mode: string | null; historical: boolean;
+};
+export async function getQoinHistoricalBacktestProviders(): Promise<{providers: QoinHistoricalBacktestProvider[]; count: number}> {
+  return authenticatedQoinRequest("/api/v1/backtest/providers");
+}
+
 export type QoinExnessStatePacedBacktestRequest = {
   account_id: string; instrument: string; asset_class: "forex";
   timeframe?: "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1";
