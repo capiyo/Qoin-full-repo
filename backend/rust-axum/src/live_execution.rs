@@ -1525,7 +1525,7 @@ pub(crate) async fn dispatch_state_paced_order(
             "error":error,"dispatch_started":false
         }))).into_response(),
     }
-    let decision_id = submission.decision_id.trim();
+    let decision_id = submission.decision_id.trim().to_owned();
     if decision_id.is_empty() || decision_id.len() > 128 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":"decision_id is required and must identify a persisted state-paced decision",
@@ -1533,18 +1533,18 @@ pub(crate) async fn dispatch_state_paced_order(
         }))).into_response();
     }
     let account_id = submission.order.account_id.trim().to_owned();
-    let client_order_id = match deterministic_client_order_id(decision_id, &account_id) {
+    let client_order_id = match deterministic_client_order_id(&decision_id, &account_id) {
         Ok(value) => value,
         Err(reason) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":reason,
             "dispatch_started":false
         }))).into_response(),
     };
-    submission.decision_id = decision_id.to_owned();
+    submission.decision_id = decision_id.clone();
     submission.order.account_id = account_id;
     submission.order.client_order_id = client_order_id;
     let decision = match state.state_paced_decisions.find_one(
-        doc! {"decision_id":decision_id}, None
+        doc! {"decision_id":&decision_id}, None
     ).await {
         Ok(Some(decision)) => decision,
         Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
