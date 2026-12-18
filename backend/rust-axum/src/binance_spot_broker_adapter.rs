@@ -1,6 +1,6 @@
 //! Binance Spot account-scoped catalogue and native public ticker-stream adapter.
 //!
-//! Account discovery is gated by the configured API-key allowlist, a unique
+//! Account discovery is gated by an encrypted per-user API key, a unique
 //! owner/account mapping and a signed Spot account permission check. Trading,
 //! valuation snapshots, protective orders and reconciliation remain fail-closed.
 use crate::{
@@ -41,19 +41,16 @@ type BinanceSpotQuoteCache = Arc<tokio::sync::RwLock<HashMap<(String, String, St
 pub struct BinanceSpotBrokerAdapter {
     http: reqwest::Client,
     database: mongodb::Database,
-    credentials: Arc<BrokerEnvironment>,
     base_url: String,
     quote_cache: BinanceSpotQuoteCache,
     streams: Arc<tokio::sync::Mutex<HashMap<(String, String), BinanceSpotStreamTask>>>,
 }
 
 impl BinanceSpotBrokerAdapter {
-    pub fn new(database: mongodb::Database, credentials: Arc<BrokerEnvironment>) -> Result<Self, ContractError> {
-        let base_url = credentials.credentials("binance_spot")
-            .and_then(|value| value.base_url())
-            .unwrap_or(DEFAULT_BASE_URL)
-            .trim_end_matches('/')
-            .to_owned();
+    pub fn new(database: mongodb::Database, _credentials: Arc<BrokerEnvironment>) -> Result<Self, ContractError> {
+        // User API keys are resolved from the encrypted credential vault per request.
+        // The public market-data endpoint is fixed to Binance production over HTTPS.
+        let base_url = DEFAULT_BASE_URL.trim_end_matches('/').to_owned();
         let parsed = url::Url::parse(&base_url)
             .map_err(|_| ContractError::Broker("Binance Spot base URL is invalid".into()))?;
         if parsed.scheme() != "https" || parsed.host_str().is_none() {
@@ -67,7 +64,7 @@ impl BinanceSpotBrokerAdapter {
             .build()
             .map_err(|_| ContractError::Broker("Binance Spot HTTP client could not be initialized".into()))?;
         Ok(Self {
-            http, database, credentials, base_url,
+            http, database, base_url,
             quote_cache: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
             streams: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         })
