@@ -1791,9 +1791,9 @@ pub(crate) async fn submit_live_order(
     State(s): State<AppState>,
     headers: HeaderMap,
     Json(mut submission): Json<BrokerOrderSubmission>,
-) -> impl IntoResponse {
+) -> axum::response::Response {
     if !execution_token_authorized(&headers) {
-        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"})));
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"}))).into_response();
     }
     // The scanner may enter this same guarded order pipeline only through a
     // server-side service credential. This branch is confined to this handler;
@@ -1811,24 +1811,24 @@ pub(crate) async fn submit_live_order(
             return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
                 "error":"scanner service authentication failed",
                 "dispatch_started":false
-            })));
+            }))).into_response();
         }
         scanner_owner.to_owned()
     } else {
         match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
             Ok(uid) => uid,
-            Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))),
+            Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))).into_response(),
         }
     };
     let (lease_owner, lease_generation) = match crate::live_execution::current_scanner_lease(&s, &owner_uid).await {
         Ok(lease) => lease,
         Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
             "error":error,"dispatch_started":false
-        }))),
+        }))).into_response(),
     };
     submission.scanner_lease_owner = Some(lease_owner);
     submission.scanner_lease_generation = Some(lease_generation);
-    submit_live_order_for_owner(s, owner_uid, submission).await
+    submit_live_order_for_owner(s, owner_uid, submission).await.into_response()
 }
 
 pub(crate) async fn submit_live_order_for_owner(
