@@ -422,6 +422,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [status,setStatus]=useState("");
   const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:QoinStatePacedExecutionSummary})|null>(null);
   const executionCurrency=result?.execution?.settlement_currency||result?.execution?.initial_capital_currency||"";
+  const executionQuantityLabel=result?.execution?.position_quantity_unit==="native_contracts"?"Contracts":"Quantity";
   const [session,setSession]=useState<QoinBacktestSession|null>(null);
   const [sessionError,setSessionError]=useState("");
   const [sessionClockNow,setSessionClockNow]=useState(()=>Date.now());
@@ -619,7 +620,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       </section>:null}
       {result.execution ? <section className="backtest-fill-report" aria-label="Simulated trade history">
         <div className="backtest-progress-heading"><strong>Simulated trade history</strong><span>{result.execution.fills_total.toLocaleString()} fills{result.execution.fills_truncated?" · displayed history is truncated":""}</span></div>
-        {executionFills.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Time</th><th>Side</th><th>Price</th><th>Quantity</th><th>Fee{executionCurrency?` (${executionCurrency})`:""}</th><th>Slippage{executionCurrency?` (${executionCurrency})`:""}</th><th>Realized P/L{executionCurrency?` (${executionCurrency})`:""}</th><th>Equity after{executionCurrency?` (${executionCurrency})`:""}</th></tr></thead><tbody>
+        {executionFills.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Time</th><th>Side</th><th>Price</th><th>{executionQuantityLabel}</th><th>Fee{executionCurrency?` (${executionCurrency})`:""}</th><th>Slippage{executionCurrency?` (${executionCurrency})`:""}</th><th>Realized P/L{executionCurrency?` (${executionCurrency})`:""}</th><th>Equity after{executionCurrency?` (${executionCurrency})`:""}</th></tr></thead><tbody>
           {executionFills.slice(-100).map((fill,index)=><tr key={String(fill.order_id??fill.event_id??index)+"-"+index}>
             <td>{Number.isFinite(Number(fill.ts_ms))?new Date(Number(fill.ts_ms)).toLocaleString():"—"}</td>
             <td>{String(fill.action??"—")}</td>
