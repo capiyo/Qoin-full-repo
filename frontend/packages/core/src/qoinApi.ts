@@ -1396,6 +1396,12 @@ export function runQoinBinanceSpotStatePacedBacktest(input: QoinBinanceSpotState
   return runQoinProviderStatePacedBacktest("binance_spot", input as unknown as Record<string, unknown>);
 }
 
+/** COIN-M capital, P&L, fees and funding are denominated in the verified margin coin. */
+export type QoinBinanceCoinMStatePacedBacktestRequest = QoinBinanceUsdMStatePacedBacktestRequest;
+export function runQoinBinanceCoinMStatePacedBacktest(input: QoinBinanceCoinMStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
+  return runQoinProviderStatePacedBacktest("binance_coinm", input as unknown as Record<string, unknown>);
+}
+
 export type QoinBacktestSession = {
   session_id: string; provider: string; status: "queued" | "running" | "recovering" | "completed" | "failed" | "cancelled"; cancel_requested?: boolean;
   duration_minutes?: number; duration_ms: number; checkpoint_interval_ms: number; checkpoint_count: number;
