@@ -1710,9 +1710,11 @@ pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
     latency_ms: i64,
     max_participation_rate: f64,
     market_impact_bps: f64,
+    quantity_step_contracts: f64,
 ) -> Result<ReplayResult, String> {
-    if !contract_size_quote.is_finite() || contract_size_quote <= 0.0 {
-        return Err("COIN-M contract face value must be finite and positive".into());
+    if !contract_size_quote.is_finite() || contract_size_quote <= 0.0
+        || !quantity_step_contracts.is_finite() || quantity_step_contracts <= 0.0 {
+        return Err("COIN-M contract face value and native quantity step must be finite and positive".into());
     }
     let mut inverse_events = Vec::with_capacity(events.len());
     for mut event in events {
@@ -1750,7 +1752,7 @@ pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
         };
         decision
     }).collect::<Vec<_>>();
-    let mut result = replay_with_state_paced_decisions(
+    let mut result = replay_with_state_paced_decisions_with_policy_and_step(
         inverse_events,
         &inverse_decisions,
         model_version,
@@ -1760,6 +1762,8 @@ pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
         latency_ms,
         max_participation_rate,
         market_impact_bps,
+        true,
+        Some(contract_size_quote * quantity_step_contracts),
     )?;
 
     let native_price = |value: f64| if value > 0.0 { 1.0 / value } else { 0.0 };
