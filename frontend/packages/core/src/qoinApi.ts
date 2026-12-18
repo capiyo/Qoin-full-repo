@@ -1393,9 +1393,7 @@ export function runQoinBinanceUsdMStatePacedBacktest(input: QoinBinanceUsdMState
 /** Binance Spot uses the same state-paced decisions with fully funded long-only cash execution. */
 export type QoinBinanceSpotStatePacedBacktestRequest = QoinBinanceUsdMStatePacedBacktestRequest;
 export function runQoinBinanceSpotStatePacedBacktest(input: QoinBinanceSpotStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
-  return authenticatedQoinRequest("/api/v1/backtest/state-paced/binance-spot-stream", {
-    method: "POST", body: JSON.stringify(input),
-  });
+  return runQoinProviderStatePacedBacktest("binance_spot", input as unknown as Record<string, unknown>);
 }
 
 export type QoinBacktestSession = {
