@@ -89,11 +89,6 @@ impl BinanceSpotBrokerAdapter {
         }
         let cache_key = (owner_uid.to_owned(), account_id.to_owned());
         let now_ms = chrono::Utc::now().timestamp_millis();
-        if let Some((currency, validated_at_ms)) = self.account_cache.read().await.get(&cache_key) {
-            if now_ms.saturating_sub(*validated_at_ms) <= 60_000 {
-                return Ok(currency.clone());
-            }
-        }
         let accounts = self.database.collection::<mongodb::bson::Document>("broker_accounts");
         let linked = accounts.find_one(mongodb::bson::doc! {
             "owner_uid": owner_uid, "broker_id": "binance_spot", "account_id": account_id,
@@ -116,6 +111,8 @@ impl BinanceSpotBrokerAdapter {
         {
             return Err(ContractError::InvalidAccount("Binance Spot account valuation currency is invalid".into()));
         }
+        // Validate the current MongoDB mapping on every call before consulting
+        // any cache; a revoked trading flag must take effect immediately.
         self.account_cache.write().await.insert(cache_key, (currency.clone(), now_ms));
         Ok(currency)
     }
