@@ -104,6 +104,14 @@ pub async fn run_backtest(
                 "error":"invalid Binance USD-M backtest request", "details":error.to_string()
             }))).into_response(),
         },
+        "binance_spot" => match serde_json::from_value::<crate::binance_spot_historical_stream::BinanceSpotStatePacedBacktestRequest>(input) {
+            Ok(request) => crate::binance_spot_historical_stream::run_binance_spot_state_paced_backtest(
+                axum::extract::State(state), headers, axum::Json(request),
+            ).await.into_response(),
+            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
+                "error":"invalid Binance Spot backtest request", "details":error.to_string()
+            }))).into_response(),
+        },
         _ => (axum::http::StatusCode::NOT_IMPLEMENTED, axum::Json(serde_json::json!({
             "error":"historical provider is catalogued but has no executable replay adapter",
             "provider":provider
