@@ -171,7 +171,7 @@ impl BinanceUsdmBrokerAdapter {
     async fn sync_clock(&self) -> Result<(), ContractError> {
         // This must not call request_json: signed timestamp failures are retried
         // through sync_clock, so sharing that helper would create async recursion.
-        let response = self.http.get(format!("{}{}/fapi/v1/time", self.config.base_url, ""))
+        let response = self.http.get(format!("{}/fapi/v1/time", self.config.base_url.trim_end_matches('/')))
             .send().await.map_err(|_| ContractError::Broker(
                 "Binance USD-M server-time request failed".into()
             ))?;
