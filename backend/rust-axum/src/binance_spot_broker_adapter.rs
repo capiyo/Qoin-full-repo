@@ -432,10 +432,90 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
     async fn account_snapshot(
         &self, owner_uid: &str, account_id: &str,
     ) -> Result<BrokerAccountSnapshot, ContractError> {
-        self.authorize_account(owner_uid, account_id).await?;
-        Err(ContractError::Unsupported(
-            "Binance Spot account valuation and margin snapshot are not implemented".into(),
-        ))
+        let account_currency = self.authorize_account(owner_uid, account_id).await?;
+        let account = self.signed_get(owner_uid, account_id, "/api/v3/account").await?;
+        let balances = account.get("balances").and_then(serde_json::Value::as_array)
+            .ok_or_else(|| ContractError::Broker("Binance Spot account response omitted balances".into()))?;
+
+        let mut equity = Decimal::ZERO;
+        let mut quote_total = Decimal::ZERO;
+        let mut free_quote = Decimal::ZERO;
+        for row in balances {
+            let asset = row.get("asset").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| ContractError::Broker("Binance Spot balance omitted asset".into()))?
+                .to_ascii_uppercase();
+            let free = Self::decimal_field(row, "free")?;
+            let locked = Self::decimal_field(row, "locked")?;
+            if free < Decimal::ZERO || locked < Decimal::ZERO {
+                return Err(ContractError::Broker("Binance Spot returned a negative wallet balance".into()));
+            }
+            let total = free.checked_add(locked)
+                .ok_or_else(|| ContractError::Broker("Binance Spot balance overflow".into()))?;
+            if total.is_zero() { continue; }
+            let value = if asset == account_currency {
+                if asset == account_currency {
+                    quote_total = quote_total.checked_add(total)
+                        .ok_or_else(|| ContractError::Broker("Binance Spot quote balance overflow".into()))?;
+                    free_quote = free_quote.checked_add(free)
+                        .ok_or_else(|| ContractError::Broker("Binance Spot free quote balance overflow".into()))?;
+                }
+                total
+            } else {
+                let symbol = format!("{asset}{account_currency}");
+                let book = self.get_json("/api/v3/ticker/bookTicker", &[("symbol", symbol.clone())]).await
+                    .map_err(|_| ContractError::Unsupported(format!(
+                        "Cannot safely value non-zero {asset} balance: no verified {symbol} order book is available"
+                    )))?;
+                let bid = Self::decimal_field(&book, "bidPrice")?;
+                if bid <= Decimal::ZERO {
+                    return Err(ContractError::Unsupported(format!("Binance Spot returned no positive {symbol} bid for account valuation")));
+                }
+                total.checked_mul(bid)
+                    .ok_or_else(|| ContractError::Broker("Binance Spot asset valuation overflow".into()))?
+            };
+            equity = equity.checked_add(value)
+                .ok_or_else(|| ContractError::Broker("Binance Spot equity calculation overflow".into()))?;
+        }
+
+        // Spot has no borrowed margin in this adapter. Only free quote currency
+        // is immediately spendable for quote-denominated buys; locked funds and
+        // other assets are not misreported as available margin.
+        let open_orders = self.signed_get(owner_uid, account_id, "/api/v3/openOrders").await?;
+        let pending_orders = open_orders.as_array()
+            .ok_or_else(|| ContractError::Broker("Binance Spot openOrders response was not an array".into()))?
+            .len();
+        let linked = self.database.collection::<mongodb::bson::Document>("broker_accounts")
+            .find_one(mongodb::bson::doc! {
+                "owner_uid": owner_uid, "broker_id": "binance_spot", "account_id": account_id, "status": "active"
+            }, None).await
+            .map_err(|_| ContractError::Broker("Binance Spot account trading-state lookup failed".into()))?
+            .ok_or_else(|| ContractError::InvalidAccount("Binance Spot account mapping disappeared during valuation".into()))?;
+        let trading_enabled = linked.get_bool("trading_enabled").unwrap_or(false);
+        let observed_at_ms = chrono::Utc::now().timestamp_millis();
+        let snapshot = BrokerAccountSnapshot {
+            broker_id: "binance_spot".into(),
+            account_id: account_id.into(),
+            account_currency,
+            balance: Some(equity),
+            account_healthy: account.get("canTrade").and_then(serde_json::Value::as_bool).unwrap_or(false),
+            trading_enabled,
+            equity,
+            available_margin: free_quote,
+            gross_exposure: (equity - quote_total).max(Decimal::ZERO),
+            // The common contract has mandatory daily-PnL fields, but Binance
+            // Spot balances do not provide cost basis. Do not infer realized or
+            // unrealized PnL from wallet value; the separate PnL ledger remains
+            // a required integration before Spot can be execution-enabled.
+            daily_realized_pnl: Decimal::ZERO,
+            daily_unrealized_pnl: Decimal::ZERO,
+            open_positions: 0,
+            pending_orders,
+            observed_at_ms,
+        };
+        if equity <= Decimal::ZERO {
+            return Err(ContractError::InvalidAccount("Binance Spot account has no positive valued equity".into()));
+        }
+        Ok(snapshot)
     }
 
     async fn instrument_spec(
