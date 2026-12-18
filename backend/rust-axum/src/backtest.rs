@@ -1856,7 +1856,7 @@ mod coinm_inverse_tests {
     fn run(events: Vec<ReplayEvent>, decisions: &[StatePacedBacktestDecision]) -> ReplayResult {
         replay_with_coinm_inverse_state_paced_decisions(
             events, decisions, "coinm-test-v1", 1.0, 100.0,
-            0.0, 0.0, 0, 1.0, 0.0,
+            0.0, 0.0, 0, 1.0, 0.0, 1.0,
         ).expect("inverse COIN-M replay should succeed")
     }
 
@@ -1927,12 +1927,12 @@ mod coinm_inverse_tests {
     fn inverse_execution_rejects_invalid_contract_face_value_and_wrong_venue() {
         let events = vec![trade("one", 1_000, 10_000.0, "buy")];
         assert!(replay_with_coinm_inverse_state_paced_decisions(
-            events.clone(), &[], "test", 1.0, 0.0, 0.0, 0.0, 0, 1.0, 0.0,
+            events.clone(), &[], "test", 1.0, 0.0, 0.0, 0.0, 0, 1.0, 0.0, 1.0,
         ).is_err());
         let mut wrong = events;
         wrong[0].venue = "binance_usdm".into();
         assert!(replay_with_coinm_inverse_state_paced_decisions(
-            wrong, &[], "test", 1.0, 100.0, 0.0, 0.0, 0, 1.0, 0.0,
+            wrong, &[], "test", 1.0, 100.0, 0.0, 0.0, 0, 1.0, 0.0, 1.0,
         ).is_err());
     }
 }
