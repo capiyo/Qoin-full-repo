@@ -2014,10 +2014,9 @@ async fn authorized_client(
         payload.api_key.clone(),payload.private_signing_key.clone(),payload.account_id.clone(),
         payload.trader_gateway.clone(),payload.payments_api_host.clone())
         .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credential configuration is invalid"))?;
-    return ExnessApiClient::from_credentials(&credentials,account_id)
+    ExnessApiClient::from_credentials(&credentials,account_id)
         .and_then(|client| client.with_tick_persistence(state.database.clone(), &owner_uid))
-        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Exness API configuration or tick persistence context is invalid"));
-    Err((StatusCode::SERVICE_UNAVAILABLE,"connect and validate your own Exness API credentials first"))
+        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Exness API configuration or tick persistence context is invalid"))
 }
 
 #[derive(Debug, Deserialize)]
