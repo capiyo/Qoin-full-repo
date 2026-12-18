@@ -666,6 +666,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
     }
     result.run.aggregate_metrics["execution"] = serde_json::json!({
         "mode":"simulated_only","orders_submitted":false,"settlement_currency":spec.margin_asset,
+        "initial_capital_currency":spec.margin_asset,
         "contract_size_quote":spec.contract_size_quote,"position_quantity_unit":"native_contracts",
         "fills":execution.fills.len(),"trade_count":execution.trade_count,
         "initial_capital":execution.initial_capital,"final_equity":execution.final_equity,
@@ -718,6 +719,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         object.insert("execution".into(), serde_json::json!({
             "mode":"simulated_only","orders_submitted":false,
             "settlement_currency":spec.margin_asset,
+            "initial_capital_currency":spec.margin_asset,
             "contract_size_quote":spec.contract_size_quote,
             "position_quantity_unit":"native_contracts",
             "fills":execution.fills.iter().rev().take(1_000).cloned().collect::<Vec<_>>(),
