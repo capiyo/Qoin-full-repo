@@ -2242,8 +2242,25 @@ pub(crate) async fn connect_binance_spot_credentials(
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Binance API key is not permitted to trade Spot markets"})));
     }
     let fingerprint = hex::encode(Sha256::digest(payload.api_key.as_bytes()));
-    let account_id = format!("spot_{}", &fingerprint[..24]);
-    payload.account_id = account_id.clone();
+    let account_id = payload.account_id.clone();
+    if account_id.trim().is_empty() || account_id.len() > 64
+        || !account_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a stable Binance account reference is required in the encrypted credential payload"})));
+    }
+    let connections = state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let same_key = match connections.find_one(doc!{
+        "broker_id":"binance_spot", "credential_fingerprint":&fingerprint, "status":"active"
+    }, None).await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Binance credential ownership lookup is unavailable"}))),
+    };
+    if same_key.as_ref().is_some_and(|record| {
+        record.get_str("owner_uid").ok().is_some_and(|uid| uid != owner_uid)
+            || record.get_str("account_id").ok().is_some_and(|id| id != account_id)
+    }) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"this Binance API key is already linked to a different account or Funspot user"})));
+    }
 
     let accounts = state.broker_accounts.clone();
     let existing = match accounts.find_one(doc!{"broker_id":"binance_spot","account_id":&account_id}, None).await {
@@ -2258,9 +2275,9 @@ pub(crate) async fn connect_binance_spot_credentials(
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"encrypted credentials could not be stored"}))),
     };
     let now = mongodb::bson::DateTime::now();
-    let connections = state.database.collection::<mongodb::bson::Document>("broker_connections");
     let connection_record = doc!{
         "owner_uid":&owner_uid, "broker_id":"binance_spot", "account_id":&account_id,
+        "credential_fingerprint":&fingerprint,
         "status":"active", "credential_version":1, "encryption_algorithm":"RSA-OAEP-256+A256GCM",
         "sealed_envelope":envelope, "validated_at":now, "updated_at":now
     };
