@@ -124,7 +124,7 @@ impl BinanceCoinMHistoricalStream {
     ) -> Result<Self, String> {
         let symbol = symbol.trim().to_ascii_uppercase();
         if symbol.is_empty() || symbol.len() > 32
-            || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
             || from_ms <= 0 || to_ms <= from_ms
             || to_ms > chrono::Utc::now().timestamp_millis().saturating_sub(LIVE_OVERLAP_GUARD_MS)
         {
