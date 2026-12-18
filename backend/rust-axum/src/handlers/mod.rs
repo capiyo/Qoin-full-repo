@@ -2304,6 +2304,33 @@ pub(crate) async fn submit_live_order_for_owner(
     }
 }
 
+fn broker_position_confirms_protective_stop(
+    positions: &[broker_contract::BrokerPositionSnapshot],
+    broker_id: &str,
+    account_id: &str,
+    instrument_id: &str,
+    side: broker_contract::OrderSide,
+    filled_quantity: rust_decimal::Decimal,
+    expected_stop: rust_decimal::Decimal,
+    now_ms: i64,
+) -> bool {
+    let matching = positions.iter().filter(|position| {
+        position.broker_id.eq_ignore_ascii_case(broker_id)
+            && position.account_id == account_id
+            && position.instrument_id == instrument_id
+            && position.side == side
+    }).collect::<Vec<_>>();
+    if matching.len() != 1 {
+        return false;
+    }
+    let position = matching[0];
+    position.validate(broker_id, account_id).is_ok()
+        && position.quantity >= filled_quantity
+        && position.stop_loss == Some(expected_stop)
+        && position.observed_at_ms <= now_ms
+        && now_ms.saturating_sub(position.observed_at_ms) <= 30_000
+}
+
 fn broker_position_recovery_status(provider_status: &str) -> &'static str {
     match provider_status.trim().to_ascii_lowercase().as_str() {
         "rejected" | "failed" => "rejected",
@@ -2324,6 +2351,51 @@ fn broker_recovery_backoff_ms(attempt: i64) -> i64 {
 #[cfg(test)]
 mod broker_operation_recovery_tests {
     use super::*;
+
+    #[test]
+    fn entry_is_not_reconciled_until_the_exact_account_position_has_the_requested_stop() {
+        use rust_decimal::Decimal;
+        let now = 10_000;
+        let position = |stop_loss| broker_contract::BrokerPositionSnapshot {
+            broker_id: "mock".into(),
+            account_id: "account-1".into(),
+            position_id: "position-1".into(),
+            instrument_id: "EURUSD".into(),
+            side: broker_contract::OrderSide::Buy,
+            quantity: Decimal::from(2),
+            entry_price: Decimal::from(100),
+            mark_price: Decimal::from(101),
+            unrealized_pnl: Decimal::ZERO,
+            stop_loss,
+            take_profit: None,
+            observed_at_ms: now,
+        };
+        let expected = Decimal::from(95);
+        assert!(broker_position_confirms_protective_stop(
+            &[position(Some(expected))], "mock", "account-1", "EURUSD",
+            broker_contract::OrderSide::Buy, Decimal::from(2), expected, now,
+        ));
+        assert!(!broker_position_confirms_protective_stop(
+            &[position(None)], "mock", "account-1", "EURUSD",
+            broker_contract::OrderSide::Buy, Decimal::from(2), expected, now,
+        ));
+        assert!(!broker_position_confirms_protective_stop(
+            &[position(Some(Decimal::from(94)))], "mock", "account-1", "EURUSD",
+            broker_contract::OrderSide::Buy, Decimal::from(2), expected, now,
+        ));
+        assert!(!broker_position_confirms_protective_stop(
+            &[position(Some(expected)), position(Some(expected))], "mock", "account-1", "EURUSD",
+            broker_contract::OrderSide::Buy, Decimal::from(2), expected, now,
+        ));
+        assert!(!broker_position_confirms_protective_stop(
+            &[position(Some(expected))], "mock", "another-account", "EURUSD",
+            broker_contract::OrderSide::Buy, Decimal::from(2), expected, now,
+        ));
+        assert!(!broker_position_confirms_protective_stop(
+            &[position(Some(expected))], "mock", "account-1", "EURUSD",
+            broker_contract::OrderSide::Buy, Decimal::from(3), expected, now,
+        ));
+    }
 
     #[test]
     fn provider_confirmation_never_skips_accounting_completion() {
@@ -2508,15 +2580,41 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                     let terminal_without_fills = matches!(
                         receipt.status.trim().to_ascii_lowercase().as_str(), "rejected" | "failed"
                     );
-                    let complete = terminal_without_fills || lifecycle.as_ref().is_some_and(|value|
+                    let filled_quantity = lifecycle.as_ref()
+                        .map(|value| value.filled_quantity)
+                        .unwrap_or(rust_decimal::Decimal::ZERO);
+                    let execution_complete = lifecycle.as_ref().is_some_and(|value|
                         value.status == crate::execution_lifecycle::OrderStatus::Filled
                     );
+                    let requested_stop = submission.preflight.protective_stop_price;
+                    let protection_confirmed = if terminal_without_fills || requested_stop.is_none() {
+                        requested_stop.is_none()
+                    } else if filled_quantity > rust_decimal::Decimal::ZERO {
+                        let positions = adapter.open_positions(&owner_uid, &account_id).await
+                            .map_err(|error| format!("broker position inventory unavailable for protective-stop confirmation: {error}"))?;
+                        broker_position_confirms_protective_stop(
+                            &positions,
+                            &broker_id,
+                            &account_id,
+                            &submission.order.instrument_id,
+                            submission.order.side,
+                            filled_quantity,
+                            requested_stop.expect("checked protective stop"),
+                            now,
+                        )
+                    } else {
+                        false
+                    };
+                    let complete = terminal_without_fills || (execution_complete && protection_confirmed);
                     let receipt_doc = mongodb::bson::to_document(&receipt)
                         .map_err(|error| format!("broker receipt serialization failed: {error}"))?;
                     let mut fields = doc! {
                         "broker_receipt": receipt_doc,
                         "broker_status": &receipt.status,
-                        "execution_reports_complete": complete,
+                        "execution_reports_complete": execution_complete || terminal_without_fills,
+                        "protective_stop_required": requested_stop.is_some(),
+                        "protective_stop_confirmed": protection_confirmed,
+                        "protective_stop_reconciliation": if requested_stop.is_none() { "not_requested" } else if protection_confirmed { "confirmed" } else if filled_quantity > rust_decimal::Decimal::ZERO { "unconfirmed" } else { "awaiting_fill" },
                         "reconciliation_required": !complete,
                         "status": if complete && !terminal_without_fills { "filled" } else if complete { broker_receipt_ledger_status(&receipt.status) } else { "reconciliation_required" },
                         "recovery_last_attempt_at_ms": now,
