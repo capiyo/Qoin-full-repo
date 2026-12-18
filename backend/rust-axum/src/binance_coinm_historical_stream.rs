@@ -505,7 +505,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
     let max_events = request.max_events.unwrap_or(250_000);
     let window_minutes = request.window_minutes.unwrap_or(5);
     if symbol.is_empty() || symbol.len() > 32
-        || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         || request.from_ms <= 0 || request.to_ms <= request.from_ms
         || !(1..=1_000_000).contains(&max_events)
         || !(1..=1_440).contains(&window_minutes) {
