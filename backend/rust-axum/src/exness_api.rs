@@ -2004,27 +2004,19 @@ async fn authorized_client(
         .map_err(|_|(StatusCode::UNAUTHORIZED,"valid Funspot sign-in is required"))?;
     ensure_user_record(&state.users,&owner_uid).await
         .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Funspot account is unavailable"))?;
-    let mapped=state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"},None).await
-        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"broker account lookup is unavailable"))?;
-    if mapped.is_none(){return Err((StatusCode::FORBIDDEN,"Exness account is not linked to this Funspot user"));}
-    let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
-    if let Some(record)=connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","status":"active","account_id":account_id},None).await
-        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"broker credential connection is unavailable"))? {
-        let envelope_doc=record.get_document("sealed_envelope")
-            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credential envelope is invalid"))?;
-        let envelope=mongodb::bson::from_document::<crate::broker_credentials::SealedCredentialEnvelope>(envelope_doc.clone())
-            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credential envelope is invalid"))?;
-        let payload=crate::broker_credentials::decrypt_exness_credentials(&envelope)
-            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credentials cannot be decrypted"))?;
-        if payload.account_id!=account_id{return Err((StatusCode::FORBIDDEN,"Exness credentials do not authorize this account"));}
-        let credentials=crate::broker_env::BrokerCredentials::from_user_exness_credentials(
-            payload.api_key.clone(),payload.private_signing_key.clone(),payload.account_id.clone(),
-            payload.trader_gateway.clone(),payload.payments_api_host.clone())
-            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credential configuration is invalid"))?;
-        return ExnessApiClient::from_credentials(&credentials,account_id)
-            .and_then(|client| client.with_tick_persistence(state.database.clone(), &owner_uid))
-            .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Exness API configuration or tick persistence context is invalid"));
+    let payload=crate::broker_credentials::load_user_credentials(
+        &state.database,&owner_uid,"exness",account_id
+    ).await.map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"connect and validate your own Exness API credentials first"))?;
+    if payload.account_id!=account_id {
+        return Err((StatusCode::FORBIDDEN,"Exness credentials do not authorize this account"));
     }
+    let credentials=crate::broker_env::BrokerCredentials::from_user_exness_credentials(
+        payload.api_key.clone(),payload.private_signing_key.clone(),payload.account_id.clone(),
+        payload.trader_gateway.clone(),payload.payments_api_host.clone())
+        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"stored Exness credential configuration is invalid"))?;
+    return ExnessApiClient::from_credentials(&credentials,account_id)
+        .and_then(|client| client.with_tick_persistence(state.database.clone(), &owner_uid))
+        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Exness API configuration or tick persistence context is invalid"));
     Err((StatusCode::SERVICE_UNAVAILABLE,"connect and validate your own Exness API credentials first"))
 }
 
