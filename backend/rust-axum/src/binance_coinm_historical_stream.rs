@@ -497,20 +497,241 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
     headers: HeaderMap,
     Json(request): Json<BinanceCoinMStatePacedBacktestRequest>,
 ) -> impl IntoResponse {
-    // COIN-M is an inverse contract: quantities are contracts and P&L/fees/funding
-    // settle in the base asset. The shared cash-spot simulator currently assumes
-    // base-asset units and quote-currency settlement. Refuse the run rather than
-    // publish numerically plausible but financially incorrect results.
-    let _ = (state, headers, request);
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(serde_json::json!({
-            "error": "Binance COIN-M history ingestion exists, but inverse-contract execution accounting is not implemented. Backtesting is disabled to prevent incorrect P&L.",
-            "provider": "binance_coinm",
-            "required_execution_model": "inverse_contracts_base_asset_settlement",
-            "live_orders_submitted": false
-        })),
-    )
+    let owner_uid = match crate::handlers::authenticated_owner_uid_or_backtest_worker(&state, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let symbol = request.symbol.trim().to_ascii_uppercase();
+    let max_events = request.max_events.unwrap_or(250_000);
+    let window_minutes = request.window_minutes.unwrap_or(5);
+    if symbol.is_empty() || symbol.len() > 32
+        || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        || request.from_ms <= 0 || request.to_ms <= request.from_ms
+        || !(1..=1_000_000).contains(&max_events)
+        || !(1..=1_440).contains(&window_minutes) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"COIN-M requires an alphanumeric perpetual symbol, a positive bounded time range, max_events 1..=1000000 and window_minutes 1..=1440"
+        })));
+    }
+    let spec = match fetch_coinm_contract_spec(&symbol).await {
+        Ok(spec) => spec,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    let proposed_definition = crate::market_instrument::InstrumentDefinition {
+        instrument_id: format!("binance_coinm:{symbol}"),
+        market_class: crate::market_instrument::MarketClass::PerpetualSwap,
+        venue_id: "binance_coinm".into(),
+        native_symbol: symbol.clone(),
+        underlying_instrument_id: Some(format!("spot:{}{}", spec.base_asset, spec.quote_asset)),
+        base_currency: Some(spec.base_asset.clone()),
+        quote_currency: spec.quote_asset.clone(),
+        settlement_currency: spec.margin_asset.clone(),
+        // COIN-M's native contract face value is denominated in quote currency.
+        contract_multiplier: spec.contract_size_quote,
+        tick_size: spec.tick_size,
+        quantity_step: spec.quantity_step,
+        expiry_ts_ms: None,
+        strike_price: None,
+        option_right: None,
+        settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+    };
+    let canonical = match crate::state_paced_backtest::register_or_resolve_canonical_market_instrument(
+        &state.market_instrument_definitions, proposed_definition,
+    ).await {
+        Ok(definition) => definition,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    if canonical.market_class != crate::market_instrument::MarketClass::PerpetualSwap
+        || canonical.quote_currency != spec.quote_asset
+        || canonical.settlement_currency != spec.margin_asset
+        || canonical.contract_multiplier != spec.contract_size_quote
+        || canonical.tick_size != spec.tick_size
+        || canonical.quantity_step != spec.quantity_step {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"stored canonical COIN-M instrument conflicts with Binance's current inverse contract specification",
+            "canonical_instrument_id":canonical.instrument_id,
+            "settlement_asset":spec.margin_asset,
+            "contract_size_quote":spec.contract_size_quote
+        })));
+    }
+    let market_profile = match crate::state_paced_backtest::market_profile_for_definition(&canonical) {
+        Ok(profile) => profile,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    let mut state_paced_config = state.state_paced_config.clone();
+    state_paced_config.window_ms = i64::from(window_minutes) * 60_000;
+    state_paced_config.max_feed_gap_ms = 60 * 60 * 1_000;
+    let open_interest_from_ms = request.from_ms.max(
+        chrono::Utc::now().timestamp_millis().saturating_sub(OPEN_INTEREST_HISTORY_MS),
+    );
+    let open_interest_available_from_ms = (open_interest_from_ms <= request.to_ms).then_some(open_interest_from_ms);
+    let metadata = WindowSourceMetadata {
+        provider: "binance_coinm_aggregate_trades".into(),
+        dataset_id: None,
+        symbol: symbol.clone(),
+        venue: "binance_coinm".into(),
+        instrument_id: Some(canonical.instrument_id.clone()),
+        market_profile: Some(market_profile),
+        data_mode: BacktestDataMode::TradeLevel,
+        range_start_ms: Some(request.from_ms),
+        range_end_ms: Some(request.to_ms),
+    };
+    let captured_events = crate::state_paced_backtest::new_captured_event_buffer();
+    let first_stream = match BinanceCoinMHistoricalStream::new(
+        symbol.clone(), request.from_ms, request.to_ms, open_interest_available_from_ms,
+    ) {
+        Ok(stream) => stream,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let capturing_stream = crate::state_paced_backtest::CapturingHistoricalStream::new(
+        first_stream, captured_events.clone(),
+    );
+    let mut source = match StreamingHistoricalWindowSource::new(metadata, capturing_stream, max_events) {
+        Ok(source) => source,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
+        &mut source, &state_paced_config, &state.signal_config, DEFAULT_MODEL_VERSION,
+    ).await {
+        Ok(result) => result,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    if result.valid_windows < state_paced_config.min_valid_windows {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"insufficient valid state-paced windows for a meaningful COIN-M backtest",
+            "valid_windows":result.valid_windows,
+            "required_valid_windows":state_paced_config.min_valid_windows,
+            "window_minutes":window_minutes
+        })));
+    }
+    drop(source);
+    let captured_events = match crate::state_paced_backtest::take_captured_events(captured_events) {
+        Ok(events) => events,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+    };
+    let replay_events = captured_events.into_iter().map(|event| crate::backtest::ReplayEvent {
+        event_id:event.event_id, venue:event.venue, symbol:event.symbol,
+        event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
+        side:event.side, bid:event.bid, ask:event.ask, bid_size:event.bid_size,
+        ask_size:event.ask_size, funding_rate:event.funding_rate,
+        open_interest:event.open_interest, liquidation_side:event.liquidation_side,
+    }).collect::<Vec<_>>();
+    let initial_capital = request.initial_capital.unwrap_or(1.0);
+    let fee_bps = request.fee_bps.unwrap_or(10.0);
+    let slippage_bps = request.slippage_bps.unwrap_or(5.0);
+    let latency_ms = request.latency_ms.unwrap_or(0);
+    let max_participation_rate = request.max_participation_rate.unwrap_or(0.10);
+    let market_impact_bps = request.market_impact_bps.unwrap_or(5.0);
+    let execution = match crate::backtest::replay_with_coinm_inverse_state_paced_decisions(
+        replay_events, &result.decisions, DEFAULT_MODEL_VERSION, initial_capital,
+        spec.contract_size_quote.to_string().parse::<f64>().unwrap_or(0.0),
+        fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps,
+    ) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    if let Some(config) = result.run.config.as_object_mut() {
+        config.insert("owner_uid".into(), serde_json::json!(owner_uid));
+        config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
+        config.insert("asset_class".into(), serde_json::json!("derivatives"));
+        config.insert("window_minutes".into(), serde_json::json!(window_minutes));
+        config.insert("provider".into(), serde_json::json!("binance_coinm"));
+        config.insert("canonical_instrument_id".into(), serde_json::json!(canonical.instrument_id));
+        config.insert("execution_assumptions".into(), serde_json::json!({
+            "initial_capital":initial_capital,
+            "initial_capital_currency":spec.margin_asset,
+            "settlement_currency":spec.margin_asset,
+            "quote_currency":spec.quote_asset,
+            "base_currency":spec.base_asset,
+            "contract_size_quote":spec.contract_size_quote,
+            "fee_bps":fee_bps,
+            "slippage_bps":slippage_bps,
+            "latency_ms":latency_ms,
+            "max_participation_rate":max_participation_rate,
+            "market_impact_bps":market_impact_bps,
+            "market_data":"Binance COIN-M aggregate trades, funding history, mark-price closes and retained one-hour open-interest observations",
+            "open_interest_available_from_ms":open_interest_available_from_ms,
+            "position_quantity_unit":"native_contracts",
+            "pnl_formula_long":"contracts * contract_size_quote * (1 / entry_price - 1 / exit_price)",
+            "pnl_formula_short":"contracts * contract_size_quote * (1 / exit_price - 1 / entry_price)",
+            "funding_formula_settlement_coin":"-signed_contracts * contract_size_quote / mark_price * funding_rate",
+            "margin_model":"1x gross notional cap measured against settlement-coin equity; exchange leverage tiers, maintenance margin, liquidation and ADL are not modeled",
+            "price_tick_size":spec.tick_size,
+            "quantity_step":spec.quantity_step,
+            "live_orders_submitted":false
+        }));
+    }
+    result.run.aggregate_metrics["execution"] = serde_json::json!({
+        "mode":"simulated_only","orders_submitted":false,"settlement_currency":spec.margin_asset,
+        "contract_size_quote":spec.contract_size_quote,"position_quantity_unit":"native_contracts",
+        "fills":execution.fills.len(),"trade_count":execution.trade_count,
+        "initial_capital":execution.initial_capital,"final_equity":execution.final_equity,
+        "net_pnl":execution.net_pnl,"net_return_pct":execution.net_return_pct,
+        "max_drawdown_pct":execution.max_drawdown_pct,"sharpe_ratio":execution.sharpe_ratio,
+        "win_rate_pct":execution.win_rate_pct,"profit_factor":execution.profit_factor,
+        "fees_paid":execution.fees_paid,"slippage_paid":execution.slippage_paid,
+        "market_impact_paid":execution.market_impact_paid,
+        "net_funding_cashflow":execution.net_funding_cashflow,
+        "funding_settlements":execution.funding_settlements,
+        "funding_settlements_skipped_missing_mark":execution.funding_settlements_skipped_missing_mark
+    });
+    result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
+        &result.run.dataset_hash, &result.run.model_version, &result.run.config,
+    );
+    if crate::handlers::should_persist_backtest_run(&headers) {
+        let persisted_fill_count = match crate::state_paced_backtest::persist_backtest_fills_once(
+            &state.backtest_fills, &owner_uid, &result.run.run_id, &execution.fills,
+        ).await {
+            Ok(count) => count,
+            Err(error) => {
+                tracing::error!(error=%error,run_id=%result.run.run_id,"Binance COIN-M backtest fill persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest fill persistence failed; result was not published"})));
+            }
+        };
+        if persisted_fill_count != execution.fills.len() {
+            tracing::error!(run_id=%result.run.run_id,expected=execution.fills.len(),persisted=persisted_fill_count,"Binance COIN-M backtest fill persistence count mismatch");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest fill persistence verification failed"})));
+        }
+        if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
+            tracing::error!(error=%error,run_id=%result.run.run_id,"Binance COIN-M backtest metadata persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
+        }
+        if let Err(error) = crate::state_paced_backtest::prune_backtest_runs(
+            &state.backtest_runs, state.state_paced_config.backtest_retention,
+        ).await {
+            tracing::error!(error=%error,"state-paced backtest retention cleanup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run retention cleanup failed"})));
+        }
+    }
+    let decisions_total_count = result.decisions.len();
+    if result.decisions.len() > 5_000 {
+        let remove_count = result.decisions.len() - 5_000;
+        result.decisions.drain(0..remove_count);
+    }
+    let mut payload = serde_json::to_value(result).unwrap_or_default();
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("decisions_total_count".into(), serde_json::json!(decisions_total_count));
+        object.insert("decisions_truncated".into(), serde_json::json!(decisions_total_count > 5_000));
+        object.insert("execution".into(), serde_json::json!({
+            "mode":"simulated_only","orders_submitted":false,
+            "settlement_currency":spec.margin_asset,
+            "contract_size_quote":spec.contract_size_quote,
+            "position_quantity_unit":"native_contracts",
+            "fills":execution.fills.iter().rev().take(1_000).cloned().collect::<Vec<_>>(),
+            "fills_total":execution.fills.len(),"fills_truncated":execution.fills.len() > 1_000,
+            "equity_curve":execution.equity_curve,"final_equity":execution.final_equity,
+            "net_pnl":execution.net_pnl,"net_return_pct":execution.net_return_pct,
+            "max_drawdown_pct":execution.max_drawdown_pct,"trade_count":execution.trade_count,
+            "win_rate_pct":execution.win_rate_pct,"profit_factor":execution.profit_factor,
+            "fees_paid":execution.fees_paid,"slippage_paid":execution.slippage_paid,
+            "market_impact_paid":execution.market_impact_paid,
+            "net_funding_cashflow":execution.net_funding_cashflow,
+            "funding_settlements":execution.funding_settlements,
+            "funding_settlements_skipped_missing_mark":execution.funding_settlements_skipped_missing_mark,
+            "assumptions":execution.assumptions
+        }));
+    }
+    (StatusCode::OK, Json(payload))
 }
 
 #[cfg(test)]
