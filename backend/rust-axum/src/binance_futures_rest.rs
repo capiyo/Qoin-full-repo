@@ -9,7 +9,8 @@ use sha2::Sha256;
 use serde_json::Value;
 use mongodb::Database;
 use reqwest::{Client, Method, Url};
-use std::time::Duration;
+use std::{str::FromStr, time::Duration};
+use rust_decimal::Decimal;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -33,6 +34,88 @@ impl BinanceFuturesMarket {
             Self::CoinM => "https://dapi.binance.com",
         }
     }
+}
+
+
+/// Normalized wallet fields returned by the venue. P&L is deliberately not
+/// inferred as daily P&L: Binance account endpoints expose unrealized P&L,
+/// not a complete daily realized-P&L ledger.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FuturesWalletState {
+    pub settlement_asset: String,
+    pub wallet_balance: Decimal,
+    pub margin_balance: Decimal,
+    pub available_balance: Decimal,
+    pub unrealized_pnl: Decimal,
+}
+
+fn decimal_field(value: &Value, key: &str) -> Result<Decimal, String> {
+    let raw = value.get(key).and_then(Value::as_str)
+        .ok_or_else(|| format!("Binance futures account omitted {key}"))?;
+    Decimal::from_str(raw).map_err(|_| format!("Binance futures account returned invalid {key}"))
+}
+
+fn validate_wallet(state: FuturesWalletState) -> Result<FuturesWalletState, String> {
+    if state.settlement_asset.trim().is_empty()
+        || state.wallet_balance < Decimal::ZERO
+        || state.margin_balance < Decimal::ZERO
+        || state.available_balance < Decimal::ZERO
+        || state.available_balance > state.margin_balance
+    {
+        return Err("Binance futures wallet fields are inconsistent or negative".into());
+    }
+    Ok(state)
+}
+
+/// Parse USD-M /fapi/v2/account. This endpoint is USDT/USDC multi-asset aware;
+/// callers must inspect multiAssetsMargin before treating the account as one
+/// settlement currency.
+pub(crate) fn parse_usdm_wallet(payload: &Value) -> Result<FuturesWalletState, String> {
+    let multi_asset = payload.get("multiAssetsMargin").and_then(Value::as_bool).unwrap_or(false);
+    if multi_asset {
+        return Err("Binance USD-M multi-assets margin cannot be represented as one settlement currency".into());
+    }
+    let assets = payload.get("assets").and_then(Value::as_array)
+        .ok_or_else(|| "Binance USD-M account omitted assets".to_string())?;
+    let nonzero: Vec<_> = assets.iter().filter(|asset| {
+        decimal_field(asset, "walletBalance").map(|v| !v.is_zero()).unwrap_or(true)
+    }).collect();
+    if nonzero.len() != 1 {
+        return Err("Binance USD-M account must have exactly one non-zero settlement asset".into());
+    }
+    let asset = nonzero[0].get("asset").and_then(Value::as_str)
+        .ok_or_else(|| "Binance USD-M settlement asset is missing".to_string())?;
+    let state = FuturesWalletState {
+        settlement_asset: asset.to_owned(),
+        wallet_balance: decimal_field(nonzero[0], "walletBalance")?,
+        margin_balance: decimal_field(nonzero[0], "marginBalance")?,
+        available_balance: decimal_field(nonzero[0], "availableBalance")?,
+        unrealized_pnl: decimal_field(nonzero[0], "unrealizedProfit")?,
+    };
+    validate_wallet(state)
+}
+
+/// Parse COIN-M /dapi/v1/account. Multi-coin collateral is rejected rather
+/// than silently adding BTC, ETH and other settlement assets together.
+pub(crate) fn parse_coinm_wallet(payload: &Value) -> Result<FuturesWalletState, String> {
+    let assets = payload.get("assets").and_then(Value::as_array)
+        .ok_or_else(|| "Binance COIN-M account omitted assets".to_string())?;
+    let nonzero: Vec<_> = assets.iter().filter(|asset| {
+        decimal_field(asset, "walletBalance").map(|v| !v.is_zero()).unwrap_or(true)
+    }).collect();
+    if nonzero.len() != 1 {
+        return Err("Binance COIN-M multi-asset collateral cannot be represented as one settlement currency".into());
+    }
+    let asset = nonzero[0].get("asset").and_then(Value::as_str)
+        .ok_or_else(|| "Binance COIN-M settlement asset is missing".to_string())?;
+    let state = FuturesWalletState {
+        settlement_asset: asset.to_owned(),
+        wallet_balance: decimal_field(nonzero[0], "walletBalance")?,
+        margin_balance: decimal_field(nonzero[0], "marginBalance")?,
+        available_balance: decimal_field(nonzero[0], "availableBalance")?,
+        unrealized_pnl: decimal_field(nonzero[0], "unrealizedProfit")?,
+    };
+    validate_wallet(state)
 }
 
 /// Sign the exact URL-encoded query bytes sent to Binance. Kept pure for
