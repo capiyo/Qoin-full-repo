@@ -1,9 +1,9 @@
-import { runQoinBinanceUsdMStatePacedBacktest } from "@qoin/core";
+import { runQoinProviderStatePacedBacktest } from "@qoin/core";
 import type { HistoricalBacktestAdapter } from "./types";
 
 export const binanceUsdMHistoricalBacktestAdapter: HistoricalBacktestAdapter = {
   supportsSelection: (_assetClass, rawAssetClass, contractType) => contractType?.toUpperCase() === "PERPETUAL" && !/indices|commodit|stock|equity|forex|foreign exchange|^fx$/i.test(rawAssetClass),
-  run: input => runQoinBinanceUsdMStatePacedBacktest({
+  run: input => runQoinProviderStatePacedBacktest("binance_usdm", {
     symbol: input.instrument, from_ms: input.fromMs, to_ms: input.toMs,
     max_events: input.maxEvents, window_minutes: input.windowMinutes,
   }),
