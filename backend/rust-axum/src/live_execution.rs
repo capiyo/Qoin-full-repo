@@ -1565,7 +1565,7 @@ pub(crate) async fn dispatch_state_paced_order(
     let max_age_ms = state.state_paced_config.window_ms.saturating_mul(2).max(60_000);
     if let Err(reason) = validate_decision_record(
         &decision,
-        decision_id,
+        &decision_id,
         &submission.order.instrument_id,
         submission.order.side,
         now_ms,
@@ -1597,7 +1597,7 @@ pub(crate) async fn dispatch_state_paced_order(
             }))).into_response();
         }
     };
-    if latest.get_str("decision_id").ok() != Some(decision_id) {
+    if latest.get_str("decision_id").ok() != Some(decision_id.as_str()) {
         return (StatusCode::CONFLICT, Json(serde_json::json!({
             "error":"the referenced vector signal has been superseded; refresh the live decision before submitting",
             "dispatch_started":false
