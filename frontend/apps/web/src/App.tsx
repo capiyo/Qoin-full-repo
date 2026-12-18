@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinHistoricalBacktestProviders, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, runQoinExnessStatePacedBacktest, runQoinBinanceUsdMStatePacedBacktest, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinHistoricalBacktestProvider, type QoinTradingPreferences } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -391,10 +391,6 @@ type HistoricalBacktestInput = {
 };
 type HistoricalBacktestOutput = QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary };
 type HistoricalBacktestAdapter = {
-  assetClasses: readonly HistoricalBacktestAssetClass[];
-  requiresAccount: boolean;
-  maxEvents: number;
-  dataMode: string;
   supportsSelection?: (assetClass: HistoricalBacktestAssetClass, rawAssetClass: string, contractType?: string) => boolean;
   run: (input: HistoricalBacktestInput) => Promise<HistoricalBacktestOutput>;
   sessionRequest: (input: HistoricalBacktestInput) => {provider:string;request:Record<string,unknown>};
@@ -412,8 +408,6 @@ function normalizeHistoricalAssetClass(value: string, providerId = ""): Historic
 
 const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = {
   exness: {
-    assetClasses: ["forex"], requiresAccount: true, maxEvents: 250_000,
-    dataMode: "Provider candle history",
     run: input => runQoinExnessStatePacedBacktest({
       account_id: input.accountId!, instrument: input.instrument, asset_class: "forex",
       timeframe: input.exnessTimeframe, from_ms: input.fromMs, to_ms: input.toMs,
@@ -426,8 +420,6 @@ const HISTORICAL_BACKTEST_ADAPTERS: Record<string, HistoricalBacktestAdapter> = 
     }}),
   },
   binance_usdm: {
-    assetClasses: ["derivatives"], requiresAccount: false, maxEvents: 1_000_000,
-    dataMode: "Trade-level aggregate trades",
     supportsSelection: (_assetClass, rawAssetClass, contractType) => contractType?.toUpperCase() === "PERPETUAL" && !/indices|commodit|stock|equity|forex|foreign exchange|^fx$/i.test(rawAssetClass),
     run: input => runQoinBinanceUsdMStatePacedBacktest({
       symbol: input.instrument, from_ms: input.fromMs, to_ms: input.toMs,
@@ -445,10 +437,12 @@ function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktes
   return HISTORICAL_BACKTEST_ADAPTERS[id] || null;
 }
 
-function historicalProviderSupportsAssetClass(providerId: string, assetClass: string, contractType?: string): boolean {
-  const adapter = resolveHistoricalBacktestAdapter(providerId);
-  const normalized = normalizeHistoricalAssetClass(assetClass, providerId);
-  return Boolean(adapter && normalized && adapter.assetClasses.includes(normalized) && (!adapter.supportsSelection || adapter.supportsSelection(normalized, assetClass, contractType)));
+function historicalProviderSupportsAssetClass(provider: QoinHistoricalBacktestProvider | undefined, assetClass: string, contractType?: string): boolean {
+  if (!provider?.historical || !resolveHistoricalBacktestAdapter(provider.id)) return false;
+  const normalized = normalizeHistoricalAssetClass(assetClass, provider.id);
+  const supported = provider.asset_classes.some(value => normalizeHistoricalAssetClass(value, provider.id) === normalized);
+  const adapter = resolveHistoricalBacktestAdapter(provider.id);
+  return Boolean(normalized && supported && (!adapter?.supportsSelection || adapter.supportsSelection(normalized, assetClass, contractType)));
 }
 
 function historicalProviderId(provider: string, _venue: string): string {
@@ -492,6 +486,11 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [sessionError,setSessionError]=useState("");
   const [sessionClockNow,setSessionClockNow]=useState(()=>Date.now());
   useEffect(()=>{const timer=window.setInterval(()=>setSessionClockNow(Date.now()),1000);return()=>window.clearInterval(timer);},[]);
+  const [historicalProviders,setHistoricalProviders]=useState<QoinHistoricalBacktestProvider[]>([]);
+  const [historicalProvidersLoading,setHistoricalProvidersLoading]=useState(true);
+  const [historicalProvidersError,setHistoricalProvidersError]=useState("");
+  const selectedHistoricalProvider=historicalProviders.find(item=>item.id===sourceProvider);
+  useEffect(()=>{let active=true;setHistoricalProvidersLoading(true);getQoinHistoricalBacktestProviders().then(value=>{if(!active)return;setHistoricalProviders(value.providers||[]);setHistoricalProvidersError("");}).catch(error=>{if(active){setHistoricalProviders([]);setHistoricalProvidersError(error instanceof Error?error.message:"Historical provider catalogue unavailable.");}}).finally(()=>{if(active)setHistoricalProvidersLoading(false);});return()=>{active=false;};},[]);
   const [brokerAccounts,setBrokerAccounts]=useState<QoinBrokerAccount[]>([]);
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
   const [accountId,setAccountId]=useState("");
@@ -546,15 +545,15 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         setStatus("The selected instrument has no supported backtest asset-class mapping. Choose Forex, derivatives or stocks explicitly.");
         return;
       }
-      if(!adapter.assetClasses.includes(normalizedAssetClass) || (adapter.supportsSelection && !adapter.supportsSelection(normalizedAssetClass,assetClass,contractType))){
+      if (!historicalProviderSupportsAssetClass(selectedHistoricalProvider,assetClass,contractType)) {
         setStatus("The selected provider does not support the selected asset class. Choose a provider compatible with "+normalizedAssetClass+".");
         return;
       }
       const brokerId=sourceProvider;
-      const linkedAccount=adapter.requiresAccount
+      const linkedAccount=selectedHistoricalProvider?.requires_account
         ? brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active")
         : undefined;
-      if(adapter.requiresAccount&&!linkedAccount){
+      if(selectedHistoricalProvider?.requires_account&&!linkedAccount){
         setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");
         return;
       }
@@ -562,7 +561,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       const input:HistoricalBacktestInput={
         providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,
         accountId:linkedAccount?.account_id,fromMs:start,toMs:end,
-        maxEvents:adapter.maxEvents,windowMinutes,exnessTimeframe,
+        maxEvents:selectedHistoricalProvider?.max_events ?? 0,windowMinutes,exnessTimeframe,
       };
       const sessionRequest=adapter.sessionRequest(input);
       const startedSession=await startQoinBacktestSession(sessionRequest.provider,sessionRequest.request,durationMinutes);
@@ -602,16 +601,14 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     {!busy ? <div className="backtest-fields">
       <label>Start <input type="datetime-local" value={from} onChange={event=>setFrom(event.target.value)}/></label>
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
-      <label>Broker / historical data source <select value={sourceProvider} onChange={event=>{setSourceProvider(event.target.value);setAccountId("");setResult(null);setStatus("");}}>
-        {!["exness","binance_spot","binance_usdm","binance_coinm",].includes(sourceProvider)?<option value={sourceProvider}>Current: {sourceProvider}</option>:null}
-        <option value="exness" disabled={!brokerAccounts.some(account=>account.broker_id==="exness"&&account.status==="active")||!historicalProviderSupportsAssetClass("exness",assetClass)}>Exness · Forex candle history</option>
-        <option value="binance_spot" disabled>Binance Spot · CryptoSpot mechanics profile pending</option>
-        <option value="binance_usdm" disabled={!historicalProviderSupportsAssetClass("binance_usdm",assetClass,contractType)}>Binance USD-M · perpetual swap aggregate trades</option>
-        <option value="binance_coinm" disabled>Binance COIN-M · inverse-contract accounting unavailable</option>
+      <label>Broker / historical data source <select value={sourceProvider} disabled={historicalProvidersLoading||Boolean(historicalProvidersError)} onChange={event=>{setSourceProvider(event.target.value);setAccountId("");setResult(null);setStatus("");}}>        {historicalProviders.filter(item=>item.historical&&resolveHistoricalBacktestAdapter(item.id)).map(item=><option key={item.id} value={item.id} disabled={!historicalProviderSupportsAssetClass(item,assetClass,contractType)||(item.requires_account&&!brokerAccounts.some(account=>account.broker_id===item.id&&account.status==="active"))}>{item.name}</option>)}
 
       </select></label>
-      {resolveHistoricalBacktestAdapter(sourceProvider)?.requiresAccount?<label>Connected account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose connected account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider)&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
-      <label>Provider data mode <input readOnly value={resolveHistoricalBacktestAdapter(sourceProvider)?.dataMode||"Provider not registered"}/></label>
+      {selectedHistoricalProvider?.requires_account?<label>Connected account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose connected account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider)&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
+      <label>Provider data mode <input readOnly value={selectedHistoricalProvider?.data_mode||"Provider not registered"}/></label>
+      <small>Maximum historical events: {selectedHistoricalProvider?.max_events?.toLocaleString()??"Unavailable"}</small>
+      {historicalProvidersLoading?<p role="status">Loading historical data providers…</p>:null}
+      {historicalProvidersError?<p role="alert">Historical provider discovery failed: {historicalProvidersError}. No hardcoded provider fallback is used.</p>:null}
        <p className="disclaimer">Live-parity gate: all seven market-profile variables and valid spread evidence must be observed. Missing sources stay unavailable and force WAIT; the backtest does not infer or zero-fill them.</p>
       {sourceProvider==="binance_usdm"?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long/short cash-equivalent simulation; leverage, maintenance margin, liquidation and contract-specific collateral are not modeled.</p>:null}
       {sourceProvider==="exness"?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
