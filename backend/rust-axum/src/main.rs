@@ -57,7 +57,9 @@ mod broker_allocation_policy;
 mod broker_fanout;
 mod market_data_quality;
 mod market_data_backfill;
+#[allow(dead_code)]
 mod binance_coinm_contract;
+#[allow(dead_code)]
 mod binance_usdm_contract;
 mod binance_coinm_historical_stream;
 mod binance_spot_historical_stream;
