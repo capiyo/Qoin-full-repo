@@ -1790,6 +1790,7 @@ pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
         frame.state.last_price = frame.state.last_price.map(native_price);
         frame.state.last_mark_price = frame.state.last_mark_price.map(native_price);
         frame.state.basis_bps = frame.state.basis_bps.map(|value| -value);
+        frame.state.funding_rate = frame.state.funding_rate.map(|value| -value);
         frame.decision.action = match frame.decision.action.as_str() {
             "buy" => "sell".to_owned(),
             "sell" => "buy".to_owned(),
