@@ -2168,6 +2168,134 @@ pub(crate) async fn connect_exness_credentials(
         "message":"Exness credentials validated and stored encrypted for this Funspot account. Trading remains subject to separate funding and live-execution gates."})))
 }
 
+
+#[derive(Debug, Deserialize)]
+struct BinanceSpotCredentialConnectRequest {
+    sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
+}
+
+/// Validate a user's Binance Spot API key against Binance, then store only the
+/// browser-sealed envelope. The account ID is a one-way key fingerprint because
+/// Binance's Spot account endpoint does not expose a stable account identifier.
+pub(crate) async fn connect_binance_spot_credentials(
+    State(state): State<crate::models::AppState>,
+    headers: HeaderMap,
+    Json(request): Json<BinanceSpotCredentialConnectRequest>,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(_) => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+    };
+    if ensure_user_record(&state.users, &owner_uid).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Funspot account is unavailable"})));
+    }
+    if let Err(error) = crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+    }
+    let mut payload = match crate::broker_credentials::decrypt_exness_credentials(&request.sealed_credentials) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"encrypted Binance credentials could not be opened"}))),
+    };
+    if payload.api_key.trim().is_empty() || payload.api_secret.trim().is_empty()
+        || payload.api_key.len() > 256 || payload.api_secret.len() > 512
+        || !payload.api_key.is_ascii() || !payload.api_secret.is_ascii()
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid Binance API key and secret are required"})));
+    }
+    use hmac::{Hmac, Mac};
+    let timestamp = chrono::Utc::now().timestamp_millis();
+    let query = format!("timestamp={timestamp}&recvWindow=5000");
+    let mut mac = match Hmac::<Sha256>::new_from_slice(payload.api_secret.as_bytes()) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"Binance API secret is invalid"}))),
+    };
+    mac.update(query.as_bytes());
+    let signature = hex::encode(mac.finalize().into_bytes());
+    let url = format!("https://api.binance.com/api/v3/account?{query}&signature={signature}");
+    let client = match reqwest::Client::builder()
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Binance validation client is unavailable"}))),
+    };
+    let response = match client.get(url).header("X-MBX-APIKEY", &payload.api_key).send().await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Binance credential validation request failed"}))),
+    };
+    if !response.status().is_success() {
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Binance rejected the API key, secret, IP restrictions, or account permissions"})));
+    }
+    let account: Value = match response.json().await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Binance returned an invalid account response"}))),
+    };
+    if account.get("canTrade").and_then(Value::as_bool) != Some(true) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Binance API key does not have Spot trading permission"})));
+    }
+    if account.get("permissions").and_then(Value::as_array).is_some_and(|permissions| {
+        !permissions.iter().any(|permission| permission.as_str().is_some_and(|value| value.eq_ignore_ascii_case("SPOT")))
+    }) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Binance API key is not permitted to trade Spot markets"})));
+    }
+    let fingerprint = hex::encode(Sha256::digest(payload.api_key.as_bytes()));
+    let account_id = format!("spot_{}", &fingerprint[..24]);
+    payload.account_id = account_id.clone();
+
+    let accounts = state.broker_accounts.clone();
+    let existing = match accounts.find_one(doc!{"broker_id":"binance_spot","account_id":&account_id}, None).await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Binance account ownership lookup is unavailable"}))),
+    };
+    if existing.as_ref().is_some_and(|record| record.get_str("owner_uid").ok().is_some_and(|uid| uid != owner_uid)) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"this Binance API key is already linked to another Funspot user"})));
+    }
+    let envelope = match mongodb::bson::to_document(&request.sealed_credentials) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"encrypted credentials could not be stored"}))),
+    };
+    let now = mongodb::bson::DateTime::now();
+    let connections = state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let connection_record = doc!{
+        "owner_uid":&owner_uid, "broker_id":"binance_spot", "account_id":&account_id,
+        "status":"active", "credential_version":1, "encryption_algorithm":"RSA-OAEP-256+A256GCM",
+        "sealed_envelope":envelope, "validated_at":now, "updated_at":now
+    };
+    if connections.update_one(
+        doc!{"owner_uid":&owner_uid,"broker_id":"binance_spot","account_id":&account_id},
+        doc!{"$set":connection_record},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"encrypted Binance credentials could not be saved"})));
+    }
+    let account_record = doc!{
+        "owner_uid":&owner_uid, "broker_id":"binance_spot", "account_id":&account_id,
+        "account_name":"Binance Spot", "account_type":"live", "base_currency":"USDT",
+        "status":"active", "trading_enabled":false, "credential_connection":"owner_encrypted",
+        "updated_at":now
+    };
+    if accounts.update_one(
+        doc!{"broker_id":"binance_spot","account_id":&account_id},
+        doc!{"$set":account_record},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.is_err() {
+        let _ = connections.update_one(
+            doc!{"owner_uid":&owner_uid,"broker_id":"binance_spot","account_id":&account_id},
+            doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}}, None,
+        ).await;
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Binance account mapping failed; credential connection was revoked"})));
+    }
+    (StatusCode::OK, Json(serde_json::json!({
+        "connected":true, "broker_id":"binance_spot", "account_id":account_id,
+        "account_name":"Binance Spot", "account_type":"live", "base_currency":"USDT",
+        "trading_enabled":false,
+        "message":"Binance Spot credentials validated and stored encrypted. Trading remains disabled pending separate risk and execution verification."
+    })))
+}
+
 pub(crate) async fn disconnect_exness_credentials(
     State(state):State<crate::models::AppState>,headers:HeaderMap,
 )->impl IntoResponse{
