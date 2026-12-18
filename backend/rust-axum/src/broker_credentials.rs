@@ -120,6 +120,70 @@ pub(crate) fn decrypt_exness_credentials(
     decoded
 }
 
+
+/// Resolve credentials only for the authenticated owner and the exact linked provider
+/// account. This is the common vault read path used by execution adapters; it never
+/// falls back to deployment-wide credentials.
+pub(crate) async fn load_user_credentials(
+    database: &mongodb::Database,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+) -> Result<UserBrokerCredentials, String> {
+    if owner_uid.trim().is_empty()
+        || account_id.trim().is_empty()
+        || broker_id.is_empty()
+        || broker_id.len() > 48
+        || !broker_id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    {
+        return Err("broker account identity is invalid".into());
+    }
+
+    let accounts = database.collection::<mongodb::bson::Document>("broker_accounts");
+    let mapping = accounts.find_one(
+        mongodb::bson::doc! {
+            "owner_uid": owner_uid,
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "status": "active",
+        },
+        None,
+    ).await.map_err(|_| "broker account ownership lookup is unavailable".to_string())?
+        .ok_or_else(|| "broker account is not linked to this user".to_string())?;
+
+    let owners = accounts.count_documents(
+        mongodb::bson::doc! {
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "status": "active",
+        },
+        None,
+    ).await.map_err(|_| "broker account ownership check is unavailable".to_string())?;
+    if owners != 1 {
+        return Err("broker account ownership is ambiguous".into());
+    }
+
+    let connections = database.collection::<mongodb::bson::Document>("broker_connections");
+    let connection = connections.find_one(
+        mongodb::bson::doc! {
+            "owner_uid": owner_uid,
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "status": "active",
+        },
+        None,
+    ).await.map_err(|_| "broker credential lookup is unavailable".to_string())?
+        .ok_or_else(|| "validated broker credentials are not connected".to_string())?;
+
+    let envelope_document = connection.get_document("sealed_envelope")
+        .map_err(|_| "stored broker credential envelope is invalid".to_string())?
+        .clone();
+    let envelope = mongodb::bson::from_document::<SealedCredentialEnvelope>(envelope_document)
+        .map_err(|_| "stored broker credential envelope is invalid".to_string())?;
+    validate_envelope_shape(&envelope)?;
+    decrypt_user_credentials(&envelope)
+}
+
 pub(crate) fn validate_envelope_shape(envelope: &SealedCredentialEnvelope) -> Result<(), String> {
     if envelope.version != 1 || envelope.wrapped_key.is_empty()
         || envelope.nonce.is_empty() || envelope.ciphertext.is_empty()
