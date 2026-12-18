@@ -76,16 +76,15 @@ impl BinanceSpotBrokerAdapter {
     }
 
     async fn authorize_account(&self, owner_uid: &str, account_id: &str) -> Result<String, ContractError> {
-        let configured = self.credentials.credentials("binance_spot")
-            .ok_or_else(|| ContractError::InvalidAccount("Binance Spot API credentials are not configured".into()))?;
-        // One API-key pair represents one Binance Spot account. Refuse to alias
-        // the same key across multiple account IDs because Binance's account
-        // endpoint does not return an account ID that could disambiguate them.
-        if configured.account_ids().len() != 1
-            || !self.credentials.account_authorized("binance_spot", account_id)
+        let user_credentials = crate::broker_credentials::load_user_credentials(
+            &self.database, owner_uid, "binance_spot", account_id,
+        ).await.map_err(ContractError::InvalidAccount)?;
+        if user_credentials.account_id != account_id
+            || user_credentials.api_key.trim().is_empty()
+            || user_credentials.api_secret.trim().is_empty()
         {
             return Err(ContractError::InvalidAccount(
-                "Binance Spot requires one uniquely allowlisted account ID for its configured API-key pair".into(),
+                "Linked Binance Spot credentials do not match this account or are incomplete".into(),
             ));
         }
         let cache_key = (owner_uid.to_owned(), account_id.to_owned());
@@ -146,13 +145,17 @@ impl BinanceSpotBrokerAdapter {
             .map_err(|_| ContractError::Broker("Binance Spot returned malformed market data".into()))
     }
 
-    async fn signed_get(&self, path: &str) -> Result<serde_json::Value, ContractError> {
+    async fn signed_get(&self, owner_uid: &str, account_id: &str, path: &str) -> Result<serde_json::Value, ContractError> {
         use hmac::{Hmac, Mac};
         use sha2::Sha256;
-        let credentials = self.credentials.credentials("binance_spot")
-            .ok_or_else(|| ContractError::InvalidAccount("Binance Spot API credentials are not configured".into()))?;
-        let api_key = credentials.api_key().ok_or_else(|| ContractError::InvalidAccount("Binance Spot API key is missing".into()))?;
-        let api_secret = credentials.api_secret().ok_or_else(|| ContractError::InvalidAccount("Binance Spot API secret is missing".into()))?;
+        let credentials = crate::broker_credentials::load_user_credentials(
+            &self.database, owner_uid, "binance_spot", account_id,
+        ).await.map_err(ContractError::InvalidAccount)?;
+        if credentials.account_id != account_id || credentials.api_key.trim().is_empty() || credentials.api_secret.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("Linked Binance Spot credentials are incomplete or mismatched".into()));
+        }
+        let api_key = credentials.api_key.as_str();
+        let api_secret = credentials.api_secret.as_str();
         let timestamp = chrono::Utc::now().timestamp_millis();
         let query = format!("timestamp={timestamp}&recvWindow=5000");
         let mut mac = Hmac::<Sha256>::new_from_slice(api_secret.as_bytes())
@@ -168,8 +171,8 @@ impl BinanceSpotBrokerAdapter {
         response.json().await.map_err(|_| ContractError::Broker("Binance Spot account response was malformed".into()))
     }
 
-    async fn verify_trading_account(&self) -> Result<(), ContractError> {
-        let payload = self.signed_get("/api/v3/account").await?;
+    async fn verify_trading_account(&self, owner_uid: &str, account_id: &str) -> Result<(), ContractError> {
+        let payload = self.signed_get(owner_uid, account_id, "/api/v3/account").await?;
         if payload.get("canTrade").and_then(serde_json::Value::as_bool) != Some(true) {
             return Err(ContractError::InvalidAccount("Binance Spot API key does not have trading permission".into()));
         }
@@ -386,7 +389,7 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
 
     async fn discover_instruments(&self, owner_uid: &str, account_id: &str) -> Result<Vec<String>, ContractError> {
         let account_currency = self.authorize_account(owner_uid, account_id).await?;
-        self.verify_trading_account().await?;
+        self.verify_trading_account(owner_uid, account_id).await?;
         let payload = self.get_json("/api/v3/exchangeInfo", &[]).await?;
         Self::eligible_symbols(&payload, &account_currency)
     }
