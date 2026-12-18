@@ -140,7 +140,7 @@ pub(crate) async fn load_user_credentials(
     }
 
     let accounts = database.collection::<mongodb::bson::Document>("broker_accounts");
-    let mapping = accounts.find_one(
+    let _mapping = accounts.find_one(
         mongodb::bson::doc! {
             "owner_uid": owner_uid,
             "broker_id": broker_id,
