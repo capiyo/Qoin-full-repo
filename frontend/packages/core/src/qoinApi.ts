@@ -1363,11 +1363,21 @@ export type QoinExnessStatePacedBacktestRequest = {
   initial_capital?: number; fee_bps?: number; slippage_bps?: number;
   latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
 };
-/** Fetches bounded Exness Forex candle pages on demand, then runs state-paced decisions and simulated fills. */
-export function runQoinExnessStatePacedBacktest(input: QoinExnessStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
-  return authenticatedQoinRequest("/api/v1/backtest/state-paced/exness-stream", {
-    method: "POST", body: JSON.stringify(input),
+/** Submit a provider-neutral historical replay request. The backend owns provider dispatch. */
+export function runQoinProviderStatePacedBacktest(
+  provider: string,
+  request: Record<string, unknown>,
+): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
+  const normalizedProvider = provider.trim().toLowerCase();
+  if (!normalizedProvider) return Promise.reject(new Error("A historical provider is required."));
+  return authenticatedQoinRequest("/api/v1/backtest/run", {
+    method: "POST", body: JSON.stringify({ ...request, provider: normalizedProvider }),
   });
+}
+
+/** Exness request shaping stays provider-specific; transport is shared. */
+export function runQoinExnessStatePacedBacktest(input: QoinExnessStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
+  return runQoinProviderStatePacedBacktest("exness", input as unknown as Record<string, unknown>);
 }
 
 export type QoinBinanceUsdMStatePacedBacktestRequest = {
@@ -1375,11 +1385,9 @@ export type QoinBinanceUsdMStatePacedBacktestRequest = {
   initial_capital?: number; fee_bps?: number; slippage_bps?: number;
   latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
 };
-/** Streams Binance USD-M aggregate trades for derivatives backtests without Mongo history writes. */
+/** Streams Binance USD-M aggregate trades without writing raw history to MongoDB. */
 export function runQoinBinanceUsdMStatePacedBacktest(input: QoinBinanceUsdMStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
-  return authenticatedQoinRequest("/api/v1/backtest/state-paced/binance-usdm-stream", {
-    method: "POST", body: JSON.stringify(input),
-  });
+  return runQoinProviderStatePacedBacktest("binance_usdm", input as unknown as Record<string, unknown>);
 }
 
 /** Binance Spot uses the same state-paced decisions with fully funded long-only cash execution. */
