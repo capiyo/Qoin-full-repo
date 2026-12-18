@@ -1,1 +1,4 @@
-//! Binance USD-M derivatives provider.\npub mod broker_adapter;\npub mod config;\npub mod historical_stream;\n
+//! Binance USD-M derivatives provider.
+pub mod broker_adapter;
+pub mod config;
+pub mod historical_stream;
