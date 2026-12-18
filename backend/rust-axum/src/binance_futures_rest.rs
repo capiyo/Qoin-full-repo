@@ -71,7 +71,8 @@ fn validate_wallet(state: FuturesWalletState) -> Result<FuturesWalletState, Stri
 /// callers must inspect multiAssetsMargin before treating the account as one
 /// settlement currency.
 pub(crate) fn parse_usdm_wallet(payload: &Value) -> Result<FuturesWalletState, String> {
-    let multi_asset = payload.get("multiAssetsMargin").and_then(Value::as_bool).unwrap_or(false);
+    let multi_asset = payload.get("multiAssetsMargin").and_then(Value::as_bool)
+        .ok_or_else(|| "Binance USD-M account omitted the multiAssetsMargin mode flag".to_string())?;
     if multi_asset {
         return Err("Binance USD-M multi-assets margin cannot be represented as one settlement currency".into());
     }
