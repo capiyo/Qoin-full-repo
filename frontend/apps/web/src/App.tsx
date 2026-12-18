@@ -421,6 +421,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:QoinStatePacedExecutionSummary})|null>(null);
+  const executionCurrency=result?.execution?.settlement_currency||result?.execution?.initial_capital_currency||"";
   const [session,setSession]=useState<QoinBacktestSession|null>(null);
   const [sessionError,setSessionError]=useState("");
   const [sessionClockNow,setSessionClockNow]=useState(()=>Date.now());
@@ -579,7 +580,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         return <li key={index} data-state={item?.status|| (session.checkpoint_index>index?"evaluated":"pending")}>
           <span>{formatSessionTime(session.duration_ms*(index+1)/session.checkpoint_count)}</span>
           <strong>{item?.status==="evaluated"?"Evaluated":item?.status||"Pending"}</strong>
-          {item?<small>{item.events_processed??0} events · {item.simulated_fills??0} simulated fills{item.net_pnl===undefined?"":` · P/L ${item.net_pnl.toFixed(2)}`}</small>:null}
+          {item?<small>{item.events_processed??0} events · {item.simulated_fills??0} simulated fills{item.net_pnl===undefined?"":` · P/L ${item.net_pnl.toFixed(2)}${executionCurrency?` ${executionCurrency}`:""}`}</small>:null}
           {item?.error?<small>{item.error}</small>:null}
         </li>;
       })}</ol>
@@ -598,18 +599,18 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       </tbody></table></div>
       {result.execution?<div className="backtest-metrics">
         <div><span>Simulated fills</span><strong>{result.execution.fills_total.toLocaleString()}</strong></div>
-        <div><span>Final equity</span><strong>{result.execution.final_equity.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
-        <div><span>Net P/L</span><strong>{result.execution.net_pnl.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
+        <div><span>Final equity{executionCurrency?` (${executionCurrency})`:""}</span><strong>{result.execution.final_equity.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
+        <div><span>Net P/L{executionCurrency?` (${executionCurrency})`:""}</span><strong>{result.execution.net_pnl.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
         <div><span>Net return</span><strong>{result.execution.net_return_pct.toFixed(2)}%</strong></div>
         <div><span>Maximum drawdown</span><strong>{result.execution.max_drawdown_pct.toFixed(2)}%</strong></div>
         <div><span>Completed trades</span><strong>{result.execution.trade_count}</strong></div>
         <div><span>Win rate</span><strong>{result.execution.win_rate_pct==null?"—":result.execution.win_rate_pct.toFixed(2)+"%"}</strong></div>
         <div><span>Profit factor</span><strong>{result.execution.profit_factor==null?"—":result.execution.profit_factor.toFixed(3)}</strong></div>
-        <div><span>Fees paid</span><strong>{result.execution.fees_paid.toFixed(2)}</strong></div>
-        <div><span>Slippage cost</span><strong>{result.execution.slippage_paid.toFixed(2)}</strong></div>
+        <div><span>Fees paid{executionCurrency?` (${executionCurrency})`:""}</span><strong>{result.execution.fees_paid.toFixed(2)}</strong></div>
+        <div><span>Slippage cost{executionCurrency?` (${executionCurrency})`:""}</span><strong>{result.execution.slippage_paid.toFixed(2)}</strong></div>
       </div>:null}
       {result.execution && equityCurve.length>1 ? <section className="backtest-equity-report" aria-label="Simulated equity curve">
-        <div className="backtest-progress-heading"><strong>Equity curve</strong><span>{equityCurve.length.toLocaleString()} observed points · virtual account</span></div>
+        <div className="backtest-progress-heading"><strong>Equity curve{executionCurrency?` (${executionCurrency})`:""}</strong><span>{equityCurve.length.toLocaleString()} observed points · virtual account</span></div>
         <svg viewBox="0 0 100 42" role="img" aria-label={`Equity from ${equityCurve[0].equity.toFixed(2)} to ${equityCurve[equityCurve.length-1].equity.toFixed(2)}`} preserveAspectRatio="none">
           <line x1="0" y1="38" x2="100" y2="38" stroke="currentColor" opacity=".18" strokeWidth=".5"/>
           <polyline points={equityPoints} fill="none" stroke="#F0B90B" strokeWidth="1.35" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round"/>
@@ -618,7 +619,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       </section>:null}
       {result.execution ? <section className="backtest-fill-report" aria-label="Simulated trade history">
         <div className="backtest-progress-heading"><strong>Simulated trade history</strong><span>{result.execution.fills_total.toLocaleString()} fills{result.execution.fills_truncated?" · displayed history is truncated":""}</span></div>
-        {executionFills.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Time</th><th>Side</th><th>Price</th><th>Quantity</th><th>Fee</th><th>Slippage</th><th>Realized P/L</th><th>Equity after</th></tr></thead><tbody>
+        {executionFills.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Time</th><th>Side</th><th>Price</th><th>Quantity</th><th>Fee{executionCurrency?` (${executionCurrency})`:""}</th><th>Slippage{executionCurrency?` (${executionCurrency})`:""}</th><th>Realized P/L{executionCurrency?` (${executionCurrency})`:""}</th><th>Equity after{executionCurrency?` (${executionCurrency})`:""}</th></tr></thead><tbody>
           {executionFills.slice(-100).map((fill,index)=><tr key={String(fill.order_id??fill.event_id??index)+"-"+index}>
             <td>{Number.isFinite(Number(fill.ts_ms))?new Date(Number(fill.ts_ms)).toLocaleString():"—"}</td>
             <td>{String(fill.action??"—")}</td>
