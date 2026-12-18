@@ -1821,7 +1821,7 @@ pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
         "Inverse COIN-M accounting: each contract has {contract_size_quote} quote-currency face value; native price P is simulated as 1/P and contract quantity Q as Q*face_value. This yields signed base-coin P&L Q*C*(1/entry_price - 1/exit_price) for longs and the inverse for shorts."
     ));
     result.assumptions.push(
-        "Initial capital, equity, realized/unrealized P&L, fees, slippage, market impact and funding cashflows are denominated in the verified COIN-M margin/settlement asset. Fill quantities are native contracts; fill prices are native quote-per-base prices.".into()
+        "Initial capital, equity, realized/unrealized P&L, fees, slippage, market impact and funding cashflows are denominated in the verified COIN-M margin/settlement asset. Fill quantities are native contracts rounded down to Binance LOT_SIZE step; fill prices are native quote-per-base prices.".into()
     );
     result.assumptions.push(
         "COIN-M funding cashflow is -signed_contracts * contract_face_value / mark_price * funding_rate in the settlement coin. Funding is applied only when a funding event has a valid contemporaneous mark price.".into()
