@@ -2037,9 +2037,12 @@ pub(crate) async fn list_broker_credentials(
         Ok(cursor)=>cursor,Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker connection list is unavailable"}))),
     };
     let mut items=Vec::new();
-    while let Some(record)=match futures_util::TryStreamExt::try_next(&mut cursor).await {
-        Ok(value)=>value,Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker connection list could not be read"}))),
-    } {
+    loop {
+        let record=match futures_util::TryStreamExt::try_next(&mut cursor).await {
+            Ok(Some(value))=>value,
+            Ok(None)=>break,
+            Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker connection list could not be read"}))),
+        };
         items.push(serde_json::json!({
             "broker_id":record.get_str("broker_id").unwrap_or(""),
             "account_id":record.get_str("account_id").unwrap_or(""),
@@ -2069,7 +2072,7 @@ pub(crate) async fn disconnect_broker_credentials(
     if let Some(account_id)=request.account_id.as_deref(){filter.insert("account_id",account_id);}
     let now=mongodb::bson::DateTime::now();
     let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
-    let revoked=match connections.update_many(filter.clone(),doc!{"$set":{"status":"revoked","updated_at":now}},None).await {
+    let revoked=match connections.update_many(filter.clone(),doc!{"$set":{"status":"revoked","updated_at":now.clone()}},None).await {
         Ok(result)=>result.modified_count,Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker credentials could not be revoked"}))),
     };
     let mappings=match state.broker_accounts.update_many(filter,doc!{"$set":{"status":"revoked","trading_enabled":false,"updated_at":now}},None).await {
