@@ -897,11 +897,21 @@ int main() {
     // Owner-scoped persisted backtest run history and individual run retrieval.
     drogon::app().registerHandler("/api/v1/backtest/runs", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-        proxyGet(req, std::move(cb), "/internal/backtest/runs");
+        std::string path = "/internal/backtest/runs";
+        const auto symbol = req->getParameter("symbol");
+        const auto limit = req->getParameter("limit");
+        std::string query;
+        if (!symbol.empty()) query += "symbol=" + drogon::utils::urlEncode(symbol);
+        if (!limit.empty()) query += (query.empty() ? "" : "&") + std::string("limit=") + drogon::utils::urlEncode(limit);
+        if (!query.empty()) path += "?" + query;
+        proxyGet(req, std::move(cb), path);
     }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/backtest/runs/{1}", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId) {
-        proxyGet(req, std::move(cb), "/internal/backtest/runs/" + drogon::utils::urlEncode(runId));
+        std::string path = "/internal/backtest/runs/" + drogon::utils::urlEncode(runId);
+        const auto fillLimit = req->getParameter("fill_limit");
+        if (!fillLimit.empty()) path += "?fill_limit=" + drogon::utils::urlEncode(fillLimit);
+        proxyGet(req, std::move(cb), path);
     }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/calendar", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
