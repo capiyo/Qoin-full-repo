@@ -1654,6 +1654,142 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         "Trade fills use the observed trade price; book fills use ask for buys and bid for sells. Equity is marked to the latest trade or book midpoint. No forced liquidation or borrow cost model.".into(),
         "Results are a research simulation, not live or expected performance.".into()]})
 }
+
+/// Run the shared, fully tested execution engine in inverse-contract coordinates.
+///
+/// For a COIN-M contract with USD face value C, mapping price P to 1/P and
+/// quantity Q contracts to Q*C makes linear cash P&L equal inverse P&L in the
+/// margin coin. Long/short and funding directions are reversed in the mapped
+/// coordinate system. The resulting cash, fees, slippage and funding are all
+/// denominated in the settlement coin; returned prices/quantities are mapped
+/// back to native price and contract units.
+pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
+    events: Vec<ReplayEvent>,
+    decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
+    model_version: &str,
+    initial_capital_settlement_coin: f64,
+    contract_size_quote: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+) -> Result<ReplayResult, String> {
+    if !contract_size_quote.is_finite() || contract_size_quote <= 0.0 {
+        return Err("COIN-M contract face value must be finite and positive".into());
+    }
+    let mut inverse_events = Vec::with_capacity(events.len());
+    for mut event in events {
+        if event.venue != "binance_coinm" {
+            return Err("inverse-contract replay accepts Binance COIN-M events only".into());
+        }
+        let invert = |value: f64| -> Result<f64, String> {
+            if !value.is_finite() || value <= 0.0 {
+                return Err("COIN-M prices must be finite and positive".into());
+            }
+            Ok(1.0 / value)
+        };
+        event.price = event.price.map(invert).transpose()?;
+        let original_bid = event.bid;
+        let original_ask = event.ask;
+        event.bid = original_ask.map(invert).transpose()?;
+        event.ask = original_bid.map(invert).transpose()?;
+        event.size = event.size.map(|value| value * contract_size_quote);
+        let original_bid_size = event.bid_size;
+        event.bid_size = event.ask_size.map(|value| value * contract_size_quote);
+        event.ask_size = original_bid_size.map(|value| value * contract_size_quote);
+        event.side = event.side.map(|side| match side.as_str() {
+            "buy" => "sell".to_owned(),
+            "sell" => "buy".to_owned(),
+            _ => side,
+        });
+        event.funding_rate = event.funding_rate.map(|rate| -rate);
+        inverse_events.push(event);
+    }
+    let inverse_decisions = decisions.iter().cloned().map(|mut decision| {
+        decision.action = match decision.action.to_ascii_lowercase().as_str() {
+            "buy" => "sell".to_owned(),
+            "sell" => "buy".to_owned(),
+            other => other.to_owned(),
+        };
+        decision
+    }).collect::<Vec<_>>();
+    let mut result = replay_with_state_paced_decisions(
+        inverse_events,
+        &inverse_decisions,
+        model_version,
+        initial_capital_settlement_coin,
+        fee_bps,
+        slippage_bps,
+        latency_ms,
+        max_participation_rate,
+        market_impact_bps,
+    )?;
+
+    let native_price = |value: f64| if value > 0.0 { 1.0 / value } else { 0.0 };
+    for fill in &mut result.fills {
+        fill.price = native_price(fill.price);
+        fill.quantity /= contract_size_quote;
+        fill.target_quantity /= contract_size_quote;
+        fill.filled_quantity /= contract_size_quote;
+        fill.remaining_quantity /= contract_size_quote;
+        fill.action = match fill.action.as_str() {
+            "SELL_SHORT" => "BUY_OPEN".to_owned(),
+            "BUY_TO_COVER" => "SELL_CLOSE".to_owned(),
+            "BUY" => "SELL_OPEN".to_owned(),
+            "SELL" => "BUY_CLOSE".to_owned(),
+            other => other.to_owned(),
+        };
+    }
+    for point in &mut result.equity_curve {
+        point.mark_price = native_price(point.mark_price);
+    }
+    for frame in &mut result.frames {
+        frame.price = frame.price.map(native_price);
+        frame.state.last_price = frame.state.last_price.map(native_price);
+        frame.state.last_mark_price = frame.state.last_mark_price.map(native_price);
+        frame.state.basis_bps = frame.state.basis_bps.map(|value| -value);
+        frame.decision.action = match frame.decision.action.as_str() {
+            "buy" => "sell".to_owned(),
+            "sell" => "buy".to_owned(),
+            other => other.to_owned(),
+        };
+    }
+    if let Some(pending) = result.unfilled_pending_order.as_mut() {
+        pending.action = match pending.action.as_str() {
+            "buy" => "sell".to_owned(),
+            "sell" => "buy".to_owned(),
+            other => other.to_owned(),
+        };
+        pending.target_quantity = pending.target_quantity.map(|value| value / contract_size_quote);
+        pending.filled_quantity /= contract_size_quote;
+        pending.remaining_quantity = pending.remaining_quantity.map(|value| value / contract_size_quote);
+    }
+    if let Some(decision) = result.last_decision.as_mut() {
+        decision.action = match decision.action.as_str() {
+            "buy" => "sell".to_owned(),
+            "sell" => "buy".to_owned(),
+            other => other.to_owned(),
+        };
+    }
+    std::mem::swap(&mut result.buy_decisions, &mut result.sell_decisions);
+    result.turnover_quote = result.fills.iter().map(|fill| fill.quantity * contract_size_quote).sum();
+    result.strategy_key = "qoin-state-paced-binance-coinm-inverse".to_owned();
+    result.assumptions.push(format!(
+        "Inverse COIN-M accounting: each contract has {contract_size_quote} quote-currency face value; native price P is simulated as 1/P and contract quantity Q as Q*face_value. This yields signed base-coin P&L Q*C*(1/entry_price - 1/exit_price) for longs and the inverse for shorts."
+    ));
+    result.assumptions.push(
+        "Initial capital, equity, realized/unrealized P&L, fees, slippage, market impact and funding cashflows are denominated in the verified COIN-M margin/settlement asset. Fill quantities are native contracts; fill prices are native quote-per-base prices.".into()
+    );
+    result.assumptions.push(
+        "COIN-M funding cashflow is -signed_contracts * contract_face_value / mark_price * funding_rate in the settlement coin. Funding is applied only when a funding event has a valid contemporaneous mark price.".into()
+    );
+    result.assumptions.push(
+        "The simulation caps gross notional exposure at 1x current settlement-coin equity. Leverage tiers, initial/maintenance margin, liquidation fees, auto-deleveraging, delivery/expiry settlement and broker-specific margin rules are not modeled; this is a research simulation, not exchange-margin replication.".into()
+    );
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
