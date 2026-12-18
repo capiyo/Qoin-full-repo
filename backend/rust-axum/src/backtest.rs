@@ -1930,6 +1930,29 @@ mod coinm_inverse_tests {
     }
 
     #[test]
+    fn inverse_contract_fees_are_charged_in_base_coin() {
+        let events = vec![
+            trade("signal-buy-fee", 1_000, 10_000.0, "buy"),
+            trade("fill-buy-fee", 2_000, 10_000.0, "buy"),
+            trade("signal-sell-fee", 3_000, 11_000.0, "sell"),
+            trade("fill-sell-fee", 4_000, 11_000.0, "sell"),
+        ];
+        let result = replay_with_coinm_inverse_state_paced_decisions(
+            events,
+            &[
+                decision(1_000, "signal-buy-fee", "buy"),
+                decision(3_000, "signal-sell-fee", "sell"),
+            ],
+            "coinm-fee-test-v1", 1.0, 100.0,
+            10.0, 0.0, 0, 1.0, 0.0, 1.0,
+        ).expect("fee-bearing inverse replay should succeed");
+        let gross = 100.0 * 100.0 * (1.0 / 10_000.0 - 1.0 / 11_000.0);
+        let fees = 10_000.0 / 10_000.0 * 0.001 + 10_000.0 / 11_000.0 * 0.001;
+        assert!((result.fees_paid - fees).abs() < 1e-9);
+        assert!((result.net_pnl - (gross - fees)).abs() < 1e-9);
+    }
+
+    #[test]
     fn positive_funding_rate_debits_inverse_long_in_base_coin() {
         let events = vec![
             trade("signal-buy", 1_000, 10_000.0, "buy"),
