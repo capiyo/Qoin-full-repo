@@ -91,7 +91,11 @@ jobs:
         run: |
           SDKMANAGER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
           test -n "$SDKMANAGER"
+          # sdkmanager exits after accepting licenses; with pipefail enabled,
+          # the upstream yes process can report SIGPIPE and fail the job.
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses
+          set -o pipefail
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
       - name: Install workspace dependencies
         run: pnpm install --no-frozen-lockfile
