@@ -889,7 +889,7 @@ int main() {
     }, {drogon::Post});
 
     // Binance COIN-M historical stream replay.
-    drogon::app().registerHandler("/api/v1/backtest/state-paced/binance-coinm-stream", [](const drogon::HttpRequestPtr& req,
+    drogon::app().registerHandler("/api/v1/backtest/binance-coinm-stream", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/binance-coinm-stream");
     }, {drogon::Post});
