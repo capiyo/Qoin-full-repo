@@ -64,6 +64,53 @@ pub static PROVIDERS: &[ProviderDescriptor] = &[
 /// Publicly serializable historical provider catalogue. Capability metadata is
 /// sourced exclusively from the provider registry; unsupported providers remain
 /// visible with historical=false so clients can explain their availability.
+/// Provider-neutral historical replay entry point. The provider identifier is
+/// removed before deserializing the provider-specific request, so adapters retain
+/// their existing strict request contracts and validation.
+pub async fn run_backtest(
+    axum::extract::State(state): axum::extract::State<crate::models::AppState>,
+    headers: axum::http::HeaderMap,
+    axum::Json(mut input): axum::Json<serde_json::Value>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let provider = input.get("provider").and_then(serde_json::Value::as_str)
+        .map(str::trim).map(str::to_ascii_lowercase);
+    let Some(provider) = provider.filter(|value| !value.is_empty()) else {
+        return (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
+            "error":"provider is required and must identify a historical provider"
+        }))).into_response();
+    };
+    if !descriptor(&provider).is_some_and(|descriptor| descriptor.historical) {
+        return (axum::http::StatusCode::UNPROCESSABLE_ENTITY, axum::Json(serde_json::json!({
+            "error":"provider does not currently support historical backtesting",
+            "provider":provider
+        }))).into_response();
+    }
+    if let Some(object) = input.as_object_mut() { object.remove("provider"); }
+    match provider.as_str() {
+        "exness" => match serde_json::from_value::<crate::exness_api::ExnessStatePacedBacktestRequest>(input) {
+            Ok(request) => crate::exness_api::run_exness_state_paced_backtest(
+                axum::extract::State(state), headers, axum::Json(request),
+            ).await.into_response(),
+            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
+                "error":"invalid Exness backtest request", "details":error.to_string()
+            }))).into_response(),
+        },
+        "binance_usdm" => match serde_json::from_value::<crate::providers::binance_usdm::historical_stream::BinanceUsdMStatePacedBacktestRequest>(input) {
+            Ok(request) => crate::providers::binance_usdm::historical_stream::run_binance_usdm_state_paced_backtest(
+                axum::extract::State(state), headers, axum::Json(request),
+            ).await.into_response(),
+            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
+                "error":"invalid Binance USD-M backtest request", "details":error.to_string()
+            }))).into_response(),
+        },
+        _ => (axum::http::StatusCode::NOT_IMPLEMENTED, axum::Json(serde_json::json!({
+            "error":"historical provider is catalogued but has no executable replay adapter",
+            "provider":provider
+        }))).into_response(),
+    }
+}
+
 pub async fn backtest_catalogue() -> Json<serde_json::Value> {
     let providers: Vec<_> = PROVIDERS.iter().map(|provider| serde_json::json!({
         "id": provider.id,
