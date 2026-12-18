@@ -906,7 +906,7 @@ pub async fn preflight_risk_checked(
         )));
     }
     let capabilities = adapter.capabilities(owner_uid, &order.account_id, &order.instrument_id).await?;
-    validate_capabilities(&order, &capabilities, preflight.protective_stop_price.is_some())?
+    validate_capabilities(&order, &capabilities, preflight.protective_stop_price.is_some())?;
     let reference_price = order.margin_reference_price(&quote)?;
     let required_margin = adapter.required_margin_account_currency(owner_uid, &order, reference_price).await?;
     let risk = validate_portfolio_order(policy, &account, &instrument, &order, &RiskCheckInput {
