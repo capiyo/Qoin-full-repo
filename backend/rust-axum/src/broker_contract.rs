@@ -243,7 +243,7 @@ impl BrokerAccountSnapshot {
     pub fn validate(&self) -> Result<(), ContractError> {
         if self.broker_id.trim().is_empty() || self.account_id.trim().is_empty()
             || self.account_currency.trim().is_empty() || self.observed_at_ms <= 0
-            || !self.account_healthy || !self.trading_enabled
+            || !self.account_healthy
         {
             return Err(ContractError::InvalidAccount("account identity, currency and observation time are required".into()));
         }
@@ -615,6 +615,9 @@ pub fn validate_portfolio_order(
     input: &RiskCheckInput,
 ) -> Result<RiskApproval, ContractError> {
     account.validate()?;
+    if !account.trading_enabled {
+        return Err(ContractError::InvalidAccount("broker account is healthy and readable but trading is disabled".into()));
+    }
     order.validate(instrument)?;
     if account.broker_id != instrument.broker_id || order.account_id != account.account_id {
         return Err(ContractError::InvalidOrder("broker/account does not match selected instrument".into()));
