@@ -7,7 +7,7 @@
 use crate::{
     broker_contract::{
         AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities,
-        BrokerOrderReceipt, BrokerPositionSnapshot, BrokerQuote, ContractError,
+        BrokerOrderReceipt, BrokerExecutionReport, BrokerPositionSnapshot, BrokerQuote, ContractError,
         InstrumentSpec, NormalizedOrder, OrderSide, OrderType, QuantityUnit,
     },
     broker_env::BrokerEnvironment,
@@ -699,6 +699,103 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             Err(ContractError::Rejected(message)) if message.contains("-2013") || message.to_ascii_lowercase().contains("order does not exist") => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    async fn execution_reports(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        broker_order_id: &str,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<BrokerExecutionReport>, ContractError> {
+        self.authorize_account(owner_uid, account_id).await?;
+        if broker_order_id.trim().is_empty() || from_ms < 0 || to_ms < from_ms {
+            return Err(ContractError::InvalidOrder("Binance USD-M execution-history order ID or time range is invalid".into()));
+        }
+
+        // Binance userTrades is symbol-scoped. Resolve the order first rather
+        // than guessing a symbol or returning a partial account-wide history.
+        let order = self.signed_get("/fapi/v1/order", vec![
+            ("orderId".into(), broker_order_id.into()),
+        ]).await?;
+        let symbol = order.get("symbol").and_then(Value::as_str)
+            .ok_or_else(|| ContractError::Broker("Binance USD-M order lookup omitted its symbol".into()))?;
+        let order_id = order.get("orderId").and_then(Value::as_i64)
+            .map(|value| value.to_string())
+            .or_else(|| order.get("orderId").and_then(Value::as_str).map(str::to_owned))
+            .ok_or_else(|| ContractError::Broker("Binance USD-M order lookup omitted its order ID".into()))?;
+        if order_id != broker_order_id {
+            return Err(ContractError::Broker("Binance USD-M order lookup returned a different order".into()));
+        }
+
+        let mut from_id: Option<i64> = None;
+        let mut cumulative = Decimal::ZERO;
+        let mut reports = Vec::new();
+        // Bound provider pagination. Hitting the bound is not treated as a
+        // complete history; callers must not reconcile from truncated fills.
+        for page in 0..100 {
+            let mut params = vec![
+                ("symbol".into(), symbol.to_owned()),
+                ("orderId".into(), order_id.clone()),
+                ("limit".into(), "1000".into()),
+            ];
+            if let Some(id) = from_id {
+                params.push(("fromId".into(), id.to_string()));
+            }
+            let payload = self.signed_get("/fapi/v1/userTrades", params).await?;
+            let rows = payload.as_array()
+                .ok_or_else(|| ContractError::Broker("Binance USD-M userTrades response was malformed".into()))?;
+            for row in rows {
+                let row_order_id = row.get("orderId").and_then(Value::as_i64)
+                    .map(|value| value.to_string())
+                    .or_else(|| row.get("orderId").and_then(Value::as_str).map(str::to_owned))
+                    .ok_or_else(|| ContractError::Broker("Binance USD-M trade omitted orderId".into()))?;
+                if row_order_id != order_id { continue; }
+                let trade_id = row.get("id").and_then(Value::as_i64)
+                    .ok_or_else(|| ContractError::Broker("Binance USD-M trade omitted its execution ID".into()))?;
+                let quantity = Self::decimal(row.get("qty"), "trade qty")?;
+                let price = Self::decimal(row.get("price"), "trade price")?;
+                let fee = Self::decimal(row.get("commission"), "trade commission")?;
+                let event_time = row.get("time").and_then(Value::as_i64)
+                    .ok_or_else(|| ContractError::Broker("Binance USD-M trade omitted its event time".into()))?;
+                if quantity <= Decimal::ZERO || price <= Decimal::ZERO || fee < Decimal::ZERO || event_time <= 0 {
+                    return Err(ContractError::Broker("Binance USD-M returned an invalid execution fill".into()));
+                }
+                cumulative = cumulative.checked_add(quantity)
+                    .ok_or_else(|| ContractError::Broker("Binance USD-M cumulative fill quantity overflow".into()))?;
+                if event_time >= from_ms && event_time <= to_ms {
+                    let fee_currency = row.get("commissionAsset").and_then(Value::as_str)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned);
+                    reports.push(BrokerExecutionReport {
+                        broker_id: "binance_usdm".into(),
+                        account_id: account_id.into(),
+                        broker_order_id: order_id.clone(),
+                        execution_id: trade_id.to_string(),
+                        cumulative_quantity: cumulative,
+                        last_fill_quantity: quantity,
+                        last_fill_price: price,
+                        fee_amount: Some(fee),
+                        fee_currency,
+                        event_time_ms: event_time,
+                    });
+                }
+            }
+            if rows.len() < 1000 { return Ok(reports); }
+            let last_id = rows.last().and_then(|row| row.get("id")).and_then(Value::as_i64)
+                .ok_or_else(|| ContractError::Broker("Binance USD-M full execution page omitted its final trade ID".into()))?;
+            let next = last_id.checked_add(1)
+                .ok_or_else(|| ContractError::Broker("Binance USD-M trade pagination overflow".into()))?;
+            if from_id.is_some_and(|previous| next <= previous) {
+                return Err(ContractError::Broker("Binance USD-M trade pagination did not advance".into()));
+            }
+            from_id = Some(next);
+            if page == 99 {
+                return Err(ContractError::Unsupported("Binance USD-M execution history exceeds the safe pagination limit; refusing an incomplete reconciliation".into()));
+            }
+        }
+        Err(ContractError::Unsupported("Binance USD-M execution history could not be proven complete".into()))
     }
 
     async fn order_status(
