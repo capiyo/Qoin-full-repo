@@ -1762,3 +1762,56 @@ export function getQoinMarketHorizons(symbol: string, venueId: string, minEvents
   const query = "symbol=" + encodeURIComponent(symbol) + "&venue_id=" + encodeURIComponent(venueId) + "&min_events=" + String(minEvents);
   return request<QoinMarketHorizonsResponse>("/api/v1/market-horizons?" + query);
 }
+
+
+export type QoinBinanceSpotCredentialInput = {
+  api_key: string;
+  api_secret: string;
+  account_id: string;
+};
+
+/** Encrypts Binance Spot credentials in-browser and links them to the signed-in user. */
+export async function connectQoinBinanceSpotAccount(input: QoinBinanceSpotCredentialInput): Promise<{
+  connected: boolean;
+  broker_id: "binance_spot";
+  account_id: string;
+  account_type: string;
+  base_currency: string;
+  trading_enabled: boolean;
+}> {
+  if (!globalThis.crypto?.subtle || !globalThis.crypto.getRandomValues) {
+    throw new Error("This browser does not support secure broker credential encryption. Use an up-to-date browser.");
+  }
+  const publicKey = await authenticatedQoinRequest<QoinCredentialPublicKey>("/api/v1/broker-credentials/public-key");
+  if (publicKey.version !== 1 || publicKey.algorithm !== "RSA-OAEP-256+A256GCM") {
+    throw new Error("The secure broker connection protocol is not supported by this server.");
+  }
+  const pemBody = publicKey.public_key_pem.replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----|\\s/g, "");
+  const binary = atob(pemBody);
+  const spki = Uint8Array.from(binary, character => character.charCodeAt(0));
+  const rsaKey = await crypto.subtle.importKey("spki", spki, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+  const aesKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
+  const rawAesKey = new Uint8Array(await crypto.subtle.exportKey("raw", aesKey));
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = new TextEncoder().encode(JSON.stringify(input));
+  let ciphertext: Uint8Array;
+  let wrappedKey: Uint8Array;
+  try {
+    ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aesKey, plaintext));
+    wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsaKey, rawAesKey));
+  } finally {
+    rawAesKey.fill(0);
+    plaintext.fill(0);
+  }
+  const envelope: QoinSealedCredentialEnvelope = {
+    version: 1,
+    wrapped_key: credentialBase64(wrappedKey),
+    nonce: credentialBase64(nonce),
+    ciphertext: credentialBase64(ciphertext),
+  };
+  return authenticatedQoinRequest("/api/v1/broker-credentials/binance-spot", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sealed_credentials: envelope }),
+  });
+}
