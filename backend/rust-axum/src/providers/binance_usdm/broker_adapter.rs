@@ -503,12 +503,19 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         if account.get("canTrade").and_then(Value::as_bool) != Some(true) {
             return Err(ContractError::InvalidAccount("Binance USD-M API key does not have futures trading permission".into()));
         }
-        let asset = account.get("assets").and_then(Value::as_array)
-            .and_then(|items| items.iter().find(|item| item.get("asset").and_then(Value::as_str) == Some(currency.as_str())))
-            .ok_or_else(|| ContractError::Unsupported(format!("Binance USD-M account has no {currency} margin asset")))?;
-        let balance = Self::decimal(asset.get("walletBalance"), "walletBalance")?;
-        let equity = Self::decimal(asset.get("marginBalance"), "marginBalance")?;
-        let available_margin = Self::decimal(asset.get("availableBalance"), "availableBalance")?;
+        // The shared wallet parser rejects multi-assets margin and any
+        // account with multiple non-zero settlement assets. Do not silently
+        // select one wallet while ignoring collateral that affects equity.
+        let wallet = crate::binance_futures_rest::parse_usdm_wallet(&account)
+            .map_err(ContractError::InvalidAccount)?;
+        if !wallet.settlement_asset.eq_ignore_ascii_case(&currency) {
+            return Err(ContractError::InvalidAccount(
+                "Binance USD-M wallet settlement asset does not match the linked account currency".into(),
+            ));
+        }
+        let balance = wallet.wallet_balance;
+        let equity = wallet.margin_balance;
+        let available_margin = wallet.available_balance;
         let positions = account.get("positions").and_then(Value::as_array).cloned().unwrap_or_default();
         let mut gross_exposure = Decimal::ZERO;
         let mut daily_unrealized = Decimal::ZERO;
