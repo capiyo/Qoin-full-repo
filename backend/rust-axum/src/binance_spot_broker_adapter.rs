@@ -44,7 +44,6 @@ pub struct BinanceSpotBrokerAdapter {
     credentials: Arc<BrokerEnvironment>,
     base_url: String,
     quote_cache: BinanceSpotQuoteCache,
-    account_cache: Arc<tokio::sync::RwLock<HashMap<(String, String), (String, i64)>>>,
     streams: Arc<tokio::sync::Mutex<HashMap<(String, String), BinanceSpotStreamTask>>>,
 }
 
@@ -70,7 +69,6 @@ impl BinanceSpotBrokerAdapter {
         Ok(Self {
             http, database, credentials, base_url,
             quote_cache: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
-            account_cache: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
             streams: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         })
     }
@@ -87,8 +85,6 @@ impl BinanceSpotBrokerAdapter {
                 "Linked Binance Spot credentials do not match this account or are incomplete".into(),
             ));
         }
-        let cache_key = (owner_uid.to_owned(), account_id.to_owned());
-        let now_ms = chrono::Utc::now().timestamp_millis();
         let accounts = self.database.collection::<mongodb::bson::Document>("broker_accounts");
         let linked = accounts.find_one(mongodb::bson::doc! {
             "owner_uid": owner_uid, "broker_id": "binance_spot", "account_id": account_id,
@@ -111,9 +107,6 @@ impl BinanceSpotBrokerAdapter {
         {
             return Err(ContractError::InvalidAccount("Binance Spot account valuation currency is invalid".into()));
         }
-        // Validate the current MongoDB mapping on every call before consulting
-        // any cache; a revoked trading flag must take effect immediately.
-        self.account_cache.write().await.insert(cache_key, (currency.clone(), now_ms));
         Ok(currency)
     }
 
