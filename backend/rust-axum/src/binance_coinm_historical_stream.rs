@@ -659,6 +659,8 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
             "margin_model":"1x gross notional cap measured against settlement-coin equity; exchange leverage tiers, maintenance margin, liquidation and ADL are not modeled",
             "price_tick_size":spec.tick_size,
             "quantity_step":spec.quantity_step,
+            "quantity_step_enforced":true,
+            "quantity_rounding":"fills and target sizes are rounded down to the exchange LOT_SIZE step",
             "live_orders_submitted":false
         }));
     }
