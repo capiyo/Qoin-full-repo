@@ -1420,6 +1420,23 @@ export async function cancelQoinBacktestSession(sessionId:string):Promise<{sessi
   return authenticatedQoinRequest("/api/v1/backtest/sessions/cancel",{method:"POST",body:JSON.stringify({session_id:sessionId})});
 }
 
+export type QoinBacktestRunHistory = {
+  runs: Array<Record<string, unknown>>;
+  count: number;
+};
+export async function getQoinBacktestRuns(input: {symbol?: string; limit?: number} = {}): Promise<QoinBacktestRunHistory> {
+  const query = new URLSearchParams();
+  if (input.symbol) query.set("symbol", input.symbol);
+  if (input.limit !== undefined) query.set("limit", String(input.limit));
+  const suffix = query.toString();
+  return authenticatedQoinRequest("/api/v1/backtest/runs" + (suffix ? "?" + suffix : ""));
+}
+export async function getQoinBacktestRun(runId: string, fillLimit = 1_000): Promise<Record<string, unknown>> {
+  if (!runId.trim()) throw new Error("A backtest run ID is required.");
+  const query = new URLSearchParams({fill_limit: String(fillLimit)});
+  return authenticatedQoinRequest("/api/v1/backtest/runs/" + encodeURIComponent(runId) + "?" + query.toString());
+}
+
 export type QoinDatasetManifest = {
   dataset_version: string; symbol: string; venue: string;
   from_ts_ms: number; to_ts_ms: number; event_count: number; invalid_event_count: number;
