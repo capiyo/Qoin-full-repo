@@ -18,24 +18,52 @@ pub(crate) struct SealedCredentialEnvelope {
     pub(crate) ciphertext: String,
 }
 
+/// Provider-neutral decrypted credential payload. Provider handlers validate the fields
+/// they require. Defaults preserve compatibility with the existing Exness payload while
+/// allowing API-key, token/passphrase and private-key providers to share one vault format.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ExnessUserCredentials {
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct UserBrokerCredentials {
     pub(crate) api_key: String,
-    pub(crate) private_signing_key: String,
+    pub(crate) api_secret: String,
+    pub(crate) api_token: String,
+    pub(crate) passphrase: String,
     pub(crate) account_id: String,
+    pub(crate) private_signing_key: String,
     pub(crate) trader_gateway: String,
     pub(crate) payments_api_host: String,
 }
-impl Drop for ExnessUserCredentials {
+
+impl Default for UserBrokerCredentials {
+    fn default() -> Self {
+        Self {
+            api_key: String::new(),
+            api_secret: String::new(),
+            api_token: String::new(),
+            passphrase: String::new(),
+            account_id: String::new(),
+            private_signing_key: String::new(),
+            trader_gateway: String::new(),
+            payments_api_host: String::new(),
+        }
+    }
+}
+
+impl Drop for UserBrokerCredentials {
     fn drop(&mut self) {
         self.api_key.zeroize();
-        self.private_signing_key.zeroize();
+        self.api_secret.zeroize();
+        self.api_token.zeroize();
+        self.passphrase.zeroize();
         self.account_id.zeroize();
+        self.private_signing_key.zeroize();
         self.trader_gateway.zeroize();
         self.payments_api_host.zeroize();
     }
 }
+
+/// Compatibility alias for existing Exness call sites.
+pub(crate) type ExnessUserCredentials = UserBrokerCredentials;
 
 fn private_key() -> Result<RsaPrivateKey, String> {
     let mut pem = std::env::var("QOIN_CREDENTIAL_SEAL_PRIVATE_KEY_PEM")
@@ -86,7 +114,7 @@ pub(crate) fn decrypt_exness_credentials(
     aes_key.zeroize();
     let mut plaintext = cipher.decrypt(Nonce::from_slice(&nonce_bytes), ciphertext.as_ref())
         .map_err(|_| "broker credentials could not be decrypted".to_string())?;
-    let decoded = serde_json::from_slice::<ExnessUserCredentials>(&plaintext)
+    let decoded = serde_json::from_slice::<UserBrokerCredentials>(&plaintext)
         .map_err(|_| "broker credential payload is invalid".to_string());
     plaintext.zeroize();
     decoded
@@ -118,4 +146,32 @@ mod tests {
         };
         assert!(validate_envelope_shape(&large).is_err());
     }
+    #[test]
+    fn provider_neutral_payload_accepts_binance_credentials() {
+        let credentials = serde_json::from_str::<UserBrokerCredentials>(
+            r#"{"api_key":"key","api_secret":"secret","account_id":"spot-123"}"#
+        ).unwrap();
+        assert_eq!(credentials.api_key, "key");
+        assert_eq!(credentials.api_secret, "secret");
+        assert_eq!(credentials.account_id, "spot-123");
+        assert!(credentials.private_signing_key.is_empty());
+    }
+
+    #[test]
+    fn provider_neutral_payload_keeps_exness_fields_compatible() {
+        let credentials = serde_json::from_str::<UserBrokerCredentials>(
+            r#"{"api_key":"key","private_signing_key":"signing","account_id":"123","trader_gateway":"https://gateway.example","payments_api_host":"https://payments.example"}"#
+        ).unwrap();
+        assert_eq!(credentials.private_signing_key, "signing");
+        assert_eq!(credentials.trader_gateway, "https://gateway.example");
+        assert!(credentials.api_secret.is_empty());
+    }
+
+    #[test]
+    fn provider_neutral_payload_rejects_unknown_fields() {
+        assert!(serde_json::from_str::<UserBrokerCredentials>(
+            r#"{"api_key":"key","unrecognized":"secret"}"#
+        ).is_err());
+    }
+
 }
