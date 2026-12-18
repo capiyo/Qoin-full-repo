@@ -37,7 +37,7 @@ const MULTI_ASSET: &[AssetClass] = &[AssetClass::Forex, AssetClass::Equity, Asse
 pub static PROVIDERS: &[ProviderDescriptor] = &[
     ProviderDescriptor { id: "binance_spot", display_name: "Binance Spot", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Aggregate trades"), historical_requires_account: false, live: false },
     ProviderDescriptor { id: "binance_usdm", display_name: "Binance USD-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Trade-level aggregate trades"), historical_requires_account: false, live: false },
-    ProviderDescriptor { id: "binance_coinm", display_name: "Binance COIN-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
+    ProviderDescriptor { id: "binance_coinm", display_name: "Binance COIN-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Inverse-contract aggregate trades with base-asset settlement"), historical_requires_account: false, live: false },
     ProviderDescriptor { id: "coinbase_advanced_trade", display_name: "Coinbase Advanced Trade", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "kraken_spot", display_name: "Kraken Spot", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "bybit", display_name: "Bybit", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
@@ -110,6 +110,14 @@ pub async fn run_backtest(
             ).await.into_response(),
             Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
                 "error":"invalid Binance Spot backtest request", "details":error.to_string()
+            }))).into_response(),
+        },
+        "binance_coinm" => match serde_json::from_value::<crate::binance_coinm_historical_stream::BinanceCoinMStatePacedBacktestRequest>(input) {
+            Ok(request) => crate::binance_coinm_historical_stream::run_binance_coinm_state_paced_backtest(
+                axum::extract::State(state), headers, axum::Json(request),
+            ).await.into_response(),
+            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
+                "error":"invalid Binance COIN-M backtest request", "details":error.to_string()
             }))).into_response(),
         },
         _ => (axum::http::StatusCode::NOT_IMPLEMENTED, axum::Json(serde_json::json!({
