@@ -13,6 +13,81 @@ const BINANCE_COINM_AGG_TRADES: &str = "https://dapi.binance.com/dapi/v1/aggTrad
 const BINANCE_COINM_FUNDING: &str = "https://dapi.binance.com/dapi/v1/fundingRate";
 const BINANCE_COINM_OPEN_INTEREST: &str = "https://dapi.binance.com/futures/data/openInterestHist";
 const BINANCE_COINM_MARK_PRICE_KLINES: &str = "https://dapi.binance.com/dapi/v1/markPriceKlines";
+const BINANCE_COINM_EXCHANGE_INFO: &str = "https://dapi.binance.com/dapi/v1/exchangeInfo";
+
+#[derive(Debug, Clone)]
+struct BinanceCoinMContractSpec {
+    contract_size_quote: rust_decimal::Decimal,
+    base_asset: String,
+    quote_asset: String,
+    margin_asset: String,
+    tick_size: rust_decimal::Decimal,
+    quantity_step: rust_decimal::Decimal,
+}
+
+async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoinMContractSpec, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "could not initialize Binance COIN-M instrument metadata client")?;
+    let response = client.get(BINANCE_COINM_EXCHANGE_INFO)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send().await.map_err(|error| format!("Binance COIN-M exchange metadata request failed: {error}"))?;
+    let status = response.status();
+    let bytes = response.bytes().await
+        .map_err(|error| format!("Binance COIN-M exchange metadata response failed: {error}"))?;
+    if bytes.len() > 12_000_000 {
+        return Err("Binance COIN-M exchange metadata exceeded the 12 MiB response limit".into());
+    }
+    if !status.is_success() {
+        return Err(format!("Binance COIN-M exchange metadata returned HTTP {}", status.as_u16()));
+    }
+    let payload: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "Binance COIN-M exchange metadata was not valid JSON")?;
+    let row = payload.get("symbols").and_then(Value::as_array)
+        .and_then(|rows| rows.iter().find(|row| row.get("symbol").and_then(Value::as_str) == Some(symbol)))
+        .ok_or_else(|| format!("Binance COIN-M does not list the requested contract {symbol}"))?;
+    if row.get("status").and_then(Value::as_str) != Some("TRADING")
+        || row.get("contractType").and_then(Value::as_str) != Some("PERPETUAL") {
+        return Err("only active Binance COIN-M perpetual contracts are supported by this backtest".into());
+    }
+    let text_field = |name: &str| row.get(name).and_then(Value::as_str)
+        .map(str::to_owned).ok_or_else(|| format!("Binance COIN-M metadata omitted {name}"));
+    let decimal_field = |raw: Option<&Value>, name: &str| -> Result<rust_decimal::Decimal, String> {
+        let value = raw.and_then(|value| value.as_str().map(str::to_owned)
+            .or_else(|| value.as_f64().map(|number| number.to_string())))
+            .ok_or_else(|| format!("Binance COIN-M metadata omitted {name}"))?;
+        value.parse::<rust_decimal::Decimal>()
+            .map_err(|_| format!("Binance COIN-M metadata contained invalid {name}"))
+    };
+    let contract_size_quote = decimal_field(row.get("contractSize"), "contractSize")?;
+    let base_asset = text_field("baseAsset")?;
+    let quote_asset = text_field("quoteAsset")?;
+    let margin_asset = text_field("marginAsset")?;
+    if margin_asset != base_asset {
+        return Err(format!(
+            "Binance COIN-M margin asset {margin_asset} does not match contract base asset {base_asset}; inverse settlement mapping is not verified"
+        ));
+    }
+    let filters = row.get("filters").and_then(Value::as_array)
+        .ok_or_else(|| "Binance COIN-M contract metadata omitted filters".to_owned())?;
+    let filter_decimal = |filter_type: &str, field: &str| -> Result<rust_decimal::Decimal, String> {
+        let filter = filters.iter().find(|filter| filter.get("filterType").and_then(Value::as_str) == Some(filter_type))
+            .ok_or_else(|| format!("Binance COIN-M contract omitted {filter_type}"))?;
+        decimal_field(filter.get(field), field)
+    };
+    let tick_size = filter_decimal("PRICE_FILTER", "tickSize")?;
+    let quantity_step = filter_decimal("LOT_SIZE", "stepSize")?;
+    if contract_size_quote <= rust_decimal::Decimal::ZERO
+        || tick_size <= rust_decimal::Decimal::ZERO
+        || quantity_step <= rust_decimal::Decimal::ZERO {
+        return Err("Binance COIN-M contract size, tick size and quantity step must be positive".into());
+    }
+    Ok(BinanceCoinMContractSpec {
+        contract_size_quote, base_asset, quote_asset, margin_asset, tick_size, quantity_step,
+    })
+}
 const OPEN_INTEREST_HISTORY_MS: i64 = 29 * 24 * 60 * 60 * 1_000;
 const PAGE_LIMIT: u16 = 1_000;
 const LIVE_OVERLAP_GUARD_MS: i64 = 5 * 60 * 1_000;
