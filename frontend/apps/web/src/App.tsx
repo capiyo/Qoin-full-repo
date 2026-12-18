@@ -532,6 +532,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     if(!sourceProvider.trim()){
       setStatus("A supported provider identifier is required for on-demand historical streaming.");return;
     }
+    if(historicalProvidersLoading||historicalProvidersError||!selectedHistoricalProvider?.historical){
+      setStatus(historicalProvidersError||"Historical provider capabilities are still loading or unavailable. Retry provider discovery before starting.");return;
+    }
     setBusy(true);setStatus("");setResult(null);
     let sessionStarted=false;
     try{
@@ -619,7 +622,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <p>{symbol} · {sourceProvider} · {new Date(from).toLocaleString()} — {new Date(to).toLocaleString()}</p>
       <small>Historical replay only. No broker orders or live account changes are submitted.</small>
     </div>}
-    {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : <button className="primary-button" onClick={()=>void run()} disabled={busy}>{busy?"Starting backtest…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>}
+    {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : <button className="primary-button" onClick={()=>void run()} disabled={busy||historicalProvidersLoading||Boolean(historicalProvidersError)||!selectedHistoricalProvider?.historical}>{busy?"Starting backtest…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>}
     {session?<div className="backtest-session-progress" aria-live="polite">
       <div className="backtest-metrics">
         <div><span>Session</span><strong>{session.cancel_requested?"cancelling":session.status}</strong></div>
