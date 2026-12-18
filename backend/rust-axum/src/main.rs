@@ -41,6 +41,8 @@ mod broker_contract;
 mod providers;
 mod broker_adapter_skeleton;
 mod binance_spot_broker_adapter;
+#[allow(dead_code)]
+mod binance_futures_rest;
 mod broker_mock;
 mod broker_catalogue;
 mod qoin_identity;
