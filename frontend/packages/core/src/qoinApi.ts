@@ -1348,8 +1348,8 @@ export type QoinStatePacedExecutionSummary = {
   profit_factor: number | null; fees_paid: number; slippage_paid: number;
   market_impact_paid?: number; net_funding_cashflow?: number;
   funding_settlements?: number; funding_settlements_skipped_missing_mark?: number;
-  settlement_currency?: string; contract_size_quote?: number | string;
-  position_quantity_unit?: string;
+  settlement_currency?: string; initial_capital_currency?: string;
+  contract_size_quote?: number | string; position_quantity_unit?: string;
   assumptions: string[];
 };
 export type QoinHistoricalBacktestProvider = {
