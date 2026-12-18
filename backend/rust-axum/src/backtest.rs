@@ -775,7 +775,7 @@ pub fn replay_with_adaptive_v2_from_state(
             }
         },
         initial_capital, fee_bps, slippage_bps, latency_ms,
-        max_participation_rate, market_impact_bps, true, &mut |_, _| Ok(()))?;
+        max_participation_rate, market_impact_bps, true, None, &mut |_, _| Ok(()))?;
     result.adaptive_v2_state = state_holder.borrow_mut().take();
     Ok(result)
 }
@@ -1023,7 +1023,25 @@ pub(crate) fn replay_with_state_paced_decisions_with_policy(
     market_impact_bps: f64,
     allow_short: bool,
 ) -> Result<ReplayResult, String> {
-    if decisions.windows(2).any(|pair| pair[1].decision_at_ms <= pair[0].decision_at_ms) {
+    replay_with_state_paced_decisions_with_policy_and_step(
+        events, decisions, model_version, initial_capital, fee_bps, slippage_bps,
+        latency_ms, max_participation_rate, market_impact_bps, allow_short, None,
+    )
+}
+
+pub(crate) fn replay_with_state_paced_decisions_with_policy_and_step(
+    events: Vec<ReplayEvent>,
+    decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
+    model_version: &str,
+    initial_capital: f64,
+    fee_bps: f64,
+    slippage_bps: f64,
+    latency_ms: i64,
+    max_participation_rate: f64,
+    market_impact_bps: f64,
+    allow_short: bool,
+    quantity_step: Option<f64>,
+) -> Result<ReplayResult, String> {    if decisions.windows(2).any(|pair| pair[1].decision_at_ms <= pair[0].decision_at_ms) {
         return Err("state-paced decisions must be strictly ordered by decision timestamp".into());
     }
     let event_keys: std::collections::HashSet<(i64, String)> =
@@ -1084,6 +1102,7 @@ pub(crate) fn replay_with_state_paced_decisions_with_policy(
         max_participation_rate,
         market_impact_bps,
         allow_short,
+        quantity_step,
         &mut |_, _| Ok(()),
     )?;
     result.algorithm_version = version;
@@ -1097,13 +1116,22 @@ fn replay_with_decider<F>(events: Vec<ReplayEvent>, strategy_key: String, strate
 where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, String> {
     replay_with_decider_policy(
         events, strategy_key, strategy_version, decide, initial_capital, fee_bps,
-        slippage_bps, latency_ms, max_participation_rate, market_impact_bps, true, checkpoint,
+        slippage_bps, latency_ms, max_participation_rate, market_impact_bps, true, None, checkpoint,
     )
+}
+
+fn round_replay_quantity(quantity: f64, step: Option<f64>) -> f64 {
+    match step {
+        Some(step) if step.is_finite() && step > 0.0 && quantity.is_finite() && quantity > 0.0 =>
+            ((quantity / step) + 1e-10).floor() * step,
+        _ => quantity,
+    }
 }
 
 fn replay_with_decider_policy<F>(mut events: Vec<ReplayEvent>, strategy_key: String, strategy_version: String,
               mut decide: F, initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64, allow_short: bool,
+              quantity_step: Option<f64>,
               checkpoint: &mut dyn FnMut(usize, usize) -> Result<(), String>) -> Result<ReplayResult, String>
 where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, String> {
     if !initial_capital.is_finite() || initial_capital <= 0.0 || !fee_bps.is_finite()
@@ -1111,7 +1139,8 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
         || !(0..=60_000).contains(&latency_ms) || !max_participation_rate.is_finite()
         || max_participation_rate <= 0.0 || max_participation_rate > 1.0
         || !market_impact_bps.is_finite() || market_impact_bps < 0.0 || market_impact_bps > 1_000.0
-        || slippage_bps + market_impact_bps >= 10_000.0 {
+        || slippage_bps + market_impact_bps >= 10_000.0
+        || quantity_step.is_some_and(|step| !step.is_finite() || step <= 0.0) {
         return Err("capital must be positive; fee/slippage must be finite and non-negative; latency must be between 0 and 60000 ms; max participation must be in (0, 1]; market impact must be in [0, 1000] bps and combined slippage/impact must stay below 10000 bps".into());
     }
     if events.is_empty() { return Err("no persisted market events in the requested replay window".into()); }
@@ -1190,7 +1219,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
             if eligible {
                 if let Some(price) = event_execution_price(event, &pending.action) {
                     let mark = current_mark_price.unwrap_or(price);
-                    let target_quantity = pending.target_quantity.unwrap_or_else(|| {
+                    let target_quantity = round_replay_quantity(pending.target_quantity.unwrap_or_else(|| {
                         let equity = (cash + position * mark).max(0.0);
                         if pending.action == "buy" && position < 0.0 {
                             position.abs()
@@ -1201,9 +1230,10 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                         } else {
                             (equity / (price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0))).max(0.0)
                         }
-                    });
+                    }), quantity_step);
                     pending.target_quantity = Some(target_quantity);
                     let remaining_before = (target_quantity - pending.filled_quantity).max(0.0);
+                    if target_quantity <= 1e-12 { keep_pending = false; }
                     let observed_liquidity = event_available_liquidity(event, &pending.action);
                     let quote_size_missing = event.event_type == "book" && match pending.action.as_str() {
                         "buy" => event.ask_size.is_none(),
@@ -1222,14 +1252,14 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                     } else {
                         available_liquidity * max_participation_rate
                     };
-                    let quantity = remaining_before.min(liquidity_cap);
+                    let quantity = round_replay_quantity(remaining_before.min(liquidity_cap), quantity_step);
                     if quantity > 0.0 {
                         if pending.action == "buy" && position < -1e-12 {
                             // Buy-to-cover an existing short position.
                             let base_execution = price * (1.0 + slippage_bps / 10_000.0);
                             let max_execution = price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0);
                             let affordable_quantity = (cash / (max_execution * (1.0 + fee_bps / 10_000.0))).max(0.0);
-                            let quantity = quantity.min(position.abs()).min(affordable_quantity);
+                            let quantity = round_replay_quantity(quantity.min(position.abs()).min(affordable_quantity), quantity_step);
                             if quantity > 0.0 {
                                 let participation_ratio = (quantity / available_liquidity).clamp(0.0, 1.0);
                                 let applied_impact_bps = market_impact_bps * participation_ratio.powi(2);
@@ -1275,7 +1305,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                             let base_execution = price * (1.0 + slippage_bps / 10_000.0);
                             let max_execution = price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0);
                             let affordable_quantity = (cash / (max_execution * (1.0 + fee_bps / 10_000.0))).max(0.0);
-                            let quantity = quantity.min(affordable_quantity);
+                            let quantity = round_replay_quantity(quantity.min(affordable_quantity), quantity_step);
                             if quantity > 0.0 {
                                 let participation_ratio = (quantity / available_liquidity).clamp(0.0, 1.0);
                                 let applied_impact_bps = market_impact_bps * participation_ratio.powi(2);
@@ -1311,7 +1341,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                             }
                         } else if pending.action == "sell" && position > 1e-12 {
                             // Sell to close an existing long position.
-                            let quantity = quantity.min(position);
+                            let quantity = round_replay_quantity(quantity.min(position), quantity_step);
                             let base_execution = price * (1.0 - slippage_bps / 10_000.0);
                             let participation_ratio = (quantity / available_liquidity).clamp(0.0, 1.0);
                             let applied_impact_bps = market_impact_bps * participation_ratio.powi(2);
@@ -1358,7 +1388,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                             let max_additional_quantity = if mark > 0.0 {
                                 (equity - position.abs() * mark).max(0.0) / mark
                             } else { 0.0 };
-                            let quantity = quantity.min(max_additional_quantity);
+                            let quantity = round_replay_quantity(quantity.min(max_additional_quantity), quantity_step);
                             if quantity <= 0.0 {
                                 keep_pending = true;
                             } else {
@@ -1541,7 +1571,10 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                         (equity / (price * (1.0 + (slippage_bps + market_impact_bps) / 10_000.0))).max(0.0)
                     })
                 };
-                pending_order = Some(ReplayPendingOrder {
+                let target_quantity = target_quantity.map(|quantity| round_replay_quantity(quantity, quantity_step))
+                    .filter(|quantity| *quantity > 1e-12);
+                pending_order = if target_quantity.is_some() || mark.is_none() {
+                    Some(ReplayPendingOrder {
                     order_id: format!("{}:{}:{}", event.ts_ms, event.event_id, decision.action),
                     status: ReplayOrderStatus::Pending,
                     action: order_action.to_string(),
@@ -1553,7 +1586,10 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                     filled_quantity: 0.0,
                     remaining_quantity: target_quantity,
                     reason: decision.reason.clone(),
-                });
+                })
+                } else {
+                    None
+                };
             }
         }
         if event_index % frame_stride == 0 || event_index + 1 == total_events {
@@ -3227,7 +3263,7 @@ mod signed_position_backtest_tests {
                 measure_trace: None,
                 engine_mechanics: None, market_mechanics: None,
             }),
-            1_000.0, 0.0, 0.0, 0, 1.0, 0.0, false,
+            1_000.0, 0.0, 0.0, 0, 1.0, 0.0, false, None,
             &mut |_, _| Ok(()),
         ).expect("long-only replay should succeed");
         assert!(result.fills.is_empty());
