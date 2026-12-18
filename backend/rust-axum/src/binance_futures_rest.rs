@@ -128,7 +128,7 @@ mod tests {
             "1234567890",
             "symbol=BTCUSDT&side=BUY&type=LIMIT&timeInForce=GTC&quantity=1&price=9000&recvWindow=5000&timestamp=1499827319559",
         ).unwrap();
-        assert_eq!(signature, "f2f3f0c2c0c3c0f0"); // replaced below with a shape assertion until vector is verified
+        assert_eq!(signature, "c5b7c2acbdacfe4185559eb59d49ade4f1744a05a35ffe35d3c5a64136f29377");
         assert_eq!(signature.len(), 64);
         assert!(signature.bytes().all(|byte| byte.is_ascii_hexdigit()));
     }
