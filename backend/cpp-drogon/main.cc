@@ -850,6 +850,12 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/mechanics/evaluate");
     }, {drogon::Post});
 
+    // Backend-authoritative historical provider catalogue.
+    drogon::app().registerHandler("/api/v1/backtest/providers", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/backtest/providers");
+    }, {drogon::Get});
+
     // Owner-scoped autonomous historical backtest sessions and cancellation.
     drogon::app().registerHandler("/api/v1/backtest/sessions", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
