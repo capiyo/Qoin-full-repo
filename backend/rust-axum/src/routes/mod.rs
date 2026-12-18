@@ -3705,6 +3705,7 @@ pub(crate) async fn run(){
         .route("/broker-credentials",get(exness_api::list_broker_credentials))
         .route("/broker-credentials/disconnect",post(exness_api::disconnect_broker_credentials))
         .route("/broker-credentials/exness",post(exness_api::connect_exness_credentials))
+        .route("/broker-credentials/binance-spot",post(exness_api::connect_binance_spot_credentials))
         .route("/broker-credentials/exness/disconnect",post(exness_api::disconnect_exness_credentials))
         .route("/payments/deposit",post(payments::deposit))
         .route("/payments/withdraw",post(payments::withdraw))
