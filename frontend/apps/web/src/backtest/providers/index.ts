@@ -1,11 +1,13 @@
 import type { QoinHistoricalBacktestProvider } from "@qoin/core";
 import { exnessHistoricalBacktestAdapter } from "./exness";
 import { binanceUsdMHistoricalBacktestAdapter } from "./binance_usdm";
+import { binanceCoinMHistoricalBacktestAdapter } from "./binance_coinm";
 import type { HistoricalBacktestAdapter, HistoricalBacktestAssetClass } from "./types";
 
 const adapters: Record<string, HistoricalBacktestAdapter> = {
   exness: exnessHistoricalBacktestAdapter,
   binance_usdm: binanceUsdMHistoricalBacktestAdapter,
+  binance_coinm: binanceCoinMHistoricalBacktestAdapter,
 };
 
 export function resolveHistoricalBacktestAdapter(providerId: string): HistoricalBacktestAdapter | null {
@@ -28,4 +30,4 @@ export function historicalProviderSupportsAssetClass(provider: QoinHistoricalBac
   return Boolean(normalized && supported && (!adapter?.supportsSelection || adapter.supportsSelection(normalized, assetClass, contractType)));
 }
 
-export type { HistoricalBacktestAdapter, HistoricalBacktestAssetClass, HistoricalBacktestInput, HistoricalBacktestOutput } from "./types";
+export type { HistoricalBacktestAdapter, HistoricalBacktestAssetClass, HistoricalBacktestInput, HistoricalBacktestOutput, QoinHistoricalBacktestProvider } from "./types";
