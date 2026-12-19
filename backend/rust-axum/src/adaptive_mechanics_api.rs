@@ -172,28 +172,86 @@ pub(super) async fn temporal_history(
         return Err(StatusCode::BAD_REQUEST);
     }
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
-    let mut filter = doc! {
+    let mut items = Vec::<Value>::new();
+
+    // Owner-scoped research observations.
+    let mut research_filter = doc! {
         "owner_uid": &owner_uid,
         "instrument_id": &query.instrument_id,
         "venue_id": &query.venue_id,
     };
     if let Some(before_ms) = query.before_ms {
-        filter.insert("event_time_ms", doc! { "$lt": before_ms });
+        research_filter.insert("event_time_ms", doc! { "$lt": before_ms });
     }
-    let collection = state.database.collection::<Document>("adaptive_temporal_events");
+    let research = state.database.collection::<Document>("adaptive_temporal_events");
     let options = FindOptions::builder()
         .sort(doc! { "event_time_ms": -1_i32 })
         .limit(limit)
         .build();
-    let mut cursor = collection.find(filter, options).await
+    let mut cursor = research.find(research_filter, options).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let mut items = Vec::new();
     while let Some(document) = cursor.try_next().await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
         let value = mongodb::bson::from_document::<Value>(document)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         items.push(value);
     }
+
+    // The authoritative live ingestion path persists the same temporal estimate
+    // inside its compact market-signal history record. Return only temporal fields;
+    // never expose the underlying signal snapshot or raw market observations here.
+    let live_history = state.database.collection::<Document>("market_signal_history");
+    let live_index = IndexModel::builder()
+        .keys(doc! { "instrument_id": 1_i32, "venue_id": 1_i32, "event_ts_ms": -1_i32 })
+        .build();
+    live_history.create_index(live_index, None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut live_filter = doc! {
+        "instrument_id": &query.instrument_id,
+        "venue_id": &query.venue_id,
+        "strategy_version": "adaptive-mechanics-v1",
+        "adaptive_mechanics.temporal": { "$exists": true },
+    };
+    if let Some(before_ms) = query.before_ms {
+        live_filter.insert("event_ts_ms", doc! { "$lt": before_ms });
+    }
+    let live_options = FindOptions::builder()
+        .sort(doc! { "event_ts_ms": -1_i32 })
+        .limit(limit)
+        .build();
+    let mut live_cursor = live_history.find(live_filter, live_options).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    while let Some(document) = live_cursor.try_next().await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
+        let temporal_document = document.get_document("adaptive_mechanics")
+            .and_then(|adaptive| adaptive.get_document("temporal"))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let temporal = mongodb::bson::from_document::<Value>(temporal_document.clone())
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let event_time_ms = document.get_i64("event_ts_ms")
+            .or_else(|_| document.get_i32("event_ts_ms").map(i64::from))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let action = document.get_str("decision").ok().unwrap_or("WAIT");
+        let score = document.get_f64("score").ok();
+        items.push(json!({
+            "instrument_id": &query.instrument_id,
+            "venue_id": &query.venue_id,
+            "event_time_ms": event_time_ms,
+            "temporal": temporal,
+            "action": action,
+            "score": score,
+            "source": "live_market_signal_history"
+        }));
+    }
+    items.sort_by(|left, right| {
+        right.get("event_time_ms").and_then(Value::as_i64)
+            .cmp(&left.get("event_time_ms").and_then(Value::as_i64))
+    });
+    items.dedup_by(|left, right| {
+        left.get("event_time_ms").and_then(Value::as_i64)
+            == right.get("event_time_ms").and_then(Value::as_i64)
+    });
+    items.truncate(limit as usize);
     let next_before_ms = items.last()
         .and_then(|item| item.get("event_time_ms"))
         .and_then(Value::as_i64);
