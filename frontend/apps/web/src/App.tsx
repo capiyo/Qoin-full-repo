@@ -213,7 +213,7 @@ function VectorMap({ decision, history }: { decision: QoinVectorDecision | null;
   }, [decision?.decision_vector?.[0], decision?.decision_vector?.[1], history, max, bullish, bearish]);
   return (
     <div className="vector-map">
-      <svg viewBox="0 0 100 100" role="img" aria-label="Funspot engine bullish and bearish vector space with native Rust motion on desktop">
+      <svg viewBox="0 0 100 100" role="img" aria-label="Qoin engine bullish and bearish vector space with native Rust motion on desktop">
         <defs><pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="rgba(255,255,255,.08)" strokeWidth=".45" /></pattern></defs>
         <rect width="100" height="100" fill="url(#grid)" />
         <path d="M10 8V90H94" fill="none" stroke="#F0B90B" strokeWidth=".8" />
@@ -325,7 +325,7 @@ function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | nul
         <div><h4>What could change this view?</h4>{failedGates.length ? <p>These engine checks are currently not passing and should be reviewed before relying on this assessment: {failedGates.join(", ")}.</p> : <p>No failed checks were reported in the available diagnostics. This does not remove market risk or confirm that all possible invalidation conditions are covered.</p>}{!hasCoverage ? <p>Because input coverage was not reported, missing source data may not be visible in this view.</p> : null}</div>
       </div>
       <p className="decision-insight-caveat">These are the engine’s recorded observations and checks, not proof of future direction or a personal recommendation. Review source freshness, missing inputs, conflicting contributions and the full decision trace before any protected action.</p>
-    </> : <p className="decision-insight-reason">No persisted decision is available. Funspot will not invent an assessment or fill missing values.</p>}
+    </> : <p className="decision-insight-reason">No persisted decision is available. Qoin will not invent an assessment or fill missing values.</p>}
   </section>;
 }
 
@@ -834,24 +834,24 @@ const BROKER_DIRECTORY_PREVIEW = [
   { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"decision_profile_pending", detail:"Historical aggregate-trade ingestion exists, but backtesting is disabled until the live CryptoSpot seven-variable decision profile is implemented.", selectable:false },
   { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"historical_backtest_proxy_available", detail:"On-demand perpetual-swap trades, funding, mark price and recent open interest; unit-multiplier, quote-settled 1x cash-equivalent simulation only, without dated-future expiry or exchange margin/liquidation.", selectable:true },
   { id:"binance_coinm", name:"Binance COIN-M", category:"Crypto exchange", status:"inverse_execution_pending", detail:"Historical ingestion exists; inverse-contract settlement and verified contract metadata are still required before backtesting.", selectable:false },
-  { id:"coinbase_advanced_trade", name:"Coinbase Advanced Trade", category:"Crypto exchange", status:"adapter_pending", detail:"Advanced Trade REST/WebSocket; Funspot adapter pending.", selectable:true },
-  { id:"kraken_spot", name:"Kraken Spot", category:"Crypto exchange", status:"adapter_pending", detail:"Spot REST/WebSocket; Funspot adapter pending.", selectable:true },
-  { id:"bybit", name:"Bybit", category:"Crypto exchange", status:"adapter_pending", detail:"V5 REST/WebSocket; Funspot adapter pending.", selectable:true },
-  { id:"okx", name:"OKX", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Funspot adapter pending.", selectable:true },
-  { id:"bitget", name:"Bitget", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Funspot adapter pending.", selectable:true },
-  { id:"gate_io", name:"Gate.io", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Funspot adapter pending.", selectable:true },
-  { id:"kucoin", name:"KuCoin", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Funspot adapter pending.", selectable:true },
-  { id:"deribit", name:"Deribit", category:"Crypto exchange", status:"adapter_pending", detail:"Crypto derivatives API; Funspot adapter pending.", selectable:true },
+  { id:"coinbase_advanced_trade", name:"Coinbase Advanced Trade", category:"Crypto exchange", status:"adapter_pending", detail:"Advanced Trade REST/WebSocket; Qoin adapter pending.", selectable:true },
+  { id:"kraken_spot", name:"Kraken Spot", category:"Crypto exchange", status:"adapter_pending", detail:"Spot REST/WebSocket; Qoin adapter pending.", selectable:true },
+  { id:"bybit", name:"Bybit", category:"Crypto exchange", status:"adapter_pending", detail:"V5 REST/WebSocket; Qoin adapter pending.", selectable:true },
+  { id:"okx", name:"OKX", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Qoin adapter pending.", selectable:true },
+  { id:"bitget", name:"Bitget", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Qoin adapter pending.", selectable:true },
+  { id:"gate_io", name:"Gate.io", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Qoin adapter pending.", selectable:true },
+  { id:"kucoin", name:"KuCoin", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Qoin adapter pending.", selectable:true },
+  { id:"deribit", name:"Deribit", category:"Crypto exchange", status:"adapter_pending", detail:"Crypto derivatives API; Qoin adapter pending.", selectable:true },
   { id:"hyperliquid", name:"Hyperliquid", category:"Crypto exchange", status:"adapter_pending", detail:"Wallet authorization and exchange adapter pending.", selectable:true },
-  { id:"oanda", name:"OANDA", category:"Forex broker", status:"adapter_pending", detail:"v20 REST/streaming; Funspot execution adapter pending.", selectable:true },
+  { id:"oanda", name:"OANDA", category:"Forex broker", status:"adapter_pending", detail:"v20 REST/streaming; Qoin execution adapter pending.", selectable:true },
   { id:"ig", name:"IG", category:"Forex broker", status:"adapter_pending", detail:"REST/streaming API; account eligibility and adapter pending.", selectable:true },
   { id:"fxcm", name:"FXCM", category:"Forex broker", status:"adapter_pending", detail:"Trading API/ForexConnect; account eligibility and adapter pending.", selectable:true },
-  { id:"capital_com", name:"Capital.com", category:"Forex broker", status:"adapter_pending", detail:"REST/WebSocket API; Funspot adapter pending.", selectable:true },
+  { id:"capital_com", name:"Capital.com", category:"Forex broker", status:"adapter_pending", detail:"REST/WebSocket API; Qoin adapter pending.", selectable:true },
   { id:"deriv", name:"Deriv", category:"Forex broker", status:"adapter_pending", detail:"OAuth/WebSocket API; account authorization and adapter pending.", selectable:true },
   { id:"xtb", name:"XTB", category:"Forex broker", status:"adapter_pending", detail:"xAPI availability and account access must be confirmed.", selectable:true },
-  { id:"pepperstone", name:"Pepperstone", category:"Forex broker", status:"adapter_pending", detail:"cTrader Open API route; broker account authorization and Funspot adapter pending.", selectable:true },
-  { id:"ic_markets", name:"IC Markets", category:"Forex broker", status:"adapter_pending", detail:"cTrader Open API route; broker account authorization and Funspot adapter pending.", selectable:true },
-  { id:"forex_com", name:"FOREX.com", category:"Forex broker", status:"adapter_pending", detail:"REST API; regional eligibility and Funspot adapter pending.", selectable:true },
+  { id:"pepperstone", name:"Pepperstone", category:"Forex broker", status:"adapter_pending", detail:"cTrader Open API route; broker account authorization and Qoin adapter pending.", selectable:true },
+  { id:"ic_markets", name:"IC Markets", category:"Forex broker", status:"adapter_pending", detail:"cTrader Open API route; broker account authorization and Qoin adapter pending.", selectable:true },
+  { id:"forex_com", name:"FOREX.com", category:"Forex broker", status:"adapter_pending", detail:"REST API; regional eligibility and Qoin adapter pending.", selectable:true },
   { id:"cmc_markets", name:"CMC Markets", category:"Forex broker", status:"adapter_pending", detail:"API access and account eligibility must be confirmed.", selectable:true },
   { id:"hfm", name:"HFM", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"No account minimum stated for Cent/Premium; payment rail unconfirmed", fundingStatus:"payment_minimum_unconfirmed" },
   { id:"xm", name:"XM", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"$5 (published estimate)", fundingStatus:"above_kes_200_target" },
@@ -893,10 +893,10 @@ export function BrokerCollectionPanel() {
   const valid=Number.isFinite(amount)&&amount>0;
   const perAccount=valid&&selected.length?amount/selected.length:null;
   return <section className="broker-collection" aria-label="Broker collection and routing preferences">
-    <div className="coverage-heading"><div><p className="eyebrow">EXECUTION VENUES</p><h3>Broker collection</h3><p>Select providers for Funspot’s execution-readiness check. Supported account connections encrypt credentials in your browser before upload.</p></div><span className="coverage-status">{selected.length} SELECTED · MAX 20</span></div>
+    <div className="coverage-heading"><div><p className="eyebrow">EXECUTION VENUES</p><h3>Broker collection</h3><p>Select providers for Qoin’s execution-readiness check. Supported account connections encrypt credentials in your browser before upload.</p></div><span className="coverage-status">{selected.length} SELECTED · MAX 20</span></div>
     <MarketCoveragePanel />
-    <section className="account-page-card qoin-connected-broker-accounts" aria-label="Broker accounts connected to this Funspot user">
-      <div className="coverage-heading"><div><p className="eyebrow">YOUR CONNECTED ACCOUNTS</p><h3>Broker accounts</h3><p>Only accounts explicitly mapped to your signed-in Funspot identity appear here.</p></div><span className="coverage-status">{accounts.length} MAPPED</span></div>
+    <section className="account-page-card qoin-connected-broker-accounts" aria-label="Broker accounts connected to this Qoin user">
+      <div className="coverage-heading"><div><p className="eyebrow">YOUR CONNECTED ACCOUNTS</p><h3>Broker accounts</h3><p>Only accounts explicitly mapped to your signed-in Qoin identity appear here.</p></div><span className="coverage-status">{accounts.length} MAPPED</span></div>
       {accountsError?<p className="account-page-status">{accountsError}</p>:accounts.length?<div className="qoin-connected-broker-list">{accounts.map((account)=><article key={account.broker_id+":"+account.account_id}>
         <div><strong>{account.account_name}</strong><small>{account.broker_id.toUpperCase()} · {account.account_type.toUpperCase()} · {account.base_currency}</small></div>
         <span className={account.trading_enabled?"is-enabled":"is-locked"}>{account.trading_enabled?"Trading enabled":"Trading locked"}</span>
@@ -914,7 +914,7 @@ export function BrokerCollectionPanel() {
     </article>)}</div>
     <div className="broker-allocation-panel">
       <div role="status" aria-live="polite"><strong>Trade connection status:</strong> {readiness?`${readiness.connected_account_count} user accounts mapped · ${readiness.configured_environment_provider_count??0} broker providers configured by operator · ${readiness.execution_ready_count}/${readiness.selected_count} execution-ready · ${readiness.dispatch_enabled?"dispatch enabled":"dispatch blocked"}`:"Checking selected providers…"}<p>{readiness?.message||"Waiting for broker readiness API."}</p>{readiness?.blockers?.map((item)=><small key={item}>{item} </small>)}</div>
-      <div className="broker-allocation-copy"><p className="eyebrow">ROUTING POLICY</p><h3>Equal shares across every selected account</h3><p>Each of the N selected accounts receives a target of exactly 1/N of the parent notional. The complete multi-account plan is blocked if any selected account is not execution-ready, healthy, above its instrument minimums, within margin, or approved by aggregate risk checks. Quantity-step rounding residual remains unallocated. Funspot never silently consolidates, skips a selected account, or redistributes another account’s share. This is a planning preview; an account must be mapped, verified and explicitly enabled before live dispatch. KSh 200 is Funspot’s target onboarding balance, not a promise that a broker accepts that deposit or can execute an order at that size.</p></div>
+      <div className="broker-allocation-copy"><p className="eyebrow">ROUTING POLICY</p><h3>Equal shares across every selected account</h3><p>Each of the N selected accounts receives a target of exactly 1/N of the parent notional. The complete multi-account plan is blocked if any selected account is not execution-ready, healthy, above its instrument minimums, within margin, or approved by aggregate risk checks. Quantity-step rounding residual remains unallocated. Qoin never silently consolidates, skips a selected account, or redistributes another account’s share. This is a planning preview; an account must be mapped, verified and explicitly enabled before live dispatch. KSh 200 is Qoin’s target onboarding balance, not a promise that a broker accepts that deposit or can execute an order at that size.</p></div>
       <div className="broker-allocation-controls"><label htmlFor="qoin-allocation-currency">Portfolio currency</label><select id="qoin-allocation-currency" value={currency} onChange={(event)=>setCurrency(event.target.value)}><option>USD</option><option>EUR</option><option>GBP</option><option>KES</option><option>USDT</option></select><label htmlFor="qoin-allocation-capital">Portfolio notional · {currency}</label><input id="qoin-allocation-capital" inputMode="decimal" value={capital} onChange={(event)=>setCapital(event.target.value)} aria-invalid={!valid}/><div className="broker-allocation-result"><span>Selected venue preferences</span><strong>{selected.length}</strong><span>Illustrative equal-split target per selected venue · {currency}</span><strong>{perAccount==null?"—":perAccount.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div></div>
       <p className="broker-allocation-footnote">{selected.length===0?"Select a provider to save a connection preference. No broker accounts are connected yet.":selected.length===1?"One venue preference selected. Account linking and backend eligibility checks are still required.":"Equal target is calculated before broker quantity-step rounding. The backend must reject the complete plan if any selected account fails minimums, margin, risk or readiness checks."} Every selected account must pass the same readiness, sizing, margin and aggregate-risk checks before a complete equal-share plan can proceed; a failed target blocks the whole plan and its share is never reassigned. Signed-in broker preferences are saved to the user profile; the selected provider IDs are also sent to the backend readiness API. This is not an order submission.</p>
     </div>
@@ -1094,7 +1094,7 @@ export default function App() {
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
-  const [authPromptReason, setAuthPromptReason] = useState("Sign in to continue to your Funspot account.");
+  const [authPromptReason, setAuthPromptReason] = useState("Sign in to continue to your Qoin account.");
   const [authEmail, setAuthEmail] = useState("");
   const [authCode, setAuthCode] = useState("");
   const [authCodeSent, setAuthCodeSent] = useState(false);
@@ -1288,7 +1288,7 @@ export default function App() {
     void getQoinNotificationPreferences().then((preferences) => {
       if (!active) return;
       setNotificationPreferences(preferences);
-      setNotificationPreferencesStatus("Preferences synced to your Funspot account.");
+      setNotificationPreferencesStatus("Preferences synced to your Qoin account.");
     }).catch(() => {
       if (active) setNotificationPreferencesStatus("Notification preferences are unavailable right now.");
     });
@@ -1302,7 +1302,7 @@ export default function App() {
     setNotificationPreferencesStatus("Saving preferences…");
     try {
       await updateQoinNotificationPreferences(next);
-      setNotificationPreferencesStatus("Preferences saved to your Funspot account.");
+      setNotificationPreferencesStatus("Preferences saved to your Qoin account.");
     } catch (error) {
       setNotificationPreferences(previous);
       setNotificationPreferencesStatus(error instanceof Error ? error.message : "Could not save preferences. Try again.");
@@ -1310,9 +1310,9 @@ export default function App() {
   }
 
   function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; pendingPaymentModeRef.current = "deposit"; }
-  function requireAuthentication(reason = "Sign in to access this private Funspot feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
+  function requireAuthentication(reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
   function openAccountPage(page: "profile" | "notifications" | "payments" | "settings", paymentMode: "deposit" | "withdraw" = "deposit") {
-    if (!qoinUser && page !== "profile") { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "payments" ? "Sign in to manage your Funspot wallet." : page === "settings" ? "Sign in to manage your trading settings." : "Sign in to view private research notifications."); return; }
+    if (!qoinUser && page !== "profile") { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "payments" ? "Sign in to manage your Qoin wallet." : page === "settings" ? "Sign in to manage your trading settings." : "Sign in to view private research notifications."); return; }
     if (page === "payments") setPaymentInitialMode(paymentMode);
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
     if (page === "settings") {
@@ -1832,7 +1832,7 @@ export default function App() {
       {(isTauriDesktop || (typeof window !== "undefined" && window.matchMedia("(min-width: 651px)").matches) || (!selected && !accountPage)) && (
       <header className={"topbar " + (homeChromeVisible ? "home-chrome-visible" : "home-chrome-hidden")}>
         <div className="topbar-main-row">
-          <a className="brand" href="/" aria-label="Funspot home">Funspot</a>
+          <a className="brand" href="/" aria-label="Qoin home">Qoin</a>
         <nav className="header-broker-access" aria-label={`Broker directory, ${BROKER_DIRECTORY_PREVIEW.length} providers`}>
           <span className="header-broker-count">BROKERS {BROKER_DIRECTORY_PREVIEW.length}</span>
           <div className="header-broker-names" role="list">
@@ -1849,7 +1849,7 @@ export default function App() {
           </div>
         </nav>
           <label className="funspot-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
-          <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="funspot-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Funspot" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Funspot" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="funspot-native-close" aria-label="Close Funspot" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
+          <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="funspot-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="funspot-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
         </div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{qoinUser?.displayName || qoinUser?.email || "Guest"}</strong><small>{qoinUser ? "Signed in with email" : "Not signed in"}</small></div>
@@ -1866,7 +1866,7 @@ export default function App() {
             <button onClick={() => openAccountPage("profile")}>Profile</button>
             <button onClick={() => openAccountPage("payments", "deposit")}>Deposit with M-Pesa</button>
             <button onClick={() => openAccountPage("payments", "withdraw")}>Withdraw to M-Pesa</button>
-            <button onClick={() => requireAuthentication("Sign in to access your Funspot account.")}>Sign in with Google</button>
+            <button onClick={() => requireAuthentication("Sign in to access your Qoin account.")}>Sign in with Google</button>
           </>}
         </section>}
         {profileOpen && qoinUser && <section className="account-menu profile-menu"><div className="account-identity"><strong>{qoinUser.displayName || "Profile"}</strong><small>{qoinUser.email}</small><small>{qoinUser.uid}</small></div><button onClick={() => { setProfileOpen(false); setAccountOpen(false); }}>Close</button></section>}
@@ -1879,7 +1879,7 @@ export default function App() {
           <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={cancelAuthenticationPrompt}>×</button>
           <div className="qoin-auth-brand" aria-hidden="true">Q</div>
           <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
-          <h2 id="qoin-auth-title">Welcome to Funspot</h2>
+          <h2 id="qoin-auth-title">Welcome to Qoin</h2>
           <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
           <form onSubmit={(event) => { event.preventDefault(); if (authCodeSent) void verifyEmailCode(); else void requestEmailVerificationCode(); }}>
             <label htmlFor="funspot-auth-email" style={{ display:"block", color:"#848E9C", fontSize:13, marginBottom:6 }}>Email address</label>
@@ -1898,7 +1898,7 @@ export default function App() {
             {authBusy ? "Connecting…" : "Continue with Google"}
           </button>
           {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
-          <p className="auth-gate-footnote">Use an email verification code or your Google account. Your private research remains associated with your authenticated Funspot account.</p>
+          <p className="auth-gate-footnote">Use an email verification code or your Google account. Your private research remains associated with your authenticated Qoin account.</p>
         </section>
       </div>}
       {authError && !authPromptOpen && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
@@ -1908,21 +1908,21 @@ export default function App() {
         <section className="account-page-card funspot-profile-hero">
           <div className="account-page-identity">
             <div className="account-page-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || (qoinUser ? qoinUser.email : "John Doe")).slice(0,1).toUpperCase()}</div>
-            <div className="funspot-profile-name"><h2>{qoinUser?.displayName || (qoinUser ? "Funspot member" : "John Doe")}</h2><p>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</p><span className={qoinUser ? "profile-status-member" : "profile-status-guest"}>{qoinUser ? "Verified account" : "GUEST ACCOUNT"}</span></div>
+            <div className="funspot-profile-name"><h2>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "John Doe")}</h2><p>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</p><span className={qoinUser ? "profile-status-member" : "profile-status-guest"}>{qoinUser ? "Verified account" : "GUEST ACCOUNT"}</span></div>
           </div>
-          {!qoinUser && <button className="funspot-profile-join" onClick={() => requireAuthentication("Create or sign in to your Funspot account.")}>Sign in / Join</button>}
+          {!qoinUser && <button className="funspot-profile-join" onClick={() => requireAuthentication("Create or sign in to your Qoin account.")}>Sign in / Join</button>}
           {qoinUser && <div className="account-page-actions"><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>}
         </section>
         <section className="funspot-profile-grid">
-          <div className="account-page-card funspot-profile-card"><p className="eyebrow">PERSONAL DETAILS</p><div className="funspot-profile-detail"><span>Display name</span><strong>{qoinUser?.displayName || (qoinUser ? "Not set" : "John Doe")}</strong></div><div className="funspot-profile-detail"><span>Username</span><strong>{qoinUser ? "Not set" : "@guest_fan"}</strong></div><div className="funspot-profile-detail"><span>Location</span><strong>{qoinUser ? "Not set" : "Kenya"}</strong></div><div className="funspot-profile-detail"><span>Phone</span><strong>Not set</strong></div><div className="funspot-profile-detail"><span>Community</span><strong>{qoinUser ? "Funspot" : "Arsenal"}</strong></div>{!qoinUser && <><div className="funspot-profile-detail"><span>Occupation <small>Sample</small></span><strong>Independent market researcher</strong></div><div className="funspot-profile-detail"><span>Experience <small>Sample</small></span><strong>3 years</strong></div><div className="funspot-profile-detail"><span>Primary markets <small>Sample</small></span><strong>Forex · Equities · Indices</strong></div></>}</div>
+          <div className="account-page-card funspot-profile-card"><p className="eyebrow">PERSONAL DETAILS</p><div className="funspot-profile-detail"><span>Display name</span><strong>{qoinUser?.displayName || (qoinUser ? "Not set" : "John Doe")}</strong></div><div className="funspot-profile-detail"><span>Username</span><strong>{qoinUser ? "Not set" : "@guest_fan"}</strong></div><div className="funspot-profile-detail"><span>Location</span><strong>{qoinUser ? "Not set" : "Kenya"}</strong></div><div className="funspot-profile-detail"><span>Phone</span><strong>Not set</strong></div><div className="funspot-profile-detail"><span>Community</span><strong>{qoinUser ? "Qoin" : "Arsenal"}</strong></div>{!qoinUser && <><div className="funspot-profile-detail"><span>Occupation <small>Sample</small></span><strong>Independent market researcher</strong></div><div className="funspot-profile-detail"><span>Experience <small>Sample</small></span><strong>3 years</strong></div><div className="funspot-profile-detail"><span>Primary markets <small>Sample</small></span><strong>Forex · Equities · Indices</strong></div></>}</div>
           <div className="account-page-card funspot-profile-card"><p className="eyebrow">ACCOUNT ACCESS</p><div className="funspot-profile-detail"><span>Account type</span><strong>{qoinUser ? "Member" : "Guest"}</strong></div><div className="funspot-profile-detail"><span>Profile visibility</span><strong>Public preview</strong></div><div className="funspot-profile-detail"><span>Trading access</span><strong>{qoinUser ? "Subject to account permissions" : "Sign-in required"}</strong></div><div className="funspot-profile-detail"><span>Broker connections</span><strong>{qoinUser ? "Manage in settings" : "Not connected"}</strong></div></div>
         </section>
         <DemoProfileSummary />
         {!qoinUser ? <section className="account-page-card funspot-profile-guest-note"><div><strong>Browsing as a guest</strong><p>Your profile is a local preview. Private account information, wallet actions and broker connections stay locked until you sign in.</p></div><button className="secondary-button" onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); }}>Explore Archive</button></section> : <>
 
-          <section className="account-page-card"><p className="eyebrow">PAYMENTS</p><h2>M-Pesa wallet</h2><p>Your wallet balance and Safaricom deposit/withdrawal history are linked to this signed-in Funspot account.</p><button className="secondary-button" onClick={()=>openAccountPage("payments")}>Open wallet and M-Pesa</button></section>
+          <section className="account-page-card"><p className="eyebrow">PAYMENTS</p><h2>M-Pesa wallet</h2><p>Your wallet balance and Safaricom deposit/withdrawal history are linked to this signed-in Qoin account.</p><button className="secondary-button" onClick={()=>openAccountPage("payments")}>Open wallet and M-Pesa</button></section>
           <BrokerCollectionPanel />
-          <section className="account-page-card"><p className="eyebrow">PREFERENCES</p><h2>Research and notification preferences</h2><p>Choose which account alerts Funspot should send. These settings are saved to your account.</p>{notificationPreferences ? <div className="account-preference-list">{([["market_alerts","Market research updates","Changes affecting instruments in your Archive"],["security_alerts","Security alerts","Important account and access events"],["system_alerts","System updates","Service availability and platform notices"]] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><label className="account-preference-row" key={key}><span><strong>{label}</strong><small>{description}</small></span><input type="checkbox" checked={notificationPreferences[key]} onChange={(event)=>void changeNotificationPreference(key,event.target.checked)} /></label>)}</div> : <p className="account-page-status">{notificationPreferencesStatus}</p>}{notificationPreferences ? <p className="account-page-status">{notificationPreferencesStatus}</p> : null}</section>
+          <section className="account-page-card"><p className="eyebrow">PREFERENCES</p><h2>Research and notification preferences</h2><p>Choose which account alerts Qoin should send. These settings are saved to your account.</p>{notificationPreferences ? <div className="account-preference-list">{([["market_alerts","Market research updates","Changes affecting instruments in your Archive"],["security_alerts","Security alerts","Important account and access events"],["system_alerts","System updates","Service availability and platform notices"]] as Array<[keyof QoinNotificationPreferences,string,string]>).map(([key,label,description])=><label className="account-preference-row" key={key}><span><strong>{label}</strong><small>{description}</small></span><input type="checkbox" checked={notificationPreferences[key]} onChange={(event)=>void changeNotificationPreference(key,event.target.checked)} /></label>)}</div> : <p className="account-page-status">{notificationPreferencesStatus}</p>}{notificationPreferences ? <p className="account-page-status">{notificationPreferencesStatus}</p> : null}</section>
         </>}
       </main> : accountPage === "settings" ? <main className="qoin-account-page">
           <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Trading settings</h1><p>Choose the accounts, instruments and learning phases used by the trading engine and scanner.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
@@ -1993,7 +1993,7 @@ export default function App() {
             <div className="account-notification-meta"><span>{item.kind.toUpperCase()} · {item.symbol}</span><time>{new Date(item.createdAt).toLocaleString()}</time></div><h3>{item.title}</h3><p>{item.body}</p><details><summary>Inspect event details</summary><pre>{item.details}</pre></details>
           </article>) : <div className="empty-state"><strong>No notifications yet.</strong><p>Research updates and important events will appear here when available.</p></div>}</div>
         </section>
-      </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Funspot Archive and News">
+      </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
               {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onOpenMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length){setHistoricalMechanicsFrames(frames);switchInstrumentMode(item,"backtest");}}} />; })}</div> : null}
@@ -2017,7 +2017,7 @@ export default function App() {
                   const displayedDrawdown = walk?.out_of_sample_summary?.max_test_drawdown_pct ?? result.backtest?.max_drawdown_pct;
                   const displayedFolds = walk?.out_of_sample_summary?.completed_test_folds ?? (result.backtest ? "Replay" : "—");
                   return <article className="qoin-research-archive-item" key={item.experiment_id}>
-                    <div className="qoin-research-archive-meta"><strong>{manifest.algorithm?.id || "Funspot algorithm"}</strong><span>{manifest.dataset?.symbol || "Dataset"} · {manifest.dataset?.venue || "Venue"}</span></div>
+                    <div className="qoin-research-archive-meta"><strong>{manifest.algorithm?.id || "Qoin algorithm"}</strong><span>{manifest.dataset?.symbol || "Dataset"} · {manifest.dataset?.venue || "Venue"}</span></div>
                     <div className="qoin-research-archive-metrics">
                       <span>{walk ? "OOS mean " : "Replay return "}{displayedReturn == null ? "—" : displayedReturn.toFixed(2) + "%"}</span>
                       <span>Drawdown {displayedDrawdown == null ? "—" : displayedDrawdown.toFixed(2) + "%"}</span>
@@ -2047,9 +2047,9 @@ export default function App() {
           <div className="desktop-profile-identity">
             <div className="desktop-profile-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || (qoinUser ? qoinUser.email : "John Doe")).slice(0,1).toUpperCase()}</div>
             <div className="desktop-profile-copy">
-              <strong>{qoinUser?.displayName || (qoinUser ? "Funspot member" : "John Doe")}</strong>
+              <strong>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "John Doe")}</strong>
               <span>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</span>
-              <small>{qoinUser ? "Funspot account" : "Guest · Arsenal · Kenya"}</small>
+              <small>{qoinUser ? "Qoin account" : "Guest · Arsenal · Kenya"}</small>
             </div>
           </div>
           <div className="desktop-profile-details">
@@ -2057,7 +2057,7 @@ export default function App() {
             <div><span>Username</span><strong>{qoinUser ? "Not set" : "@guest_fan"}</strong></div>
             <div><span>Location</span><strong>{qoinUser ? "Not set" : "Kenya"}</strong></div>
             <div><span>Phone</span><strong>Not set</strong></div>
-            <div><span>Community</span><strong>{qoinUser ? "Funspot" : "Arsenal"}</strong></div>
+            <div><span>Community</span><strong>{qoinUser ? "Qoin" : "Arsenal"}</strong></div>
             <div><span>Account type</span><strong>{qoinUser ? "Member" : "Guest"}</strong></div>
             <div><span>Profile visibility</span><strong>Public preview</strong></div>
             <div><span>Trading access</span><strong>{qoinUser ? "Subject to account permissions" : "Sign-in required"}</strong></div>
@@ -2125,7 +2125,7 @@ export default function App() {
             <div className="instrument-overview-copy">
               <p className="eyebrow">UNDERSTAND THIS INSTRUMENT</p>
               <p>{selected.description || "A plain-language instrument description has not been published in the registry yet."}</p>
-              <small>Funspot separates provider observations from algorithm interpretation. A research assessment is not an order or a promise of performance.</small>
+              <small>Qoin separates provider observations from algorithm interpretation. A research assessment is not an order or a promise of performance.</small>
             </div>
             <div className="instrument-overview-facts">
               <div><span>Latest observed price</span><strong>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</strong></div>
