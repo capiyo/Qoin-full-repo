@@ -29,6 +29,25 @@ Qoin is a multi-client, multi-asset research and decision platform. Finance is t
 - Authenticated user-authored investment intentions (goal, base currency, monthly contribution, optional target and horizon), persisted under Firebase UID ownership and explicitly isolated from allocation, advice and transaction execution.
 - CI workflows for Rust, gateway, web, mobile, desktop, and Axum–Drogon–MongoDB integration.
 
+
+## Historical backtesting provider status (2026-12-19)
+
+The historical provider catalogue is authoritative for advertised replay capability. The provider-neutral public request is `POST /api/v1/backtest/run`; the C++/Drogon gateway forwards it to the private Axum route, which validates the provider before dispatch. Synchronous requests and autonomous backtest sessions share the same provider dispatcher.
+
+| Provider | Historical source | Replay classification | Live execution |
+|---|---|---|---|
+| Exness | Provider candle history | Proxy observations | Not implied by history support |
+| Binance USD-M | Aggregate trades plus auxiliary derivatives observations | Trade-level stream | Separate execution readiness gate |
+| Binance Spot | Aggregate trades | Trade-level stream | Separate execution readiness gate |
+| Binance COIN-M | Inverse-contract aggregate trades | Trade-level stream | Separate execution readiness gate |
+| Alpaca | Paginated five-minute stock OHLCV bars | Proxy observations | Not enabled by historical support |
+
+Alpaca history uses server-side `ALPACA_API_KEY_ID` / `ALPACA_API_SECRET_KEY` credentials (legacy aliases are accepted), a configurable supported data feed, bounded pagination and response sizes, and a one-hour pre-range warmup. Bar observations are timestamped at bar close, not bar open. The replay does not infer aggressor side, bid/ask, order-book depth or intrabar price paths from OHLCV. Its five-minute volume is only a participation-cap proxy for simulated execution.
+
+Raw provider history is streamed for the replay and is not written to MongoDB as a tick/bar warehouse. Compact run metadata and simulated fills use the existing bounded/idempotent backtest persistence path when persistence is enabled. All historical replay and autonomous sessions are research/simulation only: `orders_submitted=false`; no provider live-order adapter is resolved by backtesting.
+
+The web client has a Stocks-only Alpaca adapter and sends provider-neutral requests through the shared API transport. The provider catalogue continues to report live readiness separately from historical support. No build, test, lint or typecheck result is implied by this source update.
+
 ## Execution boundary and current safety state
 
 The private Axum order and reconciliation routes exist in the source tree. They are not public Drogon routes. The order handler requires the execution token, a verified Firebase identity, an active UID-owned broker-account mapping, backend authorization for the selected account, a healthy operator trading control, durable order-intent persistence, and the shared risk-checked broker contract.
