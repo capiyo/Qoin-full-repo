@@ -9,7 +9,7 @@ import {
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
-import { getQoinHistoricalCandles, type Candle } from "@qoin/core";
+import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, type QoinDecisionExecutionAttempt, type Candle } from "@qoin/core";
 import { CandleChart } from "./CandleChart";
 import { OrderTicket } from "./OrderTicket";
 
@@ -158,6 +158,16 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     setFrameTick(v=>v+1);if(motion.current.duration>0)raf.current=requestAnimationFrame(draw);
     return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,reducedMotion]);
+  const [executionAttempts,setExecutionAttempts]=useState<QoinDecisionExecutionAttempt[]>([]);
+  useEffect(()=>{
+    let active=true;
+    if(historicalReplay||!visibleDecision?.decision_id){setExecutionAttempts([]);return()=>{active=false;};}
+    getQoinDecisionExecutionAttempts(visibleDecision.decision_id)
+      .then(response=>{if(active)setExecutionAttempts(response.items??[]);})
+      .catch(()=>{if(active)setExecutionAttempts([]);});
+    return()=>{active=false;};
+  },[historicalReplay,visibleDecision?.decision_id]);
+  const replayExecution=replayFrame?.decision.execution??null;
   const candidateProfileDecision=visibleDecision?.market_mechanics;
   const adaptiveReplay=visibleDecision as AdaptiveReplayDecision|null;
   const isAdaptiveReplay=historicalReplay&&isAdaptiveReplayDecision(visibleDecision);
@@ -174,6 +184,12 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     </View>:null}
     <View style={{flex:1,justifyContent:"center",paddingHorizontal:10,paddingTop:historicalReplay?52:52,paddingBottom:76}}>
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={decisionAction}/>
+    </View>
+    <View style={{paddingHorizontal:16,paddingVertical:8,gap:4}}>
+      <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800"}}>{historicalReplay?"SIMULATED EXECUTION":"EXECUTION OUTCOME"}</Text>
+      {historicalReplay ? <Text style={{color:"#EAECEF",fontSize:11}}>{replayExecution ? (replayExecution.skip_reason?"Skipped: "+replayExecution.skip_reason:(replayExecution.status??"Simulated"))+(replayExecution.fill_quantity!=null&&replayExecution.fill_price!=null?" · "+replayExecution.fill_quantity+" @ "+replayExecution.fill_price:"")+(replayExecution.realized_pnl!=null?" · PnL "+replayExecution.realized_pnl:"")+(replayExecution.fees!=null?" · Fees "+replayExecution.fees+(replayExecution.fees_currency?" "+replayExecution.fees_currency:""):"") : "No simulated fill recorded for this replay decision."}</Text>
+      : executionAttempts.length ? executionAttempts.map((attempt,index)=><Text key={attempt.client_order_id??attempt.account_id??String(index)} style={{color:"#EAECEF",fontSize:11}}>{(attempt.provider??"Provider")+(attempt.account_id?" · "+attempt.account_id:"")+" · "+(attempt.skip_reason?"Skipped: "+attempt.skip_reason:(attempt.status??"unknown").replaceAll("_"," "))+(attempt.fill_quantity&&attempt.fill_price?" · "+attempt.fill_quantity+" @ "+attempt.fill_price:"")+(attempt.realized_pnl!=null?" · PnL "+attempt.realized_pnl:"")}</Text>)
+      : <Text style={{color:"#848E9C",fontSize:11}}>{visibleDecision?.decision_id?"No execution attempt recorded.":"Decision identity unavailable."}</Text>}
     </View>
     <ScrollView style={styles.measurementsScroll} contentContainerStyle={styles.measurementsContent} showsVerticalScrollIndicator={false}>
       <VariableMeasurements frame={frame}/>
