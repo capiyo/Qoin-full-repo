@@ -1080,6 +1080,15 @@ fn decision_from_boundary(
             let next_edge = crate::edge_lifecycle::advance_edge(
                 previous_edge, &snapshot, &decision, adaptive_config.minimum_coverage,
             ).map_err(|error| format!("adaptive backtest edge lifecycle failed: {error}"))?;
+            if matches!(next_edge.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
+                && previous_edge.as_ref().is_some_and(|previous|
+                    !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")) {
+                let previous = previous_edge.as_ref().unwrap();
+                relationships.record_completed_edge(
+                    previous.first_detectable_at_ms, previous.first_mature_at_ms,
+                    event.ts_ms, previous.maximum_strength, next_edge.decay_progression,
+                ).map_err(|error| format!("causal backtest temporal calibration rejected edge outcome: {error}"))?;
+            }
             let edge_eligible = next_edge.execution_eligible(event.ts_ms);
             if let Some(slot) = edge_lifecycle.as_deref_mut() { *slot = next_edge.clone(); }
             // Decision first, observation second: a window can never train its own signal.
