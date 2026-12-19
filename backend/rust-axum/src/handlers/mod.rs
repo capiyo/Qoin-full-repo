@@ -634,6 +634,121 @@ pub(crate) fn ledger_maintenance_token_authorized(headers: &HeaderMap) -> bool {
 }
 
 
+
+fn kill_switch_env_override_engaged() -> bool {
+    std::env::var("QOIN_LIVE_KILL_SWITCH_ENGAGED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false)
+}
+
+async fn read_owner_kill_switch_state(s: &AppState, owner_uid: &str) -> Result<serde_json::Value, String> {
+    let global = s.trading_controls.find_one(doc! { "_id": "execution" }, None).await
+        .map_err(|error| format!("global kill-switch lookup failed: {error}"))?;
+    let controls: Collection<Document> = s.database.collection("owner_trading_controls");
+    let owner = controls.find_one(doc! { "owner_uid": owner_uid }, None).await
+        .map_err(|error| format!("owner kill-switch lookup failed: {error}"))?;
+    let global_enabled = global.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(false);
+    let owner_enabled = owner.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(true);
+    let env_override = kill_switch_env_override_engaged();
+    Ok(serde_json::json!({
+        "engaged": env_override || !global_enabled || !owner_enabled,
+        "global": { "enabled": global_enabled, "engaged": !global_enabled },
+        "owner": { "enabled": owner_enabled, "engaged": !owner_enabled },
+        "environment_override_engaged": env_override
+    }))
+}
+
+pub(crate) async fn get_owner_trading_kill_switch(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    match read_owner_kill_switch_state(&s, &owner_uid).await {
+        Ok(value) => (StatusCode::OK, Json(value)),
+        Err(error) => {
+            tracing::error!(owner_uid=%owner_uid, error=%error, "kill-switch state read failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"kill-switch state unavailable"})))
+        }
+    }
+}
+
+async fn update_owner_trading_kill_switch(s: &AppState, owner_uid: &str, enabled: bool) -> Result<serde_json::Value, String> {
+    let controls: Collection<Document> = s.database.collection("owner_trading_controls");
+    controls.update_one(doc! { "owner_uid": owner_uid },
+        doc! { "$set": { "owner_uid": owner_uid, "enabled": enabled, "updated_at": mongodb::bson::DateTime::now() } },
+        UpdateOptions::builder().upsert(true).build()).await
+        .map_err(|error| format!("owner kill-switch update failed: {error}"))?;
+    read_owner_kill_switch_state(s, owner_uid).await
+}
+
+pub(crate) async fn engage_owner_trading_kill_switch(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    match update_owner_trading_kill_switch(&s, &owner_uid, false).await {
+        Ok(value) => (StatusCode::OK, Json(value)),
+        Err(error) => {
+            tracing::error!(owner_uid=%owner_uid, error=%error, "owner kill switch engage failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"owner kill switch could not be engaged"})))
+        }
+    }
+}
+
+pub(crate) async fn release_owner_trading_kill_switch(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_owner_uid(&s, &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
+    };
+    match update_owner_trading_kill_switch(&s, &owner_uid, true).await {
+        Ok(value) => (StatusCode::OK, Json(value)),
+        Err(error) => {
+            tracing::error!(owner_uid=%owner_uid, error=%error, "owner kill switch release failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"owner kill switch could not be released"})))
+        }
+    }
+}
+
+pub(crate) async fn get_global_trading_kill_switch(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    if let Err(status) = authenticated_owner_uid(&s, &headers).await {
+        return (status, Json(serde_json::json!({"error":"valid sign-in is required"})));
+    }
+    match s.trading_controls.find_one(doc! { "_id": "execution" }, None).await {
+        Ok(control) => {
+            let enabled = control.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(false);
+            let env_override = kill_switch_env_override_engaged();
+            (StatusCode::OK, Json(serde_json::json!({"enabled":enabled,"engaged":!enabled || env_override,"environment_override_engaged":env_override})))
+        }
+        Err(error) => {
+            tracing::error!(error=%error, "global kill-switch read failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"global kill-switch state unavailable"})))
+        }
+    }
+}
+
+async fn set_global_trading_kill_switch(s: &AppState, headers: &HeaderMap, enabled: bool) -> Result<serde_json::Value, StatusCode> {
+    if !execution_token_authorized(headers) { return Err(StatusCode::UNAUTHORIZED); }
+    s.trading_controls.update_one(doc! { "_id": "execution" },
+        doc! { "$set": { "enabled": enabled, "updated_at": mongodb::bson::DateTime::now() } },
+        UpdateOptions::builder().upsert(true).build()).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let env_override = kill_switch_env_override_engaged();
+    Ok(serde_json::json!({"enabled":enabled,"engaged":!enabled || env_override,"environment_override_engaged":env_override}))
+}
+
+pub(crate) async fn engage_global_trading_kill_switch(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    match set_global_trading_kill_switch(&s, &headers, false).await {
+        Ok(value) => (StatusCode::OK, Json(value)),
+        Err(status) => (status, Json(serde_json::json!({"error":"global kill switch could not be engaged"}))),
+    }
+}
+
+pub(crate) async fn release_global_trading_kill_switch(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    match set_global_trading_kill_switch(&s, &headers, true).await {
+        Ok(value) => (StatusCode::OK, Json(value)),
+        Err(status) => (status, Json(serde_json::json!({"error":"global kill switch could not be released"}))),
+    }
+}
+
 pub(crate) async fn set_trading_enabled(
     State(s): State<AppState>,
     headers: HeaderMap,

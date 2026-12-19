@@ -474,6 +474,30 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/scanner/stop");
     }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/trading/kill-switch", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/trading/owner-kill-switch");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/trading/kill-switch/engage", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/trading/owner-kill-switch/engage");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/trading/kill-switch/release", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/trading/owner-kill-switch/release");
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/trading/global-kill-switch", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/trading/kill-switch");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/trading/global-kill-switch/engage", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/trading/kill-switch/engage", true);
+    }, {drogon::Post});
+    drogon::app().registerHandler("/api/v1/trading/global-kill-switch/release", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/trading/kill-switch/release", true);
+    }, {drogon::Post});
 
     drogon::app().registerHandler("/api/v1/operating-cycle", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {

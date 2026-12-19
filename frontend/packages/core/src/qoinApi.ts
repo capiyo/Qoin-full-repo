@@ -1691,6 +1691,31 @@ export function startQoinScanner(): Promise<QoinScannerSnapshot> {
 export function stopQoinScanner(): Promise<QoinScannerSnapshot> {
   return authenticatedQoinRequest("/api/v1/scanner/stop", { method: "POST", body: JSON.stringify({}) });
 }
+export type QoinKillSwitchState = {
+  engaged: boolean;
+  global: { enabled: boolean; engaged: boolean };
+  owner: { enabled: boolean; engaged: boolean };
+  environment_override_engaged: boolean;
+};
+export type QoinGlobalKillSwitchState = { enabled: boolean; engaged: boolean; environment_override_engaged: boolean };
+export function getQoinKillSwitch(): Promise<QoinKillSwitchState> {
+  return authenticatedQoinRequest("/api/v1/trading/kill-switch");
+}
+export function engageQoinKillSwitch(): Promise<QoinKillSwitchState> {
+  return authenticatedQoinRequest("/api/v1/trading/kill-switch/engage", { method: "POST", body: JSON.stringify({}) });
+}
+export function releaseQoinKillSwitch(): Promise<QoinKillSwitchState> {
+  return authenticatedQoinRequest("/api/v1/trading/kill-switch/release", { method: "POST", body: JSON.stringify({}) });
+}
+export function getQoinGlobalKillSwitch(): Promise<QoinGlobalKillSwitchState> {
+  return authenticatedQoinRequest("/api/v1/trading/global-kill-switch");
+}
+export function engageQoinGlobalKillSwitch(): Promise<QoinGlobalKillSwitchState> {
+  return authenticatedQoinRequest("/api/v1/trading/global-kill-switch/engage", { method: "POST", body: JSON.stringify({}) });
+}
+export function releaseQoinGlobalKillSwitch(): Promise<QoinGlobalKillSwitchState> {
+  return authenticatedQoinRequest("/api/v1/trading/global-kill-switch/release", { method: "POST", body: JSON.stringify({}) });
+}
 export function getQoinOperatingCycle(): Promise<QoinOperatingCycleSnapshot> {
   return authenticatedQoinRequest("/api/v1/operating-cycle");
 }

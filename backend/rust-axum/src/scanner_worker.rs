@@ -837,6 +837,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     "lease_expires_at_ms": now_ms + 30_000_i64,
                     "heartbeat_at_ms": now_ms,
                     "status": "scanning",
+                    "last_cycle_at_ms": now_ms,
                     "scanner_worker": "leased",
                     "worker_instance": &worker_id,
                     "active_opportunities": 0_i64,

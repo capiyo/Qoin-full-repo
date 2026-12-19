@@ -1506,11 +1506,35 @@ pub(crate) async fn submit_state_paced_live_order(
     dispatch_state_paced_order(state, owner_uid, submission).await
 }
 
+
+async fn live_dispatch_kill_switch_clear(state: &AppState, owner_uid: &str) -> Result<(), String> {
+    if std::env::var("QOIN_LIVE_KILL_SWITCH_ENGAGED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false) {
+        return Err("QOIN_LIVE_KILL_SWITCH_ENGAGED environment override is active".into());
+    }
+    let global = state.trading_controls.find_one(doc! { "_id": "execution" }, None).await
+        .map_err(|error| format!("global kill-switch lookup failed: {error}"))?;
+    if !global.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(false) {
+        return Err("global trading kill switch is engaged".into());
+    }
+    let controls = state.database.collection::<Document>("owner_trading_controls");
+    let owner = controls.find_one(doc! { "owner_uid": owner_uid }, None).await
+        .map_err(|error| format!("owner kill-switch lookup failed: {error}"))?;
+    if owner.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(true) == false {
+        return Err("owner trading kill switch is engaged".into());
+    }
+    Ok(())
+}
+
 pub(crate) async fn dispatch_state_paced_order(
     state: AppState,
     owner_uid: String,
     mut submission: BrokerOrderSubmission,
 ) -> Response {
+    if let Err(reason) = live_dispatch_kill_switch_clear(&state, &owner_uid).await {
+        return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
+    }
     match scanner_lease_is_current(
         &state, &owner_uid,
         submission.scanner_lease_owner.as_deref(),
@@ -1892,6 +1916,13 @@ pub(crate) async fn dispatch_state_paced_order(
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
             "error":error,"dispatch_started":false
         }))).into_response(),
+    }
+    if let Err(reason) = live_dispatch_kill_switch_clear(&state, &owner_uid).await {
+        let _ = approval_collection.update_one(
+            doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
+            doc! { "$set": { "status": "blocked_kill_switch", "updated_at_ms": chrono::Utc::now().timestamp_millis() } }, None,
+        ).await;
+        return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
     }
     let response = handlers::submit_live_order_for_owner(state.clone(), owner_uid.clone(), submission.clone()).await.into_response();
     let approval_status = if response.status().is_success() { "dispatch_accepted" } else { "execution_blocked" };
