@@ -14,10 +14,10 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "co.qoin.mobile"
+      "bundleIdentifier": "com.futa.clasha"
     },
     "android": {
-      "package": "co.qoin.mobile",
+      "package": "com.tech.Funzy",
       "adaptiveIcon": {
         "backgroundColor": "#0B0E11"
       }
