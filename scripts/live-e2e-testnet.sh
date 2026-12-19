@@ -33,7 +33,7 @@ trap cleanup EXIT
 
 # Fail closed unless the exact owner/account mapping is already linked, enabled,
 # and tagged with the explicitly selected non-live credential environment.
-mongosh "$QOIN_MONGODB_URI" --quiet --eval '
+QOIN_E2E_DECISION_ID="$DECISION_ID" mongosh "$QOIN_MONGODB_URI" --quiet --eval '
 const owner = process.env.QOIN_E2E_OWNER_UID;
 const broker = process.env.QOIN_E2E_PROVIDER;
 const account = process.env.QOIN_E2E_ACCOUNT_ID;
@@ -85,7 +85,7 @@ db.getCollection("state_paced_decisions").insertOne({
   position_id: null,
   created_at_ms: now
 });
-' QOIN_E2E_DECISION_ID="$DECISION_ID" || fail "Could not seed the owner-scoped BUY decision."
+' || fail "Could not seed the owner-scoped BUY decision."
 
 curl -fsS -X POST "$API/scanner/start" -H "$AUTH" -H "content-type: application/json" -d '{}' >/dev/null
 STARTED=1
