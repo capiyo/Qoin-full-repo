@@ -29,12 +29,12 @@ setQoinFirebaseAuthAdapter({
 });
 
 export async function signInWithGoogleIdToken(idToken: string): Promise<User> {
-  if (!auth) throw new Error("Firebase is not configured. Add the Funspot Firebase client environment values.");
+  if (!auth) throw new Error("Firebase is not configured. Add the Qoin Firebase client environment values.");
   if (!idToken) throw new Error("Google did not return an ID token. Check the OAuth client configuration.");
   const result = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
   return result.user;
 }
-export async function signOutFunspot(): Promise<void> {
+export async function signOutQoin(): Promise<void> {
   if (auth) await signOut(auth);
 }
 export const onAuthStateChanged = onIdTokenChanged;
