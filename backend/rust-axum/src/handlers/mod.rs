@@ -4794,7 +4794,8 @@ pub(crate) async fn ingest(
                                                                                     "calibration_version": "qoin-temporal-calibration-v1",
                                                                                 }},
                                                                                 Some(UpdateOptions::builder().upsert(true).build()),
-                                                                            ).await,                                                                        if let Err(error) = observation_persisted {
+                                                                            ).await;
+                                                                        if let Err(error) = observation_persisted {
                                                                             tracing::error!(error=%error, edge_id=%edge_state.edge_id,
                                                                                 "edge lifecycle observation persistence failed");
                                                                             market_mechanics_action = Some("WAIT".to_owned());
