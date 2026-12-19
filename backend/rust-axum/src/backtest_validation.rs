@@ -313,6 +313,14 @@ pub(crate) async fn run_walk_forward(
    Ok(payload)=>fold_payloads=vec![payload;plan.folds.len()],
    Err(error)=>return (axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error}))).into_response(),
   }
+  let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},
+   doc!{"$set":{"status":"running","progress.completed_folds":plan.folds.len() as i64,
+    "progress.total_folds":plan.folds.len() as i64,"progress.phase":"in_sample_carry"}},None).await;
+  if let Some(session_id)=input.session_id.as_deref(){
+   let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
+    doc!{"$set":{"walk_forward_progress.completed_folds":plan.folds.len() as i64,
+     "walk_forward_progress.total_folds":plan.folds.len() as i64,"walk_forward_progress.status":"running"}},None).await;
+  }
  }else{
   for (index,fold) in plan.folds.iter().enumerate(){
    match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),fold.train.start_ms(),fold.evaluate_end_ms).await{
