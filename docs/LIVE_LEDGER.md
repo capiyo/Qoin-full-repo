@@ -28,3 +28,18 @@ A checkbox is checked only after its stated proof has been inspected in the repo
 
 
 - Follow-up documentation commits: README `46732bbc7e53608c3ca74ad70602faf3abca02d1`; six-stage audit `3634260bad2285f4165543c20b394e250f7cce40`; credential encryption `8bf4fa7a504f7e16ed073d03e7e0d07c30d9d23b`; OAuth `96112545f90a75b2adf370c2b7182d2c5ba210d1`; provider scope rewrite `5e12e5065950fca85304312b91bcf1d6f3ac3b47`; remaining documentation cleanup commits are recorded in the Item 10 row.
+
+
+
+## Adaptive Temporal Intelligence — implementation status
+
+Code commits on `master`: `32d96b09ce17aea78fea756f2a1a0e6b6afb6af4`, `0be3a33afe45755e09867f7efd706f2d21ed80d1`, `e1ff3c0174e0446bed3152cb45d3bcd6c06f24b2`, `095a7fa40ef3fc8e48040360015d23d1230f9a19`, `cd3ccbff279f98a53875970957dfe68fcdfa53c3`, `bfab1eab5ade8157842ce6e98a28a2f32fbfbffc`, `d39a53fe7e0b5e23280544977be4ebc2276c117c`, `7525268617435309da5079d311b73c505ea78a1f`, `6beb813533a73d8268dc75b4ab59c3cb5867f863`, `33a20c5f79136af37e998004a80aafa144b89dae`, `589c3b785175ae1c7caef5c0e28470d02f79889f`, `a27a0afc091ebc16423e3b4501cd44cbe071e0de`, `19c85f63221635e5f1c05ba1ca1699a417f4a712`, `fdc28beb404969f4405c619c94be90ed73af5c45`, `8ab08c61eb3ef900ff9265cd5394db0c17059df2`, and documentation commit `b8ef89078c753d6b9961801028cc6ceaac79117c`.
+
+Implemented source proof:
+- `adaptive_mechanics.rs`: independent evidence-derived learning, observation, decision and edge-validity window horizons; confidence/uncertainty; relationship stability; maturity; decay pressure; lifecycle state; short/developing/long scale estimates; decision-readiness gate; and a regression test replacing the fixed 60-minute adaptive warm-up.
+- `state_paced.rs` and `state_paced_backtest.rs`: fixed one-hour default removed; provider-backed backtests use evidence-based adaptive readiness and synthetic compatibility cases remain non-executable.
+- `adaptive_mechanics_api.rs`: temporal estimate saved in the MongoDB checkpoint and compact idempotent `adaptive_temporal_events` audit collection; owner-scoped history read.
+- `routes/mod.rs` and `backend/cpp-drogon/main.cc`: authenticated internal and public gateway history routes.
+- `qoinApi.ts`, `MechanicsScreen.tsx`, and `VectorFieldMechanics.css`: typed temporal-history client and responsive web Mechanics display sourced from backend decision traces/history.
+
+Status: **in progress; not all requested completion criteria are proven.** The direct authoritative live event-processor integration, true prior-edge expiry tracking, outcome-trained temporal calibration, independent online multi-scale learners, mobile presentation and end-to-end validation remain open. See `docs/ADAPTIVE_TEMPORAL_INTELLIGENCE.md`. No build, test, lint, format or typecheck was run for this change set; no runtime success is claimed. Existing live execution safeguards and risk thresholds were not intentionally changed.
