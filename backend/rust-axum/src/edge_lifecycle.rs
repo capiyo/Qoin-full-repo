@@ -200,7 +200,8 @@ impl EdgeLifecycleState {
             && self.lifecycle_status == "VALIDATED" {
             self.decision_eligible_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
             "DECISION_ELIGIBLE"
-        } else if self.maturity >= 0.75 && scale_confidence >= 0.45 {
+        } else if self.maturity >= 0.55 && scale_confidence >= 0.35
+            && decision.temporal.temporal_confidence >= 0.35 {
             self.first_mature_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
             self.validated_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
             "VALIDATED"
