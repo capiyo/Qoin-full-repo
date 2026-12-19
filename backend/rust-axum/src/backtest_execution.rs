@@ -60,3 +60,101 @@ pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
         max_participation_rate, market_impact_bps, quantity_step_contracts,
     )
 }
+
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use crate::broker_contract::{AssetClass, InstrumentSpec, OrderSide, QuantityUnit};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all="snake_case")]
+pub enum RemainderPolicy { Carry, Cancel }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExecutionAssumptions {
+ pub maker_fee_bps:Decimal,pub taker_fee_bps:Decimal,pub spread_bps:Decimal,
+ pub slippage_bps:Decimal,pub latency_ms:i64,pub max_participation:Decimal,
+ pub leverage:Decimal,pub maintenance_margin_rate:Decimal,
+ pub stop_out_equity_to_margin:Decimal,pub remainder_policy:RemainderPolicy,
+ pub allow_fractional_equity_shares:bool,pub account_currency:String,pub calendar_id:String,
+}
+impl ExecutionAssumptions {
+ pub fn validate(&self)->Result<(),String>{
+  if self.maker_fee_bps<Decimal::ZERO||self.taker_fee_bps<Decimal::ZERO
+   ||self.spread_bps<Decimal::ZERO||self.slippage_bps<Decimal::ZERO||self.latency_ms<0
+   ||self.max_participation<=Decimal::ZERO||self.max_participation>Decimal::ONE
+   ||self.leverage<Decimal::ONE||self.maintenance_margin_rate<Decimal::ZERO
+   ||self.maintenance_margin_rate>=Decimal::ONE||self.stop_out_equity_to_margin<Decimal::ZERO
+   ||self.account_currency.trim().is_empty()||self.calendar_id.trim().is_empty(){
+   return Err("invalid execution fees, limits, margin or account/calendar identity".into())
+  } Ok(())
+ }
+}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub struct ExecutionWindow{pub ts_ms:i64,pub open:Decimal,pub volume:Decimal,pub session_open:bool}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub struct ExecutionIntent{pub decision_id:String,pub decision_ts_ms:i64,pub side:OrderSide,pub quantity:Decimal}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub struct SimulatedFill{pub decision_id:String,pub ts_ms:i64,pub side:OrderSide,pub quantity:Decimal,pub price:Decimal,pub fee:Decimal,pub slippage_cost:Decimal,pub notional_account:Decimal}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub struct ExecutionSimulationSummary{
+ pub fills:Vec<SimulatedFill>,pub cancelled_quantity:Decimal,pub remaining_quantity:Decimal,
+ pub fees_paid:Decimal,pub slippage_paid:Decimal,pub turnover_account:Decimal,
+ pub ending_equity:Decimal,pub peak_margin_used:Decimal,pub stopped_out:bool,
+ pub assumptions:ExecutionAssumptions,
+}
+struct Pending{intent:ExecutionIntent,remaining:Decimal}
+
+/// Deterministic provider-neutral simulator. Every fill is priced from a window
+/// strictly later than its decision; closed sessions cannot generate fills.
+pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:ExecutionAssumptions,
+ initial_equity:Decimal,intents:&[ExecutionIntent],windows:&[ExecutionWindow])
+ ->Result<ExecutionSimulationSummary,String>{
+ assumptions.validate()?;
+ if initial_equity<=Decimal::ZERO||instrument.tick_size<=Decimal::ZERO
+  ||instrument.quantity_step<=Decimal::ZERO||instrument.contract_multiplier<=Decimal::ZERO
+  ||instrument.price_currency_to_account_rate<=Decimal::ZERO{return Err("invalid capital or instrument execution terms".into())}
+ let mut ws=windows.to_vec();ws.sort_by_key(|w|w.ts_ms);
+ if ws.windows(2).any(|p|p[0].ts_ms>=p[1].ts_ms)||ws.iter().any(|w|w.ts_ms<=0||w.open<=Decimal::ZERO||w.volume<Decimal::ZERO){
+  return Err("execution windows must have unique increasing times and positive prices/non-negative volume".into())
+ }
+ let mut pending=intents.iter().cloned().map(|i|{
+  if i.decision_id.trim().is_empty()||i.decision_ts_ms<=0||i.quantity<=Decimal::ZERO{return Err("invalid execution intent".to_owned())}
+  if instrument.asset_class==AssetClass::Equity&&instrument.quantity_unit==QuantityUnit::Shares
+   &&!assumptions.allow_fractional_equity_shares&&i.quantity.fract()!=Decimal::ZERO{
+   return Err("fractional equity shares are disabled".to_owned())
+  }
+  Ok(Pending{remaining:i.quantity,intent:i})
+ }).collect::<Result<Vec<_>,String>>()?;
+ pending.sort_by_key(|p|p.intent.decision_ts_ms);
+ let(mut fills,mut fees,mut slippage,mut turnover,mut equity,mut peak_margin,mut cancelled,mut stopped)=
+ (Vec::new(),Decimal::ZERO,Decimal::ZERO,Decimal::ZERO,initial_equity,Decimal::ZERO,Decimal::ZERO,false);
+ for w in &ws{
+  if stopped{break} if !w.session_open||w.volume<=Decimal::ZERO{continue}
+  let mut available=w.volume.checked_mul(assumptions.max_participation).ok_or("participation overflow")?;
+  for p in pending.iter_mut().filter(|p|p.remaining>Decimal::ZERO&&p.intent.decision_ts_ms<w.ts_ms){
+   if available<=Decimal::ZERO{break}
+   let mut q=p.remaining.min(available);
+   if instrument.asset_class==AssetClass::Equity&&instrument.quantity_unit==QuantityUnit::Shares&&!assumptions.allow_fractional_equity_shares{q=q.floor()}
+   else{q=(q/instrument.quantity_step).floor()*instrument.quantity_step}
+   if q<=Decimal::ZERO{continue}
+   let cost=(assumptions.spread_bps/Decimal::from(20_000))+(assumptions.slippage_bps/Decimal::from(10_000));
+   let factor=match p.intent.side{OrderSide::Buy=>Decimal::ONE+cost,OrderSide::Sell=>Decimal::ONE-cost};
+   let price=w.open.checked_mul(factor).ok_or("fill price overflow")?;
+   if price<=Decimal::ZERO{return Err("execution costs produced non-positive price".into())}
+   let notional=q.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_mul(price))
+    .and_then(|v|v.checked_mul(instrument.price_currency_to_account_rate)).ok_or("notional conversion overflow")?;
+   let fee=notional.checked_mul(assumptions.taker_fee_bps/Decimal::from(10_000)).ok_or("fee overflow")?;
+   let slip=notional.checked_mul(assumptions.slippage_bps/Decimal::from(10_000)).ok_or("slippage overflow")?;
+   let margin=notional.checked_div(assumptions.leverage).ok_or("margin overflow")?;
+   if margin>equity{if assumptions.remainder_policy==RemainderPolicy::Cancel{cancelled+=p.remaining;p.remaining=Decimal::ZERO}continue}
+   equity=equity.checked_sub(fee).ok_or("equity overflow")?;fees+=fee;slippage+=slip;turnover+=notional;
+   p.remaining-=q;available-=q;peak_margin=peak_margin.max(margin);
+   fills.push(SimulatedFill{decision_id:p.intent.decision_id.clone(),ts_ms:w.ts_ms,side:p.intent.side,quantity:q,price,fee,slippage_cost:slip,notional_account:notional});
+   let maintenance=margin.checked_mul(assumptions.maintenance_margin_rate).ok_or("maintenance margin overflow")?;
+   if equity<=maintenance.checked_mul(assumptions.stop_out_equity_to_margin).ok_or("stop-out threshold overflow")?{stopped=true;break}
+  }
+ }
+ for p in &mut pending{if assumptions.remainder_policy==RemainderPolicy::Cancel&&p.remaining>Decimal::ZERO{cancelled+=p.remaining;p.remaining=Decimal::ZERO}}
+ let remaining=pending.iter().map(|p|p.remaining).sum();
+ Ok(ExecutionSimulationSummary{fills,cancelled_quantity:cancelled,remaining_quantity:remaining,fees_paid:fees,slippage_paid:slippage,turnover_account:turnover,ending_equity:equity,peak_margin_used:peak_margin,stopped_out:stopped,assumptions})
+}
