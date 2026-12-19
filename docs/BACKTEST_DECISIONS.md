@@ -126,3 +126,8 @@ Constraints preserved:
 ## Task 7 — Replay API
 - Source inspection found existing owner-scoped run-list and run-detail endpoints, with fill chunks stored separately and read through the run-detail endpoint.
 - **Not complete:** the state-paced decision records are returned by the synchronous handler but are not persisted as an owner-scoped replay collection. The current decision type also lacks the required 20-vector state, calibrated buy/sell probabilities, and explicit learned-versus-live contribution fields. Adding replay endpoints before that storage contract exists would return incomplete or fabricated records, so no misleading endpoints were added. Item 7 remains unchecked.
+
+## Task 8 — Frontend results view and controls
+- Added a reusable diagnostics panel imported and rendered by `App.tsx`. It displays engine-produced Sortino/Calmar, average win/loss, expectancy, exposure, turnover, cost share, drawdown series, seeded confidence intervals, calibration availability, and a sortable simulated-fill table.
+- The existing `BacktestPanel` already obtains provider choices, asset classes, account requirements and limits from the historical provider endpoint, and the existing decision list can open Mechanics for the replay result.
+- **Not complete:** walk-forward and parameter-sweep controls/progress are not wired because Task 5 has no execution endpoint; the decision list does not deep-link to one selected decision through replay endpoints; the calibration chart has no bins because the backend cannot yet produce calibrated probabilities. Item 8 remains unchecked.

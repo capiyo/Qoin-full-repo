@@ -4,6 +4,7 @@ import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent
 import MechanicsScreen from "./components/MechanicsScreen";
 import DerivativesResearchPanel from "./components/DerivativesResearchPanel";
 import MarketCoveragePanel from "./components/MarketCoveragePanel";
+import BacktestDiagnosticsPanel from "./backtest/BacktestDiagnosticsPanel";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
@@ -619,21 +620,12 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         </svg>
         <div><span>Low {equityMin.toLocaleString(undefined,{maximumFractionDigits:2})}</span><span>High {equityMax.toLocaleString(undefined,{maximumFractionDigits:2})}</span><strong>Latest {equityCurve[equityCurve.length-1].equity.toLocaleString(undefined,{maximumFractionDigits:2})}</strong></div>
       </section>:null}
-      {result.execution ? <section className="backtest-fill-report" aria-label="Simulated trade history">
-        <div className="backtest-progress-heading"><strong>Simulated trade history</strong><span>{result.execution.fills_total.toLocaleString()} fills{result.execution.fills_truncated?" · displayed history is truncated":""}</span></div>
-        {executionFills.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Time</th><th>Side</th><th>Price</th><th>{executionQuantityLabel}</th><th>Fee{executionCurrency?` (${executionCurrency})`:""}</th><th>Slippage{executionCurrency?` (${executionCurrency})`:""}</th><th>Realized P/L{executionCurrency?` (${executionCurrency})`:""}</th><th>Equity after{executionCurrency?` (${executionCurrency})`:""}</th></tr></thead><tbody>
-          {executionFills.slice(-100).map((fill,index)=><tr key={String(fill.order_id??fill.event_id??index)+"-"+index}>
-            <td>{Number.isFinite(Number(fill.ts_ms))?new Date(Number(fill.ts_ms)).toLocaleString():"—"}</td>
-            <td>{String(fill.action??"—")}</td>
-            <td>{Number.isFinite(Number(fill.price))?Number(fill.price).toLocaleString(undefined,{maximumFractionDigits:8}):"—"}</td>
-            <td>{Number.isFinite(Number(fill.quantity))?Number(fill.quantity).toLocaleString(undefined,{maximumFractionDigits:6}):"—"}</td>
-            <td>{Number.isFinite(Number(fill.fee))?Number(fill.fee).toFixed(4):"—"}</td>
-            <td>{Number.isFinite(Number(fill.slippage_cost))?Number(fill.slippage_cost).toFixed(4):"—"}</td>
-            <td>{Number.isFinite(Number(fill.realized_pnl))?Number(fill.realized_pnl).toFixed(4):"—"}</td>
-            <td>{Number.isFinite(Number(fill.equity_after))?Number(fill.equity_after).toFixed(2):"—"}</td>
-          </tr>)}
-        </tbody></table></div> : <p className="disclaimer">No simulated fills were produced for this historical range. WAIT decisions and rejected entries remain in the decision audit above.</p>}
-      </section>:null}
+      {result.execution ? <BacktestDiagnosticsPanel
+        diagnostics={result.run.aggregate_metrics.diagnostics}
+        fills={executionFills}
+        currency={executionCurrency || ""}
+        quantityLabel={executionQuantityLabel}
+      /> : null}
       <p className="disclaimer">Run {result.run.run_id} · {result.run.data_mode} · {result.run.dataset_hash.slice(0,20)}… · simulated only; no live orders. {result.execution?.assumptions?.[0]||""}</p>
       {onOpenMechanics && result.decisions.some(item => Boolean(item.adaptive_mechanics || item.vector_trace))
         ? <button type="button" className="secondary-button" onClick={()=>onOpenMechanics(result)}>Open Mechanics</button>
