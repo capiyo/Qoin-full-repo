@@ -620,6 +620,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
 pub(crate) struct BacktestRunHistoryQuery {
     pub(crate) symbol: Option<String>,
     pub(crate) limit: Option<i64>,
+    pub(crate) cursor: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -641,6 +642,21 @@ pub(crate) async fn list_backtest_runs(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"limit must be between 1 and 200"})));
     }
     let mut filter = doc! { "config.owner_uid": &owner_uid };
+    if let Some(cursor) = query.cursor.as_deref() {
+        let Some((created, run_id)) = cursor.split_once('|') else {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"run cursor must be created_at_ms|run_id"})));
+        };
+        let Ok(created) = created.parse::<i64>() else {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"run cursor timestamp is invalid"})));
+        };
+        if created <= 0 || run_id.trim().is_empty() || run_id.len() > 160 {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"run cursor is invalid"})));
+        }
+        filter.insert("$or", mongodb::bson::to_bson(&vec![
+            doc!{"created_at_ms":{"$lt":created}},
+            doc!{"created_at_ms":created,"run_id":{"$gt":run_id}},
+        ]).unwrap_or(mongodb::bson::Bson::Null));
+    }
     if let Some(symbol) = query.symbol.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
         if symbol.len() > 64 || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-/".contains(&byte)) {
             return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid symbol filter"})));
@@ -649,7 +665,7 @@ pub(crate) async fn list_backtest_runs(
     }
     let options = FindOptions::builder()
         .sort(doc! { "created_at_ms": -1, "run_id": 1 })
-        .limit(limit)
+        .limit(limit + 1)
         .build();
     let mut cursor: mongodb::Cursor<mongodb::bson::Document> = match state.backtest_runs.find(filter, Some(options)).await {
         Ok(cursor) => cursor,
@@ -678,8 +694,15 @@ pub(crate) async fn list_backtest_runs(
             }
         }
     }
+    let has_more = runs.len() > limit as usize;
+    if has_more { runs.truncate(limit as usize); }
+    let next_cursor = runs.last().and_then(|run| {
+        let created = run.get("created_at_ms")?.as_i64()?;
+        let id = run.get("run_id")?.as_str()?;
+        Some(format!("{}|{}", created, id))
+    });
     let count = runs.len();
-    (StatusCode::OK, Json(serde_json::json!({"runs":runs,"count":count})))
+    (StatusCode::OK, Json(serde_json::json!({"runs":runs,"count":count,"next_cursor":if has_more{next_cursor}else{None},"has_more":has_more})))
 }
 
 pub(crate) async fn get_backtest_run(
@@ -719,7 +742,7 @@ pub(crate) async fn get_backtest_run(
         .limit(chunk_limit)
         .build();
     let mut cursor: mongodb::Cursor<mongodb::bson::Document> = match state.backtest_fills.find(
-        doc! { "owner_uid": &owner_uid, "run_id": &run_id },
+        doc! { "owner_uid": &owner_uid, "run_id": &run_id, "record_type": { "$ne": "decision_chunk" } },
         Some(options),
     ).await {
         Ok(cursor) => cursor,

@@ -900,9 +900,11 @@ int main() {
         std::string path = "/internal/backtest/runs";
         const auto symbol = req->getParameter("symbol");
         const auto limit = req->getParameter("limit");
+        const auto cursor = req->getParameter("cursor");
         std::string query;
         if (!symbol.empty()) query += "symbol=" + drogon::utils::urlEncode(symbol);
         if (!limit.empty()) query += (query.empty() ? "" : "&") + std::string("limit=") + drogon::utils::urlEncode(limit);
+        if (!cursor.empty()) query += (query.empty() ? "" : "&") + std::string("cursor=") + drogon::utils::urlEncode(cursor);
         if (!query.empty()) path += "?" + query;
         proxyGet(req, std::move(cb), path);
     }, {drogon::Get});
