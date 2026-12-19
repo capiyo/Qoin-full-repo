@@ -1525,7 +1525,7 @@ export async function getQoinBacktestWalkForwardStatus(runId:string):Promise<Qoi
  if(!runId.trim())throw new Error("A walk-forward run ID is required.");
  return authenticatedQoinRequest("/api/v1/backtest/walk-forward/"+encodeURIComponent(runId));
 }
-export type QoinBacktestReplayPage<T> = { run_id:string; next_cursor:string|null; has_more:boolean } & Record<string,unknown>;
+export type QoinBacktestReplayPage<T> = { run_id:string; next_cursor:string|null; has_more:boolean; items?:T[] } & Record<string,unknown>;
 export async function getQoinBacktestEquity(runId:string,input:{cursor?:string;limit?:number;from_ms?:number;to_ms?:number}={}):Promise<QoinBacktestReplayPage<{ts_ms:number;equity:number;exposure_pct?:number}>>{
  const query=new URLSearchParams();for(const [key,value] of Object.entries(input))if(value!==undefined)query.set(key,String(value));
  return authenticatedQoinRequest("/api/v1/backtest/runs/"+encodeURIComponent(runId)+"/equity"+(query.size?"?"+query.toString():""));
