@@ -241,13 +241,22 @@ pub fn relationship_fingerprint(decision: &AdaptiveMechanicsDecision) -> String 
             canonical.push_str(&format!("|{relationship_class}"));
         }
     }
-    hex::encode(Sha256::digest(canonical.as_bytes()))
+    digest_hex(Sha256::digest(canonical.as_bytes()))
+}
+
+fn digest_hex(bytes: impl AsRef<[u8]>) -> String {
+    let mut output = String::with_capacity(bytes.as_ref().len() * 2);
+    for byte in bytes.as_ref() {
+        use std::fmt::Write;
+        let _ = write!(output, "{byte:02x}");
+    }
+    output
 }
 
 fn edge_identity(instrument: &str, venue: &str, schema: &str, relationship: &str,
                  direction: &str, temporal_scale: &str, generation: u64) -> String {
     let value = format!("{instrument}|{venue}|{schema}|{relationship}|{direction}|{temporal_scale}|{generation}");
-    hex::encode(Sha256::digest(value.as_bytes()))
+    digest_hex(Sha256::digest(value.as_bytes()))
 }
 
 pub fn advance_edge(
