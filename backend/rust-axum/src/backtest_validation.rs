@@ -67,9 +67,9 @@ impl WalkForwardPlan{
 pub(crate) struct ParameterSweepConfig{
  pub thresholds:Vec<f64>,pub max_trials:usize,
 }
-#[derive(Debug,Clone,Serialize,PartialEq)]
+#[derive(Debug,Clone,Serialize,Deserialize,PartialEq)]
 pub(crate) struct ParameterSweepTrial{pub threshold:f64,pub score:f64}
-#[derive(Debug,Clone,Serialize,PartialEq)]
+#[derive(Debug,Clone,Serialize,Deserialize,PartialEq)]
 pub(crate) struct ParameterSweepResult{
  pub in_sample_start_ms:i64,pub in_sample_end_ms:i64,pub chosen_threshold:f64,
  pub trials:Vec<ParameterSweepTrial>,pub holdout_read:bool,
