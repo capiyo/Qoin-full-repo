@@ -1204,6 +1204,95 @@ pub(crate) async fn get_algorithm_decision(
     (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"selected algorithm is not executable"})))
 }
 
+fn decision_execution_attempt_view(attempt: &Document) -> serde_json::Value {
+    let string = |key: &str| attempt.get_str(key).ok().map(str::to_owned);
+    let timestamp = |key: &str| attempt.get_i64(key).ok();
+    serde_json::json!({
+        "account_id": string("account_id"),
+        "provider": string("broker_id"),
+        "status": string("status"),
+        "skip_reason": string("skip_reason"),
+        "client_order_id": string("client_order_id"),
+        "broker_order_id": string("broker_order_id"),
+        "fill_price": string("fill_price"),
+        "fill_quantity": string("fill_quantity"),
+        "fees": string("fees"),
+        "fees_currency": string("fees_currency"),
+        "realized_pnl": string("realized_pnl"),
+        "dispatched_at_ms": timestamp("dispatched_at_ms"),
+        "acknowledged_at_ms": timestamp("acknowledged_at_ms"),
+        "fill_time_ms": timestamp("fill_time_ms"),
+        "updated_at_ms": timestamp("updated_at_ms")
+    })
+}
+
+pub(crate) async fn get_decision_execution_attempts(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AlgorithmDecisionQuery>,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let decision_id = query.decision_id.unwrap_or_default();
+    if decision_id.trim().is_empty() || decision_id.len() > 128 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"valid decision_id is required"})));
+    }
+    let record = match s.state_paced_decisions.find_one(
+        doc! {"owner_uid": &owner_uid, "decision_id": &decision_id},
+        Some(FindOneOptions::builder().projection(doc! {"_id":0,"execution_attempts":1}).build())
+    ).await {
+        Ok(Some(record)) => record,
+        Ok(None) => return (StatusCode::NOT_FOUND, Json(serde_json::json!({
+            "error":"decision not found for this owner", "decision_id":decision_id
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
+                "decision execution-attempt lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"decision execution attempts unavailable"})));
+        }
+    };
+    let attempts = record.get_array("execution_attempts").ok()
+        .into_iter().flatten()
+        .filter_map(|value| value.as_document())
+        .filter(|attempt| attempt.get_str("owner_uid").ok() == Some(owner_uid.as_str()))
+        .map(decision_execution_attempt_view)
+        .collect::<Vec<_>>();
+    (StatusCode::OK, Json(serde_json::json!({
+        "decision_id":decision_id,
+        "items":attempts,
+        "count":attempts.len()
+    })))
+}
+
+#[cfg(test)]
+mod decision_execution_attempt_view_tests {
+    use super::decision_execution_attempt_view;
+    use mongodb::bson::doc;
+
+    #[test]
+    fn execution_attempt_projection_exposes_economics_but_never_credentials() {
+        let source = doc! {
+            "owner_uid":"owner-a", "account_id":"account-a", "broker_id":"binance_usdm",
+            "status":"filled", "skip_reason":mongodb::bson::Bson::Null,
+            "client_order_id":"client-1", "broker_order_id":"broker-1",
+            "fill_price":"100.25", "fill_quantity":"2", "fees":"0.04",
+            "fees_currency":"USDT", "realized_pnl":"3.5",
+            "dispatched_at_ms":10_i64, "acknowledged_at_ms":11_i64,
+            "fill_time_ms":12_i64, "updated_at_ms":13_i64,
+            "api_key":"must-not-leak", "secret":"must-not-leak"
+        };
+        let view = decision_execution_attempt_view(&source);
+        assert_eq!(view["provider"], "binance_usdm");
+        assert_eq!(view["fill_price"], "100.25");
+        assert_eq!(view["realized_pnl"], "3.5");
+        assert!(view.get("api_key").is_none());
+        assert!(view.get("secret").is_none());
+        assert!(view.get("owner_uid").is_none());
+    }
+}
+
 pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
