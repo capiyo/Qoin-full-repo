@@ -3370,7 +3370,7 @@ mod signed_position_backtest_tests {
 #[cfg(test)]
 mod standard_risk_ratio_tests {
     use super::{replay_statistics,ReplayEquityPoint};
-    const YEAR_MS:i64=365*24*60*60*1_000;
+    const YEAR_MS:i64=36_525*24*60*60*1_000/100;
 
     #[test]
     fn sortino_uses_annualized_downside_deviation_and_calmar_uses_geometric_annual_return_over_max_drawdown(){
