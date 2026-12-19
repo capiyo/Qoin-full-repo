@@ -13,12 +13,9 @@ Product direction does not authorize an unverified broker, account, funding rail
 
 - The private Axum runtime contains authenticated live-order submission and reconciliation paths, an operator kill switch, durable order intent, broker-neutral risk preflight and a live-execution wrapper that binds an order to the latest state-paced vector decision.
 - The runtime registers the Exness adapter. Its current implementation supports opening market positions with a native attached stop-loss and provider operation reconciliation. Pending orders, cancellation, partial closes and position-close controls are not supported and must remain unavailable.
-- HFM, XM, FXPesa and FXTM can register the shared MT5 bridge adapter when their bridge URL, bearer token and account allowlist are configured. Registration is not proof that a particular account, instrument, jurisdiction or operation is production-ready.
-- The default registry may contain no MT5 adapters when bridge configuration is absent. A provider catalogue entry is never proof of connectivity or execution readiness.
 - The order handler requires release approval, verified user identity, an active owner-mapped live broker account, configured credentials/allowlisting, the operator execution control, a durable unique client-order intent, shared broker-neutral risk preflight and a reconciled broker-funding confirmation.
 - The live order handler requires a broker_funding_transfers record with source qoin_wallet, confirmed status, verified destination broker balance and completed reconciliation. The current M-Pesa wallet deposit/withdrawal integration does not by itself implement a Qoin-wallet-to-broker deposit rail.
 - Exness internal transfers move funds between eligible Exness accounts. They are not a Qoin-wallet/M-Pesa-to-broker deposit rail.
-- Current MT5 bridge deployments are account-bound terminal instances, not yet a general multi-tenant bridge fleet for arbitrary end-user accounts.
 - Provider eligibility, production credentials, source-IP permissions, Kenya contracting entity, market entitlements, minimum deposits, margin, fees and instrument availability must be verified for each selected account.
 
 These are implementation facts and readiness gaps, not a change to the product's full-money objective.
@@ -41,8 +38,6 @@ Keep private Axum order and reconciliation routes behind the authenticated Drogo
 - Durable order intent and client-order-ID deduplication prevent blind duplicate submissions.
 - Uncertain adapter outcomes require authoritative reconciliation; never blindly resubmit.
 - Execution lifecycle primitives model acknowledgements, partial fills, fills, cancellations, rejections, failures, duplicate execution IDs and overfills.
-- MT5 bridge idempotency reserves client order IDs in MongoDB before broker submission.
-- MT5 account readiness requires the Mongo idempotency migration marker and a successful MongoDB ping.
 - Exness credentials use an owner-scoped encrypted connection flow.
 
 These foundations do not prove that every provider/account route is production-ready.
