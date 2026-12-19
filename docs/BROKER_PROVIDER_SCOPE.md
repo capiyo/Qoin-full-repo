@@ -1,10 +1,10 @@
-# Funspot broker provider scope and implementation status
+# Qoin broker provider scope and implementation status
 
 Updated: 2026-12-17
 
 ## Current implementation status (authoritative after MT5 removal)
 
-The Windows MT5 terminal bridge has been removed from the active codebase, runtime, routes, worker startup, and backtest-session dispatch. No broker requires a Windows VPS as part of Funspot's normal runtime. Historical MT5 sections below are archival notes and do not describe current code.
+The Windows MT5 terminal bridge has been removed from the active codebase, runtime, routes, worker startup, and backtest-session dispatch. No broker requires a Windows VPS as part of Qoin's normal runtime. Historical MT5 sections below are archival notes and do not describe current code.
 
 - **Exness:** native signed Trader API client and account-scoped encrypted credential flow exist. Native order-open, close, and active-order amendment HTTP methods exist, and transaction events are persisted. However, there is no registered generic BrokerAdapter for Exness yet; the account diagnostics endpoint correctly reports execution_adapter_available=false. Do not enable live execution through the generic order gateway.
 - **IG:** native OAuth/session, account authorization, instrument discovery, quote snapshots and Lightstreamer quote streaming exist. Account valuation, margin, submit, order status, cancellation, position inventory and protection methods are not complete; the adapter returns Unsupported for execution.
@@ -166,7 +166,7 @@ Exness and MT5 expose account-scoped historical OHLC candle endpoints through th
 
 ## Full-money product requirement and funding gap
 
-Funspot's intended product is automated real-money trading. Paper sessions are optional research tools, not the product's permanent operating mode.
+Qoin's intended product is automated real-money trading. Paper sessions are optional research tools, not the product's permanent operating mode.
 
 The current live-order handler checks for a MongoDB `broker_funding_transfers` record scoped to the authenticated owner, broker and account, with `source: "qoin_wallet"`, `status: "confirmed"`, `broker_balance_verified: true` and `reconciled: true`. The M-Pesa wallet deposit and withdrawal routes do not constitute this broker-funding workflow. The Exness internal-transfer API moves money between eligible Exness accounts and cannot be represented as a Qoin-wallet deposit.
 
