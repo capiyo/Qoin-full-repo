@@ -519,6 +519,13 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                     "Binance USD-M encrypted credentials do not authorize this account".into()
                 ));
             }
+            let stored_environment = linked.as_ref().and_then(|record| record.get_str("environment").ok())
+                .unwrap_or_default();
+            if !stored_environment.eq_ignore_ascii_case(&payload.environment) {
+                return Err(ContractError::InvalidAccount(
+                    "Binance USD-M credential environment does not match its linked account record".into()
+                ));
+            }
             crate::providers::binance_usdm::config::Config::for_user_environment(
                 &payload.environment
             ).map_err(ContractError::InvalidAccount)?;
@@ -549,6 +556,13 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         if payload.account_id != account_id {
             return Err(ContractError::InvalidAccount(
                 "Binance USD-M encrypted credentials do not authorize this account".into()
+            ));
+        }
+        let stored_environment = linked.as_ref().and_then(|record| record.get_str("environment").ok())
+            .unwrap_or_default();
+        if !stored_environment.eq_ignore_ascii_case(&payload.environment) {
+            return Err(ContractError::InvalidAccount(
+                "Binance USD-M credential environment does not match its linked account record".into()
             ));
         }
         let config = crate::providers::binance_usdm::config::Config::for_user_environment(
