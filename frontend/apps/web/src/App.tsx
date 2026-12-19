@@ -5,6 +5,7 @@ import MechanicsScreen from "./components/MechanicsScreen";
 import DerivativesResearchPanel from "./components/DerivativesResearchPanel";
 import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import BacktestDiagnosticsPanel from "./backtest/BacktestDiagnosticsPanel";
+import { buildWalkForwardConfig, parseFeeSensitivityValues } from "./backtest/backtestUiModel.mjs";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
@@ -564,15 +565,16 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
     const input:HistoricalBacktestInput={providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,accountId:linkedAccount?.account_id,fromMs:start,toMs:end,maxEvents:selectedHistoricalProvider.max_events??0,windowMinutes,exnessTimeframe};
     const sessionRequest=adapter.sessionRequest(input);
-    const day=24*60*60_000;
-    const trainMs=walkTrainDays*day,evaluateMs=walkEvaluateDays*day,stepMs=walkStepDays*day,holdoutMs=walkHoldoutDays*day;
-    const folds=walkFoldCount;
-    if([trainMs,evaluateMs,stepMs,holdoutMs].some(value=>!Number.isSafeInteger(value)||value<=0)||folds<2||folds>20||start+trainMs+evaluateMs>end-holdoutMs){setWalkForwardError("The selected range cannot contain the configured training, evaluation, folds and separate hold-out windows.");return}
+    const walkConfig=buildWalkForwardConfig({
+      start,end,trainDays:walkTrainDays,evaluateDays:walkEvaluateDays,stepDays:walkStepDays,
+      holdoutDays:walkHoldoutDays,folds:walkFoldCount,carryState:walkCarryState,
+    });
+    if(!walkConfig){setWalkForwardError("The selected range cannot contain the configured training, evaluation, folds and separate hold-out windows.");return}
     const runId=globalThis.crypto?.randomUUID?.()||("wf-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2));
     setWalkForwardRunId(runId);setWalkForwardStatus({run_id:runId,status:"running",progress:{completed_folds:0,total_folds:folds,phase:"in_sample"}});
     setWalkForwardError("");setWalkForwardBusy(true);
     void startQoinBacktestWalkForward({run_id:runId,provider:sessionRequest.provider,request:sessionRequest.request,
-      config:{from_ms:start,to_ms:end,train_ms:trainMs,evaluate_ms:evaluateMs,step_ms:stepMs,holdout_ms:holdoutMs,folds,carry_state:walkCarryState},
+      config:walkConfig,
       session_id:session?.session_id}).then(value=>{
         setWalkForwardStatus({run_id:value.run_id,status:"completed",progress:{completed_folds:folds,total_folds:folds,phase:"completed"},result:value.result});
       }).catch(error=>setWalkForwardError(error instanceof Error?error.message:"Walk-forward validation failed."))
@@ -602,8 +604,8 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     if(!normalizedAssetClass||!adapter||!historicalProviderSupportsAssetClass(selectedHistoricalProvider,assetClass,contractType)){setStatus("The selected provider does not support this instrument's asset class.");return;}
     const linkedAccount=selectedHistoricalProvider.requires_account?brokerAccounts.find(account=>account.broker_id===sourceProvider&&account.account_id===accountId&&account.status==="active"):undefined;
     if(selectedHistoricalProvider.requires_account&&!linkedAccount){setStatus(brokerAccountsError||"An active linked provider account is required.");return;}
-    const thresholds=feeSweepValues.split(",").map(value=>Number(value.trim()));
-    if(!thresholds.length||thresholds.length>256||thresholds.some(value=>!Number.isFinite(value)||value<0||value>1000)){setStatus("Enter 1–256 comma-separated fee values between 0 and 1000 basis points.");return;}
+    const thresholds=parseFeeSensitivityValues(feeSweepValues);
+    if(!thresholds){setStatus("Enter 1–256 comma-separated fee values between 0 and 1000 basis points.");return;}
     const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
     const input:HistoricalBacktestInput={providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,accountId:linkedAccount?.account_id,fromMs:start,toMs:end,maxEvents:selectedHistoricalProvider.max_events??0,windowMinutes,exnessTimeframe};
     const providerRequest=adapter.sessionRequest(input);
