@@ -404,6 +404,7 @@ pub(crate) async fn record_state_paced_execution(
     };
     let decisions = state.database.collection::<Document>("state_paced_decisions");
     if let Err(error) = decisions.update_one(doc! {
+        "owner_uid": owner_uid,
         "decision_id": decision_id
     }, update, None).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
