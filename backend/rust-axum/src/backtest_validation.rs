@@ -1,6 +1,7 @@
 //! Leakage-resistant planning primitives for walk-forward and parameter-sweep runs.
 use serde::{Deserialize,Serialize};
 use mongodb::{bson::{doc, Document}, Collection};
+use futures_util::TryStreamExt;
 
 const MAX_FOLDS:usize=20;
 const MAX_SWEEP_TRIALS:usize=256;
@@ -272,6 +273,25 @@ fn fold_payload_metrics(payload:&serde_json::Value,from_ms:i64,to_ms:i64)->serde
  })
 }
 
+
+async fn persisted_fold_metrics(state:&crate::models::AppState,owner:&str,payload:&serde_json::Value,from:i64,to:i64)->Result<serde_json::Value,String>{
+ let run_id=payload.pointer("/run/run_id").and_then(serde_json::Value::as_str).ok_or("provider replay run ID is missing")?;
+ let mut decisions=Vec::new();let mut fills=Vec::new();
+ for (decision,target) in [(true,&mut decisions),(false,&mut fills)]{
+  let filter=if decision{doc!{"owner_uid":owner,"run_id":run_id,"chunk_index":{"$lt":0}}}else{doc!{"owner_uid":owner,"run_id":run_id,"chunk_index":{"$gte":0}}};
+  let mut cursor=state.backtest_fills.find(filter,None).await.map_err(|e|format!("persisted replay query failed: {e}"))?;
+  while let Some(chunk)=cursor.try_next().await.map_err(|e|format!("persisted replay cursor failed: {e}"))?{
+   let key=if decision{"decisions"}else{"fills"};
+   if let Ok(items)=chunk.get_array(key){for item in items{target.push(mongodb::bson::from_bson::<serde_json::Value>(item.clone()).map_err(|e|e.to_string())?);}}
+  }
+ }
+ let ds=decisions.iter().filter(|d|{let t=d.get("decision_at_ms").and_then(|v|v.as_i64()).unwrap_or(0);t>=from&&t<to}).collect::<Vec<_>>();
+ let fs=fills.iter().filter(|f|{let t=f.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or(0);t>=from&&t<to}).collect::<Vec<_>>();
+ let count=|action:&str|ds.iter().filter(|d|d.get("action").and_then(|v|v.as_str()).is_some_and(|a|a.eq_ignore_ascii_case(action))).count();
+ let pnl=fs.iter().filter_map(|f|f.get("realized_pnl").and_then(|v|v.as_f64())).sum::<f64>();
+ Ok(serde_json::json!({"decision_count":ds.len(),"buy_decisions":count("buy"),"sell_decisions":count("sell"),"wait_decisions":count("wait"),"fills_returned_in_range":fs.len(),"realized_pnl_from_returned_fills":pnl,"provider_run_id":run_id,"metrics_source":"persisted_owner_scoped_chunks"}))
+}
+
 pub(crate) async fn run_walk_forward(
  axum::extract::State(state):axum::extract::State<crate::models::AppState>,
  headers:axum::http::HeaderMap,axum::Json(input):axum::Json<WalkForwardRequest>,
@@ -306,11 +326,17 @@ pub(crate) async fn run_walk_forward(
   return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"walk-forward job initialization failed","details":error.to_string()}))).into_response()
  }
  let mut fold_payloads=Vec::<serde_json::Value>::new();
+ let mut fold_metrics=Vec::<serde_json::Value>::new();
  if plan.carry_state{
   let Some(first)=plan.folds.first() else{return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward plan has no folds"}))).into_response()};
   let Some(last)=plan.folds.last() else{return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward plan has no folds"}))).into_response()};
   match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),first.train.start_ms(),last.evaluate_end_ms).await{
-   Ok(payload)=>fold_payloads=vec![payload;plan.folds.len()],
+   Ok(payload)=>{
+    for fold in &plan.folds{
+     match persisted_fold_metrics(&state,&owner,&payload,fold.evaluate_start_ms,fold.evaluate_end_ms).await{Ok(value)=>fold_metrics.push(value),Err(error)=>return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":error}))).into_response()}
+    }
+    fold_payloads=vec![payload;plan.folds.len()];
+   },
    Err(error)=>return (axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error}))).into_response(),
   }
   let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},
@@ -327,7 +353,10 @@ pub(crate) async fn run_walk_forward(
  }else{
   for (index,fold) in plan.folds.iter().enumerate(){
    match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),fold.train.start_ms(),fold.evaluate_end_ms).await{
-    Ok(payload)=>fold_payloads.push(payload),
+    Ok(payload)=>{
+     match persisted_fold_metrics(&state,&owner,&payload,fold.evaluate_start_ms,fold.evaluate_end_ms).await{Ok(value)=>fold_metrics.push(value),Err(error)=>return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":error}))).into_response()}
+     fold_payloads.push(payload)
+    },
     Err(error)=>return((axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error}))).into_response()),
    }
    let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},doc!{"$set":{"status":"running","progress.completed_folds":(index+1) as i64,"progress.total_folds":plan.folds.len() as i64,"progress.phase":"in_sample"}},None).await;
@@ -342,14 +371,14 @@ pub(crate) async fn run_walk_forward(
  let holdout_payload=match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),input.config.from_ms,plan.holdout_end_ms).await{
   Ok(v)=>v,Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":"hold-out replay failed","details":error}))).into_response()
  };
- let holdout=fold_payload_metrics(&holdout_payload,plan.holdout_start_ms,plan.holdout_end_ms);
+ let holdout=match persisted_fold_metrics(&state,&owner,&holdout_payload,plan.holdout_start_ms,plan.holdout_end_ms).await{Ok(value)=>value,Err(error)=>return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":error}))).into_response()};
  let mut completed=0usize;
  let result=match execute_walk_forward(&plan,|fold,checkpoint|{
   let payload=fold_payloads.get(fold.index).ok_or("provider replay fold result is missing")?;
   if let Some(snapshot)=payload.get("adaptive_learning_snapshot"){
    *checkpoint=serde_json::to_vec(snapshot).map_err(|e|format!("adaptive checkpoint serialization failed: {e}"))?;
   }
-  Ok(fold_payload_metrics(payload,fold.evaluate_start_ms,fold.evaluate_end_ms))
+  fold_metrics.get(fold.index).cloned().ok_or("persisted fold metrics are missing".into())
  }){
   Ok(mut result)=>{result.holdout_metrics=Some(holdout);result},
   Err(error)=>return (axum::http::StatusCode::UNPROCESSABLE_ENTITY,axum::Json(serde_json::json!({"error":error}))).into_response()
