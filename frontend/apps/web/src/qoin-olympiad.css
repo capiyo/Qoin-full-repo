@@ -91,7 +91,7 @@ html, body, #root { background: #0b0e11 !important; color: var(--q-ink); font-fa
 /* Desktop: three borderless zones */
 @media (min-width: 651px) {
   #root .qoin-shell .qoin-workspace { gap: 12px; padding: 0 12px 12px; background: #181a20 !important; }
-  #root .qoin-shell .qoin-workspace > .desktop-funspot-profile,
+  #root .qoin-shell .qoin-workspace > .desktop-qoin-profile,
   #root .qoin-shell .qoin-workspace > .desktop-profile-column,
   #root .qoin-shell .qoin-workspace > .desktop-archive-column {
     background: var(--q-surface) !important; border-radius: var(--q-radius) !important; box-shadow: none !important;
@@ -160,7 +160,7 @@ html, body, #root { background: #0b0e11 !important; color: var(--q-ink); font-fa
 }
 
 /* Desktop profile column */
-#root .qoin-shell .desktop-profile-column, #root .qoin-shell .desktop-funspot-profile { padding: 26px 18px !important; gap: 18px; }
+#root .qoin-shell .desktop-profile-column, #root .qoin-shell .desktop-qoin-profile { padding: 26px 18px !important; gap: 18px; }
 #root .qoin-shell .desktop-profile-identity { display: flex; align-items: center; gap: 14px; padding: 6px 8px 14px; }
 #root .qoin-shell .desktop-profile-avatar { width: 56px !important; height: 56px !important; display: grid; place-items: center; border-radius: 999px !important; background: var(--q-blue-soft) !important; color: var(--q-blue-deep) !important; font-size: 22px; font-weight: 800; }
 #root .qoin-shell .desktop-profile-copy strong { display: block; font-size: 20px !important; font-weight: 800 !important; color: var(--q-ink) !important; }
