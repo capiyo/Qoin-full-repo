@@ -15,6 +15,7 @@ import "./qoin-no-card-surfaces.css";
 import "./qoin-theme-contract.css";
 // Keep the desktop spacing overrides last so they win over the older layout stylesheets.
 import "./desktop-tight-margins.css";
+import "./backtest-activity.css";
 
 const qoinDesktopRuntime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
 if (qoinDesktopRuntime.__TAURI_INTERNALS__) {
