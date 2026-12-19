@@ -496,8 +496,10 @@ async fn dispatch_state_paced_decisions_for_owner(
     let now_ms = chrono::Utc::now().timestamp_millis();
     let current_cutoff_ms = now_ms.saturating_sub(300_000);
     let decisions_collection = state.state_paced_decisions.clone();
+    // State-paced decisions are shared immutable market-engine records.
+    // Account ownership belongs to each execution_attempt, not the decision.
+    // This lets every owner evaluate the exact same decision_id/vector.
     let mut cursor = match decisions_collection.find(doc! {
-        "owner_uid": owner_uid,
         "decision": { "$in": ["BUY", "SELL", "CLOSE"] },
         "strategy_key": "qoin-vector-baseline",
         "model_version": crate::state_paced::DEFAULT_MODEL_VERSION,
