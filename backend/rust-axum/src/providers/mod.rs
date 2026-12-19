@@ -4,7 +4,8 @@
 //! metadata only: a provider is never live-ready merely because it is listed.
 
 use crate::{broker_contract::AssetClass, broker_env::BrokerEnvironment};
-use axum::Json;
+use axum::{http::{HeaderMap,StatusCode}, response::{IntoResponse,Response}, Json};
+use std::{future::Future,pin::Pin};
 use serde::Serialize;
 
 pub mod binance_usdm;
@@ -94,59 +95,68 @@ pub async fn run_backtest(
     dispatch_backtest_provider(state, headers, &provider, input).await
 }
 
+type ProviderBacktestFuture=Pin<Box<dyn Future<Output=Response>+Send>>;
+type ProviderBacktestHandlerFn=fn(crate::models::AppState,HeaderMap,serde_json::Value)->ProviderBacktestFuture;
+#[derive(Clone,Copy)]
+struct ProviderBacktestRegistration{provider_id:&'static str,handler:ProviderBacktestHandlerFn}
+
+fn dispatch_alpaca(state:crate::models::AppState,headers:HeaderMap,input:serde_json::Value)->ProviderBacktestFuture{
+ Box::pin(async move{match serde_json::from_value::<crate::providers::alpaca::historical_stream::AlpacaStatePacedBacktestRequest>(input){
+  Ok(request)=>crate::providers::alpaca::historical_stream::run_alpaca_state_paced_backtest(axum::extract::State(state),headers,axum::Json(request)).await.into_response(),
+  Err(error)=>(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid Alpaca backtest request","details":error.to_string()}))).into_response()
+ }})
+}
+fn dispatch_exness(state:crate::models::AppState,headers:HeaderMap,input:serde_json::Value)->ProviderBacktestFuture{
+ Box::pin(async move{match serde_json::from_value::<crate::providers::exness::historical_stream::ExnessStatePacedBacktestRequest>(input){
+  Ok(request)=>crate::providers::exness::historical_stream::run_exness_state_paced_backtest(axum::extract::State(state),headers,axum::Json(request)).await.into_response(),
+  Err(error)=>(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid Exness backtest request","details":error.to_string()}))).into_response()
+ }})
+}
+fn dispatch_binance_usdm(state:crate::models::AppState,headers:HeaderMap,input:serde_json::Value)->ProviderBacktestFuture{
+ Box::pin(async move{match serde_json::from_value::<crate::providers::binance_usdm::historical_stream::BinanceUsdMStatePacedBacktestRequest>(input){
+  Ok(request)=>crate::providers::binance_usdm::historical_stream::run_binance_usdm_state_paced_backtest(axum::extract::State(state),headers,axum::Json(request)).await.into_response(),
+  Err(error)=>(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid Binance USD-M backtest request","details":error.to_string()}))).into_response()
+ }})
+}
+fn dispatch_binance_spot(state:crate::models::AppState,headers:HeaderMap,input:serde_json::Value)->ProviderBacktestFuture{
+ Box::pin(async move{match serde_json::from_value::<crate::providers::binance_spot::config::BinanceSpotStatePacedBacktestRequest>(input){
+  Ok(request)=>crate::providers::binance_spot::historical_stream::run_binance_spot_state_paced_backtest(axum::extract::State(state),headers,axum::Json(request)).await.into_response(),
+  Err(error)=>(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid Binance Spot backtest request","details":error.to_string()}))).into_response()
+ }})
+}
+fn dispatch_binance_coinm(state:crate::models::AppState,headers:HeaderMap,input:serde_json::Value)->ProviderBacktestFuture{
+ Box::pin(async move{match serde_json::from_value::<crate::providers::binance_coinm::config::BinanceCoinMStatePacedBacktestRequest>(input){
+  Ok(request)=>crate::providers::binance_coinm::historical_stream::run_binance_coinm_state_paced_backtest(axum::extract::State(state),headers,axum::Json(request)).await.into_response(),
+  Err(error)=>(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid Binance COIN-M backtest request","details":error.to_string()}))).into_response()
+ }})
+}
+
+static BACKTEST_HANDLER_REGISTRY:&[ProviderBacktestRegistration]=&[
+ ProviderBacktestRegistration{provider_id:"alpaca",handler:dispatch_alpaca},
+ ProviderBacktestRegistration{provider_id:"exness",handler:dispatch_exness},
+ ProviderBacktestRegistration{provider_id:"binance_usdm",handler:dispatch_binance_usdm},
+ ProviderBacktestRegistration{provider_id:"binance_spot",handler:dispatch_binance_spot},
+ ProviderBacktestRegistration{provider_id:"binance_coinm",handler:dispatch_binance_coinm},
+];
+
+fn find_backtest_handler(registry:&[ProviderBacktestRegistration],provider:&str)->Option<ProviderBacktestHandlerRegistration>{
+ registry.iter().find(|item|item.provider_id.eq_ignore_ascii_case(provider.trim())).copied()
+}
+type ProviderBacktestHandlerRegistration=ProviderBacktestRegistration;
+
 /// Single backend dispatch point shared by synchronous requests and autonomous sessions.
+/// Provider-specific handlers are resolved only through BACKTEST_HANDLER_REGISTRY.
 pub(crate) async fn dispatch_backtest_provider(
-    state: crate::models::AppState,
-    headers: axum::http::HeaderMap,
-    provider: &str,
-    input: serde_json::Value,
-) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    match provider.trim().to_ascii_lowercase().as_str() {
-        "alpaca" => match serde_json::from_value::<crate::providers::alpaca::historical_stream::AlpacaStatePacedBacktestRequest>(input) {
-            Ok(request) => crate::providers::alpaca::historical_stream::run_alpaca_state_paced_backtest(
-                axum::extract::State(state), headers, axum::Json(request),
-            ).await.into_response(),
-            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
-                "error":"invalid Alpaca backtest request", "details":error.to_string()
-            }))).into_response(),
-        },
-        "exness" => match serde_json::from_value::<crate::providers::exness::historical_stream::ExnessStatePacedBacktestRequest>(input) {
-            Ok(request) => crate::providers::exness::historical_stream::run_exness_state_paced_backtest(
-                axum::extract::State(state), headers, axum::Json(request),
-            ).await.into_response(),
-            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
-                "error":"invalid Exness backtest request", "details":error.to_string()
-            }))).into_response(),
-        },
-        "binance_usdm" => match serde_json::from_value::<crate::providers::binance_usdm::historical_stream::BinanceUsdMStatePacedBacktestRequest>(input) {
-            Ok(request) => crate::providers::binance_usdm::historical_stream::run_binance_usdm_state_paced_backtest(
-                axum::extract::State(state), headers, axum::Json(request),
-            ).await.into_response(),
-            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
-                "error":"invalid Binance USD-M backtest request", "details":error.to_string()
-            }))).into_response(),
-        },
-        "binance_spot" => match serde_json::from_value::<crate::providers::binance_spot::config::BinanceSpotStatePacedBacktestRequest>(input) {
-            Ok(request) => crate::providers::binance_spot::historical_stream::run_binance_spot_state_paced_backtest(
-                axum::extract::State(state), headers, axum::Json(request),
-            ).await.into_response(),
-            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
-                "error":"invalid Binance Spot backtest request", "details":error.to_string()
-            }))).into_response(),
-        },
-        "binance_coinm" => match serde_json::from_value::<crate::providers::binance_coinm::config::BinanceCoinMStatePacedBacktestRequest>(input) {
-            Ok(request) => crate::providers::binance_coinm::historical_stream::run_binance_coinm_state_paced_backtest(
-                axum::extract::State(state), headers, axum::Json(request),
-            ).await.into_response(),
-            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
-                "error":"invalid Binance COIN-M backtest request", "details":error.to_string()
-            }))).into_response(),
-        },
-        _ => (axum::http::StatusCode::UNPROCESSABLE_ENTITY, axum::Json(serde_json::json!({
-            "error":"historical provider has no registered replay handler", "provider":provider
-        }))).into_response(),
-    }
+ state:crate::models::AppState,headers:HeaderMap,provider:&str,input:serde_json::Value,
+)->Response{
+ let provider_id=provider.trim().to_ascii_lowercase();
+ if !descriptor(&provider_id).is_some_and(|item|item.historical){
+  return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"provider does not currently support historical backtesting","provider":provider_id}))).into_response()
+ }
+ let Some(registration)=find_backtest_handler(BACKTEST_HANDLER_REGISTRY,&provider_id)else{
+  return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"historical provider has no registered replay handler","provider":provider_id}))).into_response()
+ };
+ (registration.handler)(state,headers,input).await
 }
 
 pub async fn backtest_catalogue() -> Json<serde_json::Value> {
@@ -197,9 +207,9 @@ mod tests {
         assert_eq!(coinm.historical_data_mode, Some("Inverse-contract aggregate trades with base-asset settlement"));
         assert!(!coinm.historical_requires_account);
         let alpaca = descriptor("alpaca").unwrap();
-        assert!(!alpaca.historical);
-        assert_eq!(alpaca.historical_max_events, None);
-        assert_eq!(alpaca.historical_data_mode, None);
+        assert!(alpaca.historical);
+        assert_eq!(alpaca.historical_max_events, Some(1_000_000));
+        assert_eq!(alpaca.historical_data_mode, Some("Five-minute OHLCV bars (proxy observations)"));
     }
 
     #[test]
@@ -229,6 +239,17 @@ mod tests {
         for retired in ["pepperstone", "ic_markets", "hfm", "xm", "fxpesa", "fxtm", "windsor", "ingot_ke", "admirals", "fp_markets", "ava_trade_kenya"] {
             assert!(descriptor(retired).is_none(), "retired bridge provider {retired} remains registered");
         }
+    }
+
+    fn fake_backtest_handler(_state:crate::models::AppState,_headers:HeaderMap,_input:serde_json::Value)->ProviderBacktestFuture{
+        Box::pin(async{(StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"fake"}))).into_response()})
+    }
+
+    #[test]
+    fn dispatch_registry_resolves_a_fake_provider_without_provider_match_arms(){
+        let registry=[ProviderBacktestRegistration{provider_id:"fake_provider",handler:fake_backtest_handler}];
+        assert!(find_backtest_handler(&registry,"FAKE_PROVIDER").is_some());
+        assert!(find_backtest_handler(&registry,"missing").is_none());
     }
 
     #[test]

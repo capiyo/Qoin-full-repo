@@ -131,3 +131,8 @@ Constraints preserved:
 - Added a reusable diagnostics panel imported and rendered by `App.tsx`. It displays engine-produced Sortino/Calmar, average win/loss, expectancy, exposure, turnover, cost share, drawdown series, seeded confidence intervals, calibration availability, and a sortable simulated-fill table.
 - The existing `BacktestPanel` already obtains provider choices, asset classes, account requirements and limits from the historical provider endpoint, and the existing decision list can open Mechanics for the replay result.
 - **Not complete:** walk-forward and parameter-sweep controls/progress are not wired because Task 5 has no execution endpoint; the decision list does not deep-link to one selected decision through replay endpoints; the calibration chart has no bins because the backend cannot yet produce calibrated probabilities. Item 8 remains unchecked.
+
+## Registry-driven provider dispatch correction
+- Replaced the provider-ID match statement with a static handler registry. The dispatcher now performs descriptor validation and a single registry lookup; provider-specific request deserialization and handler calls live in registry entries.
+- Added a no-network fake-provider registry lookup test.
+- Corrected the Alpaca descriptor to advertise the already-implemented historical OHLCV source (one-million-event cap, proxy mode, no linked account requirement). The web UI's provider-status list explicitly keeps Spot non-selectable with its existing explanation that the live CryptoSpot decision profile is pending.
