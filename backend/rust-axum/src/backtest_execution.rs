@@ -131,18 +131,22 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
  for w in &ws{
   if stopped{break} if !w.session_open||w.volume<=Decimal::ZERO{continue}
   let mut available=w.volume.checked_mul(assumptions.max_participation).ok_or("participation overflow")?;
-  for p in pending.iter_mut().filter(|p|p.remaining>Decimal::ZERO&&p.intent.decision_ts_ms<w.ts_ms){
+  for p in pending.iter_mut().filter(|p|p.remaining>Decimal::ZERO&&p.intent.decision_ts_ms.checked_add(assumptions.latency_ms).is_some_and(|eligible|eligible<w.ts_ms)){
    if available<=Decimal::ZERO{break}
-   let mut q=p.remaining.min(available);
+   let raw_quantity=p.remaining.min(available);
+   let mut q=(raw_quantity/instrument.quantity_step).floor()*instrument.quantity_step;
    if instrument.asset_class==AssetClass::Equity&&instrument.quantity_unit==QuantityUnit::Shares&&!assumptions.allow_fractional_equity_shares{q=q.floor()}
-   else{q=(q/instrument.quantity_step).floor()*instrument.quantity_step}
-   if q<=Decimal::ZERO{continue}
+   if q<instrument.minimum_quantity{continue}
    let cost=(assumptions.spread_bps/Decimal::from(20_000))+(assumptions.slippage_bps/Decimal::from(10_000));
    let factor=match p.intent.side{OrderSide::Buy=>Decimal::ONE+cost,OrderSide::Sell=>Decimal::ONE-cost};
-   let price=w.open.checked_mul(factor).ok_or("fill price overflow")?;
-   if price<=Decimal::ZERO{return Err("execution costs produced non-positive price".into())}
+   let raw_price=w.open.checked_mul(factor).ok_or("fill price overflow")?;
+   let ticks=(raw_price/instrument.tick_size).floor();
+   let ticks=if p.intent.side==OrderSide::Buy&&ticks*instrument.tick_size<raw_price{ticks+Decimal::ONE}else{ticks};
+   let price=ticks*instrument.tick_size;
+   if price<=Decimal::ZERO{return Err("execution costs produced non-positive tick-rounded fill price".into())}
    let notional=q.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_mul(price))
     .and_then(|v|v.checked_mul(instrument.price_currency_to_account_rate)).ok_or("notional conversion overflow")?;
+   if instrument.minimum_notional.is_some_and(|minimum|notional<minimum){continue}
    let fee=notional.checked_mul(assumptions.taker_fee_bps/Decimal::from(10_000)).ok_or("fee overflow")?;
    let slip=notional.checked_mul(assumptions.slippage_bps/Decimal::from(10_000)).ok_or("slippage overflow")?;
    let margin=notional.checked_div(assumptions.leverage).ok_or("margin overflow")?;
