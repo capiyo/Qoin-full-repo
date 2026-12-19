@@ -531,6 +531,15 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
             return self.close_position(owner_uid,&order.account_id,&matches[0].position_id,Some(order.quantity),&order.client_order_id).await;
         }
         let stop=protective_stop_price.ok_or_else(||ContractError::InvalidOrder("Alpaca market entries require an attached OTO stop-loss".into()))?;
+        let spec=self.instrument_spec(owner_uid,&order.account_id,&order.instrument_id).await?;
+        if order.quantity<spec.minimum_quantity || order.quantity<=Decimal::ZERO
+            || (order.quantity/spec.quantity_step).floor()*spec.quantity_step!=order.quantity {
+            return Err(ContractError::InvalidOrder("Alpaca order quantity violates the asset's minimum or fractional step".into()));
+        }
+        let quote=self.latest_quote(owner_uid,&order.account_id,&order.instrument_id).await?;
+        if stop<=Decimal::ZERO || (stop/spec.tick_size).floor()*spec.tick_size!=stop || stop>=quote.bid {
+            return Err(ContractError::InvalidOrder("Alpaca long-entry OTO stop must be positive, tick-aligned and below the current bid".into()));
+        }
         let session=self.session(owner_uid,&order.account_id).await?;
         self.reserve_operation(owner_uid,&order.account_id,&order.client_order_id,"market_entry").await?;
         let body=Self::market_entry_payload(&order,stop);
