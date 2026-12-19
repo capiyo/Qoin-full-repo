@@ -61,7 +61,7 @@ impl ExnessBrokerAdapter {
             if depth == 0 { return None; }
             if let Some(object) = value.as_object() {
                 for key in keys {
-                    let raw = object.get(*key)?;
+                    let Some(raw) = object.get(*key) else { continue; };
                     let text = raw.as_str().map(str::to_owned)
                         .or_else(|| raw.as_number().map(ToString::to_string));
                     if let Some(number) = text.and_then(|text| Decimal::from_str(&text).ok()) {
@@ -170,14 +170,14 @@ impl ExnessBrokerAdapter {
             let unrealized_pnl = Self::decimal(row, &["unrealized_pnl", "profit", "floating_profit"])
                 .unwrap_or(Decimal::ZERO);
             let position = BrokerPositionSnapshot {
-                broker_id: "exness".into(), account_id: client.account_id().into(),
+                broker_id: "exness".into(), account_id: account_id.into(),
                 position_id, instrument_id, side, quantity, entry_price, mark_price,
                 unrealized_pnl,
                 stop_loss: Self::decimal(row, &["stop_loss_price", "stop_loss"]),
                 take_profit: Self::decimal(row, &["take_profit_price", "take_profit"]),
                 observed_at_ms: now,
             };
-            position.validate("exness", client.account_id())
+            position.validate("exness", account_id)
                 .map_err(|error| ContractError::Broker(error.to_string()))?;
             positions.push(position);
         }
@@ -228,7 +228,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn capabilities(&self, owner_uid: &str, account_id: &str, _instrument_id: &str)
         -> Result<BrokerCapabilities, ContractError>
     {
-        self.authorize_account(owner_uid, account_id, &crate::broker_env::BrokerEnvironment::default(), &self.database).await?;
+        let _client = self.client(owner_uid, account_id).await?;
         Ok(BrokerCapabilities {
             market_orders: true, limit_orders: false, stop_orders: false, stop_limit_orders: false,
             native_protective_orders: true, amend_orders: true, cancel_orders: false,
@@ -245,7 +245,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn account_snapshot(&self, owner_uid: &str, account_id: &str) -> Result<BrokerAccountSnapshot, ContractError> {
         let client = self.client(owner_uid, account_id).await?;
         let details = self.account_details(&client).await?;
-        let (snapshot, positions) = self.snapshot_positions(&client, owner_uid).await?;
+        let (snapshot, positions) = self.snapshot_positions(&client, owner_uid, account_id).await?;
         let data = Self::data(&snapshot);
         let settings = details.get("settings").unwrap_or(&details);
         let currency = crate::providers::exness::config::extract_currency_code(
@@ -291,7 +291,6 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     }
 
     async fn discover_instruments(&self, owner_uid: &str, account_id: &str) -> Result<Vec<String>, ContractError> {
-        self.authorize_account(owner_uid, account_id, &crate::broker_env::BrokerEnvironment::default(), &self.database).await?;
         self.client(owner_uid, account_id).await?.get_instruments().await.map_err(ContractError::Broker)
     }
 
@@ -522,7 +521,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         -> Result<Vec<BrokerPositionSnapshot>, ContractError>
     {
         let client = self.client(owner_uid, account_id).await?;
-        let (_, positions) = self.snapshot_positions(&client, owner_uid).await?;
+        let (_, positions) = self.snapshot_positions(&client, owner_uid, account_id).await?;
         Ok(positions)
     }
 
