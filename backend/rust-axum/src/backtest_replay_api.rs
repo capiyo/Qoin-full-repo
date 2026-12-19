@@ -18,8 +18,11 @@ fn cursor_value(value:Option<&str>)->Result<Option<(i64,String)>,String>{
  if ts<=0||id.trim().is_empty()||id.len()>256{return Err("cursor is invalid".into())}
  Ok(Some((ts,id.to_owned())))
 }
+fn owner_run_filter(owner:&str,run:&str)->mongodb::bson::Document{
+ doc!{"run_id":run,"config.owner_uid":owner}
+}
 async fn owner_run(state:&AppState,owner:&str,run:&str)->Result<bool,mongodb::error::Error>{
- Ok(state.backtest_runs.find_one(doc!{"run_id":run,"config.owner_uid":owner},None).await?.is_some())
+ Ok(state.backtest_runs.find_one(owner_run_filter(owner,run),None).await?.is_some())
 }
 async fn owner(headers:&HeaderMap,state:&AppState)->Result<String,StatusCode>{
  crate::handlers::authenticated_owner_uid(state,headers).await
@@ -140,5 +143,18 @@ mod replay_query_tests {
   assert!(!valid_range(&ReplayQuery{from_ms:Some(20),to_ms:Some(10),cursor:None,limit:None}));
   assert!(!valid_range(&ReplayQuery{from_ms:Some(0),to_ms:None,cursor:None,limit:None}));
   assert!(valid_range(&ReplayQuery{from_ms:Some(10),to_ms:Some(20),cursor:None,limit:None}));
+ }
+}
+
+#[cfg(test)]
+mod owner_scope_tests{
+ use super::owner_run_filter;
+ #[test]
+ fn every_run_lookup_is_bound_to_both_owner_and_run(){
+  let filter=owner_run_filter("owner-a","run-123");
+  assert_eq!(filter.get_str("config.owner_uid").unwrap(),"owner-a");
+  assert_eq!(filter.get_str("run_id").unwrap(),"run-123");
+  assert_eq!(filter.len(),2);
+  assert_ne!(filter,owner_run_filter("owner-b","run-123"));
  }
 }
