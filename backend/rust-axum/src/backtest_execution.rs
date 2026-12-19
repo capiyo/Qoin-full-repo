@@ -388,6 +388,29 @@ mod provider_execution_tests {
     }
 
 
+
+    #[test]
+    fn inverse_contract_round_trip_realizes_pnl_in_settlement_currency() {
+        let mut spec=instrument();
+        spec.asset_class=AssetClass::Derivative;
+        spec.quantity_unit=QuantityUnit::Contracts;
+        spec.contract_multiplier=Decimal::from(100);
+        let mut model=assumptions(Decimal::ZERO);
+        model.contract_model=ExecutionContractModel::Inverse;
+        let result=simulate_provider_execution(&spec,model,Decimal::ONE,
+            &[
+                ExecutionIntent{decision_id:"open-inverse".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE},
+                ExecutionIntent{decision_id:"close-inverse".into(),decision_ts_ms:2_000,side:OrderSide::Sell,quantity:Decimal::ONE},
+            ],
+            &[
+                ExecutionWindow{ts_ms:2_000,open:Decimal::from(10_000),close:Decimal::from(10_000),volume:Decimal::from(10),session_open:true},
+                ExecutionWindow{ts_ms:3_000,open:Decimal::from(11_000),close:Decimal::from(11_000),volume:Decimal::from(10),session_open:true},
+            ]).unwrap();
+        let expected=Decimal::from(100)*(Decimal::new(1,4)-Decimal::ONE/Decimal::from(11_000));
+        assert!((result.realized_pnl-expected).abs()<Decimal::new(1,12));
+        assert_eq!(result.open_position_quantity,Decimal::ZERO);
+    }
+
     #[test]
     fn opposite_fill_realizes_linear_pnl_and_closes_the_net_position() {
         let result=simulate_provider_execution(&instrument(),assumptions(Decimal::ZERO),Decimal::from(1_000),
