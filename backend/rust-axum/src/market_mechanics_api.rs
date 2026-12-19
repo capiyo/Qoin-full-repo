@@ -35,11 +35,11 @@ pub(super) async fn profiles() -> Json<Value> {
         })
         .collect::<Vec<_>>();
     Json(json!({
-        "engine": "funspot-general-market-mechanics-v1",
+        "engine": "qoin-general-market-mechanics-v1",
         "schema_version": 1,
         "profiles": profiles,
         "adaptive_engine": {
-            "engine": "funspot-adaptive-mechanics-v1",
+            "engine": "qoin-adaptive-mechanics-v1",
             "schema_version": 2,
             "dimension_policy": "provider_capability_instrument_intersection",
             "fixed_dimension": false,
@@ -65,7 +65,7 @@ pub(super) async fn evaluate(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(json!({
         "owner_uid": owner_uid,
-        "engine": "funspot-general-market-mechanics-v1",
+        "engine": "qoin-general-market-mechanics-v1",
         "schema_version": 1,
         "research_only": true,
         "execution_authorized": false,
