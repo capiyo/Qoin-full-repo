@@ -43,3 +43,13 @@ Implemented source proof:
 - `qoinApi.ts`, `MechanicsScreen.tsx`, and `VectorFieldMechanics.css`: typed temporal-history client and responsive web Mechanics display sourced from backend decision traces/history.
 
 Status: **in progress; not all requested completion criteria are proven.** The direct authoritative live event-processor integration, true prior-edge expiry tracking, outcome-trained temporal calibration, independent online multi-scale learners, mobile presentation and end-to-end validation remain open. See `docs/ADAPTIVE_TEMPORAL_INTELLIGENCE.md`. No build, test, lint, format or typecheck was run for this change set; no runtime success is claimed. Existing live execution safeguards and risk thresholds were not intentionally changed.
+
+
+
+## Adaptive Temporal live-path integration correction
+
+Follow-up source inspection confirmed that the authoritative live event handler in `backend/rust-axum/src/handlers/mod.rs` already builds the same provider-derived causal Mechanics snapshot and calls `evaluate_adaptive_snapshot` before selecting the adaptive BUY/SELL/WAIT direction. The temporal estimate is therefore now part of both live and provider-backed backtest Mechanics decisions. The live handler stores the complete adaptive Mechanics payload in the compact `market_signal_history` record. The temporal-history API now reads only the temporal subdocument and minimal decision metadata from those records, without returning raw market snapshots.
+
+Additional commits: `1abf05d26fc9505d5008bd42383c13cad84687af` (read live temporal history), `c6bb62c557d91c9e80d3afa1623636473da88a36` (frontend temporal contract), `71ebd3768b8bca5239d4309de5007d7b198cd7a4` (render temporal state from live mechanics payload), and `7f1a142be9bdb0c1ede9c9f0f6d4ebba6639242f` (temporal architecture documentation).
+
+Remaining gaps are true prior-edge expiry tracking, outcome-trained temporal calibration, independent online multi-scale learners, mobile presentation, and full validation. The previous statement that live event-processor integration remained open is superseded by this correction. No test/build/typecheck command has been run.
