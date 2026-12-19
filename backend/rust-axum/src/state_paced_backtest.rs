@@ -1078,7 +1078,7 @@ fn decision_from_boundary(
                     })?;
             let previous_edge = edge_lifecycle.as_deref().cloned();
             let mut next_edge = crate::edge_lifecycle::advance_edge_with_calibration(
-                previous_edge, &snapshot, &decision, adaptive_config.minimum_coverage,
+                previous_edge.clone(), &snapshot, &decision, adaptive_config.minimum_coverage,
                 &relationships.temporal_calibration,
             ).map_err(|error| format!("adaptive backtest edge lifecycle failed: {error}"))?;
             if let Some(previous) = previous_edge.as_ref().filter(|previous|
