@@ -688,9 +688,10 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                 return Err(ContractError::InvalidOrder("Binance USD-M protective stop is on the wrong side of the current market".into()));
             }
             let stop_side = match order.side { OrderSide::Buy => OrderSide::Sell, OrderSide::Sell => OrderSide::Buy };
-            let stop_client_order_id = format!("qsl{}", hex::encode(Sha256::digest(
+            let stop_digest = hex::encode(Sha256::digest(
                 format!("{}:protective-stop", order.client_order_id).as_bytes()
-            )));
+            ));
+            let stop_client_order_id = format!("qsl{}", &stop_digest[..33]);
             let mut stop_params = vec![
                 ("symbol".into(), symbol.clone()),
                 ("side".into(), match stop_side { OrderSide::Buy => "BUY", OrderSide::Sell => "SELL" }.into()),
