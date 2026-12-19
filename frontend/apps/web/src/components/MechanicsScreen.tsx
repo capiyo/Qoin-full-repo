@@ -823,7 +823,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
           <span>{item.direction ?? "—"} · strength {item.strength == null ? "—" : (item.strength * 100).toFixed(1) + "%"} · maturity {item.maturity == null ? "—" : (item.maturity * 100).toFixed(1) + "%"} · decay {item.decay_progression == null ? "—" : (item.decay_progression * 100).toFixed(1) + "%"}</span>
         </div>)}
       </div> : <small>No persisted edge observations are available yet.</small>}
-      <small>{visibleDecision.temporal.decision_eligible ? "Temporal evidence is mature enough for decision evaluation; existing signal and risk gates still apply." : "Temporal evidence is still developing. No signal or execution permission is granted by this estimate."}</small>
+      <small>{temporalEstimate.decision_eligible ? "Temporal evidence is mature enough for decision evaluation; existing signal and risk gates still apply." : "Temporal evidence is still developing. No signal or execution permission is granted by this estimate."}</small>
     </section> : null}
 
     <section className="qoin-vector-field-stage">
