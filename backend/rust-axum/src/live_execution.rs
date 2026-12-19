@@ -1635,13 +1635,16 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     let account_id = submission.order.account_id.trim();
-    let mapped_account_filter = if broker_id == "binance_usdm" {
-        doc! {
+    let mapped_account_filter = match broker_id.as_str() {
+        "binance_usdm" => doc! {
             "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
             "account_type":{"$in":["live","testnet"]},"status":"active","trading_enabled":true
-        }
-    } else {
-        doc! {
+        },
+        "alpaca" => doc! {
+            "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+            "account_type":{"$in":["live","paper"]},"status":"active","trading_enabled":true
+        },
+        _ => doc! {
             "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
             "account_type":"live","status":"active","trading_enabled":true
         }
