@@ -435,7 +435,7 @@ impl BinanceUsdmBrokerAdapter {
 impl BrokerAdapter for BinanceUsdmBrokerAdapter {
     fn broker_id(&self) -> &'static str { "binance_usdm" }
 
-    fn supports_idempotency_key(&self) -> bool { true }
+    fn supports_idempotency_key(&self) -> bool { false }
 
     async fn authorize_account(
         &self,
@@ -654,6 +654,23 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         } else if order.reduce_only {
             params.push(("reduceOnly".into(), "true".into()));
         }
+        if let Some(stop_price) = protective_stop_price {
+            if stop_price <= Decimal::ZERO {
+                return Err(ContractError::InvalidOrder("Binance USD-M protective stop price must be positive".into()));
+            }
+            let tick_aligned = (stop_price / spec.price_tick).floor() * spec.price_tick;
+            if tick_aligned != stop_price {
+                return Err(ContractError::InvalidOrder("Binance USD-M protective stop price does not match the symbol tick size".into()));
+            }
+            let quote = self.latest_quote(owner_uid, &order.account_id, &order.instrument_id).await?;
+            let valid_direction = match order.side {
+                OrderSide::Buy => stop_price < quote.bid,
+                OrderSide::Sell => stop_price > quote.ask,
+            };
+            if !valid_direction {
+                return Err(ContractError::InvalidOrder("Binance USD-M protective stop is on the wrong side of the current market".into()));
+            }
+        }
         let response = match self.signed_post("/fapi/v1/order", params).await {
             Ok(payload) => payload,
             Err(ContractError::Rejected(message)) => return Err(ContractError::Rejected(message)),
@@ -672,21 +689,6 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         let mut receipt = Self::receipt(&response, &order.account_id)?;
         receipt.client_order_id = order.client_order_id.clone();
         if let Some(stop_price) = protective_stop_price {
-            if stop_price <= Decimal::ZERO {
-                return Err(ContractError::InvalidOrder("Binance USD-M protective stop price must be positive".into()));
-            }
-            let tick_aligned = (stop_price / spec.price_tick).floor() * spec.price_tick;
-            if tick_aligned != stop_price {
-                return Err(ContractError::InvalidOrder("Binance USD-M protective stop price does not match the symbol tick size".into()));
-            }
-            let quote = self.latest_quote(owner_uid, &order.account_id, &order.instrument_id).await?;
-            let valid_direction = match order.side {
-                OrderSide::Buy => stop_price < quote.bid,
-                OrderSide::Sell => stop_price > quote.ask,
-            };
-            if !valid_direction {
-                return Err(ContractError::InvalidOrder("Binance USD-M protective stop is on the wrong side of the current market".into()));
-            }
             let stop_side = match order.side { OrderSide::Buy => OrderSide::Sell, OrderSide::Sell => OrderSide::Buy };
             let stop_digest = hex::encode(Sha256::digest(
                 format!("{}:protective-stop", order.client_order_id).as_bytes()
