@@ -255,6 +255,26 @@ pub fn discover_adaptive_schema(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TemporalCalibrationState {
+    pub version: String,
+    pub completed_edges: u64,
+    pub mean_maturity_windows: f64,
+    pub mean_lifetime_windows: f64,
+    pub mean_peak_strength: f64,
+    pub mean_decay_at_completion: f64,
+    pub last_outcome_available_at_ms: Option<i64>,
+}
+impl Default for TemporalCalibrationState {
+    fn default() -> Self {
+        Self { version: "qoin-temporal-calibration-v1".into(), completed_edges: 0,
+            mean_maturity_windows: 0.0, mean_lifetime_windows: 0.0,
+            mean_peak_strength: 0.0, mean_decay_at_completion: 0.0,
+            last_outcome_available_at_ms: None }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveRelationshipState {
     pub schema_fingerprint: String,
     pub variable_keys: Vec<String>,
@@ -267,6 +287,9 @@ pub struct AdaptiveRelationshipState {
     pub pair_counts: Vec<u64>,
     pub first_window_start_ms: Option<i64>,
     pub last_window_end_ms: Option<i64>,
+    /// Causal instrument-local calibration from terminal edge observations.
+    #[serde(default)]
+    pub temporal_calibration: TemporalCalibrationState,
 }
 
 impl AdaptiveRelationshipState {
@@ -283,6 +306,7 @@ impl AdaptiveRelationshipState {
             pair_counts: vec![0; n * n],
             first_window_start_ms: None,
             last_window_end_ms: None,
+            temporal_calibration: TemporalCalibrationState::default(),
         })
     }
 
@@ -333,6 +357,42 @@ impl AdaptiveRelationshipState {
         self.observations = self.observations.saturating_add(1);
         self.first_window_start_ms.get_or_insert(snapshot.window_start_ms);
         self.last_window_end_ms = Some(snapshot.event_time_cutoff_ms);
+        Ok(())
+    }
+
+    /// Incorporate a terminal edge only when its outcome becomes observable.
+    /// This updates temporal horizon calibration, never directional or risk thresholds.
+    pub fn record_completed_edge(
+        &mut self,
+        first_detectable_at_ms: i64,
+        first_mature_at_ms: Option<i64>,
+        completed_at_ms: i64,
+        peak_strength: f64,
+        decay_progression: f64,
+    ) -> Result<(), &'static str> {
+        if first_detectable_at_ms <= 0 || completed_at_ms <= first_detectable_at_ms
+            || !peak_strength.is_finite() || !(0.0..=1.0).contains(&peak_strength)
+            || !decay_progression.is_finite() || !(0.0..=1.0).contains(&decay_progression)
+            || self.temporal_calibration.last_outcome_available_at_ms
+                .is_some_and(|last| completed_at_ms <= last)
+        {
+            return Err("temporal edge outcome is invalid, duplicated, or not yet chronologically available");
+        }
+        let calibration = &mut self.temporal_calibration;
+        let maturity_windows = first_mature_at_ms
+            .filter(|time| *time >= first_detectable_at_ms && *time <= completed_at_ms)
+            .map(|time| (time - first_detectable_at_ms) as f64 / ADAPTIVE_WINDOW_DURATION_MS as f64)
+            .unwrap_or_else(|| (completed_at_ms - first_detectable_at_ms) as f64 / ADAPTIVE_WINDOW_DURATION_MS as f64);
+        let lifetime_windows = (completed_at_ms - first_detectable_at_ms) as f64
+            / ADAPTIVE_WINDOW_DURATION_MS as f64;
+        let count = calibration.completed_edges.saturating_add(1) as f64;
+        let alpha = 1.0 / count;
+        calibration.mean_maturity_windows += alpha * (maturity_windows - calibration.mean_maturity_windows);
+        calibration.mean_lifetime_windows += alpha * (lifetime_windows - calibration.mean_lifetime_windows);
+        calibration.mean_peak_strength += alpha * (peak_strength - calibration.mean_peak_strength);
+        calibration.mean_decay_at_completion += alpha * (decay_progression - calibration.mean_decay_at_completion);
+        calibration.completed_edges = calibration.completed_edges.saturating_add(1);
+        calibration.last_outcome_available_at_ms = Some(completed_at_ms);
         Ok(())
     }
 
@@ -475,12 +535,27 @@ fn estimate_adaptive_temporal(
     let confidence = (coverage * freshness * sample_maturity * (0.5 + 0.5 * stability)).clamp(0.0, 1.0);
     let uncertainty = 1.0 - confidence;
     let decay = (1.0 - stability) * (1.0 - score.abs().clamp(0.0, 1.0));
-    let learning = 2 + (uncertainty * 8.0).ceil() as u64;
+    let calibration = &relationships.temporal_calibration;
+    let calibration_confidence = calibration.completed_edges as f64
+        / (calibration.completed_edges as f64 + 2.0);
+    let learned_maturity = if calibration.completed_edges > 0 {
+        maturity * (1.0 - calibration_confidence)
+            + (1.0 / (calibration.mean_maturity_windows + 1.0)).clamp(0.0, 1.0) * calibration_confidence
+    } else { maturity };
+    let learning_base = 2 + (uncertainty * 8.0).ceil() as u64;
+    let learning = if calibration.completed_edges > 0 {
+        ((learning_base as f64 * (1.0 - calibration_confidence))
+            + (calibration.mean_maturity_windows.max(1.0) * calibration_confidence)).round().max(1.0) as u64
+    } else { learning_base };
     let observation = 1 + ((1.0 - stability) * 6.0).ceil() as u64;
     let decision = 1 + (uncertainty * 4.0).ceil() as u64;
-    let validity = if score.abs() >= config.signal_threshold {
-        1 + (stability * maturity * 8.0).ceil() as u64
+    let validity_base = if score.abs() >= config.signal_threshold {
+        1 + (stability * learned_maturity * 8.0).ceil() as u64
     } else { 0 };
+    let validity = if calibration.completed_edges > 0 && validity_base > 0 {
+        ((validity_base as f64 * (1.0 - calibration_confidence))
+            + (calibration.mean_lifetime_windows.max(1.0) * calibration_confidence)).round().max(1.0) as u64
+    } else { validity_base };
     let eligible = relationships.observations >= 2 && coverage >= config.minimum_coverage
         && freshness > 0.0 && confidence >= 0.35 && score.abs() >= config.signal_threshold;
     let lifecycle = if coverage < config.minimum_coverage { "INVALIDATED" }
