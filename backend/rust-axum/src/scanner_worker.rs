@@ -2392,6 +2392,16 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
+    fn scanner_scope_accepts_only_live_accounts_or_binance_usdm_testnet() {
+        let filter = scanner_account_filter(
+            "owner-1", &["binance_usdm".to_owned()], None,
+        ).unwrap();
+        let alternatives = filter.get_array("$or").expect("account environment alternatives");
+        assert_eq!(alternatives.len(), 2);
+        assert!(format!("{alternatives:?}").contains("testnet"));
+    }
+
+    #[test]
     fn providers_without_live_readiness_are_skipped() {
         assert!(!scanner_provider_is_live_ready(false));
         assert!(scanner_provider_is_live_ready(true));
