@@ -647,6 +647,14 @@ int main() {
     }, {drogon::Post});
     // Descriptor-driven provider credential vault. The browser posts only an encrypted
     // envelope; Axum performs provider verification and stores the owner-scoped envelope.
+    drogon::app().registerHandler("/api/v1/broker-credentials", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/broker-credentials");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-credentials/disconnect", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/broker-credentials/disconnect");
+    }, {drogon::Post});
     drogon::app().registerHandler("/api/v1/broker-credentials/catalogue", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/broker-credentials/catalogue");
