@@ -635,6 +635,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       symbol,
       ...(source.engine_mechanics ?? {}),
       action: source.action,
+      decision_id: source.decision_id,
       decision: source.action as QoinVectorDecision["decision"],
       score: source.score ?? undefined,
       alignment: source.alignment ?? undefined,
