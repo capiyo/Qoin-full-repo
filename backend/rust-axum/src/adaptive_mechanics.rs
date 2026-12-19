@@ -87,6 +87,9 @@ pub struct AdaptiveMechanicsDecision {
     pub score: f64,
     pub action: String,
     pub reason: String,
+    /// Engine-owned warm-up gate at the exact decision boundary.
+    #[serde(default)]
+    pub warmup_complete: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -495,6 +498,7 @@ pub fn evaluate_adaptive_snapshot(
         score,
         action: action.to_owned(),
         reason: reason.to_owned(),
+        warmup_complete,
     })
 }
 

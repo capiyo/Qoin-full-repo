@@ -674,6 +674,28 @@ pub(crate) struct StatePacedBacktestDecision {
     /// Adaptive market-sized Mechanics/Vector output used as the authoritative provider-backed signal.
     #[serde(default)]
     pub adaptive_mechanics: Option<serde_json::Value>,
+    /// Complete engine-emitted adaptive vector state (up to the discovered 20 dimensions).
+    #[serde(default)]
+    pub vector_state: Option<serde_json::Value>,
+    /// Engine-emitted attention/relationship/interaction state; never rebuilt by replay.
+    #[serde(default)]
+    pub interaction_state: Option<serde_json::Value>,
+    /// Legacy engine weighted learned/live trace when that engine path is active.
+    #[serde(default)]
+    pub learned_live_contribution: Option<serde_json::Value>,
+    #[serde(default)]
+    pub warmup_complete: Option<bool>,
+    /// The current engine emits a directional score, not calibrated probabilities.
+    #[serde(default)]
+    pub buy_probability: Option<f64>,
+    #[serde(default)]
+    pub sell_probability: Option<f64>,
+    /// Position sizing is deliberately not inferred from a directional signal.
+    #[serde(default)]
+    pub decision_size: Option<f64>,
+    /// Filled only after a causally later window has completed.
+    #[serde(default)]
+    pub realized_next_window_direction: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1093,6 +1115,32 @@ fn decision_from_boundary(
             entry_trace: None,
             vector_trace: Some(adaptive.clone()),
             market_mechanics,
+            vector_state: adaptive_mechanics.clone(),
+            interaction_state: adaptive_mechanics.as_ref().map(|value| serde_json::json!({
+                "attention": value.get("attention"),
+                "learned_relationships": value.get("learned_relationships"),
+                "attended_features": value.get("attended_features"),
+                "directional_contributions": value.get("directional_contributions"),
+            })),
+            learned_live_contribution: None,
+            warmup_complete: adaptive_mechanics.as_ref().and_then(|value| value.get("warmup_complete").and_then(serde_json::Value::as_bool)),
+            buy_probability: None,
+            sell_probability: None,
+            decision_size: None,
+            realized_next_window_direction: None,
+            vector_state: vector_trace.clone(),
+            interaction_state: vector_trace.as_ref().map(|value| serde_json::json!({
+                "attention": value.get("attention"),
+                "attend": value.get("attend"),
+                "pulse": value.get("pulse"),
+                "interaction_contribution": value.get("interaction_contribution"),
+            })),
+            learned_live_contribution: trace.as_ref().and_then(|trace| serde_json::to_value(trace).ok()),
+            warmup_complete: Some(warmup_complete),
+            buy_probability: None,
+            sell_probability: None,
+            decision_size: None,
+            realized_next_window_direction: None,
             adaptive_mechanics,
         });
     }
@@ -1206,6 +1254,19 @@ fn decision_from_boundary(
         entry_trace: Some(trace),
         vector_trace: Some(vector_trace),
         market_mechanics,
+        vector_state: vector_trace.clone(),
+        interaction_state: vector_trace.as_ref().map(|value| serde_json::json!({
+            "attention": value.get("attention"),
+            "attend": value.get("attend"),
+            "pulse": value.get("pulse"),
+            "interaction_contribution": value.get("interaction_contribution"),
+        })),
+        learned_live_contribution: Some(serde_json::to_value(&trace).map_err(|error| error.to_string())?),
+        warmup_complete: Some(warmup_complete),
+        buy_probability: None,
+        sell_probability: None,
+        decision_size: None,
+        realized_next_window_direction: None,
         adaptive_mechanics,
     })
 }
