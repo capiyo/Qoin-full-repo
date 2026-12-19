@@ -644,6 +644,30 @@ int main() {
         const auto broker = req->getParameter("broker_id");
         proxyPostJson(req, std::move(callback), "/broker-oauth/revoke?broker_id=" + drogon::utils::urlEncode(broker));
     }, {drogon::Post});
+    // Descriptor-driven provider credential vault. The browser posts only an encrypted
+    // envelope; Axum performs provider verification and stores the owner-scoped envelope.
+    drogon::app().registerHandler("/api/v1/broker-credentials/catalogue", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/broker-credentials/catalogue");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-credentials/public-key", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/broker-credentials/public-key");
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/broker-credentials/{1}", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& brokerId) {
+        if (brokerId.empty() || brokerId.size() > 48
+            || !std::all_of(brokerId.begin(), brokerId.end(), [](unsigned char c) {
+                return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+            })) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid broker_id is required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyPostJson(req, std::move(cb), "/broker-credentials/" + drogon::utils::urlEncode(brokerId));
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/broker-accounts", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/broker-accounts");
