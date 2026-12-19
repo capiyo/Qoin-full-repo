@@ -908,6 +908,16 @@ int main() {
         if (!query.empty()) path += "?" + query;
         proxyGet(req, std::move(cb), path);
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/backtest/runs/{1}/summary", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId) {
+        if (runId.empty() || runId.size() > 160) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "invalid backtest run ID"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/internal/backtest/runs/" + drogon::utils::urlEncode(runId) + "/summary");
+    }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/backtest/runs/{1}/equity", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId) {
         std::string path = "/internal/backtest/runs/" + drogon::utils::urlEncode(runId) + "/equity";

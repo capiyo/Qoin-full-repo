@@ -1823,3 +1823,8 @@ export async function connectQoinBinanceSpotAccount(input: QoinBinanceSpotCreden
     body: JSON.stringify({ sealed_credentials: envelope }),
   });
 }
+
+export async function getQoinBacktestRunSummary(runId:string):Promise<Record<string,unknown>>{
+ if(!runId.trim())throw new Error("A backtest run ID is required.");
+ return authenticatedQoinRequest("/api/v1/backtest/runs/"+encodeURIComponent(runId)+"/summary");
+}
