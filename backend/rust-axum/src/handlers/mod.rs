@@ -1338,7 +1338,7 @@ fn broker_execution_fingerprint(
     requested_quantity: rust_decimal::Decimal,
 ) -> String {
     format!(
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         client_order_id,
         report.broker_order_id,
         report.cumulative_quantity.normalize(),
@@ -1346,6 +1346,7 @@ fn broker_execution_fingerprint(
         report.last_fill_price.normalize(),
         report.fee_amount.map(|value| value.normalize().to_string()).unwrap_or_else(|| "none".into()),
         report.fee_currency.as_deref().unwrap_or(""),
+        report.realized_pnl.map(|value| value.normalize().to_string()).unwrap_or_else(|| "none".into()),
         report.event_time_ms,
         report.broker_id.to_ascii_lowercase(),
         report.account_id,
@@ -1414,6 +1415,7 @@ async fn persist_broker_execution_reports(
             "price": report.last_fill_price.normalize().to_string(),
             "fee_amount": report.fee_amount.map(|value| value.normalize().to_string()),
             "fee_currency": &report.fee_currency,
+            "realized_pnl": report.realized_pnl.map(|value| value.normalize().to_string()),
             "final_fill": report.cumulative_quantity == requested_quantity,
             "event_time_ms": report.event_time_ms,
             "fingerprint": &fingerprint,
@@ -1473,6 +1475,11 @@ async fn load_persisted_broker_execution_reports(
             Err(_) => None,
         };
         let fee_currency = document.get_str("fee_currency").ok().map(str::to_owned);
+        let realized_pnl = match document.get_str("realized_pnl") {
+            Ok(value) => Some(value.parse::<rust_decimal::Decimal>()
+                .map_err(|error| format!("durable realized PnL is invalid: {error}"))?),
+            Err(_) => None,
+        };
         reports.push(broker_contract::BrokerExecutionReport {
             broker_id: document.get_str("broker_id").map_err(|_| "durable execution event broker identity is missing".to_string())?.to_owned(),
             account_id: document.get_str("account_id").map_err(|_| "durable execution event account identity is missing".to_string())?.to_owned(),
@@ -1483,6 +1490,7 @@ async fn load_persisted_broker_execution_reports(
             last_fill_price: decimal("price")?,
             fee_amount,
             fee_currency,
+            realized_pnl,
             event_time_ms: document.get_i64("event_time_ms")
                 .map_err(|_| "durable execution event timestamp is missing".to_string())?,
         });
