@@ -56,7 +56,7 @@ mod scanner_account_filter_tests {
 
     #[test]
     fn account_filter_keeps_same_account_id_isolated_by_broker() {
-        let brokers = vec!["broker-a".to_owned(), "broker-b.to_owned()];
+        let brokers = vec!["broker-a".to_owned(), "broker-b".to_owned()];
         let keys = vec!["broker-a:12345".to_owned(), "broker-b:12345".to_owned()];
         let filter = scanner_account_filter("owner-a", &brokers, Some(&keys)).unwrap();
         let clauses = filter.get_array("$or").unwrap();
@@ -66,7 +66,7 @@ mod scanner_account_filter_tests {
             (document.get_str("broker_id").unwrap(), document.get_str("account_id").unwrap())
         }).collect::<Vec<_>>();
         assert!(pairs.contains(&("broker-a", "12345")));
-        assert!(pairs.contains(&("broker-b, "12345")));
+        assert!(pairs.contains(&("broker-b", "12345")));
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
     }
 
@@ -93,7 +93,7 @@ mod scanner_account_filter_tests {
             doc! { "owner_uid":"owner-b", "broker_id":"broker-a", "account_id":"account-1", "status":"active", "trading_enabled":true },
             doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-3", "status":"disabled", "trading_enabled":false },
         ], None).await.expect("seed isolated broker accounts");
-        let brokers = vec!["broker-a".to_owned(), "broker-b.to_owned()];
+        let brokers = vec!["broker-a".to_owned(), "broker-b".to_owned()];
         let selected = vec!["broker-a:account-1".to_owned()];
         let cursor = accounts.find(
             scanner_account_filter("owner-a", &brokers, Some(&selected)).unwrap(), None,
