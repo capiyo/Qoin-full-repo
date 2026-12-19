@@ -1296,11 +1296,12 @@ mod tests {
         assert_eq!(ack["operation_id"],"123456");
         let request=server.await.unwrap();
         assert!(request.starts_with("POST /v1/trading/accounts/10001/positions HTTP/1.1"));
-        assert!(request.contains("EXN-API-KEY: test-api-key"));
-        assert!(request.contains("EXN-IDEMPOTENCY-KEY: qoin-test-key-1"));
-        assert!(request.contains("EXN-SIGN:"));
-        assert!(request.contains("EXN-DATA:"));
-        assert!(request.contains("qoin-exness-test"));
+        let lower=request.to_ascii_lowercase();
+        assert!(lower.contains("exn-api-key: test-api-key"));
+        assert!(lower.contains("exn-idempotency-key: qoin-test-key-1"));
+        assert!(lower.contains("exn-sign:"));
+        assert!(lower.contains("exn-data:"));
+        assert!(lower.contains("qoin-exness-test"));
     }
 
     #[test]
