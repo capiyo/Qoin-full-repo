@@ -73,6 +73,9 @@ pub(crate) struct ParameterSweepTrial{pub threshold:f64,pub score:f64}
 pub(crate) struct ParameterSweepResult{
  pub in_sample_start_ms:i64,pub in_sample_end_ms:i64,pub chosen_threshold:f64,
  pub trials:Vec<ParameterSweepTrial>,pub holdout_read:bool,
+ #[serde(default)]pub parameter:Option<String>,
+ #[serde(default)]pub provider:Option<String>,
+ #[serde(default)]pub trial_run_ids:Vec<String>,
 }
 
 /// The evaluator receives only an InSampleRange; the hold-out interval is not
@@ -97,7 +100,7 @@ where F:FnMut(InSampleRange,f64)->Result<f64,String>{
  let chosen=trials.iter().max_by(|a,b|a.score.total_cmp(&b.score))
   .ok_or("parameter sweep has no valid trials")?.threshold;
  Ok(ParameterSweepResult{in_sample_start_ms:range.start_ms(),in_sample_end_ms:range.end_ms(),
-  chosen_threshold:chosen,trials,holdout_read:false})
+  chosen_threshold:chosen,trials,holdout_read:false,parameter:None,provider:None,trial_run_ids:Vec::new()})
 }
 
 #[cfg(test)]
@@ -414,9 +417,12 @@ pub(crate) async fn run_fee_sensitivity_sweep(
      "fee_sweep_progress.total_trials":input.config.thresholds.len() as i64,"fee_sweep_progress.status":"running"}},None).await;
   }
  }
- let result=match run_parameter_sweep(range,&input.config,|_,fee|scores.get(&fee.to_bits()).copied().ok_or("fee sweep trial score missing".into())){
+ let mut result=match run_parameter_sweep(range,&input.config,|_,fee|scores.get(&fee.to_bits()).copied().ok_or("fee sweep trial score missing".into())){
   Ok(value)=>value,Err(error)=>return(axum::http::StatusCode::UNPROCESSABLE_ENTITY,axum::Json(serde_json::json!({"error":error}))).into_response()
  };
+ result.parameter=Some("fee_bps".into());
+ result.provider=Some(provider.clone());
+ result.trial_run_ids=trial_payloads.iter().filter_map(|trial|trial.get("provider_run_id").and_then(serde_json::Value::as_str).map(str::to_owned)).collect();
  if let Err(error)=persist_parameter_sweep(&state.backtest_jobs,&owner,&run_id,&result).await{
   return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"parameter sweep persistence failed","details":error}))).into_response()
  }
