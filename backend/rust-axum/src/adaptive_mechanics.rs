@@ -616,6 +616,28 @@ mod tests {
         assert!(decision.learned_relationships.iter().all(|row| row.len() == 3));
     }
 
+
+    #[test]
+    fn learned_and_live_weighted_components_are_exposed_without_changing_combined_vector() {
+        let (schema, snapshot) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.observe_window(&schema, &snapshot).unwrap();
+        let decision = evaluate_adaptive_snapshot(&schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default()).unwrap();
+        for index in 0..schema.variables.len() {
+            match snapshot.variables.iter().find(|item| item.key == schema.variables[index].key).and_then(|item|item.value) {
+                Some(value) => {
+                    assert!((decision.learned_weighted_features[index].unwrap() - 0.20 * value).abs() < 1e-12);
+                    assert!((decision.live_weighted_features[index].unwrap() - 0.80 * value).abs() < 1e-12);
+                }
+                None => {
+                    assert_eq!(decision.learned_weighted_features[index],None);
+                    assert_eq!(decision.live_weighted_features[index],None);
+                }
+            }
+        }
+        assert_eq!(decision.score, decision.directional_contributions.iter().sum::<f64>().clamp(-1.0,1.0));
+    }
+
     #[test]
     fn learned_numeric_relationships_change_messages_across_the_full_vector() {
         let (schema, template) = fixture();
