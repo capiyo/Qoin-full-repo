@@ -124,3 +124,38 @@ mod tests{
    &ParameterSweepConfig{thresholds:vec![0.1],max_trials:MAX_SWEEP_TRIALS+1},|_,_|Ok(1.0)).is_err());
  }
 }
+
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub(crate) struct WalkForwardFoldResult{
+ pub index:usize,pub train_start_ms:i64,pub train_end_ms:i64,
+ pub evaluate_start_ms:i64,pub evaluate_end_ms:i64,pub metrics:serde_json::Value,
+}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub(crate) struct WalkForwardExecutionResult{
+ pub folds:Vec<WalkForwardFoldResult>,pub aggregate_metrics:serde_json::Value,
+ pub holdout_start_ms:i64,pub holdout_end_ms:i64,pub carry_state:bool,
+ pub live_promotion_allowed:bool,
+}
+/// Runs each planned fold with fresh or carried opaque learner state. The
+/// evaluator receives only fold timestamps, never the hold-out interval.
+pub(crate) fn execute_walk_forward<F>(plan:&WalkForwardPlan,mut evaluate:F)
+ ->Result<WalkForwardExecutionResult,String>
+where F:FnMut(&WalkForwardFold,&mut Vec<u8>)->Result<serde_json::Value,String>{
+ if plan.folds.is_empty(){return Err("walk-forward plan has no folds".into())}
+ let mut checkpoint=Vec::new();let mut results=Vec::with_capacity(plan.folds.len());
+ for fold in &plan.folds{
+  if !plan.carry_state{checkpoint.clear()}
+  if fold.train.end_ms()>fold.evaluate_start_ms||fold.evaluate_end_ms>plan.holdout_start_ms{
+   return Err("walk-forward leakage guard rejected fold execution".into())
+  }
+  let metrics=evaluate(fold,&mut checkpoint)?;
+  if !metrics.is_object(){return Err("walk-forward evaluator must return a metrics object".into())}
+  results.push(WalkForwardFoldResult{index:fold.index,train_start_ms:fold.train.start_ms(),
+   train_end_ms:fold.train.end_ms(),evaluate_start_ms:fold.evaluate_start_ms,
+   evaluate_end_ms:fold.evaluate_end_ms,metrics});
+ }
+ let aggregate=serde_json::json!({"fold_count":results.len(),"state_policy":if plan.carry_state{"carry"}else{"fresh"}});
+ Ok(WalkForwardExecutionResult{folds:results,aggregate_metrics:aggregate,
+  holdout_start_ms:plan.holdout_start_ms,holdout_end_ms:plan.holdout_end_ms,
+  carry_state:plan.carry_state,live_promotion_allowed:false})
+}
