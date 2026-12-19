@@ -278,9 +278,9 @@ impl BrokerEnvironment {
             }
         }).collect();
         serde_json::json!({
-            "authentication_model":"qoin_email_verified_session_and_server_environment_broker_credentials",
-            "credential_storage":"deployment_environment_secrets",
-            "user_supplied_broker_credentials":false,
+            "authentication_model":"qoin_verified_session_and_owner_encrypted_provider_credentials",
+            "credential_storage":"owner_encrypted_mongodb_envelope_with_deployment_environment_fallback",
+            "user_supplied_broker_credentials":true,
             "configured_provider_count":self.providers.len(),
             "execution_enabled":false,
             "items":items
