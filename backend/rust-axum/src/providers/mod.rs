@@ -288,6 +288,9 @@ mod tests {
         let exness = descriptor("exness").unwrap();
         assert!(exness.live);
         assert!(exness.live_ready);
+        let alpaca = descriptor("alpaca").unwrap();
+        assert!(!alpaca.live);
+        assert!(!alpaca.live_ready);
         assert!(PROVIDERS.iter().filter(|provider| !matches!(provider.id, "binance_usdm" | "exness"))
             .all(|provider| !provider.live && !provider.live_ready));
         assert_eq!(descriptor("alpaca").map(|provider| provider.live_ready), Some(false));
@@ -301,6 +304,9 @@ mod tests {
         assert!(usdm.fields.iter().any(|field| field.key == "api_secret" && field.secret));
         assert!(catalogue.iter().any(|item| item.provider_id == "exness"));
         assert!(catalogue.iter().any(|item| item.provider_id == "binance_spot"));
+        let alpaca = catalogue.iter().find(|item| item.provider_id == "alpaca").unwrap();
+        assert_eq!(alpaca.environments, &["paper", "live"]);
+        assert!(alpaca.fields.iter().any(|field| field.key == "account_id" && field.required));
     }
 
     #[test]
