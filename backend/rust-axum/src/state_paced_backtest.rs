@@ -1077,19 +1077,27 @@ fn decision_from_boundary(
                         format!("adaptive backtest vector evaluation failed: {error}")
                     })?;
             let previous_edge = edge_lifecycle.as_deref().cloned();
-            let next_edge = crate::edge_lifecycle::advance_edge(
+            let next_edge = crate::edge_lifecycle::advance_edge_with_calibration(
                 previous_edge, &snapshot, &decision, adaptive_config.minimum_coverage,
+                &relationships.temporal_calibration,
             ).map_err(|error| format!("adaptive backtest edge lifecycle failed: {error}"))?;
             if let Some(previous) = previous_edge.as_ref().filter(|previous|
                 next_edge.superseded_transition.is_some()
                     || (matches!(next_edge.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
                         && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED"))) {
+                let timely = previous.decision_eligible_at_ms.is_some_and(|eligible|
+                    previous.first_deterioration_at_ms.is_none_or(|deteriorated| eligible <= deteriorated));
+                let scale_outcomes = previous.scales.iter().map(|scale| (
+                    scale.name.clone(),
+                    timely && scale.maturity >= 0.5 && scale.confidence >= 0.35,
+                )).collect::<Vec<_>>();
                 relationships.record_completed_edge(
                     previous.first_detectable_at_ms, previous.first_mature_at_ms,
                     event.ts_ms, previous.maximum_strength,
                     if next_edge.superseded_transition.is_some() { 1.0 } else { next_edge.decay_progression },
                     previous.decision_eligible_at_ms,
                     previous.first_deterioration_at_ms,
+                    &scale_outcomes,
                 ).map_err(|error| format!("causal backtest temporal calibration rejected edge outcome: {error}"))?;
             }
             let edge_eligible = next_edge.execution_eligible(event.ts_ms);
