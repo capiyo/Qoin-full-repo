@@ -14,16 +14,16 @@ The live engine is unvalidated research. It has not been shown profitable, and n
 | Provider | Product scope | Current adapter status | Can place Qoin live orders now? |
 |---|---|---|---|
 | Binance USD-M | Derivatives | Real signed REST adapter exists; reduce-only and STOP_MARKET support have been added. Account-scoped credentials and credential-selected environment are not wired into the adapter runtime; descriptor remains disabled. | No |
-| Exness | Forex | Signed Exness API client exists, but a complete provider `BrokerAdapter` is not registered. | No |
+| Exness | Forex | Owner-scoped `BrokerAdapter` is registered. It loads each owner's encrypted Ed25519 credentials, verifies account access, provides live quote streams, account/instrument snapshots, market entries with attached native stop-loss, full/partial closes, position protection amendments, operation reconciliation and deal-history execution reports. Pending-order placement/cancellation are explicitly unsupported. | No |
 | Alpaca | Stocks | Historical bar support exists; a complete live `BrokerAdapter` is absent. | No |
 
-Other adapters or catalogue entries are not part of this provider plan and must not be treated as proof that the three planned providers are live-ready. A provider may be marked live-ready only after its complete execution and reconciliation contract is implemented and conformance evidence exists.
+Other adapters or catalogue entries are not part of this provider plan. Binance USD-M and Exness are marked live-ready at the provider descriptor level because their supported market execution paths and reconciliation adapters are registered; that flag does not bypass per-account permissions, funding, risk gates, kill switches, or manual release approval. Alpaca remains unavailable until its adapter and conformance coverage are complete.
 
 ## Current credential and activation flow
 
 The existing encrypted broker credential envelope and zeroizing credential payload are retained. The provider-neutral credential flow is descriptor-driven. The backend publishes provider field and environment descriptors; the web form renders them, seals credential values in-browser with RSA-OAEP/AES-256-GCM, and posts only the encrypted envelope through the Drogon gateway. The generic authenticated endpoint validates required descriptor fields, verifies the submitted credentials through a provider read-only account snapshot, and stores the sealed envelope plus an owner-scoped account mapping. Binance USD-M dispatch loads the exact owner's encrypted credentials and account-selected testnet/mainnet environment for every scoped adapter. Exness and Binance Spot retain provider-native validation behind the generic route. Never report an account connected until verification succeeds.
 
-The Live Trading panel can display connected accounts and scanner state. The scanner Start action atomically sets `desired_state=running`, `execution_enabled=true`, and `execution_mode=live`; Stop requests `desired_state=stopped` and disables execution. Starting the scanner does not override a provider descriptor's `live_ready=false` state. At this revision, none of the three planned providers is approved to place real orders through the scanner.
+The Live Trading panel can display connected accounts and scanner state. The scanner Start action atomically sets `desired_state=running`, `execution_enabled=true`, and `execution_mode=live`; Stop requests `desired_state=stopped` and disables execution. Starting the scanner does not override a provider descriptor's `live_ready=false` state. Binance USD-M and Exness expose live-ready adapter descriptors, but real-money release remains subject to the deployment approval gate, cleared broker funding, owner/global kill switches and verified sandbox conformance. Alpaca is not live-ready.
 
 ## Kill switches
 

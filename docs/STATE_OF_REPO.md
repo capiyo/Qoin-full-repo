@@ -101,10 +101,10 @@ Global and owner-scoped kill switches are persisted in MongoDB and exposed throu
 ### Planned live provider status
 
 - **Binance USD-M (derivatives):** signed REST adapter is registered even when only owner-linked credentials are configured. Descriptor is live/live-ready. Dispatch resolves the linked account's encrypted API key/secret and testnet/mainnet selection into a scoped adapter; the stored environment is checked against the encrypted payload. Reduce-only closes and STOP_MARKET protection are implemented. If a stop is rejected and reconciled absent after an accepted entry, a deterministic reduce-only market close is sent and the entry is not retried.
-- **Exness (forex):** signed Exness API client and encrypted credential path exist, but there is no complete registered `BrokerAdapter` for the scanner execution contract.
+- **Exness (forex):** owner-scoped signed API `BrokerAdapter` is registered. It loads encrypted per-user Ed25519 credentials, provides account/instrument snapshots and live quotes, opens market positions only with attached native stop-loss, closes full/partial positions, amends position protection, and reconciles operation/deal history. Pending-order placement/cancellation remain unsupported; incomplete provider snapshots fail closed.
 - **Alpaca (stocks):** historical bars are supported; no complete live `BrokerAdapter` exists.
 
-No planned provider is currently authorized to place real-money orders through the scanner. The provider-neutral credential submission/verification flow remains incomplete. Existing credential forms must not be interpreted as live execution readiness.
+Binance USD-M and Exness descriptors are live-ready, but real-money release remains gated by operator approval, confirmed broker funding, risk controls and kill switches. Alpaca has no live adapter. The provider-neutral descriptor-driven credential flow is implemented for Exness, Binance Spot and Binance USD-M; no credential form alone authorizes live execution.
 
 ### Remaining release work
 
