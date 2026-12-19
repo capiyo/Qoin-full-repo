@@ -13,7 +13,7 @@ function textOf(node: any): string {
 
 test("mounted results view renders replay output, sorts fills and opens the selected decision", () => {
   let opened = "";
-  let renderer: ReturnType<typeof create>;
+  let renderer: ReturnType<typeof create> | null = null;
   act(() => {
     renderer = create(<BacktestDiagnosticsPanel
       diagnostics={{sortino_ratio:1.2,calmar_ratio:0.8,drawdown_series:[{drawdown_pct:1},{drawdown_pct:2}]}}
@@ -43,7 +43,7 @@ test("mounted walk-forward controls update configuration and invoke both replay 
   const changes: Array<[string,unknown]> = [];
   let feeSweepRuns=0;
   let walkForwardRuns=0;
-  let renderer: ReturnType<typeof create>;
+  let renderer: ReturnType<typeof create> | null = null;
   act(() => {
     renderer = create(<BacktestWalkForwardControls
       trainDays={30} evaluateDays={7} stepDays={7} holdoutDays={14} foldCount={3}
