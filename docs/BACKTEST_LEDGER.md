@@ -8,7 +8,7 @@ Rules: one commit per numbered checklist item; update this ledger in the same co
 
 | Item | Exact title | Status | Commit | Proof result |
 |---|---|---|---|---|
-| 1 | Alpaca market calendar and gaps. | [ ] | — | Not inspected |
+| 1 | Alpaca market calendar and gaps. | [ ] | — | Partial source proof: calendar module, 2015–2035 holiday/early-close tables, DST conversion, session filtering, no-session rejection, split adjustment in request and run metadata/digest. Gap-triggered adaptive learner and 60-minute warm-up restart not implemented; item remains unchecked. |
 | 2 | Move Exness history into providers/exness/{mod.rs, config.rs, historical_stream.rs}. | [ ] | — | Not inspected |
 | 3 | Move Binance Spot and COIN-M into providers/binance_spot/ and providers/binance_coinm/. | [ ] | — | Not inspected |
 | 4 | Shared execution simulator in backend/rust-axum/src/backtest_execution.rs. | [ ] | — | Not inspected |

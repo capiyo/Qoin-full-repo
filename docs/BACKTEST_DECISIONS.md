@@ -88,3 +88,9 @@ Constraints preserved:
 - Alpaca OHLCV remains proxy data; no synthetic aggressor side, quotes, depth, or intrabar path.
 - No live broker orders are submitted or enabled by backtesting.
 - No build, test, lint, or typecheck commands were run. Source-level regression cases were edited but not executed.
+
+## Task 1 — Alpaca market calendar and gaps (checklist revision)
+- Added an embedded NYSE holiday and early-close date table covering 2015–2035, with America/New_York daylight-saving conversion, regular-hours filtering, and a no-session range rejection.
+- Alpaca requests split-adjusted five-minute bars; the adjustment identifier is included in source metadata used by the dataset digest and the run configuration records `adjustment_mode=split`.
+- The table uses annual NYSE holiday dates (New Year's Day, MLK Day, Presidents Day, Good Friday, Memorial Day, Juneteenth from its market-observed start, Independence Day, Labor Day, Thanksgiving, Christmas) and known early closes around Independence Day, Thanksgiving, and Christmas. Calendar test cases are written but not run.
+- **Not complete:** a gap-specific reset of the adaptive learner and its 60-minute warm-up after each overnight/weekend/holiday closure has not yet been wired into the shared window runner. The existing large-gap ring clear is not sufficient evidence of learner reset. Checklist item 1 remains unchecked.

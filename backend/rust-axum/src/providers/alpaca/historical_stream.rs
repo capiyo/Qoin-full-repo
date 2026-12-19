@@ -6,6 +6,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::VecDeque, time::Duration};
 
+use super::calendar;
+
 use crate::{
     models::{AppState, MarketEvent},
     state_paced::BacktestDataMode,
@@ -91,7 +93,7 @@ impl AlpacaHistoricalStream {
         let mut request = self.http.get(format!("{ALPACA_DATA_URL}/{}/bars", self.symbol))
             .query(&[
                 ("timeframe", "5Min"), ("start", start.as_str()), ("end", end.as_str()),
-                ("limit", "10000"), ("adjustment", "raw"), ("feed", self.feed.as_str()),
+                ("limit", "10000"), ("adjustment", "split"), ("feed", self.feed.as_str()),
                 ("sort", "asc"),
             ])
             .header("APCA-API-KEY-ID", &self.api_key)
@@ -126,6 +128,7 @@ impl AlpacaHistoricalStream {
             // Alpaca timestamps candle opens. A candle is only observable at its close.
             let close_ts = timestamp.saturating_add(BAR_INTERVAL_MS);
             if close_ts < self.start_ms || close_ts > self.end_ms { continue; }
+            if !calendar::is_regular_session_bar_close(close_ts) { continue; }
             if self.previous_ts_ms.is_some_and(|previous| close_ts <= previous) {
                 return Err("Alpaca historical bars are not strictly chronological".into());
             }
@@ -192,6 +195,9 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     if request.from_ms <= 0 || request.to_ms <= request.from_ms {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"from_ms must be positive and to_ms must be greater than from_ms"})));
     }
+    if !calendar::contains_trading_session(request.from_ms, request.to_ms) {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"requested range contains no NYSE regular trading session within the supported 2015–2035 calendar"})));
+    }
     let warmup_start_ms = request.from_ms.saturating_sub(WARMUP_MS).max(1);
     let canonical = match crate::state_paced_backtest::resolve_canonical_market_instrument(
         &state.market_instrument_definitions, "alpaca", &symbol,
@@ -208,7 +214,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
     let metadata = WindowSourceMetadata {
-        provider: "alpaca_stock_bars".into(), dataset_id: None, symbol: symbol.clone(),
+        provider: "alpaca_stock_bars".into(), dataset_id: Some("alpaca_adjustment_split_v1".into()), symbol: symbol.clone(),
         venue: "alpaca".into(), instrument_id: Some(canonical.instrument_id.clone()),
         market_profile: Some(market_profile), data_mode: BacktestDataMode::Proxy,
         range_start_ms: Some(warmup_start_ms), range_end_ms: Some(request.to_ms),
@@ -225,6 +231,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     };
     let mut config = state.state_paced_config.clone();
     config.window_ms = BAR_INTERVAL_MS;
+    config.learning_only_ms = WARMUP_MS;
     config.max_feed_gap_ms = 60 * 60 * 1_000;
     let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
         &mut source, &config, &state.signal_config, DEFAULT_MODEL_VERSION,
@@ -251,6 +258,15 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         ask_size:event.ask_size, funding_rate:event.funding_rate,
         open_interest:event.open_interest, liquidation_side:event.liquidation_side,
     }).collect::<Vec<_>>();
+    if let Some(run_config) = result.run.config.as_object_mut() {
+        run_config.insert("adjustment_mode".into(), serde_json::json!("split"));
+        run_config.insert("session_calendar".into(), serde_json::json!("NYSE America/New_York 2015-2035"));
+        run_config.insert("regular_session_only".into(), serde_json::json!(true));
+        run_config.insert("warmup_start_ms".into(), serde_json::json!(warmup_start_ms));
+        run_config.insert("requested_start_ms".into(), serde_json::json!(request.from_ms));
+        run_config.insert("requested_end_ms".into(), serde_json::json!(request.to_ms));
+        run_config.insert("live_orders_submitted".into(), serde_json::json!(false));
+    }
     let initial_capital = request.initial_capital.unwrap_or(10_000.0);
     let fee_bps = request.fee_bps.unwrap_or(10.0);
     let slippage_bps = request.slippage_bps.unwrap_or(5.0);
