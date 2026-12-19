@@ -2,8 +2,8 @@
 # Production smoke checks only: never submit, cancel or reconcile a live order.
 set -Eeuo pipefail
 
-WEB_URL="${QOIN_WEB_URL:-https://qoiny.netlify.app}"
-API_URL="${QOIN_API_URL:-https://qoin-full-repo.onrender.com}"
+WEB_URL="${QOIN_WEB_URL:-https://qoin.co.ke}"
+API_URL="${QOIN_API_URL:-https://qoin-gateway.onrender.com}"
 WEB_URL="${WEB_URL%/}"
 API_URL="${API_URL%/}"
 TMP_DIR="$(mktemp -d)"
