@@ -78,3 +78,6 @@ GitHub Actions exposed and code fixes were applied for a malformed scanner test 
 
 
 The live Mechanics endpoint's default lookup now first selects the newest decision record containing an execution attempt for the authenticated owner and requested symbol/venue, ordered by the scanner-written execution update timestamp. Only when that owner has no attempt for the instrument does it fall back to the latest engine decision. Supplying `decision_id` always pins the exact shared record. This prevents the UI from showing a newer, untraded window while the scanner's previous decision is the one that actually produced the order/skip.
+
+
+The replay display now carries the decision action alongside its exact-ID fill association. Zero realized PnL on an opening fill is suppressed; a CLOSE or explicitly closed/liquidated live attempt may display a breakeven zero. This remains a presentation rule over the replay/broker response fields; no PnL is calculated in the client. Regression cases cover opening zero-PnL suppression and closed breakeven display.
