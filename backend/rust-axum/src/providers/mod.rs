@@ -88,7 +88,18 @@ pub async fn run_backtest(
         }))).into_response();
     }
     if let Some(object) = input.as_object_mut() { object.remove("provider"); }
-    match provider.as_str() {
+    dispatch_backtest_provider(state, headers, &provider, input).await
+}
+
+/// Single backend dispatch point shared by synchronous requests and autonomous sessions.
+pub(crate) async fn dispatch_backtest_provider(
+    state: crate::models::AppState,
+    headers: axum::http::HeaderMap,
+    provider: &str,
+    input: serde_json::Value,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match provider.trim().to_ascii_lowercase().as_str() {
         "alpaca" => match serde_json::from_value::<crate::providers::alpaca::historical_stream::AlpacaStatePacedBacktestRequest>(input) {
             Ok(request) => crate::providers::alpaca::historical_stream::run_alpaca_state_paced_backtest(
                 axum::extract::State(state), headers, axum::Json(request),
@@ -129,9 +140,8 @@ pub async fn run_backtest(
                 "error":"invalid Binance COIN-M backtest request", "details":error.to_string()
             }))).into_response(),
         },
-        _ => (axum::http::StatusCode::NOT_IMPLEMENTED, axum::Json(serde_json::json!({
-            "error":"historical provider is catalogued but has no executable replay adapter",
-            "provider":provider
+        _ => (axum::http::StatusCode::UNPROCESSABLE_ENTITY, axum::Json(serde_json::json!({
+            "error":"historical provider has no registered replay handler", "provider":provider
         }))).into_response(),
     }
 }

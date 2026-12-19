@@ -37,3 +37,11 @@
 - Retain the existing durable session lease, cancellation, checkpoint, and owner-scope machinery; no parallel Alpaca-specific session lifecycle is introduced.
 - Keep provider eligibility derived from the shared historical provider catalogue.
 - The worker continues to use the exact request payload saved when the session was created. No live broker calls or account mutations are part of session replay.
+
+## Task 5 — One provider dispatch path
+
+- Consolidate provider-specific request deserialization and handler invocation into `providers::dispatch_backtest_provider`.
+- Route both the public provider-neutral backtest endpoint and autonomous session worker through the same dispatch function.
+- Keep provider eligibility sourced from the single catalogue; unsupported catalogue entries remain non-executable.
+- This removes duplicate provider switches that could otherwise diverge (including missing Alpaca support in session execution).
+- No market-engine mathematics, thresholds, risk gates, or live execution paths are changed.

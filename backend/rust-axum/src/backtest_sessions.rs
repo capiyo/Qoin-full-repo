@@ -320,43 +320,15 @@ pub(crate) async fn get(
 }
 
 async fn run_provider(
-    state: AppState, headers: HeaderMap, provider: &str, mut request: serde_json::Value,
+    state: AppState, headers: HeaderMap, provider: &str, request: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let response: Response = match provider {
-        "alpaca" => {
-            let input: crate::providers::alpaca::historical_stream::AlpacaStatePacedBacktestRequest =
-                serde_json::from_value(request).map_err(|error|error.to_string())?;
-            crate::providers::alpaca::historical_stream::run_alpaca_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
-        }
-        "binance_usdm" => {
-            let input: crate::providers::binance_usdm::historical_stream::BinanceUsdMStatePacedBacktestRequest =
-                serde_json::from_value(request).map_err(|error|error.to_string())?;
-            crate::providers::binance_usdm::historical_stream::run_binance_usdm_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
-        }
-        "binance_coinm" => {
-            let input: crate::binance_coinm_historical_stream::BinanceCoinMStatePacedBacktestRequest =
-                serde_json::from_value(request).map_err(|error|error.to_string())?;
-            crate::binance_coinm_historical_stream::run_binance_coinm_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
-        }
-        "binance_spot" => {
-            let input: crate::binance_spot_historical_stream::BinanceSpotStatePacedBacktestRequest =
-                serde_json::from_value(request).map_err(|error|error.to_string())?;
-            crate::binance_spot_historical_stream::run_binance_spot_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
-        }
-        "exness" => {
-            let input: crate::exness_api::ExnessStatePacedBacktestRequest =
-                serde_json::from_value(request).map_err(|error|error.to_string())?;
-            crate::exness_api::run_exness_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
-        }
-        _ => return Err("unsupported historical stream provider".into()),
-    };
+    let response = crate::providers::dispatch_backtest_provider(state, headers, provider, request).await;
     let status = response.status();
     let bytes = to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await.map_err(|error|error.to_string())?;
     let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error|format!("provider returned invalid JSON ({status}): {error}"))?;
     if !status.is_success() {
         return Err(value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned());
     }
-
     validate_checkpoint_result(&value)?;
     Ok(value)
 }
