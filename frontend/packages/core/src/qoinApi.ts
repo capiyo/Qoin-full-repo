@@ -106,6 +106,17 @@ export type QoinDecisionInputEvent = {
   state_event_count: number;
   state_last_event_ts_ms?: number | null;
 };
+export type QoinAdaptiveTemporalScale = {
+  name: string; learning_horizon_windows: number; observation_horizon_windows: number;
+  decision_horizon_windows: number; edge_validity_horizon_windows: number;
+};
+export type QoinAdaptiveTemporalEstimate = {
+  learning_horizon_windows: number; observation_horizon_windows: number;
+  decision_horizon_windows: number; edge_validity_horizon_windows: number;
+  temporal_confidence: number; temporal_uncertainty: number; relationship_stability: number;
+  opportunity_maturity: number; edge_decay_pressure: number; lifecycle_status: string;
+  dominant_scale: string; decision_eligible: boolean; scales: QoinAdaptiveTemporalScale[];
+};
 export type QoinVectorDecision = {
   symbol: string;
   venue?: string;
@@ -119,6 +130,7 @@ export type QoinVectorDecision = {
   entry_trace?: { entry_score?: number; learned_score?: number; live_score?: number; learned_weight?: number; live_weight?: number; angular_trigger_radians?: number; angular_trigger_threshold_radians?: number; angular_trigger_passed?: boolean; angular_trigger_source?: string };
   /** Market-specific seven-variable gate attached by the live ingestion engine. */
   market_mechanics?: QoinMarketMechanicsDecision | null;
+  temporal?: QoinAdaptiveTemporalEstimate | null;
   market_mechanics_gate?: string;
   /** Exact backend vector-engine signal retained with the state-paced decision. */
   vector_trace?: Record<string, unknown> | null;
