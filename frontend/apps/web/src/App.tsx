@@ -5,6 +5,7 @@ import MechanicsScreen from "./components/MechanicsScreen";
 import DerivativesResearchPanel from "./components/DerivativesResearchPanel";
 import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import BacktestDiagnosticsPanel from "./backtest/BacktestDiagnosticsPanel";
+import BacktestWalkForwardControls from "./backtest/BacktestWalkForwardControls";
 import { buildWalkForwardConfig, parseFeeSensitivityValues } from "./backtest/backtestUiModel.mjs";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
@@ -658,23 +659,22 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       {historicalProvidersLoading?<p role="status">Loading historical data providers…</p>:null}
       {historicalProvidersError?<p role="alert">Historical provider discovery failed: {historicalProvidersError}. No hardcoded provider fallback is used.</p>:null}
        <p className="disclaimer">Live-parity gate: all seven market-profile variables and valid spread evidence must be observed. Missing sources stay unavailable and force WAIT; the backtest does not infer or zero-fill them.</p>
-      {sourceProvider==="binance_usdm"?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Execution is currently a 1x long/short cash-equivalent simulation; leverage, maintenance margin, liquidation and contract-specific collateral are not modeled.</p>:null}
+      {sourceProvider==="binance_usdm"?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Backtests use an explicitly conservative 1x Decimal margin profile; account-specific leverage tiers are not inferred from public history.</p>:null}
       {sourceProvider==="exness"?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
       <label>Backtest duration (minutes) <input type="number" inputMode="numeric" min={1} max={720} step={1} required value={durationMinutes} onChange={event=>setDurationMinutes(Math.max(0,Math.min(720,Math.trunc(Number(event.target.value)||0))))} disabled={busy} aria-describedby="backtest-duration-help"/><small id="backtest-duration-help">Choose any whole number from 1 to 720 minutes (12 hours).</small></label>
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
-      <div className="backtest-fill-report" aria-label="Walk-forward configuration">
-        <div className="backtest-progress-heading"><strong>Walk-forward validation</strong><span>Chronological folds · separate hold-out</span></div>
-        <label>Training days <input type="number" min={1} max={3650} step={1} value={walkTrainDays} onChange={event=>setWalkTrainDays(Math.max(1,Math.trunc(Number(event.target.value)||1)))}/></label>
-        <label>Evaluation days <input type="number" min={1} max={3650} step={1} value={walkEvaluateDays} onChange={event=>setWalkEvaluateDays(Math.max(1,Math.trunc(Number(event.target.value)||1)))}/></label>
-        <label>Step days <input type="number" min={1} max={3650} step={1} value={walkStepDays} onChange={event=>setWalkStepDays(Math.max(1,Math.trunc(Number(event.target.value)||1)))}/></label>
-        <label>Hold-out days <input type="number" min={1} max={3650} step={1} value={walkHoldoutDays} onChange={event=>setWalkHoldoutDays(Math.max(1,Math.trunc(Number(event.target.value)||1)))}/></label>
-        <label>Fold count <input type="number" min={2} max={20} step={1} value={walkFoldCount} onChange={event=>setWalkFoldCount(Math.max(2,Math.min(20,Math.trunc(Number(event.target.value)||2))))}/></label>
-        <label><input type="checkbox" checked={walkCarryState} onChange={event=>setWalkCarryState(event.target.checked)}/> Carry learner state across folds</label>
-        <div className="backtest-progress-heading"><strong>Execution fee sensitivity</strong><span>In-sample only · no hold-out reads</span></div>
-        <label>Fee values (basis points, comma-separated) <input value={feeSweepValues} onChange={event=>setFeeSweepValues(event.target.value)} placeholder="5,10,15,20"/></label>
-        <button type="button" className="secondary-button" onClick={()=>void runFeeSweep()} disabled={busy||feeSweepBusy||historicalProvidersLoading||!selectedHistoricalProvider?.historical}>{feeSweepBusy?"Running fee sweep…":"Run in-sample fee sweep"}</button>
-
-      </div>
+      <BacktestWalkForwardControls
+        trainDays={walkTrainDays} evaluateDays={walkEvaluateDays} stepDays={walkStepDays}
+        holdoutDays={walkHoldoutDays} foldCount={walkFoldCount} carryState={walkCarryState}
+        feeSweepValues={feeSweepValues} busy={busy} feeSweepBusy={feeSweepBusy}
+        walkForwardBusy={walkForwardBusy} historicalProvidersLoading={historicalProvidersLoading}
+        providerAvailable={Boolean(selectedHistoricalProvider?.historical)}
+        walkForwardError={walkForwardError} walkForwardStatus={walkForwardStatus}
+        onTrainDays={setWalkTrainDays} onEvaluateDays={setWalkEvaluateDays} onStepDays={setWalkStepDays}
+        onHoldoutDays={setWalkHoldoutDays} onFoldCount={setWalkFoldCount} onCarryState={setWalkCarryState}
+        onFeeSweepValues={setFeeSweepValues} onRunFeeSweep={()=>void runFeeSweep()}
+        onRunWalkForward={()=>void runWalkForward()}
+      />
 
     </div> : <div className="backtest-running-summary" aria-live="polite">
       <strong>Historical simulation {session?.cancel_requested?"cancelling":"running"}</strong>
@@ -682,16 +682,6 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <small>Historical replay only. No broker orders or live account changes are submitted.</small>
     </div>}
     {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : <button className="primary-button" onClick={()=>void run()} disabled={busy||historicalProvidersLoading||Boolean(historicalProvidersError)||!selectedHistoricalProvider?.historical}>{busy?"Starting backtest…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>}
-    <button type="button" className="secondary-button" onClick={()=>void runWalkForward()} disabled={walkForwardBusy||busy||historicalProvidersLoading||Boolean(historicalProvidersError)||!selectedHistoricalProvider?.historical}>{walkForwardBusy?"Running walk-forward…":"Run walk-forward validation"}</button>
-    {walkForwardError?<p className="disclaimer" role="alert">{walkForwardError}</p>:null}
-    {walkForwardStatus?<div className="backtest-session-progress" aria-live="polite">
-      <div className="backtest-progress-heading"><strong>In-sample walk-forward</strong><span>{walkForwardStatus.progress?.completed_folds??0}/{walkForwardStatus.progress?.total_folds??0} folds · {walkForwardStatus.status}</span></div>
-      <progress aria-label="In-sample walk-forward progress" value={walkForwardStatus.progress?.completed_folds??0} max={Math.max(1,walkForwardStatus.progress?.total_folds??1)}/>
-      <p className="disclaimer">In-sample folds are evaluated before the separate out-of-sample hold-out. Live promotion is disabled.</p>
-      <div className="backtest-progress-heading"><strong>Out-of-sample hold-out</strong><span>{walkForwardStatus.result?.holdout_metrics?"Evaluated":"Pending"}</span></div>
-      {walkForwardStatus.result?.holdout_metrics?<pre>{JSON.stringify(walkForwardStatus.result.holdout_metrics,null,2)}</pre>:null}
-      {Array.isArray(walkForwardStatus.result?.folds)?<ol>{(walkForwardStatus.result.folds as Array<Record<string,unknown>>).map((fold,index)=><li key={index}>Fold {index+1}: in-sample {String(fold.train_start_ms)}–{String(fold.train_end_ms)} · out-of-sample {String(fold.evaluate_start_ms)}–{String(fold.evaluate_end_ms)}</li>)}</ol>:null}
-    </div>:null}
     {session?<div className="backtest-session-progress" aria-live="polite">
       <div className="backtest-metrics">
         <div><span>Session</span><strong>{session.cancel_requested?"cancelling":session.status}</strong></div>
