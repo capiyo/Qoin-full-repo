@@ -561,3 +561,44 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         self.operation_receipt(&client, account_id, idempotency_key, ack).await
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decimal_mapping_preserves_negative_realized_pnl_and_tries_aliases() {
+        let payload = serde_json::json!({"data":{"deal":{"profit":"-12.75","commission":"0.25"}}});
+        assert_eq!(ExnessBrokerAdapter::decimal(&payload, &["realized_pnl", "profit"]), Some(Decimal::new(-1275, 2)));
+        assert_eq!(ExnessBrokerAdapter::decimal(&payload, &["commission_amount", "commission"]), Some(Decimal::new(25, 2)));
+    }
+
+    #[test]
+    fn exness_receipts_require_a_provider_operation_id() {
+        let valid = serde_json::json!({"data":{"operation_id":"123456","status":"accepted"}});
+        let receipt = ExnessBrokerAdapter::receipt("10001", "qoin-order-1", &valid, "accepted")
+            .expect("numeric operation ID");
+        assert_eq!(receipt.broker_id, "exness");
+        assert_eq!(receipt.account_id, "10001");
+        assert_eq!(receipt.client_order_id, "qoin-order-1");
+        assert_eq!(receipt.broker_order_id, "123456");
+
+        let unresolved = serde_json::json!({"operation_id":"pending-id"});
+        assert!(matches!(
+            ExnessBrokerAdapter::receipt("10001", "qoin-order-2", &unresolved, "accepted"),
+            Err(ContractError::ExistingOrder(_))
+        ));
+    }
+
+    #[test]
+    fn operation_timestamps_accept_rfc3339_and_millisecond_epochs() {
+        let iso = serde_json::json!({"event_time":"2026-12-19T00:00:00Z"});
+        let epoch = serde_json::json!({"timestamp":1_800_000_000_000_i64});
+        assert!(ExnessBrokerAdapter::timestamp(&iso, &["event_time"]).is_some());
+        assert_eq!(
+            ExnessBrokerAdapter::timestamp(&epoch, &["timestamp"]),
+            Some(1_800_000_000_000_i64)
+        );
+    }
+}
