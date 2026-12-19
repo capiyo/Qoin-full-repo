@@ -328,6 +328,9 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let midnight=chrono::Utc::now().date_naive().and_hms_opt(0,0,0)
             .ok_or_else(||ContractError::Broker("UTC day boundary invalid".into()))?.and_utc().timestamp_millis();
         let activities=self.activities(&session,midnight,now).await?;
+        if activities.len() >= 100 {
+            return Err(ContractError::Unsupported("Alpaca daily fill history reached the one-page safety bound; paginate before enabling live risk snapshots".into()));
+        }
         let daily_realized_pnl=if let Some(value)=Self::decimal(&account,&["daily_realized_pnl","realized_pnl_today"]){
             value
         } else if activities.is_empty(){ Decimal::ZERO } else {
@@ -483,6 +486,12 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         ->Result<Vec<BrokerExecutionReport>,ContractError>{
         let session=self.session(owner_uid,account_id).await?;
         let activities=self.activities(&session,from_ms,to_ms).await?;
+        if activities.len() >= 100 {
+            return Err(ContractError::Unsupported("Alpaca fill history reached the one-page safety bound; paginate before reconciliation".into()));
+        }
+        if activities.iter().any(|activity|Self::text(activity,&["order_id"]).is_none()) {
+            return Err(ContractError::Unsupported("Alpaca fill activity omitted order identity required for reconciliation".into()));
+        }
         let mut matching:Vec<_>=activities.into_iter().filter(|activity|
             Self::text(activity,&["order_id"]).as_deref()==Some(broker_order_id)
         ).collect();
@@ -496,11 +505,15 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
                 .ok_or_else(||ContractError::Broker("Alpaca fill activity omitted price".into()))?;
             cumulative=cumulative.checked_add(quantity).ok_or_else(||ContractError::Broker("Alpaca cumulative fill overflow".into()))?;
             let execution_id=Self::text(&activity,&["id"]).ok_or_else(||ContractError::Broker("Alpaca fill activity omitted execution ID".into()))?;
+            let fee_amount=Self::decimal(&activity,&["fee","commission"]);
+            let fee_currency=Self::text(&activity,&["fee_currency","currency"]);
+            if fee_amount.is_some()!=fee_currency.is_some(){
+                return Err(ContractError::Broker("Alpaca fill fee amount/currency pair is incomplete".into()));
+            }
             reports.push(BrokerExecutionReport{
                 broker_id:"alpaca".into(),account_id:account_id.into(),broker_order_id:broker_order_id.into(),
                 execution_id,cumulative_quantity:cumulative,last_fill_quantity:quantity,last_fill_price:price,
-                fee_amount:Self::decimal(&activity,&["fee","commission"]),
-                fee_currency:Self::text(&activity,&["fee_currency","currency"]),
+                fee_amount,fee_currency,
                 realized_pnl:Self::decimal(&activity,&["realized_pnl","realized_profit"]),
                 event_time_ms:Self::time_ms(&activity,&["transaction_time"])
                     .ok_or_else(||ContractError::Broker("Alpaca fill activity omitted transaction time".into()))?,
