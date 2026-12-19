@@ -1128,19 +1128,6 @@ fn decision_from_boundary(
             sell_probability: None,
             decision_size: None,
             realized_next_window_direction: None,
-            vector_state: vector_trace.clone(),
-            interaction_state: vector_trace.as_ref().map(|value| serde_json::json!({
-                "attention": value.get("attention"),
-                "attend": value.get("attend"),
-                "pulse": value.get("pulse"),
-                "interaction_contribution": value.get("interaction_contribution"),
-            })),
-            learned_live_contribution: trace.as_ref().and_then(|trace| serde_json::to_value(trace).ok()),
-            warmup_complete: Some(warmup_complete),
-            buy_probability: None,
-            sell_probability: None,
-            decision_size: None,
-            realized_next_window_direction: None,
             adaptive_mechanics,
         });
     }
@@ -1166,6 +1153,14 @@ fn decision_from_boundary(
             entry_trace: None,
             vector_trace: None,
             market_mechanics,
+            vector_state: None,
+            interaction_state: None,
+            learned_live_contribution: None,
+            warmup_complete: Some(warmup_complete),
+            buy_probability: None,
+            sell_probability: None,
+            decision_size: None,
+            realized_next_window_direction: None,
             adaptive_mechanics,
         });
     }
