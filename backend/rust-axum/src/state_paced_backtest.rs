@@ -1077,7 +1077,7 @@ fn decision_from_boundary(
                         format!("adaptive backtest vector evaluation failed: {error}")
                     })?;
             let previous_edge = edge_lifecycle.as_deref().cloned();
-            let next_edge = crate::edge_lifecycle::advance_edge_with_calibration(
+            let mut next_edge = crate::edge_lifecycle::advance_edge_with_calibration(
                 previous_edge, &snapshot, &decision, adaptive_config.minimum_coverage,
                 &relationships.temporal_calibration,
             ).map_err(|error| format!("adaptive backtest edge lifecycle failed: {error}"))?;
@@ -1098,7 +1098,13 @@ fn decision_from_boundary(
                     previous.decision_eligible_at_ms,
                     previous.first_deterioration_at_ms,
                     &scale_outcomes,
-                ).map_err(|error| format!("causal backtest temporal calibration rejected edge outcome: {error}"))?;
+).map_err(|error| format!("causal backtest temporal calibration rejected edge outcome: {error}"))?;
+                for scale in &mut next_edge.scales {
+                    scale.completed_outcomes = relationships.temporal_calibration
+                        .scale_completed_outcomes.get(&scale.name).copied().unwrap_or(0);
+                    scale.successful_outcomes = relationships.temporal_calibration
+                        .scale_timely_outcomes.get(&scale.name).copied().unwrap_or(0);
+                }
             }
             let edge_eligible = next_edge.execution_eligible(event.ts_ms);
             if let Some(slot) = edge_lifecycle.as_deref_mut() { *slot = next_edge.clone(); }
