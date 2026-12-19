@@ -137,6 +137,9 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const temporalEstimate=visibleDecision?.temporal
     ?? visibleDecision?.market_mechanics?.temporal
     ?? (visibleDecision?.vector_trace?.temporal as NonNullable<QoinVectorDecision["temporal"]>|undefined);
+  const edgeLifecycle=visibleDecision?.edge_lifecycle
+    ?? visibleDecision?.market_mechanics?.edge_lifecycle
+    ?? (visibleDecision?.vector_trace?.edge_lifecycle as NonNullable<QoinVectorDecision["edge_lifecycle"]>|undefined);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   useEffect(()=>{
     if(!chartOpen)return;
@@ -201,6 +204,12 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     <ScrollView style={styles.measurementsScroll} contentContainerStyle={styles.measurementsContent} showsVerticalScrollIndicator={false}>
       {temporalEstimate?<View style={styles.temporalPanel}>
         <View style={styles.temporalHeading}><Text style={styles.temporalTitle}>Adaptive time</Text><Text style={styles.temporalStatus}>{temporalEstimate.lifecycle_status.replaceAll("_"," ")}</Text></View>
+        {edgeLifecycle?<View style={styles.temporalEdge}>
+          <Text style={styles.temporalLabel}>Edge {edgeLifecycle.edge_id.slice(0,10)} · generation {edgeLifecycle.generation}</Text>
+          <Text style={styles.temporalValue}>{edgeLifecycle.direction.toUpperCase()} · strength {(edgeLifecycle.strength*100).toFixed(0)}% · peak {(edgeLifecycle.maximum_strength*100).toFixed(0)}%</Text>
+          <Text style={styles.temporalMeta}>Maturity {(edgeLifecycle.maturity*100).toFixed(0)}% · decay {(edgeLifecycle.decay_progression*100).toFixed(0)}% · remaining {edgeLifecycle.estimated_remaining_validity_windows} windows</Text>
+          {edgeLifecycle.scales.map(scale=><Text key={scale.name} style={styles.temporalMeta}>{scale.name}: {scale.observations} observations · confidence {(scale.confidence*100).toFixed(0)}% · stability {(scale.relationship_stability*100).toFixed(0)}%</Text>)}
+        </View>:null}
         <View style={styles.temporalGrid}>
           <View><Text style={styles.temporalLabel}>Learn</Text><Text style={styles.temporalValue}>{temporalEstimate.learning_horizon_windows} windows</Text></View>
           <View><Text style={styles.temporalLabel}>Observe</Text><Text style={styles.temporalValue}>{temporalEstimate.observation_horizon_windows} windows</Text></View>
@@ -236,6 +245,8 @@ const styles=StyleSheet.create({
   measurementsScroll:{maxHeight:196,flexGrow:0,marginHorizontal:14,marginBottom:8},
   temporalPanel:{marginBottom:10,paddingHorizontal:2,paddingVertical:8,gap:8,borderWidth:0,backgroundColor:"transparent"},
   temporalHeading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
+  temporalEdge:{gap:3,paddingVertical:4,borderWidth:0,backgroundColor:"transparent"},
+
   temporalTitle:{color:"#EAECEF",fontSize:10,fontWeight:"800"},
   temporalStatus:{color:"#F0B90B",fontSize:8,fontWeight:"700",textTransform:"capitalize"},
   temporalGrid:{flexDirection:"row",flexWrap:"wrap",gap:8},
