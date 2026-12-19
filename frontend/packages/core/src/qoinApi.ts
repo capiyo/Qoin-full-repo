@@ -133,6 +133,7 @@ export type QoinEdgeLifecycleState = {
   expired_at_ms?: number | null; invalidated_at_ms?: number | null;
   strength: number; maximum_strength: number; maturity: number; decay_progression: number;
   estimated_remaining_validity_windows: number; last_event_time_ms: number;
+  data_availability_status: string; missed_observation_windows: number;
   dominant_scale: string; conflicting_scales: boolean; scales: QoinEdgeScaleLearner[]; transitions: QoinEdgeLifecycleTransition[];
 };
 
