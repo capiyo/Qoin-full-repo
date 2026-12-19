@@ -1244,6 +1244,10 @@ pub(crate) fn dataset_digest_scope(
     })
 }
 
+fn should_restart_warmup_after_gap(previous_event_ts_ms:Option<i64>,current_event_ts_ms:i64,threshold_ms:Option<i64>)->bool{
+ threshold_ms.is_some_and(|threshold|threshold>0&&previous_event_ts_ms.is_some_and(|previous|current_event_ts_ms.saturating_sub(previous)>threshold))
+}
+
 pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     source: &mut S,
     config: &StatePacedConfig,
@@ -1349,9 +1353,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             return Err("window source emitted a duplicate or late event".to_owned());
         }
 
-        if metadata.warmup_restart_after_gap_ms.is_some_and(|threshold| {
-            last_event_ts_ms.is_some_and(|previous| event.ts_ms.saturating_sub(previous) > threshold)
-        }) {
+        if should_restart_warmup_after_gap(last_event_ts_ms, event.ts_ms, metadata.warmup_restart_after_gap_ms) {
             ring.windows.clear();
             current_window_start_ms = None;
             accumulator = None;
@@ -2477,4 +2479,20 @@ mod tests {
         assert_eq!(first.run.dataset_hash, second.run.dataset_hash);
         assert_eq!(first.run.run_id, second.run.run_id);
     }
+}
+
+#[cfg(test)]
+mod warmup_gap_restart_tests{
+ use super::should_restart_warmup_after_gap;
+ #[test]fn overnight_and_weekend_sized_gaps_restart_the_learning_window(){
+  let threshold=60*60*1_000;
+  assert!(should_restart_warmup_after_gap(Some(1_000),17*60*60*1_000,Some(threshold)));
+  assert!(should_restart_warmup_after_gap(Some(1_000),72*60*60*1_000,Some(threshold)));
+ }
+ #[test]fn small_gaps_missing_threshold_and_nonpositive_threshold_do_not_restart(){
+  assert!(!should_restart_warmup_after_gap(None,10_000,Some(1_000)));
+  assert!(!should_restart_warmup_after_gap(Some(1_000),2_000,None));
+  assert!(!should_restart_warmup_after_gap(Some(1_000),2_000,Some(1_000)));
+  assert!(!should_restart_warmup_after_gap(Some(1_000),2_000,Some(0)));
+ }
 }

@@ -82,3 +82,11 @@ Remaining release gates include:
 ## Terminal bridge removal
 
 The shared terminal bridge integration has been removed. It required a separately hosted Windows terminal environment and is not part of the supported execution architecture. Provider integrations must use their own direct API implementation and pass adapter conformance tests. Current provider capabilities must be read from the Rust provider registry; catalogue presence does not imply historical or live readiness.
+
+## Historical backtesting status (checklist implementation)
+- Alpaca: Alpaca Market Data stock-bars REST source, five-minute split-adjusted OHLCV, IEX default feed, NYSE regular-session calendar (2015–2035) with DST and early closes. This is proxy observation data: no aggressor side, bid/ask, depth, queue position, or intrabar path.
+- Exness: Exness candle-history endpoint, descriptor currently exposes Forex only. Candle-derived quote proxy; it does not provide trade-level aggressor flow, and broker rollover/session details are not fully modeled.
+- Binance USD-M: Binance USD-M aggregate trades plus funding, mark-price and bounded recent open-interest history. Current simulator is cash-equivalent 1x; exchange leverage tiers, maintenance margin and liquidation are not modeled.
+- Binance Spot: Binance Spot aggregate trades only; no perpetual funding, mark-price index, open interest or liquidation stream. The web provider status explicitly blocks selection pending the CryptoSpot decision profile.
+- Binance COIN-M: Binance COIN-M inverse aggregate trades, funding, mark price, open interest and exchange contract metadata. Simulation uses verified quote face value and native lot step, settles in base margin coin, but does not reproduce exchange margin tiers or liquidation.
+- Provider execution remains simulated only. Backtest output is not evidence or a guarantee of live profitability.

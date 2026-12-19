@@ -231,3 +231,9 @@ further reconciliation and are never resubmitted automatically. Adapters
 without complete authoritative execution reports (including the current
 Exness adapter) remain explicitly unresolved rather than inferring fills from
 a position that is still open.
+
+## Historical simulation assumptions and limitations
+- The current shared replay applies configured fees, latency, slippage, participation caps, partial fills, and market-impact assumptions. Provider handlers pass the next observed source event for execution; the decision event itself is not reused as the fill observation.
+- COIN-M uses verified contract face value, base-coin settlement, and native contract quantity step. Spot uses fully funded long-only cash accounting. USD-M and Exness currently use cash-equivalent 1x assumptions rather than broker margin replication.
+- Not modeled consistently across providers: dividends, trading halts, opening/closing auctions, queue position, hidden liquidity, adverse selection, exchange maintenance-margin tiers, broker stop-out, and liquidation fees. Equity whole-share/fractional-share and market-session fill rules are not yet universal.
+- Every result is a research simulation; backtest results are not proof of live profitability.

@@ -212,3 +212,13 @@ The user will choose among these alternatives. No choice is implied by this reco
 - Initial forex selection is Exness historical quote data only. Other providers remain documented as commented/inactive selection options; do not disable or delete their existing live adapters globally. Only the selected source profile is Exness. This selection does not bypass the existing import opt-in or data-rights gate.
 - Exness quote archives must use `Proxy` data mode, not `TradeLevel`: bid/ask observations do not provide centralized executions, aggressor side, traded size, or fill liquidity. Future trade-level providers must explicitly supply those fields before they can be labeled trade-level.
 - The authenticated POST /api/v1/backtest/state-paced endpoint now connects MongoHistoricalWindowSource to the shared runner. It is a read-only compatibility path over preserved historical_only records in the retired market_events collection; it does not restore Phase 7 imports or writes. Existing Exness records may be selected by source_file_sha256. No real dataset availability or license is implied. Verify exact schema and CI before treating the endpoint as accepted; if the preserved collection is empty, a new historical dataset store requires explicit user authorization.
+
+## Adding a historical provider
+1. Add `providers/<provider>/mod.rs`, `config.rs`, and `historical_stream.rs`; keep provider endpoints, credentials, symbols, pagination and source-specific limits inside that folder.
+2. Declare the module in `providers/mod.rs`; register the capability descriptor and handler in the provider handler registry. Do not add provider-specific branches to the central dispatcher.
+3. Declare the exact asset classes, linked-account requirement, source mode and maximum event count in the descriptor. Reject unsupported classes explicitly.
+4. Convert source observations into the existing causal event/window contract. Never invent aggressor side, depth, quotes, funding, or volume; label proxy fields and data limitations.
+5. Keep raw market history memory-only. Persist derived run state and owner-scoped simulated fills/decisions only.
+6. Use the shared execution simulator, enforce instrument tick/lot/session rules, and keep all live-order gates disabled.
+7. Add deterministic no-network tests for pagination, time ordering, gaps, boundaries and execution assumptions; document what the provider cannot model.
+Backtest results are research evidence only and are not proof of live profitability.

@@ -136,3 +136,8 @@ Constraints preserved:
 - Replaced the provider-ID match statement with a static handler registry. The dispatcher now performs descriptor validation and a single registry lookup; provider-specific request deserialization and handler calls live in registry entries.
 - Added a no-network fake-provider registry lookup test.
 - Corrected the Alpaca descriptor to advertise the already-implemented historical OHLCV source (one-million-event cap, proxy mode, no linked account requirement). The web UI's provider-status list explicitly keeps Spot non-selectable with its existing explanation that the live CryptoSpot decision profile is pending.
+
+## Task 9 — Tests and operating documentation
+- Added source-level tests for NYSE calendar/DST/early-close behavior, overnight/weekend warm-up restarts, walk-forward fold boundaries, in-sample-only sweep callbacks, deterministic seeded bootstrap intervals, zero/one-trade metric handling, and fake-provider handler-registry lookup. Existing replay tests cover partial fills and COIN-M native lot-step behavior.
+- Updated repository state, broker-neutral execution, unified backtesting, and state-paced engine decision docs with provider sources, limits, assumptions, missing market microstructure, provider onboarding steps, and the profitability disclaimer.
+- **Not complete:** no stop-out test exists because the universal margin/stop-out simulator is not implemented; replay API, calibration metrics, and registry fake-handler integration are only partially represented. Tests were written but not run, per instruction.

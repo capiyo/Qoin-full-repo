@@ -85,3 +85,13 @@ The implementation has moved beyond the original Mongo-only/decision-only design
 - [ ] Raw stream data is not persisted; compact run records are owner-scoped, deterministic and retention-bounded.
 - [ ] Exact-master Rust, frontend, gateway and provider-adapter CI passes before deployment.
 - [ ] Backtesting never submits live broker orders. Live-money execution remains a separate explicitly authorized capability with its own gates.
+
+## Provider-stream backtest usage
+Use the provider catalogue first: `GET /api/v1/backtest/providers`. Submit a supported provider request through `POST /api/v1/backtest/run` with `provider` and the provider's request fields. The web picker derives asset class, account requirement, event cap and data mode from this catalogue.
+- Alpaca: `provider=alpaca`, `symbol`, `from_ms`, `to_ms`, optional `max_events`; five-minute split-adjusted OHLCV proxy observations.
+- Exness: `provider=exness`, linked `account_id`, `instrument`, `asset_class`, `timeframe`, range and optional execution assumptions.
+- Binance USD-M: `provider=binance_usdm`, `symbol`, range, optional event/window limits and execution assumptions.
+- Binance Spot: ingestion code exists, but the web provider selector remains blocked with an explicit CryptoSpot decision-profile message.
+- Binance COIN-M: `provider=binance_coinm`, `symbol`, range and optional execution assumptions; UI selection remains blocked pending the inverse execution profile.
+Autonomous checkpoint sessions use `POST /api/v1/backtest/sessions` with the same provider/request pair and a bounded duration. Backtests never submit live orders.
+Walk-forward, parameter sweep, and decision-level replay endpoints are not yet registered; the current validation module provides only leakage-safe fold planning and in-sample sweep primitives.

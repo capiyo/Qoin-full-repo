@@ -33,10 +33,7 @@ pub(crate) fn augment_run_metrics(
   if let Some(last)=execution.equity_curve.last(){longest_drawdown_ms=longest_drawdown_ms.max(last.ts_ms.saturating_sub(start));}
  }
  let realized=execution.fills.iter().map(|fill|fill.realized_pnl).filter(|value|value.is_finite()&&value.abs()>f64::EPSILON).collect::<Vec<_>>();
- let wins=realized.iter().copied().filter(|value|*value>0.0).collect::<Vec<_>>();
- let losses=realized.iter().copied().filter(|value|*value<0.0).collect::<Vec<_>>();
- let average_win=(!wins.is_empty()).then(||wins.iter().sum::<f64>()/wins.len() as f64);
- let average_loss=(!losses.is_empty()).then(||losses.iter().sum::<f64>()/losses.len() as f64);
+ let (average_win,average_loss)=trade_averages(&realized);
  let costs=execution.fees_paid+execution.slippage_paid+execution.market_impact_paid;
  let gross_pnl=execution.net_pnl-execution.net_funding_cashflow+costs;
  let cost_share=if gross_pnl.abs()>f64::EPSILON{Some(costs/gross_pnl.abs()*100.0)}else{None};
@@ -83,4 +80,24 @@ pub(crate) fn augment_run_metrics(
   "relationship_agreement_status":"unavailable: decision payload does not retain a comparable learned/live agreement label",
  });
  if let Some(object)=run.aggregate_metrics.as_object_mut(){object.insert("diagnostics".into(),diagnostics);}
+}
+
+fn trade_averages(realized:&[f64])->(Option<f64>,Option<f64>){
+ let wins=realized.iter().copied().filter(|value|value.is_finite()&&*value>0.0).collect::<Vec<_>>();
+ let losses=realized.iter().copied().filter(|value|value.is_finite()&&*value<0.0).collect::<Vec<_>>();
+ let average_win=(!wins.is_empty()).then(||wins.iter().sum::<f64>()/wins.len() as f64);
+ let average_loss=(!losses.is_empty()).then(||losses.iter().sum::<f64>()/losses.len() as f64);
+ (average_win,average_loss)
+}
+
+#[cfg(test)]
+mod diagnostics_edge_case_tests{
+ use super::trade_averages;
+ #[test]fn zero_trade_run_has_no_fabricated_win_or_loss_average(){
+  assert_eq!(trade_averages(&[]),(None,None));
+ }
+ #[test]fn one_trade_run_reports_only_the_observed_side(){
+  assert_eq!(trade_averages(&[2.5]),(Some(2.5),None));
+  assert_eq!(trade_averages(&[-1.25]),(None,Some(-1.25)));
+ }
 }
