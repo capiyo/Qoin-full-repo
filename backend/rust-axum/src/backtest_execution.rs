@@ -326,6 +326,23 @@ mod provider_execution_tests {
     }
 
 
+
+    #[test]
+    fn stop_out_liquidation_uses_adverse_tick_rounded_price() {
+        let mut model=assumptions(Decimal::ZERO);
+        model.slippage_bps=Decimal::from(10);
+        let result=simulate_provider_execution(&instrument(),model,Decimal::from(100),
+            &[ExecutionIntent{decision_id:"stopped-long".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE}],
+            &[ExecutionWindow{ts_ms:2_000,open:Decimal::from(100),close:Decimal::from(49),volume:Decimal::from(10),session_open:true}]).unwrap();
+        assert!(result.stopped_out);
+        let liquidation=result.fills.last().unwrap();
+        assert!(liquidation.forced_liquidation);
+        assert_eq!(liquidation.side,OrderSide::Sell);
+        assert!(liquidation.price<Decimal::from(49));
+        assert_eq!(result.open_position_quantity,Decimal::ZERO);
+        assert!(result.ending_equity<Decimal::from(49));
+    }
+
     #[test]
     fn latency_defers_fill_and_buy_prices_round_up_to_the_instrument_tick() {
         let mut model=assumptions(Decimal::ZERO);
