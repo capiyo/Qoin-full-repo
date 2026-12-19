@@ -81,3 +81,6 @@ The live Mechanics endpoint's default lookup now first selects the newest decisi
 
 
 The replay display now carries the decision action alongside its exact-ID fill association. Zero realized PnL on an opening fill is suppressed; a CLOSE or explicitly closed/liquidated live attempt may display a breakeven zero. This remains a presentation rule over the replay/broker response fields; no PnL is calculated in the client. Regression cases cover opening zero-PnL suppression and closed breakeven display.
+
+
+CI follow-up: the latest completed Rust workspace job on the feature commits failed only at the repository's existing `Check state-paced formatting` step, with rustfmt diffs in `backend/rust-axum/src/state_paced_backtest.rs` at lines 1043, 1124, 1278, 1298, 1311, 1329, 1336, 1366, 1401, 1454, 1563, 1571, and 2692–2846. Compilation, Clippy, and tests were skipped by the workflow after that formatting failure. This file is outside the Mechanics execution change; it remains an outstanding repository formatting failure, not a passing check. The current feature-commit Rust/frontend workflow runs were still queued at the time of this note.
