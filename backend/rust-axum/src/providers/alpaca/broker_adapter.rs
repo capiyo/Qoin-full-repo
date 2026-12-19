@@ -269,6 +269,15 @@ impl AlpacaBrokerAdapter {
         response.json::<Value>().await.map(Some).map_err(|_|ContractError::Broker("Alpaca order lookup response was invalid".into()))
     }
 
+    fn market_entry_payload(order:&NormalizedOrder, stop_loss:Decimal)->Value{
+        serde_json::json!({
+            "symbol":order.instrument_id,"qty":order.quantity.normalize().to_string(),
+            "side":if order.side==OrderSide::Buy{"buy"}else{"sell"},
+            "type":"market","time_in_force":"day","client_order_id":order.client_order_id,
+            "order_class":"oto","stop_loss":{"stop_price":stop_loss.normalize().to_string()}
+        })
+    }
+
     fn realized_long_close(entry_price: Decimal, fill_price: Decimal, quantity: Decimal)
         -> Result<Decimal, ContractError> {
         fill_price.checked_sub(entry_price).and_then(|difference|difference.checked_mul(quantity))
@@ -512,12 +521,7 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let stop=protective_stop_price.ok_or_else(||ContractError::InvalidOrder("Alpaca market entries require an attached OTO stop-loss".into()))?;
         let session=self.session(owner_uid,&order.account_id).await?;
         self.reserve_operation(owner_uid,&order.account_id,&order.client_order_id,"market_entry").await?;
-        let body=serde_json::json!({
-            "symbol":order.instrument_id,"qty":order.quantity.normalize().to_string(),
-            "side":if order.side==OrderSide::Buy{"buy"}else{"sell"},
-            "type":"market","time_in_force":"day","client_order_id":order.client_order_id,
-            "order_class":"oto","stop_loss":{"stop_price":stop.normalize().to_string()}
-        });
+        let body=Self::market_entry_payload(&order,stop);
         let response=self.request(&session,Method::POST,"/v2/orders",&[],Some(body),false).await;
         let value=match response{
             Ok(value)=>value,
@@ -677,6 +681,20 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn market_entry_is_an_oto_with_client_order_id_and_native_stop() {
+        let order=NormalizedOrder{
+            broker_id:"alpaca".into(),account_id:"account-1".into(),instrument_id:"AAPL".into(),
+            side:OrderSide::Buy,order_type:OrderType::Market,quantity:Decimal::from(2),
+            limit_price:None,stop_price:None,client_order_id:"qoin-client-1".into(),
+            reduce_only:false,time_in_force:"day".into(),
+        };
+        let payload=AlpacaBrokerAdapter::market_entry_payload(&order,Decimal::from(95));
+        assert_eq!(payload["order_class"],"oto");
+        assert_eq!(payload["stop_loss"]["stop_price"],"95");
+        assert_eq!(payload["client_order_id"],"qoin-client-1");
+    }
 
     #[test]
     fn realized_long_close_uses_recorded_cost_basis_and_signed_pnl() {
