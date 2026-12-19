@@ -71,3 +71,29 @@ A successful build is not production approval. Before any public production rele
 Before paper execution is described as integrated, complete the authenticated per-user operating-cycle and paper-session APIs, durable idempotent session event processing, crash recovery/replay, history endpoints, and client diagnostics.
 
 Real-money execution remains unauthorized. Do not enable it based on a green CI run, a broker catalogue entry, or environment credentials.
+
+
+## Manual testnet/paper live execution E2E (never run by CI)
+
+This script submits one owner-scoped seeded BUY decision through the scanner, reconciles the broker order, and closes the resulting broker-confirmed position. It refuses CI, requires an explicit manual confirmation, and refuses any environment other than `testnet` or `paper`. It also verifies that the selected owner/account mapping is active, trading-enabled, and tagged with the exact environment before seeding.
+
+Required local tools: `bash`, `curl`, `jq`, `mongosh`, and `uuidgen`. The signed-in owner must already have configured Trading Preferences with the scanner enabled and the chosen provider/instrument selected. The account record must contain its `environment` value.
+
+Example for a Binance USD-M testnet account (replace every example value with the actual test account details):
+
+```bash
+export QOIN_E2E_MANUAL_CONFIRM=I_ACCEPT_TESTNET_ONLY
+export QOIN_E2E_CREDENTIAL_ENV=testnet
+export QOIN_API_BASE_URL=https://your-qoin-api.example
+export QOIN_E2E_AUTH_TOKEN='your-signed-in-session-token'
+export QOIN_MONGODB_URI='your-mongodb-connection-string'
+export QOIN_E2E_OWNER_UID='your-owner-uid'
+export QOIN_E2E_PROVIDER=binance_usdm
+export QOIN_E2E_ACCOUNT_ID='your-testnet-account-id'
+export QOIN_E2E_SYMBOL=BTCUSDT
+export QOIN_E2E_VENUE=binance_usdm
+export QOIN_E2E_SIZE=0.001
+bash scripts/live-e2e-testnet.sh
+```
+
+For Alpaca paper accounts, set `QOIN_E2E_CREDENTIAL_ENV=paper`, `QOIN_E2E_PROVIDER=alpaca`, and the paper account's supported stock symbol. Do not set this environment to `live`. Never add this script to a workflow, deployment hook, scheduled task, or automated job. The script was written but not executed during implementation.
