@@ -388,28 +388,33 @@ async fn record_state_paced_execution(
         "acknowledged_at_ms": acknowledged_at_bson.clone(),
         "updated_at_ms": now_ms
     };
+    let mut set_fields = doc! {
+        "execution_status": status,
+        "execution_skip_reason": skip_reason_bson,
+        "execution_client_order_id": client_order_id_bson,
+        "execution_broker_order_id": broker_order_id_bson,
+        "execution_fill_price": fill_price_bson,
+        "execution_fill_quantity": fill_quantity_bson,
+        "execution_fees": fees_bson,
+        "execution_fees_currency": fees_currency_bson,
+        "execution_realized_pnl": realized_pnl_bson,
+        "execution_fill_time_ms": fill_time_bson,
+        "execution_dispatched_at_ms": dispatched_at_ms,
+        "execution_acknowledged_at_ms": acknowledged_at_bson,
+        "execution_updated_at_ms": now_ms
+    };
+    // Per-owner recency is separate from the shared record's global latest
+    // timestamp so one owner's newer dispatch cannot mask another owner's
+    // last traded decision in Mechanics.
+    set_fields.insert(format!("owner_execution_updated_at_ms.{owner_uid}"), now_ms);
     let update = doc! {
         "$push": {
             "execution_attempts": {
                 "$each": [attempt],
-                "$slice": -20_i64
+                "$slice": -200_i64
             }
         },
-        "$set": {
-            "execution_status": status,
-            "execution_skip_reason": skip_reason_bson,
-            "execution_client_order_id": client_order_id_bson,
-            "execution_broker_order_id": broker_order_id_bson,
-            "execution_fill_price": fill_price_bson,
-            "execution_fill_quantity": fill_quantity_bson,
-            "execution_fees": fees_bson,
-            "execution_fees_currency": fees_currency_bson,
-            "execution_realized_pnl": realized_pnl_bson,
-            "execution_fill_time_ms": fill_time_bson,
-            "execution_dispatched_at_ms": dispatched_at_ms,
-            "execution_acknowledged_at_ms": acknowledged_at_bson,
-            "execution_updated_at_ms": now_ms
-        }
+        "$set": set_fields
     };
     let decisions = &state.state_paced_decisions;
     if let Err(error) = decisions.update_one(
