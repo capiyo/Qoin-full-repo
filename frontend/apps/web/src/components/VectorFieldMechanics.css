@@ -1192,3 +1192,20 @@ body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
   background: currentColor;
   border-radius: 1px;
 }
+
+
+.qoin-adaptive-temporal{margin:12px 0;padding:14px 16px;border:1px solid rgba(255,255,255,.10);border-radius:12px;background:rgba(255,255,255,.025);color:inherit}
+.qoin-adaptive-temporal>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.qoin-adaptive-temporal>header strong{font-size:13px;font-weight:650}
+.qoin-adaptive-temporal>header span,.qoin-adaptive-temporal small{font-size:11px;opacity:.68}
+.qoin-adaptive-temporal-horizons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.qoin-adaptive-temporal-horizons>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.qoin-adaptive-temporal-horizons span,.qoin-adaptive-temporal-confidence span{font-size:10px;opacity:.62}
+.qoin-adaptive-temporal-horizons strong{font-size:13px;font-variant-numeric:tabular-nums}
+.qoin-adaptive-temporal-confidence{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:12px}
+.qoin-adaptive-temporal-scales{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.qoin-adaptive-temporal-scales>div{display:flex;flex-direction:column;gap:4px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08)}
+.qoin-adaptive-temporal-scales strong{font-size:11px;text-transform:capitalize}
+.qoin-adaptive-temporal-scales span{font-size:10px;opacity:.65;line-height:1.45}
+.qoin-adaptive-temporal small{display:block;margin-top:10px;line-height:1.5}
+@media(max-width:640px){.qoin-adaptive-temporal-horizons{grid-template-columns:repeat(2,minmax(0,1fr))}.qoin-adaptive-temporal-scales{grid-template-columns:1fr}}
