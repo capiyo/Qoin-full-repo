@@ -835,6 +835,9 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                     let fee_currency = row.get("commissionAsset").and_then(Value::as_str)
                         .filter(|value| !value.is_empty())
                         .map(str::to_owned);
+                    let realized_pnl = row.get("realizedPnl")
+                        .and_then(|value| value.as_str().map(str::to_owned).or_else(|| value.as_f64().map(|number| number.to_string())))
+                        .and_then(|value| Decimal::from_str(&value).ok());
                     reports.push(BrokerExecutionReport {
                         broker_id: "binance_usdm".into(),
                         account_id: account_id.into(),
@@ -845,6 +848,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                         last_fill_price: price,
                         fee_amount: Some(fee),
                         fee_currency,
+                        realized_pnl,
                         event_time_ms: event_time,
                     });
                 }
