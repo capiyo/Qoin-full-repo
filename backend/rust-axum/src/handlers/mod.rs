@@ -4763,6 +4763,7 @@ pub(crate) async fn ingest(
                                                                                     "schema_fingerprint": &edge_state.schema_fingerprint,
                                                                                     "event_time_ms": edge_state.last_event_time_ms,
                                                                                     "direction": &edge_state.direction,
+                                                                                    "originating_scale": &edge_state.originating_scale,
                                                                                     "lifecycle_status": &edge_state.lifecycle_status,
                                                                                     "strength": edge_state.strength,
                                                                                     "maximum_strength": edge_state.maximum_strength,
