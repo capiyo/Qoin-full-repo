@@ -27,7 +27,6 @@ The `qoin-derivatives` crate now exposes a pure inverse-futures cash-flow functi
 
 - Implement a contract-aware execution model for linear USD-M futures, including long/short positions, contract quantity, margin, funding and liquidation assumptions.
 - Integrate inverse COIN-M settlement into the same execution engine, using verified `exchangeInfo` contract metadata (face value, margin asset, tick/step size and contract type) rather than guessed multipliers.
-- Add provider adapters for equities, listed futures, options and broader FX history. MT5/Exness availability remains account-, symbol- and entitlement-specific.
 - Validate data licensing, historical coverage, event semantics and regional/commercial rights before production use.
 
 A market-data adapter being available must never be presented as proof that all execution mechanics for that asset class are modeled.
