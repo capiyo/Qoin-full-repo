@@ -445,23 +445,36 @@ async fn record_scanner_opportunity_status(
     }}, None).await;
 }
 
+fn scanner_kill_switch_block_reason(
+    environment_override_engaged: bool,
+    global_enabled: bool,
+    owner_enabled: bool,
+) -> Option<&'static str> {
+    if environment_override_engaged { Some("environment kill switch is engaged") }
+    else if !global_enabled { Some("global kill switch is engaged") }
+    else if !owner_enabled { Some("owner kill switch is engaged") }
+    else { None }
+}
+fn scanner_decision_is_supported(decision: &str) -> bool {
+    matches!(decision.trim().to_ascii_uppercase().as_str(), "BUY" | "SELL" | "CLOSE")
+}
+fn scanner_provider_is_live_ready(live_ready: bool) -> bool { live_ready }
+
 async fn scanner_kill_switch_is_clear(state: &AppState, owner_uid: &str) -> Result<(), String> {
     let forced = env::var("QOIN_LIVE_KILL_SWITCH_ENGAGED")
         .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
         .unwrap_or(false);
-    if forced { return Err("environment kill switch is engaged".into()); }
     let global = state.trading_controls.find_one(doc! { "_id": "execution" }, None).await
         .map_err(|error| format!("global kill switch lookup failed: {error}"))?;
-    if !global.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(false) {
-        return Err("global kill switch is engaged".into());
-    }
+    let global_enabled = global.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(false);
     let owner_controls = state.database.collection::<Document>("owner_trading_controls");
     let owner = owner_controls.find_one(doc! { "owner_uid": owner_uid }, None).await
         .map_err(|error| format!("owner kill switch lookup failed: {error}"))?;
-    if owner.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(true) == false {
-        return Err("owner kill switch is engaged".into());
+    let owner_enabled = owner.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(true);
+    match scanner_kill_switch_block_reason(forced, global_enabled, owner_enabled) {
+        Some(reason) => Err(reason.into()),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 async fn dispatch_state_paced_decisions_for_owner(
@@ -541,6 +554,7 @@ async fn dispatch_state_paced_decisions_for_owner(
                 _ => continue,
             };
             let decision_side = decision.get_str("decision").unwrap_or_default();
+            if !scanner_decision_is_supported(decision_side) { continue; }
             let signal_side = match decision_side {
                 "BUY" => Some(crate::broker_contract::OrderSide::Buy),
                 "SELL" => Some(crate::broker_contract::OrderSide::Sell),
@@ -565,7 +579,7 @@ async fn dispatch_state_paced_decisions_for_owner(
                     continue;
                 }
             };
-            if !descriptor.is_some_and(|provider| provider.live_ready) {
+            if !descriptor.is_some_and(|provider| scanner_provider_is_live_ready(provider.live_ready)) {
                 let reason = descriptor.map(|provider| provider.id.to_owned())
                     .map(|id| format!("provider {id} is not live_ready; adapter conformance has not been certified"))
                     .unwrap_or_else(|| format!("provider {broker_id} is absent from the provider registry"));
@@ -2351,3 +2365,31 @@ mod bounded_scanner_worker_tests {
     }
 }
 
+
+#[cfg(test)]
+mod scanner_live_dispatch_gate_tests {
+    use super::*;
+
+    #[test]
+    fn worker_blocks_when_any_kill_switch_is_engaged() {
+        assert!(scanner_kill_switch_block_reason(true, true, true).is_some());
+        assert!(scanner_kill_switch_block_reason(false, false, true).is_some());
+        assert!(scanner_kill_switch_block_reason(false, true, false).is_some());
+        assert_eq!(scanner_kill_switch_block_reason(false, true, true), None);
+    }
+
+    #[test]
+    fn wait_never_opens_and_close_is_a_supported_reduce_only_intent() {
+        assert!(!scanner_decision_is_supported("WAIT"));
+        assert!(!scanner_decision_is_supported("wait"));
+        assert!(scanner_decision_is_supported("BUY"));
+        assert!(scanner_decision_is_supported("SELL"));
+        assert!(scanner_decision_is_supported("CLOSE"));
+    }
+
+    #[test]
+    fn providers_without_live_readiness_are_skipped() {
+        assert!(!scanner_provider_is_live_ready(false));
+        assert!(scanner_provider_is_live_ready(true));
+    }
+}
