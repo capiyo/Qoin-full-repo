@@ -35,7 +35,7 @@ Lifecycle state is advanced only on strictly later completed provider windows:
 - `DECISION_ELIGIBLE`
 - `EXPIRED` or `INVALIDATED`
 
-The state records first detection, relationship formation, maturity, validation, eligibility, first deterioration, peak strength, current strength, decay progression, remaining-validity estimate, dominant scale and transition history. Natural expiry is based on observed strength decay relative to the edge's own peak; no wall-clock expiry timer is used. Insufficient feature coverage pauses lifecycle progression rather than being interpreted as expiry. A missing event stream cannot advance the lifecycle and does not itself expire an edge.
+The state records first detection, relationship formation, maturity, validation, eligibility, first deterioration, peak strength, current strength, decay progression, remaining-validity estimate, dominant scale and transition history. Natural expiry is based on observed strength decay relative to the edge's own peak; no wall-clock expiry timer is used. Insufficient feature coverage pauses lifecycle progression rather than being interpreted as expiry. Stale market data is exposed separately from insufficient feature coverage. A gap between provider windows is recorded as an unclassified no-event interruption; it does not expire an edge. The engine deliberately does not claim that a no-event gap is market inactivity rather than a feed outage without an authoritative market-session calendar.
 
 The live path fails closed unless the current edge state is decision-eligible. The scanner independently rejects adaptive-mechanics-v1 candidates unless the persisted nested lifecycle eligibility flag is true; missing lifecycle metadata fails closed. The state-paced backtest invokes the same lifecycle transition function chronologically and stores lifecycle state in each adaptive decision. Existing broker authorization, market freshness, sizing, exposure, risk, protective-order and reconciliation controls remain in force.
 
@@ -69,14 +69,15 @@ Raw market rows are not copied into these edge collections. Existing short-lived
 
 ## Frontend
 
-The existing web and React Native Mechanics screens now display edge identity/generation, direction, lifecycle, strength/peak, maturity, decay, remaining-validity estimate, scale disagreement and independent scale learner statistics. Web Mechanics also reads persisted edge history and instrument-local temporal calibration. The mobile interface displays current edge and calibration state. No mock live metrics are introduced.
+The existing web and React Native Mechanics screens now display edge identity/generation, direction, lifecycle, strength/peak, maturity, decay, remaining-validity estimate, scale disagreement and independent scale learner statistics. Web Mechanics also reads persisted edge history and instrument-local temporal calibration. The mobile interface displays current edge and calibration state, including data-availability status and missed observation windows. No mock live metrics are introduced.
 
 ## Remaining work — not yet complete
 
-1. Add hierarchical cross-instrument calibration by market class with instrument-local shrinkage. Current calibration is instrument-local.
-2. Feed verified broker execution/reconciliation outcomes and causal market-return outcomes into temporal calibration. Current timing labels do not represent profitability.
-3. Add full integration tests for MongoDB restart recovery, concurrent event idempotency, Axum/Drogon API authorization, live/backtest parity, expired-edge scanner rejection and web/mobile rendering.
-4. Resolve any existing repository formatting/CI failures, run all Rust, web and mobile validation on the latest master commit, and record the exact passing evidence.
+1. Add authoritative market-session calendars so no-event gaps can be classified as instrument inactivity versus provider interruption. Current gaps are deliberately marked unclassified.
+2. Add hierarchical cross-instrument calibration by market class with instrument-local shrinkage. Current calibration is instrument-local.
+3. Feed verified broker execution/reconciliation outcomes and causal market-return outcomes into temporal calibration. Current timing labels do not represent profitability.
+4. Add full integration tests for MongoDB restart recovery, concurrent event idempotency, Axum/Drogon API authorization, live/backtest parity, expired-edge scanner rejection and web/mobile rendering.
+5. Resolve any existing repository formatting/CI failures, run all Rust, web and mobile validation on the latest master commit, and record the exact passing evidence.
 
 ## Safety
 
