@@ -12,7 +12,6 @@
   The public Drogon `/api/v1/events` proxy was removed; provider adapters continue
   to use the internal route.
 - Removed the matching public Drogon proxy handlers for retired legacy endpoints.
-- Stopped starting the historical Binance and MT5 backfill workers.
 - Removed startup indexes and the restart-time status mutation for retired
   `backtest_jobs`; no startup indexes are now created for retired market-data,
   ledger, research, or legacy paper-session archive collections.
