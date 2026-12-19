@@ -116,6 +116,31 @@ export default function BacktestDiagnosticsPanel({
         {calibrationPoints.map((point,index)=><circle key={index} cx={point.x} cy={point.y} r="1.7" fill="#F0B90B"/>)}
       </svg> : <p className="disclaimer">A reliability curve will appear after calibrated probabilities and next-window outcomes are available.</p>}
     </section>
+    {(() => {
+      const walkForward = record(data.walk_forward);
+      const folds = Array.isArray(walkForward.folds) ? walkForward.folds.map(record) : [];
+      const sweep = record(data.parameter_sweep);
+      const trials = Array.isArray(sweep.trials) ? sweep.trials.map(record) : [];
+      if (!folds.length && !trials.length && !walkForward.status && !sweep.status) return null;
+      const completed = number(walkForward.completed_folds) ?? folds.length;
+      const total = number(walkForward.total_folds) ?? folds.length;
+      return <section className="backtest-fill-report" aria-label="Walk-forward and parameter sweep results">
+        <div className="backtest-progress-heading"><strong>Walk-forward validation</strong><span>{completed}/{total} folds reported</span></div>
+        {folds.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Fold</th><th>Training</th><th>Evaluation</th><th>Result</th></tr></thead><tbody>
+          {folds.map((fold,index)=><tr key={String(fold.index??index)}>
+            <td>{String(fold.index??index+1)}</td>
+            <td><span>In-sample</span><br/>{String(fold.train_start_ms??"—")} – {String(fold.train_end_ms??"—")}</td>
+            <td><span>Out-of-sample</span><br/>{String(fold.evaluate_start_ms??"—")} – {String(fold.evaluate_end_ms??"—")}</td>
+            <td>{String(record(fold.metrics).status??"Recorded")}</td>
+          </tr>)}
+        </tbody></table></div> : <p className="disclaimer">{String(walkForward.status??"Walk-forward execution has not been submitted for this run.")}</p>}
+        <div className="backtest-progress-heading"><strong>Parameter sweep</strong><span>{trials.length} trials · in-sample only</span></div>
+        {trials.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Threshold</th><th>In-sample score</th></tr></thead><tbody>
+          {trials.map((trial,index)=><tr key={index}><td>{String(trial.threshold??"—")}</td><td>{String(trial.score??"—")}</td></tr>)}
+        </tbody></table></div> : <p className="disclaimer">{String(sweep.status??"No in-sample parameter sweep is stored for this run.")}</p>}
+        {walkForward.live_promotion_allowed === false ? <p className="disclaimer">Out-of-sample validation does not authorize live promotion.</p> : null}
+      </section>;
+    })()}
     <section className="backtest-fill-report" aria-label="Replay decisions">
       <div className="backtest-progress-heading"><strong>Decision replay</strong><span>{decisions.length.toLocaleString()} persisted decisions</span></div>
       {decisions.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Time</th><th>Decision</th><th>Score</th><th>Warm-up</th><th>Next window</th><th>Mechanics</th></tr></thead><tbody>
