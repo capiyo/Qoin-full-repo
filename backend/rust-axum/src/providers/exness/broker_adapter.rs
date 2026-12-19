@@ -305,19 +305,22 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             &conditions, &["contract_size", "contract_multiplier", "contract_value"]
         ).ok_or_else(|| ContractError::Broker("Exness instrument contract size is unavailable".into()))?;
         let tick_size = crate::providers::exness::config::extract_decimal_value(
-            &conditions, &["tick_size", "price_step", "minimum_price_increment"]
-        ).ok_or_else(|| ContractError::Broker("Exness instrument tick size is unavailable".into()))?;
+            &conditions, &["tick_size", "price_step", "minimum_price_increment", "point_size"]
+        ).or_else(|| crate::providers::exness::config::extract_u32_value(
+            &conditions, &["point_digits", "pointDigits"]
+        ).filter(|digits| *digits <= 12).map(|digits| Decimal::new(1, digits as u32)))
+            .ok_or_else(|| ContractError::Broker("Exness instrument tick size is unavailable".into()))?;
         let quantity_step = crate::providers::exness::config::extract_decimal_value(
             &conditions, &["volume_step", "quantity_step", "volume_increment"]
         ).ok_or_else(|| ContractError::Broker("Exness instrument volume step is unavailable".into()))?;
         let minimum_quantity = crate::providers::exness::config::extract_decimal_value(
-            &conditions, &["minimum_volume", "min_volume", "minimum_quantity"]
+            &conditions, &["minimum_volume", "min_volume", "minimum_quantity", "volume_min", "volumeMin"]
         ).ok_or_else(|| ContractError::Broker("Exness instrument minimum volume is unavailable".into()))?;
         let base_currency = crate::providers::exness::config::extract_currency_code(
-            &conditions, &["base_currency", "base_asset"]
+            &conditions, &["base_currency", "baseCurrency", "base_asset"]
         );
         let quote_currency = crate::providers::exness::config::extract_currency_code(
-            &conditions, &["quote_currency", "profit_currency", "quote_asset"]
+            &conditions, &["quote_currency", "profit_currency", "profitCurrency", "currency_profit", "quote_asset"]
         ).ok_or_else(|| ContractError::Broker("Exness instrument quote currency is unavailable".into()))?;
         let account = self.account_details(&client).await?;
         let account_currency = crate::providers::exness::config::extract_currency_code(
