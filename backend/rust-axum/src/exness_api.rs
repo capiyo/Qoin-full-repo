@@ -1417,7 +1417,20 @@ pub(crate) async fn connect_provider_credentials(
     axum::extract::Path(provider_id): axum::extract::Path<String>,
     Json(request): Json<ProviderCredentialConnectRequest>,
 ) -> axum::response::Response {
-    match provider_id.trim().to_ascii_lowercase().as_str() {
+    let provider_id = provider_id.trim().to_ascii_lowercase();
+    if let Err(error) = crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))).into_response();
+    }
+    let payload = match crate::broker_credentials::decrypt_exness_credentials(&request.sealed_credentials) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"encrypted broker credentials could not be opened"
+        }))).into_response(),
+    };
+    if let Err(error) = crate::broker_credentials::validate_provider_payload(&provider_id, &payload) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))).into_response();
+    }
+    match provider_id.as_str() {
         "exness" => connect_exness_credentials(
             State(state), headers,
             Json(ExnessCredentialConnectRequest { sealed_credentials: request.sealed_credentials }),
