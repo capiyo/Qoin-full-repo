@@ -705,7 +705,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                 ("newClientOrderId".into(), stop_client_order_id.clone()),
             ];
             if hedge_mode {
-                stop_params.push(("positionSide".into(), Self::position_side(order.side, true).into()));
+                stop_params.push(("positionSide".into(), Self::position_side(stop_side, true).into()));
             }
             let stop_response = match self.signed_post("/fapi/v1/order", stop_params).await {
                 Ok(value) => value,
