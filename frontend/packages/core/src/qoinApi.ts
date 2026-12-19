@@ -1828,3 +1828,15 @@ export async function getQoinBacktestRunSummary(runId:string):Promise<Record<str
  if(!runId.trim())throw new Error("A backtest run ID is required.");
  return authenticatedQoinRequest("/api/v1/backtest/runs/"+encodeURIComponent(runId)+"/summary");
 }
+
+export type QoinWalkForwardConfig = {
+ from_ms:number;to_ms:number;train_ms:number;evaluate_ms:number;step_ms:number;
+ holdout_ms:number;folds:number;carry_state:boolean;
+};
+export async function runQoinBacktestWalkForward(input:{
+ provider:string;request:Record<string,unknown>;config:QoinWalkForwardConfig;session_id?:string;
+}):Promise<{run_id:string;result:Record<string,unknown>;mode:string;live_promotion_allowed:false}>{
+ return authenticatedQoinRequest("/api/v1/backtest/walk-forward",{
+  method:"POST",body:JSON.stringify(input),
+ });
+}

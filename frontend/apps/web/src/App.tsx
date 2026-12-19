@@ -15,7 +15,7 @@ import { clearQoinPrivateCache } from "@qoin/cache";
 import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinHistoricalBacktestProviders, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinHistoricalBacktestProviders, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, runQoinBacktestWalkForward, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -443,6 +443,14 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [windowMinutes,setWindowMinutes]=useState(5);
   const [durationMinutes,setDurationMinutes]=useState(60);
   const [exnessTimeframe,setExnessTimeframe]=useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M1");
+  const [walkTrainDays,setWalkTrainDays]=useState(14);
+  const [walkEvaluateDays,setWalkEvaluateDays]=useState(7);
+  const [walkStepDays,setWalkStepDays]=useState(7);
+  const [walkHoldoutDays,setWalkHoldoutDays]=useState(7);
+  const [walkFoldCount,setWalkFoldCount]=useState(4);
+  const [walkCarryState,setWalkCarryState]=useState(false);
+  const [walkForwardBusy,setWalkForwardBusy]=useState(false);
+  const [walkForwardResult,setWalkForwardResult]=useState<Record<string,unknown>|null>(null);
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setResult(null);setReplayDecisions([]);setDecisionCursor(null);setStatus("");},[provider,symbol,venue]);
   useEffect(()=>{
     if(!result?.run?.run_id){setReplayDecisions([]);setDecisionCursor(null);return}
@@ -536,6 +544,30 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
     finally{if(!sessionStarted)setBusy(false);}
   };
+  const runWalkForward=async()=>{
+    if(!authenticated){onRequireAuth();return;}
+    const start=Date.parse(from),end=Date.parse(to);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||end<=start){setStatus("Enter a valid historical range before walk-forward validation.");return;}
+    if(!selectedHistoricalProvider?.historical||historicalProvidersLoading||historicalProvidersError){setStatus(historicalProvidersError||"Select a supported historical provider.");return;}
+    const normalizedAssetClass=normalizeHistoricalAssetClass(assetClass,sourceProvider);
+    const adapter=resolveHistoricalBacktestAdapter(sourceProvider);
+    if(!normalizedAssetClass||!adapter||!historicalProviderSupportsAssetClass(selectedHistoricalProvider,assetClass,contractType)){setStatus("The selected provider does not support this instrument's asset class.");return;}
+    const linkedAccount=selectedHistoricalProvider.requires_account?brokerAccounts.find(account=>account.broker_id===sourceProvider&&account.account_id===accountId&&account.status==="active"):undefined;
+    if(selectedHistoricalProvider.requires_account&&!linkedAccount){setStatus(brokerAccountsError||"An active linked provider account is required.");return;}
+    const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
+    const input:HistoricalBacktestInput={providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,accountId:linkedAccount?.account_id,fromMs:start,toMs:end,maxEvents:selectedHistoricalProvider.max_events??0,windowMinutes,exnessTimeframe};
+    const providerRequest=adapter.sessionRequest(input);
+    const day=24*60*60_000;
+    const config={from_ms:start,to_ms:end,train_ms:walkTrainDays*day,evaluate_ms:walkEvaluateDays*day,step_ms:walkStepDays*day,holdout_ms:walkHoldoutDays*day,folds:walkFoldCount,carry_state:walkCarryState};
+    if([walkTrainDays,walkEvaluateDays,walkStepDays,walkHoldoutDays].some(value=>!Number.isInteger(value)||value<=0)||walkFoldCount<2||walkFoldCount>20){setStatus("Walk-forward durations must be positive whole days and folds must be between 2 and 20.");return;}
+    setWalkForwardBusy(true);setWalkForwardResult(null);setStatus("Running provider-backed chronological walk-forward folds and separate hold-out replay…");
+    try{
+      const response=await runQoinBacktestWalkForward({provider:providerRequest.provider,request:providerRequest.request,config,session_id:session?.session_id});
+      setWalkForwardResult(response as unknown as Record<string,unknown>);
+      setStatus("Walk-forward validation completed. Hold-out metrics remain separate; live promotion is disabled.");
+    }catch(error){setStatus(error instanceof Error?error.message:"Walk-forward validation failed.");}
+    finally{setWalkForwardBusy(false);}
+  };
   const cancel=async()=>{
     if(!session || !["queued","running","recovering"].includes(session.status) || session.cancel_requested)return;
     try{
@@ -576,6 +608,17 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       {sourceProvider==="exness"?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
       <label>Backtest duration (minutes) <input type="number" inputMode="numeric" min={1} max={720} step={1} required value={durationMinutes} onChange={event=>setDurationMinutes(Math.max(0,Math.min(720,Math.trunc(Number(event.target.value)||0))))} disabled={busy} aria-describedby="backtest-duration-help"/><small id="backtest-duration-help">Choose any whole number from 1 to 720 minutes (12 hours).</small></label>
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
+      <div className="backtest-fill-report" aria-label="Walk-forward configuration">
+        <div className="backtest-progress-heading"><strong>Walk-forward validation</strong><span>Chronological folds · separate hold-out</span></div>
+        <label>Training days <input type="number" min={1} max={3650} step={1} value={walkTrainDays} onChange={event=>setWalkTrainDays(Math.max(1,Math.trunc(Number(event.target.value)||1)))}/></label>
+        <label>Evaluation days <input type="number" min={1} max={3650} step={1} value={walkEvaluateDays} onChange={event=>setWalkEvaluateDays(Math.max(1,Math.trunc(Number(event.target.value)||1)))}/></label>
+        <label>Step days <input type="number" min={1} max={3650} step={1} value={walkStepDays} onChange={event=>setWalkStepDays(Math.max(1,Math.trunc(Number(event.target.value)||1)))}/></label>
+        <label>Hold-out days <input type="number" min={1} max={3650} step={1} value={walkHoldoutDays} onChange={event=>setWalkHoldoutDays(Math.max(1,Math.trunc(Number(event.target.value)||1)))}/></label>
+        <label>Fold count <input type="number" min={2} max={20} step={1} value={walkFoldCount} onChange={event=>setWalkFoldCount(Math.max(2,Math.min(20,Math.trunc(Number(event.target.value)||2)))}/></label>
+        <label><input type="checkbox" checked={walkCarryState} onChange={event=>setWalkCarryState(event.target.checked)}/> Carry learner state across folds</label>
+        <button type="button" className="secondary-button" onClick={()=>void runWalkForward()} disabled={busy||walkForwardBusy||historicalProvidersLoading||!selectedHistoricalProvider?.historical}>{walkForwardBusy?"Running walk-forward…":"Run walk-forward validation"}</button>
+      </div>
+
     </div> : <div className="backtest-running-summary" aria-live="polite">
       <strong>Historical simulation {session?.cancel_requested?"cancelling":"running"}</strong>
       <p>{symbol} · {sourceProvider} · {new Date(from).toLocaleString()} — {new Date(to).toLocaleString()}</p>
@@ -603,6 +646,13 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       })}</ol>
     </div>:null}
     {sessionError?<p className="disclaimer" role="alert">{sessionError}</p>:null}
+    {walkForwardBusy?<div className="backtest-session-progress" aria-live="polite"><strong>Walk-forward job running</strong><p>Provider replays are being evaluated chronologically. No live promotion is allowed.</p><progress aria-label="Walk-forward execution in progress"/></div>:null}
+    {walkForwardResult?<section className="backtest-fill-report" aria-label="Walk-forward result">
+      <div className="backtest-progress-heading"><strong>Walk-forward result</strong><span>{String((walkForwardResult.result as Record<string,unknown>)?.live_promotion_allowed===false?"Live promotion disabled":"Historical evaluation")}</span></div>
+      {Array.isArray((walkForwardResult.result as Record<string,unknown>)?.folds)?<ol>{((walkForwardResult.result as Record<string,unknown>).folds as Array<Record<string,unknown>>).map((fold,index)=><li key={index}>Fold {index+1}: in-sample {String(fold.train_start_ms)}–{String(fold.train_end_ms)} · out-of-sample {String(fold.evaluate_start_ms)}–{String(fold.evaluate_end_ms)}</li>)}</ol>:null}
+      <p className="disclaimer">Separate hold-out metrics: {JSON.stringify((walkForwardResult.result as Record<string,unknown>)?.holdout_metrics??"unavailable")}</p>
+    </section>:null}
+
     {status?<p className="disclaimer" role="status">{status}</p>:null}
     {result?<>
       <div className="backtest-metrics">
