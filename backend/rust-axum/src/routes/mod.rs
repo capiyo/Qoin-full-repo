@@ -1511,9 +1511,9 @@ pub(crate) async fn run(){
     let auth_email_api_key = env::var("QOIN_RESEND_API_KEY").unwrap_or_default();
     let auth_email_from = env::var("QOIN_AUTH_EMAIL_FROM").unwrap_or_default();
     let http_client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().expect("Qoin HTTP client");
-    // Concrete adapters are registered only when their descriptor is known
-    // and the corresponding credentials or OAuth configuration are present.
-    // With no configured provider the runtime registry remains empty.
+    // User-scoped credential providers are registered as stateless resolvers;
+    // each request must load an active owner/account envelope before signing.
+    // Deployment-only providers remain conditional on their configured secrets.
     let broker_registry = broker_contract::BrokerRegistry::default();
     if crate::providers::is_configured("binance_spot", &broker_environment) {
         if let Ok(adapter) = crate::binance_spot_broker_adapter::BinanceSpotBrokerAdapter::new(
