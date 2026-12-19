@@ -478,7 +478,7 @@ mod decimal_adapter_regression_tests {
             &[
                 ExecutionWindow { ts_ms: 2_000, open: Decimal::from(100), close: Decimal::from(100),
                     volume: Decimal::from(10), session_open: true },
-                ExecutionWindow { ts_ms: 3_000, open: Decimal::ONE, close: Decimal::ONE,
+                ExecutionWindow { ts_ms: 3_000, open: Decimal::new(1, 1), close: Decimal::new(1, 1),
                     volume: Decimal::from(10), session_open: true },
             ]).unwrap();
         assert_eq!(result.fills[0].price, Decimal::from(100));
