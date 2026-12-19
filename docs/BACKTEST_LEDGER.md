@@ -79,3 +79,7 @@ Remaining gaps are true prior-edge expiry tracking, outcome-trained temporal cal
 
 
 Additional live-history/UI integration: `1abf05d26fc9505d5008bd42383c13cad84687af` extends the authenticated history endpoint to read only the temporal subdocument and minimal metadata from live `market_signal_history` (not raw snapshots); `c6bb62c557d91c9e80d3afa1623636473da88a36` types temporal Mechanics data; `71ebd3768b8bca5239d4309de5007d7b198cd7a4` makes the web Mechanics panel consume the temporal estimate from the live Mechanics/vector trace as well as the persisted history. GitHub Actions engine, web and mobile workflows were created for the latest code push and were still queued at the time of this ledger update; no passing result is claimed.
+
+
+
+Mobile Mechanics presentation was added in `9c00cf6278a8420d7b22b17c03c514764f93526a` and kept on the page background without introducing a new card surface in `84d915b538f658086685c50241c7307316060179`; web temporal panel styling was likewise aligned to the existing page background in `6e074c0905a1e1bc47e70a366df0e0be07ea8a0e`. Documentation updated in `e08aed83f833929d4d92eb8b559290e8bcc50654`. End-to-end tests and repository validation remain outstanding.
