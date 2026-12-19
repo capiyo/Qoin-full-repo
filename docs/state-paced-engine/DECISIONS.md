@@ -4,7 +4,6 @@
 
 - Work is isolated on `state-paced-engine`, created from `master`. No changes are made to `master`.
 - The authoritative seven-force implementation in `backend/rust-axum/crates/qoin-vector-engine` is read-only throughout this migration.
-- The legacy Binance and MT5 historical backfill flags are opt-in. Missing or unrecognized values are treated as disabled.
 - Explicitly enabling either legacy historical backfill worker is a deliberate exception: startup logs a warning that the worker can write historical market data to MongoDB. Keep both flags unset or false during the migration.
 - No MongoDB database, collection, index, or document was accessed or modified by this phase.
 - No backend SQLite code was changed in this phase.
@@ -101,8 +100,6 @@ The user will choose among these alternatives. No choice is implied by this reco
 ## Phase 4 — Legacy write-path containment
 
 - The live `/internal/events` path remains memory-first and writes only the compact session checkpoint and allowlisted decision records; it does not append raw market events, legacy market states/vectors, legacy trade decisions, or set-relation ledger records.
-- The two automatic historical workers remain explicitly opt-in through `QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED` and `QOIN_MT5_HISTORICAL_BACKFILL_ENABLED`; missing or unrecognized values are disabled.
-- Manual MT5 and Binance historical imports now use the same respective opt-in flags as their workers. The Exness historical tick importer requires `QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED=true`.
 - The Binance derivatives history endpoint (funding/open-interest event upserts) is also guarded by `QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED`, both at the endpoint and in its shared event-persistence helper.
 - MongoDB dataset-manifest and research-experiment payload persistence is disabled by default through `QOIN_DATASET_MANIFEST_WRITES_ENABLED` and `QOIN_RESEARCH_EXPERIMENT_PERSISTENCE_ENABLED`; these artifacts belong in the local research archive. Explicit opt-in is retained only as a migration escape hatch. The disposable Axum–Drogon integration workflow sets the research flag only to retain coverage of the legacy endpoint against its ephemeral MongoDB; it is not a production default. Dataset-manifest indexes and writes remain disabled unless their own flag is set.
 
@@ -137,7 +134,6 @@ The user will choose among these alternatives. No choice is implied by this reco
 - The active persistence allowlist is the financial/execution record plus state-paced `decisions`, `positions`, `session_checkpoints`, and `backtest_runs`. Legacy `market_events`, `market_states`, `market_vectors`, `trade_decisions`, `set_relation_ledger`, `relationship_ledger_events`, `market_dataset_manifests`, `research_experiments`, and `backtest_jobs` are retired as active stores.
 - Retire the old synchronous replay and asynchronous replay-job APIs, historical backfill/import APIs, dataset-manifest persistence, set-ledger maintenance APIs, V2 relationship-ledger APIs, legacy market-vector reads, and research experiment archive APIs. The state-paced synthetic runner and its `backtest_runs` metadata remain.
 - Remove the public Drogon `/api/v1/events` proxy as well; event ingestion remains on the authenticated internal `/internal/events` path used by provider adapters. Its CI contract changes from method-not-allowed to not-found because the public route itself no longer exists.
-- Stop automatically starting legacy Binance/MT5 historical backfill workers. Public/live market streams may continue feeding the memory-first `/internal/events` path; they must not persist raw market events.
 - Remove startup indexes and recovery mutations for retired collections. Merely holding a Mongo collection handle is not considered collection creation; no retired collection should be created or indexed during normal startup.
 - Do not drop, truncate, or migrate existing legacy collections. Retirement is an application/write-path change only; existing records remain untouched.
 - Integration coverage for retired endpoints must assert they are unavailable and that the retired collections remain empty in a fresh disposable database. This replaces tests that previously opted into legacy writes solely to exercise those retired APIs. The reason is architectural retirement, not a CI workaround. Preserve all state-paced, financial, execution, wallet, M-Pesa, live-order, and broker-fanout tests and idempotency behavior.
@@ -145,25 +141,17 @@ The user will choose among these alternatives. No choice is implied by this reco
 - Phase 7 implementation is recorded in `PHASE_7.md`. The Rust workspace, Axum–Drogon integration, Drogon gateway, vector-engine quality, engine checks, and React Native workflows passed at commit `0cb95b30fbdb45a8a3627a804d5cc3899ee3dfd6`. The production live-workspace workflow still reports HTTP 404 from the external Render gateway health route; the web check returns HTTP 200.
 
 
-## Phase 8 — MT5 MongoDB idempotency journal
 
-- The MT5 bridge uses MongoDB, not SQLite, for the execution idempotency journal.
 - A majority-acknowledged unique insert on `client_order_id` is the reservation and must complete before `order_check`/`order_send`.
 - Broker/account/comment and broker/account/ticket unique indexes prevent identity collisions. The request fingerprint prevents reusing a client ID for a different payload.
-- The deterministic broker comment and magic value carry the client-order identity into MT5. Duplicate requests return the stored receipt or reconcile by comment; unknown outcomes remain reserved and are never automatically resent.
 - If MongoDB is unavailable, the reservation cannot be inserted, or the submission outcome is ambiguous, the bridge fails closed and retains the reservation for reconciliation.
-- This migration changes only the MT5 bridge's idempotency journal. Wallet, M-Pesa, `live_orders`, and `broker_fanout` idempotency implementations are not changed.
 - Mock-bridge tests verify reservation-before-send, duplicate request no-resend, changed-payload conflict, reconciliation after a lost response, failure before broker send, and Mongo unique-index/majority-write configuration. They use fake dependencies and do not place real orders.
 
-## Phase 8 — MT5 bridge idempotency moves to MongoDB
 
-- The bridge runtime no longer imports or uses SQLite. It reserves a globally unique `client_order_id` in the MongoDB `mt5_order_idempotency` collection before calling `order_send`, using majority+journaled write concern.
-- MongoDB enforces a unique index on `client_order_id`, a per-broker/account unique broker-comment index, and a per-broker/account ticket index. The client ID deterministically derives the broker comment and MT5 magic value.
 - Duplicate requests with the same ID and same request fingerprint return the stored receipt or reconcile by broker comment. Reuse with a different request/account is a conflict. An unknown send outcome is never automatically resubmitted.
 - The bridge health check includes Mongo idempotency readiness. If MongoDB or the migration marker is unavailable, the bridge is unready and order submission fails closed.
 - The one-time `migrate_sqlite_idempotency.py` utility opens the old SQLite journal read-only, imports its existing reservation records, verifies the row count, and writes the Mongo migration marker. It never modifies or deletes the SQLite file. A missing/empty journal requires explicit `--confirm-empty`.
 - B-003 is open because this session cannot inspect the actual Windows bridge host's SQLite file or Mongo secret. The bridge must not be activated for real orders until that file is migrated or its emptiness is explicitly verified. Conflicting client IDs across accounts must be resolved; the marker must not be bypassed.
-- Existing Rust `live_orders`, wallet, M-Pesa, and broker-fanout idempotency implementations are not changed. Tests use a fake Mongo collection and mock MT5 terminal; no broker account or order is used.
 
 
 ## Phase 9 — Growth guards and retention
