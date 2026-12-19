@@ -1939,11 +1939,20 @@ pub(crate) async fn dispatch_state_paced_order(
         else if audit_payload.get("reconciliation_required").and_then(serde_json::Value::as_bool) == Some(true) { "reconciliation_required" }
         else { "rejected" };
     let audit_reason = audit_payload.get("error").and_then(serde_json::Value::as_str);
-    crate::scanner_worker::record_state_paced_execution(
-        &state, &owner_uid, &submission.decision_id, &submission.broker_id,
-        &submission.order.account_id, audit_status, audit_reason,
-        Some(&submission.order.client_order_id), chrono::Utc::now().timestamp_millis(), &audit_payload,
-    ).await;
+    let audit_state = state.clone();
+    let audit_owner_uid = owner_uid.clone();
+    let audit_decision_id = submission.decision_id.clone();
+    let audit_broker_id = submission.broker_id.clone();
+    let audit_account_id = submission.order.account_id.clone();
+    let audit_client_order_id = submission.order.client_order_id.clone();
+    let audit_payload_for_task = audit_payload.clone();
+    tokio::spawn(async move {
+        crate::scanner_worker::record_state_paced_execution(
+            &audit_state, &audit_owner_uid, &audit_decision_id, &audit_broker_id,
+            &audit_account_id, audit_status, audit_reason,
+            Some(&audit_client_order_id), chrono::Utc::now().timestamp_millis(), &audit_payload_for_task,
+        ).await;
+    });
     let response = Response::from_parts(response_parts, axum::body::Body::from(response_bytes));
     let approval_status = if response.status().is_success() { "dispatch_accepted" } else { "execution_blocked" };
     if let Err(error) = approval_collection.update_one(
