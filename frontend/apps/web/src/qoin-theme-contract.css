@@ -1,4 +1,4 @@
-/* Funspot Midnight contract — last-loaded web theme layer.
+/* Qoin Midnight contract — last-loaded web theme layer.
    This intentionally replaces legacy light-theme overrides without changing
    market-state colors, research calculations, or interaction behavior. */
 :root {
@@ -776,7 +776,7 @@ html,body,#root { background: #0B0E11 !important; color: #EAECEF !important; }
   }
 }
 
-/* One typography family across the complete Funspot workspace.
+/* One typography family across the complete Qoin workspace.
    Preserve each screen's existing size/weight hierarchy; normalize only the
    font family so Navbar, Profile, Archive and Mechanics cannot drift apart. */
 #root .qoin-shell,
