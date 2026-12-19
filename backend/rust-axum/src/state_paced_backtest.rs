@@ -2675,3 +2675,18 @@ mod fold_event_slice_tests{
  #[test]fn fold_slice_is_half_open_and_excludes_future_events(){let events=vec![event("a",100),event("b",200),event("c",300),event("d",400)];let slice=slice_events_for_fold(&events,200,400).unwrap();assert_eq!(slice.iter().map(|e|e.event_id.as_str()).collect::<Vec<_>>(),vec!["b","c"]);assert!(slice.iter().all(|e|e.ts_ms<400));}
  #[test]fn fold_slice_rejects_invalid_ranges_and_unordered_input(){assert!(slice_events_for_fold(&[event("a",200),event("b",100)],100,300).is_err());assert!(slice_events_for_fold(&[],300,300).is_err());}
 }
+
+/// Attach the position size already selected by the execution engine to its
+/// originating decision. No sizing calculation is performed here.
+pub(crate) fn annotate_execution_decision_sizes(
+ decisions:&mut [StatePacedBacktestDecision],
+ fills:&[crate::backtest::ReplayFill],
+){
+ for decision in decisions{
+  decision.decision_size=fills.iter()
+   .filter(|fill|fill.decision_event_id==decision.decision_event_id)
+   .map(|fill|fill.target_quantity)
+   .filter(|quantity|quantity.is_finite()&&*quantity>0.0)
+   .max_by(f64::total_cmp);
+ }
+}

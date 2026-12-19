@@ -270,6 +270,7 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
         "slippage_paid":execution.slippage_paid,"market_impact_paid":execution.market_impact_paid,
         "net_funding_cashflow":execution.net_funding_cashflow,"funding_settlements":execution.funding_settlements
     });
+    crate::state_paced_backtest::annotate_execution_decision_sizes(&mut result.decisions, &execution.fills);
     crate::backtest_diagnostics::augment_run_metrics(&mut result.run, &execution, &result.decisions, &symbol);
     result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
         &result.run.dataset_hash, &result.run.model_version, &result.run.config,
