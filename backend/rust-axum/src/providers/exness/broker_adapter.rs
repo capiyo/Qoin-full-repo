@@ -284,7 +284,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             broker_id: "exness".into(), account_id: account_id.into(),
             account_currency: currency, balance: Some(balance),
             account_healthy: matches!(account_status.to_ascii_lowercase().as_str(), "active" | "enabled" | "open"),
-            trading_enabled: !matches!(trade_mode.to_ascii_lowercase().as_str(), "disabled" | "read_only" | "readonly"),
+            trading_enabled: matches!(trade_mode.to_ascii_lowercase().as_str(), "full" | "enabled" | "active" | "trade" | "real" | "demo"),
             equity, available_margin, gross_exposure, daily_realized_pnl, daily_unrealized_pnl,
             open_positions: positions.len(), pending_orders, observed_at_ms: now,
         };
