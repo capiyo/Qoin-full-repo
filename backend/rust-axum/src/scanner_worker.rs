@@ -402,7 +402,7 @@ pub(crate) async fn record_state_paced_execution(
             "execution_updated_at_ms": now_ms
         }
     };
-    let decisions = state.database.collection::<Document>("state_paced_decisions");
+    let decisions = &state.state_paced_decisions;
     if let Err(error) = decisions.update_one(doc! {
         "owner_uid": owner_uid,
         "decision_id": decision_id
