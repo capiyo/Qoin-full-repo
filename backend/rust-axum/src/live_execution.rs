@@ -1659,9 +1659,19 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response();
     }
-    let adapter = match state.broker_registry.resolve(&broker_id) {
+    let registered_adapter = match state.broker_registry.resolve(&broker_id) {
         Ok(adapter) => adapter,
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error.to_string(),
+            "dispatch_started":false
+        }))).into_response(),
+    };
+    let adapter = match registered_adapter.account_scoped_adapter(
+        &owner_uid, account_id, &state.database,
+    ).await {
+        Ok(Some(adapter)) => adapter,
+        Ok(None) => registered_adapter,
+        Err(error) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
             "error":error.to_string(),
             "dispatch_started":false
         }))).into_response(),
