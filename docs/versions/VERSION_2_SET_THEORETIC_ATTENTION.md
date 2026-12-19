@@ -71,7 +71,7 @@ Example discovery payload:
 - Attention weights are normalized similarity scores, not probabilities of profitable outcomes or causal explanations.
 - The ledger records evidence and subsequent outcomes; it does not automatically train or promote a model.
 - No independent V2 predictive performance has yet been established.
-- The existing Firebase account/profile/Archive implementation is inherited unchanged; V2 does not use Funspot backend/auth.
+- The existing Firebase account/profile/Archive implementation is inherited unchanged; V2 does not use Qoin backend/auth.
 
 
 ## Formal causal universe, relation semantics and ledger provenance
