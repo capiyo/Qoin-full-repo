@@ -470,6 +470,9 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
     async fn submit_order(&self,owner_uid:&str,order:NormalizedOrder,protective_stop_price:Option<Decimal>)
         ->Result<BrokerOrderReceipt,ContractError>{
         if order.order_type!=OrderType::Market{return Err(ContractError::Unsupported("Alpaca adapter supports market orders only".into()));}
+        if !order.reduce_only && order.side==OrderSide::Sell {
+            return Err(ContractError::Unsupported("Alpaca adapter supports long-only entries; sell orders must reduce an existing long position".into()));
+        }
         if order.reduce_only{
             let positions=self.open_positions(owner_uid,&order.account_id).await?;
             let matches:Vec<_>=positions.into_iter().filter(|position|
@@ -637,5 +640,45 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let receipt=Self::receipt(account_id,idempotency_key,&value)?;
         self.record_operation(owner_uid,account_id,idempotency_key,&receipt.broker_order_id,&receipt.status).await?;
         Ok(receipt)
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn realized_long_close_uses_recorded_cost_basis_and_signed_pnl() {
+        assert_eq!(
+            AlpacaBrokerAdapter::realized_long_close(
+                Decimal::from(100), Decimal::from(112), Decimal::from(3),
+            ).unwrap(),
+            Decimal::from(36),
+        );
+        assert_eq!(
+            AlpacaBrokerAdapter::realized_long_close(
+                Decimal::from(100), Decimal::from(90), Decimal::from(2),
+            ).unwrap(),
+            Decimal::from(-20),
+        );
+    }
+
+    #[test]
+    fn position_parser_rejects_unknown_side_and_requires_mark_to_market() {
+        let account_id = "alpaca-account";
+        let valid = serde_json::json!({
+            "symbol":"AAPL","side":"long","qty":"2","avg_entry_price":"100",
+            "current_price":"101","unrealized_pl":"2"
+        });
+        assert_eq!(
+            AlpacaBrokerAdapter::position(account_id,&valid,None).unwrap().instrument_id,
+            "AAPL",
+        );
+        let unknown_side = serde_json::json!({
+            "symbol":"AAPL","side":"flat","qty":"2","avg_entry_price":"100",
+            "current_price":"101","unrealized_pl":"2"
+        });
+        assert!(AlpacaBrokerAdapter::position(account_id,&unknown_side,None).is_err());
     }
 }
