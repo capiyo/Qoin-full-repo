@@ -2,13 +2,17 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   connectQoinBrokerAccount,
   getQoinProviderCredentialCatalogue,
+  getQoinBrokerCredentialConnections,
+  disconnectQoinBrokerAccount,
   type QoinProviderCredentialDescriptor,
+  type QoinBrokerCredentialConnection,
 } from "@qoin/core";
 
 type Props = { onConnected?: () => void };
 
 export default function BrokerCredentialConnect({ onConnected }: Props) {
   const [providers, setProviders] = useState<QoinProviderCredentialDescriptor[]>([]);
+  const [connections, setConnections] = useState<QoinBrokerCredentialConnection[]>([]);
   const [providerId, setProviderId] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState(false);
@@ -18,6 +22,9 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
 
   useEffect(() => {
     let active = true;
+    void getQoinBrokerCredentialConnections().then(result => {
+      if (active) setConnections(result.connections.filter(item => item.status === "active"));
+    }).catch(() => undefined);
     void getQoinProviderCredentialCatalogue().then(result => {
       if (!active) return;
       setProviders(result.providers);
@@ -39,6 +46,21 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
     setValues(current => ({ ...current, [key]: value }));
   }
 
+  async function disconnect(brokerId: string, accountId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await disconnectQoinBrokerAccount(brokerId, accountId);
+      const linked = await getQoinBrokerCredentialConnections();
+      setConnections(linked.connections.filter(item => item.status === "active"));
+      onConnected?.();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Broker credentials could not be revoked.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
@@ -51,6 +73,8 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       setSuccess("Verified and connected " + result.account_name + " · " + result.account_type.toUpperCase()
         + (result.environment ? " · " + result.environment.toUpperCase() : "") + ".");
       setExpanded(false);
+      const linked = await getQoinBrokerCredentialConnections();
+      setConnections(linked.connections.filter(item => item.status === "active"));
       onConnected?.();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Broker credentials could not be verified.");
@@ -67,6 +91,13 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       </button>
     </div>
     {success ? <p className="qoin-exness-connect-success" role="status">{success}</p> : null}
+    {connections.length ? <div className="qoin-exness-connect-security">
+      <strong>Connected accounts</strong>
+      {connections.map(connection => <div key={connection.broker_id + ":" + connection.account_id}>
+        <span>{connection.broker_id} · {connection.account_id}</span>
+        <button type="button" disabled={busy} onClick={() => void disconnect(connection.broker_id, connection.account_id)}>Disconnect</button>
+      </div>)}
+    </div> : null}
     {expanded ? <form onSubmit={event => void submit(event)} className="qoin-exness-connect-form">
       <p className="qoin-exness-connect-security">Credentials are encrypted in this browser before upload. Qoin stores only the encrypted envelope. Never paste broker secrets into chat.</p>
       <label>Provider
