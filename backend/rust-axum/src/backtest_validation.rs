@@ -304,7 +304,7 @@ pub(crate) async fn run_walk_forward(
   for (index,fold) in plan.folds.iter().enumerate(){
    match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),fold.train.start_ms(),fold.evaluate_end_ms).await{
     Ok(payload)=>fold_payloads.push(payload),
-    Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY.into_response_with_json(error)),
+    Err(error)=>return((axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error}))).into_response()),
    }
    if let Some(session_id)=input.session_id.as_deref(){
     let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
