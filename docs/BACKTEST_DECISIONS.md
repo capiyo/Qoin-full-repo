@@ -57,3 +57,10 @@ The authenticated live algorithm-decision endpoint now reads the same owner-scop
 ## Owner-scoped execution attempts
 
 The authenticated `GET /api/v1/me/algorithm-decision/executions?decision_id=...` endpoint reads the execution-attempt array attached to the exact owner-scoped state-paced decision. Its response is an explicit allowlist: account, provider, status/skip reason, client and broker order IDs, fill price/quantity, fees/currency, realized PnL, and dispatch/acknowledgement/fill/update timestamps. Credentials, owner identity, raw request payloads, and broker credential documents are not serialized. The Drogon gateway forwards the authenticated request to the Axum endpoint. A projection unit test asserts that credential-like fields are absent.
+
+
+## Mechanics execution outcome display
+
+Web and native Mechanics now fetch the owner-scoped execution attempts for the selected live `decision_id` and render the provider/account, skip reason or order status, fill, fees, and realized PnL as returned. They do not derive or alter the decision/vector. Shared pure display helpers cover live attempt and replay execution payload formatting, with tests for fill/fee/PnL and skip rendering; the Axum projection test verifies owner/decision filtering and credential-field exclusion.
+
+Historical Mechanics renders the simulated execution object supplied on its replay decision payload and does not fall back to live execution attempts. The existing event-time `QoinReplayFrame` feed currently contains the mechanics decision and equity but does not itself populate a simulated-fill object; until the selected backtest decision is hydrated from the persisted replay decision/trade endpoints, that panel explicitly reports that no simulated fill was recorded rather than inventing one. This replay hydration remains outstanding.
