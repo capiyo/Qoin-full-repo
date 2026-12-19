@@ -1326,6 +1326,7 @@ export function getQoinStrategy(): Promise<QoinStrategy> {
 
 
 export type QoinReplayDecision = {
+  decision_id?: string;
   action: string; reason: string;
   /** Provider replay API output; UI renders these values without recomputing fills or PnL. */
   execution?: { status?: string; skip_reason?: string | null; fill_price?: number | string | null; fill_quantity?: number | string | null; realized_pnl?: number | string | null; fees?: number | string | null; fees_currency?: string | null; fills?: Array<{ decision_id?: string; ts_ms?: number; side?: string; quantity?: number | string; price?: number | string; fee?: number | string; realized_pnl?: number | string; forced_liquidation?: boolean; fees_currency?: string }> } | null; score?: number | null; alignment?: number | null;
