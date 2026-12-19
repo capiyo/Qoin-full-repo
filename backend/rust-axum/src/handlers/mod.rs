@@ -4522,6 +4522,22 @@ pub(crate) async fn ingest(
                                                     })));
                                                 }
                                             };
+                                            let previous_edge = match stored.as_ref()
+                                                .and_then(|document| document.get_document("edge_lifecycle").ok()) {
+                                                Some(edge_document) => match mongodb::bson::from_document::<crate::edge_lifecycle::EdgeLifecycleState>(edge_document.clone()) {
+                                                    Ok(edge) => Some(edge),
+                                                    Err(error) => {
+                                                        tracing::error!(error=%error, instrument_id=%definition.instrument_id,
+                                                            "persisted edge lifecycle checkpoint is invalid; refusing to reset edge identity");
+                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                            "error":"persisted edge lifecycle checkpoint is invalid",
+                                                            "event_persisted":false,
+                                                            "decision_generated":false
+                                                        })));
+                                                    }
+                                                },
+                                                None => None,
+                                            };
                                             let mut learner = match stored {
                                                 Some(document) => {
                                                     let learner_document = match document.get_document("learner") {
@@ -4581,13 +4597,43 @@ pub(crate) async fn ingest(
                                                     },
                                                 ) {
                                                     Ok(decision) => {
-                                                        market_mechanics_action = Some(match decision.action.as_str() {
-                                                            "buy" => "BUY",
-                                                            "sell" => "SELL",
-                                                            _ => "WAIT",
-                                                        }.to_owned());
-                                                        market_mechanics_decision =
-                                                            serde_json::to_value(&decision).ok();
+                                                        let edge_state = match crate::edge_lifecycle::advance_edge(
+                                                            previous_edge.clone(), &adaptive_snapshot, &decision,
+                                                            crate::adaptive_mechanics::AdaptiveMechanicsConfig::default().minimum_coverage,
+                                                        ) {
+                                                            Ok(value) => value,
+                                                            Err(error) => {
+                                                                tracing::warn!(error, instrument_id=%definition.instrument_id,
+                                                                    "adaptive edge lifecycle rejected observation");
+                                                                market_mechanics_action = Some("WAIT".to_owned());
+                                                                market_mechanics_decision = Some(serde_json::json!({
+                                                                    "action":"neutral",
+                                                                    "reason":"edge lifecycle state could not be advanced safely",
+                                                                    "schema_fingerprint":schema.schema_fingerprint
+                                                                }));
+                                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                    "error":"edge lifecycle state could not be advanced safely",
+                                                                    "event_persisted":false,
+                                                                    "decision_generated":false
+                                                                })));
+                                                            }
+                                                        };
+                                                        let edge_eligible = edge_state.execution_eligible(event.ts_ms);
+                                                        market_mechanics_action = Some(if edge_eligible {
+                                                            match decision.action.as_str() {
+                                                                "buy" => "BUY",
+                                                                "sell" => "SELL",
+                                                                _ => "WAIT",
+                                                            }.to_owned()
+                                                        } else { "WAIT".to_owned() });
+                                                        let mut decision_payload = serde_json::to_value(&decision).unwrap_or(serde_json::Value::Null);
+                                                        decision_payload["edge_lifecycle"] = serde_json::to_value(&edge_state).unwrap_or(serde_json::Value::Null);
+                                                        decision_payload["edge_execution_eligible"] = serde_json::Value::Bool(edge_eligible);
+                                                        if !edge_eligible {
+                                                            decision_payload["reason"] = serde_json::Value::String(
+                                                                "edge lifecycle has not independently established decision eligibility".to_owned());
+                                                        }
+                                                        market_mechanics_decision = Some(decision_payload);
                                                         // Evaluate first, then learn from this completed window.
                                                         // A failed Mongo write leaves the old checkpoint authoritative.
                                                         if !adaptive_snapshot.variables.is_empty() {
@@ -4612,8 +4658,48 @@ pub(crate) async fn ingest(
                                                                             "schema_fingerprint": &schema.schema_fingerprint,
                                                                             "schema": mongodb::bson::to_bson(&schema).unwrap_or(mongodb::bson::Bson::Null),
                                                                             "learner": learner_doc,
+                                                                            "edge_lifecycle": mongodb::bson::to_document(&edge_state).unwrap_or_default(),
                                                                             "updated_at_ms": event.ts_ms,
                                                                         }};
+                                                                        let edge_events: Collection<Document> = s.database.collection("adaptive_edge_lifecycle_events");
+                                                                        let edge_event_index = mongodb::IndexModel::builder()
+                                                                            .keys(doc! { "edge_id": 1_i32, "event_time_ms": 1_i32, "to": 1_i32 })
+                                                                            .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                                                                            .build();
+                                                                        if let Err(error) = edge_events.create_index(edge_event_index, None).await {
+                                                                            tracing::error!(error=%error, "edge lifecycle event index unavailable");
+                                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                                        } else {
+                                                                            for transition in &edge_state.transitions {
+                                                                                let event_filter = doc! {
+                                                                                    "edge_id": &edge_state.edge_id,
+                                                                                    "event_time_ms": transition.event_time_ms,
+                                                                                    "to": &transition.to,
+                                                                                };
+                                                                                let event_doc = doc! {
+                                                                                    "edge_id": &edge_state.edge_id,
+                                                                                    "generation": edge_state.generation as i64,
+                                                                                    "instrument_id": &edge_state.instrument_id,
+                                                                                    "venue_id": &edge_state.venue_id,
+                                                                                    "schema_fingerprint": &edge_state.schema_fingerprint,
+                                                                                    "from": &transition.from,
+                                                                                    "to": &transition.to,
+                                                                                    "event_time_ms": transition.event_time_ms,
+                                                                                    "reason": &transition.reason,
+                                                                                    "strength": edge_state.strength,
+                                                                                    "maximum_strength": edge_state.maximum_strength,
+                                                                                    "dominant_scale": &edge_state.dominant_scale,
+                                                                                };
+                                                                                if let Err(error) = edge_events.update_one(
+                                                                                    event_filter, doc! { "$setOnInsert": event_doc },
+                                                                                    Some(UpdateOptions::builder().upsert(true).build()),
+                                                                                ).await {
+                                                                                    tracing::error!(error=%error, edge_id=%edge_state.edge_id,
+                                                                                        "edge lifecycle transition persistence failed");
+                                                                                    market_mechanics_action = Some("WAIT".to_owned());
+                                                                                }
+                                                                            }
+                                                                        }
                                                                         if let Err(error) = adaptive_states.update_one(
                                                                             state_filter,
                                                                             update,
