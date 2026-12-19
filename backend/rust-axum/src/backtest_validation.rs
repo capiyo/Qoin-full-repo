@@ -268,8 +268,7 @@ fn fold_payload_metrics(payload:&serde_json::Value,from_ms:i64,to_ms:i64)->serde
   "decision_count":selected.len(),"buy_decisions":count_action("buy"),
   "sell_decisions":count_action("sell"),"wait_decisions":count_action("wait"),
   "fills_returned_in_range":selected_fills.len(),"realized_pnl_from_returned_fills":pnl,
-  "provider_run_id":payload.pointer("/run/run_id"),
-  "execution_summary":execution
+  "provider_run_id":payload.pointer("/run/run_id")
  })
 }
 
@@ -455,4 +454,36 @@ pub(crate) async fn run_fee_sensitivity_sweep(
  }
  axum::Json(serde_json::json!({"run_id":run_id,"parameter":"fee_bps","score":"net_return_pct",
   "result":result,"trial_runs":trial_payloads,"holdout_read":false,"label":"in_sample_only"})).into_response()
+}
+
+#[cfg(test)]
+mod fold_payload_metric_tests{
+ use super::fold_payload_metrics;
+ #[test]
+ fn fold_metrics_exclude_training_and_future_decisions_and_fills(){
+  let payload=serde_json::json!({
+   "events":[{"ts_ms":999,"raw":"must-not-escape"}],
+   "run":{"run_id":"provider-run"},
+   "decisions":[
+    {"decision_at_ms":99,"action":"buy"},
+    {"decision_at_ms":100,"action":"buy"},
+    {"decision_at_ms":199,"action":"sell"},
+    {"decision_at_ms":200,"action":"sell"}
+   ],
+   "execution":{"net_return_pct":12.0,"fills":[
+    {"ts_ms":99,"realized_pnl":10.0},
+    {"ts_ms":100,"realized_pnl":1.0},
+    {"ts_ms":199,"realized_pnl":2.0},
+    {"ts_ms":200,"realized_pnl":20.0}
+   ]}
+  });
+  let metrics=fold_payload_metrics(&payload,100,200);
+  assert_eq!(metrics["decision_count"],2);
+  assert_eq!(metrics["buy_decisions"],1);
+  assert_eq!(metrics["sell_decisions"],1);
+  assert_eq!(metrics["fills_returned_in_range"],2);
+  assert_eq!(metrics["realized_pnl_from_returned_fills"],3.0);
+  assert!(metrics.get("execution_summary").is_none());
+  assert!(metrics.get("events").is_none());
+ }
 }
