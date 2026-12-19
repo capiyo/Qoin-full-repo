@@ -289,12 +289,14 @@ pub(crate) fn validate_provider_account_snapshot(
             Ok(())
         }
         "exness" => {
-            let actual=crate::providers::exness::config::extract_text_value(data,&["account_id","accountId","id"])
-                .unwrap_or_default();
+            let settings=data.get("settings").unwrap_or(data);
+            let actual=["account_id","accountId","id"].iter().find_map(|key|
+                data.get(*key).or_else(||settings.get(*key)).and_then(serde_json::Value::as_str)
+            ).unwrap_or_default();
             if actual!=expected_account_id { return Err("Exness account identity does not match the submitted account ID".into()); }
-            let status=crate::providers::exness::config::extract_text_value(data,&["account_status","status"])
+            let status=["account_status","status"].iter().find_map(|key|settings.get(*key).or_else(||data.get(*key)).and_then(serde_json::Value::as_str))
                 .unwrap_or_default().to_ascii_lowercase();
-            let mode=crate::providers::exness::config::extract_text_value(data,&["trade_mode","trading_status"])
+            let mode=["trade_mode","trading_status"].iter().find_map(|key|settings.get(*key).or_else(||data.get(*key)).and_then(serde_json::Value::as_str))
                 .unwrap_or_default().to_ascii_lowercase();
             if !matches!(status.as_str(),"active"|"enabled"|"open")
                 || !matches!(mode.as_str(),"full"|"enabled"|"active"|"trade"|"real"|"demo")
