@@ -85,6 +85,10 @@ impl ExnessBrokerAdapter {
         crate::providers::exness::config::extract_text_value(value, keys)
     }
 
+    fn direct_text(value:&Value,keys:&[&str])->Option<String>{
+        keys.iter().find_map(|key|value.get(*key).and_then(Value::as_str).map(str::to_owned))
+    }
+
     fn timestamp(value: &Value, keys: &[&str]) -> Option<i64> {
         let raw = keys.iter().find_map(|key| value.get(*key))?;
         if let Some(text) = raw.as_str() {
@@ -269,10 +273,16 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         }
         let client = self.client(owner_uid, account_id).await?;
         let account = client.get_account_details().await.map_err(ContractError::Broker)?;
-        if Self::text(Self::data(&account), &["account_id","id"]).as_deref()!=Some(account_id) {
+        let account_data=Self::data(&account);
+        let settings=account_data.get("settings").unwrap_or(account_data);
+        let remote_account_id=Self::direct_text(account_data,&["account_id","accountId","id"])
+            .or_else(||Self::direct_text(settings,&["account_id","accountId","id"]));
+        if remote_account_id.as_deref()!=Some(account_id) {
             return Err(ContractError::InvalidAccount("Exness account snapshot identity does not match the owner-linked account".into()));
         }
-        let account_status = Self::text(Self::data(&account), &["account_status", "status"]).unwrap_or_default();
+        let account_data=Self::data(&account);
+        let settings=account_data.get("settings").unwrap_or(account_data);
+        let account_status = Self::direct_text(settings, &["account_status", "status"]).unwrap_or_default();
         if !matches!(account_status.to_ascii_lowercase().as_str(), "active" | "enabled" | "open") {
             return Err(ContractError::InvalidAccount("Exness account is not in an active trading state".into()));
         }
