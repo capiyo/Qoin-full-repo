@@ -29,7 +29,7 @@ See [docs/RISK_POLICY.md](docs/RISK_POLICY.md) and [docs/BROKER_NEUTRAL_EXECUTIO
 
 The market scope includes:
 
-- **Forex:** major, minor and exotic currency pairs, including broker-quoted spot FX. Sources include Exness and MT5-connected brokers; Finnhub can provide supplemental coverage where the account has the required entitlement.
+- **Forex:** major, minor and exotic currency pairs, including broker-quoted spot FX. The implemented provider path is Exness; Binance USD-M is a separate derivatives venue, and Alpaca supplies supported equity coverage. Other brokers remain catalogue-only until a native, verified adapter exists. Finnhub can provide supplemental coverage where the account has the required entitlement.
 - **Stocks and equities:** individual listed shares and exchange-traded equity instruments. Finnhub is an existing adapter; broader exchange coverage requires appropriately licensed feeds and verified symbol entitlements.
 - **Derivatives:** exchange-traded futures, options and other derivatives, as well as perpetual swaps. Contract identity, expiry, multiplier, tick size, settlement, margin, funding and other instrument-specific properties must be preserved. Binance USD-M is one existing crypto-derivatives feed; it does not define the derivatives scope.
 - **Cryptocurrencies:** spot and derivatives markets from providers such as Binance, Coinbase and Kraken. These are provider integrations within the wider market system, not the platform's center.
