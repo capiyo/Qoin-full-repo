@@ -56,7 +56,8 @@ pub(crate) fn augment_run_metrics(
   "trade_count":execution.trade_count,"net_pnl":execution.net_pnl,
   "turnover":execution.turnover_quote,"average_exposure_pct":execution.average_exposure_pct
  }));
- let holding_time=matched_holding_time_ms(&execution.fills);\n
+ let holding_time=matched_holding_time_ms(&execution.fills);
+
  let calibration=calibration_metrics(decisions);
  let agreement=learned_live_agreement(decisions);
  let regimes=volatility_regime_counts(decisions);
