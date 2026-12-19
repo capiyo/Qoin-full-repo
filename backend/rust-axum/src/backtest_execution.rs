@@ -747,6 +747,26 @@ mod provider_execution_tests {
     }
 
     #[test]
+    fn long_only_profile_cannot_reverse_position_after_a_partial_entry() {
+        let mut model=assumptions(Decimal::ZERO);
+        model.allow_short=false;
+        model.remainder_policy=RemainderPolicy::Cancel;
+        let result=simulate_provider_execution(&instrument(),model,Decimal::from(1_000),
+            &[
+                ExecutionIntent{decision_id:"long-only-entry".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE},
+                ExecutionIntent{decision_id:"oversized-close".into(),decision_ts_ms:2_000,side:OrderSide::Sell,quantity:Decimal::from(2)},
+            ],
+            &[
+                ExecutionWindow{ts_ms:2_000,open:Decimal::from(100),close:Decimal::from(100),volume:Decimal::ONE,session_open:true},
+                ExecutionWindow{ts_ms:3_000,open:Decimal::from(100),close:Decimal::from(100),volume:Decimal::from(10),session_open:true},
+            ]).unwrap();
+        assert_eq!(result.open_position_quantity,Decimal::ZERO);
+        assert_eq!(result.fills.len(),2);
+        assert_eq!(result.fills[1].quantity,Decimal::ONE);
+        assert_eq!(result.cancelled_quantity,Decimal::ONE);
+    }
+
+    #[test]
     fn over_margin_order_is_not_filled() {
         let result = simulate_provider_execution(
             &instrument(),
