@@ -615,6 +615,8 @@ pub fn evaluate_adaptive_snapshot(
         ("neutral", "insufficient provider-supported variable coverage")
     } else if !spread_ok {
         ("neutral", "spread is missing, stale, or outside the configured limit")
+    } else if !temporal.decision_eligible {
+        ("neutral", "adaptive temporal evidence is not sufficiently mature")
     } else if relationships.observations < 2 {
         ("neutral", "relationship learner has insufficient prior completed windows")
     } else if score >= config.signal_threshold {
@@ -857,7 +859,7 @@ mod tests {
     }
 
     #[test]
-    fn directional_decisions_wait_for_the_full_sixty_minute_warmup() {
+    fn adaptive_readiness_uses_completed_evidence_not_a_wall_clock_warmup() {
         let (schema, mut snapshot) = fixture();
         for observation in &mut snapshot.variables {
             observation.value = Some(match observation.key.as_str() {
@@ -868,46 +870,35 @@ mod tests {
             observation.quality = 1.0;
         }
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
-        for window in 0..11_i64 {
-            let shift = window * 300_000;
-            let mut current = snapshot.clone();
-            current.window_start_ms = 1 + shift;
-            current.event_time_cutoff_ms = 300_001 + shift;
-            for observation in &mut current.variables {
-                observation.event_time_ms += shift;
-                observation.available_at_ms += shift;
-            }
-            learner.observe_window(&schema, &current).unwrap();
-        }
-        let mut eleventh = snapshot.clone();
-        eleventh.window_start_ms = 3_000_001;
-        eleventh.event_time_cutoff_ms = 3_300_001;
-        for observation in &mut eleventh.variables {
-            observation.event_time_ms += 3_000_000;
-            observation.available_at_ms += 3_000_000;
-        }
-        let before_warmup = evaluate_adaptive_snapshot(
-            &schema,
-            &learner,
-            &eleventh,
-            &AdaptiveMechanicsConfig::default(),
-        ).unwrap();
-        assert_eq!(before_warmup.action, "neutral");
+        let initial = evaluate_adaptive_snapshot(&schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default()).unwrap();
+        assert!(!initial.warmup_complete);
+        assert!(!initial.temporal.decision_eligible);
+        assert_eq!(initial.temporal.lifecycle_status, "DETECTED");
 
-        let mut twelfth = snapshot;
-        twelfth.window_start_ms = 3_300_001;
-        twelfth.event_time_cutoff_ms = 3_600_001;
-        for observation in &mut twelfth.variables {
-            observation.event_time_ms += 3_300_000;
-            observation.available_at_ms += 3_300_000;
+        learner.observe_window(&schema, &snapshot).unwrap();
+        let mut second = snapshot.clone();
+        second.window_start_ms += ADAPTIVE_WINDOW_DURATION_MS;
+        second.event_time_cutoff_ms += ADAPTIVE_WINDOW_DURATION_MS;
+        for item in &mut second.variables {
+            item.event_time_ms += ADAPTIVE_WINDOW_DURATION_MS;
+            item.available_at_ms += ADAPTIVE_WINDOW_DURATION_MS;
         }
-        let decision = evaluate_adaptive_snapshot(
-            &schema,
-            &learner,
-            &twelfth,
-            &AdaptiveMechanicsConfig::default(),
-        ).unwrap();
-        assert_eq!(decision.action, "buy");
+        learner.observe_window(&schema, &second).unwrap();
+
+        let mut third = second.clone();
+        third.window_start_ms += ADAPTIVE_WINDOW_DURATION_MS;
+        third.event_time_cutoff_ms += ADAPTIVE_WINDOW_DURATION_MS;
+        for item in &mut third.variables {
+            item.event_time_ms += ADAPTIVE_WINDOW_DURATION_MS;
+            item.available_at_ms += ADAPTIVE_WINDOW_DURATION_MS;
+        }
+        let decision = evaluate_adaptive_snapshot(&schema, &learner, &third, &AdaptiveMechanicsConfig::default()).unwrap();
+        assert!(decision.warmup_complete);
+        assert!(decision.temporal.learning_horizon_windows > 0);
+        assert!(decision.temporal.observation_horizon_windows > 0);
+        assert!(decision.temporal.decision_horizon_windows > 0);
+        assert_eq!(decision.temporal.scales.len(), 3);
+        assert_ne!(decision.temporal.learning_horizon_windows, 60 * 60 * 1_000);
     }
 
     #[test]
