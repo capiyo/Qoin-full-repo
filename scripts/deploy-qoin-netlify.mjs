@@ -98,7 +98,13 @@ try {
   }
 
   const { writeFileSync } = await import("node:fs");
-  writeFileSync(join(DIST_DIR, "_redirects"), "/*    /index.html   200\n", "utf8");
+  const redirectsPath = join(DIST_DIR, "_redirects");
+  const existingRedirects = existsSync(redirectsPath)
+    ? readFileSync(redirectsPath, "utf8").trim()
+    : "";
+  const spaFallback = "/*    /index.html   200";
+  const redirects = [existingRedirects, spaFallback].filter(Boolean).join("\n") + "\n";
+  writeFileSync(redirectsPath, redirects, "utf8");
   console.log(`==> Production build verified: ${DIST_DIR}`);
 
   run(PNPM, ["--package=netlify-cli", "dlx", "netlify", "deploy", "--prod", "--dir", DIST_DIR, "--site", siteId]);
