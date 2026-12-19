@@ -30,3 +30,10 @@
 - Persist fills and run metadata through the existing idempotent backtest persistence helpers when the request policy enables persistence; verify persisted fill counts and apply configured retention.
 - Bound returned decisions and fill details while retaining total counts and truncation flags.
 - Execution remains simulated only; no broker adapter is resolved and no live order is submitted.
+
+## Task 4 — Alpaca autonomous-session execution
+
+- Extend the existing owner-scoped autonomous backtest worker dispatcher to invoke the Alpaca stream handler.
+- Retain the existing durable session lease, cancellation, checkpoint, and owner-scope machinery; no parallel Alpaca-specific session lifecycle is introduced.
+- Keep provider eligibility derived from the shared historical provider catalogue.
+- The worker continues to use the exact request payload saved when the session was created. No live broker calls or account mutations are part of session replay.

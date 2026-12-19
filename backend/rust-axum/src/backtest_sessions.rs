@@ -323,6 +323,11 @@ async fn run_provider(
     state: AppState, headers: HeaderMap, provider: &str, mut request: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let response: Response = match provider {
+        "alpaca" => {
+            let input: crate::providers::alpaca::historical_stream::AlpacaStatePacedBacktestRequest =
+                serde_json::from_value(request).map_err(|error|error.to_string())?;
+            crate::providers::alpaca::historical_stream::run_alpaca_state_paced_backtest(State(state),headers,Json(input)).await.into_response()
+        }
         "binance_usdm" => {
             let input: crate::providers::binance_usdm::historical_stream::BinanceUsdMStatePacedBacktestRequest =
                 serde_json::from_value(request).map_err(|error|error.to_string())?;
