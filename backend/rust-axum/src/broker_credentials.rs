@@ -219,6 +219,50 @@ pub(crate) async fn load_user_credentials(
     decrypt_exness_credentials(&envelope)
 }
 
+pub(crate) fn validate_provider_payload(
+    provider_id: &str,
+    payload: &UserBrokerCredentials,
+) -> Result<(), String> {
+    let descriptor = crate::providers::credential_descriptors().into_iter()
+        .find(|item| item.provider_id == provider_id)
+        .ok_or_else(|| "provider does not publish a supported credential descriptor".to_string())?;
+    for field in descriptor.fields.iter().filter(|field| field.required) {
+        let value = match field.key {
+            "api_key" => &payload.api_key,
+            "api_secret" => &payload.api_secret,
+            "api_token" => &payload.api_token,
+            "passphrase" => &payload.passphrase,
+            "account_id" => &payload.account_id,
+            "private_signing_key" => &payload.private_signing_key,
+            "trader_gateway" => &payload.trader_gateway,
+            "payments_api_host" => &payload.payments_api_host,
+            _ => return Err("provider credential descriptor contains an unsupported field".into()),
+        };
+        if value.trim().is_empty() {
+            return Err(format!("required credential field {} is missing", field.key));
+        }
+    }
+    if !descriptor.environments.is_empty()
+        && !descriptor.environments.iter().any(|environment|
+            environment.eq_ignore_ascii_case(payload.environment.trim()))
+    {
+        return Err("selected broker environment is not supported by this provider".into());
+    }
+    if payload.account_id.len() > 128
+        || !payload.account_id.bytes().all(|byte|
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    {
+        return Err("broker account reference is invalid".into());
+    }
+    if provider_id.starts_with("binance_")
+        && (payload.api_key.len() > 256 || payload.api_secret.len() > 512
+            || !payload.api_key.is_ascii() || !payload.api_secret.is_ascii())
+    {
+        return Err("Binance API credentials exceed the supported format".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_envelope_shape(envelope: &SealedCredentialEnvelope) -> Result<(), String> {
     if envelope.version != 1 || envelope.wrapped_key.is_empty()
         || envelope.nonce.is_empty() || envelope.ciphertext.is_empty()
