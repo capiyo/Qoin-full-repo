@@ -155,7 +155,7 @@ function VectorMap({ decision, history }: { decision: QoinVectorDecision | null;
   const [nativeMotion, setNativeMotion] = useState<NativeMotionPoint[]>([]);
   const nativeMotionRef = useRef<NativeMotionPoint[]>([]);
   const pendingMotionRef = useRef<{ particles: Array<{ id: number; x: number; y: number; vx: number; vy: number; weight: number }>; config: { bullish: number; bearish: number; iterations: number; repulsion: number; damping: number } } | null>(null);
-  const motionTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
+  const motionTimerRef = useRef<number | null>(null);
   const motionInFlightRef = useRef(false);
   const motionDisposedRef = useRef(false);
   useEffect(() => {
@@ -577,7 +577,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     void startQoinBacktestWalkForward({run_id:runId,provider:sessionRequest.provider,request:sessionRequest.request,
       config:walkConfig,
       session_id:session?.session_id}).then(value=>{
-        setWalkForwardStatus({run_id:value.run_id,status:"completed",progress:{completed_folds:folds,total_folds:walkConfig.folds,phase:"completed"},result:value.result});
+        setWalkForwardStatus({run_id:value.run_id,status:"completed",progress:{completed_folds:walkConfig.folds,total_folds:walkConfig.folds,phase:"completed"},result:value.result});
       }).catch(error=>setWalkForwardError(error instanceof Error?error.message:"Walk-forward validation failed."))
       .finally(()=>setWalkForwardBusy(false));
   };
