@@ -108,12 +108,14 @@ impl BinanceUsdmBrokerAdapter {
         if owner_uid == "test-owner" && account_id == "test-account" {
             return Ok("USDT".into());
         }
+        let account_type = if self.config.is_testnet() { "testnet" } else { "live" };
         let accounts = self.database.collection::<mongodb::bson::Document>("broker_accounts");
         let linked = accounts.find_one(mongodb::bson::doc! {
             "owner_uid": owner_uid,
             "broker_id": "binance_usdm",
             "account_id": account_id,
-            "account_type": "live",
+            "account_type": account_type,
+            "environment": account_type,
             "status": "active",
             "trading_enabled": true
         }, None).await
@@ -490,9 +492,76 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         owner_uid: &str,
         account_id: &str,
         _environment: &BrokerEnvironment,
-        _database: &mongodb::Database,
+        database: &mongodb::Database,
     ) -> Result<(), ContractError> {
+        let connections = database.collection::<mongodb::bson::Document>("broker_connections");
+        let linked = connections.find_one(mongodb::bson::doc! {
+            "owner_uid": owner_uid, "broker_id": "binance_usdm",
+            "account_id": account_id, "status": "active"
+        }, None).await.map_err(|_| ContractError::Broker(
+            "Binance USD-M owner credential connection lookup failed".into()
+        ))?;
+        if linked.is_some() {
+            let payload = crate::broker_credentials::load_user_credentials(
+                database, owner_uid, "binance_usdm", account_id,
+            ).await.map_err(ContractError::InvalidAccount)?;
+            if payload.account_id != account_id {
+                return Err(ContractError::InvalidAccount(
+                    "Binance USD-M encrypted credentials do not authorize this account".into()
+                ));
+            }
+            crate::providers::binance_usdm::config::Config::for_user_environment(
+                &payload.environment
+            ).map_err(ContractError::InvalidAccount)?;
+            return Ok(());
+        }
         self.authorize_account(owner_uid, account_id).await.map(|_| ())
+    }
+
+    async fn account_scoped_adapter(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        database: &mongodb::Database,
+    ) -> Result<Option<Arc<dyn BrokerAdapter>>, ContractError> {
+        let connections = database.collection::<mongodb::bson::Document>("broker_connections");
+        let linked = connections.find_one(mongodb::bson::doc! {
+            "owner_uid": owner_uid, "broker_id": "binance_usdm",
+            "account_id": account_id, "status": "active"
+        }, None).await.map_err(|_| ContractError::Broker(
+            "Binance USD-M owner credential connection lookup failed".into()
+        ))?;
+        if linked.is_none() {
+            return Ok(None);
+        }
+        let mut payload = crate::broker_credentials::load_user_credentials(
+            database, owner_uid, "binance_usdm", account_id,
+        ).await.map_err(ContractError::InvalidAccount)?;
+        if payload.account_id != account_id {
+            return Err(ContractError::InvalidAccount(
+                "Binance USD-M encrypted credentials do not authorize this account".into()
+            ));
+        }
+        let config = crate::providers::binance_usdm::config::Config::for_user_environment(
+            &payload.environment
+        ).map_err(ContractError::InvalidAccount)?;
+        let credentials = BrokerEnvironment::from_user_api_credentials(
+            "binance_usdm",
+            payload.api_key.clone(),
+            payload.api_secret.clone(),
+            payload.account_id.clone(),
+        ).map_err(ContractError::InvalidAccount)?;
+        payload.api_key.zeroize();
+        payload.api_secret.zeroize();
+        payload.account_id.zeroize();
+        let scoped = BinanceUsdmBrokerAdapter {
+            http: self.http.clone(),
+            database: database.clone(),
+            credentials: Arc::new(credentials),
+            config,
+            clock_offset_ms: AtomicI64::new(self.clock_offset_ms.load(Ordering::Relaxed)),
+        };
+        Ok(Some(Arc::new(scoped)))
     }
 
     async fn capabilities(
