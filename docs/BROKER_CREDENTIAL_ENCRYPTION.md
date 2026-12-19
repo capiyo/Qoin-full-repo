@@ -4,7 +4,7 @@
 
 ## Implemented protocol
 
-Funspot uses browser-side hybrid encryption for the Exness connection:
+Qoin uses browser-side hybrid encryption for the Exness connection:
 
 1. The client requests `GET /api/v1/broker-credentials/public-key`.
 2. The browser generates a one-time AES-256-GCM key and 96-bit nonce.
@@ -12,9 +12,9 @@ Funspot uses browser-side hybrid encryption for the Exness connection:
 4. It wraps the AES key with the backend RSA public key using RSA-OAEP/SHA-256.
 5. It sends only the encrypted envelope to `POST /api/v1/broker-credentials/exness` over HTTPS.
 6. The backend decrypts the envelope in memory, validates account access and instrument discovery with Exness, then stores the original encrypted envelope in MongoDB. The plaintext is not stored or returned.
-7. Each record is scoped to the authenticated Funspot owner, Exness account number and broker. Multiple Exness platform accounts can be connected separately.
+7. Each record is scoped to the authenticated Qoin owner, Exness account number and broker. Multiple Exness platform accounts can be connected separately.
 
-The credential payload contains the API key identifier, Ed25519 private signing key, Exness platform account number, assigned Trader API Gateway origin and assigned Payments API origin. It does not contain the user's Exness website password or Funspot password.
+The credential payload contains the API key identifier, Ed25519 private signing key, Exness platform account number, assigned Trader API Gateway origin and assigned Payments API origin. It does not contain the user's Exness website password or Qoin password.
 
 ## Backend secret configuration
 
@@ -38,15 +38,15 @@ Configure the full PKCS#8 PEM value as `QOIN_CREDENTIAL_SEAL_PRIVATE_KEY_PEM` in
 - `POST /api/v1/broker-credentials/exness` — authenticated encrypted credential submission and provider validation.
 - `POST /api/v1/broker-credentials/exness/disconnect` — authenticated revocation and account trading disablement.
 
-The live Exness API client loads the encrypted record only for the matching signed-in owner and account, decrypts it server-side, and constructs the provider client in memory. Exness account records cannot be reassigned to a different Funspot owner through this route.
+The live Exness API client loads the encrypted record only for the matching signed-in owner and account, decrypts it server-side, and constructs the provider client in memory. Exness account records cannot be reassigned to a different Qoin owner through this route.
 
 ## Exness prerequisites and limitations
 
 - The user must create an Exness API key and Ed25519 signing key through Exness Key Management.
 - The API key must grant account and instrument read access; internal transfers additionally require the Exness `Internal transfers` scope.
-- Use the exact HTTPS Trader API Gateway and Payments API origins assigned by Exness. Funspot validates HTTPS origins and does not guess provider hosts.
+- Use the exact HTTPS Trader API Gateway and Payments API origins assigned by Exness. Qoin validates HTTPS origins and does not guess provider hosts.
 - This connector supports Exness platform accounts only. MT4/MT5 accounts are not supported by the Exness Payments API internal transfer route.
-- Internal transfers are Exness-to-Exness account movements. They do not move funds directly from the Funspot M-Pesa wallet into Exness.
+- Internal transfers are Exness-to-Exness account movements. They do not move funds directly from the Qoin M-Pesa wallet into Exness.
 - A successful credential validation does not authorize live orders. Funding reconciliation, risk checks, operator approval and the execution kill switch remain independent gates.
 
 ## Security requirements
@@ -54,6 +54,6 @@ The live Exness API client loads the encrypted record only for the matching sign
 - Never log credential request bodies, decrypted credentials, signing keys or encrypted envelopes.
 - Do not put credentials in query parameters, browser local storage, analytics or error telemetry.
 - HTTPS is mandatory.
-- Credential connection creation and revocation require a verified Funspot session.
+- Credential connection creation and revocation require a verified Qoin session.
 - A successful decrypt is not proof of provider authentication; credentials are marked active only after Exness account details and instrument discovery succeed.
 - Disconnect revokes the credential connection and disables its linked broker account records.
