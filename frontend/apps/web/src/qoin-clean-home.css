@@ -146,7 +146,7 @@
 }
 
 
-/* DESKTOP WEB + TAURI: Funspot profile rail, Archive list, Mechanics workspace. */
+/* DESKTOP WEB + TAURI: Qoin profile rail, Archive list, Mechanics workspace. */
 @media (min-width:651px) {
   .qoin-shell > .topbar { justify-content:flex-start!important; }
   .qoin-shell .desktop-header-navigation { display:none!important; visibility:hidden!important; }
@@ -157,33 +157,33 @@
     overflow:hidden!important; padding:0!important;
   }
   .qoin-shell .qoin-home-lists { display:none!important; }
-  .qoin-shell .desktop-funspot-profile {
+  .qoin-shell .desktop-qoin-profile {
     display:flex!important; flex:0 0 220px!important; width:220px!important;
     min-width:220px!important; flex-direction:column!important;
     justify-content:space-between!important; padding:22px 16px!important;
     border-right:1px solid #E8EDF4!important; background:#FFFFFF!important;
   }
-  .qoin-shell .desktop-funspot-profile-top {
+  .qoin-shell .desktop-qoin-profile-top {
     display:flex!important; flex-direction:column!important; align-items:flex-start!important;
     gap:8px!important; min-width:0!important;
   }
-  .qoin-shell .desktop-funspot-avatar {
+  .qoin-shell .desktop-qoin-avatar {
     display:grid!important; width:48px!important; height:48px!important;
     overflow:hidden!important; place-items:center!important; border-radius:50%!important;
     background:#FFFFFF!important; color:#2563EB!important; font-size:18px!important;
     font-weight:800!important;
   }
-  .qoin-shell .desktop-funspot-avatar img { width:100%!important; height:100%!important; object-fit:cover!important; }
-  .qoin-shell .desktop-funspot-profile-top > strong { margin-top:5px!important; color:#1D4ED8!important; font-size:14px!important; }
-  .qoin-shell .desktop-funspot-profile-top > small { max-width:100%!important; overflow:hidden!important; color:#7B8494!important; font-size:10px!important; text-overflow:ellipsis!important; }
-  .qoin-shell .desktop-funspot-profile button,
-  .qoin-shell .desktop-funspot-profile-bottom button {
+  .qoin-shell .desktop-qoin-avatar img { width:100%!important; height:100%!important; object-fit:cover!important; }
+  .qoin-shell .desktop-qoin-profile-top > strong { margin-top:5px!important; color:#1D4ED8!important; font-size:14px!important; }
+  .qoin-shell .desktop-qoin-profile-top > small { max-width:100%!important; overflow:hidden!important; color:#7B8494!important; font-size:10px!important; text-overflow:ellipsis!important; }
+  .qoin-shell .desktop-qoin-profile button,
+  .qoin-shell .desktop-qoin-profile-bottom button {
     min-height:34px!important; padding:7px 9px!important; border:0!important;
     border-radius:8px!important; background:transparent!important;
     color:#7B8494!important; font-size:11px!important; text-align:left!important;
   }
-  .qoin-shell .desktop-funspot-profile button:hover { background:#FFFFFF!important; color:#2563EB!important; }
-  .qoin-shell .desktop-funspot-profile-bottom {
+  .qoin-shell .desktop-qoin-profile button:hover { background:#FFFFFF!important; color:#2563EB!important; }
+  .qoin-shell .desktop-qoin-profile-bottom {
     display:flex!important; flex-direction:column!important; align-items:stretch!important;
     gap:4px!important; padding-top:16px!important; border-top:1px solid #E8EDF4!important;
   }
@@ -235,12 +235,12 @@
   .qoin-shell .account-menu > button:nth-of-type(2) { display:none!important; }
 }
 @media (min-width:651px) and (max-width:900px) {
-  .qoin-shell .desktop-funspot-profile { flex-basis:180px!important; width:180px!important; min-width:180px!important; }
+  .qoin-shell .desktop-qoin-profile { flex-basis:180px!important; width:180px!important; min-width:180px!important; }
   .qoin-shell .desktop-archive-column { flex-basis:260px!important; width:260px!important; min-width:230px!important; }
   .qoin-shell .instrument-page-shell { left:440px!important; }
 }
 @media (max-width:650px) {
-  .qoin-shell .desktop-funspot-profile,
+  .qoin-shell .desktop-qoin-profile,
   .qoin-shell .desktop-archive-column,
   .qoin-shell .desktop-mechanics-dock { display:none!important; }
   .qoin-shell .desktop-header-navigation { display:none!important; }
