@@ -677,6 +677,10 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let available=Self::decimal(position,&["qty"]).ok_or_else(||ContractError::Broker("Alpaca position quantity missing".into()))?;
         if let Some(volume)=volume{
             if volume<=Decimal::ZERO||volume>available{return Err(ContractError::InvalidOrder("Alpaca close quantity exceeds the open position".into()));}
+            let spec=self.instrument_spec(owner_uid,account_id,position_id).await?;
+            if volume<spec.minimum_quantity || (volume/spec.quantity_step).floor()*spec.quantity_step!=volume {
+                return Err(ContractError::InvalidOrder("Alpaca close quantity violates the asset's minimum or fractional step".into()));
+            }
         }
         let entry_price=Self::decimal(position,&["avg_entry_price"])
             .ok_or_else(||ContractError::Broker("Alpaca close cannot be journaled without average entry price".into()))?;
