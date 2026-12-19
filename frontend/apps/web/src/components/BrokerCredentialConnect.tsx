@@ -51,8 +51,10 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
     setError("");
     try {
       await disconnectQoinBrokerAccount(brokerId, accountId);
-      const linked = await getQoinBrokerCredentialConnections();
-      setConnections(linked.connections.filter(item => item.status === "active"));
+      try {
+        const linked = await getQoinBrokerCredentialConnections();
+        setConnections(linked.connections.filter(item => item.status === "active"));
+      } catch { /* The successful connection remains valid if the metadata refresh is unavailable. */ }
       onConnected?.();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Broker credentials could not be revoked.");
