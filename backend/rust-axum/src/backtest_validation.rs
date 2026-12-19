@@ -1,5 +1,6 @@
 //! Leakage-resistant planning primitives for walk-forward and parameter-sweep runs.
 use serde::{Deserialize,Serialize};
+use mongodb::{bson::{doc, Document}, Collection};
 
 const MAX_FOLDS:usize=20;
 const MAX_SWEEP_TRIALS:usize=256;
@@ -138,12 +139,33 @@ pub(crate) struct WalkForwardExecutionResult{
 }
 /// Runs each planned fold with fresh or carried opaque learner state. The
 /// evaluator receives only fold timestamps, never the hold-out interval.
-pub(crate) fn execute_walk_forward<F>(plan:&WalkForwardPlan,mut evaluate:F)
+
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub(crate) struct WalkForwardFoldResult{
+ pub index:usize,pub train_start_ms:i64,pub train_end_ms:i64,
+ pub evaluate_start_ms:i64,pub evaluate_end_ms:i64,pub metrics:serde_json::Value,
+}
+#[derive(Debug,Clone,Serialize,Deserialize)]
+pub(crate) struct WalkForwardExecutionResult{
+ pub folds:Vec<WalkForwardFoldResult>,pub aggregate_metrics:serde_json::Value,
+ pub holdout_start_ms:i64,pub holdout_end_ms:i64,pub carry_state:bool,
+ pub live_promotion_allowed:bool,
+ #[serde(default)] pub learner_checkpoint:Vec<u8>,
+ #[serde(default)] pub holdout_metrics:Option<serde_json::Value>,
+}
+pub(crate) fn execute_walk_forward<F>(plan:&WalkForwardPlan,evaluate:F)
  ->Result<WalkForwardExecutionResult,String>
 where F:FnMut(&WalkForwardFold,&mut Vec<u8>)->Result<serde_json::Value,String>{
+ execute_walk_forward_with_progress(plan,evaluate,|_,_|{})
+}
+pub(crate) fn execute_walk_forward_with_progress<F,P>(
+ plan:&WalkForwardPlan,mut evaluate:F,mut progress:P,
+)->Result<WalkForwardExecutionResult,String>
+where F:FnMut(&WalkForwardFold,&mut Vec<u8>)->Result<serde_json::Value,String>,
+ P:FnMut(usize,usize){
  if plan.folds.is_empty(){return Err("walk-forward plan has no folds".into())}
  let mut checkpoint=Vec::new();let mut results=Vec::with_capacity(plan.folds.len());
- for fold in &plan.folds{
+ for (offset,fold) in plan.folds.iter().enumerate(){
   if !plan.carry_state{checkpoint.clear()}
   if fold.train.end_ms()>fold.evaluate_start_ms||fold.evaluate_end_ms>plan.holdout_start_ms{
    return Err("walk-forward leakage guard rejected fold execution".into())
@@ -153,9 +175,39 @@ where F:FnMut(&WalkForwardFold,&mut Vec<u8>)->Result<serde_json::Value,String>{
   results.push(WalkForwardFoldResult{index:fold.index,train_start_ms:fold.train.start_ms(),
    train_end_ms:fold.train.end_ms(),evaluate_start_ms:fold.evaluate_start_ms,
    evaluate_end_ms:fold.evaluate_end_ms,metrics});
+  progress(offset+1,plan.folds.len());
  }
- let aggregate=serde_json::json!({"fold_count":results.len(),"state_policy":if plan.carry_state{"carry"}else{"fresh"}});
+ let mut sums=std::collections::BTreeMap::<String,(f64,usize)>::new();
+ for fold in &results{if let Some(object)=fold.metrics.as_object(){for (key,value) in object{
+  if let Some(number)=value.as_f64().filter(|v|v.is_finite()){
+   let entry=sums.entry(key.clone()).or_insert((0.0,0));entry.0+=number;entry.1+=1;
+  }
+ }}}
+ let means=sums.into_iter().filter_map(|(key,(sum,count))|(count>0).then_some((key,serde_json::Value::from(sum/count as f64)))).collect::<serde_json::Map<_,_>>();
+ let aggregate=serde_json::json!({"fold_count":results.len(),"state_policy":if plan.carry_state{"carry"}else{"fresh"},"mean_metrics":means});
  Ok(WalkForwardExecutionResult{folds:results,aggregate_metrics:aggregate,
   holdout_start_ms:plan.holdout_start_ms,holdout_end_ms:plan.holdout_end_ms,
-  carry_state:plan.carry_state,live_promotion_allowed:false})
+  carry_state:plan.carry_state,live_promotion_allowed:false,learner_checkpoint:checkpoint,holdout_metrics:None})
+}
+pub(crate) async fn persist_walk_forward_result(
+ collection:&Collection<Document>,owner_uid:&str,run_id:&str,result:&WalkForwardExecutionResult,
+)->Result<(),String>{
+ if owner_uid.trim().is_empty()||run_id.trim().is_empty(){return Err("walk-forward persistence requires owner and run identity".into())}
+ let mut document=mongodb::bson::to_document(result).map_err(|e|format!("walk-forward serialization failed: {e}"))?;
+ document.insert("owner_uid",owner_uid);document.insert("run_id",run_id);document.insert("kind","walk_forward");
+ collection.update_one(doc!{"owner_uid":owner_uid,"run_id":run_id},
+  doc!{"$setOnInsert":document},Some(mongodb::options::UpdateOptions::builder().upsert(true).build()))
+  .await.map_err(|e|format!("walk-forward persistence failed: {e}"))?;
+ Ok(())
+}
+pub(crate) async fn persist_parameter_sweep(
+ collection:&Collection<Document>,owner_uid:&str,run_id:&str,result:&ParameterSweepResult,
+)->Result<(),String>{
+ if owner_uid.trim().is_empty()||run_id.trim().is_empty()||result.holdout_read{return Err("parameter sweep persistence identity or in-sample isolation is invalid".into())}
+ let mut document=mongodb::bson::to_document(result).map_err(|e|format!("parameter sweep serialization failed: {e}"))?;
+ document.insert("owner_uid",owner_uid);document.insert("run_id",run_id);document.insert("kind","parameter_sweep");
+ collection.update_one(doc!{"owner_uid":owner_uid,"run_id":run_id,"kind":"parameter_sweep"},
+  doc!{"$setOnInsert":document},Some(mongodb::options::UpdateOptions::builder().upsert(true).build()))
+  .await.map_err(|e|format!("parameter sweep persistence failed: {e}"))?;
+ Ok(())
 }
