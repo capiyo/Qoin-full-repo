@@ -1126,6 +1126,13 @@ fn owner_executed_state_paced_decision_filter(
     filter
 }
 
+fn owner_execution_recency_sort(owner_uid: &str) -> Document {
+    let mut sort = Document::new();
+    sort.insert(format!("owner_execution_updated_at_ms.{owner_uid}"), -1);
+    sort.insert("window_end_ms", -1);
+    sort
+}
+
 pub(crate) async fn get_algorithm_decision(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -1182,7 +1189,7 @@ pub(crate) async fn get_algorithm_decision(
             let executed_filter = owner_executed_state_paced_decision_filter(filter.clone(), &owner_uid);
             match s.state_paced_decisions.find_one(
                 executed_filter,
-                FindOneOptions::builder().sort(doc! {"execution_updated_at_ms": -1, "window_end_ms": -1}).build()
+                FindOneOptions::builder().sort(owner_execution_recency_sort(&owner_uid)).build()
             ).await {
                 Ok(Some(document)) => Ok(Some(document)),
                 Ok(None) => s.state_paced_decisions.find_one(
@@ -1336,6 +1343,13 @@ mod decision_execution_attempt_view_tests {
         let filter = super::owner_executed_state_paced_decision_filter(base, "owner-a");
         assert_eq!(filter.get_str("symbol").unwrap(), "BTCUSDT");
         assert_eq!(filter.get_str("execution_attempts.owner_uid").unwrap(), "owner-a");
+    }
+
+    #[test]
+    fn live_mechanics_sorts_by_the_authenticated_owners_execution_timestamp() {
+        let sort = super::owner_execution_recency_sort("owner-a");
+        assert_eq!(sort.get_i32("owner_execution_updated_at_ms.owner-a").unwrap(), -1);
+        assert_eq!(sort.get_i32("window_end_ms").unwrap(), -1);
     }
 
     #[test]
