@@ -1523,13 +1523,11 @@ pub(crate) async fn run(){
                 .expect("Binance Spot adapter registration must be unique");
         }
     }
-    if crate::providers::is_configured("binance_usdm", &broker_environment) {
-        let adapter = crate::providers::binance_usdm::broker_adapter::BinanceUsdmBrokerAdapter::new(
-            db.clone(), broker_environment.clone()
-        ).expect("configured Binance USD-M adapter must initialize");
-        broker_registry.register(Arc::new(adapter))
-            .expect("Binance USD-M adapter registration must be unique");
-    }
+    let binance_usdm_adapter = crate::providers::binance_usdm::broker_adapter::BinanceUsdmBrokerAdapter::new_registry(
+        db.clone(), broker_environment.clone()
+    ).expect("Binance USD-M registry adapter must initialize");
+    broker_registry.register(Arc::new(binance_usdm_adapter))
+        .expect("Binance USD-M adapter registration must be unique");
     if crate::providers::is_configured("ig", &broker_environment) {
         broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
             db.clone(), http_client.clone()
