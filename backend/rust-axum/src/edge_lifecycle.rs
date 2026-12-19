@@ -155,6 +155,7 @@ impl EdgeLifecycleState {
         let strength = decision.score.abs().clamp(0.0, 1.0);
         if matches!(decision.action.as_str(), "buy" | "sell") && decision.action != self.direction {
             self.invalidated_at_ms = Some(snapshot.event_time_cutoff_ms);
+            self.record_terminal_scale_outcomes(snapshot.event_time_cutoff_ms)?;
             self.transition("INVALIDATED", snapshot.event_time_cutoff_ms, "directional relationship reversed");
             self.last_event_time_ms = snapshot.event_time_cutoff_ms;
             return Ok(());
@@ -177,8 +178,14 @@ impl EdgeLifecycleState {
         self.maturity = decision.temporal.opportunity_maturity.clamp(0.0, 1.0);
         self.estimated_remaining_validity_windows = decision.temporal.edge_validity_horizon_windows;
         self.dominant_scale = self.scales.iter()
-            .max_by(|a,b| (a.confidence * a.maturity * a.relationship_stability)
-                .total_cmp(&(b.confidence * b.maturity * b.relationship_stability)))
+            .max_by(|a,b| {
+                let score = |scale: &TemporalScaleLearner| {
+                    let outcome_quality = (scale.successful_outcomes as f64 + 1.0)
+                        / (scale.completed_outcomes as f64 + 2.0);
+                    scale.confidence * scale.maturity * scale.relationship_stability * outcome_quality
+                };
+                score(a).total_cmp(&score(b))
+            })
             .map(|scale| scale.name.clone()).unwrap_or_else(|| "developing".into());
         let confident_scales = self.scales.iter().filter(|scale|
             scale.confidence >= 0.2 && scale.strength_mean.abs() >= 0.1).collect::<Vec<_>>();
@@ -211,10 +218,23 @@ impl EdgeLifecycleState {
         } else if self.scales.iter().map(|scale| scale.observations).max().unwrap_or(0) >= 2 {
             "DEVELOPING"
         } else { "DETECTED" };
+        if next == "EXPIRED" {
+            self.record_terminal_scale_outcomes(snapshot.event_time_cutoff_ms)?;
+        }
         self.transition(next, snapshot.event_time_cutoff_ms,
             if next == "EXPIRED" { "observed edge-strength decay crossed lifecycle invalidation boundary" }
             else { "completed-window evidence advanced edge lifecycle" });
         self.last_event_time_ms = snapshot.event_time_cutoff_ms;
+        Ok(())
+    }
+
+    fn record_terminal_scale_outcomes(&mut self, available_at_ms: i64) -> Result<(), &'static str> {
+        let timely = self.decision_eligible_at_ms.is_some_and(|eligible|
+            self.first_deterioration_at_ms.is_none_or(|deteriorated| eligible <= deteriorated));
+        let decision_time = self.decision_eligible_at_ms.unwrap_or(self.first_detectable_at_ms);
+        for scale in &mut self.scales {
+            scale.record_outcome(timely, available_at_ms, decision_time)?;
+        }
         Ok(())
     }
 
