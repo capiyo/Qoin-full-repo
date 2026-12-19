@@ -683,6 +683,25 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    #[ignore = "requires QOIN_TEST_MONGODB_URI; uses only the local MongoDB idempotency journal and never contacts Alpaca"]
+    async fn unknown_close_reservation_survives_adapter_restart_and_blocks_resubmit() {
+        let uri=std::env::var("QOIN_TEST_MONGODB_URI").expect("test MongoDB URI");
+        let client=mongodb::Client::with_uri_str(&uri).await.unwrap();
+        let database=client.database("qoin_alpaca_idempotency_test");
+        let adapter=AlpacaBrokerAdapter::new(database.clone());
+        adapter.reserve_operation("owner-1","account-1","qoin-close-unknown","position_close").await.unwrap();
+        drop(adapter);
+
+        let restarted=AlpacaBrokerAdapter::new(database.clone());
+        let result=restarted.reserve_operation("owner-1","account-1","qoin-close-unknown","position_close").await;
+        assert!(matches!(result,Err(ContractError::ExistingOrder(_))));
+        database.collection::<Document>("broker_operations").delete_many(doc!{
+            "owner_uid":"owner-1","broker_id":"alpaca","account_id":"account-1",
+            "idempotency_key":"qoin-close-unknown"
+        },None).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn mock_server_receives_owner_scoped_alpaca_headers_and_account_path() {
         use tokio::{io::{AsyncReadExt,AsyncWriteExt},net::TcpListener};
         let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
