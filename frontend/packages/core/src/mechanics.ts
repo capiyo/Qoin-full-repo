@@ -141,6 +141,14 @@ function deterministicPositions(names: string[]): Map<string, MechanicsPoint> {
   return result;
 }
 
+/** Display measurement for a variable: its absolute attended value capped to the range 0..1. Direction is shown separately. */
+export function mechanicsMeasure(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(1, Math.max(0, Math.abs(value))) : null;
+}
+export function formatMechanicsMeasure(measure: number | null | undefined): string {
+  return typeof measure === "number" && Number.isFinite(measure) ? Math.min(1, Math.max(0, measure)).toFixed(2) : "–";
+}
+
 export function buildMechanicsFrame(input: QoinVectorDecision | null, marketProfile?: QoinMarketProfile): MechanicsFrame {
   if (!input && !marketProfile) return { vectors: [], wires: [] };
   const decision = (input ?? {}) as MechanicsDecision;
