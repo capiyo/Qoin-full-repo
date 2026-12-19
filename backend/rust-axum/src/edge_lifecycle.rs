@@ -226,17 +226,14 @@ impl EdgeLifecycleState {
 
 pub fn relationship_fingerprint(decision: &AdaptiveMechanicsDecision) -> String {
     let mut canonical = decision.schema_fingerprint.clone();
-    for (name, value) in decision.feature_names.iter().zip(&decision.feature_values) {
-        let vector_class = match value {
-            Some(value) if *value >= 0.5 => 1,
-            Some(value) if *value <= -0.5 => -1,
-            _ => 0,
-        };
-        canonical.push_str(&format!("|{name}:{vector_class}"));
-    }
-    for value in &decision.attended_features {
-        let vector_class = if *value >= 0.5 { 1 } else if *value <= -0.5 { -1 } else { 0 };
-        canonical.push_str(&format!("|attended:{vector_class}"));
+    // Attention and learned relationship topology form the stable QoinVector
+    // relationship signature; instantaneous feature coordinates remain temporal
+    // observations and are allowed to move without manufacturing a new edge.
+    for row in &decision.attention {
+        for weight in row {
+            let attention_class = if *weight >= 0.35 { 1 } else if *weight <= 0.05 { -1 } else { 0 };
+            canonical.push_str(&format!("|attention:{attention_class}"));
+        }
     }
     for row in &decision.learned_relationships {
         for value in row {
