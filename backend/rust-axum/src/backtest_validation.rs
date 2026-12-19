@@ -134,11 +134,13 @@ mod tests{
 pub(crate) struct WalkForwardFoldResult{
  pub index:usize,pub train_start_ms:i64,pub train_end_ms:i64,
  pub evaluate_start_ms:i64,pub evaluate_end_ms:i64,pub metrics:serde_json::Value,
+ #[serde(default)]pub learner_checkpoint:Option<Vec<u8>>,
 }
 #[derive(Debug,Clone,Serialize,Deserialize)]
 pub(crate) struct WalkForwardExecutionResult{
  pub folds:Vec<WalkForwardFoldResult>,pub aggregate_metrics:serde_json::Value,
  pub holdout_start_ms:i64,pub holdout_end_ms:i64,pub carry_state:bool,
+ #[serde(default)]pub learner_checkpoint:Option<Vec<u8>>,
  pub live_promotion_allowed:bool,
  #[serde(default)] pub learner_checkpoint:Vec<u8>,
  #[serde(default)] pub holdout_metrics:Option<serde_json::Value>,
@@ -162,9 +164,10 @@ where F:FnMut(&WalkForwardFold,&mut Vec<u8>)->Result<serde_json::Value,String>,
   }
   let metrics=evaluate(fold,&mut checkpoint)?;
   if !metrics.is_object(){return Err("walk-forward evaluator must return a metrics object".into())}
+  let fold_checkpoint=(!checkpoint.is_empty()).then(||checkpoint.clone());
   results.push(WalkForwardFoldResult{index:fold.index,train_start_ms:fold.train.start_ms(),
    train_end_ms:fold.train.end_ms(),evaluate_start_ms:fold.evaluate_start_ms,
-   evaluate_end_ms:fold.evaluate_end_ms,metrics});
+   evaluate_end_ms:fold.evaluate_end_ms,metrics,learner_checkpoint:fold_checkpoint});
   progress(offset+1,plan.folds.len());
  }
  let mut sums=std::collections::BTreeMap::<String,(f64,usize)>::new();
@@ -374,9 +377,10 @@ pub(crate) async fn run_walk_forward(
  let mut completed=0usize;
  let result=match execute_walk_forward(&plan,|fold,checkpoint|{
   let payload=fold_payloads.get(fold.index).ok_or("provider replay fold result is missing")?;
+  if !plan.carry_state||fold.index+1==plan.folds.len(){
   if let Some(snapshot)=payload.get("adaptive_learning_snapshot"){
    *checkpoint=serde_json::to_vec(snapshot).map_err(|e|format!("adaptive checkpoint serialization failed: {e}"))?;
-  }
+  }}
   fold_metrics.get(fold.index).cloned().ok_or("persisted fold metrics are missing".into())
  }){
   Ok(mut result)=>{result.holdout_metrics=Some(holdout);result},
@@ -583,5 +587,33 @@ mod validation_job_scope_tests{
   assert!(!valid_job_id(""));
   assert!(!valid_job_id("../other-owner"));
   assert!(!valid_job_id(&"x".repeat(161)));
+ }
+}
+
+#[cfg(test)]
+mod walk_forward_checkpoint_tests{
+ use super::*;
+ #[test]
+ fn fresh_folds_persist_independent_serialized_learner_checkpoints(){
+  let plan=WalkForwardPlan::build(&WalkForwardConfig{from_ms:1_000,to_ms:100_000,train_ms:20_000,
+   evaluate_ms:10_000,step_ms:10_000,holdout_ms:10_000,folds:3,carry_state:false}).unwrap();
+  let result=execute_walk_forward(&plan,|fold,checkpoint|{
+   checkpoint.extend_from_slice(format!("checkpoint-{}",fold.index).as_bytes());
+   Ok(serde_json::json!({"score":fold.index as f64}))
+  }).unwrap();
+  assert!(result.folds.iter().all(|fold|fold.learner_checkpoint.is_some()));
+  assert_ne!(result.folds[0].learner_checkpoint,result.folds[1].learner_checkpoint);
+  assert_eq!(result.learner_checkpoint,result.folds.last().unwrap().learner_checkpoint);
+ }
+ #[test]
+ fn carry_mode_retains_a_single_serialized_checkpoint_across_folds(){
+  let plan=WalkForwardPlan::build(&WalkForwardConfig{from_ms:1_000,to_ms:100_000,train_ms:20_000,
+   evaluate_ms:10_000,step_ms:10_000,holdout_ms:10_000,folds:3,carry_state:true}).unwrap();
+  let result=execute_walk_forward(&plan,|fold,checkpoint|{
+   checkpoint.extend_from_slice(format!("fold-{}",fold.index).as_bytes());
+   Ok(serde_json::json!({"score":1.0}))
+  }).unwrap();
+  assert!(result.folds.iter().all(|fold|fold.learner_checkpoint.is_some()));
+  assert_eq!(result.learner_checkpoint,result.folds.last().unwrap().learner_checkpoint);
  }
 }
