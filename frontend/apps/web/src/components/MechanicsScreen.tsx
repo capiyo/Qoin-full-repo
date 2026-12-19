@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -31,7 +31,7 @@ type Props = {
   replayFrames?: QoinReplayFrame[];
   onBack: () => void;
   onSwitchMode?: (mode: "live" | "backtest") => void;
-  onOpenBacktestMechanics?: (result: QoinStatePacedBacktestResult) => void;
+  onOpenBacktestMechanics?: (result: QoinStatePacedBacktestResult & { execution?: QoinStatePacedExecutionSummary }) => void;
   showBacktestsPane?: boolean;
 };
 type Vec3 = [number, number, number];
@@ -533,7 +533,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   </div>;
 }
 
-function PersistentBacktestsPane({ onOpenMechanics }: { onOpenMechanics?: (result: QoinStatePacedBacktestResult) => void }) {
+function PersistentBacktestsPane({ onOpenMechanics }: { onOpenMechanics?: (result: QoinStatePacedBacktestResult & { execution?: QoinStatePacedExecutionSummary }) => void }) {
   const [sessions, setSessions] = useState<QoinBacktestSession[]>([]);
   const [loadError, setLoadError] = useState("");
   const [clockNow, setClockNow] = useState(() => Date.now());
