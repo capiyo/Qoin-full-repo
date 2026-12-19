@@ -2660,3 +2660,18 @@ mod next_window_label_tests {
         assert_eq!(decisions[0].realized_next_window_direction,None);
     }
 }
+
+pub(crate) fn slice_events_for_fold(events:&[MarketEvent],from_ms:i64,to_ms:i64)->Result<Vec<MarketEvent>,String>{
+ if from_ms<=0||to_ms<=from_ms{return Err("fold event range must be positive and non-empty".into())}
+ if events.windows(2).any(|pair|(pair[1].ts_ms,pair[1].event_id.as_str())<=(pair[0].ts_ms,pair[0].event_id.as_str())){
+  return Err("fold source events must be strictly ordered by timestamp and event ID".into())
+ }
+ Ok(events.iter().filter(|event|event.ts_ms>=from_ms&&event.ts_ms<to_ms).cloned().collect())
+}
+#[cfg(test)]
+mod fold_event_slice_tests{
+ use super::*;
+ fn event(id:&str,ts:i64)->MarketEvent{MarketEvent{event_id:id.into(),venue:"test".into(),symbol:"EURUSD".into(),event_type:"trade".into(),ts_ms:ts,price:Some(1.0),size:Some(1.0),side:Some("buy".into()),bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,open_interest:None,liquidation_side:None}}
+ #[test]fn fold_slice_is_half_open_and_excludes_future_events(){let events=vec![event("a",100),event("b",200),event("c",300),event("d",400)];let slice=slice_events_for_fold(&events,200,400).unwrap();assert_eq!(slice.iter().map(|e|e.event_id.as_str()).collect::<Vec<_>>(),vec!["b","c"]);assert!(slice.iter().all(|e|e.ts_ms<400));}
+ #[test]fn fold_slice_rejects_invalid_ranges_and_unordered_input(){assert!(slice_events_for_fold(&[event("a",200),event("b",100)],100,300).is_err());assert!(slice_events_for_fold(&[],300,300).is_err());}
+}
