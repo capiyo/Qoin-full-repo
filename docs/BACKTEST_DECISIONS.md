@@ -42,6 +42,8 @@ The parameter-sweep endpoint executes bounded provider-backed fee-sensitivity tr
 
 Owner-scoped run summary, equity, trade, decision-range, and single-decision endpoints are registered in Axum. Equity uses a timestamp/index cursor; trades and decisions use timestamp/record-ID cursors. Drogon proxies the routes and forwards cursor/limit query parameters. Reads return derived run metrics, fills, or persisted decisions only, never raw market events or future windows.
 
-The results panel renders the pressure-share reliability chart and Brier score with an explicit uncalibrated pressure-share label. Walk-forward rows distinguish in-sample training from out-of-sample evaluation; parameter-sweep results are labeled in-sample-only. The UI consumes backend results and does not recompute engine output.
+The results panel renders the pressure-share reliability chart and Brier score with an explicit uncalibrated pressure-share label. Walk-forward rows distinguish in-sample training from out-of-sample evaluation; parameter-sweep results are labeled in-sample-only. The UI consumes backend results and does not recompute engine output. The browser UI's fill sorting, sort-direction toggle, selected-decision callback, walk-forward range validation, and fee-sensitivity input validation are extracted into `backtestUiModel.mjs`; Node built-in interaction-behavior tests cover those paths without adding a test framework dependency.
+
+Mongo persistence helpers accept concrete MongoDB Collection handles; no fake database/repository abstraction exists in this repository, so fake-database replay/sweep persistence tests remain a gap rather than a fabricated mock.
 
 No build, test, lint, format, or typecheck commands were run for this work. Source tests are present but were not executed. Live order submission remains disabled.
