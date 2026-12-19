@@ -1931,6 +1931,20 @@ pub(crate) async fn dispatch_state_paced_order(
         return (StatusCode::LOCKED, Json(serde_json::json!({"error":reason,"dispatch_started":false}))).into_response();
     }
     let response = handlers::submit_live_order_for_owner(state.clone(), owner_uid.clone(), submission.clone()).await.into_response();
+    let response_status = response.status();
+    let (response_parts, response_body) = response.into_parts();
+    let response_bytes = axum::body::to_bytes(response_body, 1_048_576).await.unwrap_or_default();
+    let audit_payload: serde_json::Value = serde_json::from_slice(&response_bytes).unwrap_or(serde_json::Value::Null);
+    let audit_status = if response_status.is_success() { "submitted" }
+        else if audit_payload.get("reconciliation_required").and_then(serde_json::Value::as_bool) == Some(true) { "reconciliation_required" }
+        else { "rejected" };
+    let audit_reason = audit_payload.get("error").and_then(serde_json::Value::as_str);
+    crate::scanner_worker::record_state_paced_execution(
+        &state, &owner_uid, &submission.decision_id, &submission.broker_id,
+        &submission.order.account_id, audit_status, audit_reason,
+        Some(&submission.order.client_order_id), chrono::Utc::now().timestamp_millis(), &audit_payload,
+    ).await;
+    let response = Response::from_parts(response_parts, axum::body::Body::from(response_bytes));
     let approval_status = if response.status().is_success() { "dispatch_accepted" } else { "execution_blocked" };
     if let Err(error) = approval_collection.update_one(
         doc! { "owner_uid": &owner_uid, "client_order_id": &submission.order.client_order_id },
