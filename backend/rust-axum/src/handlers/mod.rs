@@ -4628,6 +4628,8 @@ pub(crate) async fn ingest(
                                                                 event.ts_ms,
                                                                 previous.maximum_strength,
                                                                 if edge_state.superseded_transition.is_some() { 1.0 } else { edge_state.decay_progression },
+                                                                previous.decision_eligible_at_ms,
+                                                                previous.first_deterioration_at_ms,
                                                             ) {
                                                                 tracing::error!(error, instrument_id=%definition.instrument_id,
                                                                     "causal temporal outcome calibration rejected edge completion");
