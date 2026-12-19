@@ -71,7 +71,7 @@ try {
     Write-Host "Package ID: $PackageId"
     Write-Host "Signing alias: $KeyAlias"
     Write-Host "APK destination: $FinalApk"
-    Write-Host "Qoin Android package identity is independent from Future: $PackageId" -ForegroundColor DarkGray
+    Write-Host "Preserving shared Funzy/Future Firebase Android identity: $PackageId" -ForegroundColor DarkGray
 
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
     $SdkRoot = $env:ANDROID_SDK_ROOT
