@@ -715,6 +715,37 @@ mod tests {
         assert!(request.to_ascii_lowercase().contains("apca-api-secret-key: api-secret"));
     }
 
+    #[tokio::test]
+    async fn mock_server_reconciles_alpaca_order_by_client_order_id() {
+        use tokio::{io::{AsyncReadExt,AsyncWriteExt},net::TcpListener};
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address=listener.local_addr().unwrap();
+        let server=tokio::spawn(async move{
+            let (mut socket,_)=listener.accept().await.unwrap();
+            let mut buffer=[0u8;4096];
+            let read=socket.read(&mut buffer).await.unwrap();
+            let request=String::from_utf8_lossy(&buffer[..read]).into_owned();
+            let body=r#"{"id":"order-123","client_order_id":"qoin-client-2","status":"filled"}"#;
+            let response=format!("HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",body.len(),body);
+            socket.write_all(response.as_bytes()).await.unwrap();
+            request
+        });
+        let credentials=BrokerEnvironment::from_user_api_credentials(
+            "alpaca","api-key".into(),"api-secret".into(),"alpaca-account".into()
+        ).unwrap();
+        let session=AlpacaSession{
+            http:reqwest::Client::new(),credentials,
+            base_url:Box::leak(format!("http://{address}").into_boxed_str()),
+            data_url:"http://unused",environment:"paper".into(),
+        };
+        let database=mongodb::Client::with_uri_str("mongodb://127.0.0.1:1").await.unwrap().database("qoin-test");
+        let adapter=AlpacaBrokerAdapter::new(database);
+        let order=adapter.order_by_client_id(&session,"qoin-client-2").await.unwrap().unwrap();
+        assert_eq!(order["id"],"order-123");
+        let request=server.await.unwrap();
+        assert!(request.starts_with("GET /v2/orders:by_client_order_id?client_order_id=qoin-client-2"));
+    }
+
     #[test]
     fn market_entry_is_an_oto_with_client_order_id_and_native_stop() {
         let order=NormalizedOrder{
