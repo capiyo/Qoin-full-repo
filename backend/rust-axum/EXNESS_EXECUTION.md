@@ -4,7 +4,7 @@ Qoin keeps the broker-neutral order, instrument, quote, risk and execution contr
 
 ## Per-user connection and server configuration
 
-Exness is registered as a provider-neutral execution adapter. Each signed-in Funspot user connects one or more Exness platform accounts through the encrypted connection flow documented in `docs/BROKER_CREDENTIAL_ENCRYPTION.md`. Each account must pass live Exness API authentication and instrument discovery before its encrypted envelope is marked active. The adapter loads credentials only for the authenticated owner and selected account; it does not use a shared Exness account allowlist for these connections.
+Exness is registered as a provider-neutral execution adapter. Each signed-in Qoin user connects one or more Exness platform accounts through the encrypted connection flow documented in `docs/BROKER_CREDENTIAL_ENCRYPTION.md`. Each account must pass live Exness API authentication and instrument discovery before its encrypted envelope is marked active. The adapter loads credentials only for the authenticated owner and selected account; it does not use a shared Exness account allowlist for these connections.
 
 Configure `QOIN_CREDENTIAL_SEAL_PRIVATE_KEY_PEM` on the Axum service. The RSA private key is used only to decrypt browser-encrypted credential envelopes. Do not commit it or expose it to the frontend.
 
@@ -18,7 +18,7 @@ The authenticated endpoint `POST /internal/brokers/exness/transfers` creates an 
 
 Exness reports `processing`, `done`, or `rejected`. A 201 response only means the transfer was created; it is not proof that funds arrived. Qoin records a destination balance check only after Exness reports `done`. Exness internal transfers are irreversible through the API and the API supports only Exness-platform accounts. MT4/MT5 source or destination accounts are not supported.
 
-This is an Exness-to-Exness wallet/account transfer. It does **not** withdraw from the Funspot M-Pesa wallet or deposit money into Exness from M-Pesa. The user must fund the Exness wallet through an Exness-approved payment method in the Exness Personal Area first. The Exness Payments API host and an API key with the `Internal transfers` scope are required. The current connector still reads operator-provisioned server environment credentials; it does not yet provide per-user credential entry or email-based broker authentication.
+This is an Exness-to-Exness wallet/account transfer. It does **not** withdraw from the Qoin M-Pesa wallet or deposit money into Exness from M-Pesa. The user must fund the Exness wallet through an Exness-approved payment method in the Exness Personal Area first. The Exness Payments API host and an API key with the `Internal transfers` scope are required. The current connector still reads operator-provisioned server environment credentials; it does not yet provide per-user credential entry or email-based broker authentication.
 
 **This internal-transfer route is not a Qoin-wallet funding rail.** It must not create or imply a `broker_funding_transfers` record with `source: "qoin_wallet"`. The live-order handler independently requires a broker funding record for the exact owner, broker and account, with confirmed status, verified broker balance and completed reconciliation. Until a supported broker deposit rail can prove the Qoin-wallet debit, exact provider deposit, destination account and resulting balance, that gate remains closed. Do not manually set the reconciliation flags or treat an Exness internal transfer as a Qoin-wallet deposit.
 
