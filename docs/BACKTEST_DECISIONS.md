@@ -28,7 +28,9 @@ The Decimal execution simulator contains explicit fee, spread, slippage, latency
 
 Provider-specific regression fixtures have been added for Alpaca equity, Exness FX lots, Binance USD-M linear contracts, Binance Spot and Binance COIN-M inverse contracts. Each fixture asserts a known fill price/quantity, taker fee and forced stop-out using the shared Decimal simulator. These are simulator-profile tests; they do not prove that a provider HTTP replay handler invokes the simulator.
 
-Provider handler integration remains incomplete: all five historical routes still call their legacy replay wrappers. Each handler must be migrated independently, in the requested order, before Item 4 can be checked. The COIN-M migration must preserve the inverse coin-denominated model described above.
+Provider handler integration is in progress in the requested order. Alpaca now constructs an equity InstrumentSpec and calls `replay_with_decimal_provider_execution`, which routes the engine's BUY/SELL/CLOSE decisions into `simulate_provider_execution`, applies the NYSE regular-session calendar, and persists the USD instrument and Decimal assumptions in the run configuration. Alpaca bars contain no bid/ask, so the execution spread assumption is explicitly zero rather than inferred; requested slippage and market-impact basis points are combined into the simulator's adverse slippage term. The current Alpaca fee is the request's configured fee assumption (default 10 bps), not an asserted Alpaca commission schedule. Alpaca's Decimal migration therefore still needs a provider-specific verified fee model and adapter-level regression test.
+
+Exness, Binance USD-M, Binance Spot and Binance COIN-M remain on their legacy wrappers and are not yet migrated. Their provider fee, spread, slippage, latency, tick/lot, leverage, maintenance-margin, stop-out and session/calendar inputs must be sourced from verified provider metadata or fail closed. Item 4 remains unchecked until all five routes invoke the shared simulator. COIN-M must use the inverse model with coin-denominated notional, margin, fees and PnL as described above.
 
 ## Walk-forward, hold-out, and sweep
 
