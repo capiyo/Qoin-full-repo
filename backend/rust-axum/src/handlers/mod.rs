@@ -1091,57 +1091,117 @@ fn state_paced_decision_payload(
     Ok(payload)
 }
 
-pub(crate) async fn get_algorithm_decision(State(s): State<AppState>, headers: HeaderMap, Query(query): Query<SymbolQuery>) -> impl IntoResponse {
-    let owner_uid=match qoin_uid_from_headers(s.identity_verifier.as_ref(),&headers).await {
-        Ok(uid)=>uid,Err(status)=>return(status,Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+#[derive(Debug, Deserialize)]
+pub(crate) struct AlgorithmDecisionQuery {
+    pub symbol: Option<String>,
+    pub venue: Option<String>,
+    pub decision_id: Option<String>,
+}
+
+pub(crate) async fn get_algorithm_decision(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AlgorithmDecisionQuery>,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
-    let symbol=query.symbol.unwrap_or_else(||"BTCUSDT".into()).trim().to_ascii_uppercase();
-    if symbol.is_empty() || symbol.len()>96 { return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid instrument symbol"}))); }
-    let mut selection=match s.algorithm_selections.find_one(doc!{"owner_uid":&owner_uid,"symbol":&symbol},None).await {
-        Ok(Some(d))=>StoredAlgorithmSelection{symbol:symbol.clone(),algorithm_id:d.get_str("algorithm_id").unwrap_or("qoin-vector-baseline").into(),version:d.get_str("version").unwrap_or("edge-map-v1").into(),selected_at_ms:d.get_i64("selected_at_ms").unwrap_or(0)},
-        Ok(None)=>default_algorithm_selection(&symbol),
-        Err(error)=>{tracing::error!(error=%error,"algorithm selection read failed");return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"algorithm selection unavailable"})));}
+    let symbol = query.symbol.unwrap_or_else(|| "BTCUSDT".into()).trim().to_ascii_uppercase();
+    if symbol.is_empty() || symbol.len() > 96 {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid instrument symbol"})));
+    }
+    if query.decision_id.as_ref().is_some_and(|id| id.trim().is_empty() || id.len() > 128) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid decision_id"})));
+    }
+    let mut selection = match s.algorithm_selections.find_one(
+        doc! {"owner_uid": &owner_uid, "symbol": &symbol}, None
+    ).await {
+        Ok(Some(d)) => StoredAlgorithmSelection {
+            symbol: symbol.clone(),
+            algorithm_id: d.get_str("algorithm_id").unwrap_or("qoin-vector-baseline").into(),
+            version: d.get_str("version").unwrap_or("edge-map-v1").into(),
+            selected_at_ms: d.get_i64("selected_at_ms").unwrap_or(0),
+        },
+        Ok(None) => default_algorithm_selection(&symbol),
+        Err(error) => {
+            tracing::error!(error=%error, "algorithm selection read failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"algorithm selection unavailable"})));
+        }
     };
-    if selection.algorithm_id=="qoin-flow-momentum" { selection=default_algorithm_selection(&symbol); }
-    let mut venue_filter=doc!{"symbol":&symbol}; if let Some(venue)=query.venue.as_deref(){venue_filter.insert("venue",venue);}
-    if selection.algorithm_id=="qoin-vector-baseline" {
-        if selection.version!="edge-map-v1" {
-            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"the pinned V1 vector algorithm version is no longer active","current_version":"edge-map-v1"})));
+    if selection.algorithm_id == "qoin-flow-momentum" {
+        selection = default_algorithm_selection(&symbol);
+    }
+    if selection.algorithm_id == "qoin-vector-baseline" {
+        if selection.version != "edge-map-v1" {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"the pinned V1 vector algorithm version is no longer active",
+                "current_version":"edge-map-v1"
+            })));
+        }
+        // The scanner and live Mechanics read the same owner-scoped immutable
+        // state_paced_decisions record. A caller may pin decision_id to prevent
+        // a newer scanner window from silently replacing the vector on screen.
+        let mut filter = doc! {
+            "owner_uid": &owner_uid,
+            "symbol": &symbol,
+            "strategy_key": "qoin-vector-baseline"
+        };
+        if let Some(venue) = query.venue.as_deref().filter(|value| !value.trim().is_empty()) {
+            filter.insert("venue", venue);
+        }
+        if let Some(decision_id) = query.decision_id.as_deref() {
+            filter.insert("decision_id", decision_id);
         }
         return match s.state_paced_decisions.find_one(
-            {let mut filter=venue_filter.clone();filter.insert("strategy_key","qoin-vector-baseline");filter},
-            FindOneOptions::builder().sort(doc!{"window_end_ms":-1,"created_at_ms":-1}).build()
+            filter,
+            FindOneOptions::builder().sort(doc! {"window_end_ms": -1, "created_at_ms": -1}).build()
         ).await {
-            Ok(Some(document)) => match state_paced_decision_payload(
-                document, &selection.algorithm_id, &selection.version
-            ) {
-                Ok(value) => (StatusCode::OK, Json(value)),
-                Err(error) => {
-                    tracing::error!(error=%error,symbol=%symbol,"state-paced decision response conversion failed");
-                    (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"state-paced decision could not be decoded"})))
+            Ok(Some(document)) => {
+                let authoritative_id = document.get_str("decision_id").unwrap_or_default().to_owned();
+                match state_paced_decision_payload(document, &selection.algorithm_id, &selection.version) {
+                    Ok(mut value) => {
+                        if let Some(object) = value.as_object_mut() {
+                            object.insert("decision_id".into(), serde_json::json!(authoritative_id));
+                            object.insert("owner_uid".into(), serde_json::json!(owner_uid));
+                        }
+                        (StatusCode::OK, Json(value))
+                    }
+                    Err(error) => {
+                        tracing::error!(error=%error, symbol=%symbol, "state-paced decision response conversion failed");
+                        (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"state-paced decision could not be decoded"})))
+                    }
                 }
-            },
-            Ok(None)=>(StatusCode::OK,Json(serde_json::json!({
-                "symbol":symbol,"venue":query.venue,"strategy_key":"qoin-vector-baseline",
-                "model_version":"qoin-state-paced-v1","selected_algorithm_id":selection.algorithm_id,
-                "selected_algorithm_version":selection.version,"decision":"WAIT","action":"wait",
-                "reason":"No state-paced window decision is available yet.",
-                "state_paced_authoritative":true,"decision_authority":"state_paced_live",
-                "research_only":false,"live_decision_authority":true,
-                "execution_authorized":false,"orders_authorized":false
+            }
+            Ok(None) if query.decision_id.is_some() => (StatusCode::NOT_FOUND, Json(serde_json::json!({
+                "error":"the requested authoritative state-paced decision was not found for this owner and instrument",
+                "decision_id":query.decision_id
             }))),
-            Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"state-paced decision storage unavailable"})))
+            Ok(None) => (StatusCode::OK, Json(serde_json::json!({
+                "symbol":symbol, "venue":query.venue, "decision_id":serde_json::Value::Null,
+                "strategy_key":"qoin-vector-baseline", "model_version":"qoin-state-paced-v1",
+                "selected_algorithm_id":selection.algorithm_id,
+                "selected_algorithm_version":selection.version, "decision":"WAIT", "action":"wait",
+                "reason":"No state-paced window decision is available yet.",
+                "state_paced_authoritative":true, "decision_authority":"state_paced_live",
+                "research_only":false, "live_decision_authority":true,
+                "execution_authorized":false, "orders_authorized":false
+            }))),
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, symbol=%symbol, "authoritative state-paced decision lookup failed");
+                (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"state-paced decision storage unavailable"})))
+            }
         };
     }
-    if selection.algorithm_id=="qoin-measure-ledger-v2" && selection.version=="measure-ledger-v2" {
-        return (StatusCode::GONE,Json(serde_json::json!({
+    if selection.algorithm_id == "qoin-measure-ledger-v2" && selection.version == "measure-ledger-v2" {
+        return (StatusCode::GONE, Json(serde_json::json!({
             "error":"qoin-measure-ledger-v2 is disabled until it is connected to a live bounded memory source",
             "algorithm_id":selection.algorithm_id,
             "suggested_algorithm_id":"qoin-vector-baseline",
             "reason":"the legacy raw market-event writer is retired"
         })));
     }
-    (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"selected algorithm is not executable"})))
+    (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"selected algorithm is not executable"})))
 }
 
 pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
