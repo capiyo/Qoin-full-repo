@@ -539,7 +539,7 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
             cumulative=cumulative.checked_add(quantity).ok_or_else(||ContractError::Broker("Alpaca cumulative fill overflow".into()))?;
             let execution_id=Self::text(&activity,&["id"]).ok_or_else(||ContractError::Broker("Alpaca fill activity omitted execution ID".into()))?;
             let fee_amount=Self::decimal(&activity,&["fee","commission"]);
-            let fee_currency=Self::text(&activity,&["fee_currency","currency"]);
+            let fee_currency=fee_amount.map(|_|Self::text(&activity,&["fee_currency"]).unwrap_or_else(||"USD".into()));
             if fee_amount.is_some()!=fee_currency.is_some(){
                 return Err(ContractError::Broker("Alpaca fill fee amount/currency pair is incomplete".into()));
             }
