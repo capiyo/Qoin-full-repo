@@ -3267,8 +3267,11 @@ pub(crate) async fn reconcile_live_order(
                             })));
                         }
                         let latest_report = durable_reports.last();
+                        let realized_pnl = durable_reports.iter().filter_map(|report| report.realized_pnl)
+                            .reduce(|sum, value| sum + value);
                         let audit_payload = serde_json::json!({
                             "broker_order_id": &updated.broker_order_id,
+                            "realized_pnl": realized_pnl.map(|value| value.to_string()),
                             "fill_price": latest_report.map(|report| report.last_fill_price.to_string()),
                             "fill_quantity": latest_report.map(|report| report.cumulative_quantity.to_string()),
                             "fees": durable_reports.iter().filter_map(|report| report.fee_amount).fold(Decimal::ZERO, |sum, fee| sum + fee).to_string(),
@@ -3398,8 +3401,11 @@ pub(crate) async fn reconcile_live_order(
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker queried but reconciliation persistence failed","client_order_id":client_order_id,"reconciliation_required":true})));
             }
             let latest_report = durable_reports.last();
+            let realized_pnl = durable_reports.iter().filter_map(|report| report.realized_pnl)
+                .reduce(|sum, value| sum + value);
             let audit_payload = serde_json::json!({
                 "broker_order_id": &receipt.broker_order_id,
+                "realized_pnl": realized_pnl.map(|value| value.to_string()),
                 "fill_price": latest_report.map(|report| report.last_fill_price.to_string()),
                 "fill_quantity": latest_report.map(|report| report.cumulative_quantity.to_string()),
                 "fees": durable_reports.iter().filter_map(|report| report.fee_amount).fold(Decimal::ZERO, |sum, fee| sum + fee).to_string(),
