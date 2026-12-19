@@ -1,5 +1,5 @@
-/* Funspot — Binance-inspired Midnight Black design system.
-   Product identity and trading workflows remain Funspot-owned. */
+/* Qoin — Binance-inspired Midnight Black design system.
+   Product identity and trading workflows remain Qoin-owned. */
 :root {
   color-scheme: dark;
   --fs-bg: #0b0e11;
@@ -74,7 +74,7 @@ body { margin: 0; color-scheme: dark; }
   color: var(--fs-yellow) !important;
 }
 #root .qoin-shell .avatar,
-#root .qoin-shell .desktop-funspot-avatar {
+#root .qoin-shell .desktop-qoin-avatar {
   background: var(--fs-surface-3) !important;
   color: var(--fs-yellow) !important;
   border: 0 !important;
@@ -85,12 +85,12 @@ body { margin: 0; color-scheme: dark; }
 }
 /* Main canvas, workspace and navigation */
 #root .qoin-shell :where(.qoin-workspace,.qoin-home-lists,.qoin-home-carousel,.qoin-home-slide,
-.desktop-funspot-profile,.desktop-profile-sidebar,.desktop-archive-column,.desktop-mechanics-dock) {
+.desktop-qoin-profile,.desktop-profile-sidebar,.desktop-archive-column,.desktop-mechanics-dock) {
   background-color: var(--fs-bg) !important;
   color: var(--fs-text) !important;
 }
 #root .qoin-shell .qoin-workspace > .desktop-profile-sidebar,
-#root .qoin-shell .qoin-workspace > .desktop-funspot-profile {
+#root .qoin-shell .qoin-workspace > .desktop-qoin-profile {
   border-right: 1px solid var(--fs-border) !important;
 }
 #root .qoin-shell .floating-navigation {
@@ -505,7 +505,7 @@ html body #root .qoin-shell { background: var(--fs-bg) !important; color: var(--
 #root .qoin-shell .qoin-trading-chart-panel,
 #root .qoin-shell .qoin-live-trading,
 #root .qoin-shell .qoin-workspace,
-#root .qoin-shell .qoin-workspace > .desktop-funspot-profile,
+#root .qoin-shell .qoin-workspace > .desktop-qoin-profile,
 #root .qoin-shell .qoin-workspace > .desktop-profile-column,
 #root .qoin-shell .qoin-workspace > .desktop-archive-column,
 #root .qoin-shell .qoin-workspace > .desktop-mechanics-dock {
@@ -538,7 +538,7 @@ html body #root .qoin-shell { background: var(--fs-bg) !important; color: var(--
 #root .qoin-shell input:focus,
 #root .qoin-shell textarea:focus,
 #root .qoin-shell select:focus { background: var(--fs-surface-2) !important; border-color: var(--fs-yellow) !important; box-shadow: 0 0 0 2px var(--fs-yellow-soft) !important; }
-#root .qoin-shell .qoin-workspace > .desktop-funspot-profile,
+#root .qoin-shell .qoin-workspace > .desktop-qoin-profile,
 #root .qoin-shell .qoin-workspace > .desktop-profile-column,
 #root .qoin-shell .qoin-workspace > .desktop-archive-column,
 #root .qoin-shell .qoin-workspace > .desktop-mechanics-dock { background: var(--fs-bg) !important; }
@@ -612,10 +612,10 @@ html body #root .qoin-shell { background: var(--fs-bg) !important; color: var(--
 #root .qoin-shell .floating-navigation { border-radius: 999px !important; }
 #root .qoin-shell .floating-nav-item,
 #root .qoin-shell .avatar,
-#root .qoin-shell .desktop-funspot-avatar { border-radius: 999px !important; }
+#root .qoin-shell .desktop-qoin-avatar { border-radius: 999px !important; }
 
 
-/* Canonical Funspot interaction layer.
+/* Canonical Qoin interaction layer.
    These rules own the real portal dialogs, two-row header and viewport layout;
    they intentionally supersede legacy light-theme rules loaded earlier. */
 :root {
@@ -788,7 +788,7 @@ html body #root .qoin-shell { background: var(--fs-bg) !important; color: var(--
 /* Comments and Backtest are true body-level dialogs, not descendants clipped by
    the app shell. Their content remains independently scrollable. */
 body > .qoin-comments-backdrop,
-body > .funspot-history-backdrop {
+body > .qoin-history-backdrop {
   position: fixed !important;
   z-index: 2147482000 !important;
   inset: 0 !important;
@@ -807,7 +807,7 @@ body > .funspot-history-backdrop {
 }
 body > .qoin-comments-backdrop { align-items: center !important; padding: 20px !important; }
 body > .qoin-comments-backdrop .qoin-comments-surface,
-body > .funspot-history-backdrop .funspot-history-sheet {
+body > .qoin-history-backdrop .qoin-history-sheet {
   display: flex !important;
   flex-direction: column !important;
   width: min(920px, 100%) !important;
@@ -911,7 +911,7 @@ body > .qoin-comments-backdrop .qoin-comment-composer .qoin-comment-send {
   color: var(--fs-yellow) !important;
 }
 body > .qoin-comments-backdrop .qoin-comment-composer .qoin-comment-send:disabled { opacity: .35 !important; }
-body > .funspot-history-backdrop .funspot-history-sheet-handle {
+body > .qoin-history-backdrop .qoin-history-sheet-handle {
   flex: 0 0 4px !important;
   width: 42px !important;
   height: 4px !important;
@@ -919,7 +919,7 @@ body > .funspot-history-backdrop .funspot-history-sheet-handle {
   border-radius: 4px !important;
   background: var(--fs-surface-3) !important;
 }
-body > .funspot-history-backdrop .funspot-history-sheet-header {
+body > .qoin-history-backdrop .qoin-history-sheet-header {
   display: flex !important;
   flex: 0 0 auto !important;
   align-items: center !important;
@@ -930,15 +930,15 @@ body > .funspot-history-backdrop .funspot-history-sheet-header {
   background: var(--fs-bg) !important;
   color: var(--fs-text) !important;
 }
-body > .funspot-history-backdrop .funspot-history-sheet-header > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-body > .funspot-history-backdrop .funspot-history-sheet-header span { color: var(--fs-yellow) !important; font-size: 9px; font-weight: 800; letter-spacing: .08em; }
-body > .funspot-history-backdrop .funspot-history-sheet-header strong { color: var(--fs-text) !important; font-size: 15px; }
-body > .funspot-history-backdrop .funspot-history-sheet-close {
+body > .qoin-history-backdrop .qoin-history-sheet-header > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+body > .qoin-history-backdrop .qoin-history-sheet-header span { color: var(--fs-yellow) !important; font-size: 9px; font-weight: 800; letter-spacing: .08em; }
+body > .qoin-history-backdrop .qoin-history-sheet-header strong { color: var(--fs-text) !important; font-size: 15px; }
+body > .qoin-history-backdrop .qoin-history-sheet-close {
   width: 34px !important; height: 34px !important; flex: 0 0 34px !important;
   border: 0 !important; border-radius: 50% !important;
   background: transparent !important; color: var(--fs-text) !important; font-size: 23px !important;
 }
-body > .funspot-history-backdrop .funspot-history-sheet-content {
+body > .qoin-history-backdrop .qoin-history-sheet-content {
   display: block !important;
   flex: 1 1 auto !important;
   min-height: 0 !important;
@@ -948,14 +948,14 @@ body > .funspot-history-backdrop .funspot-history-sheet-content {
   background: var(--fs-bg) !important;
   color: var(--fs-text) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced,
-body > .funspot-history-backdrop .backtest-state-paced :where(section,div,article,fieldset,details,summary) {
+body > .qoin-history-backdrop .backtest-state-paced,
+body > .qoin-history-backdrop .backtest-state-paced :where(section,div,article,fieldset,details,summary) {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced {
+body > .qoin-history-backdrop .backtest-state-paced {
   display: flex !important;
   flex-direction: column !important;
   gap: 12px !important;
@@ -963,11 +963,11 @@ body > .funspot-history-backdrop .backtest-state-paced {
   padding: 0 !important;
   color: var(--fs-text) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced :where(h1,h2,h3,h4,strong,b) { color: var(--fs-text) !important; }
-body > .funspot-history-backdrop .backtest-state-paced :where(p,small,label,span,td,th) { color: var(--fs-muted) !important; }
-body > .funspot-history-backdrop .backtest-state-paced .backtest-metrics strong { color: var(--fs-text) !important; }
-body > .funspot-history-backdrop .backtest-state-paced .disclaimer { color: var(--fs-text-secondary) !important; }
-body > .funspot-history-backdrop .backtest-state-paced :where(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+body > .qoin-history-backdrop .backtest-state-paced :where(h1,h2,h3,h4,strong,b) { color: var(--fs-text) !important; }
+body > .qoin-history-backdrop .backtest-state-paced :where(p,small,label,span,td,th) { color: var(--fs-muted) !important; }
+body > .qoin-history-backdrop .backtest-state-paced .backtest-metrics strong { color: var(--fs-text) !important; }
+body > .qoin-history-backdrop .backtest-state-paced .disclaimer { color: var(--fs-text-secondary) !important; }
+body > .qoin-history-backdrop .backtest-state-paced :where(input:not([type=checkbox]):not([type=radio]),select,textarea) {
   width: 100% !important;
   min-width: 0 !important;
   min-height: 40px !important;
@@ -984,34 +984,34 @@ body > .funspot-history-backdrop .backtest-state-paced :where(input:not([type=ch
   box-shadow: none !important;
   font: 400 12px/1.35 var(--fs-font) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced :where(input[type=date],input[type=time],input[type=datetime-local],input[type=datetime],input[type=month],input[type=week]) {
+body > .qoin-history-backdrop .backtest-state-paced :where(input[type=date],input[type=time],input[type=datetime-local],input[type=datetime],input[type=month],input[type=week]) {
   -webkit-appearance: auto !important;
   appearance: auto !important;
   color-scheme: dark !important;
   background: var(--fs-surface) !important;
   color: var(--fs-text) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced input::-webkit-calendar-picker-indicator {
+body > .qoin-history-backdrop .backtest-state-paced input::-webkit-calendar-picker-indicator {
   opacity: .9 !important;
   filter: invert(82%) sepia(17%) saturate(1162%) hue-rotate(3deg) brightness(104%) contrast(101%) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced :where(input,select,textarea):focus {
+body > .qoin-history-backdrop .backtest-state-paced :where(input,select,textarea):focus {
   border-color: var(--fs-yellow) !important;
   background: var(--fs-surface) !important;
   box-shadow: 0 0 0 2px var(--fs-yellow-soft) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced :where(input,select,textarea)::placeholder { color: var(--fs-muted) !important; opacity: 1 !important; }
-body > .funspot-history-backdrop .backtest-state-paced :where(button) {
+body > .qoin-history-backdrop .backtest-state-paced :where(input,select,textarea)::placeholder { color: var(--fs-muted) !important; opacity: 1 !important; }
+body > .qoin-history-backdrop .backtest-state-paced :where(button) {
   border-radius: 8px !important;
   font: 600 12px/1.2 var(--fs-font) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced .primary-button {
+body > .qoin-history-backdrop .backtest-state-paced .primary-button {
   min-height: 42px !important;
   border: 0 !important;
   background: var(--fs-yellow) !important;
   color: var(--fs-bg) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced .backtest-results-scroll {
+body > .qoin-history-backdrop .backtest-state-paced .backtest-results-scroll {
   max-width: 100% !important;
   overflow-x: auto !important;
 }
@@ -1033,23 +1033,23 @@ body > .funspot-history-backdrop .backtest-state-paced .backtest-results-scroll 
   body > .qoin-comments-backdrop .qoin-comments-header { padding: 14px 16px 10px !important; }
   body > .qoin-comments-backdrop .qoin-comments-list { padding: 10px 16px 14px !important; }
   body > .qoin-comments-backdrop .qoin-comment-composer { padding: 10px 16px max(12px,env(safe-area-inset-bottom)) !important; }
-  body > .funspot-history-backdrop .funspot-history-sheet {
+  body > .qoin-history-backdrop .qoin-history-sheet {
     width: 100% !important;
     height: 88dvh !important;
     max-height: 88dvh !important;
     border-radius: 20px 20px 0 0 !important;
   }
-  body > .funspot-history-backdrop .funspot-history-sheet-content { padding-inline: 14px !important; }
+  body > .qoin-history-backdrop .qoin-history-sheet-content { padding-inline: 14px !important; }
 }
 
 
 /* Backtest copy, result tables and all native form states stay on the same canvas. */
-body > .funspot-history-backdrop .backtest-state-paced :where(p,header,footer,table,thead,tbody,tr,th,td) {
+body > .qoin-history-backdrop .backtest-state-paced :where(p,header,footer,table,thead,tbody,tr,th,td) {
   background: transparent !important;
   background-color: transparent !important;
   color: var(--fs-text-secondary) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced .disclaimer {
+body > .qoin-history-backdrop .backtest-state-paced .disclaimer {
   padding: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
@@ -1057,12 +1057,12 @@ body > .funspot-history-backdrop .backtest-state-paced .disclaimer {
   background-color: transparent !important;
   color: var(--fs-text-secondary) !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced :where(th,strong,b) { color: var(--fs-text) !important; }
-body > .funspot-history-backdrop .backtest-state-paced :where(input[type=checkbox],input[type=radio]) {
+body > .qoin-history-backdrop .backtest-state-paced :where(th,strong,b) { color: var(--fs-text) !important; }
+body > .qoin-history-backdrop .backtest-state-paced :where(input[type=checkbox],input[type=radio]) {
   accent-color: var(--fs-yellow) !important;
   color-scheme: dark !important;
 }
-body > .funspot-history-backdrop .backtest-state-paced select option {
+body > .qoin-history-backdrop .backtest-state-paced select option {
   background: var(--fs-surface) !important;
   color: var(--fs-text) !important;
 }
