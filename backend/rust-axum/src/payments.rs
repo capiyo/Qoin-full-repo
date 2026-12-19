@@ -360,7 +360,7 @@ fn b2c_status_query_payload(
         "IdentifierType":4,
         "QueueTimeOutURL":timeout_url,
         "ResultURL":result_url,
-        "Remarks":"Funspot withdrawal status reconciliation",
+        "Remarks":"Qoin withdrawal status reconciliation",
         "Occasion":occasion
     })
 }
