@@ -34,6 +34,10 @@ jobs:
           --health-retries 12
     env:
       QOIN_TEST_MONGODB_URI: mongodb://127.0.0.1:27017
+      QOIN_LIVE_KILL_SWITCH_ENGAGED: "true"
+      QOIN_LIVE_EXECUTION_APPROVED: "false"
+      QOIN_LIVE_TRADING_CONFIRM: "false"
+      QOIN_TRADING_MODE: "paper"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
