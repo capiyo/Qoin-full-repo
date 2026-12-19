@@ -263,6 +263,9 @@ pub struct TemporalCalibrationState {
     pub mean_lifetime_windows: f64,
     pub mean_peak_strength: f64,
     pub mean_decay_at_completion: f64,
+    pub timely_decisions: u64,
+    pub late_decisions: u64,
+    pub unpromoted_expired_edges: u64,
     pub last_outcome_available_at_ms: Option<i64>,
 }
 impl Default for TemporalCalibrationState {
@@ -270,6 +273,7 @@ impl Default for TemporalCalibrationState {
         Self { version: "qoin-temporal-calibration-v1".into(), completed_edges: 0,
             mean_maturity_windows: 0.0, mean_lifetime_windows: 0.0,
             mean_peak_strength: 0.0, mean_decay_at_completion: 0.0,
+            timely_decisions: 0, late_decisions: 0, unpromoted_expired_edges: 0,
             last_outcome_available_at_ms: None }
     }
 }
@@ -369,6 +373,8 @@ impl AdaptiveRelationshipState {
         completed_at_ms: i64,
         peak_strength: f64,
         decay_progression: f64,
+        decision_eligible_at_ms: Option<i64>,
+        first_deterioration_at_ms: Option<i64>,
     ) -> Result<(), &'static str> {
         if first_detectable_at_ms <= 0 || completed_at_ms <= first_detectable_at_ms
             || !peak_strength.is_finite() || !(0.0..=1.0).contains(&peak_strength)
@@ -392,6 +398,20 @@ impl AdaptiveRelationshipState {
         calibration.mean_peak_strength += alpha * (peak_strength - calibration.mean_peak_strength);
         calibration.mean_decay_at_completion += alpha * (decay_progression - calibration.mean_decay_at_completion);
         calibration.completed_edges = calibration.completed_edges.saturating_add(1);
+        match (decision_eligible_at_ms, first_deterioration_at_ms) {
+            (Some(eligible_at), Some(deteriorated_at)) if eligible_at <= deteriorated_at => {
+                calibration.timely_decisions = calibration.timely_decisions.saturating_add(1);
+            }
+            (Some(_), Some(_)) | (None, Some(_)) => {
+                calibration.late_decisions = calibration.late_decisions.saturating_add(1);
+            }
+            (None, None) => {
+                calibration.unpromoted_expired_edges = calibration.unpromoted_expired_edges.saturating_add(1);
+            }
+            (Some(_), None) => {
+                calibration.timely_decisions = calibration.timely_decisions.saturating_add(1);
+            }
+        }
         calibration.last_outcome_available_at_ms = Some(completed_at_ms);
         Ok(())
     }
@@ -1135,16 +1155,16 @@ mod tests {
         let (schema, first) = fixture();
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
         assert!(learner.record_completed_edge(
-            300_000, Some(600_000), 1_500_000, 0.92, 0.88,
+            300_000, Some(600_000), 1_500_000, 0.92, 0.88, Some(900_000), Some(1_200_000),
         ).is_ok());
         assert_eq!(learner.temporal_calibration.completed_edges, 1);
         assert!((learner.temporal_calibration.mean_maturity_windows - 1.0).abs() < 1e-9);
         assert!((learner.temporal_calibration.mean_lifetime_windows - 4.0).abs() < 1e-9);
         assert!(learner.record_completed_edge(
-            300_000, Some(600_000), 1_500_000, 0.92, 0.88,
+            300_000, Some(600_000), 1_500_000, 0.92, 0.88, Some(900_000), Some(1_200_000),
         ).is_err());
         assert!(learner.record_completed_edge(
-            1_600_000, None, 1_500_000, 0.5, 0.5,
+            1_600_000, None, 1_500_000, 0.5, 0.5, None, None,
         ).is_err());
         let document = mongodb::bson::to_document(&learner).unwrap();
         let restored: AdaptiveRelationshipState = mongodb::bson::from_document(document).unwrap();
