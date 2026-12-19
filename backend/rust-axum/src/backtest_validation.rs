@@ -490,6 +490,9 @@ pub(crate) async fn run_fee_sensitivity_sweep(
    }
    Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error,"fee_bps":fee_bps}))).into_response()
   }
+  let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"parameter_sweep"},
+   doc!{"$set":{"status":"running","progress.completed_trials":trial_payloads.len() as i64,
+    "progress.total_trials":input.config.thresholds.len() as i64,"progress.phase":"in_sample"}},None).await;
   if let Some(session_id)=input.session_id.as_deref(){
    let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
     doc!{"$set":{"fee_sweep_progress.completed_trials":(index+1) as i64,
