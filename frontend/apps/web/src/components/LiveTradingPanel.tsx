@@ -32,7 +32,6 @@ import {
   getQoinGlobalKillSwitch,
   engageQoinGlobalKillSwitch,
   releaseQoinGlobalKillSwitch,
-  getQoinOrderHistory,
   type QoinBrokerCatalogue,
   type QoinScannerSnapshot,
   type QoinKillSwitchState,
