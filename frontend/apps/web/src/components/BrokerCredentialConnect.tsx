@@ -21,7 +21,12 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
     void getQoinProviderCredentialCatalogue().then(result => {
       if (!active) return;
       setProviders(result.providers);
-      setProviderId(current => current || result.providers[0]?.provider_id || "");
+      setProviderId(current => {
+        if (current) return current;
+        const first = result.providers[0];
+        if (first?.environments.length) setValues({ environment: first.environments[0] });
+        return first?.provider_id || "";
+      });
     }).catch(reason => {
       if (active) setError(reason instanceof Error ? reason.message : "Provider credential catalogue is unavailable.");
     });
@@ -68,7 +73,12 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
     {expanded ? <form onSubmit={event => void submit(event)} className="qoin-exness-connect-form">
       <p className="qoin-exness-connect-security">Credentials are encrypted in this browser before upload. Qoin stores only the encrypted envelope. Never paste broker secrets into chat.</p>
       <label>Provider
-        <select value={providerId} onChange={event => { setProviderId(event.target.value); setValues({}); setError(""); }}>
+        <select value={providerId} onChange={event => {
+          const next = providers.find(provider => provider.provider_id === event.target.value);
+          setProviderId(event.target.value);
+          setValues(next?.environments.length ? { environment: next.environments[0] } : {});
+          setError("");
+        }}>
           {providers.map(provider => <option key={provider.provider_id} value={provider.provider_id}>{provider.display_name}</option>)}
         </select>
       </label>
