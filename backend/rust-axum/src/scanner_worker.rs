@@ -406,7 +406,7 @@ async fn record_state_paced_execution(
     // Per-owner recency is separate from the shared record's global latest
     // timestamp so one owner's newer dispatch cannot mask another owner's
     // last traded decision in Mechanics.
-    set_fields.insert(format!("owner_execution_updated_at_ms.{owner_uid}"), now_ms);
+    set_fields.insert(format!("owner_execution_updated_at_ms.{}", crate::handlers::owner_execution_key(owner_uid)), now_ms);
     let update = doc! {
         "$push": {
             "execution_attempts": {
