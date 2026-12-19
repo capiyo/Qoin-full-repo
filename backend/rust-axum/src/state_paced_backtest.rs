@@ -1192,6 +1192,14 @@ fn decision_from_boundary(
             entry_trace: None,
             vector_trace: None,
             market_mechanics,
+            vector_state: None,
+            interaction_state: None,
+            learned_live_contribution: None,
+            warmup_complete: Some(warmup_complete),
+            buy_probability: None,
+            sell_probability: None,
+            decision_size: None,
+            realized_next_window_direction: None,
             adaptive_mechanics,
         });
     }

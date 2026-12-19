@@ -124,3 +124,21 @@ mod replay_query_tests{
   assert!(!valid_range(&ReplayQuery{from_ms:Some(0),to_ms:None,cursor:None,limit:None}));
  }
 }
+
+#[cfg(test)]
+mod replay_query_tests {
+ use super::{cursor_value,valid_range,ReplayQuery};
+ #[test]
+ fn replay_cursor_requires_positive_timestamp_and_record_id() {
+  assert_eq!(cursor_value(Some("123|decision-1")).unwrap(),Some((123,"decision-1".into())));
+  assert!(cursor_value(Some("0|decision-1")).is_err());
+  assert!(cursor_value(Some("123|")).is_err());
+  assert!(cursor_value(Some("bad")).is_err());
+ }
+ #[test]
+ fn replay_range_rejects_nonpositive_and_inverted_bounds() {
+  assert!(!valid_range(&ReplayQuery{from_ms:Some(20),to_ms:Some(10),cursor:None,limit:None}));
+  assert!(!valid_range(&ReplayQuery{from_ms:Some(0),to_ms:None,cursor:None,limit:None}));
+  assert!(valid_range(&ReplayQuery{from_ms:Some(10),to_ms:Some(20),cursor:None,limit:None}));
+ }
+}

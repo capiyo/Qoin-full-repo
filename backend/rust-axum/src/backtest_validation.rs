@@ -197,3 +197,34 @@ pub(crate) async fn persist_parameter_sweep(
   .await.map_err(|e|format!("parameter sweep persistence failed: {e}"))?;
  Ok(())
 }
+
+#[cfg(test)]
+mod walk_forward_execution_tests {
+ use super::*;
+ #[test]
+ fn progress_checkpoint_and_aggregate_metrics_follow_fold_execution() {
+  let plan=WalkForwardPlan::build(&WalkForwardConfig{from_ms:1_000,to_ms:100_000,train_ms:20_000,
+   evaluate_ms:10_000,step_ms:10_000,holdout_ms:10_000,folds:3,carry_state:false}).unwrap();
+  let mut progress=Vec::new();
+  let result=execute_walk_forward_with_progress(&plan,|fold,checkpoint|{
+   checkpoint.push(fold.index as u8);
+   Ok(serde_json::json!({"return_pct":fold.index as f64+1.0,"trade_count":10.0}))
+  },|completed,total|progress.push((completed,total))).unwrap();
+  assert_eq!(progress.len(),plan.folds.len());
+  assert_eq!(progress.last().copied(),Some((plan.folds.len(),plan.folds.len())));
+  assert_eq!(result.learner_checkpoint.len(),1,"fresh-state folds must clear prior checkpoint bytes");
+  assert_eq!(result.aggregate_metrics["mean_metrics"]["return_pct"],2.0);
+  assert!(!result.live_promotion_allowed);
+  assert_eq!(result.holdout_metrics,None);
+ }
+ #[test]
+ fn carried_checkpoint_is_retained_between_folds_but_never_promotes_live() {
+  let plan=WalkForwardPlan::build(&WalkForwardConfig{from_ms:1_000,to_ms:100_000,train_ms:20_000,
+   evaluate_ms:10_000,step_ms:10_000,holdout_ms:10_000,folds:3,carry_state:true}).unwrap();
+  let result=execute_walk_forward(&plan,|fold,checkpoint|{
+   checkpoint.push(fold.index as u8);Ok(serde_json::json!({"fold":fold.index as f64}))
+  }).unwrap();
+  assert_eq!(result.learner_checkpoint.len(),plan.folds.len());
+  assert!(!result.live_promotion_allowed);
+ }
+}
