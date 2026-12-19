@@ -70,7 +70,7 @@ const BINANCE_ENVIRONMENTS: &[&str] = &["testnet", "mainnet"];
 const ALPACA_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
     CredentialFieldDescriptor { key: "api_key", label: "Alpaca API key", input_type: "password", required: true, secret: true },
     CredentialFieldDescriptor { key: "api_secret", label: "Alpaca API secret", input_type: "password", required: true, secret: true },
-    CredentialFieldDescriptor { key: "account_id", label: "Alpaca account ID (optional; verified from API)", input_type: "text", required: false, secret: false },
+    CredentialFieldDescriptor { key: "account_id", label: "Alpaca account ID (verified from API)", input_type: "text", required: true, secret: false },
 ];
 const ALPACA_ENVIRONMENTS: &[&str] = &["paper", "live"];
 
