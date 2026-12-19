@@ -2552,3 +2552,30 @@ mod warmup_gap_restart_tests{
   assert!(!should_restart_warmup_after_gap(Some(1_000),2_000,Some(0)));
  }
 }
+
+/// Persist replay decisions in bounded chunks alongside fills. Negative chunk
+/// indexes keep the existing fill-chunk keyspace disjoint.
+pub(crate) async fn persist_backtest_decisions_once(
+ collection:&Collection<Document>,owner_uid:&str,run_id:&str,
+ decisions:&[StatePacedBacktestDecision],
+)->Result<usize,String>{
+ if owner_uid.trim().is_empty()||run_id.trim().is_empty(){return Err("backtest decision persistence requires owner and run ID".into())}
+ const CHUNK_SIZE:usize=250;
+ for (index,chunk) in decisions.chunks(CHUNK_SIZE).enumerate(){
+  let chunk_index=-i64::try_from(index).map_err(|_|"decision chunk index overflow".to_owned())?-1;
+  let values=mongodb::bson::to_bson(chunk).map_err(|e|format!("decision chunk serialization failed: {e}"))?;
+  let first=chunk.first().map(|d|d.decision_at_ms).unwrap_or_default();
+  let last=chunk.last().map(|d|d.decision_at_ms).unwrap_or_default();
+  let filter=doc!{"owner_uid":owner_uid,"run_id":run_id,"record_type":"decision_chunk","chunk_index":chunk_index};
+  let insert=doc!{"owner_uid":owner_uid,"run_id":run_id,"record_type":"decision_chunk","chunk_index":chunk_index,
+   "decision_count":chunk.len() as i64,"from_ts_ms":first,"to_ts_ms":last,"decisions":values.clone()};
+  collection.update_one(filter.clone(),doc!{"$setOnInsert":insert},
+   Some(UpdateOptions::builder().upsert(true).build())).await
+   .map_err(|e|format!("backtest decision chunk persistence failed: {e}"))?;
+  let stored=collection.find_one(filter,None).await
+   .map_err(|e|format!("backtest decision verification failed: {e}"))?
+   .ok_or_else(||"backtest decision chunk disappeared after persistence".to_owned())?;
+  if stored.get("decisions")!=Some(&values){return Err(format!("decision chunk {chunk_index} conflicts with a prior replay"))}
+ }
+ Ok(decisions.len())
+}

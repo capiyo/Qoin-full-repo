@@ -318,6 +318,18 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         if persisted_fill_count != execution.fills.len() {
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest fill persistence verification failed"})));
         }
+        let persisted_decision_count = match crate::state_paced_backtest::persist_backtest_decisions_once(
+            &state.backtest_fills, &owner_uid, &result.run.run_id, &result.decisions,
+        ).await {
+            Ok(count) => count,
+            Err(error) => {
+                tracing::error!(error=%error,run_id=%result.run.run_id,"backtest decision persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest decision persistence failed; result was not published"})));
+            }
+        };
+        if persisted_decision_count != result.decisions.len() {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest decision persistence verification failed"})));
+        }
         if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
             tracing::error!(error=%error,run_id=%result.run.run_id,"Alpaca stream backtest metadata persistence failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
