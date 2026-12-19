@@ -220,7 +220,6 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
   let equity_mark=cash+unrealized;
   let maintenance=margin.checked_mul(assumptions.maintenance_margin_rate).ok_or("maintenance margin overflow")?;
   if position!=Decimal::ZERO&&equity_mark<=maintenance.checked_mul(assumptions.stop_out_equity_to_margin).ok_or("stop-out threshold overflow")?{
-   let side=if position>Decimal::ZERO{OrderSide::Sell}else{OrderSide::Buy};
    let close_quantity=position.abs();
    let liquidation_cost=assumptions.spread_bps/Decimal::from(20_000)+assumptions.slippage_bps/Decimal::from(10_000);
    let liquidation_side=if position>Decimal::ZERO{OrderSide::Sell}else{OrderSide::Buy};
