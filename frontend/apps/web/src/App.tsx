@@ -708,7 +708,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
 
   return <>
     <article
-      className="instrument-card qoin-instrument-card funspot-market-chat-card"
+      className="instrument-card qoin-instrument-card qoin-market-chat-card"
       data-card-context={archiveFeatures ? "archive" : "market"}
       tabIndex={0}
       role="group"
@@ -816,14 +816,14 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
         <div className="qoin-chart-sheet-content"><TradingChart symbol={item.engineSymbol} market={item.market} name={item.name} venue={item.engineVenue} mode="live" /></div>
       </section>
     </div>, document.body) : null}
-    {historyOpen ? createPortal(<div className="funspot-history-backdrop" data-modal-zone={archiveFeatures ? "archive" : "market"} style={archiveFeatures ? getModalOwnerStyle("archive") as CSSProperties : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
-      <section className="funspot-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " backtest"}>
-        <div className="funspot-history-sheet-handle" aria-hidden="true" />
-        <header className="funspot-history-sheet-header">
+    {historyOpen ? createPortal(<div className="qoin-history-backdrop" data-modal-zone={archiveFeatures ? "archive" : "market"} style={archiveFeatures ? getModalOwnerStyle("archive") as CSSProperties : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
+      <section className="qoin-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " backtest"}>
+        <div className="qoin-history-sheet-handle" aria-hidden="true" />
+        <header className="qoin-history-sheet-header">
           <div><span>BACKTEST</span><strong>{item.symbol} · Backtest</strong></div>
-          <button type="button" className="funspot-history-sheet-close" aria-label="Close backtest" onClick={() => setHistoryOpen(false)}>×</button>
+          <button type="button" className="qoin-history-sheet-close" aria-label="Close backtest" onClick={() => setHistoryOpen(false)}>×</button>
         </header>
-        <div className="funspot-history-sheet-content">
+        <div className="qoin-history-sheet-content">
           <BacktestPanel symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} contractType={item.contractType} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onOpenMechanics={onOpenMechanics ? (result)=>{onOpenMechanics(result);setHistoryOpen(false);} : undefined} />
         </div>
       </section>
@@ -1848,8 +1848,8 @@ export default function App() {
             })}
           </div>
         </nav>
-          <label className="funspot-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
-          <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="funspot-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="funspot-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
+          <label className="qoin-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
+          <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="qoin-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="qoin-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
         </div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{qoinUser?.displayName || qoinUser?.email || "Guest"}</strong><small>{qoinUser ? "Signed in with email" : "Not signed in"}</small></div>
@@ -1882,8 +1882,8 @@ export default function App() {
           <h2 id="qoin-auth-title">Welcome to Qoin</h2>
           <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
           <form onSubmit={(event) => { event.preventDefault(); if (authCodeSent) void verifyEmailCode(); else void requestEmailVerificationCode(); }}>
-            <label htmlFor="funspot-auth-email" style={{ display:"block", color:"#848E9C", fontSize:13, marginBottom:6 }}>Email address</label>
-            <input id="funspot-auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #2B3139", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#181A20", color:"#EAECEF" }} />
+            <label htmlFor="qoin-auth-email" style={{ display:"block", color:"#848E9C", fontSize:13, marginBottom:6 }}>Email address</label>
+            <input id="qoin-auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #2B3139", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#181A20", color:"#EAECEF" }} />
             {authCodeSent ? <>
               <p className="auth-gate-copy">Enter the six-digit code sent to {authEmail}. It expires in 10 minutes.</p>
               <input aria-label="Six-digit email verification code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/[^0-9]/g,"").slice(0,6))} placeholder="000000" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #2B3139", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#181A20", color:"#EAECEF", letterSpacing:6, textAlign:"center" }} />
@@ -1903,22 +1903,22 @@ export default function App() {
       </div>}
       {authError && !authPromptOpen && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
       <div className={"workspace qoin-workspace " + (selected ? "research-route-active" : "")}>
-        {accountPage ? (accountPage === "profile" ? <main className="qoin-account-page funspot-profile-page">
+        {accountPage ? (accountPage === "profile" ? <main className="qoin-account-page qoin-profile-page">
         <div className="account-page-heading"><div><p className="eyebrow">QOIN ACCOUNT</p><h1>Profile</h1><p>{qoinUser ? "Your identity and account overview." : "Guest preview · explore before creating an account."}</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back</button></div>
-        <section className="account-page-card funspot-profile-hero">
+        <section className="account-page-card qoin-profile-hero">
           <div className="account-page-identity">
             <div className="account-page-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || (qoinUser ? qoinUser.email : "John Doe")).slice(0,1).toUpperCase()}</div>
-            <div className="funspot-profile-name"><h2>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "John Doe")}</h2><p>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</p><span className={qoinUser ? "profile-status-member" : "profile-status-guest"}>{qoinUser ? "Verified account" : "GUEST ACCOUNT"}</span></div>
+            <div className="qoin-profile-name"><h2>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "John Doe")}</h2><p>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</p><span className={qoinUser ? "profile-status-member" : "profile-status-guest"}>{qoinUser ? "Verified account" : "GUEST ACCOUNT"}</span></div>
           </div>
-          {!qoinUser && <button className="funspot-profile-join" onClick={() => requireAuthentication("Create or sign in to your Qoin account.")}>Sign in / Join</button>}
+          {!qoinUser && <button className="qoin-profile-join" onClick={() => requireAuthentication("Create or sign in to your Qoin account.")}>Sign in / Join</button>}
           {qoinUser && <div className="account-page-actions"><button className="secondary-button" onClick={() => { void signOutQoinUser().then(() => { setAccountPage(null); setAuthError(""); }).catch((error: unknown) => setAuthError(error instanceof Error ? error.message : "Sign out failed. Try again.")); }}>Sign out</button></div>}
         </section>
-        <section className="funspot-profile-grid">
-          <div className="account-page-card funspot-profile-card"><p className="eyebrow">PERSONAL DETAILS</p><div className="funspot-profile-detail"><span>Display name</span><strong>{qoinUser?.displayName || (qoinUser ? "Not set" : "John Doe")}</strong></div><div className="funspot-profile-detail"><span>Username</span><strong>{qoinUser ? "Not set" : "@guest_fan"}</strong></div><div className="funspot-profile-detail"><span>Location</span><strong>{qoinUser ? "Not set" : "Kenya"}</strong></div><div className="funspot-profile-detail"><span>Phone</span><strong>Not set</strong></div><div className="funspot-profile-detail"><span>Community</span><strong>{qoinUser ? "Qoin" : "Arsenal"}</strong></div>{!qoinUser && <><div className="funspot-profile-detail"><span>Occupation <small>Sample</small></span><strong>Independent market researcher</strong></div><div className="funspot-profile-detail"><span>Experience <small>Sample</small></span><strong>3 years</strong></div><div className="funspot-profile-detail"><span>Primary markets <small>Sample</small></span><strong>Forex · Equities · Indices</strong></div></>}</div>
-          <div className="account-page-card funspot-profile-card"><p className="eyebrow">ACCOUNT ACCESS</p><div className="funspot-profile-detail"><span>Account type</span><strong>{qoinUser ? "Member" : "Guest"}</strong></div><div className="funspot-profile-detail"><span>Profile visibility</span><strong>Public preview</strong></div><div className="funspot-profile-detail"><span>Trading access</span><strong>{qoinUser ? "Subject to account permissions" : "Sign-in required"}</strong></div><div className="funspot-profile-detail"><span>Broker connections</span><strong>{qoinUser ? "Manage in settings" : "Not connected"}</strong></div></div>
+        <section className="qoin-profile-grid">
+          <div className="account-page-card qoin-profile-card"><p className="eyebrow">PERSONAL DETAILS</p><div className="qoin-profile-detail"><span>Display name</span><strong>{qoinUser?.displayName || (qoinUser ? "Not set" : "John Doe")}</strong></div><div className="qoin-profile-detail"><span>Username</span><strong>{qoinUser ? "Not set" : "@guest_fan"}</strong></div><div className="qoin-profile-detail"><span>Location</span><strong>{qoinUser ? "Not set" : "Kenya"}</strong></div><div className="qoin-profile-detail"><span>Phone</span><strong>Not set</strong></div><div className="qoin-profile-detail"><span>Community</span><strong>{qoinUser ? "Qoin" : "Arsenal"}</strong></div>{!qoinUser && <><div className="qoin-profile-detail"><span>Occupation <small>Sample</small></span><strong>Independent market researcher</strong></div><div className="qoin-profile-detail"><span>Experience <small>Sample</small></span><strong>3 years</strong></div><div className="qoin-profile-detail"><span>Primary markets <small>Sample</small></span><strong>Forex · Equities · Indices</strong></div></>}</div>
+          <div className="account-page-card qoin-profile-card"><p className="eyebrow">ACCOUNT ACCESS</p><div className="qoin-profile-detail"><span>Account type</span><strong>{qoinUser ? "Member" : "Guest"}</strong></div><div className="qoin-profile-detail"><span>Profile visibility</span><strong>Public preview</strong></div><div className="qoin-profile-detail"><span>Trading access</span><strong>{qoinUser ? "Subject to account permissions" : "Sign-in required"}</strong></div><div className="qoin-profile-detail"><span>Broker connections</span><strong>{qoinUser ? "Manage in settings" : "Not connected"}</strong></div></div>
         </section>
         <DemoProfileSummary />
-        {!qoinUser ? <section className="account-page-card funspot-profile-guest-note"><div><strong>Browsing as a guest</strong><p>Your profile is a local preview. Private account information, wallet actions and broker connections stay locked until you sign in.</p></div><button className="secondary-button" onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); }}>Explore Archive</button></section> : <>
+        {!qoinUser ? <section className="account-page-card qoin-profile-guest-note"><div><strong>Browsing as a guest</strong><p>Your profile is a local preview. Private account information, wallet actions and broker connections stay locked until you sign in.</p></div><button className="secondary-button" onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); }}>Explore Archive</button></section> : <>
 
           <section className="account-page-card"><p className="eyebrow">PAYMENTS</p><h2>M-Pesa wallet</h2><p>Your wallet balance and Safaricom deposit/withdrawal history are linked to this signed-in Qoin account.</p><button className="secondary-button" onClick={()=>openAccountPage("payments")}>Open wallet and M-Pesa</button></section>
           <BrokerCollectionPanel />
