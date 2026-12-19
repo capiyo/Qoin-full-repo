@@ -136,20 +136,6 @@ pub(crate) struct WalkForwardExecutionResult{
  pub folds:Vec<WalkForwardFoldResult>,pub aggregate_metrics:serde_json::Value,
  pub holdout_start_ms:i64,pub holdout_end_ms:i64,pub carry_state:bool,
  pub live_promotion_allowed:bool,
-}
-/// Runs each planned fold with fresh or carried opaque learner state. The
-/// evaluator receives only fold timestamps, never the hold-out interval.
-
-#[derive(Debug,Clone,Serialize,Deserialize)]
-pub(crate) struct WalkForwardFoldResult{
- pub index:usize,pub train_start_ms:i64,pub train_end_ms:i64,
- pub evaluate_start_ms:i64,pub evaluate_end_ms:i64,pub metrics:serde_json::Value,
-}
-#[derive(Debug,Clone,Serialize,Deserialize)]
-pub(crate) struct WalkForwardExecutionResult{
- pub folds:Vec<WalkForwardFoldResult>,pub aggregate_metrics:serde_json::Value,
- pub holdout_start_ms:i64,pub holdout_end_ms:i64,pub carry_state:bool,
- pub live_promotion_allowed:bool,
  #[serde(default)] pub learner_checkpoint:Vec<u8>,
  #[serde(default)] pub holdout_metrics:Option<serde_json::Value>,
 }
