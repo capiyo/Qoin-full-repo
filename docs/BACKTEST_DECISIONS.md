@@ -14,3 +14,11 @@
 - Bound response size, page size, event count, symbol syntax, chronological ordering, supported feed, and closed-bar time.
 - Alpaca remains not live-ready; no execution adapter or order path is enabled.
 - Known limitation: result output is a research state-paced replay of proxy bars; execution fills/metrics and provider-neutral adapter extraction remain future tasks.
+
+## Task 2 — Alpaca frontend discovery and request shaping
+
+- Register the Alpaca adapter in the web historical-provider resolver.
+- Expose a typed shared-core request for the Alpaca symbol/range/event-limit contract.
+- Restrict the adapter to the Stocks asset class; do not offer Alpaca as Forex, crypto, or derivatives history.
+- Keep transport provider-neutral through the existing `runQoinProviderStatePacedBacktest` function. Provider-specific shaping stays in the Alpaca adapter.
+- Session requests retain the same provider ID and request fields as direct runs.

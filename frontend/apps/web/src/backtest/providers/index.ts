@@ -1,11 +1,13 @@
 import type { QoinHistoricalBacktestProvider } from "@qoin/core";
 import { exnessHistoricalBacktestAdapter } from "./exness";
+import { alpacaHistoricalBacktestAdapter } from "./alpaca";
 import { binanceUsdMHistoricalBacktestAdapter } from "./binance_usdm";
 import { binanceCoinMHistoricalBacktestAdapter } from "./binance_coinm";
 import type { HistoricalBacktestAdapter, HistoricalBacktestAssetClass } from "./types";
 
 const adapters: Record<string, HistoricalBacktestAdapter> = {
   exness: exnessHistoricalBacktestAdapter,
+  alpaca: alpacaHistoricalBacktestAdapter,
   binance_usdm: binanceUsdMHistoricalBacktestAdapter,
   binance_coinm: binanceCoinMHistoricalBacktestAdapter,
 };

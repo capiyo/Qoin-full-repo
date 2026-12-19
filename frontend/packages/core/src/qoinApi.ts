@@ -1379,6 +1379,14 @@ export function runQoinProviderStatePacedBacktest(
   });
 }
 
+export type QoinAlpacaStatePacedBacktestRequest = {
+  symbol: string; from_ms: number; to_ms: number; max_events?: number;
+};
+/** Alpaca OHLCV history is a proxy-observation source, not trade-level flow. */
+export function runQoinAlpacaStatePacedBacktest(input: QoinAlpacaStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
+  return runQoinProviderStatePacedBacktest("alpaca", input as unknown as Record<string, unknown>);
+}
+
 /** Exness request shaping stays provider-specific; transport is shared. */
 export function runQoinExnessStatePacedBacktest(input: QoinExnessStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
   return runQoinProviderStatePacedBacktest("exness", input as unknown as Record<string, unknown>);
