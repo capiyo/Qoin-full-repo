@@ -158,7 +158,7 @@ impl AlpacaBrokerAdapter {
         value.as_array().cloned().ok_or_else(|| ContractError::Broker("Alpaca open orders response was not an array".into()))
     }
 
-    fn position(account_id: &str, value: &Value) -> Result<BrokerPositionSnapshot, ContractError> {
+    fn position(account_id: &str, value: &Value, stop_loss: Option<Decimal>) -> Result<BrokerPositionSnapshot, ContractError> {
         let symbol = Self::text(value, &["symbol"])
             .ok_or_else(|| ContractError::Broker("Alpaca position omitted symbol".into()))?;
         let side = match Self::text(value, &["side"]).unwrap_or_default().to_ascii_lowercase().as_str() {
@@ -178,10 +178,25 @@ impl AlpacaBrokerAdapter {
             position_id:symbol.clone(), instrument_id:symbol, side, quantity, entry_price, mark_price,
             unrealized_pnl:Self::decimal(value, &["unrealized_pl"])
                 .ok_or_else(|| ContractError::Broker("Alpaca position omitted unrealized PnL".into()))?,
-            stop_loss:None, take_profit:None, observed_at_ms:chrono::Utc::now().timestamp_millis(),
+            stop_loss, take_profit:None, observed_at_ms:chrono::Utc::now().timestamp_millis(),
         };
         position.validate("alpaca", account_id).map_err(|error| ContractError::Broker(error.to_string()))?;
         Ok(position)
+    }
+
+    fn find_stop_order<'a>(orders: &'a [Value], symbol: &str) -> Option<&'a Value> {
+        for order in orders {
+            let order_symbol = Self::text(order, &["symbol"]);
+            if order_symbol.as_deref() == Some(symbol)
+                && Self::text(order, &["type"]).is_some_and(|kind| kind.to_ascii_lowercase().contains("stop"))
+            {
+                return Some(order);
+            }
+            if let Some(legs) = order.get("legs").and_then(Value::as_array) {
+                if let Some(found) = Self::find_stop_order(legs, symbol) { return Some(found); }
+            }
+        }
+        None
     }
 
     async fn reserve_operation(
@@ -290,11 +305,11 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
 
     async fn capabilities(&self, owner_uid:&str,account_id:&str,_instrument_id:&str)
         ->Result<BrokerCapabilities,ContractError>{
-        let _session=self.session(owner_uid,account_id).await?;
+        let spec=self.instrument_spec(owner_uid,account_id,_instrument_id).await?;
         Ok(BrokerCapabilities{
             market_orders:true,limit_orders:false,stop_orders:false,stop_limit_orders:false,
             native_protective_orders:true,amend_orders:true,cancel_orders:true,
-            fractional_quantity:true,streaming_execution_reports:false,
+            fractional_quantity:spec.quantity_step < Decimal::ONE,streaming_execution_reports:false,
             position_inventory:true,close_positions:true,partial_close_positions:true,
             position_protection:true,execution_history:true,commission_schedule:false,
             order_reconciliation:true,position_reconciliation:true,financing_costs:false,
@@ -370,7 +385,10 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let fractionable=asset.get("fractionable").and_then(Value::as_bool)==Some(true);
         let quantity_step=if fractionable{Decimal::new(1,6)}else{Decimal::ONE};
         let minimum_quantity=Self::decimal(&asset,&["min_order_size"]).unwrap_or(quantity_step);
-        let tick_size=Self::decimal(&asset,&["price_increment","min_price_increment"]).unwrap_or(Decimal::new(1,2));
+        let tick_size=if let Some(value)=Self::decimal(&asset,&["price_increment","min_price_increment"]){value}else{
+            let quote=self.latest_quote(owner_uid,account_id,&symbol).await?;
+            if quote.ask >= Decimal::ONE { Decimal::new(1,2) } else { Decimal::new(1,4) }
+        };
         let spec=InstrumentSpec{
             instrument_id:symbol.clone(),broker_id:"alpaca".into(),venue_id:"alpaca".into(),
             broker_symbol:symbol,asset_class:AssetClass::Equity,base_currency:None,
@@ -516,7 +534,14 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
 
     async fn open_positions(&self,owner_uid:&str,account_id:&str)->Result<Vec<BrokerPositionSnapshot>,ContractError>{
         let session=self.session(owner_uid,account_id).await?;
-        self.positions(&session).await?.iter().map(|position|Self::position(account_id,position)).collect()
+        let positions=self.positions(&session).await?;
+        let orders=self.open_orders(&session).await?;
+        positions.iter().map(|position|{
+            let symbol=Self::text(position,&["symbol"]).unwrap_or_default();
+            let stop_loss=Self::find_stop_order(&orders,&symbol)
+                .and_then(|order|Self::decimal(order,&["stop_price"]));
+            Self::position(account_id,position,stop_loss)
+        }).collect()
     }
 
     async fn modify_position_protection(&self,owner_uid:&str,account_id:&str,position_id:&str,
@@ -525,10 +550,8 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let stop=stop_loss.ok_or_else(||ContractError::InvalidOrder("Alpaca stop-loss amendment is missing".into()))?;
         let session=self.session(owner_uid,account_id).await?;
         let orders=self.open_orders(&session).await?;
-        let child=orders.iter().find(|order|
-            Self::text(order,&["symbol"]).as_deref()==Some(position_id)
-                && Self::text(order,&["type"]).as_deref().is_some_and(|kind|kind.contains("stop"))
-        ).ok_or_else(||ContractError::Unsupported("Alpaca has no open protective stop order to amend for this position".into()))?;
+        let child=Self::find_stop_order(&orders,position_id)
+            .ok_or_else(||ContractError::Unsupported("Alpaca has no open protective stop order to amend for this position".into()))?;
         let order_id=Self::text(child,&["id"]).ok_or_else(||ContractError::Broker("Alpaca protective order omitted ID".into()))?;
         let value=self.request(&session,Method::PATCH,&format!("/v2/orders/{order_id}"),&[],
             Some(serde_json::json!({"stop_price":stop.normalize().to_string()})),false).await?;
