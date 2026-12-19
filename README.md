@@ -1,7 +1,7 @@
 # Qoin — Domain-Extensible Intelligence Platform
 
 > **Product name:** Qoin  
-> **Primary domain:** [qoin.co.ke](https://www.qoin.co.ke)  
+> **Primary domain:** [qoin.co.ke](https://qoin.co.ke)  
 > **Core engine:** Qoin (the underlying vector, attention and decision technology)  
 > **Development branch policy:** `master` is the only authoritative branch. Do not create feature or integration branches. See [docs/BRANCH_POLICY.md](docs/BRANCH_POLICY.md).
 
