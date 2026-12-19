@@ -285,6 +285,7 @@ pub(super) async fn temporal_history(
             "venue_id": document.get_str("venue_id").ok(),
             "event_time_ms": document.get_i64("event_time_ms").ok().or_else(|| document.get_i32("event_time_ms").ok().map(i64::from)),
             "direction": document.get_str("direction").ok(),
+            "originating_scale": document.get_str("originating_scale").ok(),
             "lifecycle_status": document.get_str("lifecycle_status").ok(),
             "strength": document.get_f64("strength").ok(),
             "maximum_strength": document.get_f64("maximum_strength").ok(),
