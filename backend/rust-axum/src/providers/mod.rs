@@ -54,12 +54,12 @@ pub struct ProviderCredentialDescriptor {
 }
 
 const BINANCE_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
-    CredentialFieldDescriptor { key: "api_key", label: "API key", input_type: "text", required: true, secret: false },
+    CredentialFieldDescriptor { key: "api_key", label: "API key", input_type: "password", required: true, secret: true },
     CredentialFieldDescriptor { key: "api_secret", label: "API secret", input_type: "password", required: true, secret: true },
     CredentialFieldDescriptor { key: "account_id", label: "Account reference", input_type: "text", required: true, secret: false },
 ];
 const EXNESS_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
-    CredentialFieldDescriptor { key: "api_key", label: "API key identifier", input_type: "text", required: true, secret: false },
+    CredentialFieldDescriptor { key: "api_key", label: "API key identifier", input_type: "password", required: true, secret: true },
     CredentialFieldDescriptor { key: "private_signing_key", label: "Private signing key", input_type: "password", required: true, secret: true },
     CredentialFieldDescriptor { key: "account_id", label: "Platform account number", input_type: "text", required: true, secret: false },
     CredentialFieldDescriptor { key: "trader_gateway", label: "Trader API Gateway origin", input_type: "url", required: true, secret: false },
