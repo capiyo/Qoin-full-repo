@@ -680,6 +680,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     return () => { active = false; window.clearInterval(timer); };
   }, [historicalReplay, visibleDecision?.decision_id]);
   const temporalEstimate = visibleDecision?.temporal
+    ?? visibleDecision?.market_mechanics?.temporal
     ?? (visibleDecision?.vector_trace?.temporal as NonNullable<QoinVectorDecision["temporal"]> | undefined)
     ?? temporalHistory[0]?.temporal;
   useEffect(() => {
