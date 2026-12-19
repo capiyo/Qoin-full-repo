@@ -108,7 +108,7 @@ pub(super) async fn get_broker_readiness(
             s.broker_environment.account_authorized(&broker_id,account_id)
         };
         if !credentials_authorized {
-            account_blockers.push(format!("{broker_id}: no active credential connection is linked to this Funspot user"));
+            account_blockers.push(format!("{broker_id}: no active credential connection is linked to this Qoin user"));
             continue;
         }
         let adapter = match s.broker_registry.resolve(&broker_id) {
