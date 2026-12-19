@@ -726,7 +726,7 @@ mod tests {
             let read=socket.read(&mut buffer).await.unwrap();
             let request=String::from_utf8_lossy(&buffer[..read]).into_owned();
             let body=r#"{"id":"order-123","client_order_id":"qoin-client-2","status":"filled"}"#;
-            let response=format!("HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",body.len(),body);
+            let response=format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body);
             socket.write_all(response.as_bytes()).await.unwrap();
             request
         });
