@@ -1,0 +1,26 @@
+name: Verify retired terminal references are absent
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repository-grep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Search every tracked text file
+        shell: bash
+        run: |
+          needle="$(printf '\\155\\164\\065')"
+          if git grep -I -n -i -- "$needle" -- .; then
+            echo "Retired terminal references remain in the tracked tree." >&2
+            exit 1
+          fi
+          echo "Verified: zero matches across tracked text files."
