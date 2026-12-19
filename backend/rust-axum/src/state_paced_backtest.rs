@@ -685,7 +685,12 @@ pub(crate) struct StatePacedBacktestDecision {
     pub learned_live_contribution: Option<serde_json::Value>,
     #[serde(default)]
     pub warmup_complete: Option<bool>,
-    /// The current engine emits a directional score, not calibrated probabilities.
+    /// Raw engine window-ring directional observation counts.
+    #[serde(default)]
+    pub buy_pressure: Option<u64>,
+    #[serde(default)]
+    pub sell_pressure: Option<u64>,
+    /// Uncalibrated pressure-share scores; these are not probabilities.
     #[serde(default)]
     pub buy_probability: Option<f64>,
     #[serde(default)]
@@ -1037,6 +1042,8 @@ fn decision_from_boundary(
     mut adaptive_relationships: Option<&mut AdaptiveRelationshipState>,
     adaptive_config: &AdaptiveMechanicsConfig,
 ) -> Result<StatePacedBacktestDecision, String> {
+    let (buy_pressure, sell_pressure) = ring_directional_pressure(ring);
+    let (buy_probability, sell_probability) = uncalibrated_pressure_share(buy_pressure, sell_pressure);
     let profile_required = adaptive_schema.is_some();
     let market_mechanics = match (market_profile, instrument_id) {
         (Some(profile), Some(instrument_id)) => {
@@ -1131,12 +1138,10 @@ fn decision_from_boundary(
                 "directional_contributions": value.get("directional_contributions"),
             })),
             warmup_complete: adaptive_mechanics.as_ref().and_then(|value| value.get("warmup_complete").and_then(serde_json::Value::as_bool)),
-            buy_probability: uncalibrated_pressure_share(
-                adaptive_mechanics.as_ref().or(Some(&adaptive)),
-            ).0,
-            sell_probability: uncalibrated_pressure_share(
-                adaptive_mechanics.as_ref().or(Some(&adaptive)),
-            ).1,
+            buy_pressure,
+            sell_pressure,
+            buy_probability,
+            sell_probability,
             decision_size: None,
             realized_next_window_direction: None,
             adaptive_mechanics,
@@ -1168,8 +1173,10 @@ fn decision_from_boundary(
             interaction_state: None,
             learned_live_contribution: None,
             warmup_complete: Some(warmup_complete),
-            buy_probability: None,
-            sell_probability: None,
+            buy_pressure,
+            sell_pressure,
+            buy_probability,
+            sell_probability,
             decision_size: None,
             realized_next_window_direction: None,
             adaptive_mechanics,
@@ -1203,6 +1210,8 @@ fn decision_from_boundary(
             interaction_state: None,
             learned_live_contribution: None,
             warmup_complete: Some(warmup_complete),
+            buy_pressure: None,
+            sell_pressure: None,
             buy_probability: None,
             sell_probability: None,
             decision_size: None,
@@ -1277,8 +1286,10 @@ fn decision_from_boundary(
         })),
         learned_live_contribution: Some(serde_json::to_value(&trace).map_err(|error| error.to_string())?),
         warmup_complete: Some(warmup_complete),
-        buy_probability: uncalibrated_pressure_share(vector_trace.as_ref()).0,
-        sell_probability: uncalibrated_pressure_share(vector_trace.as_ref()).1,
+        buy_pressure,
+        sell_pressure,
+        buy_probability,
+        sell_probability,
         decision_size: None,
         realized_next_window_direction: None,
         adaptive_mechanics,
@@ -1288,18 +1299,26 @@ fn decision_from_boundary(
 /// Convert engine-emitted unsigned directional pressure into a bounded
 /// pressure-share score. This is deliberately not a calibrated probability.
 fn uncalibrated_pressure_share(
-    engine_output: Option<&serde_json::Value>,
+    buy: Option<u64>,
+    sell: Option<u64>,
 ) -> (Option<f64>, Option<f64>) {
-    let Some(output) = engine_output else { return (None, None) };
-    let pressure = output.get("directional_pressure").unwrap_or(output);
-    let (Some(buy), Some(sell)) = (
-        pressure.get("buy_pressure").and_then(serde_json::Value::as_u64),
-        pressure.get("sell_pressure").and_then(serde_json::Value::as_u64),
-    ) else { return (None, None) };
+    let (Some(buy), Some(sell)) = (buy, sell) else { return (None, None) };
     let total = u128::from(buy) + u128::from(sell);
     if total == 0 { return (Some(0.5), Some(0.5)); }
     let buy_share = buy as f64 / total as f64;
     (Some(buy_share), Some(1.0 - buy_share))
+}
+
+fn ring_directional_pressure(ring: &WindowRing<7>) -> (Option<u64>, Option<u64>) {
+    if ring.windows.is_empty() { return (None, None); }
+    let (buy, sell) = ring.windows.iter().filter(|window| window.valid).fold(
+        (0u64, 0u64),
+        |(buy, sell), window| (
+            buy.saturating_add(window.buy_pressure),
+            sell.saturating_add(window.sell_pressure),
+        ),
+    );
+    (Some(buy), Some(sell))
 }
 
 /// Persist the exact variable set emitted by the engine. No padding or
@@ -1337,19 +1356,16 @@ mod engine_output_record_tests {
 
     #[test]
     fn pressure_share_uses_engine_unsigned_counts_and_zero_fallback() {
-        let output = serde_json::json!({"buy_pressure": 3u64, "sell_pressure": 1u64});
-        let (buy, sell) = uncalibrated_pressure_share(Some(&output));
+        let (buy, sell) = uncalibrated_pressure_share(Some(3), Some(1));
         assert_eq!(buy, Some(0.75));
         assert_eq!(sell, Some(0.25));
 
-        let zero = serde_json::json!({"buy_pressure": 0u64, "sell_pressure": 0u64});
-        assert_eq!(uncalibrated_pressure_share(Some(&zero)), (Some(0.5), Some(0.5)));
+        assert_eq!(uncalibrated_pressure_share(Some(0), Some(0)), (Some(0.5), Some(0.5)));
     }
 
     #[test]
     fn pressure_share_is_absent_when_engine_does_not_emit_both_counts() {
-        let output = serde_json::json!({"buy_pressure": 3u64});
-        assert_eq!(uncalibrated_pressure_share(Some(&output)), (None, None));
+        assert_eq!(uncalibrated_pressure_share(Some(3), None), (None, None));
     }
 
     #[test]
