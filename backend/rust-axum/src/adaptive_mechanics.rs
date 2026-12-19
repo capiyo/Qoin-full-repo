@@ -1130,4 +1130,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn temporal_calibration_accepts_only_chronologically_available_completed_edges() {
+        let (schema, first) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        assert!(learner.record_completed_edge(
+            300_000, Some(600_000), 1_500_000, 0.92, 0.88,
+        ).is_ok());
+        assert_eq!(learner.temporal_calibration.completed_edges, 1);
+        assert!((learner.temporal_calibration.mean_maturity_windows - 1.0).abs() < 1e-9);
+        assert!((learner.temporal_calibration.mean_lifetime_windows - 4.0).abs() < 1e-9);
+        assert!(learner.record_completed_edge(
+            300_000, Some(600_000), 1_500_000, 0.92, 0.88,
+        ).is_err());
+        assert!(learner.record_completed_edge(
+            1_600_000, None, 1_500_000, 0.5, 0.5,
+        ).is_err());
+        let document = mongodb::bson::to_document(&learner).unwrap();
+        let restored: AdaptiveRelationshipState = mongodb::bson::from_document(document).unwrap();
+        assert_eq!(restored.temporal_calibration, learner.temporal_calibration);
+        let _ = (schema, first);
+    }
+
 }
