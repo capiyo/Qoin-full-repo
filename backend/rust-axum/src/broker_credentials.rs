@@ -263,6 +263,50 @@ pub(crate) fn validate_provider_payload(
     Ok(())
 }
 
+pub(crate) fn validate_provider_account_snapshot(
+    provider_id: &str,
+    expected_account_id: &str,
+    snapshot: &serde_json::Value,
+) -> Result<(), String> {
+    let data = snapshot.get("payload").or_else(||snapshot.get("data")).unwrap_or(snapshot);
+    match provider_id {
+        "binance_usdm" => {
+            if data.get("canTrade").and_then(serde_json::Value::as_bool)==Some(true) {
+                Ok(())
+            } else {
+                Err("Binance USD-M API key lacks futures trading permission".into())
+            }
+        }
+        "alpaca" => {
+            let actual=data.get("id").and_then(serde_json::Value::as_str).unwrap_or_default();
+            if actual!=expected_account_id { return Err("Alpaca account identity does not match the submitted account ID".into()); }
+            if data.get("status").and_then(serde_json::Value::as_str)!=Some("ACTIVE")
+                || data.get("trading_blocked").and_then(serde_json::Value::as_bool)!=Some(false)
+                || data.get("account_blocked").and_then(serde_json::Value::as_bool)!=Some(false)
+            {
+                return Err("Alpaca account is not active and enabled for trading".into());
+            }
+            Ok(())
+        }
+        "exness" => {
+            let actual=crate::providers::exness::config::extract_text_value(data,&["account_id","accountId","id"])
+                .unwrap_or_default();
+            if actual!=expected_account_id { return Err("Exness account identity does not match the submitted account ID".into()); }
+            let status=crate::providers::exness::config::extract_text_value(data,&["account_status","status"])
+                .unwrap_or_default().to_ascii_lowercase();
+            let mode=crate::providers::exness::config::extract_text_value(data,&["trade_mode","trading_status"])
+                .unwrap_or_default().to_ascii_lowercase();
+            if !matches!(status.as_str(),"active"|"enabled"|"open")
+                || !matches!(mode.as_str(),"full"|"enabled"|"active"|"trade"|"real"|"demo")
+            {
+                return Err("Exness account is not active and trade-enabled".into());
+            }
+            Ok(())
+        }
+        _ => Err("provider account snapshot validation is not implemented".into()),
+    }
+}
+
 pub(crate) fn validate_envelope_shape(envelope: &SealedCredentialEnvelope) -> Result<(), String> {
     if envelope.version != 1 || envelope.wrapped_key.is_empty()
         || envelope.nonce.is_empty() || envelope.ciphertext.is_empty()
@@ -309,6 +353,28 @@ mod tests {
         assert_eq!(credentials.private_signing_key, "signing");
         assert_eq!(credentials.trader_gateway, "https://gateway.example");
         assert!(credentials.api_secret.is_empty());
+    }
+
+    #[test]
+    fn provider_account_snapshot_validation_rejects_bad_permissions_and_identity() {
+        let valid_alpaca=serde_json::json!({
+            "id":"alpaca-1","status":"ACTIVE","trading_blocked":false,"account_blocked":false
+        });
+        assert!(validate_provider_account_snapshot("alpaca","alpaca-1",&valid_alpaca).is_ok());
+        assert!(validate_provider_account_snapshot("alpaca","other",&valid_alpaca).is_err());
+        let blocked_alpaca=serde_json::json!({
+            "id":"alpaca-1","status":"ACTIVE","trading_blocked":true,"account_blocked":false
+        });
+        assert!(validate_provider_account_snapshot("alpaca","alpaca-1",&blocked_alpaca).is_err());
+        assert!(validate_provider_account_snapshot(
+            "binance_usdm","acct",&serde_json::json!({"canTrade":false})
+        ).is_err());
+        assert!(validate_provider_account_snapshot(
+            "exness","10001",&serde_json::json!({"account_id":"10001","status":"active","trade_mode":"demo"})
+        ).is_ok());
+        assert!(validate_provider_account_snapshot(
+            "exness","10001",&serde_json::json!({"account_id":"10001","status":"active","trade_mode":"readonly"})
+        ).is_err());
     }
 
     #[test]
