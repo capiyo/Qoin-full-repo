@@ -181,8 +181,8 @@ pub(crate) async fn persist_walk_forward_result(
  if owner_uid.trim().is_empty()||run_id.trim().is_empty(){return Err("walk-forward persistence requires owner and run identity".into())}
  let mut document=mongodb::bson::to_document(result).map_err(|e|format!("walk-forward serialization failed: {e}"))?;
  document.insert("owner_uid",owner_uid);document.insert("run_id",run_id);document.insert("kind","walk_forward");
- collection.update_one(doc!{"owner_uid":owner_uid,"run_id":run_id},
-  doc!{"$setOnInsert":document},Some(mongodb::options::UpdateOptions::builder().upsert(true).build()))
+ collection.update_one(doc!{"owner_uid":owner_uid,"run_id":run_id,"kind":"walk_forward"},
+  doc!{"$set":document},Some(mongodb::options::UpdateOptions::builder().upsert(true).build()))
   .await.map_err(|e|format!("walk-forward persistence failed: {e}"))?;
  Ok(())
 }
@@ -193,7 +193,7 @@ pub(crate) async fn persist_parameter_sweep(
  let mut document=mongodb::bson::to_document(result).map_err(|e|format!("parameter sweep serialization failed: {e}"))?;
  document.insert("owner_uid",owner_uid);document.insert("run_id",run_id);document.insert("kind","parameter_sweep");
  collection.update_one(doc!{"owner_uid":owner_uid,"run_id":run_id,"kind":"parameter_sweep"},
-  doc!{"$setOnInsert":document},Some(mongodb::options::UpdateOptions::builder().upsert(true).build()))
+  doc!{"$set":document},Some(mongodb::options::UpdateOptions::builder().upsert(true).build()))
   .await.map_err(|e|format!("parameter sweep persistence failed: {e}"))?;
  Ok(())
 }
@@ -291,7 +291,7 @@ pub(crate) async fn run_walk_forward(
   return (axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward config range must exactly match provider request range"}))).into_response()
  }
  let plan=match WalkForwardPlan::build(&input.config){Ok(v)=>v,Err(e)=>return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":e}))).into_response()};
- let run_id=format!("walk-forward-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v|v.as_millis()).unwrap_or_default());
+ let run_id=format!("walk-forward-{}",uuid::Uuid::new_v4());
  let mut fold_payloads=Vec::<serde_json::Value>::new();
  if plan.carry_state{
   let Some(first)=plan.folds.first() else{return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward plan has no folds"}))).into_response()};
