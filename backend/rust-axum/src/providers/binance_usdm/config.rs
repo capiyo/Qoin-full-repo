@@ -67,6 +67,33 @@ impl Config {
         Ok(Self { environment, base_url, recv_window_ms, leverage, margin_type })
     }
 
+    pub fn for_user_environment(value: &str) -> Result<Self, String> {
+        let environment = parse_environment(Some(value))?;
+        let base_url = match environment {
+            Environment::Testnet => "https://testnet.binancefuture.com",
+            Environment::Mainnet => "https://fapi.binance.com",
+        };
+        let recv_window_ms = std::env::var("QOIN_BINANCE_USDM_RECV_WINDOW_MS")
+            .ok().map(|value| value.parse::<u64>().map_err(|_| "QOIN_BINANCE_USDM_RECV_WINDOW_MS must be an integer"))
+            .transpose()?.unwrap_or(5_000);
+        if !(1..=60_000).contains(&recv_window_ms) {
+            return Err("QOIN_BINANCE_USDM_RECV_WINDOW_MS must be between 1 and 60000".into());
+        }
+        let leverage = std::env::var("QOIN_BINANCE_USDM_LEVERAGE")
+            .ok().map(|value| value.parse::<u32>().map_err(|_| "QOIN_BINANCE_USDM_LEVERAGE must be an integer"))
+            .transpose()?.unwrap_or(1);
+        if !(1..=125).contains(&leverage) {
+            return Err("QOIN_BINANCE_USDM_LEVERAGE must be between 1 and 125".into());
+        }
+        let margin_type = match std::env::var("QOIN_BINANCE_USDM_MARGIN_TYPE")
+            .unwrap_or_else(|_| "ISOLATED".to_owned()).trim().to_ascii_uppercase().as_str() {
+            "ISOLATED" => "ISOLATED",
+            "CROSSED" => "CROSSED",
+            _ => return Err("QOIN_BINANCE_USDM_MARGIN_TYPE must be ISOLATED or CROSSED".into()),
+        };
+        Ok(Self { environment, base_url, recv_window_ms, leverage, margin_type })
+    }
+
     pub fn is_testnet(&self) -> bool {
         self.environment == Environment::Testnet
     }
