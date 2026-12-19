@@ -3,10 +3,11 @@
 //! Provider adapters are expected to call these contracts with server-derived
 //! instrument metadata and provider capabilities. The persisted learner stores
 //! only schema/relationship statistics, never raw market rows.
-use axum::{extract::State, http::{HeaderMap, StatusCode}, Json};
+use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, Json};
+use futures_util::TryStreamExt;
 use mongodb::{
     bson::{doc, Document},
-    options::{IndexOptions, ReplaceOptions},
+    options::{FindOptions, IndexOptions, ReplaceOptions},
     IndexModel,
 };
 use serde::Deserialize;
@@ -149,6 +150,61 @@ pub(super) struct ObserveAdaptiveWindowRequest {
 /// Evaluate using relationships from earlier windows, then learn from the
 /// current completed window and persist only compact sufficient statistics.
 /// The order is intentional: today's window cannot train its own decision.
+
+#[derive(Debug, Deserialize)]
+pub(super) struct AdaptiveTemporalHistoryQuery {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub before_ms: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+pub(super) async fn temporal_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AdaptiveTemporalHistoryQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let owner_uid = authenticated_owner_uid(&state, &headers).await?;
+    if query.instrument_id.trim().is_empty() || query.instrument_id.len() > 160
+        || query.venue_id.trim().is_empty() || query.venue_id.len() > 120
+        || query.before_ms.is_some_and(|value| value <= 0)
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let mut filter = doc! {
+        "owner_uid": &owner_uid,
+        "instrument_id": &query.instrument_id,
+        "venue_id": &query.venue_id,
+    };
+    if let Some(before_ms) = query.before_ms {
+        filter.insert("event_time_ms", doc! { "$lt": before_ms });
+    }
+    let collection = state.database.collection::<Document>("adaptive_temporal_events");
+    let options = FindOptions::builder()
+        .sort(doc! { "event_time_ms": -1_i32 })
+        .limit(limit)
+        .build();
+    let mut cursor = collection.find(filter, options).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut items = Vec::new();
+    while let Some(document) = cursor.try_next().await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
+        let value = mongodb::bson::from_document::<Value>(document)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        items.push(value);
+    }
+    let next_before_ms = items.last()
+        .and_then(|item| item.get("event_time_ms"))
+        .and_then(Value::as_i64);
+    Ok(Json(json!({
+        "items": items,
+        "next_before_ms": next_before_ms,
+        "has_more": items.len() as i64 == limit,
+        "execution_authorized": false
+    })))
+}
+
 pub(super) async fn observe(
     State(state): State<AppState>,
     headers: HeaderMap,
