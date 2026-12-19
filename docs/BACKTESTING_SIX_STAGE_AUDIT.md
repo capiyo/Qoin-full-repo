@@ -13,7 +13,7 @@ Existing implementation found on master:
 - Exness CSV/ZIP bid/ask tick-history importer.
 - Source-file SHA-256 and row-index provenance.
 - Protected, batched historical import and immutable dataset-manifest creation.
-- MT5 historical backfill worker for configured broker/account/symbol targets.
+- Historical backfill is limited to explicitly implemented provider-native importers; no retired terminal backfill worker is part of the supported architecture.
 - Historical-only data separation and dataset coverage diagnostics.
 
 Change made:
@@ -25,7 +25,7 @@ Commits:
 - 065509f83ac2dce519f46c0d2df2d5b3caab834b
 
 External verification still required:
-- Actual Exness archives and MT5 account credentials are environment inputs; source completeness and broker-side row-count reconciliation cannot be asserted without them.
+- Actual Exness archives and eligible Exness API credentials are environment inputs; source completeness and broker-side row-count reconciliation cannot be asserted without them.
 - Exness quote archives do not contain executable trade quantity. The importer correctly marks execution liquidity unavailable for these records.
 
 ## 2. Realistic execution simulation
