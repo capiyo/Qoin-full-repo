@@ -36,6 +36,55 @@ const CRYPTO_DERIVATIVES: &[AssetClass] = &[AssetClass::Crypto, AssetClass::Deri
 const FOREX: &[AssetClass] = &[AssetClass::Forex];
 const EQUITIES: &[AssetClass] = &[AssetClass::Equity, AssetClass::Etf];
 const MULTI_ASSET: &[AssetClass] = &[AssetClass::Forex, AssetClass::Equity, AssetClass::Etf, AssetClass::Commodity, AssetClass::Index];
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct CredentialFieldDescriptor {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub input_type: &'static str,
+    pub required: bool,
+    pub secret: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ProviderCredentialDescriptor {
+    pub provider_id: &'static str,
+    pub display_name: &'static str,
+    pub fields: &'static [CredentialFieldDescriptor],
+    pub environments: &'static [&'static str],
+}
+
+const BINANCE_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
+    CredentialFieldDescriptor { key: "api_key", label: "API key", input_type: "text", required: true, secret: false },
+    CredentialFieldDescriptor { key: "api_secret", label: "API secret", input_type: "password", required: true, secret: true },
+    CredentialFieldDescriptor { key: "account_id", label: "Account reference", input_type: "text", required: true, secret: false },
+];
+const EXNESS_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
+    CredentialFieldDescriptor { key: "api_key", label: "API key identifier", input_type: "text", required: true, secret: false },
+    CredentialFieldDescriptor { key: "private_signing_key", label: "Private signing key", input_type: "password", required: true, secret: true },
+    CredentialFieldDescriptor { key: "account_id", label: "Platform account number", input_type: "text", required: true, secret: false },
+    CredentialFieldDescriptor { key: "trader_gateway", label: "Trader API Gateway origin", input_type: "url", required: true, secret: false },
+    CredentialFieldDescriptor { key: "payments_api_host", label: "Payments API origin", input_type: "url", required: true, secret: false },
+];
+const NO_ENVIRONMENT: &[&str] = &[];
+const BINANCE_ENVIRONMENTS: &[&str] = &["testnet", "mainnet"];
+
+pub fn credential_descriptors() -> Vec<ProviderCredentialDescriptor> {
+    PROVIDERS.iter().filter_map(|provider| {
+        let (fields, environments) = match provider.id {
+            "binance_usdm" => (BINANCE_CREDENTIAL_FIELDS, BINANCE_ENVIRONMENTS),
+            "binance_spot" => (BINANCE_CREDENTIAL_FIELDS, NO_ENVIRONMENT),
+            "exness" => (EXNESS_CREDENTIAL_FIELDS, NO_ENVIRONMENT),
+            _ => return None,
+        };
+        Some(ProviderCredentialDescriptor {
+            provider_id: provider.id,
+            display_name: provider.display_name,
+            fields,
+            environments,
+        })
+    }).collect()
+}
+
 
 /// The single provider metadata registry. Capability flags describe verified
 /// code in this repository, not marketing claims or account availability.
