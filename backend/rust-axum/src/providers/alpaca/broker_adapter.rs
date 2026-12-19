@@ -405,10 +405,12 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let midnight=chrono::Utc::now().date_naive().and_hms_opt(0,0,0)
             .ok_or_else(||ContractError::Broker("UTC day boundary invalid".into()))?.and_utc().timestamp_millis();
         let activities=self.activities(&session,midnight,now).await?;
-        let daily_realized_pnl=activities.iter().try_fold(Decimal::ZERO,|sum,activity|{
+        let mut daily_realized_pnl=Decimal::ZERO;
+        for activity in &activities {
             let pnl=self.realized_for_fill(owner_uid,account_id,activity).await?;
-            sum.checked_add(pnl).ok_or_else(||ContractError::Broker("Alpaca realized PnL overflow".into()))
-        })?;
+            daily_realized_pnl=daily_realized_pnl.checked_add(pnl)
+                .ok_or_else(||ContractError::Broker("Alpaca realized PnL overflow".into()))?;
+        }
         let currency=Self::text(&account,&["currency"]).unwrap_or_else(||"USD".into()).to_ascii_uppercase();
         let balance=Self::decimal(&account,&["cash"]).ok_or_else(||ContractError::Broker("Alpaca account cash balance unavailable".into()))?;
         let equity=Self::decimal(&account,&["equity"]).ok_or_else(||ContractError::Broker("Alpaca account equity unavailable".into()))?;
