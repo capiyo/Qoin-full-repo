@@ -1980,7 +1980,7 @@ pub(crate) async fn submit_live_order_for_owner(
         tracing::warn!(error=%error, broker_id=%broker_id, account_id=%submission.order.account_id,
             "provider adapter rejected owner-scoped broker credentials");
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-            "error":"broker credentials or the selected subaccount are not linked to this Funspot user",
+            "error":"broker credentials or the selected subaccount are not linked to this Qoin user",
             "dispatch_started":false
         })));
     }
