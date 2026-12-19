@@ -19,6 +19,7 @@ use reqwest::{Method, StatusCode};
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
 use serde_json::Value;
+use zeroize::Zeroize;
 use std::{
     str::FromStr,
     sync::{
