@@ -4764,12 +4764,7 @@ pub(crate) async fn ingest(
                                                                             }
                                                                         }
                                                                         let edge_observations: Collection<Document> = s.database.collection("adaptive_edge_observations");
-                                                                        let observation_index = mongodb::IndexModel::builder()
-                                                                            .keys(doc! { "edge_id": 1_i32, "event_time_ms": 1_i32 })
-                                                                            .options(mongodb::options::IndexOptions::builder().unique(true).build())
-                                                                            .build();
-                                                                        let observation_persisted = match edge_observations.create_index(observation_index, None).await {
-                                                                            Ok(_) => edge_observations.update_one(
+                                                                        let observation_persisted = edge_observations.update_one(
                                                                                 doc! { "edge_id": &edge_state.edge_id, "event_time_ms": edge_state.last_event_time_ms },
                                                                                 doc! { "$setOnInsert": {
                                                                                     "edge_id": &edge_state.edge_id,
@@ -4799,10 +4794,7 @@ pub(crate) async fn ingest(
                                                                                     "calibration_version": "qoin-temporal-calibration-v1",
                                                                                 }},
                                                                                 Some(UpdateOptions::builder().upsert(true).build()),
-                                                                            ).await,
-                                                                            Err(error) => Err(error),
-                                                                        };
-                                                                        if let Err(error) = observation_persisted {
+                                                                            ).await,                                                                        if let Err(error) = observation_persisted {
                                                                             tracing::error!(error=%error, edge_id=%edge_state.edge_id,
                                                                                 "edge lifecycle observation persistence failed");
                                                                             market_mechanics_action = Some("WAIT".to_owned());
