@@ -26,7 +26,7 @@ The account snapshot requires authoritative balance, equity, free margin, gross 
 
 ## Live release gates
 
-The descriptor marks the adapter live-capable for the supported scope. This does not itself authorize real-money trading. Dispatch remains blocked by the operator release gate, global and owner kill switches, owner account mapping, cleared broker funding, fresh market data, account snapshot validation, portfolio risk and margin checks. Demo accounts may be used for manually controlled paper/test workflows; real accounts require the explicit deployment release approval.
+The descriptor marks the adapter live-capable for the supported scope. This does not itself authorize real-money trading. Dispatch remains blocked by the operator release gate, global and owner kill switches, owner account mapping, cleared broker funding, fresh market data, account snapshot validation, portfolio risk and margin checks. Verified Exness demo accounts are included in scanner paper scope; real accounts require the explicit deployment release approval.
 
 ## Reconciliation
 
