@@ -147,6 +147,49 @@ impl HistoricalStream for BinanceSpotHistoricalStream {
 }
 
 
+
+async fn fetch_binance_spot_instrument_spec(symbol: &str, observed_at_ms: i64) -> Result<crate::broker_contract::InstrumentSpec, String> {
+    let url = format!("https://api.binance.com/api/v3/exchangeInfo?symbol={}", urlencoding::encode(symbol));
+    let response = reqwest::Client::new().get(url).send().await.map_err(|error| format!("Binance Spot exchangeInfo request failed: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!("Binance Spot exchangeInfo returned HTTP {}", response.status()));
+    }
+    let payload: Value = response.json().await.map_err(|error| format!("Binance Spot exchangeInfo JSON failed: {error}"))?;
+    let item = payload.get("symbols").and_then(Value::as_array).and_then(|items| items.first())
+        .ok_or("Binance Spot exchangeInfo did not return the requested symbol")?;
+    let text = |key: &str| item.get(key).and_then(Value::as_str).map(str::to_owned)
+        .ok_or_else(|| format!("Binance Spot exchangeInfo is missing {key}"));
+    let base = text("baseAsset")?;
+    let quote = text("quoteAsset")?;
+    let filters = item.get("filters").and_then(Value::as_array).ok_or("Binance Spot exchangeInfo filters are missing")?;
+    let filter_decimal = |filter_type: &str, key: &str| -> Result<rust_decimal::Decimal, String> {
+        let filter = filters.iter().find(|filter| filter.get("filterType").and_then(Value::as_str)==Some(filter_type))
+            .ok_or_else(|| format!("Binance Spot {filter_type} filter is missing"))?;
+        filter.get(key).and_then(Value::as_str).ok_or_else(|| format!("Binance Spot {filter_type}.{key} is missing"))?
+            .parse::<rust_decimal::Decimal>().map_err(|_| format!("Binance Spot {filter_type}.{key} is invalid"))
+    };
+    let tick_size = filter_decimal("PRICE_FILTER", "tickSize")?;
+    let quantity_step = filter_decimal("LOT_SIZE", "stepSize")?;
+    let minimum_quantity = filter_decimal("LOT_SIZE", "minQty")?;
+    let minimum_notional = filters.iter()
+        .find(|filter| matches!(filter.get("filterType").and_then(Value::as_str),Some("NOTIONAL"|"MIN_NOTIONAL")))
+        .and_then(|filter| filter.get("minNotional").and_then(Value::as_str))
+        .and_then(|value| value.parse::<rust_decimal::Decimal>().ok());
+    let spec = crate::broker_contract::InstrumentSpec {
+        instrument_id: format!("binance_spot:{symbol}"), broker_id: "binance_spot".into(),
+        venue_id: "binance_spot".into(), broker_symbol: symbol.into(),
+        asset_class: crate::broker_contract::AssetClass::Crypto, base_currency: Some(base),
+        quote_currency: quote.clone(), settlement_currency: quote,
+        quantity_unit: crate::broker_contract::QuantityUnit::BaseUnits,
+        contract_multiplier: rust_decimal::Decimal::ONE, tick_size, quantity_step,
+        minimum_quantity, minimum_notional,
+        price_currency_to_account_rate: rust_decimal::Decimal::ONE,
+        conversion_rate_observed_at_ms: observed_at_ms,
+    };
+    spec.validate().map_err(|error| format!("Binance Spot instrument specification is invalid: {error}"))?;
+    Ok(spec)
+}
+
 pub(crate) async fn run_binance_spot_state_paced_backtest(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -230,14 +273,42 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
         ask_size:event.ask_size, funding_rate:event.funding_rate,
         open_interest:event.open_interest, liquidation_side:event.liquidation_side,
     }).collect::<Vec<_>>();
-    let execution = match crate::backtest_execution::replay_with_state_paced_decisions_with_policy(
-        replay_events, &result.decisions, DEFAULT_MODEL_VERSION,
-        request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
-        request.slippage_bps.unwrap_or(5.0), request.latency_ms.unwrap_or(0),
-        request.max_participation_rate.unwrap_or(0.10), request.market_impact_bps.unwrap_or(5.0), false,
-    ) {
-        Ok(value) => value,
+    let instrument_spec = match fetch_binance_spot_instrument_spec(&symbol, request.to_ms).await {
+        Ok(spec) => spec,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
+    let as_decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
+        .map_err(|_| "Binance Spot execution assumption cannot be represented as Decimal".to_owned());
+    let fee = match as_decimal(request.fee_bps.unwrap_or(10.0)) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let slippage = match as_decimal(request.slippage_bps.unwrap_or(5.0) + request.market_impact_bps.unwrap_or(5.0)) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let participation = match as_decimal(request.max_participation_rate.unwrap_or(0.10)) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let assumptions = crate::backtest_execution::ExecutionAssumptions {
+        maker_fee_bps: fee, taker_fee_bps: fee, spread_bps: rust_decimal::Decimal::ZERO,
+        slippage_bps: slippage, latency_ms: request.latency_ms.unwrap_or(0),
+        max_participation: participation, leverage: rust_decimal::Decimal::ONE,
+        maintenance_margin_rate: rust_decimal::Decimal::ZERO,
+        stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
+        contract_model: crate::backtest_execution::ExecutionContractModel::Spot,
+        remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
+        allow_fractional_equity_shares: true, allow_short: false,
+        account_currency: instrument_spec.settlement_currency.clone(),
+        calendar_id: "Binance Spot 24/7 UTC".into(),
+    };
+    let initial_equity = match as_decimal(request.initial_capital.unwrap_or(10_000.0)) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let assumptions_for_run = assumptions.clone();
+    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
+        replay_events, &result.decisions, DEFAULT_MODEL_VERSION, &instrument_spec,
+        assumptions, initial_equity, false, |_| true,
+    ) {
+        Ok(value) => value, Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
     if let Some(config) = result.run.config.as_object_mut() {
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
@@ -245,6 +316,8 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
         config.insert("asset_class".into(), serde_json::json!("crypto_spot"));
         config.insert("window_minutes".into(), serde_json::json!(window_minutes));
         config.insert("provider".into(), serde_json::json!("binance_spot"));
+        config.insert("instrument_spec".into(), serde_json::json!(instrument_spec));
+        config.insert("shared_decimal_assumptions".into(), serde_json::json!(assumptions_for_run));
         config.insert("execution_assumptions".into(), serde_json::json!({
             "initial_capital":request.initial_capital.unwrap_or(10_000.0),
             "fee_bps":request.fee_bps.unwrap_or(10.0),
@@ -256,7 +329,7 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
             "open_interest_available_from_ms":open_interest_available_from_ms,
             "position_quantity_unit":"base_asset_units",
             "simulated_capital_currency":"instrument_quote_asset",
-            "margin_model":"spot fully-funded long-only; no leverage, funding, open interest or short positions",
+            "margin_model":"fully-funded long-only cash spot; no leverage or maintenance margin applies",
             "live_orders_submitted":false
         }));
     }
