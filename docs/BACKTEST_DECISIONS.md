@@ -52,3 +52,8 @@ No build, test, lint, format, or typecheck commands were run for this work. Sour
 ## Live Mechanics decision identity
 
 The authenticated live algorithm-decision endpoint now reads the same owner-scoped `state_paced_decisions` record written by the scanner worker. It returns that record's immutable `decision_id`; callers may pass `decision_id` to pin a read to the exact scanner decision instead of silently switching to a newer window. The owner filter prevents a Mechanics read from selecting another user's decision for the same symbol. The endpoint does not re-evaluate the vector or alter engine output.
+
+
+## Owner-scoped execution attempts
+
+The authenticated `GET /api/v1/me/algorithm-decision/executions?decision_id=...` endpoint reads the execution-attempt array attached to the exact owner-scoped state-paced decision. Its response is an explicit allowlist: account, provider, status/skip reason, client and broker order IDs, fill price/quantity, fees/currency, realized PnL, and dispatch/acknowledgement/fill/update timestamps. Credentials, owner identity, raw request payloads, and broker credential documents are not serialized. The Drogon gateway forwards the authenticated request to the Axum endpoint. A projection unit test asserts that credential-like fields are absent.
