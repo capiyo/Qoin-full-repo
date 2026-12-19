@@ -1480,6 +1480,7 @@ export type QoinBacktestSession = {
   checkpoint_index: number; started_at_ms: number; next_checkpoint_at_ms: number;
   checkpoints: Array<{index:number;at_ms:number;historical_to_ms:number;status:string;run_id?:string;events_processed?:number;windows_processed?:number;simulated_fills?:number;net_pnl?:number;error?:string}>;
   latest_result: (QoinStatePacedBacktestResult & {execution:QoinStatePacedExecutionSummary}) | null;
+  request?: Record<string, unknown>;
   error?: string | null;
 };
 export async function startQoinBacktestSession(provider:string, request:Record<string,unknown>, durationMinutes = 60):Promise<{session_id:string;status:string;duration_minutes:number;duration_ms:number;checkpoint_interval_ms:number;checkpoint_count:number}> {
