@@ -577,6 +577,31 @@ impl BrokerAdapter for ExnessBrokerAdapter {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    #[ignore = "requires QOIN_TEST_MONGODB_URI; uses only the local MongoDB operation journal and never contacts Exness"]
+    async fn unresolved_exness_operation_survives_adapter_restart_without_resubmit() {
+        let uri=std::env::var("QOIN_TEST_MONGODB_URI").expect("test MongoDB URI");
+        let client=mongodb::Client::with_uri_str(&uri).await.unwrap();
+        let database=client.database("qoin_exness_idempotency_test");
+        let operations=database.collection::<Document>("broker_operations");
+        operations.insert_one(doc!{
+            "owner_uid":"owner-1","broker_id":"exness","account_id":"10001",
+            "idempotency_key":"qoin-exness-unknown","action":"open_position",
+            "status":"dispatch_reserved","created_at_ms":chrono::Utc::now().timestamp_millis()
+        },None).await.unwrap();
+        let adapter=ExnessBrokerAdapter::new(database.clone());
+        drop(adapter);
+        let restarted=ExnessBrokerAdapter::new(database.clone());
+        let result=restarted.find_order_by_client_order_id(
+            "owner-1","10001","qoin-exness-unknown"
+        ).await;
+        assert!(matches!(result,Err(ContractError::ExistingOrder(_))));
+        operations.delete_many(doc!{
+            "owner_uid":"owner-1","broker_id":"exness","account_id":"10001",
+            "idempotency_key":"qoin-exness-unknown"
+        },None).await.unwrap();
+    }
+
     #[test]
     fn opening_exness_market_payload_requires_native_stop_and_idempotency_key() {
         let order=NormalizedOrder{
