@@ -361,6 +361,9 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let session=self.session(owner_uid,account_id).await?;
         let account=self.account(&session).await?;
         let positions=self.positions(&session).await?;
+        if positions.iter().any(|position|Self::text(position,&["side"]).as_deref()==Some("short")) {
+            return Err(ContractError::Unsupported("Alpaca adapter is long-only and cannot risk-manage an account containing short positions".into()));
+        }
         let orders=self.open_orders(&session).await?;
         let now=chrono::Utc::now().timestamp_millis();
         let midnight=chrono::Utc::now().date_naive().and_hms_opt(0,0,0)
