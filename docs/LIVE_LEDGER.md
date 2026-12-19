@@ -102,3 +102,14 @@ Additional direct-to-master commits:
 Independent scale learners now retain per-scale completed/timely lifecycle outcome counts across edge generations. Dominant-scale scoring incorporates each scale's smoothed timing usefulness. These labels measure opportunity timing only, not profitable trade outcomes.
 
 **Validation remains pending.** The current GitHub engine, Rust workspace, Axum/Drogon/MongoDB integration, React Native and container workflows are queued; earlier Rust formatting verification reported pre-existing formatting differences in `state_paced_backtest.rs`. An earlier integration build exposed a malformed scanner helper declaration, fixed in `5567461131d261601adea7295ae2b4e7e9c81c65`. Do not mark this stage complete until the latest queued jobs are inspected and all remaining gaps in `docs/ADAPTIVE_TEMPORAL_INTELLIGENCE.md` are closed.
+
+
+
+### Recovery and data-quality hardening
+
+- `5c0a8db97bc804e49f2e08b27d8d5bfaf9749f40` adds serde defaults for newly introduced edge checkpoint fields so older MongoDB lifecycle documents can still be recovered.
+- `19db16bcb3bea1dddf91ef496356117e4e1a2903` adds a backward-compatible checkpoint migration test.
+- `5a4469db80ec7d9e1c1ea6858f49fcfef071fa82`, `92bf966c872ddbf4920d3770df5d732af17c7938`, `6faf228b250d80294b97f7894e45a9f7bdca8849`, `fddf11309ff8c2a34fa95e68e38e9f4da4e462a6`, `6d7e4e05383cdf4eb175bbf914ce40d9b1e43098`, `62ad66dd2fb15d9e877d3c851cf66131a74c92ba`, and `f4cc029969c0ce2dcd9d5299d56ea89b6ef08aa1` classify and expose stale market data, insufficient feature coverage and unclassified no-event gaps. Gaps do not expire edges. Instrument inactivity versus feed outage remains unclassified until an authoritative market-session calendar is integrated.
+- `187e6a2895d49273a177aa8c9c12701ea840a8f3` records these limitations in the temporal architecture document.
+
+The engine intentionally does not infer market inactivity from silence. Current calibration remains instrument-local and timing-based; verified trade profitability and market-class pooled calibration remain outstanding. Latest CI workflows are still queued, so no passing validation is claimed.
