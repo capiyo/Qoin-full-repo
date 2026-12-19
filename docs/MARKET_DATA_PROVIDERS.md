@@ -183,21 +183,9 @@ Historical replay remains an independent immutable dataset path. Binance aggrega
 
 
 
-## Broker historical tick backfill
+## Broker historical tick boundary
 
-
-Historical ticks can be imported through the operator-only gateway endpoint:
-
-```http
-X-Qoin-Ledger-Maintenance-Token: <configured maintenance token>
-Content-Type: application/json
-
-{"broker_id":"hfm","account_id":"123456789","symbol":"EURUSD","from_ts_ms":1764547200000,"to_ts_ms":1764633600000,"limit":5000}
-```
-
-
-Backtests default to `historical_only=true`, so live streaming observations are not mixed into historical backtests. Set `historical_only=false` only when deliberately testing the captured live event log. The same option is exposed through the shared API client.
-
+Broker-specific tick-import routes for catalogue-only providers are not supported. Historical backtests must use a provider-native historical stream that is explicitly registered and validated for the selected instrument. A catalogue entry or historical endpoint example is not evidence of a usable market-data or execution path.
 
 ## Binance historical derivatives backfill
 
