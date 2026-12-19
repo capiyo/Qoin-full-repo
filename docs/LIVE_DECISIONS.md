@@ -20,3 +20,10 @@ No item-1 completion is claimed. These findings are a repository audit, not a bu
 - No provider is authorized by this audit to place real orders. Do not infer live capability from a credential form, provider catalogue entry, or adapter file alone.
 
 The live engine and its order path have not been validated by running builds, tests, or broker sandbox conformance checks. No real broker order has been submitted as part of this work.
+
+
+## Item 1 — Scanner worker extraction progress
+
+The worker, scanner account filter, bounded task runner, scanner risk verifier, lease predicates, execution recorder, decision dispatcher, and their associated tests have been moved from `routes/mod.rs` into `backend/rust-axum/src/scanner_worker.rs`. `main.rs` declares the module and the route startup calls its single worker entry point. The worker decision query now uses `AppState.state_paced_decisions`, the same collection used by `dispatch_state_paced_order`.
+
+Item 1 remains unchecked: CLOSE/reverse reduce-only dispatch, per-submit kill-switch re-read, and explicit no-account/lease-loss opportunity status records have not yet been completed. No claim is made that this module compiles; no build or test command was run.

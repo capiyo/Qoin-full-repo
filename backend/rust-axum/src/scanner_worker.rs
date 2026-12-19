@@ -2,7 +2,7 @@
 use super::*;
 use crate::handlers::*;
 use crate::routes::{
-    broker_quote_is_fresh_at, bson_number, decimal_from_f64, floor_quantity_to_step,
+    broker_quote_is_fresh_at, bson_number,
     load_historical_slippage_evidence, load_historical_strategy_evidence,
     owner_validation_evidence_filter, pending_validation_blockers,
     refresh_broker_account_instrument_quotes, validate_opportunity_economics,
@@ -2156,3 +2156,42 @@ mod scanner_lease_fencing_tests {
         assert_eq!(filter.get_i64("lease_generation").unwrap(), 8);
     }
 }
+#[cfg(test)]
+mod bounded_scanner_worker_tests {
+    use super::run_bounded_scanner_tasks;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn independent_scanner_jobs_overlap_without_exceeding_global_limit() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let results = run_bounded_scanner_tasks(
+            (0..12).collect::<Vec<_>>(),
+            3,
+            {
+                let active = active.clone();
+                let peak = peak.clone();
+                move |item| {
+                    let active = active.clone();
+                    let peak = peak.clone();
+                    async move {
+                        let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(now, Ordering::SeqCst);
+                        tokio::time::sleep(Duration::from_millis(15)).await;
+                        active.fetch_sub(1, Ordering::SeqCst);
+                        item
+                    }
+                }
+            },
+        ).await;
+        assert_eq!(results.len(), 12);
+        let observed_peak = peak.load(Ordering::SeqCst);
+        assert!(observed_peak > 1, "jobs did not overlap");
+        assert!(observed_peak <= 3, "global concurrency limit was exceeded: {observed_peak}");
+    }
+}
+

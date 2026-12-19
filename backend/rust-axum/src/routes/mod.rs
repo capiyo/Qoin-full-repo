@@ -436,44 +436,6 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
     (symbols.len(), quote_count)
 }
 
-#[cfg(test)]
-mod bounded_scanner_worker_tests {
-    use super::run_bounded_scanner_tasks;
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    };
-    use std::time::Duration;
-
-    #[tokio::test]
-    async fn independent_scanner_jobs_overlap_without_exceeding_global_limit() {
-        let active = Arc::new(AtomicUsize::new(0));
-        let peak = Arc::new(AtomicUsize::new(0));
-        let results = run_bounded_scanner_tasks(
-            (0..12).collect::<Vec<_>>(),
-            3,
-            {
-                let active = active.clone();
-                let peak = peak.clone();
-                move |item| {
-                    let active = active.clone();
-                    let peak = peak.clone();
-                    async move {
-                        let now = active.fetch_add(1, Ordering::SeqCst) + 1;
-                        peak.fetch_max(now, Ordering::SeqCst);
-                        tokio::time::sleep(Duration::from_millis(15)).await;
-                        active.fetch_sub(1, Ordering::SeqCst);
-                        item
-                    }
-                }
-            },
-        ).await;
-        assert_eq!(results.len(), 12);
-        let observed_peak = peak.load(Ordering::SeqCst);
-        assert!(observed_peak > 1, "jobs did not overlap");
-        assert!(observed_peak <= 3, "global concurrency limit was exceeded: {observed_peak}");
-    }
-}
 
 #[derive(Debug, Clone, PartialEq)]
 struct HistoricalStrategyEvidence {
@@ -495,7 +457,7 @@ struct HistoricalOutcomeSample {
 #[derive(Debug, Clone, PartialEq)]
 struct HistoricalSlippageEvidence {
     sample_count: usize,
-    slippage_cost_bps: f64,
+    pub(crate) slippage_cost_bps: f64,
     latest_evidence_ts_ms: i64,
     evidence_ids: Vec<String>,
 }
@@ -784,12 +746,12 @@ pub(crate) async fn load_historical_strategy_evidence(
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct OpportunityEconomics {
-    gross_edge_bps: f64,
-    spread_cost_bps: f64,
-    commission_cost_bps: f64,
+pub(crate) struct OpportunityEconomics {
+    pub(crate) gross_edge_bps: f64,
+    pub(crate) spread_cost_bps: f64,
+    pub(crate) commission_cost_bps: f64,
     slippage_cost_bps: f64,
-    net_edge_bps: f64,
+    pub(crate) net_edge_bps: f64,
 }
 
 pub(crate) fn pending_validation_blockers(
@@ -829,7 +791,7 @@ pub(crate) fn pending_validation_blockers(
     reasons
 }
 
-fn bson_number(document: &Document, key: &str) -> Option<f64> {
+pub(crate) fn bson_number(document: &Document, key: &str) -> Option<f64> {
     match document.get(key)? {
         mongodb::bson::Bson::Double(value) => Some(*value),
         mongodb::bson::Bson::Int32(value) => Some(*value as f64),
