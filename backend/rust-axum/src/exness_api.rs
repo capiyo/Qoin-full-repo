@@ -1453,10 +1453,142 @@ pub(crate) async fn connect_provider_credentials(
         "binance_usdm" => connect_binance_usdm_credentials(
             State(state), headers, request.sealed_credentials,
         ).await.into_response(),
+        "alpaca" => connect_alpaca_credentials(
+            State(state), headers, request.sealed_credentials,
+        ).await.into_response(),
         _ => (StatusCode::NOT_FOUND, Json(serde_json::json!({
             "error": "this provider does not publish a supported credential descriptor"
         }))).into_response(),
     }
+}
+
+async fn connect_alpaca_credentials(
+    State(state): State<crate::models::AppState>,
+    headers: HeaderMap,
+    sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(_) => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if ensure_user_record(&state.users, &owner_uid).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Qoin account is unavailable"})));
+    }
+    if let Err(error) = crate::broker_credentials::validate_envelope_shape(&sealed_credentials) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+    }
+    let payload = match crate::broker_credentials::decrypt_exness_credentials(&sealed_credentials) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"encrypted Alpaca credentials could not be opened"}))),
+    };
+    if let Err(error) = crate::broker_credentials::validate_provider_payload("alpaca", &payload) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+    }
+    let environment = payload.environment.trim().to_ascii_lowercase();
+    let base_url = match environment.as_str() {
+        "paper" => "https://paper-api.alpaca.markets",
+        "live" => "https://api.alpaca.markets",
+        _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"select paper or live for this Alpaca account"}))),
+    };
+    let client = match reqwest::Client::builder().https_only(true)
+        .connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none()).build() {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Alpaca validation client is unavailable"}))),
+    };
+    let response = match client.get(format!("{base_url}/v2/account"))
+        .header("APCA-API-KEY-ID", &payload.api_key)
+        .header("APCA-API-SECRET-KEY", &payload.api_secret)
+        .send().await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Alpaca account verification request failed"}))),
+    };
+    if !response.status().is_success() {
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Alpaca rejected the API key, secret or selected environment"})));
+    }
+    let account: Value = match response.json().await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Alpaca returned an invalid account snapshot"}))),
+    };
+    let account_id = account.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+    if account_id.is_empty() || account_id.len() > 128 {
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Alpaca account snapshot omitted a stable account ID"})));
+    }
+    if !payload.account_id.trim().is_empty() && payload.account_id != account_id {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Alpaca API key does not belong to the supplied account ID"})));
+    }
+    let status = account.get("status").and_then(Value::as_str).unwrap_or_default();
+    let trading_blocked = account.get("trading_blocked").and_then(Value::as_bool).unwrap_or(true);
+    let account_blocked = account.get("account_blocked").and_then(Value::as_bool).unwrap_or(true);
+    if status != "ACTIVE" || trading_blocked || account_blocked {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Alpaca account is not active and enabled for trading"})));
+    }
+    let fingerprint = hex::encode(Sha256::digest(payload.api_key.as_bytes()));
+    let connections = state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let same_key = match connections.find_one(doc! {
+        "broker_id":"alpaca", "credential_fingerprint":&fingerprint, "status":"active"
+    }, None).await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Alpaca credential ownership lookup failed"}))),
+    };
+    if same_key.as_ref().is_some_and(|record|
+        record.get_str("owner_uid").ok().is_some_and(|uid| uid != owner_uid)
+            || record.get_str("account_id").ok().is_some_and(|id| id != account_id)
+    ) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"this Alpaca API key is already linked to another Qoin user or account"})));
+    }
+    let existing = match state.broker_accounts.find_one(doc! {
+        "broker_id":"alpaca", "account_id":&account_id, "status":"active"
+    }, None).await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Alpaca account ownership lookup failed"}))),
+    };
+    if existing.as_ref().is_some_and(|record| record.get_str("owner_uid").ok().is_some_and(|uid| uid != owner_uid)) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"this Alpaca account is already linked to another Qoin user"})));
+    }
+    let envelope = match mongodb::bson::to_document(&sealed_credentials) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"encrypted Alpaca credentials could not be stored"}))),
+    };
+    let currency = account.get("currency").and_then(Value::as_str).unwrap_or("USD").to_ascii_uppercase();
+    let now = mongodb::bson::DateTime::now();
+    let connection_record = doc! {
+        "owner_uid":&owner_uid, "broker_id":"alpaca", "account_id":&account_id,
+        "credential_fingerprint":&fingerprint, "environment":&environment,
+        "status":"active", "credential_version":1,
+        "encryption_algorithm":"RSA-OAEP-256+A256GCM", "sealed_envelope":envelope,
+        "validated_at":now.clone(), "updated_at":now.clone()
+    };
+    if connections.update_one(
+        doc!{"owner_uid":&owner_uid,"broker_id":"alpaca","account_id":&account_id},
+        doc!{"$set":connection_record},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"encrypted Alpaca credentials could not be saved"})));
+    }
+    let account_record = doc! {
+        "owner_uid":&owner_uid, "broker_id":"alpaca", "account_id":&account_id,
+        "account_name":"Alpaca", "account_type":&environment, "environment":&environment,
+        "base_currency":currency, "status":"active", "trading_enabled":true,
+        "credential_connection":"owner_encrypted", "updated_at":now
+    };
+    if state.broker_accounts.update_one(
+        doc!{"broker_id":"alpaca","account_id":&account_id},
+        doc!{"$set":account_record},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.is_err() {
+        let _ = connections.update_one(
+            doc!{"owner_uid":&owner_uid,"broker_id":"alpaca","account_id":&account_id},
+            doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}}, None,
+        ).await;
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Alpaca account mapping failed; credential connection was revoked"})));
+    }
+    (StatusCode::OK, Json(serde_json::json!({
+        "connected":true, "broker_id":"alpaca", "account_id":account_id,
+        "account_name":"Alpaca", "account_type":environment, "environment":environment,
+        "trading_enabled":true,
+        "message":"Alpaca credentials were verified against the selected paper/live account and stored encrypted."
+    })))
 }
 
 async fn connect_binance_usdm_credentials(
