@@ -88,7 +88,7 @@ mod scanner_account_filter_tests {
         let accounts = database.collection::<Document>("broker_accounts");
         accounts.insert_many(vec![
             doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-1", "status":"active", "trading_enabled":true },
-            doc! { "owner_uid":"owner-a", "broker_id":"broker-b, "account_id":"account-1", "status":"active", "trading_enabled":true },
+            doc! { "owner_uid":"owner-a", "broker_id":"broker-b", "account_id":"account-1", "status":"active", "trading_enabled":true },
             doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-2", "status":"active", "trading_enabled":true },
             doc! { "owner_uid":"owner-b", "broker_id":"broker-a", "account_id":"account-1", "status":"active", "trading_enabled":true },
             doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-3", "status":"disabled", "trading_enabled":false },
