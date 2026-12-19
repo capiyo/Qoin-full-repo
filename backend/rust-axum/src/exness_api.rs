@@ -1258,6 +1258,51 @@ mod tests {
         assert_eq!(tick.observed_at_ms, 1_765_000_000_000);
     }
 
+    #[tokio::test]
+    async fn mock_server_receives_signed_exness_order_with_idempotency_key() {
+        use tokio::{io::{AsyncReadExt,AsyncWriteExt},net::TcpListener};
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address=listener.local_addr().unwrap();
+        let server=tokio::spawn(async move{
+            let (mut socket,_)=listener.accept().await.unwrap();
+            let mut buffer=[0u8;8192];
+            let read=socket.read(&mut buffer).await.unwrap();
+            let request=String::from_utf8_lossy(&buffer[..read]).into_owned();
+            let body=r#"{"operation_id":"123456","status":"accepted"}"#;
+            let response=format!("HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",body.len(),body);
+            socket.write_all(response.as_bytes()).await.unwrap();
+            request
+        });
+        let api=ExnessApiClient{
+            http:reqwest::Client::new(),
+            api_key:"test-api-key".into(),
+            signing_key:ed25519_dalek::SigningKey::from_bytes(&[7u8;32]),
+            account_id:"10001".into(),
+            discovery_base_url:"http://unused".into(),
+            payments_base_url:None,
+            access_points:Arc::new(Mutex::new(HashMap::new())),
+            limits_cache:Arc::new(Mutex::new(None)),
+            tick_persistence:None,
+        };
+        let body=serde_json::json!({
+            "instrument":"EURUSD","direction":"buy","volume":"0.1",
+            "order_type":"market","client_request_id":"qoin-exness-test",
+            "stop_loss_price":"1.0700"
+        });
+        let ack=api.request_json_at(
+            &format!("http://{address}"),reqwest::Method::POST,
+            "/v1/trading/accounts/10001/positions",Some(body),"qoin-test-key-1"
+        ).await.unwrap();
+        assert_eq!(ack["operation_id"],"123456");
+        let request=server.await.unwrap();
+        assert!(request.starts_with("POST /v1/trading/accounts/10001/positions HTTP/1.1"));
+        assert!(request.contains("EXN-API-KEY: test-api-key"));
+        assert!(request.contains("EXN-IDEMPOTENCY-KEY: qoin-test-key-1"));
+        assert!(request.contains("EXN-SIGN:"));
+        assert!(request.contains("EXN-DATA:"));
+        assert!(request.contains("qoin-exness-test"));
+    }
+
     #[test]
     fn exness_signing_matches_documented_rfc8032_test_vector() {
         let key = parse_signing_key(
