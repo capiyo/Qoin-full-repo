@@ -237,3 +237,32 @@ test("first-load state renders no modal or onboarding surface", () => {
     assert.doesNotMatch(source, /<(Welcome|Onboarding|Tutorial)\b/i);
   }
 });
+
+
+import { formatDecisionExecutionOutcome, formatReplayExecutionOutcome } from "../src/decisionExecution.ts";
+
+test("live execution display helper renders provider, fill, fees and realized PnL", () => {
+  assert.equal(
+    formatDecisionExecutionOutcome([{
+      provider: "binance_usdm", account_id: "account-1", status: "filled",
+      fill_quantity: "0.5", fill_price: "100", fees: "0.02",
+      fees_currency: "USDT", realized_pnl: "4.25",
+    }]),
+    "binance_usdm · account-1 · filled · 0.5 @ 100 · Fees 0.02 USDT · PnL 4.25",
+  );
+});
+
+test("live execution display helper prioritizes a recorded skip reason", () => {
+  assert.equal(
+    formatDecisionExecutionOutcome([{ provider: "alpaca", status: "skipped", skip_reason: "risk gate blocked" }]),
+    "Skipped: risk gate blocked",
+  );
+});
+
+test("replay display helper uses the replay API fill and PnL without deriving values", () => {
+  assert.equal(
+    formatReplayExecutionOutcome({ status: "filled", fill_quantity: 2, fill_price: 50, realized_pnl: 7 }),
+    "filled · 2 @ 50 · PnL 7",
+  );
+  assert.equal(formatReplayExecutionOutcome(null), "No simulated fill recorded for this replay decision.");
+});
