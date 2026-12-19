@@ -24,8 +24,18 @@ The Axum API and Drogon gateway expose owner-scoped run summary, equity, trades,
 
 ## Execution and walk-forward implementation boundary
 
-The Decimal execution simulator contains explicit fee, spread, slippage, latency, participation, tick/lot, minimum-notional, leverage, maintenance-margin, stop-out, calendar/session and account-currency assumptions. It has source tests for margin rejection, stop-out, latency and lot/tick constraints. It is not yet called by the five provider handlers; provider handlers still use the established replay engine and persist their currently modeled scalar assumptions in the run config. No provider execution model or simulator output is claimed to be integrated.
+The Decimal execution simulator contains explicit fee, spread, slippage, latency, participation, tick/lot, minimum-notional, leverage, maintenance-margin, stop-out, calendar/session and account-currency assumptions. It has source tests for margin rejection, stop-out, latency and lot constraints. It is still not called by all five provider replay handlers; Exness, Binance USD-M, Binance Spot and Alpaca still call legacy replay wrappers, while COIN-M has no integrated Decimal execution path. Provider-specific terms are not yet mapped into the shared Decimal simulator. This is the remaining Item 4 blocker; no integration is claimed.
 
-Walk-forward planning, in-sample-only parameter sweep, fold event slicing, progress callbacks, serialized adaptive learner checkpoints, per-fold aggregation, and owner-scoped persistence primitives exist. They are not yet wired into a provider-backed POST /internal/backtest/walk-forward handler, a real fold replay, a hold-out run, or backtest-session progress. The UI displays server-provided fold/sweep results when present but does not submit those jobs yet.
+## Walk-forward, hold-out, and sweep
 
-No build, test, lint, format, or typecheck commands were run for this work. Tests are source code only and were not executed. Live order submission remains disabled.
+The owner-authenticated POST /internal/backtest/walk-forward route builds chronological training/evaluation folds from the requested provider range. Fresh-state mode calls the provider replay over each fold's train-start through evaluation-end range and derives metrics only from the fold's evaluation interval. Carry-state mode uses one continuous provider replay and slices evaluation metrics by fold to preserve chronological learner state. A separate out-of-sample hold-out replay is run after the in-sample folds. Fold and hold-out metrics, progress, and serialized adaptive checkpoints are persisted in owner-scoped MongoDB job records. The Drogon gateway exposes POST/GET proxies for walk-forward and progress.
+
+The parameter-sweep endpoint executes bounded provider-backed fee-sensitivity trials over the in-sample range, persists the full trial result and progress in owner-scoped MongoDB, and labels the result in-sample-only. It does not read hold-out data. It is a fee-sensitivity sweep, not a full strategy-threshold/engine-parameter sweep.
+
+## Replay API and results UI
+
+Owner-scoped run summary, equity, trade, decision-range, and single-decision endpoints are registered in Axum. Equity uses a timestamp/index cursor; trades and decisions use timestamp/record-ID cursors. Drogon proxies the routes and forwards cursor/limit query parameters. Reads return derived run metrics, fills, or persisted decisions only, never raw market events or future windows.
+
+The results panel renders the pressure-share reliability chart and Brier score with an explicit uncalibrated pressure-share label. Walk-forward rows distinguish in-sample training from out-of-sample evaluation; parameter-sweep results are labeled in-sample-only. The UI consumes backend results and does not recompute engine output.
+
+No build, test, lint, format, or typecheck commands were run for this work. Source tests are present but were not executed. Live order submission remains disabled.
