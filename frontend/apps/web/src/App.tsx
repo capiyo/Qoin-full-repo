@@ -15,7 +15,7 @@ import { clearQoinPrivateCache } from "@qoin/cache";
 import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinHistoricalBacktestProviders, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinHistoricalBacktestProviders, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -423,6 +423,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [result,setResult]=useState<(QoinStatePacedBacktestResult & {execution?:QoinStatePacedExecutionSummary})|null>(null);
+  const [replayDecisions,setReplayDecisions]=useState<QoinStatePacedBacktestDecision[]>([]);
+  const [decisionCursor,setDecisionCursor]=useState<string|null>(null);
+  const [decisionLoading,setDecisionLoading]=useState(false);
   const executionCurrency=result?.execution?.settlement_currency||result?.execution?.initial_capital_currency||"";
   const executionQuantityLabel=result?.execution?.position_quantity_unit==="native_contracts"?"Contracts":"Quantity";
   const [session,setSession]=useState<QoinBacktestSession|null>(null);
@@ -440,7 +443,16 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [windowMinutes,setWindowMinutes]=useState(5);
   const [durationMinutes,setDurationMinutes]=useState(60);
   const [exnessTimeframe,setExnessTimeframe]=useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M1");
-  useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
+  useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setResult(null);setReplayDecisions([]);setDecisionCursor(null);setStatus("");},[provider,symbol,venue]);
+  useEffect(()=>{
+    if(!result?.run?.run_id){setReplayDecisions([]);setDecisionCursor(null);return}
+    let active=true;setDecisionLoading(true);
+    getQoinBacktestDecisions(result.run.run_id,{limit:250}).then(page=>{
+      if(!active)return;setReplayDecisions((page.decisions||[]) as QoinStatePacedBacktestDecision[]);setDecisionCursor(page.next_cursor||null);
+    }).catch(()=>{if(active){setReplayDecisions(result.decisions||[]);setDecisionCursor(null);}})
+      .finally(()=>{if(active)setDecisionLoading(false)});
+    return()=>{active=false};
+  },[result?.run?.run_id]);
   useEffect(()=>{
     let active=true;
     getActiveQoinBacktestSession().then(value=>{if(active&&value){setSession(value);setBusy(true);if(value.latest_result)setResult(value.latest_result);}}).catch(()=>{});
@@ -541,6 +553,8 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const equitySpan=Math.max(equityMax-equityMin,Number.EPSILON);
   const equityPoints=equityCurve.map((point,index)=>`${equityCurve.length<2?50:index/(equityCurve.length-1)*100},${38-(point.equity-equityMin)/equitySpan*34}`).join(" ");
   const executionFills=(result?.execution?.fills??[]).filter((fill):fill is Record<string,unknown>=>Boolean(fill&&typeof fill==="object"&&!Array.isArray(fill)));
+  const loadMoreDecisions=async()=>{if(!result?.run?.run_id||!decisionCursor||decisionLoading)return;setDecisionLoading(true);try{const page=await getQoinBacktestDecisions(result.run.run_id,{limit:250,cursor:decisionCursor});setReplayDecisions(current=>[...current,...page.decisions as QoinStatePacedBacktestDecision[]]);setDecisionCursor(page.next_cursor||null);}catch(error){setStatus(error instanceof Error?error.message:"Could not load the next decision page.");}finally{setDecisionLoading(false)}};
+  const openReplayDecision=async(decisionId:string)=>{if(!result||!onOpenMechanics||!decisionId)return;try{const response=await getQoinBacktestDecision(result.run.run_id,decisionId);onOpenMechanics({...result,decisions:[response.decision]});}catch(error){setStatus(error instanceof Error?error.message:"Could not retrieve the selected replay decision.");}};
   return <section className="backtest-state-paced">
     <h3>State-paced historical replay</h3>
     <p className="disclaimer">Runs the same bounded rolling-window engine used by live ingestion. Historical source data is read-only; only compact run metadata is retained in MongoDB.</p>
@@ -623,9 +637,12 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       {result.execution ? <BacktestDiagnosticsPanel
         diagnostics={result.run.aggregate_metrics.diagnostics}
         fills={executionFills}
+        decisions={replayDecisions as unknown as Array<Record<string,unknown>>}
+        onOpenDecision={openReplayDecision}
         currency={executionCurrency || ""}
         quantityLabel={executionQuantityLabel}
       /> : null}
+      {replayDecisions.length>0&&decisionCursor?<button type="button" className="secondary-button" onClick={()=>void loadMoreDecisions()} disabled={decisionLoading}>{decisionLoading?"Loading decisions…":"Load more decisions"}</button>:null}
       <p className="disclaimer">Run {result.run.run_id} · {result.run.data_mode} · {result.run.dataset_hash.slice(0,20)}… · simulated only; no live orders. {result.execution?.assumptions?.[0]||""}</p>
       {onOpenMechanics && result.decisions.some(item => Boolean(item.adaptive_mechanics || item.vector_trace))
         ? <button type="button" className="secondary-button" onClick={()=>onOpenMechanics(result)}>Open Mechanics</button>

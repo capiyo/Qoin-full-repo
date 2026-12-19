@@ -1314,6 +1314,14 @@ export type QoinStatePacedBacktestDecision = {
   /** Exact adaptive Mechanics/Vector trace used by this historical decision. */
   vector_trace?: Record<string, unknown> | null;
   adaptive_mechanics?: Record<string, unknown> | null;
+  vector_state?: Record<string, unknown> | null;
+  interaction_state?: Record<string, unknown> | null;
+  learned_live_contribution?: Record<string, unknown> | null;
+  warmup_complete?: boolean | null;
+  buy_probability?: number | null;
+  sell_probability?: number | null;
+  decision_size?: number | null;
+  realized_next_window_direction?: "up" | "down" | "flat" | null;
   market_mechanics?: QoinMarketMechanicsDecision | null;
 };
 export type QoinStatePacedBacktestResult = {
@@ -1429,6 +1437,24 @@ export async function getQoinBacktestRuns(input: {symbol?: string; limit?: numbe
   if (input.limit !== undefined) query.set("limit", String(input.limit));
   const suffix = query.toString();
   return authenticatedQoinRequest("/api/v1/backtest/runs" + (suffix ? "?" + suffix : ""));
+}
+
+export type QoinBacktestReplayPage<T> = { run_id:string; next_cursor:string|null; has_more:boolean } & Record<string,unknown>;
+export async function getQoinBacktestEquity(runId:string,input:{cursor?:string;limit?:number;from_ms?:number;to_ms?:number}={}):Promise<QoinBacktestReplayPage<{ts_ms:number;equity:number;exposure_pct?:number}>>{
+ const query=new URLSearchParams();for(const [key,value] of Object.entries(input))if(value!==undefined)query.set(key,String(value));
+ return authenticatedQoinRequest("/api/v1/backtest/runs/"+encodeURIComponent(runId)+"/equity"+(query.size?"?"+query.toString():""));
+}
+export async function getQoinBacktestTrades(runId:string,input:{cursor?:string;limit?:number;from_ms?:number;to_ms?:number}={}):Promise<QoinBacktestReplayPage<Record<string,unknown>>>{
+ const query=new URLSearchParams();for(const [key,value] of Object.entries(input))if(value!==undefined)query.set(key,String(value));
+ return authenticatedQoinRequest("/api/v1/backtest/runs/"+encodeURIComponent(runId)+"/trades"+(query.size?"?"+query.toString():""));
+}
+export async function getQoinBacktestDecisions(runId:string,input:{cursor?:string;limit?:number;from_ms?:number;to_ms?:number}={}):Promise<QoinBacktestReplayPage<QoinStatePacedBacktestDecision>>{
+ const query=new URLSearchParams();for(const [key,value] of Object.entries(input))if(value!==undefined)query.set(key,String(value));
+ return authenticatedQoinRequest("/api/v1/backtest/runs/"+encodeURIComponent(runId)+"/decisions"+(query.size?"?"+query.toString():""));
+}
+export async function getQoinBacktestDecision(runId:string,decisionId:string):Promise<{run_id:string;decision:QoinStatePacedBacktestDecision}>{
+ if(!runId.trim()||!decisionId.trim())throw new Error("A run ID and decision ID are required.");
+ return authenticatedQoinRequest("/api/v1/backtest/runs/"+encodeURIComponent(runId)+"/decisions/"+encodeURIComponent(decisionId));
 }
 export async function getQoinBacktestRun(runId: string, fillLimit = 1_000): Promise<Record<string, unknown>> {
   if (!runId.trim()) throw new Error("A backtest run ID is required.");

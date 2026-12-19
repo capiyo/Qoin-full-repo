@@ -20,11 +20,15 @@ function interval(value: unknown): string {
 export default function BacktestDiagnosticsPanel({
   diagnostics,
   fills,
+  decisions,
+  onOpenDecision,
   currency,
   quantityLabel,
 }: {
   diagnostics: unknown;
   fills: unknown[];
+  decisions: Array<RecordValue>;
+  onOpenDecision?: (decisionId:string) => void;
   currency: string;
   quantityLabel: string;
 }) {
@@ -34,8 +38,13 @@ export default function BacktestDiagnosticsPanel({
     ? data.drawdown_series.map(record).filter(point => number(point.drawdown_pct) != null)
     : [];
   const calibration = Array.isArray(data.calibration_bins)
-    ? data.calibration_bins.map(record)
+    ? data.calibration_bins.map(record).filter(point=>number(point.mean_predicted_buy)!=null&&number(point.observed_buy_rate)!=null)
     : [];
+  const calibrationPoints=calibration.map(point=>{
+    const x=4+(number(point.mean_predicted_buy)||0)*92;
+    const y=38-(number(point.observed_buy_rate)||0)*34;
+    return {x,y};
+  });
   const maximumDrawdown = Math.max(0, ...drawdown.map(point => number(point.drawdown_pct) || 0));
   const drawdownPoints = drawdown.map((point, index) => {
     const x = drawdown.length <= 1 ? 0 : index / (drawdown.length - 1) * 100;
@@ -99,6 +108,27 @@ export default function BacktestDiagnosticsPanel({
         ? <div className="backtest-metrics">{metric("Brier score", data.brier_score)}{metric("Calibration bins", calibration.length)}</div>
         : <p className="disclaimer">{String(data.calibration_status || "Calibration probabilities are not available for this replay.")}</p>}
     </div>
+    <section className="backtest-fill-report" aria-label="Probability calibration chart">
+      <div className="backtest-progress-heading"><strong>Calibration reliability</strong><span>Observed outcomes vs stored buy probabilities</span></div>
+      {calibrationPoints.length ? <svg viewBox="0 0 100 42" role="img" aria-label="Probability calibration chart" preserveAspectRatio="none">
+        <line x1="4" y1="38" x2="96" y2="4" stroke="currentColor" opacity=".35" strokeDasharray="2 2" strokeWidth=".7"/>
+        <line x1="4" y1="38" x2="96" y2="38" stroke="currentColor" opacity=".18" strokeWidth=".5"/>
+        {calibrationPoints.map((point,index)=><circle key={index} cx={point.x} cy={point.y} r="1.7" fill="#F0B90B"/>)}
+      </svg> : <p className="disclaimer">A reliability curve will appear after calibrated probabilities and next-window outcomes are available.</p>}
+    </section>
+    <section className="backtest-fill-report" aria-label="Replay decisions">
+      <div className="backtest-progress-heading"><strong>Decision replay</strong><span>{decisions.length.toLocaleString()} persisted decisions</span></div>
+      {decisions.length ? <div className="backtest-results-scroll"><table><thead><tr><th>Time</th><th>Decision</th><th>Score</th><th>Warm-up</th><th>Next window</th><th>Mechanics</th></tr></thead><tbody>
+        {decisions.slice(0,100).map((decision,index)=><tr key={String(decision.decision_event_id??index)}>
+          <td>{number(decision.decision_at_ms)==null?"—":new Date(number(decision.decision_at_ms)!).toLocaleString()}</td>
+          <td>{String(decision.action??"wait").toUpperCase()}</td>
+          <td>{number(decision.score)?.toFixed(4)??"—"}</td>
+          <td>{decision.warmup_complete===true?"Complete":decision.warmup_complete===false?"Learning":"—"}</td>
+          <td>{String(decision.realized_next_window_direction??"pending")}</td>
+          <td><button type="button" onClick={()=>onOpenDecision?.(String(decision.decision_event_id??""))} disabled={!onOpenDecision||!decision.vector_state&&!decision.vector_trace&&!decision.adaptive_mechanics}>Open</button></td>
+        </tr>)}
+      </tbody></table></div> : <p className="disclaimer">No persisted decisions are available for this run.</p>}
+    </section>
     <section className="backtest-fill-report" aria-label="Sortable simulated trades">
       <div className="backtest-progress-heading"><strong>Sortable simulated trades</strong><span>{fills.length.toLocaleString()} returned fills · first 100 sorted rows</span></div>
       {sortedFills.length
