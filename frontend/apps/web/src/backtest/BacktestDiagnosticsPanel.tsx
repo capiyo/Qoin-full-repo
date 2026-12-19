@@ -103,18 +103,18 @@ export default function BacktestDiagnosticsPanel({
       </div>
     </div>
     <div className="backtest-fill-report">
-      <div className="backtest-progress-heading"><strong>Probability calibration</strong><span>{calibration.length} bins</span></div>
+      <div className="backtest-progress-heading"><strong>Pressure-share reliability</strong><span>{calibration.length} bins</span></div>
       {calibration.length
-        ? <div className="backtest-metrics">{metric("Brier score", data.brier_score)}{metric("Calibration bins", calibration.length)}</div>
-        : <p className="disclaimer">{String(data.calibration_status || "Calibration probabilities are not available for this replay.")}</p>}
+        ? <div className="backtest-metrics">{metric("Pressure-share Brier score", data.brier_score)}{metric("Calibration bins", calibration.length)}</div>
+        : <p className="disclaimer">{String(data.calibration_status || "Pressure-share reliability is not available for this replay.")}</p>}
     </div>
-    <section className="backtest-fill-report" aria-label="Probability calibration chart">
-      <div className="backtest-progress-heading"><strong>Calibration reliability</strong><span>Observed outcomes vs stored buy probabilities</span></div>
+    <section className="backtest-fill-report" aria-label="Uncalibrated pressure-share reliability chart">
+      <div className="backtest-progress-heading"><strong>Calibration reliability</strong><span>Observed outcomes vs uncalibrated buy-pressure share</span></div>
       {calibrationPoints.length ? <svg viewBox="0 0 100 42" role="img" aria-label="Probability calibration chart" preserveAspectRatio="none">
         <line x1="4" y1="38" x2="96" y2="4" stroke="currentColor" opacity=".35" strokeDasharray="2 2" strokeWidth=".7"/>
         <line x1="4" y1="38" x2="96" y2="38" stroke="currentColor" opacity=".18" strokeWidth=".5"/>
         {calibrationPoints.map((point,index)=><circle key={index} cx={point.x} cy={point.y} r="1.7" fill="#F0B90B"/>)}
-      </svg> : <p className="disclaimer">A reliability curve will appear after calibrated probabilities and next-window outcomes are available.</p>}
+      </svg> : <p className="disclaimer">A reliability curve appears when pressure-share scores and realized next-window outcomes are available.</p>}
     </section>
     {(() => {
       const walkForward = record(data.walk_forward);
