@@ -248,6 +248,48 @@ pub(super) async fn temporal_history(
             "source": "live_market_signal_history"
         }));
     }
+    let edge_observations = state.database.collection::<Document>("adaptive_edge_observations");
+    let mut edge_filter = doc! {
+        "instrument_id": &query.instrument_id,
+        "venue_id": &query.venue_id,
+    };
+    if let Some(before_ms) = query.before_ms {
+        edge_filter.insert("event_time_ms", doc! { "$lt": before_ms });
+    }
+    let edge_options = FindOptions::builder()
+        .sort(doc! { "event_time_ms": -1_i32 })
+        .limit(limit)
+        .build();
+    let mut edge_cursor = edge_observations.find(edge_filter, edge_options).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut edge_history = Vec::new();
+    while let Some(document) = edge_cursor.try_next().await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
+        edge_history.push(json!({
+            "edge_id": document.get_str("edge_id").ok(),
+            "generation": document.get_i64("generation").ok().or_else(|| document.get_i32("generation").ok().map(i64::from)),
+            "instrument_id": document.get_str("instrument_id").ok(),
+            "venue_id": document.get_str("venue_id").ok(),
+            "event_time_ms": document.get_i64("event_time_ms").ok().or_else(|| document.get_i32("event_time_ms").ok().map(i64::from)),
+            "direction": document.get_str("direction").ok(),
+            "lifecycle_status": document.get_str("lifecycle_status").ok(),
+            "strength": document.get_f64("strength").ok(),
+            "maximum_strength": document.get_f64("maximum_strength").ok(),
+            "maturity": document.get_f64("maturity").ok(),
+            "decay_progression": document.get_f64("decay_progression").ok(),
+            "estimated_remaining_validity_windows": document.get_i64("estimated_remaining_validity_windows").ok(),
+            "dominant_scale": document.get_str("dominant_scale").ok(),
+            "scales": document.get_array("scales").ok().and_then(|value| mongodb::bson::from_bson::<Value>(mongodb::bson::Bson::Array(value.clone())).ok()),
+            "transitions": document.get_array("transitions").ok().and_then(|value| mongodb::bson::from_bson::<Value>(mongodb::bson::Bson::Array(value.clone())).ok()),
+            "decision_eligible_at_ms": document.get_i64("decision_eligible_at_ms").ok(),
+            "first_deterioration_at_ms": document.get_i64("first_deterioration_at_ms").ok(),
+            "expired_at_ms": document.get_i64("expired_at_ms").ok(),
+            "invalidated_at_ms": document.get_i64("invalidated_at_ms").ok(),
+            "outcome": document.get_str("outcome").ok(),
+            "outcome_available_at_ms": document.get_i64("outcome_available_at_ms").ok(),
+            "calibration_version": document.get_str("calibration_version").ok(),
+        }));
+    }
     items.sort_by(|left, right| {
         right.get("event_time_ms").and_then(Value::as_i64)
             .cmp(&left.get("event_time_ms").and_then(Value::as_i64))
@@ -263,6 +305,7 @@ pub(super) async fn temporal_history(
     let has_more = items.len() as i64 == limit;
     Ok(Json(json!({
         "items": items,
+        "edge_observations": edge_history,
         "next_before_ms": next_before_ms,
         "has_more": has_more,
         "execution_authorized": false
