@@ -364,8 +364,14 @@ export type QoinEdgeLifecycleObservation = {
   invalidated_at_ms?: number | null; outcome?: string | null; outcome_available_at_ms?: number | null;
   calibration_version?: string | null;
 };
+export type QoinTemporalCalibration = {
+  version: string; completed_edges: number; mean_maturity_windows: number;
+  mean_lifetime_windows: number; mean_peak_strength: number; mean_decay_at_completion: number;
+  last_outcome_available_at_ms?: number | null;
+};
 export type QoinAdaptiveTemporalHistory = {
   items: QoinAdaptiveTemporalEvent[]; edge_observations: QoinEdgeLifecycleObservation[];
+  temporal_calibration?: QoinTemporalCalibration | null;
   next_before_ms?: number | null; has_more: boolean;
 };
 export function getQoinAdaptiveTemporalHistory(
