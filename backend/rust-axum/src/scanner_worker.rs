@@ -19,7 +19,8 @@ fn scanner_account_filter(
         "owner_uid": owner_uid,
         "$or": [
             { "account_type": "live" },
-            { "broker_id": "binance_usdm", "account_type": "testnet" }
+            { "broker_id": "binance_usdm", "account_type": "testnet" },
+            { "broker_id": "alpaca", "account_type": "paper" }
         ],
         "status": "active",
         "trading_enabled": true,
@@ -2397,8 +2398,9 @@ mod scanner_live_dispatch_gate_tests {
             "owner-1", &["binance_usdm".to_owned()], None,
         ).unwrap();
         let alternatives = filter.get_array("$or").expect("account environment alternatives");
-        assert_eq!(alternatives.len(), 2);
+        assert_eq!(alternatives.len(), 3);
         assert!(format!("{alternatives:?}").contains("testnet"));
+        assert!(format!("{alternatives:?}").contains("paper"));
     }
 
     #[test]
