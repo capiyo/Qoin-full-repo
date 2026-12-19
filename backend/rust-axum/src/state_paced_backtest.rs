@@ -1474,7 +1474,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         "state_paced": config,
         "engine": engine,
         "adaptive_engine": adaptive_schema.as_ref().map(|schema| serde_json::json!({
-            "engine": "funspot-adaptive-mechanics-v1",
+            "engine": "qoin-adaptive-mechanics-v1",
             "schema_version": 2,
             "schema_fingerprint": schema.schema_fingerprint,
             "variable_keys": schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>(),
@@ -1533,7 +1533,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         "no_lookahead": true,
         "execution_mode": "decisions_only",
         "adaptive_engine": adaptive_schema.as_ref().map(|schema| serde_json::json!({
-            "engine": "funspot-adaptive-mechanics-v1",
+            "engine": "qoin-adaptive-mechanics-v1",
             "schema_version": 2,
             "schema_fingerprint": schema.schema_fingerprint,
             "variable_count": schema.variables.len(),
