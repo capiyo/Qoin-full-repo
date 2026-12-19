@@ -100,7 +100,7 @@ Global and owner-scoped kill switches are persisted in MongoDB and exposed throu
 
 ### Planned live provider status
 
-- **Binance USD-M (derivatives):** signed REST adapter exists. Reduce-only close and STOP_MARKET protective order support have been added, including deterministic protective order identity and durable protective-order records. It is not live-ready: the runtime still uses deployment-wide credentials/environment rather than the linked account's encrypted credentials and selected testnet/mainnet environment. The descriptor remains disabled.
+- **Binance USD-M (derivatives):** signed REST adapter is registered even when only owner-linked credentials are configured. Descriptor is live/live-ready. Dispatch resolves the linked account's encrypted API key/secret and testnet/mainnet selection into a scoped adapter; the stored environment is checked against the encrypted payload. Reduce-only closes and STOP_MARKET protection are implemented. If a stop is rejected and reconciled absent after an accepted entry, a deterministic reduce-only market close is sent and the entry is not retried.
 - **Exness (forex):** signed Exness API client and encrypted credential path exist, but there is no complete registered `BrokerAdapter` for the scanner execution contract.
 - **Alpaca (stocks):** historical bars are supported; no complete live `BrokerAdapter` exists.
 
