@@ -134,6 +134,9 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     const source=replayFrame.decision;
     return {symbol,...(source.engine_mechanics??{}),action:source.action,decision_id:source.decision_id,decision:source.action as QoinVectorDecision["decision"],score:source.score??undefined,alignment:source.alignment??undefined,angle_radians:source.angle_radians??undefined,feature_trace:source.feature_trace??[],market_mechanics:source.market_mechanics??null} as QoinVectorDecision;
   },[decision,replayFrame,symbol]);
+  const temporalEstimate=visibleDecision?.temporal
+    ?? visibleDecision?.market_mechanics?.temporal
+    ?? (visibleDecision?.vector_trace?.temporal as NonNullable<QoinVectorDecision["temporal"]>|undefined);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   useEffect(()=>{
     if(!chartOpen)return;
@@ -196,6 +199,16 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       : <Text style={{color:"#848E9C",fontSize:11}}>{visibleDecision?.decision_id?"No execution attempt recorded.":"Decision identity unavailable."}</Text>}
     </View>
     <ScrollView style={styles.measurementsScroll} contentContainerStyle={styles.measurementsContent} showsVerticalScrollIndicator={false}>
+      {temporalEstimate?<View style={styles.temporalPanel}>
+        <View style={styles.temporalHeading}><Text style={styles.temporalTitle}>Adaptive time</Text><Text style={styles.temporalStatus}>{temporalEstimate.lifecycle_status.replaceAll("_"," ")}</Text></View>
+        <View style={styles.temporalGrid}>
+          <View><Text style={styles.temporalLabel}>Learn</Text><Text style={styles.temporalValue}>{temporalEstimate.learning_horizon_windows} windows</Text></View>
+          <View><Text style={styles.temporalLabel}>Observe</Text><Text style={styles.temporalValue}>{temporalEstimate.observation_horizon_windows} windows</Text></View>
+          <View><Text style={styles.temporalLabel}>Decide</Text><Text style={styles.temporalValue}>{temporalEstimate.decision_horizon_windows} windows</Text></View>
+          <View><Text style={styles.temporalLabel}>Edge validity</Text><Text style={styles.temporalValue}>{temporalEstimate.edge_validity_horizon_windows||"—"} windows</Text></View>
+        </View>
+        <Text style={styles.temporalMeta}>Confidence {(temporalEstimate.temporal_confidence*100).toFixed(0)}% · Uncertainty {(temporalEstimate.temporal_uncertainty*100).toFixed(0)}% · {temporalEstimate.dominant_scale} scale</Text>
+      </View>:null}
       <VariableMeasurements frame={frame}/>
       {historicalReplay || demo ? <Text style={styles.measurementsFootnote}>{demo ? "Demo data · broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : null}
     </ScrollView>
@@ -221,6 +234,16 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
 const styles=StyleSheet.create({
   screen:{flex:1,backgroundColor:"transparent",paddingTop:0,borderWidth:0,borderColor:"transparent"},
   measurementsScroll:{maxHeight:196,flexGrow:0,marginHorizontal:14,marginBottom:8},
+  temporalPanel:{marginBottom:10,paddingHorizontal:2,paddingVertical:8,gap:8,borderBottomWidth:1,borderBottomColor:"rgba(255,255,255,0.08)"},
+  temporalHeading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
+  temporalTitle:{color:"#EAECEF",fontSize:10,fontWeight:"800"},
+  temporalStatus:{color:"#F0B90B",fontSize:8,fontWeight:"700",textTransform:"capitalize"},
+  temporalGrid:{flexDirection:"row",flexWrap:"wrap",gap:8},
+  temporalGridCell:{width:"48%"},
+  temporalLabel:{color:"#848E9C",fontSize:8},
+  temporalValue:{color:"#EAECEF",fontSize:9,fontWeight:"700",fontVariant:["tabular-nums"]},
+  temporalMeta:{color:"#848E9C",fontSize:8},
+
   measurementsContent:{paddingBottom:4},
   measurements:{backgroundColor:"transparent",borderWidth:0,borderColor:"transparent",borderRadius:0,paddingHorizontal:2,paddingTop:8},
   measurementsHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginBottom:10},
