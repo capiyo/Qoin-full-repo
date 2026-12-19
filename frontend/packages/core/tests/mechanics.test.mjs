@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection, findMechanicsVectorAtPoint, QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF,
+  buildMechanicsFrame, formatMechanicsMeasure, mechanicsMeasure, createMechanicsMotionState, createMechanicsSelection, findMechanicsVectorAtPoint, QOIN_MECHANICS_WIRE_VISIBILITY_CUTOFF,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
   resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
   updateMechanicsMotion,
@@ -307,4 +307,17 @@ test("execution display suppresses opening zero PnL but keeps a closed breakeven
     }),
     "Filled Sell · 1 @ 100 · PnL 0 · Fees 0.1",
   );
+});
+
+test("mechanics measurement is capped between zero and one", () => {
+  assert.equal(mechanicsMeasure(0.42), 0.42);
+  assert.equal(mechanicsMeasure(-0.42), 0.42);
+  assert.equal(mechanicsMeasure(7), 1);
+  assert.equal(mechanicsMeasure(-7), 1);
+  assert.equal(mechanicsMeasure(0), 0);
+  assert.equal(mechanicsMeasure(null), null);
+  assert.equal(mechanicsMeasure(undefined), null);
+  assert.equal(mechanicsMeasure(Number.NaN), null);
+  assert.equal(formatMechanicsMeasure(0.5), "0.50");
+  assert.equal(formatMechanicsMeasure(null), "–");
 });
