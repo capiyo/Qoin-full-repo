@@ -196,7 +196,7 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
     continue
    }
    let mut realized_fill=Decimal::ZERO;
-   if position==Decimal::ZERO||position.signum()==signed.signum(){
+   if position==Decimal::ZERO||(position>Decimal::ZERO)==(signed>Decimal::ZERO){
     average_entry=if position==Decimal::ZERO{price}else{
      (average_entry*position.abs()+price*quantity)/(position.abs()+quantity)
     };
@@ -309,9 +309,11 @@ mod provider_execution_tests {
                 session_open: true,
             }],
         ).unwrap();
-        assert_eq!(result.fills.len(), 1);
+        assert_eq!(result.fills.len(), 2);
         assert!(result.stopped_out);
-        assert_eq!(result.ending_equity, Decimal::from(50));
+        assert!(result.fills[1].forced_liquidation);
+        assert_eq!(result.open_position_quantity, Decimal::ZERO);
+        assert_eq!(result.ending_equity, Decimal::ZERO);
         assert_eq!(result.peak_margin_used, Decimal::from(100));
     }
 
@@ -357,8 +359,26 @@ mod provider_execution_tests {
         let mut model=assumptions(Decimal::ZERO);model.contract_model=ExecutionContractModel::Inverse;model.account_currency="BTC".into();
         let result=simulate_provider_execution(&spec,model,Decimal::ONE,
          &[ExecutionIntent{decision_id:"inverse-1".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE}],
-         &[ExecutionWindow{ts_ms:2_000,open:Decimal::from(10_000),volume:Decimal::from(10),session_open:true}]).unwrap();
+         &[ExecutionWindow{ts_ms:2_000,open:Decimal::from(10_000),close:Decimal::from(10_000),volume:Decimal::from(10),session_open:true}]).unwrap();
         assert_eq!(result.turnover_account,Decimal::new(1,2));
+    }
+
+
+    #[test]
+    fn opposite_fill_realizes_linear_pnl_and_closes_the_net_position() {
+        let result=simulate_provider_execution(&instrument(),assumptions(Decimal::ZERO),Decimal::from(1_000),
+            &[
+                ExecutionIntent{decision_id:"open-long".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE},
+                ExecutionIntent{decision_id:"close-long".into(),decision_ts_ms:2_000,side:OrderSide::Sell,quantity:Decimal::ONE},
+            ],
+            &[
+                ExecutionWindow{ts_ms:2_000,open:Decimal::from(100),close:Decimal::from(105),volume:Decimal::from(10),session_open:true},
+                ExecutionWindow{ts_ms:3_000,open:Decimal::from(110),close:Decimal::from(110),volume:Decimal::from(10),session_open:true},
+            ]).unwrap();
+        assert_eq!(result.fills.len(),2);
+        assert_eq!(result.realized_pnl,Decimal::from(10));
+        assert_eq!(result.open_position_quantity,Decimal::ZERO);
+        assert_eq!(result.ending_equity,Decimal::from(1_010));
     }
 
     #[test]
