@@ -3757,6 +3757,7 @@ pub(crate) async fn run(){
         .route("/internal/backtest/state-paced/exness-stream",post(crate::providers::exness::historical_stream::run_exness_state_paced_backtest))
         .route("/internal/backtest/runs",get(crate::providers::binance_usdm::historical_stream::list_backtest_runs))
         .route("/internal/backtest/runs/:run_id",get(crate::providers::binance_usdm::historical_stream::get_backtest_run))
+        .route("/internal/backtest/runs/:run_id/summary",get(crate::backtest_replay_api::summary))
         .route("/internal/backtest/runs/:run_id/equity",get(crate::backtest_replay_api::equity))
         .route("/internal/backtest/runs/:run_id/trades",get(crate::backtest_replay_api::trades))
         .route("/internal/backtest/runs/:run_id/decisions",get(crate::backtest_replay_api::decisions))

@@ -89,3 +89,38 @@ pub(crate) async fn decision(State(state):State<AppState>,headers:HeaderMap,Path
   Ok(None)=>break,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest decisions unavailable"})))}}
  (StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"backtest decision not found"})))
 }
+
+pub(crate) async fn summary(State(state):State<AppState>,headers:HeaderMap,Path(run_id):Path<String>)->impl IntoResponse{
+ let owner=match owner(&headers,&state).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"valid sign-in is required"})))};
+ if run_id.trim().is_empty()||run_id.len()>160||!run_id.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_".contains(&b)){
+  return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid run_id"})))
+ }
+ let mut document=match state.backtest_runs.find_one(doc!{"run_id":&run_id,"config.owner_uid":&owner},None).await{
+  Ok(Some(v))=>v,Ok(None)=>return(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"backtest run not found"}))),
+  Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest run unavailable"})))};
+ document.remove("_id");
+ let value=match mongodb::bson::from_document::<serde_json::Value>(document){Ok(v)=>v,Err(_)=>return(StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"stored backtest run is invalid"})))};
+ (StatusCode::OK,Json(serde_json::json!({
+  "run_id":value.get("run_id"),"model_version":value.get("model_version"),
+  "symbol":value.get("symbol"),"range_start_ms":value.get("range_start_ms"),
+  "range_end_ms":value.get("range_end_ms"),"data_mode":value.get("data_mode"),
+  "aggregate_metrics":value.get("aggregate_metrics"),
+  "execution_assumptions":value.pointer("/config/execution_assumptions"),
+  "created_at_ms":value.get("created_at_ms")
+ })))
+}
+
+#[cfg(test)]
+mod replay_query_tests{
+ use super::{cursor_value,valid_range,ReplayQuery};
+ #[test]fn compound_cursor_rejects_malformed_and_accepts_timestamp_identity(){
+  assert!(cursor_value(Some("not-a-cursor")).is_err());
+  assert_eq!(cursor_value(Some("123|event-1")).unwrap(),Some((123,"event-1".into())));
+  assert!(cursor_value(Some("0|event-1")).is_err());
+ }
+ #[test]fn replay_ranges_are_nonnegative_and_nonreversed(){
+  assert!(valid_range(&ReplayQuery{from_ms:Some(100),to_ms:Some(200),cursor:None,limit:None}));
+  assert!(!valid_range(&ReplayQuery{from_ms:Some(200),to_ms:Some(100),cursor:None,limit:None}));
+  assert!(!valid_range(&ReplayQuery{from_ms:Some(0),to_ms:None,cursor:None,limit:None}));
+ }
+}
