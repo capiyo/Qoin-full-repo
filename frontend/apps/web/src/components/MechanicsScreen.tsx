@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { formatMechanicsMeasure, mechanicsMeasure, getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinEdgeLifecycleObservation, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { formatMechanicsMeasure, mechanicsMeasure, getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinTemporalCalibration, type QoinEdgeLifecycleObservation, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -665,6 +665,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   const [executionAttempts, setExecutionAttempts] = useState<QoinDecisionExecutionAttempt[]>([]);
   const [temporalHistory, setTemporalHistory] = useState<QoinAdaptiveTemporalEvent[]>([]);
   const [edgeHistory, setEdgeHistory] = useState<QoinEdgeLifecycleObservation[]>([]);
+  const [temporalCalibration, setTemporalCalibration] = useState<QoinTemporalCalibration | null>(null);
   useEffect(() => {
     let active = true;
     if (historicalReplay || !visibleDecision?.decision_id) {
@@ -698,8 +699,8 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     }
     const loadTemporalHistory = () => {
       getQoinAdaptiveTemporalHistory(resolvedInstrumentId, resolvedVenueId, 30)
-        .then(response => { if (active) { setTemporalHistory(response.items ?? []); setEdgeHistory(response.edge_observations ?? []); } })
-        .catch(() => { if (active) { setTemporalHistory([]); setEdgeHistory([]); } });
+        .then(response => { if (active) { setTemporalHistory(response.items ?? []); setEdgeHistory(response.edge_observations ?? []); setTemporalCalibration(response.temporal_calibration ?? null); } })
+        .catch(() => { if (active) { setTemporalHistory([]); setEdgeHistory([]); setTemporalCalibration(null); } });
     };
     loadTemporalHistory();
     const timer = window.setInterval(loadTemporalHistory, 15000);
@@ -817,6 +818,14 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
           <strong>{scale.name}</strong><span>Learn {scale.learning_horizon_windows} · Observe {scale.observation_horizon_windows} · Decide {scale.decision_horizon_windows} · Valid {scale.edge_validity_horizon_windows}</span>
         </div>)}
       </div>
+      {temporalCalibration ? <div className="qoin-adaptive-temporal-confidence">
+        <span>Calibration {temporalCalibration.version}</span>
+        <span>Completed edges {temporalCalibration.completed_edges}</span>
+        <span>Observed maturity {temporalCalibration.mean_maturity_windows.toFixed(2)} windows</span>
+        <span>Observed lifetime {temporalCalibration.mean_lifetime_windows.toFixed(2)} windows</span>
+        <span>Mean peak strength {(temporalCalibration.mean_peak_strength * 100).toFixed(1)}%</span>
+        <span>Last outcome available {temporalCalibration.last_outcome_available_at_ms ? new Date(temporalCalibration.last_outcome_available_at_ms).toLocaleString() : "—"}</span>
+      </div> : <small>Temporal calibration is waiting for completed edge outcomes.</small>}
       {edgeHistory.length ? <div className="qoin-adaptive-temporal-scales" aria-label="Historical edge lifecycle">
         {edgeHistory.slice(0, 8).map((item, index) => <div key={item.edge_id + "-" + item.event_time_ms + "-" + index}>
           <strong>Generation {item.generation ?? "—"} · {item.lifecycle_status ?? "Unavailable"}</strong>
