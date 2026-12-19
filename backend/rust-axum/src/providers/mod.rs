@@ -289,9 +289,9 @@ mod tests {
         assert!(exness.live);
         assert!(exness.live_ready);
         let alpaca = descriptor("alpaca").unwrap();
-        assert!(!alpaca.live);
-        assert!(!alpaca.live_ready);
-        assert!(PROVIDERS.iter().filter(|provider| !matches!(provider.id, "binance_usdm" | "exness"))
+        assert!(alpaca.live);
+        assert!(alpaca.live_ready);
+        assert!(PROVIDERS.iter().filter(|provider| !matches!(provider.id, "binance_usdm" | "exness" | "alpaca"))
             .all(|provider| !provider.live && !provider.live_ready));
         assert_eq!(descriptor("alpaca").map(|provider| provider.live_ready), Some(false));
     }
