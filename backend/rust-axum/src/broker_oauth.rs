@@ -192,10 +192,10 @@ pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner
  use tokio_tungstenite::{connect_async,tungstenite::Message};
  let host=if p.ctrader_environment=="demo" {"demo.ctraderapi.com"} else {"live.ctraderapi.com"};
  let (mut socket,_)=tokio::time::timeout(std::time::Duration::from_secs(10),connect_async(format!("wss://{}:5036",host))).await.map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
- let auth=serde_json::json!({"clientMsgId":"funspot-adapter-auth","payloadType":2100,"payload":{"clientId":p.client_id,"clientSecret":p.client_secret}});
+ let auth=serde_json::json!({"clientMsgId":"qoin-adapter-auth","payloadType":2100,"payload":{"clientId":p.client_id,"clientSecret":p.client_secret}});
  socket.send(Message::Text(auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let _=ctrader_receive_payload(&mut socket,2101).await?;
- let request=serde_json::json!({"clientMsgId":"funspot-adapter-accounts","payloadType":2149,"payload":{"accessToken":access_token}});
+ let request=serde_json::json!({"clientMsgId":"qoin-adapter-accounts","payloadType":2149,"payload":{"accessToken":access_token}});
  socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let result=ctrader_receive_payload(&mut socket,2150).await?;
  let scope=result.get("permissionScope");
@@ -206,7 +206,7 @@ pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner
  let found=accounts.iter().any(|account|account.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string())).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).as_deref()==Some(account_id)&&account.get("isLive").and_then(serde_json::Value::as_bool)==Some(expected_live));
  if !found{return Err(StatusCode::UNAUTHORIZED);}
  let account_numeric=account_id.parse::<u64>().map_err(|_|StatusCode::BAD_REQUEST)?;
- let account_auth=serde_json::json!({"clientMsgId":"funspot-account-auth","payloadType":2102,"payload":{"ctidTraderAccountId":account_numeric,"accessToken":access_token}});
+ let account_auth=serde_json::json!({"clientMsgId":"qoin-account-auth","payloadType":2102,"payload":{"ctidTraderAccountId":account_numeric,"accessToken":access_token}});
  socket.send(Message::Text(account_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let account_result=ctrader_receive_payload(&mut socket,2103).await?;
  let authorized_id=account_result.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64);
@@ -239,11 +239,11 @@ async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access
  let host=if p.ctrader_environment=="demo" {"demo.ctraderapi.com"} else {"live.ctraderapi.com"};
  let endpoint=format!("wss://{}:5036",host);
  let (mut socket,_)=tokio::time::timeout(std::time::Duration::from_secs(10),connect_async(endpoint)).await.map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
- let auth=serde_json::json!({"clientMsgId":"funspot-app-auth","payloadType":2100,"payload":{"clientId":p.client_id,"clientSecret":p.client_secret}});
+ let auth=serde_json::json!({"clientMsgId":"qoin-app-auth","payloadType":2100,"payload":{"clientId":p.client_id,"clientSecret":p.client_secret}});
  socket.send(Message::Text(auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let auth_result=ctrader_receive_payload(&mut socket,2101).await?;
  if auth_result.get("errorCode").is_some(){return Err(StatusCode::BAD_GATEWAY);}
- let request=serde_json::json!({"clientMsgId":"funspot-account-list","payloadType":2149,"payload":{"accessToken":access_token}});
+ let request=serde_json::json!({"clientMsgId":"qoin-account-list","payloadType":2149,"payload":{"accessToken":access_token}});
  socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let result=ctrader_receive_payload(&mut socket,2150).await?;
  let accounts=result.get("ctidTraderAccount").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
@@ -312,11 +312,11 @@ pub(crate) async fn ctrader_market_data_batch(
  let (mut socket,_)=tokio::time::timeout(std::time::Duration::from_secs(10),
    connect_async(format!("wss://{host}:5036"))).await
    .map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
- let app_auth=serde_json::json!({"clientMsgId":"funspot-market-app-auth","payloadType":2100,
+ let app_auth=serde_json::json!({"clientMsgId":"qoin-market-app-auth","payloadType":2100,
    "payload":{"clientId":provider.client_id,"clientSecret":provider.client_secret}});
  socket.send(Message::Text(app_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let _=ctrader_receive_payload(&mut socket,2101).await?;
- let accounts_request=serde_json::json!({"clientMsgId":"funspot-market-account-list","payloadType":2149,
+ let accounts_request=serde_json::json!({"clientMsgId":"qoin-market-account-list","payloadType":2149,
    "payload":{"accessToken":token}});
  socket.send(Message::Text(accounts_request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let accounts_response=ctrader_receive_payload(&mut socket,2150).await?;
@@ -334,7 +334,7 @@ pub(crate) async fn ctrader_market_data_batch(
      &&account.get("isLive").and_then(serde_json::Value::as_bool)==Some(expected_live)
  });
  if !account_found{return Err(StatusCode::UNAUTHORIZED);}
- let account_auth=serde_json::json!({"clientMsgId":"funspot-market-account-auth","payloadType":2102,
+ let account_auth=serde_json::json!({"clientMsgId":"qoin-market-account-auth","payloadType":2102,
    "payload":{"ctidTraderAccountId":account_numeric,"accessToken":token}});
  socket.send(Message::Text(account_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let account_result=ctrader_receive_payload(&mut socket,2103).await?;
@@ -342,7 +342,7 @@ pub(crate) async fn ctrader_market_data_batch(
  if authorized_id!=Some(account_numeric){return Err(StatusCode::UNAUTHORIZED);}
  let mut results=Vec::with_capacity(requests.len()+if followup_event_type.is_some(){1}else{0});
  for (index,(request_type,payload,response_type)) in requests.into_iter().enumerate(){
-   let request=serde_json::json!({"clientMsgId":format!("funspot-market-{request_type}-{index}"),
+   let request=serde_json::json!({"clientMsgId":format!("qoin-market-{request_type}-{index}"),
      "payloadType":request_type,"payload":payload});
    socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
    results.push(ctrader_receive_payload(&mut socket,response_type).await?);
@@ -391,12 +391,12 @@ pub(crate) async fn ctrader_quote_stream(
  let (mut socket,_)=tokio::time::timeout(std::time::Duration::from_secs(10),
    connect_async(format!("wss://{host}:5036"))).await
    .map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
- let app_auth=serde_json::json!({"clientMsgId":"funspot-live-app-auth","payloadType":2100,
+ let app_auth=serde_json::json!({"clientMsgId":"qoin-live-app-auth","payloadType":2100,
    "payload":{"clientId":provider.client_id,"clientSecret":provider.client_secret}});
  socket.send(Message::Text(app_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let app_result=ctrader_receive_payload(&mut socket,2101).await?;
  if app_result.get("errorCode").is_some(){return Err(StatusCode::UNAUTHORIZED);}
- let accounts_request=serde_json::json!({"clientMsgId":"funspot-live-account-list","payloadType":2149,
+ let accounts_request=serde_json::json!({"clientMsgId":"qoin-live-account-list","payloadType":2149,
    "payload":{"accessToken":token}});
  socket.send(Message::Text(accounts_request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let accounts_response=ctrader_receive_payload(&mut socket,2150).await?;
@@ -434,7 +434,7 @@ pub(crate) async fn ctrader_quote_stream(
        .await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
      if linked.is_none()||!account_allowed(account_id){return Err(StatusCode::UNAUTHORIZED);}
      let account_numeric=account_id.parse::<u64>().map_err(|_|StatusCode::BAD_REQUEST)?;
-     let account_auth=serde_json::json!({"clientMsgId":format!("funspot-live-account-auth-{account_id}"),
+     let account_auth=serde_json::json!({"clientMsgId":format!("qoin-live-account-auth-{account_id}"),
        "payloadType":2102,"payload":{"ctidTraderAccountId":account_numeric,"accessToken":token}});
      socket.send(Message::Text(account_auth.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
      let result=ctrader_receive_payload(&mut socket,2103).await?;
@@ -451,13 +451,13 @@ pub(crate) async fn ctrader_quote_stream(
      if old==next{continue;}
      let numeric=account_id.parse::<u64>().map_err(|_|StatusCode::BAD_REQUEST)?;
      if !old.is_empty(){
-       let unsubscribe=serde_json::json!({"clientMsgId":format!("funspot-live-unsubscribe-{account_id}"),
+       let unsubscribe=serde_json::json!({"clientMsgId":format!("qoin-live-unsubscribe-{account_id}"),
          "payloadType":2129,"payload":{"ctidTraderAccountId":numeric,"symbolId":old}});
        socket.send(Message::Text(unsubscribe.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
        let _=ctrader_receive_payload(&mut socket,2130).await?;
      }
      if !next.is_empty(){
-       let subscribe=serde_json::json!({"clientMsgId":format!("funspot-live-subscribe-{account_id}"),
+       let subscribe=serde_json::json!({"clientMsgId":format!("qoin-live-subscribe-{account_id}"),
          "payloadType":2127,"payload":{"ctidTraderAccountId":numeric,"symbolId":next,"subscribeToSpotTimestamp":true}});
        socket.send(Message::Text(subscribe.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
        let _=ctrader_receive_payload(&mut socket,2128).await?;
