@@ -248,11 +248,12 @@ mod tests {
     #[test]
     fn provider_neutral_payload_accepts_binance_credentials() {
         let credentials = serde_json::from_str::<UserBrokerCredentials>(
-            r#"{"api_key":"key","api_secret":"secret","account_id":"spot-123"}"#
+            r#"{"api_key":"key","api_secret":"secret","account_id":"spot-123","environment":"testnet"}"#
         ).unwrap();
         assert_eq!(credentials.api_key, "key");
         assert_eq!(credentials.api_secret, "secret");
         assert_eq!(credentials.account_id, "spot-123");
+        assert_eq!(credentials.environment, "testnet");
         assert!(credentials.private_signing_key.is_empty());
     }
 
