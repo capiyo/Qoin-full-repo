@@ -200,6 +200,46 @@ impl ExnessBrokerAdapter {
         client.get_account_details().await.map_err(ContractError::Broker)
     }
 
+    fn reports_from_deals(
+        account_id:&str, broker_order_id:&str, deals:Vec<Value>,
+    )->Result<Vec<BrokerExecutionReport>,ContractError>{
+        let mut matching=Vec::new();
+        for deal in deals{
+            let provider_order_id=Self::text(&deal,&["operation_id","order_id","position_operation_id"])
+                .ok_or_else(||ContractError::Unsupported("Exness deal history omitted operation/order identity needed to reconcile fills".into()))?;
+            if provider_order_id==broker_order_id{matching.push(deal);}
+        }
+        matching.sort_by_key(|deal|Self::timestamp(deal,&["event_time","timestamp","time","created_at"]).unwrap_or(0));
+        let mut cumulative=Decimal::ZERO;
+        let mut reports=Vec::with_capacity(matching.len());
+        for(index,deal)in matching.iter().enumerate(){
+            let quantity=Self::decimal(deal,&["volume","quantity","executed_volume"])
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Broker("Exness deal omitted fill quantity".into()))?;
+            let price=Self::decimal(deal,&["price","execution_price","open_price"])
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Broker("Exness deal omitted fill price".into()))?;
+            cumulative=cumulative.checked_add(quantity)
+                .ok_or_else(||ContractError::Broker("Exness fill quantity overflow".into()))?;
+            let execution_id=Self::text(deal,&["deal_id","id","transaction_id"])
+                .ok_or_else(||ContractError::Broker("Exness deal omitted stable execution ID".into()))?;
+            let fee_amount=Self::decimal(deal,&["commission","commission_amount","fee"]);
+            let fee_currency=Self::text(deal,&["commission_currency","fee_currency","currency"]);
+            if fee_amount.is_some()!=fee_currency.is_some(){
+                return Err(ContractError::Broker("Exness deal fee amount/currency pair is incomplete".into()));
+            }
+            reports.push(BrokerExecutionReport{
+                broker_id:"exness".into(),account_id:account_id.into(),broker_order_id:broker_order_id.into(),
+                execution_id,cumulative_quantity:cumulative,last_fill_quantity:quantity,last_fill_price:price,
+                fee_amount,fee_currency,
+                realized_pnl:Self::decimal(deal,&["realized_pnl","realized_profit","profit","pnl"]),
+                event_time_ms:Self::timestamp(deal,&["event_time","timestamp","time","created_at"])
+                    .ok_or_else(||ContractError::Broker(format!("Exness deal {index} omitted event time")))?,
+            });
+        }
+        Ok(reports)
+    }
+
     async fn operation_by_client_id(
         &self, owner_uid: &str, account_id: &str, client_order_id: &str,
     ) -> Result<Option<Document>, ContractError> {
@@ -450,44 +490,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     {
         let client = self.client(owner_uid, account_id).await?;
         let deals = client.get_deals_since(from_ms, to_ms).await.map_err(ContractError::Broker)?;
-        let mut matching = Vec::new();
-        for deal in deals {
-            let provider_order_id = Self::text(&deal, &["operation_id", "order_id", "position_operation_id"]);
-            let Some(provider_order_id) = provider_order_id else {
-                return Err(ContractError::Unsupported("Exness deal history omitted operation/order identity needed to reconcile fills".into()));
-            };
-            if provider_order_id != broker_order_id { continue; }
-            matching.push(deal);
-        }
-        matching.sort_by_key(|deal| Self::timestamp(deal, &["event_time", "timestamp", "time", "created_at"]).unwrap_or(0));
-        let mut cumulative = Decimal::ZERO;
-        let mut reports = Vec::with_capacity(matching.len());
-        for (index, deal) in matching.iter().enumerate() {
-            let quantity = Self::decimal(deal, &["volume", "quantity", "executed_volume"])
-                .filter(|value| *value > Decimal::ZERO)
-                .ok_or_else(|| ContractError::Broker("Exness deal omitted fill quantity".into()))?;
-            let price = Self::decimal(deal, &["price", "execution_price", "open_price"])
-                .filter(|value| *value > Decimal::ZERO)
-                .ok_or_else(|| ContractError::Broker("Exness deal omitted fill price".into()))?;
-            cumulative = cumulative.checked_add(quantity)
-                .ok_or_else(|| ContractError::Broker("Exness fill quantity overflow".into()))?;
-            let execution_id = Self::text(deal, &["deal_id", "id", "transaction_id"])
-                .ok_or_else(|| ContractError::Broker("Exness deal omitted stable execution ID".into()))?;
-            let fee_amount = Self::decimal(deal, &["commission", "commission_amount", "fee"]);
-            let fee_currency = Self::text(deal, &["commission_currency", "fee_currency", "currency"]);
-            if fee_amount.is_some() != fee_currency.is_some() {
-                return Err(ContractError::Broker("Exness deal fee amount/currency pair is incomplete".into()));
-            }
-            reports.push(BrokerExecutionReport {
-                broker_id:"exness".into(), account_id:account_id.into(), broker_order_id:broker_order_id.into(),
-                execution_id, cumulative_quantity:cumulative, last_fill_quantity:quantity, last_fill_price:price,
-                fee_amount, fee_currency,
-                realized_pnl:Self::decimal(deal, &["realized_pnl", "realized_profit", "profit", "pnl"]),
-                event_time_ms:Self::timestamp(deal, &["event_time", "timestamp", "time", "created_at"])
-                    .ok_or_else(|| ContractError::Broker(format!("Exness deal {index} omitted event time")))?,
-            });
-        }
-        Ok(reports)
+        Self::reports_from_deals(account_id, broker_order_id, deals)
     }
 
     async fn order_status(&self, owner_uid: &str, account_id: &str, broker_order_id: &str)
@@ -611,6 +614,22 @@ mod tests {
             ExnessBrokerAdapter::receipt("10001", "qoin-order-2", &unresolved, "accepted"),
             Err(ContractError::ExistingOrder(_))
         ));
+    }
+
+    #[test]
+    fn deal_history_maps_partial_fills_fees_realized_pnl_and_event_times() {
+        let deals=vec![
+            serde_json::json!({"operation_id":"123456","deal_id":"fill-1","volume":"0.2","price":"1.1000","commission":"0.01","commission_currency":"USD","profit":"-0.5","event_time":"2026-12-19T00:00:01Z"}),
+            serde_json::json!({"operation_id":"123456","deal_id":"fill-2","volume":"0.3","price":"1.1010","commission":"0.02","commission_currency":"USD","profit":"0.2","event_time":"2026-12-19T00:00:02Z"}),
+            serde_json::json!({"operation_id":"999999","deal_id":"other","volume":"1","price":"1.2","commission":"0","commission_currency":"USD","profit":"0","event_time":"2026-12-19T00:00:03Z"})
+        ];
+        let reports=ExnessBrokerAdapter::reports_from_deals("10001","123456",deals).unwrap();
+        assert_eq!(reports.len(),2);
+        assert_eq!(reports[0].cumulative_quantity,Decimal::new(2,1));
+        assert_eq!(reports[1].cumulative_quantity,Decimal::new(5,1));
+        assert_eq!(reports[0].fee_amount,Some(Decimal::new(1,2)));
+        assert_eq!(reports[1].realized_pnl,Some(Decimal::new(2,1)));
+        assert!(reports[1].event_time_ms>reports[0].event_time_ms);
     }
 
     #[test]
