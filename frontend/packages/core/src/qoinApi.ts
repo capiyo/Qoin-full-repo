@@ -367,6 +367,7 @@ export type QoinEdgeLifecycleObservation = {
 export type QoinTemporalCalibration = {
   version: string; completed_edges: number; mean_maturity_windows: number;
   mean_lifetime_windows: number; mean_peak_strength: number; mean_decay_at_completion: number;
+  timely_decisions: number; late_decisions: number; unpromoted_expired_edges: number;
   last_outcome_available_at_ms?: number | null;
 };
 export type QoinAdaptiveTemporalHistory = {
