@@ -8,7 +8,7 @@ Target branch: `master`
 
 The existing worker was moved into `backend/rust-axum/src/scanner_worker.rs`; it is declared once in `main.rs` and spawned by the existing route startup only. The route module calls that worker; no duplicate worker or competing lease was added. The worker reads `AppState.state_paced_decisions`, the same authoritative collection used by dispatch. It retains lease generation checks, bounded task execution, deterministic decision/account client IDs and the durable unknown-outcome no-resubmit rule.
 
-WAIT is ignored. CLOSE and reverse signals inspect owner/account positions and send reduce-only close orders when the adapter supports them. Mixed hedge-side closes are rejected with an audit reason. The worker checks lease and global/owner/environment kill switches immediately before dispatch and records per-opportunity reasons for no account, provider not live-ready, kill switch and lease loss. Account scope admits live accounts, Binance USD-M testnet and Alpaca paper only.
+WAIT is ignored. CLOSE and reverse signals inspect owner/account positions and send reduce-only close orders when the adapter supports them. Mixed hedge-side closes are rejected with an audit reason. The worker checks lease and global/owner/environment kill switches immediately before dispatch and records per-opportunity reasons for no account, provider not live-ready, kill switch and lease loss. Account scope admits live accounts, Binance USD-M testnet, Alpaca paper and Exness demo only.
 
 ## 2. Kill switches and scanner controls
 
