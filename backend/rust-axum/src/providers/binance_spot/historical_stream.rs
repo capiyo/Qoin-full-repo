@@ -149,7 +149,7 @@ impl HistoricalStream for BinanceSpotHistoricalStream {
 
 
 async fn fetch_binance_spot_instrument_spec(symbol: &str, observed_at_ms: i64) -> Result<crate::broker_contract::InstrumentSpec, String> {
-    let url = format!("https://api.binance.com/api/v3/exchangeInfo?symbol={}", urlencoding::encode(symbol));
+    let url = format!("https://api.binance.com/api/v3/exchangeInfo?symbol={}", url::form_urlencoded::byte_serialize(symbol.as_bytes()).collect::<String>());
     let response = reqwest::Client::new().get(url).send().await.map_err(|error| format!("Binance Spot exchangeInfo request failed: {error}"))?;
     if !response.status().is_success() {
         return Err(format!("Binance Spot exchangeInfo returned HTTP {}", response.status()));
