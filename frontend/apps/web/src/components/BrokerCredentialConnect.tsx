@@ -1,0 +1,96 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  connectQoinBrokerAccount,
+  getQoinProviderCredentialCatalogue,
+  type QoinProviderCredentialDescriptor,
+} from "@qoin/core";
+
+type Props = { onConnected?: () => void };
+
+export default function BrokerCredentialConnect({ onConnected }: Props) {
+  const [providers, setProviders] = useState<QoinProviderCredentialDescriptor[]>([]);
+  const [providerId, setProviderId] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void getQoinProviderCredentialCatalogue().then(result => {
+      if (!active) return;
+      setProviders(result.providers);
+      setProviderId(current => current || result.providers[0]?.provider_id || "");
+    }).catch(reason => {
+      if (active) setError(reason instanceof Error ? reason.message : "Provider credential catalogue is unavailable.");
+    });
+    return () => { active = false; };
+  }, []);
+
+  const selected = useMemo(
+    () => providers.find(provider => provider.provider_id === providerId),
+    [providers, providerId],
+  );
+
+  function update(key: string, value: string) {
+    setValues(current => ({ ...current, [key]: value }));
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    try {
+      const result = await connectQoinBrokerAccount(selected.provider_id, values);
+      setValues({});
+      setSuccess("Verified and connected " + result.account_name + " · " + result.account_type.toUpperCase()
+        + (result.environment ? " · " + result.environment.toUpperCase() : "") + ".");
+      setExpanded(false);
+      onConnected?.();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Broker credentials could not be verified.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="qoin-exness-connect qoin-provider-credential-connect">
+    <div className="qoin-exness-connect-heading">
+      <div><strong>Connect broker account</strong><small>Choose a provider and enter credentials. Fields are supplied by the provider catalogue.</small></div>
+      <button type="button" className="qoin-live-review-button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
+        {expanded ? "Close" : "Connect broker"}
+      </button>
+    </div>
+    {success ? <p className="qoin-exness-connect-success" role="status">{success}</p> : null}
+    {expanded ? <form onSubmit={event => void submit(event)} className="qoin-exness-connect-form">
+      <p className="qoin-exness-connect-security">Credentials are encrypted in this browser before upload. Qoin stores only the encrypted envelope. Never paste broker secrets into chat.</p>
+      <label>Provider
+        <select value={providerId} onChange={event => { setProviderId(event.target.value); setValues({}); setError(""); }}>
+          {providers.map(provider => <option key={provider.provider_id} value={provider.provider_id}>{provider.display_name}</option>)}
+        </select>
+      </label>
+      {selected?.environments.length ? <label>Trading environment
+        <select value={values.environment || selected.environments[0]} onChange={event => update("environment", event.target.value)}>
+          {selected.environments.map(environment => <option key={environment} value={environment}>{environment.toUpperCase()}</option>)}
+        </select>
+      </label> : null}
+      {selected?.fields.map(field => <label key={field.key}>{field.label}
+        <input
+          type={field.input_type}
+          autoComplete={field.secret ? "new-password" : "off"}
+          value={values[field.key] || ""}
+          onChange={event => update(field.key, event.target.value)}
+          required={field.required}
+          maxLength={field.key === "private_signing_key" ? 8192 : 4096}
+        />
+      </label>)}
+      {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
+      <button type="submit" disabled={busy || !selected || selected.fields.some(field => field.required && !values[field.key]?.trim())}>
+        {busy ? "Encrypting and verifying…" : "Encrypt & connect account"}
+      </button>
+    </form> : null}
+  </section>;
+}
