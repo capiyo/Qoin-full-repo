@@ -47,3 +47,8 @@ The results panel renders the pressure-share reliability chart and Brier score w
 Mongo replay, walk-forward and fee-sensitivity sweep persistence remains on the existing concrete MongoDB Collection helpers; this work deliberately does not refactor the persistence layer to introduce a fake database/repository abstraction. Persistence coverage is through the existing owner/run/kind query-helper and persisted-chunk metric helper tests, plus the MongoDB-backed integration runs in `.github/workflows/broker-integration-verification.yml`. Integration runs exercise actual MongoDB writes and owner-scoped reads; source-only helper tests are not represented as a fake database. The sweep is a fee-sensitivity sweep only: it changes execution fee basis points and does not sweep strategy thresholds or engine parameters.
 
 No build, test, lint, format, or typecheck commands were run for this work. Source tests are present but were not executed. Live order submission remains disabled.
+
+
+## Live Mechanics decision identity
+
+The authenticated live algorithm-decision endpoint now reads the same owner-scoped `state_paced_decisions` record written by the scanner worker. It returns that record's immutable `decision_id`; callers may pass `decision_id` to pin a read to the exact scanner decision instead of silently switching to a newer window. The owner filter prevents a Mechanics read from selecting another user's decision for the same symbol. The endpoint does not re-evaluate the vector or alter engine output.
