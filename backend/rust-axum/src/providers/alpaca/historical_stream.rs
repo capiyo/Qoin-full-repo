@@ -252,7 +252,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         Ok(events) => events,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
     };
-    let replay_events = captured_events.into_iter().map(|event| crate::backtest::ReplayEvent {
+    let replay_events = captured_events.into_iter().map(|event| crate::backtest_execution::ReplayEvent {
         event_id:event.event_id, venue:event.venue, symbol:event.symbol,
         event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
         side:event.side, bid:event.bid, ask:event.ask, bid_size:event.bid_size,
@@ -274,7 +274,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     let latency_ms = request.latency_ms.unwrap_or(0);
     let max_participation_rate = request.max_participation_rate.unwrap_or(0.10);
     let market_impact_bps = request.market_impact_bps.unwrap_or(5.0);
-    let execution = match crate::backtest::replay_with_state_paced_decisions(
+    let execution = match crate::backtest_execution::replay_with_state_paced_decisions(
         replay_events, &result.decisions, DEFAULT_MODEL_VERSION,
         initial_capital, fee_bps, slippage_bps, latency_ms,
         max_participation_rate, market_impact_bps,

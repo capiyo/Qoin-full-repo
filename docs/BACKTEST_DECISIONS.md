@@ -108,3 +108,7 @@ Constraints preserved:
 - Registered provider modules, updated the shared dispatch, and retargeted the old direct routes as deprecated aliases. Removed the old root-level module declarations and source files.
 - Updated Alpaca and COIN-M web adapters to use the provider-neutral request function; the Alpaca-specific transport wrapper was removed. Removed the four named provider-specific transport wrappers from `qoinApi.ts`; the shared provider catalogue and `runQoinProviderStatePacedBacktest` are the transport entry points.
 - **Not complete:** the inspected Spot handler had no explicit blocked response; its existing cash-spot replay behavior is preserved rather than inventing a new policy message. Checklist item 3 remains unchecked for this missing requirement.
+
+## Task 4 — Shared execution simulator
+- Added `backtest_execution.rs` as the provider-neutral simulation entry point and routed Alpaca, Exness, Binance USD-M, Spot, and COIN-M handlers through it. The existing shared replay remains the delegated implementation, preserving next-observation fill causality and the existing partial-fill/participation behavior.
+- **Not complete:** this is a compatibility boundary, not the requested extraction of the simulator. Provider execution models sourced from `InstrumentSpec`, universal margin/stop-out handling, equity share/session rules, and persisted per-run model assumptions are not implemented here. The item remains unchecked; no engine math or live risk gates were changed.

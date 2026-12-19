@@ -220,14 +220,14 @@ pub(crate) async fn run_binance_spot_state_paced_backtest(
         Ok(events) => events,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
     };
-    let replay_events = captured_events.into_iter().map(|event| crate::backtest::ReplayEvent {
+    let replay_events = captured_events.into_iter().map(|event| crate::backtest_execution::ReplayEvent {
         event_id:event.event_id, venue:event.venue, symbol:event.symbol,
         event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
         side:event.side, bid:event.bid, ask:event.ask, bid_size:event.bid_size,
         ask_size:event.ask_size, funding_rate:event.funding_rate,
         open_interest:event.open_interest, liquidation_side:event.liquidation_side,
     }).collect::<Vec<_>>();
-    let execution = match crate::backtest::replay_with_state_paced_decisions_with_policy(
+    let execution = match crate::backtest_execution::replay_with_state_paced_decisions_with_policy(
         replay_events, &result.decisions, DEFAULT_MODEL_VERSION,
         request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
         request.slippage_bps.unwrap_or(5.0), request.latency_ms.unwrap_or(0),

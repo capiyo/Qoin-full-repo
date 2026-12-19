@@ -441,7 +441,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
     };
     let mut replay_events = Vec::with_capacity(market_events.len());
     for event in market_events {
-        replay_events.push(crate::backtest::ReplayEvent {
+        replay_events.push(crate::backtest_execution::ReplayEvent {
             event_id:event.event_id, venue:event.venue, symbol:event.symbol,
             event_type:event.event_type, ts_ms:event.ts_ms,
             price:event.price.map(|price| price * contract_multiplier_f64), size:event.size,
@@ -452,7 +452,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
             open_interest:event.open_interest, liquidation_side:event.liquidation_side,
         });
     }
-    let mut execution = match crate::backtest::replay_with_state_paced_decisions(
+    let mut execution = match crate::backtest_execution::replay_with_state_paced_decisions(
         replay_events, &result.decisions, crate::state_paced::DEFAULT_MODEL_VERSION,
         request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
         request.slippage_bps.unwrap_or(5.0), request.latency_ms.unwrap_or(0),
