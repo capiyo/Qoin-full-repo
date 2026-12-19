@@ -366,13 +366,21 @@ pub(crate) async fn run_walk_forward(
  axum::Json(serde_json::json!({"run_id":run_id,"result":result,"mode":"historical_simulation_only","live_promotion_allowed":false})).into_response()
 }
 
+fn owner_job_filter(owner:&str,run_id:&str,kind:&str)->mongodb::bson::Document{
+ doc!{"owner_uid":owner,"run_id":run_id,"kind":kind}
+}
+fn valid_job_id(value:&str)->bool{
+ !value.trim().is_empty()&&value.len()<=160
+  &&value.bytes().all(|byte|byte.is_ascii_alphanumeric()||b"-_".contains(&byte))
+}
 pub(crate) async fn get_walk_forward_status(
  axum::extract::State(state):axum::extract::State<crate::models::AppState>,headers:axum::http::HeaderMap,
  axum::extract::Path(run_id):axum::extract::Path<String>,
 )->axum::response::Response{
  use axum::response::IntoResponse;
  let owner=match crate::handlers::authenticated_owner_uid(&state,&headers).await{Ok(uid)=>uid,Err(status)=>return(status,axum::Json(serde_json::json!({"error":"valid sign-in is required"}))).into_response()};
- match state.backtest_jobs.find_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},None).await{
+ if !valid_job_id(&run_id){return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"invalid walk-forward run ID"}))).into_response()}
+ match state.backtest_jobs.find_one(owner_job_filter(&owner,&run_id,"walk_forward"),None).await{
   Ok(Some(mut doc))=>{
    doc.remove("_id");
    let mut value=mongodb::bson::from_document::<serde_json::Value>(doc).unwrap_or(serde_json::Value::Null);
@@ -518,9 +526,31 @@ pub(crate) async fn get_parameter_sweep_status(
  let owner=match crate::handlers::authenticated_owner_uid(&state,&headers).await{
   Ok(uid)=>uid,Err(status)=>return(status,axum::Json(serde_json::json!({"error":"valid sign-in is required"}))).into_response()
  };
- match state.backtest_jobs.find_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"parameter_sweep"},None).await{
+ if !valid_job_id(&run_id){return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"invalid parameter sweep run ID"}))).into_response()}
+ match state.backtest_jobs.find_one(owner_job_filter(&owner,&run_id,"parameter_sweep"),None).await{
   Ok(Some(mut document))=>{document.remove("_id");axum::Json(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or(serde_json::Value::Null)).into_response()},
   Ok(None)=>(axum::http::StatusCode::NOT_FOUND,axum::Json(serde_json::json!({"error":"parameter sweep run not found"}))).into_response(),
   Err(_)=>(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"parameter sweep progress unavailable"}))).into_response()
+ }
+}
+
+#[cfg(test)]
+mod validation_job_scope_tests{
+ use super::{owner_job_filter,valid_job_id};
+ #[test]
+ fn progress_queries_are_owner_scoped_and_kind_scoped(){
+  let filter=owner_job_filter("owner-1","wf-1","walk_forward");
+  assert_eq!(filter.get_str("owner_uid").unwrap(),"owner-1");
+  assert_eq!(filter.get_str("run_id").unwrap(),"wf-1");
+  assert_eq!(filter.get_str("kind").unwrap(),"walk_forward");
+  assert_ne!(filter,owner_job_filter("owner-2","wf-1","walk_forward"));
+  assert_ne!(filter,owner_job_filter("owner-1","wf-1","parameter_sweep"));
+ }
+ #[test]
+ fn job_ids_reject_blank_and_unbounded_or_untrusted_values(){
+  assert!(valid_job_id("wf-123"));
+  assert!(!valid_job_id(""));
+  assert!(!valid_job_id("../other-owner"));
+  assert!(!valid_job_id(&"x".repeat(161)));
  }
 }
