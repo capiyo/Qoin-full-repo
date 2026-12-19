@@ -814,7 +814,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
       </div>
       <div className="qoin-adaptive-temporal-scales">
         {edgeLifecycle?.scales?.length ? edgeLifecycle.scales.map(scale => <div key={scale.name}>
-          <strong>{scale.name}</strong><span>Observations {scale.observations} · Strength {(scale.strength_mean * 100).toFixed(1)}% · Stability {(scale.relationship_stability * 100).toFixed(1)}% · Confidence {(scale.confidence * 100).toFixed(1)}% · Uncertainty {(scale.uncertainty * 100).toFixed(1)}%</span>
+          <strong>{scale.name}</strong><span>Observations {scale.observations} · Strength {(scale.strength_mean * 100).toFixed(1)}% · Stability {(scale.relationship_stability * 100).toFixed(1)}% · Confidence {(scale.confidence * 100).toFixed(1)}% · Uncertainty {(scale.uncertainty * 100).toFixed(1)}% · timely outcomes {scale.successful_outcomes}/{scale.completed_outcomes}</span>
         </div>) : temporalEstimate.scales.map(scale => <div key={scale.name}>
           <strong>{scale.name}</strong><span>Learn {scale.learning_horizon_windows} · Observe {scale.observation_horizon_windows} · Decide {scale.decision_horizon_windows} · Valid {scale.edge_validity_horizon_windows}</span>
         </div>)}
