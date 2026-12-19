@@ -1177,7 +1177,6 @@ pub(crate) async fn get_algorithm_decision(
                     Ok(mut value) => {
                         if let Some(object) = value.as_object_mut() {
                             object.insert("decision_id".into(), serde_json::json!(authoritative_id));
-                            object.insert("owner_uid".into(), serde_json::json!(owner_uid));
                         }
                         (StatusCode::OK, Json(value))
                     }
