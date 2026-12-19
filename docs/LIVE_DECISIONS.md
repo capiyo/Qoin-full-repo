@@ -79,3 +79,8 @@ The workflow, web live panel, Exness credential copy, OAuth copy, mobile archive
 ## Item 11 — Test/config/documentation progress
 
 Added a two-provider neutral mock-order test and scanner kill-switch/decision/provider-readiness unit tests. Existing registry tests assert an empty default live registry, and the Binance adapter already contains local mock-server tests. Updated Render with the environment kill-switch override and refreshed the broker-neutral execution, runbook and repository-state documentation. Full required conformance coverage remains absent for Exness and Alpaca because their live adapters are not implemented; the bad-credential snapshot test and full restart/reconciliation test matrix also remain incomplete. No tests or builds were run.
+
+
+## Item 7 — Authoritative audit collection correction
+
+The scanner execution-attempt recorder now writes through `AppState.state_paced_decisions` instead of opening a second collection by name. This keeps audit mutations on the same collection handle used by state-paced dispatch and avoids a collection-name drift. The item remains unchecked because Exness and Alpaca do not yet provide the required execution/reconciliation reports and provider-wide realized-PnL coverage is incomplete. No build or test was run.
