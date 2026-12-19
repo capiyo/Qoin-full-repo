@@ -79,7 +79,7 @@ pub struct ExecutionAssumptions {
  pub slippage_bps:Decimal,pub latency_ms:i64,pub max_participation:Decimal,
  pub leverage:Decimal,pub maintenance_margin_rate:Decimal,
  pub stop_out_equity_to_margin:Decimal,pub contract_model:ExecutionContractModel,pub remainder_policy:RemainderPolicy,
- pub allow_fractional_equity_shares:bool,pub account_currency:String,pub calendar_id:String,
+ pub allow_fractional_equity_shares:bool,#[serde(default)]pub allow_short:bool,pub account_currency:String,pub calendar_id:String,
 }
 impl ExecutionAssumptions {
  pub fn validate(&self)->Result<(),String>{
@@ -492,6 +492,7 @@ mod provider_execution_tests {
             contract_model: ExecutionContractModel::Forex,
             remainder_policy: RemainderPolicy::Carry,
             allow_fractional_equity_shares: false,
+            allow_short: true,
             account_currency: "USD".into(),
             calendar_id: "always_open_test".into(),
         }
