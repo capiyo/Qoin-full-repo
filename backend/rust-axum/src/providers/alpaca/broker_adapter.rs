@@ -314,9 +314,29 @@ impl AlpacaBrokerAdapter {
             .ok_or_else(||ContractError::InvalidOrder("Alpaca activity start time is invalid".into()))?.to_rfc3339();
         let until=chrono::DateTime::<chrono::Utc>::from_timestamp_millis(to_ms)
             .ok_or_else(||ContractError::InvalidOrder("Alpaca activity end time is invalid".into()))?.to_rfc3339();
-        let value=self.request(session,Method::GET,"/v2/account/activities/FILL",
-            &[("after",after),("until",until),("direction","asc".into()),("page_size","100".into())],None,false).await?;
-        value.as_array().cloned().ok_or_else(||ContractError::Broker("Alpaca fill activities response was not an array".into()))
+        let mut activities=Vec::new();
+        let mut page_token:Option<String>=None;
+        for _page in 0..100 {
+            let mut query=vec![
+                ("after",after.clone()),("until",until.clone()),
+                ("direction","asc".into()),("page_size","100".into()),
+            ];
+            if let Some(token)=page_token.as_ref(){query.push(("page_token",token.clone()));}
+            let value=self.request(session,Method::GET,"/v2/account/activities/FILL",&query,None,false).await?;
+            let page=value.as_array().cloned()
+                .ok_or_else(||ContractError::Broker("Alpaca fill activities response was not an array".into()))?;
+            let page_len=page.len();
+            if page_len==0{return Ok(activities);}
+            let next=page.last().and_then(|activity|Self::text(activity,&["id"]))
+                .ok_or_else(||ContractError::Broker("Alpaca fill activity pagination omitted its final activity ID".into()))?;
+            activities.extend(page);
+            if page_len<100{return Ok(activities);}
+            if page_token.as_deref()==Some(next.as_str()){
+                return Err(ContractError::Broker("Alpaca fill activity pagination token did not advance".into()));
+            }
+            page_token=Some(next);
+        }
+        Err(ContractError::Unsupported("Alpaca fill history exceeded the 100-page reconciliation bound".into()))
     }
 }
 
@@ -376,9 +396,6 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let midnight=chrono::Utc::now().date_naive().and_hms_opt(0,0,0)
             .ok_or_else(||ContractError::Broker("UTC day boundary invalid".into()))?.and_utc().timestamp_millis();
         let activities=self.activities(&session,midnight,now).await?;
-        if activities.len() >= 100 {
-            return Err(ContractError::Unsupported("Alpaca daily fill history reached the one-page safety bound; paginate before enabling live risk snapshots".into()));
-        }
         let daily_realized_pnl=activities.iter().try_fold(Decimal::ZERO,|sum,activity|{
             let pnl=self.realized_for_fill(owner_uid,account_id,activity).await?;
             sum.checked_add(pnl).ok_or_else(||ContractError::Broker("Alpaca realized PnL overflow".into()))
@@ -532,9 +549,6 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         ->Result<Vec<BrokerExecutionReport>,ContractError>{
         let session=self.session(owner_uid,account_id).await?;
         let activities=self.activities(&session,from_ms,to_ms).await?;
-        if activities.len() >= 100 {
-            return Err(ContractError::Unsupported("Alpaca fill history reached the one-page safety bound; paginate before reconciliation".into()));
-        }
         if activities.iter().any(|activity|Self::text(activity,&["order_id"]).is_none()) {
             return Err(ContractError::Unsupported("Alpaca fill activity omitted order identity required for reconciliation".into()));
         }
