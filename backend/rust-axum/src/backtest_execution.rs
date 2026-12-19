@@ -275,6 +275,183 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
   peak_margin_used:peak_margin,stopped_out:stopped,assumptions})
 }
 
+/// Execute state-paced decisions exclusively through the shared Decimal
+/// provider model and adapt its result to the established replay response schema.
+pub(crate) fn replay_with_decimal_provider_execution(
+    events: Vec<ReplayEvent>,
+    decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
+    model_version: &str,
+    instrument: &InstrumentSpec,
+    assumptions: ExecutionAssumptions,
+    initial_equity: Decimal,
+    allow_short: bool,
+    session_open: impl Fn(i64) -> bool,
+) -> Result<ReplayResult, String> {
+    use crate::backtest::{ReplayDecision, ReplayEquityPoint, ReplayEventCoverage, ReplayFill, ReplayOrderStatus};
+    use std::collections::{BTreeMap, HashMap};
+    if events.is_empty() { return Err("provider Decimal replay requires captured market events".into()); }
+    let mut ordered = events;
+    ordered.sort_by(|a,b| a.ts_ms.cmp(&b.ts_ms).then_with(|| a.event_id.cmp(&b.event_id)));
+    let event_by_key: HashMap<(i64,String), &ReplayEvent> = ordered.iter()
+        .map(|event| ((event.ts_ms,event.event_id.clone()),event)).collect();
+    if decisions.windows(2).any(|pair| pair[1].decision_at_ms <= pair[0].decision_at_ms) {
+        return Err("state-paced decisions must be strictly ordered by decision timestamp".into());
+    }
+    let mut position = Decimal::ZERO;
+    let mut intents = Vec::new();
+    for decision in decisions {
+        let key=(decision.decision_at_ms,decision.decision_event_id.clone());
+        let event=event_by_key.get(&key).ok_or("state-paced decision does not map to its exact observed source event")?;
+        let price=event.price.or_else(||event.bid.zip(event.ask).map(|(bid,ask)|(bid+ask)/2.0))
+            .filter(|value|value.is_finite()&&*value>0.0)
+            .ok_or("state-paced decision event has no executable reference price")?;
+        let price=price.to_string().parse::<Decimal>().map_err(|_|"decision price cannot be represented as Decimal")?;
+        let action=decision.action.to_ascii_lowercase();
+        let side=match action.as_str() {
+            "buy" if position<Decimal::ZERO => Some(OrderSide::Buy),
+            "buy" if position==Decimal::ZERO => Some(OrderSide::Buy),
+            "sell" if position>Decimal::ZERO => Some(OrderSide::Sell),
+            "sell" if allow_short && position==Decimal::ZERO => Some(OrderSide::Sell),
+            "close" if position>Decimal::ZERO => Some(OrderSide::Sell),
+            "close" if position<Decimal::ZERO => Some(OrderSide::Buy),
+            "wait" | "buy" | "sell" | "close" => None,
+            _ => return Err("state-paced engine emitted an unsupported backtest action".into()),
+        };
+        let Some(side)=side else { continue; };
+        let quantity=if (side==OrderSide::Sell && position>Decimal::ZERO)
+            || (side==OrderSide::Buy && position<Decimal::ZERO) {
+            position.abs()
+        } else if let Some(size)=decision.decision_size.filter(|size|size.is_finite()&&*size>0.0) {
+            size.to_string().parse::<Decimal>().map_err(|_|"decision size cannot be represented as Decimal")?
+        } else {
+            let notional=initial_equity.checked_mul(assumptions.leverage).ok_or("position sizing notional overflow")?;
+            let native=match assumptions.contract_model {
+                ExecutionContractModel::Inverse => notional.checked_mul(price).and_then(|v|v.checked_div(instrument.contract_multiplier)),
+                _ => notional.checked_div(price.checked_mul(instrument.contract_multiplier).ok_or("position sizing denominator overflow")?),
+            }.ok_or("position sizing quantity overflow")?;
+            native
+        };
+        if quantity<=Decimal::ZERO { continue; }
+        intents.push(ExecutionIntent{decision_id:decision.decision_event_id.clone(),
+            decision_ts_ms:decision.decision_at_ms,side,quantity});
+        position+=match side {OrderSide::Buy=>quantity,OrderSide::Sell=>-quantity};
+    }
+
+    let mut grouped=BTreeMap::<i64,(Decimal,Decimal,Decimal)>::new();
+    for event in &ordered {
+        let Some(price)=event.price.or_else(||event.bid.zip(event.ask).map(|(bid,ask)|(bid+ask)/2.0))
+            .filter(|value|value.is_finite()&&*value>0.0) else {continue};
+        let price=price.to_string().parse::<Decimal>().map_err(|_|"market price cannot be represented as Decimal")?;
+        let volume=event.size.or_else(||event.bid_size.zip(event.ask_size).map(|(bid,ask)|bid+ask))
+            .filter(|value|value.is_finite()&&*value>=0.0).unwrap_or(0.0)
+            .to_string().parse::<Decimal>().map_err(|_|"market volume cannot be represented as Decimal")?;
+        grouped.entry(event.ts_ms).and_modify(|(open,close,total)|{
+            let _=open;
+            *close=price;*total+=volume;
+        }).or_insert((price,price,volume));
+    }
+    let windows=grouped.into_iter().map(|(ts_ms,(open,close,volume))|ExecutionWindow{
+        ts_ms,open,close,volume,session_open:session_open(ts_ms),
+    }).collect::<Vec<_>>();
+    let simulation=simulate_provider_execution(instrument,assumptions.clone(),initial_equity,&intents,&windows)?;
+    let initial=initial_equity.to_string().parse::<f64>().map_err(|_|"initial equity conversion failed")?;
+    let final_equity=simulation.ending_equity.to_string().parse::<f64>().map_err(|_|"ending equity conversion failed")?;
+    let to_f64=|value:Decimal| value.to_string().parse::<f64>().unwrap_or(0.0);
+    let curve=simulation.equity_curve.iter().map(|point|ReplayEquityPoint{
+        ts_ms:point.ts_ms,equity:to_f64(point.equity),mark_price:to_f64(point.mark_price),
+        exposure_pct:to_f64(point.exposure_pct),
+    }).collect::<Vec<_>>();
+    let mut peak=initial.max(0.0);
+    let mut max_drawdown_pct:f64=0.0;
+    for point in &curve {peak=peak.max(point.equity);if peak>0.0{max_drawdown_pct=max_drawdown_pct.max((peak-point.equity)/peak*100.0);}}
+    let mut coverage=ReplayEventCoverage::default();
+    for event in &ordered {
+        match event.event_type.as_str() {
+            "trade"|"bar"=>coverage.trade_events+=1,"book"=>coverage.book_events+=1,
+            "funding"=>coverage.funding_events+=1,"mark_price"=>coverage.mark_price_events+=1,
+            "open_interest"=>coverage.open_interest_events+=1,"liquidation"=>coverage.liquidation_events+=1,_=>{}
+        }
+        if event.price.is_some()||event.bid.is_some()||event.ask.is_some(){coverage.executable_observations+=1;}
+    }
+    let mut filled_by_decision=HashMap::<String,Decimal>::new();
+    for fill in &simulation.fills {*filled_by_decision.entry(fill.decision_id.clone()).or_default()+=fill.quantity;}
+    let intent_by_id=intents.iter().map(|intent|(intent.decision_id.as_str(),intent)).collect::<HashMap<_,_>>();
+    let fills=simulation.fills.iter().map(|fill|{
+        let intent=intent_by_id.get(fill.decision_id.as_str()).copied();
+        let target=intent.map(|value|value.quantity).unwrap_or(fill.quantity);
+        let filled=filled_by_decision.get(&fill.decision_id).copied().unwrap_or(fill.quantity);
+        let remaining=(target-filled).max(Decimal::ZERO);
+        let equity_after=curve.iter().find(|point|point.ts_ms==fill.ts_ms).map(|point|point.equity).unwrap_or(final_equity);
+        ReplayFill{
+            order_id:fill.decision_id.clone(),
+            status:if remaining>Decimal::ZERO{ReplayOrderStatus::PartiallyFilled}else{ReplayOrderStatus::Filled},
+            ts_ms:fill.ts_ms,event_id:format!("decimal:{}:{}",fill.ts_ms,fill.decision_id),
+            action:match fill.side{OrderSide::Buy=>"BUY".into(),OrderSide::Sell=>"SELL".into()},
+            price:to_f64(fill.price),quantity:to_f64(fill.quantity),fee:to_f64(fill.fee),
+            slippage_cost:to_f64(fill.slippage_cost),realized_pnl:to_f64(fill.realized_pnl),
+            equity_after,reason:if fill.forced_liquidation{"shared Decimal maintenance stop-out".into()}else{"shared Decimal provider execution".into()},
+            decision_ts_ms:intent.map(|value|value.decision_ts_ms).unwrap_or(fill.ts_ms),
+            decision_event_id:fill.decision_id.clone(),submitted_ts_ms:intent.map(|value|value.decision_ts_ms).unwrap_or(fill.ts_ms),
+            submitted_event_id:fill.decision_id.clone(),target_quantity:to_f64(target),
+            filled_quantity:to_f64(filled),remaining_quantity:to_f64(remaining),
+            market_impact_bps:0.0,market_impact_cost:0.0,
+        }
+    }).collect::<Vec<_>>();
+    let realized=fills.iter().filter(|fill|fill.realized_pnl.abs()>f64::EPSILON).map(|fill|fill.realized_pnl).collect::<Vec<_>>();
+    let wins=realized.iter().filter(|value|**value>0.0).count();
+    let losses=realized.iter().filter(|value|**value<0.0).count();
+    let gross_wins=realized.iter().filter(|value|**value>0.0).sum::<f64>();
+    let gross_losses=realized.iter().filter(|value|**value<0.0).map(|value|value.abs()).sum::<f64>();
+    let mut gaps=ordered.windows(2).map(|pair|pair[1].ts_ms.saturating_sub(pair[0].ts_ms)).collect::<Vec<_>>();
+    gaps.sort_unstable();
+    let max_gap=gaps.last().copied().unwrap_or(0);
+    let buy_decisions=decisions.iter().filter(|decision|decision.action.eq_ignore_ascii_case("buy")).count();
+    let sell_decisions=decisions.iter().filter(|decision|decision.action.eq_ignore_ascii_case("sell")).count();
+    let wait_decisions=decisions.len().saturating_sub(buy_decisions+sell_decisions);
+    let last_decision=decisions.last().map(|decision|ReplayDecision{
+        action:decision.action.to_ascii_lowercase(),
+        reason:decision.reason.clone().unwrap_or_else(||"state-paced engine decision".into()),
+        score:decision.score,alignment:None,angle_radians:None,feature_trace:None,measure_trace:None,
+        engine_mechanics:decision.vector_trace.clone(),market_mechanics:decision.market_mechanics.clone(),
+    });
+    let unfilled_pending_order=simulation.remaining_quantity.gt(&Decimal::ZERO).then(||{
+        let intent=intents.iter().find(|intent|filled_by_decision.get(&intent.decision_id).copied().unwrap_or_default()<intent.quantity);
+        intent.map(|intent|{
+            let filled=filled_by_decision.get(&intent.decision_id).copied().unwrap_or_default();
+            ReplayPendingOrder{order_id:intent.decision_id.clone(),status:if filled>Decimal::ZERO{ReplayOrderStatus::PartiallyFilled}else{ReplayOrderStatus::Pending},
+                action:match intent.side{OrderSide::Buy=>"BUY".into(),OrderSide::Sell=>"SELL".into()},
+                decision_ts_ms:intent.decision_ts_ms,decision_event_id:intent.decision_id.clone(),
+                submitted_ts_ms:intent.decision_ts_ms,submitted_event_id:intent.decision_id.clone(),
+                target_quantity:Some(to_f64(intent.quantity)),filled_quantity:to_f64(filled),
+                remaining_quantity:Some(to_f64((intent.quantity-filled).max(Decimal::ZERO))),
+                reason:"unfilled remainder retained by shared Decimal simulator".into()}
+        })
+    }).flatten();
+    Ok(ReplayResult{
+        symbol:ordered[0].symbol.clone(),venue:ordered[0].venue.clone(),
+        strategy_key:"qoin-state-paced-decimal".into(),strategy_version:model_version.into(),algorithm_version:model_version.into(),
+        from_ts_ms:ordered.first().map(|event|event.ts_ms).unwrap_or(0),to_ts_ms:ordered.last().map(|event|event.ts_ms).unwrap_or(0),
+        events_replayed:ordered.len(),max_event_gap_ms:max_gap,event_gaps_over_5m:gaps.iter().filter(|gap|**gap>300_000).count(),
+        event_coverage:coverage,data_quality_warnings:Vec::new(),decisions:decisions.len(),buy_decisions,sell_decisions,wait_decisions,
+        initial_capital:initial,final_equity,net_pnl:final_equity-initial,
+        net_return_pct:if initial>0.0{(final_equity/initial-1.0)*100.0}else{0.0},max_drawdown_pct,
+        annualized_return_pct:None,annualized_volatility_pct:None,sharpe_ratio:None,sortino_ratio:None,calmar_ratio:None,
+        max_drawdown_recovery_hours:None,trade_count:realized.len(),
+        win_rate_pct:if wins+losses>0{Some(wins as f64/(wins+losses) as f64*100.0)}else{None},
+        profit_factor:if gross_losses>0.0{Some(gross_wins/gross_losses)}else{None},
+        expectancy_per_exit_order:if !realized.is_empty(){Some(realized.iter().sum::<f64>()/realized.len() as f64)}else{None},
+        turnover_quote:to_f64(simulation.turnover_account),
+        average_exposure_pct:if curve.len()>0{Some(curve.iter().map(|point|point.exposure_pct).sum::<f64>()/curve.len() as f64)}else{None},
+        equity_curve:curve,frames:Vec::new(),fees_paid:to_f64(simulation.fees_paid),
+        slippage_paid:to_f64(simulation.slippage_paid),net_funding_cashflow:0.0,funding_settlements:0,
+        funding_settlements_skipped_missing_mark:0,fee_bps:to_f64(assumptions.taker_fee_bps),
+        slippage_bps:to_f64(assumptions.slippage_bps),latency_ms:assumptions.latency_ms,
+        max_participation_rate:to_f64(assumptions.max_participation),market_impact_bps:0.0,market_impact_paid:0.0,
+        fills,last_decision,unfilled_pending_order,execution_stress_scenarios:Vec::new(),adaptive_v2_state:None,
+        assumptions:vec![serde_json::to_string(&simulation.assumptions).unwrap_or_else(|_|"Decimal provider execution assumptions".into())],
+    })
+}
+
 #[cfg(test)]
 mod provider_execution_tests {
     use super::*;
