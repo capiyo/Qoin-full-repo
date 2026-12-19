@@ -1176,7 +1176,7 @@ mod tests {
                     429 => "Too Many Requests", _ => "Mock Response",
                 };
                 let response = format!(
-                    "HTTP/1.1 {status} {reason}\\r\\nContent-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n{headers}\\r\\n{body}",
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n{body}",
                     body.len(),
                 );
                 socket.write_all(response.as_bytes()).await.expect("mock response");
