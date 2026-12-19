@@ -20,7 +20,8 @@ fn scanner_account_filter(
         "$or": [
             { "account_type": "live" },
             { "broker_id": "binance_usdm", "account_type": "testnet" },
-            { "broker_id": "alpaca", "account_type": "paper" }
+            { "broker_id": "alpaca", "account_type": "paper" },
+            { "broker_id": "exness", "account_type": "demo" }
         ],
         "status": "active",
         "trading_enabled": true,
@@ -2393,14 +2394,15 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
-    fn scanner_scope_accepts_live_binance_testnet_and_alpaca_paper_accounts() {
+    fn scanner_scope_accepts_live_binance_testnet_alpaca_paper_and_exness_demo_accounts() {
         let filter = scanner_account_filter(
             "owner-1", &["binance_usdm".to_owned()], None,
         ).unwrap();
         let alternatives = filter.get_array("$or").expect("account environment alternatives");
-        assert_eq!(alternatives.len(), 3);
+        assert_eq!(alternatives.len(), 4);
         assert!(format!("{alternatives:?}").contains("testnet"));
         assert!(format!("{alternatives:?}").contains("paper"));
+        assert!(format!("{alternatives:?}").contains("demo"));
     }
 
     #[test]
