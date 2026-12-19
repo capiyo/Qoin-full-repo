@@ -102,3 +102,9 @@ Constraints preserved:
 - Moved the Exness historical candle stream and state-paced request handler into the provider-owned module; moved provider candle-limit and instrument metadata parsing into `config.rs`.
 - Kept Exness account credential resolution and API client operations in `exness_api.rs`; retained a deprecated `/internal/backtest/state-paced/exness-stream` alias to the new handler.
 - Parsed the requested asset class into shared asset-class and market-class enums and checked it against the Exness descriptor before requesting history. The provider-reported instrument category must match the request; unsupported classes return a clear error. Run metadata records the parsed request class, not a hard-coded Forex literal.
+
+## Task 3 — Move Binance Spot and COIN-M into provider-owned modules
+- Relocated both historical stream implementations and handlers into their provider folders; request contracts, endpoint constants, and bounds live in each `config.rs`.
+- Registered provider modules, updated the shared dispatch, and retargeted the old direct routes as deprecated aliases. Removed the old root-level module declarations and source files.
+- Updated Alpaca and COIN-M web adapters to use the provider-neutral request function; the Alpaca-specific transport wrapper was removed. Removed the four named provider-specific transport wrappers from `qoinApi.ts`; the shared provider catalogue and `runQoinProviderStatePacedBacktest` are the transport entry points.
+- **Not complete:** the inspected Spot handler had no explicit blocked response; its existing cash-spot replay behavior is preserved rather than inventing a new policy message. Checklist item 3 remains unchecked for this missing requirement.

@@ -2,18 +2,13 @@
 //! Provider pages are bounded, event-time ordered, and never persisted to MongoDB.
 use async_trait::async_trait;
 use axum::{extract::State, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
-use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::VecDeque, time::Duration};
 
+use super::config::*;
 use crate::{models::{AppState, MarketEvent}, state_paced::{BacktestDataMode, DEFAULT_MODEL_VERSION},
     state_paced_backtest::{HistoricalStream, StreamingHistoricalWindowSource, WindowSourceMetadata}};
 
-const BINANCE_COINM_AGG_TRADES: &str = "https://dapi.binance.com/dapi/v1/aggTrades";
-const BINANCE_COINM_FUNDING: &str = "https://dapi.binance.com/dapi/v1/fundingRate";
-const BINANCE_COINM_OPEN_INTEREST: &str = "https://dapi.binance.com/futures/data/openInterestHist";
-const BINANCE_COINM_MARK_PRICE_KLINES: &str = "https://dapi.binance.com/dapi/v1/markPriceKlines";
-const BINANCE_COINM_EXCHANGE_INFO: &str = "https://dapi.binance.com/dapi/v1/exchangeInfo";
 
 #[derive(Debug, Clone)]
 struct BinanceCoinMContractSpec {
@@ -88,9 +83,6 @@ async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoinMContractS
         contract_size_quote, base_asset, quote_asset, margin_asset, tick_size, quantity_step,
     })
 }
-const OPEN_INTEREST_HISTORY_MS: i64 = 29 * 24 * 60 * 60 * 1_000;
-const PAGE_LIMIT: u16 = 1_000;
-const LIVE_OVERLAP_GUARD_MS: i64 = 5 * 60 * 1_000;
 
 fn funding_history_query(symbol: &str, start_ms: i64, end_ms: i64) -> String {
     let mut query = url::form_urlencoded::Serializer::new(String::new());
@@ -477,20 +469,6 @@ impl HistoricalStream for BinanceCoinMHistoricalStream {
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub(crate) struct BinanceCoinMStatePacedBacktestRequest {
-    pub symbol: String,
-    pub from_ms: i64,
-    pub to_ms: i64,
-    pub max_events: Option<i64>,
-    pub window_minutes: Option<u32>,
-    pub initial_capital: Option<f64>,
-    pub fee_bps: Option<f64>,
-    pub slippage_bps: Option<f64>,
-    pub latency_ms: Option<i64>,
-    pub max_participation_rate: Option<f64>,
-    pub market_impact_bps: Option<f64>,
-}
 
 pub(crate) async fn run_binance_coinm_state_paced_backtest(
     State(state): State<AppState>,

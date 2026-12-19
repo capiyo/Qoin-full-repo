@@ -1,9 +1,9 @@
-import { runQoinAlpacaStatePacedBacktest } from "@qoin/core";
+import { runQoinProviderStatePacedBacktest } from "@qoin/core";
 import type { HistoricalBacktestAdapter } from "./types";
 
 export const alpacaHistoricalBacktestAdapter: HistoricalBacktestAdapter = {
   supportsSelection: assetClass => assetClass === "stocks",
-  run: input => runQoinAlpacaStatePacedBacktest({
+  run: input => runQoinProviderStatePacedBacktest("alpaca", {
     symbol: input.instrument,
     from_ms: input.fromMs,
     to_ms: input.toMs,

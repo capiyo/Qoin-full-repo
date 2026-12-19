@@ -1379,35 +1379,13 @@ export function runQoinProviderStatePacedBacktest(
   });
 }
 
-export type QoinAlpacaStatePacedBacktestRequest = {
-  symbol: string; from_ms: number; to_ms: number; max_events?: number;
-};
-/** Alpaca OHLCV history is a proxy-observation source, not trade-level flow. */
-export function runQoinAlpacaStatePacedBacktest(input: QoinAlpacaStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
-  return runQoinProviderStatePacedBacktest("alpaca", input as unknown as Record<string, unknown>);
-}
-
-/** Exness request shaping stays provider-specific; transport is shared. */
-export function runQoinExnessStatePacedBacktest(input: QoinExnessStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
-  return runQoinProviderStatePacedBacktest("exness", input as unknown as Record<string, unknown>);
-}
-
 export type QoinBinanceUsdMStatePacedBacktestRequest = {
   symbol: string; from_ms: number; to_ms: number; max_events?: number; window_minutes?: number;
   initial_capital?: number; fee_bps?: number; slippage_bps?: number;
   latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
 };
-/** Streams Binance USD-M aggregate trades without writing raw history to MongoDB. */
-export function runQoinBinanceUsdMStatePacedBacktest(input: QoinBinanceUsdMStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
-  return runQoinProviderStatePacedBacktest("binance_usdm", input as unknown as Record<string, unknown>);
-}
-
 /** Binance Spot uses the same state-paced decisions with fully funded long-only cash execution. */
 export type QoinBinanceSpotStatePacedBacktestRequest = QoinBinanceUsdMStatePacedBacktestRequest;
-export function runQoinBinanceSpotStatePacedBacktest(input: QoinBinanceSpotStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
-  return runQoinProviderStatePacedBacktest("binance_spot", input as unknown as Record<string, unknown>);
-}
-
 /**
  * COIN-M initial_capital is denominated in the contract's verified margin /
  * settlement asset (for example BTC for BTCUSD_PERP), not in quote currency.
@@ -1417,10 +1395,6 @@ export type QoinBinanceCoinMStatePacedBacktestRequest = {
   initial_capital?: number; fee_bps?: number; slippage_bps?: number;
   latency_ms?: number; max_participation_rate?: number; market_impact_bps?: number;
 };
-export function runQoinBinanceCoinMStatePacedBacktest(input: QoinBinanceCoinMStatePacedBacktestRequest): Promise<QoinStatePacedBacktestResult & { execution: QoinStatePacedExecutionSummary }> {
-  return runQoinProviderStatePacedBacktest("binance_coinm", input as unknown as Record<string, unknown>);
-}
-
 export type QoinBacktestSession = {
   session_id: string; provider: string; status: "queued" | "running" | "recovering" | "completed" | "failed" | "cancelled"; cancel_requested?: boolean;
   duration_minutes?: number; duration_ms: number; checkpoint_interval_ms: number; checkpoint_count: number;

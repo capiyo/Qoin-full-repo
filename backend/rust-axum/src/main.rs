@@ -63,8 +63,6 @@ mod market_data_backfill;
 mod binance_coinm_contract;
 #[allow(dead_code)]
 mod binance_usdm_contract;
-mod binance_coinm_historical_stream;
-mod binance_spot_historical_stream;
 mod market_data_health;
 mod v2_relationships;
 mod v2_evaluation;

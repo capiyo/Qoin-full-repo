@@ -3757,8 +3757,8 @@ pub(crate) async fn run(){
         .route("/internal/backtest/state-paced/exness-stream",post(crate::providers::exness::historical_stream::run_exness_state_paced_backtest))
         .route("/internal/backtest/runs",get(crate::providers::binance_usdm::historical_stream::list_backtest_runs))
         .route("/internal/backtest/runs/:run_id",get(crate::providers::binance_usdm::historical_stream::get_backtest_run))
-        .route("/internal/backtest/state-paced/binance-coinm-stream",post(crate::binance_coinm_historical_stream::run_binance_coinm_state_paced_backtest))
-        .route("/internal/backtest/state-paced/binance-spot-stream",post(crate::binance_spot_historical_stream::run_binance_spot_state_paced_backtest))
+        .route("/internal/backtest/state-paced/binance-coinm-stream",post(crate::providers::binance_coinm::historical_stream::run_binance_coinm_state_paced_backtest)) // deprecated alias
+        .route("/internal/backtest/state-paced/binance-spot-stream",post(crate::providers::binance_spot::historical_stream::run_binance_spot_state_paced_backtest)) // deprecated alias
         .route("/internal/notifications",get(notifications::list))
         .route("/internal/derivatives/price",post(derivatives_api::price))
         .route("/internal/forex/route-preview",get(forex_routing::preview))

@@ -10,6 +10,8 @@ use serde::Serialize;
 pub mod binance_usdm;
 pub mod alpaca;
 pub mod exness;
+pub mod binance_spot;
+pub mod binance_coinm;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ProviderDescriptor {
@@ -125,16 +127,16 @@ pub(crate) async fn dispatch_backtest_provider(
                 "error":"invalid Binance USD-M backtest request", "details":error.to_string()
             }))).into_response(),
         },
-        "binance_spot" => match serde_json::from_value::<crate::binance_spot_historical_stream::BinanceSpotStatePacedBacktestRequest>(input) {
-            Ok(request) => crate::binance_spot_historical_stream::run_binance_spot_state_paced_backtest(
+        "binance_spot" => match serde_json::from_value::<crate::providers::binance_spot::config::BinanceSpotStatePacedBacktestRequest>(input) {
+            Ok(request) => crate::providers::binance_spot::historical_stream::run_binance_spot_state_paced_backtest(
                 axum::extract::State(state), headers, axum::Json(request),
             ).await.into_response(),
             Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
                 "error":"invalid Binance Spot backtest request", "details":error.to_string()
             }))).into_response(),
         },
-        "binance_coinm" => match serde_json::from_value::<crate::binance_coinm_historical_stream::BinanceCoinMStatePacedBacktestRequest>(input) {
-            Ok(request) => crate::binance_coinm_historical_stream::run_binance_coinm_state_paced_backtest(
+        "binance_coinm" => match serde_json::from_value::<crate::providers::binance_coinm::config::BinanceCoinMStatePacedBacktestRequest>(input) {
+            Ok(request) => crate::providers::binance_coinm::historical_stream::run_binance_coinm_state_paced_backtest(
                 axum::extract::State(state), headers, axum::Json(request),
             ).await.into_response(),
             Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
