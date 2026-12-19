@@ -218,6 +218,7 @@ pub fn advance_edge(
     match previous {
         Some(mut state) if state.relationship_fingerprint == fingerprint
             && state.schema_fingerprint == decision.schema_fingerprint
+            && (decision.action == "neutral" || decision.action == state.direction)
             && state.lifecycle_status != "EXPIRED" && state.lifecycle_status != "INVALIDATED" => {
                 state.advance(snapshot, decision, minimum_coverage)?;
                 Ok(state)
