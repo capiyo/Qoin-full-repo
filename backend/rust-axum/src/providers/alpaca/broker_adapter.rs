@@ -494,6 +494,16 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         Ok(BrokerQuote{broker_id:"alpaca".into(),account_id:account_id.into(),instrument_id:symbol,bid,ask,observed_at_ms})
     }
 
+    async fn ensure_quote_streams(&self,owner_uid:&str,account_id:&str,instruments:&[String])
+        ->Result<(),ContractError>{
+        // Alpaca's REST quote endpoint is the adapter's supported quote source;
+        // require a fresh quote for every requested instrument before dispatch.
+        for instrument in instruments {
+            let _=self.latest_quote(owner_uid,account_id,instrument).await?;
+        }
+        Ok(())
+    }
+
     async fn required_margin_account_currency(&self,owner_uid:&str,order:&NormalizedOrder,reference_price:Decimal)
         ->Result<Decimal,ContractError>{
         if order.reduce_only{return Ok(Decimal::ZERO);}
