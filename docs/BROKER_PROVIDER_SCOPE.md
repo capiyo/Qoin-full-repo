@@ -18,7 +18,7 @@ These paths are not interchangeable. Each provider has its own account model, in
 
 All other provider IDs are unsupported catalogue entries unless and until a provider-native adapter is implemented, registered, and proven against its official API. In particular, HFM, XM, FXPesa, FXTM, Pepperstone, IC Markets, Windsor, INGOT Kenya, Admirals, FP Markets, AvaTrade Kenya, OANDA, IG, FXCM, Capital.com, Deriv, XTB, FOREX.com, CMC Markets, Coinbase Advanced Trade, Kraken Spot, Bybit, OKX, Bitget, Gate.io, KuCoin, Deribit, and Hyperliquid have no execution path under this scope statement.
 
-Unsupported entries do not have a runtime execution adapter, provider transport, worker, credential bridge, or fallback route. They must remain unregistered and fail closed. A provider's inclusion in a directory, legal-entity list, market-data catalogue, OAuth metadata, or UI selector must never imply that order submission is available.
+Unsupported entries do not have a runtime execution adapter, provider transport, worker, credential relay, or fallback route. They must remain unregistered and fail closed. A provider's inclusion in a directory, legal-entity list, market-data catalogue, OAuth metadata, or UI selector must never imply that order submission is available.
 
 ## Market data is separate from execution
 
