@@ -485,4 +485,27 @@ mod tests {
         assert_eq!(live, replay);
     }
 
+    #[test]
+    fn earlier_edge_checkpoint_versions_migrate_with_safe_defaults() {
+        let (snapshot, decision) = fixture(300_000, 0.8);
+        let state = advance_edge(None, &snapshot, &decision, 0.5).unwrap();
+        let mut document = mongodb::bson::to_document(&state).unwrap();
+        document.remove("originating_scale");
+        document.remove("conflicting_scales");
+        document.remove("supersedes_edge_id");
+        document.remove("superseded_transition");
+        if let Ok(scales) = document.get_array_mut("scales") {
+            for scale in scales {
+                if let mongodb::bson::Bson::Document(scale) = scale {
+                    scale.remove("effective_horizon_windows");
+                }
+            }
+        }
+        let restored: EdgeLifecycleState = mongodb::bson::from_document(document).unwrap();
+        assert_eq!(restored.originating_scale, "");
+        assert!(!restored.conflicting_scales);
+        assert!(restored.supersedes_edge_id.is_none());
+        assert!(restored.scales.iter().all(|scale| scale.effective_horizon_windows == 0));
+    }
+
 }
