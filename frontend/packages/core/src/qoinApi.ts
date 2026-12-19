@@ -333,6 +333,7 @@ export type QoinMarketMechanicsDecision = {
   unavailable_features: string[];
   rationale: string;
   temporal?: QoinAdaptiveTemporalEstimate | null;
+  edge_lifecycle?: QoinEdgeLifecycleState | null;
 };
 export type QoinMarketMechanicsProfiles = {
   engine: string;
