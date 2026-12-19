@@ -473,6 +473,15 @@ fn scanner_kill_switch_block_reason(
     else if !owner_enabled { Some("owner kill switch is engaged") }
     else { None }
 }
+fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
+    if candidate.get_str("strategy_version").ok() != Some("adaptive-mechanics-v1") {
+        return true;
+    }
+    candidate.get_document("adaptive_mechanics")
+        .and_then(|mechanics| mechanics.get_bool("edge_execution_eligible"))
+        .unwrap_or(false)
+}
+
 fn scanner_decision_is_supported(decision: &str) -> bool {
     matches!(decision.trim().to_ascii_uppercase().as_str(), "BUY" | "SELL" | "CLOSE")
 }
@@ -1070,12 +1079,13 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                 };
                 let mut candidate_documents: Vec<Document> = match candidates.try_collect::<Vec<Document>>().await {
                     Ok(documents) => documents.into_iter().filter(|candidate| {
-                        scanner_instrument_matches_scope(
-                            instrument_scope,
-                            &selected_instruments,
-                            candidate.get_str("instrument_id").unwrap_or_default(),
-                            candidate.get_str("native_symbol").unwrap_or_default(),
-                        )
+                        scanner_edge_lifecycle_allows(candidate)
+                            && scanner_instrument_matches_scope(
+                                instrument_scope,
+                                &selected_instruments,
+                                candidate.get_str("instrument_id").unwrap_or_default(),
+                                candidate.get_str("native_symbol").unwrap_or_default(),
+                            )
                     }).collect(),
                     Err(error) => {
                         tracing::warn!(error=%error, owner_uid=%owner_uid, "scanner opportunity candidate cursor failed");
@@ -1241,6 +1251,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                     .map(|id| id.to_hex())
                                     .collect();
                                 for candidate in discovered {
+                                    if !scanner_edge_lifecycle_allows(&candidate) { continue; }
                                     let symbol = candidate.get_str("native_symbol").unwrap_or_default().trim();
                                     if symbol.is_empty() || !discovered_symbols.contains(symbol) {
                                         continue;
