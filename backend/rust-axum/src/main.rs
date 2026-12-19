@@ -91,6 +91,7 @@ mod models;
 mod handlers;
 mod live_execution;
 mod routes;
+mod scanner_worker;
 pub(crate) use models::*;
 
 #[tokio::main]
