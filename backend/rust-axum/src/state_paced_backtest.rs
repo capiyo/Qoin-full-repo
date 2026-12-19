@@ -1343,11 +1343,12 @@ fn persisted_engine_vector(
             "directional_contribution": contributions.and_then(|items| items.get(index)).cloned()
         })
     }).collect::<Vec<_>>();
-    Some(serde_json::json!({
-        "variable_count": variables.len(),
-        "variables": variables,
-        "engine_output": output
-    }))
+    let mut record = output.clone();
+    if let Some(object) = record.as_object_mut() {
+        object.insert("variable_count".into(), serde_json::json!(variables.len()));
+        object.insert("variables".into(), serde_json::Value::Array(variables));
+    }
+    Some(record)
 }
 
 #[cfg(test)]
