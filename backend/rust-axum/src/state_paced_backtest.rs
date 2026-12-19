@@ -1080,13 +1080,14 @@ fn decision_from_boundary(
             let next_edge = crate::edge_lifecycle::advance_edge(
                 previous_edge, &snapshot, &decision, adaptive_config.minimum_coverage,
             ).map_err(|error| format!("adaptive backtest edge lifecycle failed: {error}"))?;
-            if matches!(next_edge.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
-                && previous_edge.as_ref().is_some_and(|previous|
-                    !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")) {
-                let previous = previous_edge.as_ref().unwrap();
+            if let Some(previous) = previous_edge.as_ref().filter(|previous|
+                next_edge.superseded_transition.is_some()
+                    || (matches!(next_edge.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
+                        && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED"))) {
                 relationships.record_completed_edge(
                     previous.first_detectable_at_ms, previous.first_mature_at_ms,
-                    event.ts_ms, previous.maximum_strength, next_edge.decay_progression,
+                    event.ts_ms, previous.maximum_strength,
+                    if next_edge.superseded_transition.is_some() { 1.0 } else { next_edge.decay_progression },
                 ).map_err(|error| format!("causal backtest temporal calibration rejected edge outcome: {error}"))?;
             }
             let edge_eligible = next_edge.execution_eligible(event.ts_ms);
