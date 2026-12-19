@@ -24,13 +24,17 @@ The Axum API and Drogon gateway expose owner-scoped run summary, equity, trades,
 
 ## Execution and walk-forward implementation boundary
 
-The Decimal execution simulator contains explicit fee, spread, slippage, latency, participation, tick/lot, minimum-notional, leverage, maintenance-margin, stop-out, calendar/session and account-currency assumptions. It has source tests for margin rejection, stop-out, latency and lot constraints. It is still not called by all five provider replay handlers; Exness, Binance USD-M, Binance Spot and Alpaca still call legacy replay wrappers, while COIN-M has no integrated Decimal execution path. Provider-specific terms are not yet mapped into the shared Decimal simulator. This is the remaining Item 4 blocker; no integration is claimed.
+The Decimal execution simulator contains explicit fee, spread, slippage, latency, participation, tick/lot, minimum-notional, leverage, maintenance-margin, stop-out, calendar/session and account-currency assumptions. Its inverse contract model computes notional as contracts × quote face value ÷ mark price, and inverse PnL as contracts × quote face value × (1 / entry − 1 / exit) for a long (the sign is reversed for a short). For Binance COIN-M, `settlement_currency` and `account_currency` must both be the margin coin (for example BTC), `price_currency_to_account_rate` is one when the run is denominated in that same coin, and margin, fees, PnL and equity therefore remain coin-denominated. It must never be routed through the linear quantity × price model or converted to quote-currency equity without an observed conversion rate.
+
+Provider-specific regression fixtures have been added for Alpaca equity, Exness FX lots, Binance USD-M linear contracts, Binance Spot and Binance COIN-M inverse contracts. Each fixture asserts a known fill price/quantity, taker fee and forced stop-out using the shared Decimal simulator. These are simulator-profile tests; they do not prove that a provider HTTP replay handler invokes the simulator.
+
+Provider handler integration remains incomplete: all five historical routes still call their legacy replay wrappers. Each handler must be migrated independently, in the requested order, before Item 4 can be checked. The COIN-M migration must preserve the inverse coin-denominated model described above.
 
 ## Walk-forward, hold-out, and sweep
 
 The owner-authenticated POST /internal/backtest/walk-forward route builds chronological training/evaluation folds from the requested provider range. Fresh-state mode calls the provider replay over each fold's train-start through evaluation-end range and derives metrics only from the fold's evaluation interval. Carry-state mode uses one continuous provider replay and slices evaluation metrics by fold to preserve chronological learner state. A separate out-of-sample hold-out replay is run after the in-sample folds. Fold and hold-out metrics, progress, and serialized adaptive checkpoints are persisted in owner-scoped MongoDB job records. The Drogon gateway exposes POST/GET proxies for walk-forward and progress.
 
-The parameter-sweep endpoint executes bounded provider-backed fee-sensitivity trials over the in-sample range, persists the full trial result and progress in owner-scoped MongoDB, and labels the result in-sample-only. It does not read hold-out data. It is a fee-sensitivity sweep, not a full strategy-threshold/engine-parameter sweep.
+The parameter-sweep endpoint executes bounded provider-backed fee-sensitivity trials over the in-sample range, persists the full trial result and progress in owner-scoped MongoDB, and labels the result in-sample-only. It does not read hold-out data. This is a fee-sensitivity sweep only: signal thresholds and engine decision parameters are fixed, and the sweep does not vary strategy parameters.
 
 ## Replay API and results UI
 
