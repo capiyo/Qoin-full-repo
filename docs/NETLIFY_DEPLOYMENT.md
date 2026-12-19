@@ -1,6 +1,6 @@
 # Qoin Netlify production deployment
 
-The production web client is served from `https://qoiny.netlify.app` and must call the public Render Drogon gateway at `https://qoin-gateway.onrender.com`.
+The canonical production web domain is `https://qoin.co.ke` (with `https://qoiny.netlify.app` retained as the Netlify-hosted fallback) and it calls the public Render Drogon gateway at `https://qoin-gateway.onrender.com`.
 
 The repository workflow `.github/workflows/netlify-deploy.yml` deploys from `master` when web/core files or the deployment scripts change. It uses these GitHub repository secrets:
 
