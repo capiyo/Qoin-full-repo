@@ -78,7 +78,8 @@ pub(crate) fn augment_run_metrics(
    "iterations":bootstrap.iterations,"block_length":bootstrap.block_length,"seed":bootstrap.seed
   },
   "calibration_bins":calibration.0,"brier_score":calibration.1,
-  "calibration_status":if calibration.2>0{"computed from stored probabilities and next-window labels"}else{"unavailable: no decisions have both calibrated probabilities and realized next-window direction"},
+  "calibration_status":if calibration.2>0{"reliability measured from uncalibrated pressure-share scores and next-window labels"}else{"unavailable: no decisions have both pressure-share scores and realized next-window direction"},
+   "calibration_score_semantics":"uncalibrated_pressure_share_not_probability",
   "signal_counts":signal_counts,"signals_per_hour":frequency,
   "learned_live_relationship_agreement":agreement.0,
   "learned_live_agreement_observations":agreement.1,
@@ -138,9 +139,9 @@ fn matched_holding_time_ms(fills:&[crate::backtest::ReplayFill])->Option<f64>{
  (matched_quantity>0.0).then_some(weighted_duration/matched_quantity)
 }
 
-/// Calibration uses only engine probabilities and labels persisted on the
-/// decision after its next evaluation window completed. No score-to-probability
-/// conversion is performed here.
+/// Reliability bins and Brier score use the uncalibrated pressure-share score
+/// and the label persisted after the next evaluation window completed. These
+/// scores are not calibrated probabilities and no score conversion is done.
 fn calibration_metrics(decisions:&[StatePacedBacktestDecision])->(Vec<serde_json::Value>,Option<f64>,usize){
  let mut bins=vec![(0usize,0.0f64,0usize);10];let mut squared=0.0;let mut count=0usize;
  for decision in decisions{
@@ -181,16 +182,26 @@ fn learned_live_agreement(decisions:&[StatePacedBacktestDecision])->(Option<f64>
  ((comparable>0).then_some(matched as f64/comparable as f64),comparable)
 }
 
+fn volatility_feature_value(state:&serde_json::Value)->Option<f64>{
+ if let Some(variables)=state.get("variables").and_then(|value|value.as_array()){
+  return variables.iter().find_map(|variable|{
+   let name=variable.get("name")?.as_str()?.to_ascii_lowercase();
+   (name.contains("volatility")||name=="volatility")
+    .then(||variable.get("value").and_then(|value|value.as_f64())).flatten()
+    .filter(|number|number.is_finite()&&*number>=0.0)
+  });
+ }
+ let names=state.get("feature_names")?.as_array()?;
+ let values=state.get("feature_values").or_else(||state.get("features"))?.as_array()?;
+ names.iter().zip(values).find_map(|(name,value)|{
+  let key=name.as_str()?.to_ascii_lowercase();
+  (key.contains("volatility")||key=="volatility").then(||value.as_f64()).flatten()
+   .filter(|number|number.is_finite()&&*number>=0.0)
+ })
+}
 fn volatility_regime_counts(decisions:&[StatePacedBacktestDecision])->serde_json::Value{
  let mut values=decisions.iter().filter_map(|decision|{
-  let state=decision.vector_state.as_ref()?;
-  let names=state.get("feature_names")?.as_array()?;
-  let data=state.get("feature_values")?.as_array()?;
-  names.iter().zip(data).find_map(|(name,value)|{
-   let key=name.as_str()?.to_ascii_lowercase();
-   (key.contains("volatility")||key=="volatility").then(||value.as_f64()).flatten()
-    .filter(|number|number.is_finite()&&*number>=0.0)
-  })
+  volatility_feature_value(decision.vector_state.as_ref()?)
  }).collect::<Vec<_>>();
  if values.is_empty(){return json!({"status":"unavailable","reason":"no persisted volatility feature values"})}
  values.sort_by(f64::total_cmp);
@@ -198,12 +209,7 @@ fn volatility_regime_counts(decisions:&[StatePacedBacktestDecision])->serde_json
  let mut counts=std::collections::BTreeMap::<&str,usize>::new();
  for decision in decisions{
   let Some(state)=decision.vector_state.as_ref() else{continue};
-  let (Some(names),Some(data))=(state.get("feature_names").and_then(|v|v.as_array()),state.get("feature_values").and_then(|v|v.as_array())) else{continue};
-  let volatility=names.iter().zip(data).find_map(|(name,value)|{
-   let key=name.as_str()?.to_ascii_lowercase();
-   (key.contains("volatility")||key=="volatility").then(||value.as_f64()).flatten()
-  });
-  if let Some(value)=volatility.filter(|v|v.is_finite()&&*v>=0.0){
+  if let Some(value)=volatility_feature_value(state){
    let label=if value<=low{"low_volatility"}else if value<=high{"mid_volatility"}else{"high_volatility"};
    *counts.entry(label).or_default()+=1;
   }
