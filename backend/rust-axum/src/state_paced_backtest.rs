@@ -2552,7 +2552,15 @@ mod tests {
         }));
         assert_eq!(
             result.decisions[0].adaptive_mechanics.as_ref().unwrap()["reason"],
-            "learning-only warm-up interval has not completed"
+            "edge lifecycle has not independently established decision eligibility"
+        );
+        assert_eq!(
+            result.decisions[0].adaptive_mechanics.as_ref().unwrap()["edge_lifecycle"]["lifecycle_status"],
+            "DETECTED"
+        );
+        assert_eq!(
+            result.decisions[0].adaptive_mechanics.as_ref().unwrap()["edge_execution_eligible"],
+            false
         );
         assert_ne!(
             result.decisions[11].adaptive_mechanics.as_ref().unwrap()["reason"],
