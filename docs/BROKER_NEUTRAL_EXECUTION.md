@@ -167,7 +167,7 @@ This does not imply that every provider supports position close. Adapters that h
 
 ## Full-money product direction
 
-Funspot's required product capability is automated real-money trading. Paper sessions and backtests are optional research tools, not the product's permanent mode. Live execution must be enabled per verified provider/account/instrument after explicit user authorization and release-readiness checks. Do not require manual approval for every signal or order where the user has already authorized automated live trading under the configured risk policy. Keep server-side ownership, funding, risk, idempotency and kill-switch enforcement mandatory.
+Qoin's required product capability is automated real-money trading. Paper sessions and backtests are optional research tools, not the product's permanent mode. Live execution must be enabled per verified provider/account/instrument after explicit user authorization and release-readiness checks. Do not require manual approval for every signal or order where the user has already authorized automated live trading under the configured risk policy. Keep server-side ownership, funding, risk, idempotency and kill-switch enforcement mandatory.
 
 
 ## Open-position protection
