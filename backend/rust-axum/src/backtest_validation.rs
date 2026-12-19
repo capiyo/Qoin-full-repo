@@ -298,7 +298,7 @@ pub(crate) async fn run_walk_forward(
   let Some(last)=plan.folds.last() else{return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward plan has no folds"}))).into_response()};
   match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),first.train.start_ms(),last.evaluate_end_ms).await{
    Ok(payload)=>fold_payloads=vec![payload;plan.folds.len()],
-   Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY.into_response_with_json(error)),
+   Err(error)=>return (axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error}))).into_response(),
   }
  }else{
   for (index,fold) in plan.folds.iter().enumerate(){
@@ -313,38 +313,21 @@ pub(crate) async fn run_walk_forward(
    }
   }
  }
- let mut fold_metrics=std::collections::BTreeMap::<usize,serde_json::Value>::new();
- let mut learner_checkpoint=Vec::new();
- let mut completed=0usize;
- for (fold,payload) in plan.folds.iter().zip(fold_payloads.iter()){
-  let metrics=fold_payload_metrics(payload,fold.evaluate_start_ms,fold.evaluate_end_ms);
-  fold_metrics.insert(fold.index,metrics);
-  if let Some(snapshot)=payload.get("adaptive_learning_snapshot"){
-   learner_checkpoint=serde_json::to_vec(snapshot).unwrap_or_default();
-  }
-  completed+=1;
-  if let Some(session_id)=input.session_id.as_deref(){
-   let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
-    doc!{"$set":{"walk_forward_progress.completed_folds":completed as i64,
-     "walk_forward_progress.total_folds":plan.folds.len() as i64,"walk_forward_progress.status":"running"}},None).await;
-  }
- }
- let mut aggregate=std::collections::BTreeMap::<String,(f64,usize)>::new();
- let folds=plan.folds.iter().map(|fold|{
-  let metrics=fold_metrics.remove(&fold.index).unwrap_or_else(||serde_json::json!({}));
-  if let Some(object)=metrics.as_object(){for(key,value)in object{if let Some(n)=value.as_f64().filter(|n|n.is_finite()){let item=aggregate.entry(key.clone()).or_insert((0.0,0));item.0+=n;item.1+=1;}}}
-  WalkForwardFoldResult{index:fold.index,train_start_ms:fold.train.start_ms(),train_end_ms:fold.train.end_ms(),
-   evaluate_start_ms:fold.evaluate_start_ms,evaluate_end_ms:fold.evaluate_end_ms,metrics}
- }).collect::<Vec<_>>();
- let means=aggregate.into_iter().map(|(key,(sum,count))|(key,serde_json::Value::from(sum/count.max(1) as f64))).collect::<serde_json::Map<_,_>>();
  let holdout_payload=match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),input.config.from_ms,plan.holdout_end_ms).await{
   Ok(v)=>v,Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":"hold-out replay failed","details":error}))).into_response()
  };
  let holdout=fold_payload_metrics(&holdout_payload,plan.holdout_start_ms,plan.holdout_end_ms);
- let result=WalkForwardExecutionResult{folds,aggregate_metrics:serde_json::json!({"fold_count":plan.folds.len(),"mean_metrics":means,
-  "state_policy":if plan.carry_state{"carry"}else{"fresh"}}),holdout_start_ms:plan.holdout_start_ms,
-  holdout_end_ms:plan.holdout_end_ms,carry_state:plan.carry_state,live_promotion_allowed:false,
-  learner_checkpoint,holdout_metrics:Some(holdout)};
+ let mut completed=0usize;
+ let result=match execute_walk_forward(&plan,|fold,checkpoint|{
+  let payload=fold_payloads.get(fold.index).ok_or("provider replay fold result is missing")?;
+  if let Some(snapshot)=payload.get("adaptive_learning_snapshot"){
+   *checkpoint=serde_json::to_vec(snapshot).map_err(|e|format!("adaptive checkpoint serialization failed: {e}"))?;
+  }
+  Ok(fold_payload_metrics(payload,fold.evaluate_start_ms,fold.evaluate_end_ms))
+ }){
+  Ok(mut result)=>{result.holdout_metrics=Some(holdout);result},
+  Err(error)=>return (axum::http::StatusCode::UNPROCESSABLE_ENTITY,axum::Json(serde_json::json!({"error":error}))).into_response()
+ };
  if let Err(error)=persist_walk_forward_result(&state.backtest_jobs,&owner,&run_id,&result).await{
   return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"walk-forward result persistence failed","details":error}))).into_response()
  }
