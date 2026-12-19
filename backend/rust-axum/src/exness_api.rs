@@ -1417,6 +1417,17 @@ pub(crate) async fn connect_provider_credentials(
     axum::extract::Path(provider_id): axum::extract::Path<String>,
     Json(request): Json<ProviderCredentialConnectRequest>,
 ) -> axum::response::Response {
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(_) => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
+            "error":"valid Qoin sign-in is required"
+        }))).into_response(),
+    };
+    if ensure_user_record(&state.users, &owner_uid).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"Qoin account is unavailable"
+        }))).into_response();
+    }
     let provider_id = provider_id.trim().to_ascii_lowercase();
     if let Err(error) = crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))).into_response();
