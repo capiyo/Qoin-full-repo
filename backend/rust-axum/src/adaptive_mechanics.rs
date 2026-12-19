@@ -300,6 +300,35 @@ impl AdaptiveRelationshipState {
         Ok(())
     }
 
+    /// Serialize the complete online learner state for deterministic fold carry-over.
+    pub fn serialize_checkpoint(&self) -> Result<Vec<u8>, serde_json::Error> {
+        serde_json::to_vec(self)
+    }
+
+    /// Restore a checkpoint only when its schema identity and all pairwise
+    /// accumulator dimensions match the currently discovered instrument schema.
+    pub fn restore_checkpoint(
+        schema: &AdaptiveVariableSchema,
+        bytes: &[u8],
+    ) -> Result<Self, String> {
+        let state: Self = serde_json::from_slice(bytes)
+            .map_err(|error| format!("adaptive learner checkpoint decode failed: {error}"))?;
+        let n = schema.variables.len();
+        let keys = schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>();
+        if state.schema_fingerprint != schema.schema_fingerprint || state.variable_keys != keys
+            || state.pair_means_left.len() != n*n || state.pair_means_right.len() != n*n
+            || state.co_moment.len() != n*n || state.pair_counts.len() != n*n
+            || state.pair_means_left.iter().chain(&state.pair_means_right).chain(&state.co_moment)
+                .any(|value| !value.is_finite())
+            || state.first_window_start_ms.is_some_and(|value| value <= 0)
+            || state.last_window_end_ms.is_some_and(|value| value <= 0)
+            || matches!((state.first_window_start_ms,state.last_window_end_ms), (Some(first),Some(last)) if last < first)
+        {
+            return Err("adaptive learner checkpoint does not match the discovered schema or accumulator dimensions".into());
+        }
+        Ok(state)
+    }
+
     pub fn correlation_matrix(&self) -> Vec<Vec<f64>> {
         let n = self.variable_keys.len();
         let mut matrix = vec![vec![0.0; n]; n];
@@ -582,6 +611,27 @@ mod tests {
         assert!(decision.feature_names.is_empty());
         assert!(decision.attention.is_empty());
         assert!(decision.learned_relationships.is_empty());
+    }
+
+    #[test]
+    fn adaptive_checkpoint_round_trips_and_rejects_a_different_schema() {
+        let (schema, snapshot) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.observe_window(&schema, &snapshot).unwrap();
+        let bytes = learner.serialize_checkpoint().unwrap();
+        let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &bytes).unwrap();
+        assert_eq!(restored, learner);
+
+        let other_metadata = InstrumentFeatureMetadata {
+            instrument_id: "GBPUSD".into(), venue_id: "provider-a".into(), market_type: "forex".into(),
+            supported_variable_keys: schema.variables.iter().map(|item|item.key.clone()).collect(),
+        };
+        let capabilities = schema.variables.iter().map(|item|ProviderVariableCapability{
+            key:item.key.clone(),label:item.label.clone(),source:item.source.clone(),
+            prior_directional_weight:item.prior_directional_weight,enabled:true,
+        }).collect::<Vec<_>>();
+        let other_schema = discover_adaptive_schema(&other_metadata,&capabilities).unwrap();
+        assert!(AdaptiveRelationshipState::restore_checkpoint(&other_schema,&bytes).is_err());
     }
 
     #[test]
