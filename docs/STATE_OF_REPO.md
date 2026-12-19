@@ -90,3 +90,26 @@ The shared terminal bridge integration has been removed. It required a separatel
 - Binance Spot: Binance Spot aggregate trades only; no perpetual funding, mark-price index, open interest or liquidation stream. The web provider status explicitly blocks selection pending the CryptoSpot decision profile.
 - Binance COIN-M: Binance COIN-M inverse aggregate trades, funding, mark price, open interest and exchange contract metadata. Simulation uses verified quote face value and native lot step, settles in base margin coin, but does not reproduce exchange margin tiers or liquidation.
 - Provider execution remains simulated only. Backtest output is not evidence or a guarantee of live profitability.
+
+
+## Live execution implementation status (2026-12-19)
+
+The existing owner-leased scanner worker has been extracted to `backend/rust-axum/src/scanner_worker.rs`. It is declared once in `main.rs`, started from the existing route startup, and reads the same owner-scoped state-paced decision collection as the dispatch core. It supports BUY/SELL opens and reduce-only CLOSE/reverse closes when the adapter advertises the required position capabilities. WAIT is never dispatched. The worker checks the scanner lease and both persisted kill switches plus the environment override immediately before dispatch. Unknown order outcomes remain reconciliation-only; the durable order ledger and deterministic decision/account client ID remain authoritative.
+
+Global and owner-scoped kill switches are persisted in MongoDB and exposed through authenticated Axum routes and Drogon gateway proxies. `QOIN_LIVE_KILL_SWITCH_ENGAGED=true` forces the global switch engaged. Scanner state includes kill-switch state, lease health, last cycle, last decision and last order result. The Live Trading panel displays these states and account-level order history. The manual-only testnet/paper script is `scripts/live-e2e-testnet.sh`; it refuses CI and production environments and was not executed during this implementation.
+
+### Planned live provider status
+
+- **Binance USD-M (derivatives):** signed REST adapter exists. Reduce-only close and STOP_MARKET protective order support have been added, including deterministic protective order identity and durable protective-order records. It is not live-ready: the runtime still uses deployment-wide credentials/environment rather than the linked account's encrypted credentials and selected testnet/mainnet environment. The descriptor remains disabled.
+- **Exness (forex):** signed Exness API client and encrypted credential path exist, but there is no complete registered `BrokerAdapter` for the scanner execution contract.
+- **Alpaca (stocks):** historical bars are supported; no complete live `BrokerAdapter` exists.
+
+No planned provider is currently authorized to place real-money orders through the scanner. The provider-neutral credential submission/verification flow remains incomplete. Existing credential forms must not be interpreted as live execution readiness.
+
+### Remaining release work
+
+The execution audit now records per-account status, skip reason, client/broker order IDs, fills, fees, timestamps and realized PnL when the provider's execution reports supply it. The later reconciliation path appends the reconciled fill/fee/PnL record without blocking dispatch. Full provider-wide realized-PnL coverage still depends on each adapter exposing authoritative realized economics.
+
+The generic provider credential flow, complete Exness and Alpaca adapters, Binance USD-M account-scoped credentials/environment selection, provider-wide conformance suites, complete live-panel descriptor-driven credential UI, and repository-wide proof that all retired terminal references are absent are not complete. See `docs/LIVE_LEDGER.md` and `docs/LIVE_DECISIONS.md` for the item-by-item status.
+
+The engine is unvalidated research and is not proven profitable. No build, test, lint, formatting or typecheck command was run for this work.
