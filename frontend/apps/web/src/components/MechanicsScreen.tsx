@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { formatMechanicsMeasure, mechanicsMeasure, getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { formatMechanicsMeasure, mechanicsMeasure, getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinEdgeLifecycleObservation, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -664,6 +664,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   const domains = visibleDomains;
   const [executionAttempts, setExecutionAttempts] = useState<QoinDecisionExecutionAttempt[]>([]);
   const [temporalHistory, setTemporalHistory] = useState<QoinAdaptiveTemporalEvent[]>([]);
+  const [edgeHistory, setEdgeHistory] = useState<QoinEdgeLifecycleObservation[]>([]);
   useEffect(() => {
     let active = true;
     if (historicalReplay || !visibleDecision?.decision_id) {
@@ -685,7 +686,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     ?? temporalHistory[0]?.temporal;
   const edgeLifecycle = visibleDecision?.edge_lifecycle
     ?? visibleDecision?.market_mechanics?.edge_lifecycle
-    ?? (visibleDecision?.vector_trace?.edge_lifecycle as import("@qoin/core").QoinEdgeLifecycleState | undefined)
+    ?? (visibleDecision?.vector_trace?.edge_lifecycle as NonNullable<QoinVectorDecision["edge_lifecycle"]> | undefined)
     ?? temporalHistory[0]?.edge_lifecycle;
   useEffect(() => {
     let active = true;
@@ -697,8 +698,8 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     }
     const loadTemporalHistory = () => {
       getQoinAdaptiveTemporalHistory(resolvedInstrumentId, resolvedVenueId, 30)
-        .then(response => { if (active) setTemporalHistory(response.items ?? []); })
-        .catch(() => { if (active) setTemporalHistory([]); });
+        .then(response => { if (active) { setTemporalHistory(response.items ?? []); setEdgeHistory(response.edge_observations ?? []); } })
+        .catch(() => { if (active) { setTemporalHistory([]); setEdgeHistory([]); } });
     };
     loadTemporalHistory();
     const timer = window.setInterval(loadTemporalHistory, 15000);
@@ -810,10 +811,18 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         <span>Opportunity maturity {(temporalEstimate.opportunity_maturity * 100).toFixed(1)}%</span>
       </div>
       <div className="qoin-adaptive-temporal-scales">
-        {(edgeLifecycle?.scales ?? temporalEstimate.scales).map(scale => <div key={scale.name}>
+        {edgeLifecycle?.scales?.length ? edgeLifecycle.scales.map(scale => <div key={scale.name}>
+          <strong>{scale.name}</strong><span>Observations {scale.observations} · Strength {(scale.strength_mean * 100).toFixed(1)}% · Stability {(scale.relationship_stability * 100).toFixed(1)}% · Confidence {(scale.confidence * 100).toFixed(1)}% · Uncertainty {(scale.uncertainty * 100).toFixed(1)}%</span>
+        </div>) : temporalEstimate.scales.map(scale => <div key={scale.name}>
           <strong>{scale.name}</strong><span>Learn {scale.learning_horizon_windows} · Observe {scale.observation_horizon_windows} · Decide {scale.decision_horizon_windows} · Valid {scale.edge_validity_horizon_windows}</span>
         </div>)}
       </div>
+      {edgeHistory.length ? <div className="qoin-adaptive-temporal-scales" aria-label="Historical edge lifecycle">
+        {edgeHistory.slice(0, 8).map((item, index) => <div key={item.edge_id + "-" + item.event_time_ms + "-" + index}>
+          <strong>Generation {item.generation ?? "—"} · {item.lifecycle_status ?? "Unavailable"}</strong>
+          <span>{item.direction ?? "—"} · strength {item.strength == null ? "—" : (item.strength * 100).toFixed(1) + "%"} · maturity {item.maturity == null ? "—" : (item.maturity * 100).toFixed(1) + "%"} · decay {item.decay_progression == null ? "—" : (item.decay_progression * 100).toFixed(1) + "%"}</span>
+        </div>)}
+      </div> : <small>No persisted edge observations are available yet.</small>}
       <small>{visibleDecision.temporal.decision_eligible ? "Temporal evidence is mature enough for decision evaluation; existing signal and risk gates still apply." : "Temporal evidence is still developing. No signal or execution permission is granted by this estimate."}</small>
     </section> : null}
 
