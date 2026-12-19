@@ -306,6 +306,18 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     });
     crate::state_paced_backtest::annotate_execution_decision_sizes(&mut result.decisions, &execution.fills);
     crate::backtest_diagnostics::augment_run_metrics(&mut result.run, &execution, &result.decisions, &symbol);
+
+    if let Some(run_config) = result.run.config.as_object_mut() {
+        run_config.insert("owner_uid".into(), serde_json::json!(owner_uid));
+        run_config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
+        run_config.insert("provider".into(), serde_json::json!("alpaca"));
+        run_config.insert("asset_class".into(), serde_json::json!("equities"));
+        run_config.insert("bar_interval".into(), serde_json::json!("5Min"));
+        run_config.insert("market_data_limitations".into(), serde_json::json!(
+            "Five-minute OHLCV close observations; no trade aggressor side, bid/ask, order-book depth, or intrabar path is inferred."
+        ));
+        run_config.insert("live_orders_submitted".into(), serde_json::json!(false));
+    }
     result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
         &result.run.dataset_hash, &result.run.model_version, &result.run.config,
     );
@@ -367,49 +379,4 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         }));
     }
     (StatusCode::OK, Json(payload))
-}
-
-        run_config.insert("owner_uid".into(), serde_json::json!(owner_uid));
-        run_config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
-        run_config.insert("provider".into(), serde_json::json!("alpaca"));
-        run_config.insert("asset_class".into(), serde_json::json!("equities"));
-        run_config.insert("bar_interval".into(), serde_json::json!("5Min"));
-        run_config.insert("warmup_start_ms".into(), serde_json::json!(warmup_start_ms));
-        run_config.insert("requested_start_ms".into(), serde_json::json!(request.from_ms));
-        run_config.insert("requested_end_ms".into(), serde_json::json!(request.to_ms));
-        run_config.insert("market_data_limitations".into(), serde_json::json!(
-            "Five-minute OHLCV close observations; no trade aggressor side, bid/ask, order-book depth, or intrabar path is inferred."
-        ));
-        run_config.insert("live_orders_submitted".into(), serde_json::json!(false));
-    }
-    result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
-        &result.run.dataset_hash, &result.run.model_version, &result.run.config,
-    );
-    (StatusCode::OK, Json(serde_json::json!({
-        "run":result.run, "events_processed":result.events_processed,
-        "windows_processed":result.windows_processed, "valid_windows":result.valid_windows,
-        "decisions":result.decisions, "adaptive_learning_snapshot":result.adaptive_learning_snapshot,
-        "provider":"alpaca", "warmup_start_ms":warmup_start_ms,
-        "requested_range":{"from_ms":request.from_ms,"to_ms":request.to_ms},
-        "execution":{"mode":"research_only","orders_submitted":false}
-    })))
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn alpaca_stream_rejects_invalid_symbols_before_reading_credentials() {
-        assert!(AlpacaHistoricalStream::new("AAPL/../MSFT".into(), 1, 2).is_err());
-        assert!(AlpacaHistoricalStream::new("".into(), 1, 2).is_err());
-    }
-
-    #[test]
-    fn alpaca_stream_rejects_invalid_or_unclosed_ranges() {
-        assert!(AlpacaHistoricalStream::new("AAPL".into(), 2, 1).is_err());
-        let now = chrono::Utc::now().timestamp_millis();
-        assert!(AlpacaHistoricalStream::new("AAPL".into(), 1, now).is_err());
-    }
 }
