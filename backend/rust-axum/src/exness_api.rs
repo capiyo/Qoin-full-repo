@@ -700,7 +700,7 @@ impl ExnessApiClient {
         let mut streams = streams.lock().await;
         if streams.get(&key).is_some_and(|task| !task.is_finished()) { return Ok(()); }
         if let Some(task) = streams.remove(&key) { task.abort(); }
-        let collection = database.collection::<mongodb::bson::Document>("broker_execution_events");
+        let collection = database.collection::<mongodb::bson::Document>("exness_transaction_events");
         collection.create_index(mongodb::IndexModel::builder()
             .keys(mongodb::bson::doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "client_request_id": 1 })
             .build(), None).await.map_err(|_| "could not create Exness transaction event index".to_string())?;
@@ -772,7 +772,7 @@ impl ExnessApiClient {
                     let event_id = format!("{}:{}:{}", owner_uid, self.account_id, event_hash);
                     let raw = mongodb::bson::to_bson(&value).map_err(|_| "Exness transaction event could not be encoded for MongoDB".to_string())?;
                     let received_at_ms = timestamp_ms()?;
-                    let events = database.collection::<mongodb::bson::Document>("broker_execution_events");
+                    let events = database.collection::<mongodb::bson::Document>("exness_transaction_events");
                     events.update_one(mongodb::bson::doc! { "_id": &event_id }, mongodb::bson::doc! { "$set": {
                         "owner_uid": owner_uid, "broker_id": "exness", "account_id": &self.account_id,
                         "event_type": event_type, "client_request_id": client_request_id,
