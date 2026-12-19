@@ -1,4 +1,4 @@
-/* Funspot global card-surface contract.
+/* Qoin global card-surface contract.
    Cards are content groupings, never painted containers. This file is imported last
    so legacy themes and platform parity layers cannot reintroduce card chrome. */
 #root .qoin-shell :is(
@@ -803,7 +803,7 @@
 }
 
 
-/* Archive cards follow the compact Funspot Chats rhythm: identity, quiet metadata, then a clean data/footer row. */
+/* Archive cards follow the compact Qoin Chats rhythm: identity, quiet metadata, then a clean data/footer row. */
 #root .qoin-shell .instrument-list > .archive-swipe-card {
   width: min(100%, 620px) !important;
   max-width: 620px !important;
@@ -1247,7 +1247,7 @@
 }
 
 
-/* Backtest route: override legacy white research surfaces with the Funspot canvas. */
+/* Backtest route: override legacy white research surfaces with the Qoin canvas. */
 #root .qoin-shell .backtest-arena,
 #root .qoin-shell .backtest-arena > .vector-intro,
 #root .qoin-shell .backtest-arena > .backtest-method-panel,
@@ -1603,7 +1603,7 @@
   box-shadow: none !important;
 }
 
-/* The three historical-coverage tiles in the Backtest modal use the dark Funspot palette. */
+/* The three historical-coverage tiles in the Backtest modal use the dark Qoin palette. */
 #root .qoin-shell .funspot-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div {
   background: #181A20 !important;
   background-color: #181A20 !important;
@@ -1797,7 +1797,7 @@
 
 
 
-/* Shared Funspot chat-card structure for Archive, Forex, Derivatives and Stocks. */
+/* Shared Qoin chat-card structure for Archive, Forex, Derivatives and Stocks. */
 #root .qoin-shell .funspot-market-chat-card {
   display: flex !important;
   width: 100% !important;
