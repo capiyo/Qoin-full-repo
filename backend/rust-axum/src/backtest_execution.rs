@@ -392,11 +392,18 @@ mod provider_execution_tests {
     #[test]
     fn inverse_contract_round_trip_realizes_pnl_in_settlement_currency() {
         let mut spec=instrument();
+        spec.instrument_id="BTCUSD_PERP".into();
+        spec.broker_symbol="BTCUSD_PERP".into();
         spec.asset_class=AssetClass::Derivative;
+        spec.base_currency=Some("BTC".into());
+        spec.quote_currency="USD".into();
+        spec.settlement_currency="BTC".into();
         spec.quantity_unit=QuantityUnit::Contracts;
         spec.contract_multiplier=Decimal::from(100);
+        spec.tick_size=Decimal::ONE;
         let mut model=assumptions(Decimal::ZERO);
         model.contract_model=ExecutionContractModel::Inverse;
+        model.account_currency="BTC".into();
         let result=simulate_provider_execution(&spec,model,Decimal::ONE,
             &[
                 ExecutionIntent{decision_id:"open-inverse".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE},
