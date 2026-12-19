@@ -27,6 +27,7 @@ pub(crate) struct UserBrokerCredentials {
     pub(crate) api_token: String,
     pub(crate) passphrase: String,
     pub(crate) account_id: String,
+    pub(crate) environment: String,
     pub(crate) private_signing_key: String,
     pub(crate) trader_gateway: String,
     pub(crate) payments_api_host: String,
@@ -40,6 +41,7 @@ struct UserBrokerCredentialsWire {
     api_token: String,
     passphrase: String,
     account_id: String,
+    environment: String,
     private_signing_key: String,
     trader_gateway: String,
     payments_api_host: String,
@@ -53,6 +55,7 @@ impl Default for UserBrokerCredentialsWire {
             api_token: String::new(),
             passphrase: String::new(),
             account_id: String::new(),
+            environment: String::new(),
             private_signing_key: String::new(),
             trader_gateway: String::new(),
             payments_api_host: String::new(),
@@ -72,6 +75,7 @@ impl<'de> Deserialize<'de> for UserBrokerCredentials {
             api_token: wire.api_token,
             passphrase: wire.passphrase,
             account_id: wire.account_id,
+            environment: wire.environment,
             private_signing_key: wire.private_signing_key,
             trader_gateway: wire.trader_gateway,
             payments_api_host: wire.payments_api_host,
@@ -86,6 +90,7 @@ impl Drop for UserBrokerCredentials {
         self.api_token.zeroize();
         self.passphrase.zeroize();
         self.account_id.zeroize();
+        self.environment.zeroize();
         self.private_signing_key.zeroize();
         self.trader_gateway.zeroize();
         self.payments_api_host.zeroize();
