@@ -3,8 +3,7 @@
     "name": "Qoin",
     "slug": "qoin",
     "scheme": [
-      "qoin",
-      "com.tech.Funzy"
+      "qoin"
     ],
     "version": "0.1.0",
     "orientation": "portrait",
@@ -15,10 +14,10 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.futa.clasha"
+      "bundleIdentifier": "co.qoin.mobile"
     },
     "android": {
-      "package": "com.tech.Funzy",
+      "package": "co.qoin.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#0B0E11"
       }
