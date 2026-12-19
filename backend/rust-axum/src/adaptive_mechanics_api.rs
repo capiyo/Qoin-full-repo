@@ -126,7 +126,7 @@ pub(super) async fn discover(
 
     Ok(Json(json!({
         "owner_uid": owner_uid,
-        "engine": "funspot-adaptive-mechanics-v1",
+        "engine": "qoin-adaptive-mechanics-v1",
         "schema_version": 3,
         "discovery_mode": "provider_capability_instrument_intersection",
         "preview_only": false,
@@ -342,7 +342,7 @@ pub(super) async fn observe(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(json!({
         "owner_uid": owner_uid,
-        "engine": "funspot-adaptive-mechanics-v1",
+        "engine": "qoin-adaptive-mechanics-v1",
         "schema_version": 2,
         "decision": decision_value,
         "learner": {
