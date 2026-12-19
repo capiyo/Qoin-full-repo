@@ -21,12 +21,9 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
     void getQoinProviderCredentialCatalogue().then(result => {
       if (!active) return;
       setProviders(result.providers);
-      setProviderId(current => {
-        if (current) return current;
-        const first = result.providers[0];
-        if (first?.environments.length) setValues({ environment: first.environments[0] });
-        return first?.provider_id || "";
-      });
+      const first = result.providers[0];
+      setProviderId(current => current || first?.provider_id || "");
+      if (!providerId && first?.environments.length) setValues({ environment: first.environments[0] });
     }).catch(reason => {
       if (active) setError(reason instanceof Error ? reason.message : "Provider credential catalogue is unavailable.");
     });
