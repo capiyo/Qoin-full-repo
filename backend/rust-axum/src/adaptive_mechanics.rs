@@ -1187,7 +1187,7 @@ mod tests {
         ).unwrap();
         assert_eq!(learner.temporal_calibration.late_decisions, 1);
         assert!(learner.record_completed_edge(
-            300_000, Some(600_000), 1_500_000, 0.92, 0.88, Some(900_000), Some(1_200_000),
+            300_000, Some(600_000), 1_500_000, 0.92, 0.88, Some(900_000), Some(1_200_000), &[],
         ).is_err());
         assert!(learner.record_completed_edge(
             1_600_000, None, 1_500_000, 0.5, 0.5, None, None, &[],
