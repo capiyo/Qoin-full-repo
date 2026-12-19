@@ -1334,6 +1334,28 @@ pub(crate) async fn run(){
             .build(),
         None,
     ).await.expect("expire immutable signal history after Archive opportunity lifetime");
+    let adaptive_edge_events: Collection<Document> = db.collection("adaptive_edge_lifecycle_events");
+    adaptive_edge_events.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! { "edge_id": 1_i32, "event_time_ms": 1_i32, "to": 1_i32 })
+            .options(IndexOptions::builder().unique(true).build())
+            .build(),
+        None,
+    ).await.expect("idempotent edge lifecycle transition identity index");
+    let adaptive_edge_observations: Collection<Document> = db.collection("adaptive_edge_observations");
+    adaptive_edge_observations.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! { "edge_id": 1_i32, "event_time_ms": 1_i32 })
+            .options(IndexOptions::builder().unique(true).build())
+            .build(),
+        None,
+    ).await.expect("one edge strength observation per completed provider window");
+    adaptive_edge_observations.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! { "instrument_id": 1_i32, "venue_id": 1_i32, "event_time_ms": -1_i32 })
+            .build(),
+        None,
+    ).await.expect("instrument-scoped edge lifecycle history index");
     let owner_opportunity_market_checks:Collection<Document>=db.collection("owner_opportunity_market_checks");
     owner_opportunity_market_checks.create_index(
         mongodb::IndexModel::builder()
