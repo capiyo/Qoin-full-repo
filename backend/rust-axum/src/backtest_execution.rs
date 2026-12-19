@@ -158,3 +158,97 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
  let remaining=pending.iter().map(|p|p.remaining).sum();
  Ok(ExecutionSimulationSummary{fills,cancelled_quantity:cancelled,remaining_quantity:remaining,fees_paid:fees,slippage_paid:slippage,turnover_account:turnover,ending_equity:equity,peak_margin_used:peak_margin,stopped_out:stopped,assumptions})
 }
+
+#[cfg(test)]
+mod provider_execution_tests {
+    use super::*;
+    use crate::broker_contract::{AssetClass, QuantityUnit};
+
+    fn instrument() -> InstrumentSpec {
+        InstrumentSpec {
+            instrument_id: "EURUSD".into(),
+            broker_id: "test-provider".into(),
+            venue_id: "test-venue".into(),
+            broker_symbol: "EURUSD".into(),
+            asset_class: AssetClass::Forex,
+            base_currency: Some("EUR".into()),
+            quote_currency: "USD".into(),
+            settlement_currency: "USD".into(),
+            quantity_unit: QuantityUnit::Units,
+            contract_multiplier: Decimal::ONE,
+            tick_size: Decimal::new(1, 4),
+            quantity_step: Decimal::ONE,
+            minimum_quantity: Decimal::ONE,
+            minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: 1,
+        }
+    }
+
+    fn assumptions(fee_bps: Decimal) -> ExecutionAssumptions {
+        ExecutionAssumptions {
+            maker_fee_bps: Decimal::ZERO,
+            taker_fee_bps: fee_bps,
+            spread_bps: Decimal::ZERO,
+            slippage_bps: Decimal::ZERO,
+            latency_ms: 0,
+            max_participation: Decimal::ONE,
+            leverage: Decimal::ONE,
+            maintenance_margin_rate: Decimal::new(5, 1),
+            stop_out_equity_to_margin: Decimal::ONE,
+            remainder_policy: RemainderPolicy::Carry,
+            allow_fractional_equity_shares: false,
+            account_currency: "USD".into(),
+            calendar_id: "always_open_test".into(),
+        }
+    }
+
+    #[test]
+    fn stop_out_is_reported_when_post_fill_equity_reaches_maintenance_threshold() {
+        let result = simulate_provider_execution(
+            &instrument(),
+            assumptions(Decimal::from(5_000)),
+            Decimal::from(100),
+            &[ExecutionIntent {
+                decision_id: "decision-1".into(),
+                decision_ts_ms: 1_000,
+                side: OrderSide::Buy,
+                quantity: Decimal::ONE,
+            }],
+            &[ExecutionWindow {
+                ts_ms: 2_000,
+                open: Decimal::from(100),
+                volume: Decimal::from(10),
+                session_open: true,
+            }],
+        ).unwrap();
+        assert_eq!(result.fills.len(), 1);
+        assert!(result.stopped_out);
+        assert_eq!(result.ending_equity, Decimal::from(50));
+        assert_eq!(result.peak_margin_used, Decimal::from(100));
+    }
+
+    #[test]
+    fn over_margin_order_is_not_filled() {
+        let result = simulate_provider_execution(
+            &instrument(),
+            assumptions(Decimal::ZERO),
+            Decimal::from(50),
+            &[ExecutionIntent {
+                decision_id: "decision-over-margin".into(),
+                decision_ts_ms: 1_000,
+                side: OrderSide::Buy,
+                quantity: Decimal::ONE,
+            }],
+            &[ExecutionWindow {
+                ts_ms: 2_000,
+                open: Decimal::from(100),
+                volume: Decimal::from(10),
+                session_open: true,
+            }],
+        ).unwrap();
+        assert!(result.fills.is_empty());
+        assert!(!result.stopped_out);
+        assert_eq!(result.remaining_quantity, Decimal::ONE);
+    }
+}
