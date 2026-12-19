@@ -1528,6 +1528,9 @@ pub(crate) async fn run(){
     ).expect("Binance USD-M registry adapter must initialize");
     broker_registry.register(Arc::new(binance_usdm_adapter))
         .expect("Binance USD-M adapter registration must be unique");
+    let exness_adapter = crate::providers::exness::broker_adapter::ExnessBrokerAdapter::new(db.clone());
+    broker_registry.register(Arc::new(exness_adapter))
+        .expect("Exness adapter registration must be unique");
     if crate::providers::is_configured("ig", &broker_environment) {
         broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
             db.clone(), http_client.clone()
