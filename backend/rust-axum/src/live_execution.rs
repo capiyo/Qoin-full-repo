@@ -1635,10 +1635,18 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     let account_id = submission.order.account_id.trim();
-    match state.broker_accounts.find_one(doc! {
-        "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-        "account_type":"live","status":"active","trading_enabled":true
-    }, None).await {
+    let mapped_account_filter = if broker_id == "binance_usdm" {
+        doc! {
+            "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+            "account_type":{"$in":["live","testnet"]},"status":"active","trading_enabled":true
+        }
+    } else {
+        doc! {
+            "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+            "account_type":"live","status":"active","trading_enabled":true
+        }
+    };
+    match state.broker_accounts.find_one(mapped_account_filter, None).await {
         Ok(Some(_)) => {},
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
             "error":"selected live broker account is not mapped and enabled for this user",
