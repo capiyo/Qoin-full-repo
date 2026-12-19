@@ -1,5 +1,5 @@
-# Native Windows production deployment for the Qoin/Funspot React web app.
-# Run from the repository root with: powershell -ExecutionPolicy Bypass -File .\scripts\deploy-funspot-production.ps1
+# Native Windows production deployment for the Qoin React web app.
+# Run from the repository root with: powershell -ExecutionPolicy Bypass -File .\scripts\deploy-qoin-production.ps1
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
