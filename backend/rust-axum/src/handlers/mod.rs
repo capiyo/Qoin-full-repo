@@ -1118,6 +1118,14 @@ fn authoritative_state_paced_decision_filter(
     filter
 }
 
+fn owner_executed_state_paced_decision_filter(
+    mut filter: Document,
+    owner_uid: &str,
+) -> Document {
+    filter.insert("execution_attempts.owner_uid", owner_uid);
+    filter
+}
+
 pub(crate) async fn get_algorithm_decision(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -1167,10 +1175,29 @@ pub(crate) async fn get_algorithm_decision(
             query.venue.as_deref(),
             query.decision_id.as_deref(),
         );
-        return match s.state_paced_decisions.find_one(
-            filter,
-            FindOneOptions::builder().sort(doc! {"window_end_ms": -1, "created_at_ms": -1}).build()
-        ).await {
+        // When no ID is supplied, prefer the exact decision that produced
+        // this owner's most recent execution attempt for this instrument. This
+        // keeps the Mechanics vector aligned with the vector the worker traded.
+        let decision_lookup = if query.decision_id.is_none() {
+            let executed_filter = owner_executed_state_paced_decision_filter(filter.clone(), &owner_uid);
+            match s.state_paced_decisions.find_one(
+                executed_filter,
+                FindOneOptions::builder().sort(doc! {"execution_updated_at_ms": -1, "window_end_ms": -1}).build()
+            ).await {
+                Ok(Some(document)) => Ok(Some(document)),
+                Ok(None) => s.state_paced_decisions.find_one(
+                    filter,
+                    FindOneOptions::builder().sort(doc! {"window_end_ms": -1, "created_at_ms": -1}).build()
+                ).await,
+                Err(error) => Err(error),
+            }
+        } else {
+            s.state_paced_decisions.find_one(
+                filter,
+                FindOneOptions::builder().sort(doc! {"window_end_ms": -1, "created_at_ms": -1}).build()
+            ).await
+        };
+        return match decision_lookup {
             Ok(Some(document)) => {
                 let authoritative_id = document.get_str("decision_id").unwrap_or_default().to_owned();
                 match state_paced_decision_payload(document, &selection.algorithm_id, &selection.version) {
@@ -1299,6 +1326,16 @@ mod decision_execution_attempt_view_tests {
         assert_eq!(filter.get_str("strategy_key").unwrap(), "qoin-vector-baseline");
         assert_eq!(filter.get_str("model_version").unwrap(), crate::state_paced::DEFAULT_MODEL_VERSION);
         assert_eq!(filter.get_str("decision_id").unwrap(), "decision-42");
+    }
+
+    #[test]
+    fn default_mechanics_decision_prefers_an_owner_execution_attempt() {
+        let base = super::authoritative_state_paced_decision_filter(
+            "BTCUSDT", Some("binance_usdm"), None,
+        );
+        let filter = super::owner_executed_state_paced_decision_filter(base, "owner-a");
+        assert_eq!(filter.get_str("symbol").unwrap(), "BTCUSDT");
+        assert_eq!(filter.get_str("execution_attempts.owner_uid").unwrap(), "owner-a");
     }
 
     #[test]
