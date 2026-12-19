@@ -28,6 +28,7 @@ type Props = {
   demo?: boolean;
   demoPrice?: number;
   historicalReplay?: boolean;
+  backtesting?: boolean;
   replayFrames?: QoinReplayFrame[];
   onBack: () => void;
   onSwitchMode?: (mode: "live" | "backtest") => void;
@@ -618,7 +619,7 @@ function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: str
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, replayFrames = [], onBack, onSwitchMode, onOpenBacktestMechanics, showBacktestsPane = true }: Props) {
+export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, backtesting = false, replayFrames = [], onBack, onSwitchMode, onOpenBacktestMechanics, showBacktestsPane = true }: Props) {
   const mechanicsMarket = resolveMechanicsMarket(market);
   const baseDomains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
@@ -722,6 +723,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
       <div className="qoin-vector-title"><strong>{name}</strong><span>{historicalReplay ? "BACKTEST MECHANICS" : "LIVE MECHANICS"} · {mechanicsMarket} · {visibleDomains.length} market variables</span></div>
+      {historicalReplay || backtesting ? <span className="qoin-vector-backtesting-badge" role="status" aria-label={historicalReplay ? "This screen shows a backtest replay" : "A backtest is running for this instrument"}>{historicalReplay ? "BACKTESTING" : "BACKTEST RUNNING"}</span> : null}
       {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
       {onSwitchMode ? <button type="button" className="qoin-vector-backtest-trigger" onClick={() => onSwitchMode("backtest")}>Backtest</button> : null}
       <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open market chart">
