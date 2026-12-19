@@ -363,7 +363,18 @@ pub(crate) async fn get_walk_forward_status(
  use axum::response::IntoResponse;
  let owner=match crate::handlers::authenticated_owner_uid(&state,&headers).await{Ok(uid)=>uid,Err(status)=>return(status,axum::Json(serde_json::json!({"error":"valid sign-in is required"}))).into_response()};
  match state.backtest_jobs.find_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},None).await{
-  Ok(Some(mut doc))=>{doc.remove("_id");axum::Json(mongodb::bson::from_document::<serde_json::Value>(doc).unwrap_or(serde_json::Value::Null)).into_response()},
+  Ok(Some(mut doc))=>{
+   doc.remove("_id");
+   let mut value=mongodb::bson::from_document::<serde_json::Value>(doc).unwrap_or(serde_json::Value::Null);
+   if let Some(object)=value.as_object_mut(){
+    let result=serde_json::json!({"folds":object.get("folds"),"aggregate_metrics":object.get("aggregate_metrics"),
+     "holdout_metrics":object.get("holdout_metrics"),"holdout_start_ms":object.get("holdout_start_ms"),
+     "holdout_end_ms":object.get("holdout_end_ms"),"carry_state":object.get("carry_state"),
+     "live_promotion_allowed":object.get("live_promotion_allowed")});
+    object.insert("result".into(),result);
+   }
+   axum::Json(value).into_response()
+  },
   Ok(None)=>(axum::http::StatusCode::NOT_FOUND,axum::Json(serde_json::json!({"error":"walk-forward run not found"}))).into_response(),
   Err(_)=>(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"walk-forward progress unavailable"}))).into_response()
  }
