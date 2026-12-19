@@ -1,5 +1,5 @@
-/* Funspot parity: Qoin keeps its own research content, but the application
-   frame, responsive behaviour, surfaces and navigation follow Funspot. */
+/* Qoin parity: Qoin keeps its own research content, but the application
+   frame, responsive behaviour, surfaces and navigation follow Qoin. */
 :root {
   color-scheme: dark;
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
@@ -539,7 +539,7 @@ a { color: inherit; }
 }
 
 
-/* Keep Funspot's persistent desktop workspace through tablet widths; the
+/* Keep Qoin's persistent desktop workspace through tablet widths; the
    compact bottom pill is reserved for the phone layout only. */
 @media (min-width: 651px) {
   .qoin-workspace > .desktop-profile-sidebar {
@@ -570,11 +570,11 @@ a { color: inherit; }
 }
 
 
-/* The phone layout keeps Funspot's compact identity strip beneath the app header. */
+/* The phone layout keeps Qoin's compact identity strip beneath the app header. */
 
 
 /* The instrument Mechanics surface follows the same dark, borderless modal
-   treatment as Funspot action sheets while retaining Qoin's research panels. */
+   treatment as Qoin action sheets while retaining Qoin's research panels. */
 .qoin-shell .modal-backdrop {
   background: #000000b8;
   backdrop-filter: blur(3px);
@@ -697,7 +697,7 @@ a { color: inherit; }
 }
 
 
-/* Funspot uses one consistent sans family across navigation, content and
+/* Qoin uses one consistent sans family across navigation, content and
    controls rather than a separate display face for dashboard headings. */
 .qoin-shell,
 .qoin-shell * {
@@ -705,7 +705,7 @@ a { color: inherit; }
 }
 
 
-/* Match Funspot's navigation hierarchy: the desktop workspace shows both
+/* Match Qoin's navigation hierarchy: the desktop workspace shows both
    panes together; only phone layouts use the icon-only floating pill. */
 .qoin-shell .desktop-header-navigation {
   display: none !important;
@@ -868,7 +868,7 @@ a { color: inherit; }
   .qoin-shell .desktop-sidebar-content { display: none; }
 }
 
-/* Keep each Funspot pane as one scrolling content lane. Qoin's contextual
+/* Keep each Qoin pane as one scrolling content lane. Qoin's contextual
    market-pulse and research sidebars become full-width sections beneath it. */
 .qoin-home-columns .archive-workspace,
 .qoin-home-columns .explore-workspace {
@@ -889,7 +889,7 @@ a { color: inherit; }
   display: none !important;
 }
 
-/* Funspot's clean surface language: no decorative rings or panel dividers;
+/* Qoin's clean surface language: no decorative rings or panel dividers;
    media keeps its compact 8px crop radius and profile photos stay circular. */
 .qoin-home-columns .content-section * {
   border-color: transparent !important;
@@ -1006,7 +1006,7 @@ a { color: inherit; }
 /* Preserve the reference app's compact profile row on phones. The header is
    overlaid so it can hide on scroll; reserve its height before the identity row. */
 /* Qoin's market categories occupy the same horizontal header-navigation
-   position as Funspot's channel chips on desktop and become row two on phones. */
+   position as Qoin's channel chips on desktop and become row two on phones. */
 .qoin-shell .mobile-market-navigation {
   display: flex;
   order: 2;
@@ -1225,7 +1225,7 @@ a { color: inherit; }
 }
 
 
-/* Keep Funspot's two-lane card rhythm at tablet widths; only phones collapse
+/* Keep Qoin's two-lane card rhythm at tablet widths; only phones collapse
    the instrument grid to a single lane. */
 @media (min-width: 651px) and (max-width: 900px) {
   .qoin-home-columns .instrument-grid {
@@ -1585,7 +1585,7 @@ a { color: inherit; }
 
 
 /* Demo collections use the same blue styling and single-card feed rhythm
-   as the live Qoin/Funspot-inspired instrument experience. */
+   as the live Qoin/Qoin-inspired instrument experience. */
 .qoin-demo-collection{display:grid;gap:12px;margin:22px 0;padding:0;border:0;border-radius:0;background:transparent}
 .qoin-demo-collection>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px}
 .qoin-demo-collection>header h2{margin:3px 0;color:#1D4ED8;font:750 17px "DM Sans",sans-serif}
