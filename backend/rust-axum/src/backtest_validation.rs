@@ -349,19 +349,82 @@ pub(crate) async fn get_walk_forward_status(
  use axum::response::IntoResponse;
  let owner=match crate::handlers::authenticated_owner_uid(&state,&headers).await{Ok(uid)=>uid,Err(status)=>return(status,axum::Json(serde_json::json!({"error":"valid sign-in is required"}))).into_response()};
  match state.backtest_jobs.find_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},None).await{
-  Ok(Some(mut doc))=>{
-   doc.remove("_id");
-   let mut value=mongodb::bson::from_document::<serde_json::Value>(doc).unwrap_or(serde_json::Value::Null);
-   if let Some(object)=value.as_object_mut(){
-    let result=serde_json::json!({"folds":object.get("folds"),"aggregate_metrics":object.get("aggregate_metrics"),
-     "holdout_metrics":object.get("holdout_metrics"),"holdout_start_ms":object.get("holdout_start_ms"),
-     "holdout_end_ms":object.get("holdout_end_ms"),"carry_state":object.get("carry_state"),
-     "live_promotion_allowed":object.get("live_promotion_allowed")});
-    object.insert("result".into(),result);
-   }
-   axum::Json(value).into_response()
-  },
+  Ok(Some(mut doc))=>{doc.remove("_id");axum::Json(mongodb::bson::from_document::<serde_json::Value>(doc).unwrap_or(serde_json::Value::Null)).into_response()},
   Ok(None)=>(axum::http::StatusCode::NOT_FOUND,axum::Json(serde_json::json!({"error":"walk-forward run not found"}))).into_response(),
   Err(_)=>(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"walk-forward progress unavailable"}))).into_response()
  }
+}
+
+#[derive(Debug,Clone,Deserialize)]
+pub(crate) struct FeeSensitivitySweepRequest{
+ pub provider:String,pub request:serde_json::Value,pub config:ParameterSweepConfig,
+ pub holdout_start_ms:i64,#[serde(default)]pub session_id:Option<String>,
+}
+pub(crate) async fn run_fee_sensitivity_sweep(
+ axum::extract::State(state):axum::extract::State<crate::models::AppState>,
+ headers:axum::http::HeaderMap,axum::Json(input):axum::Json<FeeSensitivitySweepRequest>,
+)->axum::response::Response{
+ use axum::response::IntoResponse;
+ let owner=match crate::handlers::authenticated_owner_uid(&state,&headers).await{
+  Ok(uid)=>uid,Err(status)=>return(status,axum::Json(serde_json::json!({"error":"valid sign-in is required"}))).into_response()
+ };
+ let provider=input.provider.trim().to_ascii_lowercase();
+ if !crate::providers::descriptor(&provider).is_some_and(|item|item.historical){
+  return(axum::http::StatusCode::UNPROCESSABLE_ENTITY,axum::Json(serde_json::json!({"error":"provider does not support historical replay"}))).into_response()
+ }
+ let Some(from_ms)=input.request.get("from_ms").and_then(serde_json::Value::as_i64) else{
+  return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"provider request must include from_ms"}))).into_response()
+ };
+ let Some(to_ms)=input.request.get("to_ms").and_then(serde_json::Value::as_i64) else{
+  return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"provider request must include to_ms"}))).into_response()
+ };
+ let range=match InSampleRange::new(from_ms,input.holdout_start_ms,input.holdout_start_ms){
+  Ok(value)=>value,Err(error)=>return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":error}))).into_response()
+ };
+ if input.holdout_start_ms>=to_ms{
+  return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"holdout_start_ms must precede provider request to_ms"}))).into_response()
+ }
+ if input.config.thresholds.is_empty()||input.config.max_trials==0||input.config.max_trials>MAX_SWEEP_TRIALS
+  ||input.config.thresholds.len()>input.config.max_trials
+  ||input.config.thresholds.iter().any(|value|!value.is_finite()||*value<0.0||*value>1_000.0){
+  return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"fee basis-point trials must be finite, non-negative and within the 256-trial cap"}))).into_response()
+ }
+ let run_id=format!("fee-sweep-{}",uuid::Uuid::new_v4());
+ let mut scores=std::collections::BTreeMap::<u64,f64>::new();
+ let mut unique=std::collections::BTreeSet::new();
+ let mut trial_payloads=Vec::new();
+ for (index,fee_bps) in input.config.thresholds.iter().enumerate(){
+  if !unique.insert(fee_bps.to_bits()){continue}
+  let mut request=input.request.clone();
+  let Some(object)=request.as_object_mut() else{return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"provider request must be an object"}))).into_response()};
+  object.insert("fee_bps".into(),serde_json::Value::from(*fee_bps));
+  match run_provider_payload(state.clone(),headers.clone(),&provider,request,range.start_ms(),range.end_ms()).await{
+   Ok(payload)=>{
+    let score=payload.pointer("/execution/net_return_pct").and_then(serde_json::Value::as_f64)
+     .filter(|value|value.is_finite());
+    let Some(score)=score else{return(axum::http::StatusCode::UNPROCESSABLE_ENTITY,axum::Json(serde_json::json!({"error":"provider replay did not return a finite net return for the fee sweep"}))).into_response()};
+    scores.insert(fee_bps.to_bits(),score);
+    trial_payloads.push(serde_json::json!({"fee_bps":fee_bps,"score_net_return_pct":score,"provider_run_id":payload.pointer("/run/run_id")}));
+   }
+   Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error,"fee_bps":fee_bps}))).into_response()
+  }
+  if let Some(session_id)=input.session_id.as_deref(){
+   let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
+    doc!{"$set":{"fee_sweep_progress.completed_trials":(index+1) as i64,
+     "fee_sweep_progress.total_trials":input.config.thresholds.len() as i64,"fee_sweep_progress.status":"running"}},None).await;
+  }
+ }
+ let result=match run_parameter_sweep(range,&input.config,|_,fee|scores.get(&fee.to_bits()).copied().ok_or("fee sweep trial score missing".into())){
+  Ok(value)=>value,Err(error)=>return(axum::http::StatusCode::UNPROCESSABLE_ENTITY,axum::Json(serde_json::json!({"error":error}))).into_response()
+ };
+ if let Err(error)=persist_parameter_sweep(&state.backtest_jobs,&owner,&run_id,&result).await{
+  return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"parameter sweep persistence failed","details":error}))).into_response()
+ }
+ if let Some(session_id)=input.session_id.as_deref(){
+  let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
+   doc!{"$set":{"fee_sweep_progress.completed_trials":trial_payloads.len() as i64,
+    "fee_sweep_progress.total_trials":trial_payloads.len() as i64,"fee_sweep_progress.status":"completed"}},None).await;
+ }
+ axum::Json(serde_json::json!({"run_id":run_id,"parameter":"fee_bps","score":"net_return_pct",
+  "result":result,"trial_runs":trial_payloads,"holdout_read":false,"label":"in_sample_only"})).into_response()
 }

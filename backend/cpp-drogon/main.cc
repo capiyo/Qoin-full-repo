@@ -898,6 +898,11 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId) {
         proxyGet(req, std::move(cb), "/internal/backtest/walk-forward/" + drogon::utils::urlEncode(runId));
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/backtest/parameter-sweep", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/backtest/parameter-sweep");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/backtest/walk-forward", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/backtest/walk-forward");
