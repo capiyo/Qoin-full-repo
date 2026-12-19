@@ -312,6 +312,8 @@ pub(super) async fn observe(
         "schema_version": 2_i32,
         "schema": schema_document,
         "relationship_state": relationship_document,
+        "temporal_state": mongodb::bson::to_document(&decision.temporal)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
         "last_window_end_ms": request.snapshot.event_time_cutoff_ms,
         "checkpoint_revision": expected_revision.saturating_add(1),
         "updated_at_ms": chrono::Utc::now().timestamp_millis(),
@@ -337,6 +339,38 @@ pub(super) async fn observe(
     if !is_new && write_result.matched_count != 1 {
         return Err(StatusCode::CONFLICT);
     }
+
+    // Compact, idempotent temporal audit events retain estimates and lifecycle
+    // transitions without persisting raw market observations.
+    let temporal_events = state.database.collection::<Document>("adaptive_temporal_events");
+    let temporal_index = IndexModel::builder()
+        .keys(doc! { "owner_uid": 1_i32, "instrument_id": 1_i32, "venue_id": 1_i32, "event_time_ms": 1_i32 })
+        .options(IndexOptions::builder().unique(true).build())
+        .build();
+    temporal_events.create_index(temporal_index, None).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    temporal_events.update_one(
+        doc! {
+            "owner_uid": &owner_uid,
+            "instrument_id": &schema.instrument_id,
+            "venue_id": &schema.venue_id,
+            "event_time_ms": request.snapshot.event_time_cutoff_ms,
+        },
+        doc! { "$setOnInsert": {
+            "owner_uid": &owner_uid,
+            "instrument_id": &schema.instrument_id,
+            "venue_id": &schema.venue_id,
+            "schema_fingerprint": &schema.schema_fingerprint,
+            "event_time_ms": request.snapshot.event_time_cutoff_ms,
+            "temporal": mongodb::bson::to_document(&decision.temporal)
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+            "action": &decision.action,
+            "score": decision.score,
+            "model_version": "qoin-adaptive-temporal-v1",
+            "raw_market_data_persisted": false,
+        }},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let decision_value = serde_json::to_value(&decision)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
