@@ -296,6 +296,115 @@ mod provider_execution_tests {
         }
     }
 
+    fn provider_spec(
+        broker: &str, symbol: &str, asset_class: AssetClass, quantity_unit: QuantityUnit,
+        base: Option<&str>, quote: &str, settlement: &str, multiplier: Decimal,
+        tick: Decimal, step: Decimal,
+    ) -> InstrumentSpec {
+        InstrumentSpec {
+            instrument_id: symbol.into(), broker_id: broker.into(), venue_id: broker.into(),
+            broker_symbol: symbol.into(), asset_class, base_currency: base.map(str::to_owned),
+            quote_currency: quote.into(), settlement_currency: settlement.into(),
+            quantity_unit, contract_multiplier: multiplier, tick_size: tick,
+            quantity_step: step, minimum_quantity: step, minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+        }
+    }
+
+    fn assert_provider_fill_fee_and_stop_out(
+        spec: InstrumentSpec, model: ExecutionContractModel, account: &str,
+        leverage: Decimal, maintenance: Decimal, initial: Decimal, quantity: Decimal,
+        entry: Decimal, adverse_close: Decimal, expected_fee: Decimal,
+    ) {
+        let mut assumptions = assumptions(Decimal::from(10));
+        assumptions.contract_model = model;
+        assumptions.account_currency = account.into();
+        assumptions.leverage = leverage;
+        assumptions.maintenance_margin_rate = maintenance;
+        let result = simulate_provider_execution(
+            &spec, assumptions, initial,
+            &[ExecutionIntent {
+                decision_id: format!("{}:known-fill", spec.broker_id),
+                decision_ts_ms: 1_000, side: OrderSide::Buy, quantity,
+            }],
+            &[
+                ExecutionWindow {
+                    ts_ms: 2_000, open: entry, close: entry,
+                    volume: quantity * Decimal::from(2), session_open: true,
+                },
+                ExecutionWindow {
+                    ts_ms: 3_000, open: adverse_close, close: adverse_close,
+                    volume: quantity * Decimal::from(2), session_open: true,
+                },
+            ],
+        ).unwrap();
+        assert_eq!(result.fills[0].price, entry);
+        assert_eq!(result.fills[0].quantity, quantity);
+        assert_eq!(result.fills[0].fee, expected_fee);
+        assert!(result.stopped_out);
+        assert!(result.fills.last().unwrap().forced_liquidation);
+        assert_eq!(result.open_position_quantity, Decimal::ZERO);
+    }
+
+    #[test]
+    fn alpaca_equity_shared_simulator_known_fill_fee_and_stop_out() {
+        assert_provider_fill_fee_and_stop_out(
+            provider_spec("alpaca", "AAPL", AssetClass::Equity, QuantityUnit::Shares,
+                None, "USD", "USD", Decimal::ONE, Decimal::new(1, 2), Decimal::new(1, 4)),
+            ExecutionContractModel::Equity, "USD", Decimal::ONE, Decimal::new(25, 2),
+            Decimal::from(1_000), Decimal::from(10), Decimal::from(100), Decimal::new(1, 2),
+            Decimal::ONE,
+        );
+    }
+
+    #[test]
+    fn exness_forex_shared_simulator_known_fill_fee_and_stop_out() {
+        assert_provider_fill_fee_and_stop_out(
+            provider_spec("exness", "EURUSD", AssetClass::Forex, QuantityUnit::Lots,
+                Some("EUR"), "USD", "USD", Decimal::from(100_000),
+                Decimal::new(1, 5), Decimal::new(1, 2)),
+            ExecutionContractModel::Forex, "USD", Decimal::from(30), Decimal::new(5, 1),
+            Decimal::from(110_000), Decimal::ONE, Decimal::new(11, 1), Decimal::new(1, 3),
+            Decimal::from(110),
+        );
+    }
+
+    #[test]
+    fn binance_usdm_shared_simulator_known_fill_fee_and_stop_out() {
+        assert_provider_fill_fee_and_stop_out(
+            provider_spec("binance_usdm", "BTCUSDT", AssetClass::Derivative, QuantityUnit::Contracts,
+                Some("BTC"), "USDT", "USDT", Decimal::ONE,
+                Decimal::ONE, Decimal::ONE),
+            ExecutionContractModel::Linear, "USDT", Decimal::from(10), Decimal::new(5, 1),
+            Decimal::from(100), Decimal::from(10), Decimal::from(100), Decimal::new(1, 2),
+            Decimal::ONE,
+        );
+    }
+
+    #[test]
+    fn binance_spot_shared_simulator_known_fill_fee_and_stop_out() {
+        assert_provider_fill_fee_and_stop_out(
+            provider_spec("binance_spot", "BTCUSDT", AssetClass::Crypto, QuantityUnit::BaseUnits,
+                Some("BTC"), "USDT", "USDT", Decimal::ONE,
+                Decimal::new(1, 2), Decimal::new(1, 5)),
+            ExecutionContractModel::Spot, "USDT", Decimal::ONE, Decimal::new(25, 2),
+            Decimal::from(1_000), Decimal::from(10), Decimal::from(100), Decimal::new(1, 2),
+            Decimal::ONE,
+        );
+    }
+
+    #[test]
+    fn binance_coinm_shared_simulator_known_fill_fee_and_coin_margin_stop_out() {
+        assert_provider_fill_fee_and_stop_out(
+            provider_spec("binance_coinm", "BTCUSD_PERP", AssetClass::Derivative, QuantityUnit::Contracts,
+                Some("BTC"), "USD", "BTC", Decimal::from(100),
+                Decimal::ONE, Decimal::ONE),
+            ExecutionContractModel::Inverse, "BTC", Decimal::from(10), Decimal::new(5, 1),
+            Decimal::new(1, 1), Decimal::from(100), Decimal::from(10_000), Decimal::from(1_000),
+            Decimal::new(1, 3),
+        );
+    }
+
     #[test]
     fn stop_out_is_reported_when_post_fill_equity_reaches_maintenance_threshold() {
         let result = simulate_provider_execution(
