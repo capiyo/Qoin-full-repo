@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { getQoinBacktestSessions, getQoinDecisionExecutionAttempts, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -748,12 +748,8 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     <section className="qoin-decision-execution" aria-label="Decision execution outcome">
       <strong>{historicalReplay ? "Simulated execution" : "Execution outcome"}</strong>
       {historicalReplay ? (
-        replayExecution ? <span>{replayExecution.skip_reason ? "Skipped: " + replayExecution.skip_reason : (replayExecution.status ?? "Simulated")}{replayExecution.fill_quantity != null && replayExecution.fill_price != null ? " · " + replayExecution.fill_quantity + " @ " + replayExecution.fill_price : ""}{replayExecution.realized_pnl != null ? " · PnL " + replayExecution.realized_pnl : ""}{replayExecution.fees != null ? " · Fees " + replayExecution.fees + (replayExecution.fees_currency ? " " + replayExecution.fees_currency : "") : ""}</span> : <span>No simulated fill recorded for this replay decision.</span>
-      ) : executionAttempts.length ? executionAttempts.map((attempt, index) => <span key={attempt.client_order_id ?? attempt.account_id ?? index}>
-        {(attempt.provider ?? "Provider") + (attempt.account_id ? " · " + attempt.account_id : "")} · {attempt.skip_reason ? "Skipped: " + attempt.skip_reason : (attempt.status ?? "unknown").replaceAll("_", " ")}
-        {attempt.fill_quantity && attempt.fill_price ? " · " + attempt.fill_quantity + " @ " + attempt.fill_price : ""}
-        {attempt.realized_pnl != null ? " · PnL " + attempt.realized_pnl : ""}
-      </span>) : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
+        <span>{formatReplayExecutionOutcome(replayExecution)}</span>
+      ) : executionAttempts.length ? <span>{formatDecisionExecutionOutcome(executionAttempts)}</span> : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
     </section>
 
     <section className="qoin-vector-field-stage">
