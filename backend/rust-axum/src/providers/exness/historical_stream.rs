@@ -486,10 +486,24 @@ pub(crate) async fn run_exness_state_paced_backtest(
         Ok(value) => value,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
+    let mut observed_spreads_bps = replay_events.iter().filter_map(|event| {
+        let (bid, ask) = event.bid.zip(event.ask)?;
+        if !bid.is_finite() || !ask.is_finite() || bid <= 0.0 || ask < bid { return None; }
+        let midpoint = (bid + ask) / 2.0;
+        (midpoint > 0.0).then_some((ask - bid) / midpoint * 10_000.0)
+    }).collect::<Vec<_>>();
+    observed_spreads_bps.sort_by(f64::total_cmp);
+    let observed_spread_bps = if observed_spreads_bps.is_empty() { 0.0 } else {
+        observed_spreads_bps[observed_spreads_bps.len() / 2]
+    };
+    let spread = match as_decimal(observed_spread_bps) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
     let assumptions = crate::backtest_execution::ExecutionAssumptions {
         maker_fee_bps: fee,
         taker_fee_bps: fee,
-        spread_bps: rust_decimal::Decimal::ZERO,
+        spread_bps: spread,
         slippage_bps: slippage,
         latency_ms: request.latency_ms.unwrap_or(0),
         max_participation: participation,
