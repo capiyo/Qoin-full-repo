@@ -2438,6 +2438,26 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
+    fn adaptive_mechanics_signals_require_persisted_edge_eligibility() {
+        assert!(scanner_edge_lifecycle_allows(&doc! {
+            "strategy_version": "legacy-strategy",
+            "decision": "BUY"
+        }));
+        assert!(!scanner_edge_lifecycle_allows(&doc! {
+            "strategy_version": "adaptive-mechanics-v1",
+            "decision": "BUY"
+        }));
+        assert!(!scanner_edge_lifecycle_allows(&doc! {
+            "strategy_version": "adaptive-mechanics-v1",
+            "adaptive_mechanics": { "edge_execution_eligible": false }
+        }));
+        assert!(scanner_edge_lifecycle_allows(&doc! {
+            "strategy_version": "adaptive-mechanics-v1",
+            "adaptive_mechanics": { "edge_execution_eligible": true }
+        }));
+    }
+
+    #[test]
     fn providers_without_live_readiness_are_skipped() {
         assert!(!scanner_provider_is_live_ready(false));
         assert!(scanner_provider_is_live_ready(true));
