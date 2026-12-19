@@ -913,6 +913,11 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/mechanics/profiles");
     }, {drogon::Get});
+
+    drogon::app().registerHandler("/api/v1/mechanics/adaptive/temporal", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/mechanics/adaptive/temporal");
+    }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/mechanics/evaluate", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/mechanics/evaluate");
