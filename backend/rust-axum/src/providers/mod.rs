@@ -67,6 +67,13 @@ const EXNESS_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
 ];
 const NO_ENVIRONMENT: &[&str] = &[];
 const BINANCE_ENVIRONMENTS: &[&str] = &["testnet", "mainnet"];
+const ALPACA_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
+    CredentialFieldDescriptor { key: "api_key", label: "Alpaca API key", input_type: "password", required: true, secret: true },
+    CredentialFieldDescriptor { key: "api_secret", label: "Alpaca API secret", input_type: "password", required: true, secret: true },
+    CredentialFieldDescriptor { key: "account_id", label: "Alpaca account ID (optional; verified from API)", input_type: "text", required: false, secret: false },
+];
+const ALPACA_ENVIRONMENTS: &[&str] = &["paper", "live"];
+
 
 pub fn credential_descriptors() -> Vec<ProviderCredentialDescriptor> {
     PROVIDERS.iter().filter_map(|provider| {
@@ -74,6 +81,7 @@ pub fn credential_descriptors() -> Vec<ProviderCredentialDescriptor> {
             "binance_usdm" => (BINANCE_CREDENTIAL_FIELDS, BINANCE_ENVIRONMENTS),
             "binance_spot" => (BINANCE_CREDENTIAL_FIELDS, NO_ENVIRONMENT),
             "exness" => (EXNESS_CREDENTIAL_FIELDS, NO_ENVIRONMENT),
+            "alpaca" => (ALPACA_CREDENTIAL_FIELDS, ALPACA_ENVIRONMENTS),
             _ => return None,
         };
         Some(ProviderCredentialDescriptor {
