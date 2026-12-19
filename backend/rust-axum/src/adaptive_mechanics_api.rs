@@ -248,6 +248,19 @@ pub(super) async fn temporal_history(
             "source": "live_market_signal_history"
         }));
     }
+    let runtime_states = state.database.collection::<Document>("adaptive_mechanics_runtime_states");
+    let calibration_options = FindOptions::builder().sort(doc! { "updated_at_ms": -1_i32 }).limit(1).build();
+    let mut calibration_cursor = runtime_states.find(doc! {
+        "instrument_id": &query.instrument_id,
+        "venue_id": &query.venue_id,
+    }, calibration_options).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut temporal_calibration = None;
+    if let Some(document) = calibration_cursor.try_next().await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
+        temporal_calibration = document.get_document("learner").ok()
+            .and_then(|learner| learner.get_document("temporal_calibration").ok())
+            .and_then(|calibration| mongodb::bson::from_document::<Value>(calibration.clone()).ok());
+    }
     let edge_observations = state.database.collection::<Document>("adaptive_edge_observations");
     let mut edge_filter = doc! {
         "instrument_id": &query.instrument_id,
@@ -306,6 +319,7 @@ pub(super) async fn temporal_history(
     Ok(Json(json!({
         "items": items,
         "edge_observations": edge_history,
+        "temporal_calibration": temporal_calibration,
         "next_before_ms": next_before_ms,
         "has_more": has_more,
         "execution_authorized": false
