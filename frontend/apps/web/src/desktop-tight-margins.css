@@ -32,8 +32,8 @@
 
 /* Backtest sheet: fit its actual content instead of reserving half the viewport.
    The body stays bottom-anchored; long forms/results scroll inside the sheet. */
-body > .funspot-history-backdrop > .funspot-history-sheet,
-body > [data-modal-zone="archive"] > .funspot-history-sheet {
+body > .qoin-history-backdrop > .qoin-history-sheet,
+body > [data-modal-zone="archive"] > .qoin-history-sheet {
   display: flex !important;
   flex: 0 1 auto !important;
   flex-direction: column !important;
@@ -44,8 +44,8 @@ body > [data-modal-zone="archive"] > .funspot-history-sheet {
   box-sizing: border-box !important;
 }
 
-body > .funspot-history-backdrop > .funspot-history-sheet > .funspot-history-sheet-content,
-body > [data-modal-zone="archive"] > .funspot-history-sheet > .funspot-history-sheet-content {
+body > .qoin-history-backdrop > .qoin-history-sheet > .qoin-history-sheet-content,
+body > [data-modal-zone="archive"] > .qoin-history-sheet > .qoin-history-sheet-content {
   flex: 0 1 auto !important;
   height: auto !important;
   min-height: 0 !important;
@@ -55,14 +55,14 @@ body > [data-modal-zone="archive"] > .funspot-history-sheet > .funspot-history-s
 }
 
 @media (min-width: 1100px) {
-  body > [data-modal-zone="archive"] > .funspot-history-sheet {
+  body > [data-modal-zone="archive"] > .qoin-history-sheet {
     height: auto !important;
     max-height: min(88dvh, 900px) !important;
     min-height: 0 !important;
     bottom: 0 !important;
   }
 
-  body > [data-modal-zone="archive"] > .funspot-history-sheet > .funspot-history-sheet-content {
+  body > [data-modal-zone="archive"] > .qoin-history-sheet > .qoin-history-sheet-content {
     max-height: calc(min(88dvh, 900px) - 112px) !important;
   }
 }
