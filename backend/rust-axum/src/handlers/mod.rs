@@ -4773,6 +4773,8 @@ pub(crate) async fn ingest(
                                                                                     "venue_id": &edge_state.venue_id,
                                                                                     "schema_fingerprint": &edge_state.schema_fingerprint,
                                                                                     "event_time_ms": edge_state.last_event_time_ms,
+                                                                                    "data_availability_status": &edge_state.data_availability_status,
+                                                                                    "missed_observation_windows": edge_state.missed_observation_windows as i64,
                                                                                     "direction": &edge_state.direction,
                                                                                     "originating_scale": &edge_state.originating_scale,
                                                                                     "lifecycle_status": &edge_state.lifecycle_status,
