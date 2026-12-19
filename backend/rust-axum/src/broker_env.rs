@@ -140,6 +140,42 @@ fn validate_base_url(raw: &str) -> Result<String, String> {
 }
 
 impl BrokerEnvironment {
+    pub(crate) fn from_user_api_credentials(
+        provider_id: &str,
+        mut api_key: String,
+        mut api_secret: String,
+        mut account_id: String,
+    ) -> Result<Self, String> {
+        let provider_id = provider_id.trim().to_ascii_lowercase();
+        let key = api_key.trim().to_owned();
+        let secret = api_secret.trim().to_owned();
+        let account = account_id.trim().to_owned();
+        api_key.zeroize();
+        api_secret.zeroize();
+        account_id.zeroize();
+        if provider_id.is_empty() || provider_id.len() > 48
+            || !provider_id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+            || key.is_empty() || key.len() > 512 || secret.is_empty() || secret.len() > 1024
+            || account.is_empty() || account.len() > 128
+            || !account.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        {
+            return Err("provider credential fields or account reference are invalid".into());
+        }
+        validate_auth_method(&key, &secret, None)?;
+        Ok(Self { providers: BTreeMap::from([(
+            provider_id,
+            BrokerCredentials {
+                api_key: Some(Secret(key)),
+                api_secret: Some(Secret(secret)),
+                api_token: None,
+                passphrase: None,
+                account_ids: vec![account],
+                base_url: None,
+                payments_base_url: None,
+            },
+        )]) })
+    }
+
     #[cfg(test)]
     pub(crate) fn with_api_credentials_for_test(
         provider_id: &str,
