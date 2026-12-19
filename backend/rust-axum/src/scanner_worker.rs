@@ -274,7 +274,9 @@ async fn verify_scanner_order_risk(
 }
 
 /// Fail-closed economics gate. Missing cost inputs or an unverified risk
-/// decision can never be interpreted as a zero cost or an approval.fn scanner_instrument_matches_scope(
+/// decision can never be interpreted as a zero cost or an approval.
+
+fn scanner_instrument_matches_scope(
     scope: &str,
     selected_instruments: &std::collections::HashSet<String>,
     instrument_id: &str,
