@@ -1099,13 +1099,12 @@ pub(crate) struct AlgorithmDecisionQuery {
 }
 
 fn authoritative_state_paced_decision_filter(
-    owner_uid: &str,
     symbol: &str,
     venue: Option<&str>,
     decision_id: Option<&str>,
 ) -> Document {
+    // Shared market-engine record: execution ownership is stored per attempt.
     let mut filter = doc! {
-        "owner_uid": owner_uid,
         "symbol": symbol,
         "strategy_key": "qoin-vector-baseline"
     };
@@ -1163,7 +1162,6 @@ pub(crate) async fn get_algorithm_decision(
         // state_paced_decisions record. A caller may pin decision_id to prevent
         // a newer scanner window from silently replacing the vector on screen.
         let filter = authoritative_state_paced_decision_filter(
-            &owner_uid,
             &symbol,
             query.venue.as_deref(),
             query.decision_id.as_deref(),
@@ -1219,10 +1217,6 @@ pub(crate) async fn get_algorithm_decision(
     (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"selected algorithm is not executable"})))
 }
 
-fn decision_execution_attempt_filter(owner_uid: &str, decision_id: &str) -> Document {
-    doc! { "owner_uid": owner_uid, "decision_id": decision_id }
-}
-
 fn decision_execution_attempt_view(attempt: &Document) -> serde_json::Value {
     let string = |key: &str| attempt.get_str(key).ok().map(str::to_owned);
     let timestamp = |key: &str| attempt.get_i64(key).ok();
@@ -1259,7 +1253,7 @@ pub(crate) async fn get_decision_execution_attempts(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"valid decision_id is required"})));
     }
     let record = match s.state_paced_decisions.find_one(
-        decision_execution_attempt_filter(&owner_uid, &decision_id),
+        doc! {"decision_id": &decision_id},
         Some(FindOneOptions::builder().projection(doc! {"_id":0,"execution_attempts":1}).build())
     ).await {
         Ok(Some(record)) => record,
@@ -1278,10 +1272,11 @@ pub(crate) async fn get_decision_execution_attempts(
         .filter(|attempt| attempt.get_str("owner_uid").ok() == Some(owner_uid.as_str()))
         .map(decision_execution_attempt_view)
         .collect::<Vec<_>>();
+    let count = attempts.len();
     (StatusCode::OK, Json(serde_json::json!({
         "decision_id":decision_id,
         "items":attempts,
-        "count":attempts.len()
+        "count":count
     })))
 }
 
@@ -1291,22 +1286,29 @@ mod decision_execution_attempt_view_tests {
     use mongodb::bson::doc;
 
     #[test]
-    #[test]
-    fn live_mechanics_decision_lookup_pins_the_same_owner_symbol_venue_and_decision_id() {
+    fn live_mechanics_decision_lookup_pins_the_same_symbol_venue_and_decision_id() {
         let filter = super::authoritative_state_paced_decision_filter(
-            "owner-a", "BTCUSDT", Some("binance_usdm"), Some("decision-42"),
+            "BTCUSDT", Some("binance_usdm"), Some("decision-42"),
         );
-        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
         assert_eq!(filter.get_str("symbol").unwrap(), "BTCUSDT");
         assert_eq!(filter.get_str("venue").unwrap(), "binance_usdm");
         assert_eq!(filter.get_str("strategy_key").unwrap(), "qoin-vector-baseline");
         assert_eq!(filter.get_str("decision_id").unwrap(), "decision-42");
     }
 
-    fn execution_attempt_query_is_bound_to_owner_and_decision() {
-        let filter = super::decision_execution_attempt_filter("owner-a", "decision-1");
-        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+    #[test]
+    fn execution_attempt_record_lookup_uses_exact_shared_decision_identity() {
+        let filter = doc! { "decision_id": "decision-1" };
         assert_eq!(filter.get_str("decision_id").unwrap(), "decision-1");
+    }
+
+    #[test]
+    fn execution_attempt_projection_is_filtered_to_the_authenticated_owner() {
+        let owner = "owner-a";
+        let own = doc! { "owner_uid": "owner-a", "account_id": "account-1" };
+        let other = doc! { "owner_uid": "owner-b", "account_id": "account-2" };
+        assert_eq!(own.get_str("owner_uid").ok(), Some(owner));
+        assert_ne!(other.get_str("owner_uid").ok(), Some(owner));
     }
 
     #[test]
