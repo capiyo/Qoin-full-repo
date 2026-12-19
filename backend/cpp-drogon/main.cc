@@ -894,6 +894,11 @@ int main() {
         proxyPostJson(req, std::move(cb), "/internal/backtest/state-paced/binance-coinm-stream");
     }, {drogon::Post});
 
+    drogon::app().registerHandler("/api/v1/backtest/walk-forward", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/backtest/walk-forward");
+    }, {drogon::Post});
+
     // Owner-scoped persisted backtest run history and individual run retrieval.
     drogon::app().registerHandler("/api/v1/backtest/runs", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {

@@ -228,3 +228,131 @@ mod walk_forward_execution_tests {
   assert!(!result.live_promotion_allowed);
  }
 }
+
+#[derive(Debug,Clone,Deserialize)]
+pub(crate) struct WalkForwardRequest{
+ pub provider:String,pub request:serde_json::Value,pub config:WalkForwardConfig,
+ #[serde(default)]pub session_id:Option<String>,
+}
+async fn run_provider_payload(
+ state:crate::models::AppState,headers:axum::http::HeaderMap,provider:&str,
+ mut request:serde_json::Value,from_ms:i64,to_ms:i64,
+)->Result<serde_json::Value,String>{
+ let object=request.as_object_mut().ok_or("provider request must be an object")?;
+ object.insert("from_ms".into(),serde_json::Value::from(from_ms));
+ object.insert("to_ms".into(),serde_json::Value::from(to_ms));
+ let response=crate::providers::dispatch_backtest_provider(state,headers,provider,request).await;
+ let status=response.status();
+ let body=axum::body::to_bytes(response.into_body(),32*1024*1024).await
+  .map_err(|e|format!("provider replay response read failed: {e}"))?;
+ if !status.is_success(){return Err(format!("provider replay returned HTTP {}",status.as_u16()))}
+ serde_json::from_slice(&body).map_err(|e|format!("provider replay returned invalid JSON: {e}"))
+}
+fn fold_payload_metrics(payload:&serde_json::Value,from_ms:i64,to_ms:i64)->serde_json::Value{
+ let decisions=payload.get("decisions").and_then(|v|v.as_array()).cloned().unwrap_or_default();
+ let selected=decisions.iter().filter(|d|{
+  let ts=d.get("decision_at_ms").and_then(|v|v.as_i64()).unwrap_or_default();ts>=from_ms&&ts<to_ms
+ }).collect::<Vec<_>>();
+ let count_action=|action:&str|selected.iter().filter(|d|d.get("action").and_then(|v|v.as_str()).is_some_and(|v|v.eq_ignore_ascii_case(action))).count();
+ let execution=payload.get("execution").cloned().unwrap_or(serde_json::Value::Null);
+ let fills=execution.get("fills").and_then(|v|v.as_array()).cloned().unwrap_or_default();
+ let selected_fills=fills.iter().filter(|fill|{
+  let ts=fill.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or_default();ts>=from_ms&&ts<to_ms
+ }).collect::<Vec<_>>();
+ let pnl=selected_fills.iter().filter_map(|f|f.get("realized_pnl").and_then(|v|v.as_f64())).sum::<f64>();
+ serde_json::json!({
+  "decision_count":selected.len(),"buy_decisions":count_action("buy"),
+  "sell_decisions":count_action("sell"),"wait_decisions":count_action("wait"),
+  "fills_returned_in_range":selected_fills.len(),"realized_pnl_from_returned_fills":pnl,
+  "provider_run_id":payload.pointer("/run/run_id"),
+  "execution_summary":execution
+ })
+}
+
+pub(crate) async fn run_walk_forward(
+ axum::extract::State(state):axum::extract::State<crate::models::AppState>,
+ headers:axum::http::HeaderMap,axum::Json(input):axum::Json<WalkForwardRequest>,
+)->axum::response::Response{
+ use axum::response::IntoResponse;
+ let owner=match crate::handlers::authenticated_owner_uid(&state,&headers).await{
+  Ok(uid)=>uid,Err(status)=>return(status,axum::Json(serde_json::json!({"error":"valid sign-in is required"}))).into_response()
+ };
+ let provider=input.provider.trim().to_ascii_lowercase();
+ if !crate::providers::descriptor(&provider).is_some_and(|item|item.historical){
+  return (axum::http::StatusCode::UNPROCESSABLE_ENTITY,axum::Json(serde_json::json!({"error":"provider does not support historical replay"}))).into_response()
+ }
+ let Some(request_from)=input.request.get("from_ms").and_then(|v|v.as_i64()) else{
+  return (axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"provider request must include from_ms"}))).into_response()
+ };
+ let Some(request_to)=input.request.get("to_ms").and_then(|v|v.as_i64()) else{
+  return (axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"provider request must include to_ms"}))).into_response()
+ };
+ if request_from!=input.config.from_ms||request_to!=input.config.to_ms{
+  return (axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward config range must exactly match provider request range"}))).into_response()
+ }
+ let plan=match WalkForwardPlan::build(&input.config){Ok(v)=>v,Err(e)=>return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":e}))).into_response()};
+ let run_id=format!("walk-forward-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|v|v.as_millis()).unwrap_or_default());
+ let mut fold_payloads=Vec::<serde_json::Value>::new();
+ if plan.carry_state{
+  let Some(first)=plan.folds.first() else{return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward plan has no folds"}))).into_response()};
+  let Some(last)=plan.folds.last() else{return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward plan has no folds"}))).into_response()};
+  match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),first.train.start_ms(),last.evaluate_end_ms).await{
+   Ok(payload)=>fold_payloads=vec![payload;plan.folds.len()],
+   Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY.into_response_with_json(error)),
+  }
+ }else{
+  for (index,fold) in plan.folds.iter().enumerate(){
+   match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),fold.train.start_ms(),fold.evaluate_end_ms).await{
+    Ok(payload)=>fold_payloads.push(payload),
+    Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY.into_response_with_json(error)),
+   }
+   if let Some(session_id)=input.session_id.as_deref(){
+    let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
+     doc!{"$set":{"walk_forward_progress.completed_folds":(index+1) as i64,
+      "walk_forward_progress.total_folds":plan.folds.len() as i64,"walk_forward_progress.status":"running"}},None).await;
+   }
+  }
+ }
+ let mut fold_metrics=std::collections::BTreeMap::<usize,serde_json::Value>::new();
+ let mut learner_checkpoint=Vec::new();
+ let mut completed=0usize;
+ for (fold,payload) in plan.folds.iter().zip(fold_payloads.iter()){
+  let metrics=fold_payload_metrics(payload,fold.evaluate_start_ms,fold.evaluate_end_ms);
+  fold_metrics.insert(fold.index,metrics);
+  if let Some(snapshot)=payload.get("adaptive_learning_snapshot"){
+   learner_checkpoint=serde_json::to_vec(snapshot).unwrap_or_default();
+  }
+  completed+=1;
+  if let Some(session_id)=input.session_id.as_deref(){
+   let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
+    doc!{"$set":{"walk_forward_progress.completed_folds":completed as i64,
+     "walk_forward_progress.total_folds":plan.folds.len() as i64,"walk_forward_progress.status":"running"}},None).await;
+  }
+ }
+ let mut aggregate=std::collections::BTreeMap::<String,(f64,usize)>::new();
+ let folds=plan.folds.iter().map(|fold|{
+  let metrics=fold_metrics.remove(&fold.index).unwrap_or_else(||serde_json::json!({}));
+  if let Some(object)=metrics.as_object(){for(key,value)in object{if let Some(n)=value.as_f64().filter(|n|n.is_finite()){let item=aggregate.entry(key.clone()).or_insert((0.0,0));item.0+=n;item.1+=1;}}}
+  WalkForwardFoldResult{index:fold.index,train_start_ms:fold.train.start_ms(),train_end_ms:fold.train.end_ms(),
+   evaluate_start_ms:fold.evaluate_start_ms,evaluate_end_ms:fold.evaluate_end_ms,metrics}
+ }).collect::<Vec<_>>();
+ let means=aggregate.into_iter().map(|(key,(sum,count))|(key,serde_json::Value::from(sum/count.max(1) as f64))).collect::<serde_json::Map<_,_>>();
+ let holdout_payload=match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),input.config.from_ms,plan.holdout_end_ms).await{
+  Ok(v)=>v,Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":"hold-out replay failed","details":error}))).into_response()
+ };
+ let holdout=fold_payload_metrics(&holdout_payload,plan.holdout_start_ms,plan.holdout_end_ms);
+ let result=WalkForwardExecutionResult{folds,aggregate_metrics:serde_json::json!({"fold_count":plan.folds.len(),"mean_metrics":means,
+  "state_policy":if plan.carry_state{"carry"}else{"fresh"}}),holdout_start_ms:plan.holdout_start_ms,
+  holdout_end_ms:plan.holdout_end_ms,carry_state:plan.carry_state,live_promotion_allowed:false,
+  learner_checkpoint,holdout_metrics:Some(holdout)};
+ if let Err(error)=persist_walk_forward_result(&state.backtest_jobs,&owner,&run_id,&result).await{
+  return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"walk-forward result persistence failed","details":error}))).into_response()
+ }
+ if let Some(session_id)=input.session_id.as_deref(){
+  let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
+   doc!{"$set":{"walk_forward_progress.completed_folds":plan.folds.len() as i64,
+    "walk_forward_progress.total_folds":plan.folds.len() as i64,"walk_forward_progress.status":"completed",
+    "walk_forward_run_id":&run_id}},None).await;
+ }
+ axum::Json(serde_json::json!({"run_id":run_id,"result":result,"mode":"historical_simulation_only","live_promotion_allowed":false})).into_response()
+}
