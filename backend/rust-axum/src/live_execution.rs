@@ -154,12 +154,14 @@ fn validate_decision_record(
         return Err("state-paced decision symbol does not match the selected broker instrument");
     }
     let decision_side = decision.get_str("decision").unwrap_or_default().to_ascii_uppercase();
+    let reduce_only = decision.get_bool("reduce_only").unwrap_or(false);
     let order_side = match side {
         crate::broker_contract::OrderSide::Buy => "BUY",
         crate::broker_contract::OrderSide::Sell => "SELL",
     };
-    if !matches!(decision_side.as_str(), "BUY" | "SELL") || decision_side != order_side {
-        return Err("live order side must match a current BUY or SELL vector decision; WAIT and CLOSE cannot open positions");
+    if !((reduce_only && decision_side == "CLOSE")
+        || (matches!(decision_side.as_str(), "BUY" | "SELL") && decision_side == order_side)) {
+        return Err("live order side must match a current BUY/SELL signal or a reduce-only CLOSE; WAIT cannot open positions");
     }
     let window_end_ms = decision.get_i64("window_end_ms").unwrap_or_default();
     if now_ms <= 0 || window_end_ms <= 0 || window_end_ms > now_ms.saturating_add(5_000)
@@ -172,7 +174,7 @@ fn validate_decision_record(
         return Err("state-paced decision is missing its market venue");
     }
     let size = decision.get_f64("size").unwrap_or_default();
-    if !size.is_finite() || size <= 0.0 {
+    if !reduce_only && (!size.is_finite() || size <= 0.0) {
         return Err("state-paced decision has no positive finite risk-approved size");
     }
     Ok(())
@@ -1587,8 +1589,12 @@ pub(crate) async fn dispatch_state_paced_order(
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
     let max_age_ms = state.state_paced_config.window_ms.saturating_mul(2).max(60_000);
+    let mut decision_for_validation = decision.clone();
+    if submission.order.reduce_only {
+        decision_for_validation.insert("reduce_only", true);
+    }
     if let Err(reason) = validate_decision_record(
-        &decision,
+        &decision_for_validation,
         &decision_id,
         &submission.order.instrument_id,
         submission.order.side,

@@ -405,6 +405,52 @@ async fn record_state_paced_execution(
     }}, None).await;
 }
 
+
+async fn record_scanner_opportunity_status(
+    state: &AppState,
+    controls: &Collection<Document>,
+    owner_uid: &str,
+    decision_id: &str,
+    status: &str,
+    reason: &str,
+) {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let _ = controls.update_one(doc! { "owner_uid": owner_uid }, doc! { "$set": {
+        "last_decision_id": decision_id,
+        "last_order_result": status,
+        "last_order_at_ms": now_ms,
+        "last_opportunity_skip_reason": reason
+    }}, None).await;
+    let opportunities: Collection<Document> = state.database.collection("instrument_opportunities");
+    let _ = opportunities.update_many(doc! {
+        "owner_uid": owner_uid,
+        "decision_id": decision_id
+    }, doc! { "$set": {
+        "execution_status": status,
+        "execution_skip_reason": reason,
+        "execution_updated_at_ms": now_ms
+    }}, None).await;
+}
+
+async fn scanner_kill_switch_is_clear(state: &AppState, owner_uid: &str) -> Result<(), String> {
+    let forced = env::var("QOIN_LIVE_KILL_SWITCH_ENGAGED")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    if forced { return Err("environment kill switch is engaged".into()); }
+    let global = state.trading_controls.find_one(doc! { "_id": "execution" }, None).await
+        .map_err(|error| format!("global kill switch lookup failed: {error}"))?;
+    if !global.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(false) {
+        return Err("global kill switch is engaged".into());
+    }
+    let owner_controls = state.database.collection::<Document>("owner_trading_controls");
+    let owner = owner_controls.find_one(doc! { "owner_uid": owner_uid }, None).await
+        .map_err(|error| format!("owner kill switch lookup failed: {error}"))?;
+    if owner.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(true) == false {
+        return Err("owner kill switch is engaged".into());
+    }
+    Ok(())
+}
+
 async fn dispatch_state_paced_decisions_for_owner(
     state: &AppState,
     controls: &Collection<Document>,
@@ -419,7 +465,7 @@ async fn dispatch_state_paced_decisions_for_owner(
     let current_cutoff_ms = now_ms.saturating_sub(300_000);
     let decisions_collection = state.state_paced_decisions.clone();
     let mut cursor = match decisions_collection.find(doc! {
-        "decision": { "$in": ["BUY", "SELL"] },
+        "decision": { "$in": ["BUY", "SELL", "CLOSE"] },
         "strategy_key": "qoin-vector-baseline",
         "model_version": crate::state_paced::DEFAULT_MODEL_VERSION,
         "window_end_ms": { "$gte": current_cutoff_ms, "$lte": now_ms + 5_000_i64 }
@@ -440,7 +486,16 @@ async fn dispatch_state_paced_decisions_for_owner(
             return;
         }
     };
-    if decisions.is_empty() || owner_accounts.is_empty() {
+    if decisions.is_empty() {
+        return;
+    }
+    if owner_accounts.is_empty() {
+        for decision in &decisions {
+            if let Some(decision_id) = decision.get_str("decision_id").ok() {
+                record_scanner_opportunity_status(state, controls, owner_uid, decision_id,
+                    "skipped_no_account", "no active, selected, owner-mapped live broker account").await;
+            }
+        }
         return;
     }
 
@@ -459,6 +514,12 @@ async fn dispatch_state_paced_decisions_for_owner(
             ).await.unwrap_or(false);
             if !lease_owned {
                 tracing::warn!(owner_uid=%owner_uid, generation, "scanner lease lost; state-paced dispatch loop halted");
+                for pending in &decisions {
+                    if let Some(pending_id) = pending.get_str("decision_id").ok() {
+                        record_scanner_opportunity_status(state, controls, owner_uid, pending_id,
+                            "skipped_lease_lost", "scanner lease lost or generation changed before submit").await;
+                    }
+                }
                 return;
             }
             let decision_id = match decision.get_str("decision_id") {
@@ -466,9 +527,10 @@ async fn dispatch_state_paced_decisions_for_owner(
                 _ => continue,
             };
             let decision_side = decision.get_str("decision").unwrap_or_default();
-            let side = match decision_side {
-                "BUY" => crate::broker_contract::OrderSide::Buy,
-                "SELL" => crate::broker_contract::OrderSide::Sell,
+            let signal_side = match decision_side {
+                "BUY" => Some(crate::broker_contract::OrderSide::Buy),
+                "SELL" => Some(crate::broker_contract::OrderSide::Sell),
+                "CLOSE" => None,
                 _ => continue,
             };
             let raw_symbol = decision.get_str("symbol")
@@ -498,6 +560,8 @@ async fn dispatch_state_paced_decisions_for_owner(
                     "skipped_provider_not_live_ready", Some(&reason), Some(&client_order_id),
                     chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
                 ).await;
+                record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
+                    "skipped_provider_not_live_ready", &reason).await;
                 continue;
             }
             let adapter = match state.broker_registry.resolve(&broker_id) {
@@ -544,48 +608,116 @@ async fn dispatch_state_paced_decisions_for_owner(
                     continue;
                 }
             };
-            let raw_size = decision.get_f64("size").ok()
-                .or_else(|| decision.get_i64("size").ok().map(|value| value as f64));
-            let raw_quantity = match raw_size.filter(|value| value.is_finite() && *value > 0.0)
-                .and_then(|value| Decimal::from_str(&value.to_string()).ok()) {
-                Some(value) => value,
-                None => {
-                    let reason = "state-paced decision has no positive finite size".to_owned();
-                    record_state_paced_execution(
-                        state, owner_uid, &decision_id, &broker_id, &account_id,
-                        "skipped_invalid_size", Some(&reason), Some(&client_order_id),
-                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
-                    ).await;
+            let capabilities = match adapter.capabilities(owner_uid, &account_id, &instrument_id).await {
+                Ok(value) => value,
+                Err(error) => {
+                    let reason = format!("provider capabilities unavailable: {error}");
+                    record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "skipped_capabilities_unavailable", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
                     continue;
                 }
             };
-            // Decision size is expressed as normalized base exposure. Convert it
-            // to the provider's native unit before applying quantity precision.
-            let native_quantity = match raw_quantity.checked_div(spec.contract_multiplier) {
-                Some(value) => value,
-                None => {
-                    let reason = "decision size could not be converted through the provider contract multiplier".to_owned();
-                    record_state_paced_execution(
-                        state, owner_uid, &decision_id, &broker_id, &account_id,
-                        "skipped_invalid_size", Some(&reason), Some(&client_order_id),
-                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
-                    ).await;
-                    continue;
+            let positions = if capabilities.position_inventory {
+                match adapter.open_positions(owner_uid, &account_id).await {
+                    Ok(values) => values.into_iter().filter(|position|
+                        crate::live_execution::canonical_symbol(&position.instrument_id) == instrument_id
+                    ).collect::<Vec<_>>(),
+                    Err(error) if decision_side == "CLOSE" => {
+                        let reason = format!("CLOSE requires authoritative open-position inventory: {error}");
+                        record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                            "skipped_close_inventory_unavailable", Some(&reason), Some(&client_order_id),
+                            chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::warn!(owner_uid=%owner_uid,broker_id=%broker_id,account_id=%account_id,
+                            error=%error,"open-position inventory unavailable; reverse-signal close cannot be evaluated");
+                        Vec::new()
+                    }
                 }
+            } else if decision_side == "CLOSE" {
+                let reason = "provider does not expose authoritative position inventory".to_owned();
+                record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_close_unsupported", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                continue;
+            } else {
+                Vec::new()
             };
-            let quantity = (native_quantity / spec.quantity_step).floor() * spec.quantity_step;
-            if quantity < spec.minimum_quantity || quantity <= Decimal::ZERO {
-                let reason = format!(
-                    "decision size rounds below provider minimum quantity {} using step {}",
-                    spec.minimum_quantity, spec.quantity_step
-                );
-                record_state_paced_execution(
-                    state, owner_uid, &decision_id, &broker_id, &account_id,
-                    "skipped_below_minimum_quantity", Some(&reason), Some(&client_order_id),
-                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
-                ).await;
+            let closing_positions = positions.into_iter().filter(|position| {
+                match signal_side {
+                    Some(crate::broker_contract::OrderSide::Buy) => position.side == crate::broker_contract::OrderSide::Sell,
+                    Some(crate::broker_contract::OrderSide::Sell) => position.side == crate::broker_contract::OrderSide::Buy,
+                    None => true,
+                }
+            }).collect::<Vec<_>>();
+            let reduce_only = !closing_positions.is_empty();
+            if decision_side == "CLOSE" && !reduce_only {
+                let reason = "CLOSE decision has no open position for this instrument".to_owned();
+                record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_close_no_position", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
+                    "skipped_close_no_position", &reason).await;
                 continue;
             }
+            if reduce_only && !capabilities.close_positions {
+                let reason = "provider does not support reduce-only position closes".to_owned();
+                record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_close_unsupported", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                continue;
+            }
+            let close_side = if reduce_only {
+                let first_side = closing_positions[0].side;
+                if closing_positions.iter().any(|position| position.side != first_side) {
+                    let reason = "hedged long and short positions require separate close intents; refusing an ambiguous aggregate close".to_owned();
+                    record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                        "skipped_mixed_position_sides", Some(&reason), Some(&client_order_id),
+                        chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                    continue;
+                }
+                Some(match first_side {
+                    crate::broker_contract::OrderSide::Buy => crate::broker_contract::OrderSide::Sell,
+                    crate::broker_contract::OrderSide::Sell => crate::broker_contract::OrderSide::Buy,
+                })
+            } else { signal_side };
+            let quantity = if reduce_only {
+                closing_positions.iter().try_fold(Decimal::ZERO, |sum, position|
+                    sum.checked_add(position.quantity)
+                ).unwrap_or(Decimal::ZERO)
+            } else {
+                let raw_size = decision.get_f64("size").ok()
+                    .or_else(|| decision.get_i64("size").ok().map(|value| value as f64));
+                let raw_quantity = match raw_size.filter(|value| value.is_finite() && *value > 0.0)
+                    .and_then(|value| Decimal::from_str(&value.to_string()).ok()) {
+                    Some(value) => value,
+                    None => {
+                        let reason = "state-paced decision has no positive finite size".to_owned();
+                        record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                            "skipped_invalid_size", Some(&reason), Some(&client_order_id),
+                            chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                        continue;
+                    }
+                };
+                match raw_quantity.checked_div(spec.contract_multiplier) {
+                    Some(native) => (native / spec.quantity_step).floor() * spec.quantity_step,
+                    None => Decimal::ZERO,
+                }
+            };
+            let quantity = (quantity / spec.quantity_step).floor() * spec.quantity_step;
+            if quantity < spec.minimum_quantity || quantity <= Decimal::ZERO {
+                let reason = format!("order quantity rounds below provider minimum {} using step {}", spec.minimum_quantity, spec.quantity_step);
+                record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_below_minimum_quantity", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                continue;
+            }
+            let side = match close_side {
+                Some(value) => value,
+                None => continue,
+            };
             match state.orders.find_one(doc! {
                 "owner_uid": owner_uid,
                 "client_order_id": &client_order_id
@@ -614,10 +746,10 @@ async fn dispatch_state_paced_decisions_for_owner(
                     continue;
                 }
             }
-            let protective_stop_price = decision.get_f64("protective_stop_price")
+            let protective_stop_price = if reduce_only { None } else { decision.get_f64("protective_stop_price")
                 .ok().and_then(|value| Decimal::from_str(&value.to_string()).ok())
                 .or_else(|| decision.get_str("protective_stop_price").ok()
-                    .and_then(|value| Decimal::from_str(value).ok()));
+                    .and_then(|value| Decimal::from_str(value).ok())) };
             let order = crate::broker_contract::NormalizedOrder {
                 client_order_id: client_order_id.clone(),
                 account_id: account_id.clone(),
@@ -628,7 +760,7 @@ async fn dispatch_state_paced_decisions_for_owner(
                 limit_price: None,
                 stop_price: None,
                 time_in_force: None,
-                reduce_only: false,
+                reduce_only,
             };
             let submission = BrokerOrderSubmission {
                 decision_id: decision_id.clone(),
@@ -638,6 +770,26 @@ async fn dispatch_state_paced_decisions_for_owner(
                 scanner_lease_owner: Some(worker_id.to_owned()),
                 scanner_lease_generation: Some(generation),
             };
+            if let Err(reason) = scanner_kill_switch_is_clear(state, owner_uid).await {
+                record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_kill_switch", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
+                    "skipped_kill_switch", &reason).await;
+                continue;
+            }
+            let lease_still_owned = scanner_lease_is_owned(
+                controls, owner_uid, generation, worker_id, chrono::Utc::now().timestamp_millis()
+            ).await.unwrap_or(false);
+            if !lease_still_owned {
+                let reason = "scanner lease lost immediately before broker submit".to_owned();
+                record_state_paced_execution(state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_lease_lost", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null).await;
+                record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
+                    "skipped_lease_lost", &reason).await;
+                return;
+            }
             let dispatched_at_ms = chrono::Utc::now().timestamp_millis();
             let response = crate::live_execution::dispatch_state_paced_order(
                 state.clone(), owner_uid.to_owned(), submission
