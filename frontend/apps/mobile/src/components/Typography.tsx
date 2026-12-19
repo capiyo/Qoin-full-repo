@@ -15,10 +15,10 @@ function familyFor(style: TextProps["style"] | TextInputProps["style"]) {
   return "DMSans_400Regular";
 }
 
-export const Text = forwardRef<NativeText, TextProps>(function FunspotText({ style, ...props }, ref) {
+export const Text = forwardRef<NativeText, TextProps>(function QoinText({ style, ...props }, ref) {
   return <NativeText ref={ref} {...props} style={[style, { fontFamily: familyFor(style) }]} />;
 });
 
-export const TextInput = forwardRef<NativeTextInput, TextInputProps>(function FunspotTextInput({ style, ...props }, ref) {
+export const TextInput = forwardRef<NativeTextInput, TextInputProps>(function QoinTextInput({ style, ...props }, ref) {
   return <NativeTextInput ref={ref} {...props} style={[style, { fontFamily: "DMSans_400Regular" }]} />;
 });
