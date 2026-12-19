@@ -1115,7 +1115,10 @@ fn decision_from_boundary(
             entry_trace: None,
             vector_trace: Some(adaptive.clone()),
             market_mechanics,
-            vector_state: adaptive_mechanics.clone(),
+            vector_state: persisted_engine_vector(
+                adaptive_mechanics.as_ref().or(Some(&adaptive)),
+                if adaptive_mechanics.is_some() { "feature_values" } else { "features" },
+            ),
             interaction_state: adaptive_mechanics.as_ref().map(|value| serde_json::json!({
                 "attention": value.get("attention"),
                 "learned_relationships": value.get("learned_relationships"),
@@ -1128,8 +1131,12 @@ fn decision_from_boundary(
                 "directional_contributions": value.get("directional_contributions"),
             })),
             warmup_complete: adaptive_mechanics.as_ref().and_then(|value| value.get("warmup_complete").and_then(serde_json::Value::as_bool)),
-            buy_probability: None,
-            sell_probability: None,
+            buy_probability: uncalibrated_pressure_share(
+                adaptive_mechanics.as_ref().or(Some(&adaptive)),
+            ).0,
+            sell_probability: uncalibrated_pressure_share(
+                adaptive_mechanics.as_ref().or(Some(&adaptive)),
+            ).1,
             decision_size: None,
             realized_next_window_direction: None,
             adaptive_mechanics,
@@ -1261,7 +1268,7 @@ fn decision_from_boundary(
         entry_trace: Some(trace),
         vector_trace: Some(vector_trace),
         market_mechanics,
-        vector_state: vector_trace.clone(),
+        vector_state: persisted_engine_vector(vector_trace.as_ref(), "features"),
         interaction_state: vector_trace.as_ref().map(|value| serde_json::json!({
             "attention": value.get("attention"),
             "attend": value.get("attend"),
@@ -1270,12 +1277,58 @@ fn decision_from_boundary(
         })),
         learned_live_contribution: Some(serde_json::to_value(&trace).map_err(|error| error.to_string())?),
         warmup_complete: Some(warmup_complete),
-        buy_probability: None,
-        sell_probability: None,
+        buy_probability: uncalibrated_pressure_share(vector_trace.as_ref()).0,
+        sell_probability: uncalibrated_pressure_share(vector_trace.as_ref()).1,
         decision_size: None,
         realized_next_window_direction: None,
         adaptive_mechanics,
     })
+}
+
+/// Convert engine-emitted unsigned directional pressure into a bounded
+/// pressure-share score. This is deliberately not a calibrated probability.
+fn uncalibrated_pressure_share(
+    engine_output: Option<&serde_json::Value>,
+) -> (Option<f64>, Option<f64>) {
+    let Some(output) = engine_output else { return (None, None) };
+    let pressure = output.get("directional_pressure").unwrap_or(output);
+    let (Some(buy), Some(sell)) = (
+        pressure.get("buy_pressure").and_then(serde_json::Value::as_u64),
+        pressure.get("sell_pressure").and_then(serde_json::Value::as_u64),
+    ) else { return (None, None) };
+    let total = u128::from(buy) + u128::from(sell);
+    if total == 0 { return (Some(0.5), Some(0.5)); }
+    let buy_share = buy as f64 / total as f64;
+    (Some(buy_share), Some(1.0 - buy_share))
+}
+
+/// Persist the exact variable set emitted by the engine. No padding or
+/// synthetic dimensions are added when a provider schema has fewer variables.
+fn persisted_engine_vector(
+    engine_output: Option<&serde_json::Value>,
+    values_key: &str,
+) -> Option<serde_json::Value> {
+    let output = engine_output?;
+    let names = output.get("feature_names")?.as_array()?;
+    let values = output.get(values_key).and_then(serde_json::Value::as_array);
+    let availability = output.get("availability").and_then(serde_json::Value::as_array);
+    let attended = output.get("attended_features").and_then(serde_json::Value::as_array);
+    let contributions = output.get("directional_contributions").and_then(serde_json::Value::as_array);
+    let variables = names.iter().enumerate().map(|(index, name)| {
+        serde_json::json!({
+            "index": index,
+            "name": name,
+            "value": values.and_then(|items| items.get(index)).cloned().unwrap_or(serde_json::Value::Null),
+            "available": availability.and_then(|items| items.get(index)).cloned(),
+            "attended_value": attended.and_then(|items| items.get(index)).cloned(),
+            "directional_contribution": contributions.and_then(|items| items.get(index)).cloned()
+        })
+    }).collect::<Vec<_>>();
+    Some(serde_json::json!({
+        "variable_count": variables.len(),
+        "variables": variables,
+        "engine_output": output
+    }))
 }
 
 /// Processes the source strictly in event-time order. At a boundary, the
