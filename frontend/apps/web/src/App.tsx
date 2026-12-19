@@ -408,7 +408,7 @@ function buildBacktestMechanicsFrames(result: QoinStatePacedBacktestResult & { e
     decision: {
       action:item.action, reason:item.reason || "Recorded adaptive backtest decision",
       decision_id:item.decision_event_id,
-      execution:replayExecutionForDecision(item.decision_event_id,fills,result.execution?.settlement_currency),
+      execution:replayExecutionForDecision(item.decision_event_id,fills,result.execution?.settlement_currency,item.action),
       score:item.score, market_mechanics:item.market_mechanics,
       engine_mechanics:(item.adaptive_mechanics || item.vector_trace || null) as QoinReplayFrame["decision"]["engine_mechanics"],
     },
