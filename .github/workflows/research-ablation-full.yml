@@ -6,6 +6,12 @@ on:
 permissions:
   contents: read
 
+env:
+  QOIN_LIVE_KILL_SWITCH_ENGAGED: "true"
+  QOIN_LIVE_EXECUTION_APPROVED: "false"
+  QOIN_LIVE_TRADING_CONFIRM: "false"
+  QOIN_TRADING_MODE: "paper"
+
 jobs:
   full-research:
     runs-on: ubuntu-latest
