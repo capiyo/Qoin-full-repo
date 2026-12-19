@@ -4618,6 +4618,25 @@ pub(crate) async fn ingest(
                                                                 })));
                                                             }
                                                         };
+                                                        if matches!(edge_state.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
+                                                            && previous_edge.as_ref().is_some_and(|previous|
+                                                                !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")) {
+                                                            if let Err(error) = learner.record_completed_edge(
+                                                                previous_edge.as_ref().unwrap().first_detectable_at_ms,
+                                                                previous_edge.as_ref().unwrap().first_mature_at_ms,
+                                                                event.ts_ms,
+                                                                previous_edge.as_ref().unwrap().maximum_strength,
+                                                                edge_state.decay_progression,
+                                                            ) {
+                                                                tracing::error!(error, instrument_id=%definition.instrument_id,
+                                                                    "causal temporal outcome calibration rejected edge completion");
+                                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                    "error":"temporal outcome calibration rejected edge completion",
+                                                                    "event_persisted":false,
+                                                                    "decision_generated":false
+                                                                })));
+                                                            }
+                                                        }
                                                         let edge_eligible = edge_state.execution_eligible(event.ts_ms);
                                                         market_mechanics_action = Some(if edge_eligible {
                                                             match decision.action.as_str() {
