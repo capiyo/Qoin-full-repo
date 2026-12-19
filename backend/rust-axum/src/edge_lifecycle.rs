@@ -11,6 +11,7 @@ const SCALE_NAMES: [&str; 3] = ["short", "developing", "long"];
 pub struct TemporalScaleLearner {
     pub name: String,
     pub observations: u64,
+    #[serde(default)]
     pub effective_horizon_windows: u64,
     pub strength_mean: f64,
     pub strength_m2: f64,
@@ -82,6 +83,7 @@ pub struct EdgeLifecycleState {
     pub generation: u64,
     pub relationship_fingerprint: String,
     pub direction: String,
+    #[serde(default)]
     pub originating_scale: String,
     pub lifecycle_status: String,
     pub first_detectable_at_ms: i64,
@@ -99,6 +101,7 @@ pub struct EdgeLifecycleState {
     pub estimated_remaining_validity_windows: u64,
     pub last_event_time_ms: i64,
     pub dominant_scale: String,
+    #[serde(default)]
     pub conflicting_scales: bool,
     pub scales: Vec<TemporalScaleLearner>,
     pub transitions: Vec<EdgeTransition>,
