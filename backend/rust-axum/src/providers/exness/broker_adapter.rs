@@ -98,6 +98,17 @@ impl ExnessBrokerAdapter {
         raw.as_i64().map(|number| if number > 10_000_000_000 { number } else { number.saturating_mul(1000) })
     }
 
+    fn open_position_payload(order:&NormalizedOrder, stop_loss:Decimal)->Value{
+        serde_json::json!({
+            "instrument":order.instrument_id,
+            "direction":match order.side{OrderSide::Buy=>"buy",OrderSide::Sell=>"sell"},
+            "volume":order.quantity.normalize().to_string(),
+            "order_type":"market",
+            "client_request_id":order.client_order_id,
+            "stop_loss_price":stop_loss.normalize().to_string()
+        })
+    }
+
     fn receipt(account_id: &str, client_order_id: &str, acknowledgement: &Value, status: &str)
         -> Result<BrokerOrderReceipt, ContractError>
     {
@@ -402,14 +413,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         let stop = protective_stop_price.ok_or_else(|| ContractError::InvalidOrder(
             "Exness opening market orders require an attached native stop-loss".into()
         ))?;
-        let body = serde_json::json!({
-            "instrument": order.instrument_id,
-            "direction": match order.side { OrderSide::Buy => "buy", OrderSide::Sell => "sell" },
-            "volume": order.quantity.normalize().to_string(),
-            "order_type": "market",
-            "client_request_id": order.client_order_id,
-            "stop_loss_price": stop.normalize().to_string()
-        });
+        let body=Self::open_position_payload(&order,stop);
         let acknowledgement = client.open_position(body, &order.client_order_id).await
             .map_err(|error| ContractError::ExistingOrder(format!(
                 "Exness order outcome requires reconciliation; do not resubmit {}: {error}", order.client_order_id
@@ -566,6 +570,21 @@ impl BrokerAdapter for ExnessBrokerAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_exness_market_payload_requires_native_stop_and_idempotency_key() {
+        let order=NormalizedOrder{
+            client_order_id:"qoin-exness-1".into(),account_id:"10001".into(),instrument_id:"EURUSD".into(),
+            side:OrderSide::Buy,order_type:OrderType::Market,quantity:Decimal::new(2,1),
+            limit_price:None,stop_price:None,time_in_force:Some("day".into()),reduce_only:false,
+        };
+        let payload=ExnessBrokerAdapter::open_position_payload(&order,Decimal::new(105,3));
+        assert_eq!(payload["instrument"],"EURUSD");
+        assert_eq!(payload["direction"],"buy");
+        assert_eq!(payload["volume"],"0.2");
+        assert_eq!(payload["client_request_id"],"qoin-exness-1");
+        assert_eq!(payload["stop_loss_price"],"0.105");
+    }
 
     #[test]
     fn decimal_mapping_preserves_negative_realized_pnl_and_tries_aliases() {
