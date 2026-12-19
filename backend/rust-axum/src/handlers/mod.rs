@@ -1159,7 +1159,7 @@ pub(crate) async fn get_algorithm_decision(
                 "current_version":"edge-map-v1"
             })));
         }
-        // The scanner and live Mechanics read the same owner-scoped immutable
+        // The scanner and live Mechanics read the same shared immutable
         // state_paced_decisions record. A caller may pin decision_id to prevent
         // a newer scanner window from silently replacing the vector on screen.
         let filter = authoritative_state_paced_decision_filter(
@@ -1188,7 +1188,7 @@ pub(crate) async fn get_algorithm_decision(
                 }
             }
             Ok(None) if query.decision_id.is_some() => (StatusCode::NOT_FOUND, Json(serde_json::json!({
-                "error":"the requested authoritative state-paced decision was not found for this owner and instrument",
+                "error":"the requested authoritative state-paced decision was not found for this instrument",
                 "decision_id":query.decision_id
             }))),
             Ok(None) => (StatusCode::OK, Json(serde_json::json!({
