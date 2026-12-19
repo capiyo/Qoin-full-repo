@@ -4773,6 +4773,7 @@ pub(crate) async fn ingest(
                                                                                     "decay_progression": edge_state.decay_progression,
                                                                                     "estimated_remaining_validity_windows": edge_state.estimated_remaining_validity_windows as i64,
                                                                                     "dominant_scale": &edge_state.dominant_scale,
+                                                                                    "conflicting_scales": edge_state.conflicting_scales,
                                                                                     "scales": mongodb::bson::to_bson(&edge_state.scales).unwrap_or(mongodb::bson::Bson::Null),
                                                                                     "transitions": mongodb::bson::to_bson(&edge_state.transitions).unwrap_or(mongodb::bson::Bson::Null),
                                                                                     "decision_eligible_at_ms": mongodb::bson::to_bson(&edge_state.decision_eligible_at_ms).unwrap_or(mongodb::bson::Bson::Null),
