@@ -203,6 +203,13 @@ impl AlpacaBrokerAdapter {
         &self, owner_uid: &str, account_id: &str, client_order_id: &str, operation_type: &str,
     ) -> Result<(), ContractError> {
         let operations = self.database.collection::<Document>("broker_operations");
+        operations.create_index(
+            mongodb::IndexModel::builder()
+                .keys(doc! { "owner_uid":1,"broker_id":1,"account_id":1,"idempotency_key":1 })
+                .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                .build(),
+            None,
+        ).await.map_err(|_|ContractError::Broker("Alpaca operation idempotency index is unavailable; trading is blocked".into()))?;
         if operations.find_one(doc! {
             "owner_uid":owner_uid,"broker_id":"alpaca","account_id":account_id,
             "idempotency_key":client_order_id
