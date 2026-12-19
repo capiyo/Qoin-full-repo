@@ -1106,7 +1106,8 @@ fn authoritative_state_paced_decision_filter(
     // Shared market-engine record: execution ownership is stored per attempt.
     let mut filter = doc! {
         "symbol": symbol,
-        "strategy_key": "qoin-vector-baseline"
+        "strategy_key": "qoin-vector-baseline",
+        "model_version": crate::state_paced::DEFAULT_MODEL_VERSION
     };
     if let Some(venue) = venue.filter(|value| !value.trim().is_empty()) {
         filter.insert("venue", venue);
@@ -1297,6 +1298,7 @@ mod decision_execution_attempt_view_tests {
         assert_eq!(filter.get_str("symbol").unwrap(), "BTCUSDT");
         assert_eq!(filter.get_str("venue").unwrap(), "binance_usdm");
         assert_eq!(filter.get_str("strategy_key").unwrap(), "qoin-vector-baseline");
+        assert_eq!(filter.get_str("model_version").unwrap(), crate::state_paced::DEFAULT_MODEL_VERSION);
         assert_eq!(filter.get_str("decision_id").unwrap(), "decision-42");
     }
 
