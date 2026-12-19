@@ -44,7 +44,7 @@ The Live Trading panel shows provider/account connection state, environment, sca
 
 ## 10. Retired terminal integration
 
-Known references were removed from workflow configuration, UI, credential/OAuth copy, mobile mappings, research docs, broker-neutral docs and this decisions file. The checklist title is neutral so it does not self-match. A dedicated push workflow runs a case-insensitive `git grep` over all tracked text files. The current run is queued; the ledger leaves this item unchecked until that grep-only workflow reports success. Historical commit messages are outside the current tracked-tree search.
+Known references were removed from workflow configuration, UI, credential/OAuth copy, mobile mappings, research docs, broker-neutral docs and this decisions file. The checklist title is neutral so it does not self-match. A dedicated push workflow runs case-insensitive `git grep` over tracked text contents and `git ls-files` over every tracked path. The current run is queued; the ledger leaves this item unchecked until that grep-only workflow reports success. Historical commit messages are outside the current tracked-tree search.
 
 ## 11. Tests, configuration and documentation
 
