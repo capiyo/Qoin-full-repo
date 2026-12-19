@@ -1517,11 +1517,8 @@ async fn connect_alpaca_credentials(
     if !payload.account_id.trim().is_empty() && payload.account_id != account_id {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Alpaca API key does not belong to the supplied account ID"})));
     }
-    let status = account.get("status").and_then(Value::as_str).unwrap_or_default();
-    let trading_blocked = account.get("trading_blocked").and_then(Value::as_bool).unwrap_or(true);
-    let account_blocked = account.get("account_blocked").and_then(Value::as_bool).unwrap_or(true);
-    if status != "ACTIVE" || trading_blocked || account_blocked {
-        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Alpaca account is not active and enabled for trading"})));
+    if let Err(error)=crate::broker_credentials::validate_provider_account_snapshot("alpaca",&account_id,&account) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":error})));
     }
     let fingerprint = hex::encode(Sha256::digest(payload.api_key.as_bytes()));
     let connections = state.database.collection::<mongodb::bson::Document>("broker_connections");
@@ -1654,8 +1651,8 @@ async fn connect_binance_usdm_credentials(
         Ok(value) => value,
         Err(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Binance returned an invalid USD-M account snapshot"}))),
     };
-    if account.get("canTrade").and_then(Value::as_bool) != Some(true) {
-        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Binance USD-M API key does not have futures trading permission"})));
+    if let Err(error)=crate::broker_credentials::validate_provider_account_snapshot("binance_usdm",&payload.account_id,&account) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":error})));
     }
     let account_id = payload.account_id.clone();
     let fingerprint = hex::encode(Sha256::digest(payload.api_key.as_bytes()));
@@ -1764,6 +1761,9 @@ pub(crate) async fn connect_exness_credentials(
             return(StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"Exness rejected the credentials or account access; check API scopes and assigned Gateway host"})));
         }
     };
+    if let Err(error)=crate::broker_credentials::validate_provider_account_snapshot("exness",&account_id,&account) {
+        return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":error})));
+    }
     let instruments=match client.get_instruments().await{
         Ok(value)=>value,Err(error)=>{
             tracing::warn!(error=%error,owner_uid=%owner_uid,"Exness instrument validation failed");
