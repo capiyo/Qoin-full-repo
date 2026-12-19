@@ -3397,3 +3397,39 @@ mod standard_risk_ratio_tests {
         assert_eq!(metrics.calmar_ratio,None);
     }
 }
+
+#[cfg(test)]
+mod standard_risk_adjusted_metric_tests {
+    use super::{replay_statistics, ReplayEquityPoint};
+
+    #[test]
+    fn calmar_is_compounded_annual_return_divided_by_fractional_max_drawdown() {
+        const YEAR_MS:i64=365*24*60*60*1_000;
+        let curve=vec![
+            ReplayEquityPoint{ts_ms:1_000,equity:100.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1_000+YEAR_MS/3,equity:110.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1_000+2*YEAR_MS/3,equity:100.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1_000+YEAR_MS,equity:121.0,mark_price:1.0,exposure_pct:0.0},
+        ];
+        let metrics=replay_statistics(&curve,&[],100.0);
+        let cagr=121.0_f64/100.0-1.0;
+        let drawdown=1.0-100.0/110.0;
+        assert!((metrics.calmar_ratio.unwrap()-cagr/drawdown).abs()<1e-10);
+    }
+
+    #[test]
+    fn sortino_uses_zero_target_downside_deviation_in_event_time() {
+        const YEAR_MS:i64=365*24*60*60*1_000;
+        let curve=vec![
+            ReplayEquityPoint{ts_ms:1_000,equity:100.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1_000+YEAR_MS/3,equity:110.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1_000+2*YEAR_MS/3,equity:100.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1_000+YEAR_MS,equity:121.0,mark_price:1.0,exposure_pct:0.0},
+        ];
+        let metrics=replay_statistics(&curve,&[],100.0);
+        let drift=0.10+(100.0/110.0-1.0)+0.21;
+        let downside=(100.0/110.0-1.0).powi(2);
+        let expected=drift/downside.sqrt();
+        assert!((metrics.sortino_ratio.unwrap()-expected).abs()<1e-9);
+    }
+}
