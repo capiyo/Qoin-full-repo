@@ -1847,10 +1847,6 @@ export async function getQoinBacktestRunSummary(runId:string):Promise<Record<str
  return authenticatedQoinRequest("/api/v1/backtest/runs/"+encodeURIComponent(runId)+"/summary");
 }
 
-export type QoinWalkForwardConfig = {
- from_ms:number;to_ms:number;train_ms:number;evaluate_ms:number;step_ms:number;
- holdout_ms:number;folds:number;carry_state:boolean;
-};
 export async function runQoinBacktestFeeSweep(input:{
  provider:string;request:Record<string,unknown>;config:{thresholds:number[];max_trials:number};
  holdout_start_ms:number;session_id?:string;
