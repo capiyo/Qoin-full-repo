@@ -14,7 +14,7 @@ Verified on `master`:
 - V2 set-theoretic attention, market-space attribution, and relationship ledger.
 - Domain-neutral core, portfolio research, algorithm runtime, derivatives, and insurance crates.
 - Firebase identity verification, server-side broker environment configuration, broker contracts/catalogue, paper sessions, operating cycles, and backtesting.
-- Web, React Native, and desktop application structure; Archive/Explore, mechanics, and Funspot-parity styling.
+- Web, React Native, and desktop application structure; Archive/Explore, mechanics, and Qoin-parity styling.
 - Axum route/model/handler organization and Drogon gateway separation.
 - MongoDB persistence, Docker Compose configuration, and CI workflow definitions.
 
@@ -26,7 +26,7 @@ The repository's listed historical refs were compared with `master`, including:
 - JEPA retirement and old research branches: `chore/remove-jepa-from-v2`, `chore/remove-jepa-repository-wide`, `version-2-jepa-axum-integration`, `version-2-jepa-world-model`, `research-loss-optimization`.
 - Vector, market-space, and multi-market branches: `feat/mongodb-edge-strategy-map`, `feat/multi-horizon-research-engine`, `feat/shared-market-vector-space`, `feat/unified-multimarket-vector-platform`, `feature/functional-multimarket-confluence`, `feature/axon-historical-vector-snapshots`, `version-1-loss-optimization`, `version-1-vector-baseline`, `version-2-set-theoretic-attention`.
 - Backend/auth/broker/integration branches: `feat/dynamic-broker-registry`, `feat/firebase-users-env-broker-auth`, `qoin/backend-completion`, `qoin/backend-completion-auth`, `qoin/backend-completion-brokers`, `qoin/backend-completion-integrated`, `qoin/backend-vector-alignment-fix`, `qoin/full-integration-rework`, `qoin/full-integration-rework-paper`, `qoin/integration-chain`, `qoin/integration-completion`, `qoin/live-market-feeds-default-on`, `qoin-hardening`, `hardening/research-safety-gates`, `refactor/deterministic-engine-auditability`.
-- UI/product/adjacent suites: `feat/exchange-market-selection-ui`, `feat/funspot-inspired-archive-feed-portfolio-ui`, `feat/qoin-auth-engine-card-display`, `feat/qoin-funspot-blue-archive-explore`, `qoin-archive-explore-vector-ui`, `qoin-equal-broker-routing-policy`, `qoin/frontend-completion`, `qoin/funspot-exact-ui`, `qoin/derivatives-suite`, `qoin/insurance-suite`.
+- UI/product/adjacent suites: `feat/exchange-market-selection-ui`, `feat/qoin-inspired-archive-feed-portfolio-ui`, `feat/qoin-auth-engine-card-display`, `feat/qoin-qoin-blue-archive-explore`, `qoin-archive-explore-vector-ui`, `qoin-equal-broker-routing-policy`, `qoin/frontend-completion`, `qoin/qoin-exact-ui`, `qoin/derivatives-suite`, `qoin/insurance-suite`.
 - `main` was also compared; it is divergent and substantially behind the current `master` history. Do not merge it wholesale.
 
 ## Spot-check evidence
@@ -37,7 +37,7 @@ The following source files are byte-identical between `master` and their histori
 - `backend/rust-axum/crates/qoin-derivatives/src/lib.rs` from `qoin/derivatives-suite`.
 - `backend/rust-axum/src/broker_env.rs` from `feat/firebase-users-env-broker-auth`.
 - `backend/rust-axum/crates/qoin-set-theoretic-attention/src/lib.rs` from `version-2-set-theoretic-attention`.
-- `frontend/apps/web/src/funspot-parity.css` from `qoin/funspot-exact-ui`.
+- `frontend/apps/web/src/qoin-parity.css` from `qoin/qoin-exact-ui`.
 
 Other sampled files differ because `master` contains later, larger implementations; examples include the mobile Archive/Explore screen, multi-horizon engine, confluence/features modules, and Axon historical-vector bridge. Those newer master copies are authoritative; the older branch copies are not replacements.
 
