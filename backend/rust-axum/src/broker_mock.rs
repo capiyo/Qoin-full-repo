@@ -356,4 +356,44 @@ mod tests {
             adapter.as_ref(), "another-owner", "demo-account", "mock-client-order-001",
         ).await.is_ok_and(|result| result.is_none()));
     }
+    #[tokio::test]
+    async fn two_neutral_accounts_on_different_mock_providers_receive_their_own_orders() {
+        let registry = mock_registry().expect("mock registry");
+        let equity = registry.resolve("interactive_brokers_mock").expect("equity mock");
+        let forex = registry.resolve("oanda_mock").expect("forex mock");
+        let equity_order = NormalizedOrder {
+            client_order_id: "multi-provider-equity-001".into(),
+            account_id: "equity-account".into(),
+            instrument_id: "NASDAQ:AAPL".into(),
+            side: crate::broker_contract::OrderSide::Buy,
+            order_type: crate::broker_contract::OrderType::Market,
+            quantity: Decimal::ONE,
+            limit_price: None,
+            stop_price: None,
+            time_in_force: None,
+            reduce_only: false,
+        };
+        let forex_order = NormalizedOrder {
+            client_order_id: "multi-provider-forex-001".into(),
+            account_id: "forex-account".into(),
+            instrument_id: "FX:EURUSD".into(),
+            side: crate::broker_contract::OrderSide::Sell,
+            order_type: crate::broker_contract::OrderType::Market,
+            quantity: Decimal::from(1_000),
+            limit_price: None,
+            stop_price: None,
+            time_in_force: None,
+            reduce_only: false,
+        };
+        let equity_receipt = equity.submit_order("owner-a", equity_order.clone(), None).await.expect("equity mock submit");
+        let forex_receipt = forex.submit_order("owner-a", forex_order.clone(), None).await.expect("forex mock submit");
+        assert_eq!(equity_receipt.broker_id, "interactive_brokers_mock");
+        assert_eq!(equity_receipt.account_id, "equity-account");
+        assert_eq!(equity_receipt.client_order_id, equity_order.client_order_id);
+        assert_eq!(forex_receipt.broker_id, "oanda_mock");
+        assert_eq!(forex_receipt.account_id, "forex-account");
+        assert_eq!(forex_receipt.client_order_id, forex_order.client_order_id);
+        assert_ne!(equity_receipt.broker_order_id, forex_receipt.broker_order_id);
+    }
+
 }
