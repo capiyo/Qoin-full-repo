@@ -4817,13 +4817,19 @@ pub(crate) async fn ingest(
                                                                                 (Some(_), Some(_)) | (None, Some(_)) => "late",
                                                                                 (None, None) => "unpromoted",
                                                                             };
+                                                                            let mut outcome_fields = doc! {
+                                                                                "outcome": outcome,
+                                                                                "outcome_available_at_ms": event.ts_ms,
+                                                                                "calibration_version": "qoin-temporal-calibration-v1",
+                                                                            };
+                                                                            if edge_state.superseded_transition.is_some() {
+                                                                                outcome_fields.insert("lifecycle_status", "INVALIDATED");
+                                                                                outcome_fields.insert("invalidated_at_ms", event.ts_ms);
+                                                                                outcome_fields.insert("decay_progression", 1.0_f64);
+                                                                            }
                                                                             if let Err(error) = edge_observations.update_one(
                                                                                 doc! { "edge_id": &previous.edge_id, "event_time_ms": previous.last_event_time_ms },
-                                                                                doc! { "$set": {
-                                                                                    "outcome": outcome,
-                                                                                    "outcome_available_at_ms": event.ts_ms,
-                                                                                    "calibration_version": "qoin-temporal-calibration-v1",
-                                                                                }},
+                                                                                doc! { "$set": outcome_fields },
                                                                                 None,
                                                                             ).await {
                                                                                 tracing::error!(error=%error, edge_id=%previous.edge_id,
