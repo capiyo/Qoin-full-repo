@@ -355,7 +355,8 @@ export type QoinAdaptiveTemporalEvent = {
 };
 export type QoinEdgeLifecycleObservation = {
   edge_id: string | null; generation: number | null; instrument_id: string | null; venue_id: string | null;
-  event_time_ms: number | null; direction: string | null; originating_scale?: string | null; lifecycle_status: string | null;
+  event_time_ms: number | null; data_availability_status?: string | null; missed_observation_windows?: number | null;
+  direction: string | null; originating_scale?: string | null; lifecycle_status: string | null;
   strength: number | null; maximum_strength: number | null; maturity: number | null;
   decay_progression: number | null; estimated_remaining_validity_windows: number | null;
   dominant_scale: string | null; conflicting_scales?: boolean | null; scales: QoinEdgeScaleLearner[] | null;
