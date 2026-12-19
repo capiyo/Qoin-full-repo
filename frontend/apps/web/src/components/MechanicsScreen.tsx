@@ -666,10 +666,14 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       setExecutionAttempts([]);
       return () => { active = false; };
     }
-    getQoinDecisionExecutionAttempts(visibleDecision.decision_id)
-      .then(response => { if (active) setExecutionAttempts(response.items ?? []); })
-      .catch(() => { if (active) setExecutionAttempts([]); });
-    return () => { active = false; };
+    const loadExecutionAttempts = () => {
+      getQoinDecisionExecutionAttempts(visibleDecision.decision_id!)
+        .then(response => { if (active) setExecutionAttempts(response.items ?? []); })
+        .catch(() => { if (active) setExecutionAttempts([]); });
+    };
+    loadExecutionAttempts();
+    const timer = window.setInterval(loadExecutionAttempts, 5000);
+    return () => { active = false; window.clearInterval(timer); };
   }, [historicalReplay, visibleDecision?.decision_id]);
   const replayExecution = replayFrame?.decision.execution ?? null;
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
