@@ -571,12 +571,12 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     });
     if(!walkConfig){setWalkForwardError("The selected range cannot contain the configured training, evaluation, folds and separate hold-out windows.");return}
     const runId=globalThis.crypto?.randomUUID?.()||("wf-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2));
-    setWalkForwardRunId(runId);setWalkForwardStatus({run_id:runId,status:"running",progress:{completed_folds:0,total_folds:folds,phase:"in_sample"}});
+    setWalkForwardRunId(runId);setWalkForwardStatus({run_id:runId,status:"running",progress:{completed_folds:0,total_folds:walkConfig.folds,phase:"in_sample"}});
     setWalkForwardError("");setWalkForwardBusy(true);
     void startQoinBacktestWalkForward({run_id:runId,provider:sessionRequest.provider,request:sessionRequest.request,
       config:walkConfig,
       session_id:session?.session_id}).then(value=>{
-        setWalkForwardStatus({run_id:value.run_id,status:"completed",progress:{completed_folds:folds,total_folds:folds,phase:"completed"},result:value.result});
+        setWalkForwardStatus({run_id:value.run_id,status:"completed",progress:{completed_folds:folds,total_folds:walkConfig.folds,phase:"completed"},result:value.result});
       }).catch(error=>setWalkForwardError(error instanceof Error?error.message:"Walk-forward validation failed."))
       .finally(()=>setWalkForwardBusy(false));
   };
