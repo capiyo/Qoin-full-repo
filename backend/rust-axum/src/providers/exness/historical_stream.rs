@@ -439,6 +439,9 @@ pub(crate) async fn run_exness_state_paced_backtest(
         Ok(events) => events,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
     };
+    if let Err(error) = crate::state_paced_backtest::annotate_realized_next_window_direction(&mut result.decisions, &    market_events, state_paced_config.window_ms) {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error})));
+    }
     let mut replay_events = Vec::with_capacity(market_events.len());
     for event in market_events {
         replay_events.push(crate::backtest_execution::ReplayEvent {

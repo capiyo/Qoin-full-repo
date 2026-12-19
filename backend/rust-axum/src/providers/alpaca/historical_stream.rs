@@ -252,6 +252,9 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         Ok(events) => events,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
     };
+    if let Err(error) = crate::state_paced_backtest::annotate_realized_next_window_direction(&mut result.decisions, &    captured_events, config.window_ms) {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error})));
+    }
     let replay_events = captured_events.into_iter().map(|event| crate::backtest_execution::ReplayEvent {
         event_id:event.event_id, venue:event.venue, symbol:event.symbol,
         event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
