@@ -56,7 +56,11 @@ pub(crate) fn augment_run_metrics(
   "trade_count":execution.trade_count,"net_pnl":execution.net_pnl,
   "turnover":execution.turnover_quote,"average_exposure_pct":execution.average_exposure_pct
  }));
- let holding_time=matched_holding_time_ms(&execution.fills);\n let diagnostics=json!({
+ let holding_time=matched_holding_time_ms(&execution.fills);\n
+ let calibration=calibration_metrics(decisions);
+ let agreement=learned_live_agreement(decisions);
+ let regimes=volatility_regime_counts(decisions);
+ let diagnostics=json!({
   "sortino_ratio":execution.sortino_ratio,"calmar_ratio":execution.calmar_ratio,
   "average_win":average_win,"average_loss":average_loss,
   "expectancy_per_exit_order":execution.expectancy_per_exit_order,
@@ -65,7 +69,7 @@ pub(crate) fn augment_run_metrics(
   "turnover":execution.turnover_quote,"cost_share_of_gross_pnl_pct":cost_share,
   "gross_pnl_before_execution_costs_and_funding":gross_pnl,
   "longest_drawdown_duration_ms":longest_drawdown_ms,
-  "per_symbol":per_symbol,"per_regime":{},
+  "per_symbol":per_symbol,"per_regime":regimes,
   "equity_series":equity_series,"drawdown_series":drawdown_series,
   "bootstrap":{
    "return_ci_95_pct":bootstrap.return_ci_95_pct,
@@ -73,11 +77,12 @@ pub(crate) fn augment_run_metrics(
    "win_rate_ci_95_pct":bootstrap.win_rate_ci_95_pct,
    "iterations":bootstrap.iterations,"block_length":bootstrap.block_length,"seed":bootstrap.seed
   },
-  "calibration_bins":[],"brier_score":null,
-  "calibration_status":"unavailable: provider decision records do not expose calibrated outcome probabilities",
+  "calibration_bins":calibration.0,"brier_score":calibration.1,
+  "calibration_status":if calibration.2>0{"computed from stored probabilities and next-window labels"}else{"unavailable: no decisions have both calibrated probabilities and realized next-window direction"},
   "signal_counts":signal_counts,"signals_per_hour":frequency,
-  "learned_live_relationship_agreement":null,
-  "relationship_agreement_status":"unavailable: decision payload does not retain a comparable learned/live agreement label",
+  "learned_live_relationship_agreement":agreement.0,
+  "learned_live_agreement_observations":agreement.1,
+  "relationship_agreement_status":if agreement.1>0{"computed from persisted learned/live score signs"}else{"unavailable: no comparable learned/live score pairs in this run"},
  });
  if let Some(object)=run.aggregate_metrics.as_object_mut(){object.insert("diagnostics".into(),diagnostics);}
 }
@@ -133,4 +138,62 @@ fn matched_holding_time_ms(fills:&[crate::backtest::ReplayFill])->Option<f64>{
  let weight: f64=durations.iter().sum::<f64>();
  let quantity: f64=durations.iter().map(|_|1.0).sum();
  (quantity>0.0).then_some(weight/quantity)
+}
+
+/// Calibration uses only engine probabilities and labels persisted on the
+/// decision after its next evaluation window completed. No score-to-probability
+/// conversion is performed here.
+fn calibration_metrics(decisions:&[StatePacedBacktestDecision])->(Vec<serde_json::Value>,Option<f64>,usize){
+ let mut bins=vec![(0usize,0.0f64,0usize);10];let mut squared=0.0;let mut count=0usize;
+ for decision in decisions{
+  let (Some(buy),Some(sell),Some(direction))=(decision.buy_probability,decision.sell_probability,decision.realized_next_window_direction.as_deref()) else{continue};
+  if !buy.is_finite()||!sell.is_finite()||!(0.0..=1.0).contains(&buy)||!(0.0..=1.0).contains(&sell)||!matches!(direction,"up"|"down"){continue}
+  let y_buy=if direction=="up"{1.0}else{0.0};let y_sell=1.0-y_buy;
+  squared+=(buy-y_buy).powi(2)+(sell-y_sell).powi(2);count+=1;
+  let index=((buy*10.0).floor() as usize).min(9);bins[index].0+=1;bins[index].1+=buy;bins[index].2+=y_buy as usize;
+ }
+ let output=bins.into_iter().enumerate().filter_map(|(index,(n,sum,positive))|(n>0).then_some(json!({
+  "bin":index,"lower":index as f64/10.0,"upper":(index+1) as f64/10.0,
+  "count":n,"mean_predicted_buy":sum/n as f64,"observed_buy_rate":positive as f64/n as f64
+ }))).collect();
+ (output,(count>0).then_some(squared/(2.0*count as f64)),count)
+}
+fn learned_live_agreement(decisions:&[StatePacedBacktestDecision])->(Option<f64>,usize){
+ let mut comparable=0usize;let mut matched=0usize;
+ for trace in decisions.iter().filter_map(|d|d.entry_trace.as_ref()){
+  if !trace.learned_score.is_finite()||!trace.live_score.is_finite(){continue}
+  comparable+=1;
+  let learned=trace.learned_score.total_cmp(&0.0);let live=trace.live_score.total_cmp(&0.0);
+  if learned==live{matched+=1}
+ }
+ ( (comparable>0).then_some(matched as f64/comparable as f64),comparable )
+}
+fn volatility_regime_counts(decisions:&[StatePacedBacktestDecision])->serde_json::Value{
+ let mut values=decisions.iter().filter_map(|decision|{
+  let state=decision.vector_state.as_ref()?;
+  let names=state.get("feature_names")?.as_array()?;
+  let data=state.get("feature_values")?.as_array()?;
+  names.iter().zip(data).find_map(|(name,value)|{
+   let key=name.as_str()?.to_ascii_lowercase();
+   (key.contains("volatility")||key=="volatility").then(||value.as_f64()).flatten()
+    .filter(|number|number.is_finite()&&*number>=0.0)
+  })
+ }).collect::<Vec<_>>();
+ if values.is_empty(){return json!({"status":"unavailable","reason":"no persisted volatility feature values"})}
+ values.sort_by(f64::total_cmp);
+ let low=values[(values.len()-1)/3];let high=values[((values.len()-1)*2)/3];
+ let mut counts=std::collections::BTreeMap::<&str,usize>::new();
+ for decision in decisions{
+  let Some(state)=decision.vector_state.as_ref() else{continue};
+  let (Some(names),Some(data))=(state.get("feature_names").and_then(|v|v.as_array()),state.get("feature_values").and_then(|v|v.as_array())) else{continue};
+  let volatility=names.iter().zip(data).find_map(|(name,value)|{
+   let key=name.as_str()?.to_ascii_lowercase();
+   (key.contains("volatility")||key=="volatility").then(||value.as_f64()).flatten()
+  });
+  if let Some(value)=volatility.filter(|v|v.is_finite()&&*v>=0.0){
+   let label=if value<=low{"low_volatility"}else if value<=high{"mid_volatility"}else{"high_volatility"};
+   *counts.entry(label).or_default()+=1;
+  }
+ }
+ json!({"method":"in_run_volatility_terciles","low_upper":low,"mid_upper":high,"decision_counts":counts})
 }
