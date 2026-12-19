@@ -246,7 +246,9 @@ async fn run_provider_payload(
  let object=request.as_object_mut().ok_or("provider request must be an object")?;
  object.insert("from_ms".into(),serde_json::Value::from(from_ms));
  object.insert("to_ms".into(),serde_json::Value::from(to_ms));
- let response=crate::providers::dispatch_backtest_provider(state,headers,provider,request).await;
+ let mut replay_headers=headers;
+ replay_headers.insert("x-qoin-backtest-persist-fills",axum::http::HeaderValue::from_static("true"));
+ let response=crate::providers::dispatch_backtest_provider(state,replay_headers,provider,request).await;
  let status=response.status();
  let body=axum::body::to_bytes(response.into_body(),32*1024*1024).await
   .map_err(|e|format!("provider replay response read failed: {e}"))?;
