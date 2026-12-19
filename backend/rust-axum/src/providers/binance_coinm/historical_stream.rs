@@ -796,3 +796,53 @@ mod funding_query_tests {
         assert_eq!(values.get("limit").map(String::as_str), Some("1000"));
     }
 }
+
+
+#[cfg(test)]
+mod decimal_adapter_regression_tests {
+    use crate::backtest_execution::{
+        simulate_provider_execution, ExecutionAssumptions, ExecutionContractModel,
+        ExecutionIntent, ExecutionWindow, RemainderPolicy,
+    };
+    use crate::broker_contract::{AssetClass, QuantityUnit, OrderSide};
+    use rust_decimal::Decimal;
+
+    #[test]
+    fn binance_coinm_inverse_fill_fee_and_stop_out_are_settlement_coin_denominated() {
+        let instrument = crate::broker_contract::InstrumentSpec {
+            instrument_id: "binance_coinm:BTCUSD_PERP".into(), broker_id: "binance_coinm".into(),
+            venue_id: "binance_coinm".into(), broker_symbol: "BTCUSD_PERP".into(),
+            asset_class: AssetClass::Crypto, base_currency: Some("BTC".into()),
+            quote_currency: "USD".into(), settlement_currency: "BTC".into(),
+            quantity_unit: QuantityUnit::Contracts, contract_multiplier: Decimal::from(100),
+            tick_size: Decimal::ONE, quantity_step: Decimal::ONE,
+            minimum_quantity: Decimal::ONE, minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+        };
+        let assumptions = ExecutionAssumptions {
+            maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),
+            spread_bps: Decimal::ZERO, slippage_bps: Decimal::ZERO, latency_ms: 0,
+            max_participation: Decimal::ONE, leverage: Decimal::from(100),
+            maintenance_margin_rate: Decimal::new(5, 3),
+            stop_out_equity_to_margin: Decimal::ONE,
+            contract_model: ExecutionContractModel::Inverse,
+            remainder_policy: RemainderPolicy::Cancel, allow_fractional_equity_shares: false,
+            allow_short: true, account_currency: "BTC".into(), calendar_id: "Binance COIN-M 24/7 UTC".into(),
+        };
+        let result = simulate_provider_execution(&instrument, assumptions, Decimal::new(1, 2),
+            &[ExecutionIntent { decision_id: "coinm-known-fill".into(), decision_ts_ms: 1_000,
+                side: OrderSide::Buy, quantity: Decimal::ONE }],
+            &[
+                ExecutionWindow { ts_ms: 2_000, open: Decimal::from(10_000), close: Decimal::from(10_000),
+                    volume: Decimal::from(10), session_open: true },
+                ExecutionWindow { ts_ms: 3_000, open: Decimal::from(1_000), close: Decimal::from(1_000),
+                    volume: Decimal::from(10), session_open: true },
+            ]).unwrap();
+        assert_eq!(result.fills[0].price, Decimal::from(10_000));
+        assert_eq!(result.fills[0].quantity, Decimal::ONE);
+        assert_eq!(result.fills[0].fee, Decimal::new(1, 5));
+        assert!(result.stopped_out);
+        assert!(result.fills.iter().any(|fill| fill.forced_liquidation));
+        assert_eq!(result.assumptions.account_currency, "BTC");
+    }
+}
