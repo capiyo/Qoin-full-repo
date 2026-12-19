@@ -152,15 +152,13 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
 function historicalProviderId(provider: string, venue: string): string {
   const id=provider.trim().toLowerCase();
   const venueId=venue.trim().toLowerCase();
-  if(id.startsWith("mt5_")) return id;
   if(id.includes("exness")) return "exness_public_tick_history";
   if(id.includes("binance")) return "binance_usdm";
-  if(["fxpesa","hfm","xm","fxtm"].includes(venueId)) return "mt5_"+venueId;
   return id;
 }
 function historicalDataMode(provider: string, venue: string): "trade_level"|"proxy" {
   const id=historicalProviderId(provider,venue);
-  return id==="exness_public_tick_history"||id.startsWith("mt5_")?"proxy":"trade_level";
+  return id==="exness_public_tick_history"?"proxy":"trade_level";
 }
 
 function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onRequireAuth }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; authenticated: boolean; onRequireAuth: () => void }) {
@@ -222,11 +220,7 @@ const MOBILE_BROKER_DIRECTORY = [
   {id:"ic_markets",name:"IC Markets",kind:"Forex broker",status:"cTrader API route · Qoin adapter pending",selectable:true},
   {id:"forex_com",name:"FOREX.com",kind:"Forex broker",status:"REST API · regional eligibility pending",selectable:true},
   {id:"cmc_markets",name:"CMC Markets",kind:"Forex broker",status:"API access and Qoin adapter pending",selectable:true},
-  {id:"hfm",name:"HFM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"No account minimum stated for Cent/Premium; payment rail unconfirmed",fundingStatus:"payment_minimum_unconfirmed"},
-  {id:"xm",name:"XM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"$5 (published estimate)",fundingStatus:"above_kes_200_target"},
   {id:"exness",name:"Exness",kind:"Forex broker",status:"Native signed market-data API · order execution disabled",selectable:true,minimumDeposit:"$10 (published estimate)",fundingStatus:"above_kes_200_target"},
-  {id:"fxpesa",name:"FXPesa",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"Around $10 (published estimate)",fundingStatus:"above_kes_200_target"},
-  {id:"fxtm",name:"FXTM",kind:"Forex broker",status:"Shared MT5 bridge adapter · account setup required",selectable:true,minimumDeposit:"$30 (published estimate)",fundingStatus:"above_kes_200_target"},
 ] as const;
 
 function MobileBrokerCollectionPanel() {
