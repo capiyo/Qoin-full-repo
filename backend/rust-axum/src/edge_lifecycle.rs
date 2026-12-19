@@ -97,6 +97,10 @@ pub struct EdgeLifecycleState {
     pub dominant_scale: String,
     pub scales: Vec<TemporalScaleLearner>,
     pub transitions: Vec<EdgeTransition>,
+    #[serde(default)]
+    pub supersedes_edge_id: Option<String>,
+    #[serde(default)]
+    pub superseded_transition: Option<EdgeTransition>,
 }
 
 impl EdgeLifecycleState {
@@ -120,6 +124,8 @@ impl EdgeLifecycleState {
             scales: SCALE_NAMES.iter().map(|name| TemporalScaleLearner::new(name)).collect(),
             transitions: vec![EdgeTransition { from: "NONE".into(), to: "DETECTED".into(),
                 event_time_ms: snapshot.event_time_cutoff_ms, reason: "first causal observation for this edge generation".into() }],
+            supersedes_edge_id: None,
+            superseded_transition: None,
         }
     }
 
@@ -241,11 +247,28 @@ pub fn advance_edge(
             && state.relationship_fingerprint == fingerprint
             && state.schema_fingerprint == decision.schema_fingerprint => Ok(state),
         previous => {
-            let generation = previous.map(|state| state.generation.saturating_add(1)).unwrap_or(1);
+            let generation = previous.as_ref().map(|state| state.generation.saturating_add(1)).unwrap_or(1);
             let direction = if matches!(decision.action.as_str(), "buy" | "sell") {
                 decision.action.clone()
             } else { "neutral".to_owned() };
-            Ok(EdgeLifecycleState::new(snapshot, decision, generation, fingerprint, direction))
+            let mut next = EdgeLifecycleState::new(snapshot, decision, generation, fingerprint, direction);
+            if let Some(previous) = previous {
+                if previous.lifecycle_status != "EXPIRED" && previous.lifecycle_status != "INVALIDATED" {
+                    let transition = EdgeTransition {
+                        from: previous.lifecycle_status.clone(),
+                        to: "INVALIDATED".into(),
+                        event_time_ms: snapshot.event_time_cutoff_ms,
+                        reason: if previous.direction != next.direction {
+                            "directional opportunity reversed".into()
+                        } else {
+                            "seven-variable relationship fingerprint materially changed".into()
+                        },
+                    };
+                    next.supersedes_edge_id = Some(previous.edge_id);
+                    next.superseded_transition = Some(transition);
+                }
+            }
+            Ok(next)
         }
     }
 }
