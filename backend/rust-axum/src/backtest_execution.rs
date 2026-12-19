@@ -110,6 +110,7 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
  initial_equity:Decimal,intents:&[ExecutionIntent],windows:&[ExecutionWindow])
  ->Result<ExecutionSimulationSummary,String>{
  assumptions.validate()?;
+ instrument.validate().map_err(|error|format!("instrument execution specification is invalid: {error}"))?;
  if initial_equity<=Decimal::ZERO||instrument.tick_size<=Decimal::ZERO
   ||instrument.quantity_step<=Decimal::ZERO||instrument.contract_multiplier<=Decimal::ZERO
   ||instrument.price_currency_to_account_rate<=Decimal::ZERO{return Err("invalid capital or instrument execution terms".into())}
@@ -230,6 +231,37 @@ mod provider_execution_tests {
         assert!(result.stopped_out);
         assert_eq!(result.ending_equity, Decimal::from(50));
         assert_eq!(result.peak_margin_used, Decimal::from(100));
+    }
+
+
+    #[test]
+    fn latency_defers_fill_and_buy_prices_round_up_to_the_instrument_tick() {
+        let mut model=assumptions(Decimal::ZERO);
+        model.latency_ms=1_000;
+        model.slippage_bps=Decimal::from(5);
+        let result=simulate_provider_execution(&instrument(),model,Decimal::from(1_000),
+            &[ExecutionIntent{decision_id:"delayed".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE}],
+            &[
+                ExecutionWindow{ts_ms:1_500,open:Decimal::from(100),volume:Decimal::from(10),session_open:true},
+                ExecutionWindow{ts_ms:2_001,open:Decimal::from(100),volume:Decimal::from(10),session_open:true},
+            ]).unwrap();
+        assert_eq!(result.fills.len(),1);
+        assert_eq!(result.fills[0].ts_ms,2_001);
+        assert_eq!(result.fills[0].price,Decimal::new(10005,2));
+    }
+
+    #[test]
+    fn minimum_notional_and_quantity_step_are_enforced_before_fill() {
+        let mut spec=instrument();
+        spec.quantity_step=Decimal::new(5,1);
+        spec.minimum_quantity=Decimal::new(5,1);
+        spec.minimum_notional=Some(Decimal::from(60));
+        let result=simulate_provider_execution(&spec,assumptions(Decimal::ZERO),Decimal::from(1_000),
+            &[ExecutionIntent{decision_id:"small".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE}],
+            &[ExecutionWindow{ts_ms:2_000,open:Decimal::from(100),volume:Decimal::from(10),session_open:true}]).unwrap();
+        assert_eq!(result.fills.len(),1);
+        assert_eq!(result.fills[0].quantity,Decimal::ONE);
+        assert!(result.fills[0].notional_account>=Decimal::from(60));
     }
 
     #[test]
