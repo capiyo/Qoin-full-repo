@@ -11,6 +11,7 @@ const SCALE_NAMES: [&str; 3] = ["short", "developing", "long"];
 pub struct TemporalScaleLearner {
     pub name: String,
     pub observations: u64,
+    pub effective_horizon_windows: u64,
     pub strength_mean: f64,
     pub strength_m2: f64,
     pub relationship_stability: f64,
@@ -26,27 +27,28 @@ pub struct TemporalScaleLearner {
 
 impl TemporalScaleLearner {
     fn new(name: &str) -> Self {
-        Self { name: name.to_owned(), observations: 0, strength_mean: 0.0,
+        Self { name: name.to_owned(), observations: 0, effective_horizon_windows: 0, strength_mean: 0.0,
             strength_m2: 0.0, relationship_stability: 0.0, convergence: 0.0,
             maturity: 0.0, decay_pressure: 1.0, confidence: 0.0, uncertainty: 1.0,
             completed_outcomes: 0, successful_outcomes: 0, last_event_time_ms: None }
     }
 
-    fn observe(&mut self, strength: f64, stability: f64, event_time_ms: i64) {
-        // Each learner has its own evidence history and a distinct, data-derived
-        // smoothing response based on its own accumulated sample count.
-        let scale = match self.name.as_str() { "short" => 1.0, "developing" => 3.0, _ => 9.0 };
-        let alpha = (1.0 / (self.observations as f64 + scale)).clamp(0.01, 1.0);
+    fn observe(&mut self, strength: f64, stability: f64, event_time_ms: i64, horizon_windows: u64) {
+        // Each learner uses its own currently estimated horizon and its own
+        // accumulated evidence; no universal temporal duration is imposed.
+        let horizon = horizon_windows.max(1);
+        self.effective_horizon_windows = horizon;
+        let alpha = (2.0 / (horizon as f64 + 1.0)).clamp(0.01, 1.0);
         let previous = self.strength_mean;
         self.strength_mean += alpha * (strength - self.strength_mean);
         self.strength_m2 += (strength - previous) * (strength - self.strength_mean);
         let movement = (self.strength_mean - previous).abs().clamp(0.0, 1.0);
         self.relationship_stability += alpha * (stability - self.relationship_stability);
         self.convergence += alpha * ((1.0 - movement) - self.convergence);
-        self.maturity = (self.observations as f64 / (self.observations as f64 + scale)).clamp(0.0, 1.0);
+        self.maturity = (self.observations as f64 / (self.observations as f64 + horizon as f64)).clamp(0.0, 1.0);
         self.decay_pressure = (1.0 - self.strength_mean.max(0.0)) * (1.0 - self.relationship_stability);
         self.observations = self.observations.saturating_add(1);
-        let sample_confidence = self.observations as f64 / (self.observations as f64 + scale);
+        let sample_confidence = self.observations as f64 / (self.observations as f64 + horizon as f64);
         self.confidence = (sample_confidence * self.relationship_stability * self.convergence).clamp(0.0, 1.0);
         self.uncertainty = 1.0 - self.confidence;
         self.last_event_time_ms = Some(event_time_ms);
@@ -151,7 +153,13 @@ impl EdgeLifecycleState {
             return Ok(());
         }
         let stability = decision.temporal.relationship_stability.clamp(0.0, 1.0);
-        for scale in &mut self.scales { scale.observe(strength, stability, snapshot.event_time_cutoff_ms); }
+        for scale in &mut self.scales {
+            let horizon = decision.temporal.scales.iter()
+                .find(|estimate| estimate.name == scale.name)
+                .map(|estimate| estimate.observation_horizon_windows)
+                .unwrap_or(decision.temporal.observation_horizon_windows);
+            scale.observe(strength, stability, snapshot.event_time_cutoff_ms, horizon);
+        }
         self.strength = strength;
         self.maximum_strength = self.maximum_strength.max(strength);
         self.maturity = decision.temporal.opportunity_maturity.clamp(0.0, 1.0);
