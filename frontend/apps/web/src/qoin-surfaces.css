@@ -16,7 +16,7 @@ html, body, #root,
 .qoin-shell .qoin-home-lists,
 .qoin-shell .qoin-home-carousel,
 .qoin-shell .qoin-home-slide,
-.qoin-shell .desktop-funspot-profile,
+.qoin-shell .desktop-qoin-profile,
 .qoin-shell .desktop-archive-column,
 .qoin-shell .desktop-mechanics-dock {
   background-color: var(--qoin-bg) !important;
@@ -29,7 +29,7 @@ html, body, #root,
 }
 .qoin-shell > .topbar .brand-mark,
 .qoin-shell .desktop-mechanics-mark,
-.qoin-shell .desktop-funspot-avatar {
+.qoin-shell .desktop-qoin-avatar {
   background: linear-gradient(145deg, rgba(104, 169, 255, .18), rgba(104, 169, 255, .22)) !important;
   color: var(--qoin-blue) !important;
 }
@@ -844,7 +844,7 @@ html, body, #root,
   min-width: 0; color: var(--qoin-text); font-size: 11px; font-weight: 650;
   line-height: 1.35; text-align: right; overflow-wrap: anywhere;
 }
-.qoin-shell .desktop-funspot-profile-top > button { width: 100%; }
+.qoin-shell .desktop-qoin-profile-top > button { width: 100%; }
 
 /* Desktop mechanics is a populated third workspace column, not an empty prompt. */
 @media (min-width: 1051px) {
@@ -906,7 +906,7 @@ html, body, #root,
     overflow: hidden;
   }
   .qoin-shell .qoin-workspace > .qoin-home-lists { display: none !important; }
-  .qoin-shell .qoin-workspace > .desktop-funspot-profile,
+  .qoin-shell .qoin-workspace > .desktop-qoin-profile,
   .qoin-shell .qoin-workspace > .desktop-archive-column,
   .qoin-shell .qoin-workspace > .desktop-mechanics-dock {
     display: flex !important;
@@ -921,7 +921,7 @@ html, body, #root,
     overflow: hidden !important;
     box-sizing: border-box;
   }
-  .qoin-shell .qoin-workspace > .desktop-funspot-profile {
+  .qoin-shell .qoin-workspace > .desktop-qoin-profile {
     flex-direction: column;
     padding: 22px 16px !important;
     border-right: 1px solid rgba(157, 184, 213, .12);
