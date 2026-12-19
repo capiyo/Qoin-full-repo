@@ -52,7 +52,7 @@ export default function ExnessCredentialConnect({ onConnected }: Props) {
       <label>Exness platform account number<input inputMode="numeric" autoComplete="off" value={accountId} onChange={event => setAccountId(event.target.value.replace(/\\D/g, ""))} required maxLength={20} /></label>
       <label>Assigned Trader API Gateway origin<input type="url" autoComplete="url" value={gateway} onChange={event => setGateway(event.target.value)} placeholder="https://assigned-gateway-host" required /></label>
       <label>Assigned Payments API origin<input type="url" autoComplete="url" value={paymentsHost} onChange={event => setPaymentsHost(event.target.value)} placeholder="https://assigned-payments-host" required /></label>
-      <small>Use the HTTPS host values supplied in your Exness API onboarding / DNS widget. Do not guess these hosts. This connector is for Exness platform accounts, not MT4/MT5.</small>
+      <small>Use the HTTPS host values supplied in your Exness API onboarding / DNS widget. Do not guess these hosts. This connector is for Exness platform accounts only.</small>
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
       <button type="submit" disabled={busy || !apiKey.trim() || !privateKey.trim() || !accountId.trim() || !gateway.trim() || !paymentsHost.trim()}>
         {busy ? "Encrypting and validating…" : "Encrypt & connect account"}
