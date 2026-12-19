@@ -144,6 +144,9 @@ pub(crate) struct WindowSourceMetadata {
     pub data_mode: BacktestDataMode,
     pub range_start_ms: Option<i64>,
     pub range_end_ms: Option<i64>,
+    /// Reset rolling state and learner after a source-specific discontinuity.
+    #[serde(default)]
+    pub warmup_restart_after_gap_ms: Option<i64>,
 }
 
 #[async_trait]
@@ -1231,6 +1234,7 @@ pub(crate) fn dataset_digest_scope(
         "min_observations": config.min_observations,
         "min_valid_windows": config.min_valid_windows,
         "max_feed_gap_ms": config.max_feed_gap_ms,
+        "warmup_restart_after_gap_ms": metadata.warmup_restart_after_gap_ms,
         "decay_half_life_windows": config.decay_half_life_windows,
         "learning_only_ms": config.learning_only_ms,
         "learned_weight": config.learned_weight,
@@ -1319,6 +1323,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     let mut started_at_ms: Option<i64> = None;
     let mut last_order_key: Option<(i64, String)> = None;
     let mut last_event_ts_ms = None;
+    let mut warmup_restarts = 0usize;
     let mut events_processed = 0usize;
     let mut windows_processed = 0usize;
     let mut event_type_counts = std::collections::BTreeMap::<String, usize>::new();
@@ -1344,6 +1349,22 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             return Err("window source emitted a duplicate or late event".to_owned());
         }
 
+        if metadata.warmup_restart_after_gap_ms.is_some_and(|threshold| {
+            last_event_ts_ms.is_some_and(|previous| event.ts_ms.saturating_sub(previous) > threshold)
+        }) {
+            ring.windows.clear();
+            current_window_start_ms = None;
+            accumulator = None;
+            started_at_ms = Some(event.ts_ms);
+            state = SymbolState::default();
+            state.venue = metadata.venue.clone();
+            state.symbol = metadata.symbol.clone();
+            adaptive_relationships = adaptive_schema.as_ref()
+                .map(AdaptiveRelationshipState::new)
+                .transpose()
+                .map_err(|error| format!("adaptive learner restart failed: {error}"))?;
+            warmup_restarts += 1;
+        }
         if started_at_ms.is_none() {
             started_at_ms = Some(event.ts_ms);
         }
@@ -1524,6 +1545,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         "executable_observations": executable_observations,
         "data_quality_warnings": data_quality_warnings,
         "windows_processed": windows_processed,
+        "warmup_restarts": warmup_restarts,
         "valid_windows": valid_windows,
         "decision_count": decisions.len(),
         "buy_count": buy_count,

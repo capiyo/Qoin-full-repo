@@ -94,3 +94,6 @@ Constraints preserved:
 - Alpaca requests split-adjusted five-minute bars; the adjustment identifier is included in source metadata used by the dataset digest and the run configuration records `adjustment_mode=split`.
 - The table uses annual NYSE holiday dates (New Year's Day, MLK Day, Presidents Day, Good Friday, Memorial Day, Juneteenth from its market-observed start, Independence Day, Labor Day, Thanksgiving, Christmas) and known early closes around Independence Day, Thanksgiving, and Christmas. Calendar test cases are written but not run.
 - **Not complete:** a gap-specific reset of the adaptive learner and its 60-minute warm-up after each overnight/weekend/holiday closure has not yet been wired into the shared window runner. The existing large-gap ring clear is not sufficient evidence of learner reset. Checklist item 1 remains unchecked.
+
+- The shared window runner now accepts an optional source gap threshold. When exceeded it clears rolling windows, resets the symbol snapshot and adaptive learner, and starts a fresh 60-minute learning-only interval. Alpaca sets this threshold to 60 minutes; other providers retain their existing behavior.
+- The run digest scope and stored source metadata include the restart threshold, and run metrics count warm-up restarts.
