@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use hmac::{Hmac, Mac};
 use reqwest::{Method, StatusCode};
 use rust_decimal::Decimal;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use serde_json::Value;
 use std::{
     str::FromStr,
@@ -435,7 +435,7 @@ impl BinanceUsdmBrokerAdapter {
 impl BrokerAdapter for BinanceUsdmBrokerAdapter {
     fn broker_id(&self) -> &'static str { "binance_usdm" }
 
-    fn supports_idempotency_key(&self) -> bool { false }
+    fn supports_idempotency_key(&self) -> bool { true }
 
     async fn authorize_account(
         &self,
@@ -457,18 +457,18 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         Ok(BrokerCapabilities {
             market_orders: true,
             limit_orders: false,
-            stop_orders: false,
+            stop_orders: true,
             stop_limit_orders: false,
-            native_protective_orders: false,
+            native_protective_orders: true,
             amend_orders: false,
             cancel_orders: true,
             fractional_quantity: true,
             streaming_execution_reports: false,
             position_inventory: true,
-            close_positions: false,
-            partial_close_positions: false,
-            position_protection: false,
-            execution_history: false,
+            close_positions: true,
+            partial_close_positions: true,
+            position_protection: true,
+            execution_history: true,
             commission_schedule: false,
             order_reconciliation: true,
             position_reconciliation: true,
@@ -633,11 +633,6 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         protective_stop_price: Option<Decimal>,
     ) -> Result<BrokerOrderReceipt, ContractError> {
         let provider_client_order_id = Self::provider_client_order_id(&order.client_order_id)?;
-        if protective_stop_price.is_some() {
-            return Err(ContractError::Unsupported(
-                "Binance USD-M does not expose an atomic entry-plus-protective-stop operation through this adapter; refusing a post-fill best-effort stop".into(),
-            ));
-        }
         if order.order_type != OrderType::Market {
             return Err(ContractError::Unsupported("Binance USD-M adapter currently submits market orders only".into()));
         }
@@ -676,6 +671,75 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         };
         let mut receipt = Self::receipt(&response, &order.account_id)?;
         receipt.client_order_id = order.client_order_id.clone();
+        if let Some(stop_price) = protective_stop_price {
+            if stop_price <= Decimal::ZERO {
+                return Err(ContractError::InvalidOrder("Binance USD-M protective stop price must be positive".into()));
+            }
+            let tick_aligned = (stop_price / spec.price_tick).floor() * spec.price_tick;
+            if tick_aligned != stop_price {
+                return Err(ContractError::InvalidOrder("Binance USD-M protective stop price does not match the symbol tick size".into()));
+            }
+            let quote = self.latest_quote(owner_uid, &order.account_id, &order.instrument_id).await?;
+            let valid_direction = match order.side {
+                OrderSide::Buy => stop_price < quote.bid,
+                OrderSide::Sell => stop_price > quote.ask,
+            };
+            if !valid_direction {
+                return Err(ContractError::InvalidOrder("Binance USD-M protective stop is on the wrong side of the current market".into()));
+            }
+            let stop_side = match order.side { OrderSide::Buy => OrderSide::Sell, OrderSide::Sell => OrderSide::Buy };
+            let stop_client_order_id = format!("qsl{}", hex::encode(Sha256::digest(
+                format!("{}:protective-stop", order.client_order_id).as_bytes()
+            )));
+            let mut stop_params = vec![
+                ("symbol".into(), symbol.clone()),
+                ("side".into(), match stop_side { OrderSide::Buy => "BUY", OrderSide::Sell => "SELL" }.into()),
+                ("type".into(), "STOP_MARKET".into()),
+                ("stopPrice".into(), stop_price.normalize().to_string()),
+                ("closePosition".into(), "true".into()),
+                ("workingType".into(), "MARK_PRICE".into()),
+                ("priceProtect".into(), "TRUE".into()),
+                ("newClientOrderId".into(), stop_client_order_id.clone()),
+            ];
+            if hedge_mode {
+                stop_params.push(("positionSide".into(), Self::position_side(order.side, true).into()));
+            }
+            let stop_response = match self.signed_post("/fapi/v1/order", stop_params).await {
+                Ok(value) => value,
+                Err(error) => {
+                    let reconciled = self.find_order_by_client_order_id(owner_uid, &order.account_id, &stop_client_order_id).await?;
+                    if reconciled.is_none() {
+                        return Err(ContractError::ExistingOrder(format!(
+                            "Binance USD-M entry {} was accepted but protective STOP_MARKET {} is not confirmed; reconcile both orders and do not resubmit the entry ({error})",
+                            receipt.broker_order_id, stop_client_order_id
+                        )));
+                    }
+                    serde_json::json!({
+                        "orderId":reconciled.as_ref().map(|value|value.broker_order_id.clone()).unwrap_or_default(),
+                        "clientOrderId":stop_client_order_id,
+                        "status":"RECONCILED"
+                    })
+                }
+            };
+            let stop_receipt = if stop_response.get("status").and_then(Value::as_str) == Some("RECONCILED") {
+                None
+            } else { Some(Self::receipt(&stop_response, &order.account_id)?) };
+            let protective_orders = self.database.collection::<mongodb::bson::Document>("broker_protective_orders");
+            let mut protective_record = mongodb::bson::doc! {
+                "owner_uid": owner_uid, "broker_id": "binance_usdm", "account_id": &order.account_id,
+                "client_order_id": &order.client_order_id, "entry_broker_order_id": &receipt.broker_order_id,
+                "protective_client_order_id": &stop_client_order_id, "stop_price": stop_price.to_string(),
+                "status": "confirmed", "updated_at_ms": chrono::Utc::now().timestamp_millis()
+            };
+            if let Some(stop) = stop_receipt { protective_record.insert("protective_broker_order_id", stop.broker_order_id); }
+            protective_orders.update_one(
+                mongodb::bson::doc! { "owner_uid": owner_uid, "client_order_id": &order.client_order_id },
+                mongodb::bson::doc! { "$set": protective_record },
+                mongodb::options::UpdateOptions::builder().upsert(true).build(),
+            ).await.map_err(|error| ContractError::Broker(format!(
+                "Binance USD-M protective order was acknowledged but its durable record failed: {error}"
+            )))?;
+        }
         Ok(receipt)
     }
 
