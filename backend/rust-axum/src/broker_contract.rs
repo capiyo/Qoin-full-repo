@@ -442,6 +442,8 @@ pub struct BrokerExecutionReport {
     pub last_fill_price: Decimal,
     pub fee_amount: Option<Decimal>,
     pub fee_currency: Option<String>,
+    #[serde(default)]
+    pub realized_pnl: Option<Decimal>,
     pub event_time_ms: i64,
 }
 
