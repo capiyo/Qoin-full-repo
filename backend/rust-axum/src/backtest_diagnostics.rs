@@ -235,7 +235,7 @@ mod calibration_tests {
     }
 
     #[test]
-    fn brier_score_uses_stored_probabilities_and_realized_direction_only() {
+    fn brier_score_uses_stored_pressure_shares_and_realized_direction_only() {
         let decisions=vec![decision(0.8,0.2,"up"),decision(0.3,0.7,"down")];
         let (bins,brier,count)=calibration_metrics(&decisions);
         assert_eq!(count,2);
@@ -244,7 +244,7 @@ mod calibration_tests {
     }
 
     #[test]
-    fn missing_or_flat_realized_labels_are_excluded_from_calibration() {
+    fn missing_or_flat_realized_labels_are_excluded_from_pressure_share_reliability() {
         let decisions=vec![decision(0.9,0.1,"flat"),decision(0.8,0.2,"up")];
         let (_,brier,count)=calibration_metrics(&decisions);
         assert_eq!(count,1);
@@ -252,7 +252,7 @@ mod calibration_tests {
     }
 
     #[test]
-    fn invalid_probability_pairs_are_excluded_not_clamped() {
+    fn invalid_pressure_share_pairs_are_excluded_not_clamped() {
         let decisions=vec![decision(1.2,-0.2,"up")];
         let (bins,brier,count)=calibration_metrics(&decisions);
         assert!(bins.is_empty());
