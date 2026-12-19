@@ -503,14 +503,54 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         ask_size:event.ask_size, funding_rate:event.funding_rate,
         open_interest:event.open_interest, liquidation_side:event.liquidation_side,
     }).collect::<Vec<_>>();
-    let execution = match crate::backtest_execution::replay_with_state_paced_decisions(
-        replay_events, &result.decisions, DEFAULT_MODEL_VERSION,
-        request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
-        request.slippage_bps.unwrap_or(5.0), request.latency_ms.unwrap_or(0),
-        request.max_participation_rate.unwrap_or(0.10), request.market_impact_bps.unwrap_or(5.0),
+    if canonical.quote_currency != canonical.settlement_currency {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Binance USD-M Decimal execution requires quote-settled contracts; no unobserved FX conversion is inferred"
+        })));
+    }
+    let instrument_spec = crate::broker_contract::InstrumentSpec {
+        instrument_id: canonical.instrument_id.clone(), broker_id: "binance_usdm".into(),
+        venue_id: canonical.venue_id.clone(), broker_symbol: canonical.native_symbol.clone(),
+        asset_class: crate::broker_contract::AssetClass::Derivative,
+        base_currency: canonical.base_currency.clone(), quote_currency: canonical.quote_currency.clone(),
+        settlement_currency: canonical.settlement_currency.clone(),
+        quantity_unit: crate::broker_contract::QuantityUnit::BaseUnits,
+        contract_multiplier: canonical.contract_multiplier, tick_size: canonical.tick_size,
+        quantity_step: canonical.quantity_step, minimum_quantity: canonical.quantity_step,
+        minimum_notional: None, price_currency_to_account_rate: rust_decimal::Decimal::ONE,
+        conversion_rate_observed_at_ms: request.to_ms,
+    };
+    let as_decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
+        .map_err(|_| "Binance USD-M execution assumption cannot be represented as Decimal".to_owned());
+    let fee = match as_decimal(request.fee_bps.unwrap_or(10.0)) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let slippage = match as_decimal(request.slippage_bps.unwrap_or(5.0) + request.market_impact_bps.unwrap_or(5.0)) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let participation = match as_decimal(request.max_participation_rate.unwrap_or(0.10)) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let assumptions = crate::backtest_execution::ExecutionAssumptions {
+        maker_fee_bps: fee, taker_fee_bps: fee, spread_bps: rust_decimal::Decimal::ZERO,
+        slippage_bps: slippage, latency_ms: request.latency_ms.unwrap_or(0),
+        max_participation: participation, leverage: rust_decimal::Decimal::ONE,
+        maintenance_margin_rate: rust_decimal::Decimal::new(5, 3),
+        stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
+        contract_model: crate::backtest_execution::ExecutionContractModel::Linear,
+        remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
+        allow_fractional_equity_shares: false, allow_short: true,
+        account_currency: canonical.settlement_currency.clone(),
+        calendar_id: "Binance USD-M perpetual 24/7 UTC".into(),
+    };
+    let initial_equity = match as_decimal(request.initial_capital.unwrap_or(10_000.0)) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
+        replay_events, &result.decisions, DEFAULT_MODEL_VERSION, &instrument_spec,
+        assumptions, initial_equity, true, |_| true,
     ) {
-        Ok(value) => value,
-        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+        Ok(value) => value, Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
     if let Some(config) = result.run.config.as_object_mut() {
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
@@ -535,7 +575,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
             "tick_size":canonical.tick_size,
             "quantity_step":canonical.quantity_step,
             "simulated_capital_currency":"instrument_quote_asset",
-            "margin_model":"1x cash-equivalent long/short exposure; leverage, maintenance margin and liquidation are not modeled",
+            "margin_model":"conservative 1x leverage, 0.5% maintenance margin and 100% equity-to-margin stop-out; account-specific leverage tiers are unavailable in public historical data",
             "live_orders_submitted":false
         }));
     }
