@@ -1595,10 +1595,16 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             state = SymbolState::default();
             state.venue = metadata.venue.clone();
             state.symbol = metadata.symbol.clone();
+            let prior_temporal_calibration = adaptive_relationships.as_ref()
+                .map(|learner| learner.temporal_calibration.clone());
             adaptive_relationships = adaptive_schema.as_ref()
                 .map(AdaptiveRelationshipState::new)
                 .transpose()
                 .map_err(|error| format!("adaptive learner restart failed: {error}"))?;
+            if let (Some(learner), Some(calibration)) =
+                (adaptive_relationships.as_mut(), prior_temporal_calibration) {
+                learner.temporal_calibration = calibration;
+            }
             warmup_restarts += 1;
         }
         if started_at_ms.is_none() {
