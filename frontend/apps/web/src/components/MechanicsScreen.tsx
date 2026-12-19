@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { formatMechanicsMeasure, mechanicsMeasure, getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { formatMechanicsMeasure, mechanicsMeasure, getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -619,7 +619,7 @@ function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: str
   return action === "BUY" || action === "SELL" ? action : null;
 }
 
-export default function MechanicsScreen({ decision, symbol, market, name, historicalReplay = false, backtesting = false, replayFrames = [], onBack, onSwitchMode, onOpenBacktestMechanics, showBacktestsPane = true }: Props) {
+export default function MechanicsScreen({ decision, symbol, instrumentId, market, name, historicalReplay = false, backtesting = false, replayFrames = [], onBack, onSwitchMode, onOpenBacktestMechanics, showBacktestsPane = true }: Props) {
   const mechanicsMarket = resolveMechanicsMarket(market);
   const baseDomains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
@@ -663,6 +663,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     : baseDomains;
   const domains = visibleDomains;
   const [executionAttempts, setExecutionAttempts] = useState<QoinDecisionExecutionAttempt[]>([]);
+  const [temporalHistory, setTemporalHistory] = useState<QoinAdaptiveTemporalEvent[]>([]);
   useEffect(() => {
     let active = true;
     if (historicalReplay || !visibleDecision?.decision_id) {
@@ -679,7 +680,25 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     return () => { active = false; window.clearInterval(timer); };
   }, [historicalReplay, visibleDecision?.decision_id]);
   const temporalEstimate = visibleDecision?.temporal
-    ?? (visibleDecision?.vector_trace?.temporal as NonNullable<QoinVectorDecision["temporal"]> | undefined);
+    ?? (visibleDecision?.vector_trace?.temporal as NonNullable<QoinVectorDecision["temporal"]> | undefined)
+    ?? temporalHistory[0]?.temporal;
+  useEffect(() => {
+    let active = true;
+    const resolvedInstrumentId = instrumentId || decision?.market_mechanics?.instrument_id;
+    const resolvedVenueId = decision?.venue;
+    if (historicalReplay || !resolvedInstrumentId || !resolvedVenueId) {
+      setTemporalHistory([]);
+      return () => { active = false; };
+    }
+    const loadTemporalHistory = () => {
+      getQoinAdaptiveTemporalHistory(resolvedInstrumentId, resolvedVenueId, 30)
+        .then(response => { if (active) setTemporalHistory(response.items ?? []); })
+        .catch(() => { if (active) setTemporalHistory([]); });
+    };
+    loadTemporalHistory();
+    const timer = window.setInterval(loadTemporalHistory, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [decision?.market_mechanics?.instrument_id, decision?.venue, historicalReplay, instrumentId]);
   const replayExecution = replayFrame?.decision.execution ?? null;
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
   const activeDomainIndex = selectedDomain == null ? null : Math.min(selectedDomain, Math.max(0, visibleDomains.length - 1));
