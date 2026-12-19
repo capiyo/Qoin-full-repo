@@ -462,4 +462,24 @@ mod tests {
         assert!(state.conflicting_scales);
     }
 
+    #[test]
+    fn edge_checkpoint_round_trips_and_rejects_duplicate_window_replay() {
+        let (snapshot, decision) = fixture(300_000, 0.8);
+        let state = advance_edge(None, &snapshot, &decision, 0.5).unwrap();
+        let encoded = mongodb::bson::to_document(&state).unwrap();
+        let restored: EdgeLifecycleState = mongodb::bson::from_document(encoded).unwrap();
+        assert_eq!(restored, state);
+        assert!(advance_edge(Some(restored), &snapshot, &decision, 0.5).is_err());
+    }
+
+    #[test]
+    fn live_and_backtest_use_identical_lifecycle_transition_function() {
+        let (snapshot, decision) = fixture(300_000, 0.8);
+        let live = advance_edge(None, &snapshot, &decision, 0.5).unwrap();
+        let replay = advance_edge_with_calibration(
+            None, &snapshot, &decision, 0.5, &TemporalCalibrationState::default(),
+        ).unwrap();
+        assert_eq!(live, replay);
+    }
+
 }
