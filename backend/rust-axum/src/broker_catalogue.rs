@@ -139,7 +139,7 @@ pub fn catalogue() -> Value {
         "live_execution_capability": true,
         "execution_enabled": false,
         "items": items,
-        "warning": "Funspot supports full-money live trading as a product capability. Runtime adapter registration, account eligibility, broker funding, risk approval and release controls determine whether a specific live route is available. Paper sessions are optional research tools."
+        "warning": "Qoin supports full-money live trading as a product capability. Runtime adapter registration, account eligibility, broker funding, risk approval and release controls determine whether a specific live route is available. Paper sessions are optional research tools."
     })
 }
 
@@ -171,7 +171,7 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
     payload["live_execution_capability"] = json!(true);
     payload["execution_enabled"] = json!(execution_enabled);
     payload["warning"] = json!(
-        "Funspot supports full-money live trading as a product capability. Runtime adapter registration, account eligibility, broker funding, risk approval and release controls determine whether a specific live route is available. Paper sessions are optional research tools."
+        "Qoin supports full-money live trading as a product capability. Runtime adapter registration, account eligibility, broker funding, risk approval and release controls determine whether a specific live route is available. Paper sessions are optional research tools."
     );
     Json(payload)
 }
