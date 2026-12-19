@@ -118,7 +118,7 @@ export type QoinAdaptiveTemporalEstimate = {
   dominant_scale: string; decision_eligible: boolean; scales: QoinAdaptiveTemporalScale[];
 };
 export type QoinEdgeScaleLearner = {
-  name: string; observations: number; strength_mean: number; strength_m2: number;
+  name: string; observations: number; effective_horizon_windows: number; strength_mean: number; strength_m2: number;
   relationship_stability: number; convergence: number; maturity: number; decay_pressure: number;
   confidence: number; uncertainty: number; completed_outcomes: number; successful_outcomes: number;
   last_event_time_ms?: number | null;
@@ -358,7 +358,7 @@ export type QoinEdgeLifecycleObservation = {
   event_time_ms: number | null; direction: string | null; originating_scale?: string | null; lifecycle_status: string | null;
   strength: number | null; maximum_strength: number | null; maturity: number | null;
   decay_progression: number | null; estimated_remaining_validity_windows: number | null;
-  dominant_scale: string | null; scales: QoinEdgeScaleLearner[] | null;
+  dominant_scale: string | null; conflicting_scales?: boolean | null; scales: QoinEdgeScaleLearner[] | null;
   transitions: QoinEdgeLifecycleTransition[] | null; decision_eligible_at_ms?: number | null;
   first_deterioration_at_ms?: number | null; expired_at_ms?: number | null;
   invalidated_at_ms?: number | null; outcome?: string | null; outcome_available_at_ms?: number | null;
@@ -368,6 +368,7 @@ export type QoinTemporalCalibration = {
   version: string; completed_edges: number; mean_maturity_windows: number;
   mean_lifetime_windows: number; mean_peak_strength: number; mean_decay_at_completion: number;
   timely_decisions: number; late_decisions: number; unpromoted_expired_edges: number;
+  scale_completed_outcomes: Record<string, number>; scale_timely_outcomes: Record<string, number>;
   last_outcome_available_at_ms?: number | null;
 };
 export type QoinAdaptiveTemporalHistory = {
