@@ -113,6 +113,26 @@ pub struct ExecutionSimulationSummary{
 }
 struct Pending{intent:ExecutionIntent,remaining:Decimal}
 
+fn validate_backtest_instrument(
+    instrument: &InstrumentSpec,
+    assumptions: &ExecutionAssumptions,
+) -> Result<(), String> {
+    instrument.validate().map_err(|error| format!("invalid execution instrument: {error}"))?;
+    let compatible = match assumptions.contract_model {
+        ExecutionContractModel::Forex => instrument.asset_class == AssetClass::Forex,
+        ExecutionContractModel::Equity => matches!(instrument.asset_class, AssetClass::Equity | AssetClass::Etf),
+        ExecutionContractModel::Spot => instrument.asset_class == AssetClass::Crypto,
+        ExecutionContractModel::Linear | ExecutionContractModel::Inverse => instrument.asset_class == AssetClass::Derivative,
+    };
+    if !compatible {
+        return Err("execution contract model does not match the instrument asset class".into());
+    }
+    if instrument.settlement_currency != assumptions.account_currency {
+        return Err("execution settlement currency must match the simulator account currency unless an observed conversion is supplied".into());
+    }
+    Ok(())
+}
+
 fn execution_notional(instrument:&InstrumentSpec,model:ExecutionContractModel,quantity:Decimal,price:Decimal)->Result<Decimal,String>{
  let native=match model{
   ExecutionContractModel::Inverse=>quantity.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_div(price)),
