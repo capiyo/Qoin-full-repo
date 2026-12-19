@@ -293,6 +293,7 @@ pub(super) async fn temporal_history(
             "decay_progression": document.get_f64("decay_progression").ok(),
             "estimated_remaining_validity_windows": document.get_i64("estimated_remaining_validity_windows").ok(),
             "dominant_scale": document.get_str("dominant_scale").ok(),
+            "conflicting_scales": document.get_bool("conflicting_scales").ok(),
             "scales": document.get_array("scales").ok().and_then(|value| mongodb::bson::from_bson::<Value>(mongodb::bson::Bson::Array(value.clone())).ok()),
             "transitions": document.get_array("transitions").ok().and_then(|value| mongodb::bson::from_bson::<Value>(mongodb::bson::Bson::Array(value.clone())).ok()),
             "decision_eligible_at_ms": document.get_i64("decision_eligible_at_ms").ok(),
