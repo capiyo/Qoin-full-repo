@@ -24,6 +24,19 @@ import {
   type QoinBrokerOrderReceipt,
   type QoinBrokerReadiness,
   type QoinForexRoutePreview,
+  getQoinBrokerCatalogue,
+  getQoinScannerState,
+  getQoinKillSwitch,
+  engageQoinKillSwitch,
+  releaseQoinKillSwitch,
+  getQoinGlobalKillSwitch,
+  engageQoinGlobalKillSwitch,
+  releaseQoinGlobalKillSwitch,
+  getQoinOrderHistory,
+  type QoinBrokerCatalogue,
+  type QoinScannerSnapshot,
+  type QoinKillSwitchState,
+  type QoinGlobalKillSwitchState,
 } from "@qoin/core";
 import "./LiveTradingPanel.css";
 import ExnessCredentialConnect from "./ExnessCredentialConnect";
@@ -71,6 +84,12 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   const [orderAmendDrafts, setOrderAmendDrafts] = useState<Record<string, { price: string; stop_loss: string; take_profit: string }>>({});
   const [reconcileBusy, setReconcileBusy] = useState(false);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
+  const [providerCatalogue, setProviderCatalogue] = useState<QoinBrokerCatalogue | null>(null);
+  const [scannerState, setScannerState] = useState<QoinScannerSnapshot | null>(null);
+  const [ownerKillSwitch, setOwnerKillSwitch] = useState<QoinKillSwitchState | null>(null);
+  const [globalKillSwitch, setGlobalKillSwitch] = useState<QoinGlobalKillSwitchState | null>(null);
+  const [killSwitchBusy, setKillSwitchBusy] = useState(false);
+  const [statusError, setStatusError] = useState("");
   const [livePositions, setLivePositions] = useState<QoinBrokerPosition[]>([]);
   const [positionsLoading, setPositionsLoading] = useState(false);
   const [positionError, setPositionError] = useState("");
@@ -91,6 +110,31 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
   const selectedSnapshot = readiness?.account_snapshots?.find((item) =>
     item.broker_id === selectedAccount?.broker_id && item.account_id === selectedAccount?.account_id
   ) ?? null;
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const refreshStatus = async () => {
+      try {
+        const [catalogue, scanner, ownerSwitch, globalSwitch, history] = await Promise.all([
+          getQoinBrokerCatalogue(), getQoinScannerState(), getQoinKillSwitch(),
+          getQoinGlobalKillSwitch(), getQoinOrderHistory(),
+        ]);
+        if (!active) return;
+        setProviderCatalogue(catalogue);
+        setScannerState(scanner);
+        setOwnerKillSwitch(ownerSwitch);
+        setGlobalKillSwitch(globalSwitch);
+        setOrderHistory(history.items);
+        setStatusError("");
+      } catch (reason) {
+        if (active) setStatusError(reason instanceof Error ? reason.message : "Live execution status is unavailable.");
+      }
+    };
+    void refreshStatus();
+    const interval = window.setInterval(() => { void refreshStatus(); }, 10_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -518,12 +562,67 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
     }
   }
 
+  async function updateKillSwitch(scope: "owner" | "global") {
+    setKillSwitchBusy(true); setStatusError("");
+    try {
+      if (scope === "owner") {
+        const next = ownerKillSwitch?.engaged ? await releaseQoinKillSwitch() : await engageQoinKillSwitch();
+        setOwnerKillSwitch(next);
+      } else {
+        const next = globalKillSwitch?.engaged ? await releaseQoinGlobalKillSwitch() : await engageQoinGlobalKillSwitch();
+        setGlobalKillSwitch(next);
+      }
+      const [scanner, ownerState, globalState] = await Promise.all([
+        getQoinScannerState(), getQoinKillSwitch(), getQoinGlobalKillSwitch(),
+      ]);
+      setScannerState(scanner); setOwnerKillSwitch(ownerState); setGlobalKillSwitch(globalState);
+    } catch (reason) {
+      setStatusError(reason instanceof Error ? reason.message : "Kill-switch state could not be updated.");
+    } finally {
+      setKillSwitchBusy(false);
+    }
+  }
+
   return <section className="qoin-live-trading" aria-label="Live broker trading">
     <div className="qoin-live-trading-heading">
       <div><p className="eyebrow">REAL-MONEY EXECUTION</p><h3>Live trading · {name}</h3><p>Your wallet and broker balance are separate. Live orders stay locked until a wallet-to-broker transfer is confirmed and reconciled in this account.</p></div>
       <button type="button" onClick={() => { setOpen(value => !value); setReview(false); setError(""); }} aria-expanded={open}>{open ? "Close" : "Go live"}</button>
     </div>
     {open ? <div className="qoin-live-trading-body">
+      <div className="qoin-live-status-strip" aria-live="polite">
+        <div><strong>Scanner</strong><span>{scannerState?.desired_state ?? "loading"} · {scannerState?.status ?? "unknown"}</span></div>
+        <div><strong>Lease</strong><span>{scannerState?.lease_expired ? "expired" : scannerState?.lease_owner ? "held" : "not held"} · {scannerState?.heartbeat_at_ms ? new Date(scannerState.heartbeat_at_ms).toLocaleTimeString() : "no heartbeat"}</span></div>
+        <div><strong>Last cycle</strong><span>{scannerState?.last_cycle_at_ms ? new Date(scannerState.last_cycle_at_ms).toLocaleTimeString() : "—"}</span></div>
+        <div><strong>Last decision</strong><span>{scannerState?.last_decision_id ?? "—"}</span></div>
+        <div><strong>Last order</strong><span>{scannerState?.last_order_result ?? "—"}</span></div>
+        {scannerState?.last_opportunity_skip_reason ? <div><strong>Skip reason</strong><span>{scannerState.last_opportunity_skip_reason}</span></div> : null}
+      </div>
+      <div className="qoin-live-kill-switches">
+        <div><strong>Owner kill switch</strong><span>{ownerKillSwitch?.engaged ? "ENGAGED" : "released"}</span>
+          <button type="button" disabled={killSwitchBusy || !ownerKillSwitch} onClick={() => void updateKillSwitch("owner")}>
+            {ownerKillSwitch?.engaged ? "Release owner switch" : "Engage owner switch"}
+          </button>
+        </div>
+        <div><strong>Global kill switch</strong><span>{globalKillSwitch?.engaged ? "ENGAGED" : "released"}</span>
+          <button type="button" disabled={killSwitchBusy || !globalKillSwitch} onClick={() => void updateKillSwitch("global")}>
+            {globalKillSwitch?.engaged ? "Release global switch" : "Engage global switch"}
+          </button>
+        </div>
+      </div>
+      {accounts.length > 0 ? <div className="qoin-live-connected-accounts">
+        <strong>Connected live accounts</strong>
+        {accounts.map(account => {
+          const provider = providerCatalogue?.items.find(item => item.id === account.broker_id);
+          const latest = orderHistory.filter(order => order.account_id === account.account_id && order.broker_id === account.broker_id)
+            .sort((a, b) => String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")))[0];
+          return <div key={account.broker_id + ":" + account.account_id}>
+            <span>{provider?.name ?? account.broker_id} · {account.account_name}</span>
+            <small>{account.environment ?? account.account_type} · {account.base_currency} · {account.trading_enabled ? "trading enabled" : "trading disabled"}</small>
+            <small>Last order: {latest?.status ?? "none"}{latest?.reconciliation_required ? " · reconciliation required" : ""}</small>
+          </div>;
+        })}
+      </div> : null}
+      {statusError ? <p className="qoin-live-error" role="alert">{statusError}</p> : null}
       {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : <><BrokerOAuthConnect /><ExnessCredentialConnect onConnected={async () => {
         const result = await getQoinBrokerAccounts();
         const liveAccounts = result.items.filter(item => item.account_type === "live" && item.status === "active");

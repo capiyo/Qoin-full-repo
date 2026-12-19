@@ -537,6 +537,7 @@ export type QoinBrokerAccount = {
   base_currency: string;
   status: string;
   trading_enabled: boolean;
+  environment?: "testnet" | "live" | "paper" | string;
 };
 
 export type QoinBrokerEnvironment = {
@@ -1617,8 +1618,14 @@ export type QoinScannerSnapshot = {
   directional_signals_observed?: number;
   scanner_worker?: string;
   worker_instance?: string;
-  execution_enabled: false;
-  execution_mode: "disabled";
+  execution_enabled: boolean;
+  execution_mode: "disabled" | "live" | string;
+  last_cycle_at_ms?: number;
+  last_decision_id?: string;
+  last_order_result?: string;
+  last_order_at_ms?: number;
+  last_opportunity_skip_reason?: string;
+  kill_switch?: QoinKillSwitchState;
   generation?: number;
   lease_owner?: string | null;
   lease_expires_at_ms?: number;
