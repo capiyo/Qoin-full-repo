@@ -9,6 +9,13 @@ on:
   pull_request:
     branches: [master]
 
+env:
+  # CI and automated jobs are permanently paper-only; never enable broker order dispatch.
+  QOIN_LIVE_KILL_SWITCH_ENGAGED: "true"
+  QOIN_LIVE_EXECUTION_APPROVED: "false"
+  QOIN_LIVE_TRADING_CONFIRM: "false"
+  QOIN_TRADING_MODE: "paper"
+
 jobs:
   rust-engine:
     runs-on: ubuntu-latest
