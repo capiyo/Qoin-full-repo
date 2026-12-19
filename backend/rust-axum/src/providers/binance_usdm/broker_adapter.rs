@@ -125,7 +125,6 @@ impl BinanceUsdmBrokerAdapter {
             "broker_id": "binance_usdm",
             "account_id": account_id,
             "account_type": account_type,
-            "environment": account_type,
             "status": "active",
             "trading_enabled": true
         }, None).await
