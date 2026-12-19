@@ -1098,6 +1098,26 @@ pub(crate) struct AlgorithmDecisionQuery {
     pub decision_id: Option<String>,
 }
 
+fn authoritative_state_paced_decision_filter(
+    owner_uid: &str,
+    symbol: &str,
+    venue: Option<&str>,
+    decision_id: Option<&str>,
+) -> Document {
+    let mut filter = doc! {
+        "owner_uid": owner_uid,
+        "symbol": symbol,
+        "strategy_key": "qoin-vector-baseline"
+    };
+    if let Some(venue) = venue.filter(|value| !value.trim().is_empty()) {
+        filter.insert("venue", venue);
+    }
+    if let Some(decision_id) = decision_id {
+        filter.insert("decision_id", decision_id);
+    }
+    filter
+}
+
 pub(crate) async fn get_algorithm_decision(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -1142,17 +1162,12 @@ pub(crate) async fn get_algorithm_decision(
         // The scanner and live Mechanics read the same owner-scoped immutable
         // state_paced_decisions record. A caller may pin decision_id to prevent
         // a newer scanner window from silently replacing the vector on screen.
-        let mut filter = doc! {
-            "owner_uid": &owner_uid,
-            "symbol": &symbol,
-            "strategy_key": "qoin-vector-baseline"
-        };
-        if let Some(venue) = query.venue.as_deref().filter(|value| !value.trim().is_empty()) {
-            filter.insert("venue", venue);
-        }
-        if let Some(decision_id) = query.decision_id.as_deref() {
-            filter.insert("decision_id", decision_id);
-        }
+        let filter = authoritative_state_paced_decision_filter(
+            &owner_uid,
+            &symbol,
+            query.venue.as_deref(),
+            query.decision_id.as_deref(),
+        );
         return match s.state_paced_decisions.find_one(
             filter,
             FindOneOptions::builder().sort(doc! {"window_end_ms": -1, "created_at_ms": -1}).build()
@@ -1276,6 +1291,18 @@ mod decision_execution_attempt_view_tests {
     use mongodb::bson::doc;
 
     #[test]
+    #[test]
+    fn live_mechanics_decision_lookup_pins_the_same_owner_symbol_venue_and_decision_id() {
+        let filter = super::authoritative_state_paced_decision_filter(
+            "owner-a", "BTCUSDT", Some("binance_usdm"), Some("decision-42"),
+        );
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+        assert_eq!(filter.get_str("symbol").unwrap(), "BTCUSDT");
+        assert_eq!(filter.get_str("venue").unwrap(), "binance_usdm");
+        assert_eq!(filter.get_str("strategy_key").unwrap(), "qoin-vector-baseline");
+        assert_eq!(filter.get_str("decision_id").unwrap(), "decision-42");
+    }
+
     fn execution_attempt_query_is_bound_to_owner_and_decision() {
         let filter = super::decision_execution_attempt_filter("owner-a", "decision-1");
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
