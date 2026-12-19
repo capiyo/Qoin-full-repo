@@ -2,15 +2,15 @@
 param([switch]$SkipPrebuild)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-$RepoRoot = "D:\Projects\Funspot"
+$RepoRoot = "D:\Projects\Qoin"
 $MobileDir = Join-Path $RepoRoot "frontend\apps\mobile"
 $AndroidDir = Join-Path $MobileDir "android"
-$KeystorePath = "D:\Projects\Future\funspot-upload.jks"
-$PasswordCache = "D:\FutureBuild\credentials\funspot-keystore-password.dpapi"
+$KeystorePath = "D:\Projects\Future\qoin-upload.jks"
+$PasswordCache = "D:\FutureBuild\credentials\qoin-keystore-password.dpapi"
 $KeyAlias = "funzykey"
-$OutputDir = "D:\FunspotBuild"
+$OutputDir = "D:\QoinBuild"
 $FinalApk = Join-Path $OutputDir ("Qoin-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".apk")
-$GradleInit = Join-Path $OutputDir "funspot-signing.init.gradle"
+$GradleInit = Join-Path $OutputDir "qoin-signing.init.gradle"
 $PlainPassword = $null
 $SecurePassword = $null
 $Bstr = [IntPtr]::Zero
@@ -28,7 +28,7 @@ try {
 
     $GradleHome = "D:\GradleCache"
     $AndroidUserHome = "D:\AndroidUser"
-    $TempHome = "D:\FunspotTemp"
+    $TempHome = "D:\QoinTemp"
     $PnpmStore = "D:\PnpmStore"
     $PnpmCache = "D:\PnpmCache"
     $SdkRoot = "D:\AxonBuild\\android-sdk"
@@ -157,8 +157,8 @@ allprojects {
                 def alias = env.get("FUTURE_ANDROID_KEY_ALIAS")
                 def keyPass = env.get("FUTURE_ANDROID_KEY_PASSWORD")
                 if (!(store && storePass && alias && keyPass)) throw new GradleException("Qoin release signing environment is incomplete.")
-                def signing = androidExt.signingConfigs.findByName("funspotRelease")
-                if (signing == null) signing = androidExt.signingConfigs.create("funspotRelease")
+                def signing = androidExt.signingConfigs.findByName("qoinRelease")
+                if (signing == null) signing = androidExt.signingConfigs.create("qoinRelease")
                 signing.storeFile = new File(store)
                 signing.storePassword = storePass
                 signing.keyAlias = alias
