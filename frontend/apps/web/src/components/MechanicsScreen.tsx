@@ -746,7 +746,7 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
 
     <section className="qoin-decision-execution" aria-label="Decision execution outcome">
-      <strong>{historicalReplay ? "Simulated execution" : "Execution outcome"}</strong>
+      <strong>{(visibleDecision?.decision ?? visibleDecision?.action ?? "WAIT") + " · " + (historicalReplay ? "Simulated execution" : "Execution outcome")}</strong>
       {historicalReplay ? (
         <span>{formatReplayExecutionOutcome(replayExecution)}</span>
       ) : executionAttempts.length ? <span>{formatDecisionExecutionOutcome(executionAttempts)}</span> : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
