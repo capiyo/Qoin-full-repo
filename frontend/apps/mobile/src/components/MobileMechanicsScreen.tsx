@@ -9,7 +9,7 @@ import {
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
-import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type Candle } from "@qoin/core";
+import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, getQoinAdaptiveTemporalHistory, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinTemporalCalibration, type Candle } from "@qoin/core";
 import { CandleChart } from "./CandleChart";
 import { OrderTicket } from "./OrderTicket";
 
@@ -165,6 +165,18 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     return()=>{if(raf.current!=null)cancelAnimationFrame(raf.current);};
   },[frame,stale,reducedMotion]);
   const [executionAttempts,setExecutionAttempts]=useState<QoinDecisionExecutionAttempt[]>([]);
+  const [temporalCalibration,setTemporalCalibration]=useState<QoinTemporalCalibration|null>(null);
+  useEffect(()=>{
+    let active=true;
+    const instrumentId=visibleDecision?.market_mechanics?.instrument_id;
+    const venueId=visibleDecision?.venue;
+    if(historicalReplay||!instrumentId||!venueId){setTemporalCalibration(null);return()=>{active=false;};}
+    const load=()=>getQoinAdaptiveTemporalHistory(instrumentId,venueId,20)
+      .then(response=>{if(active)setTemporalCalibration(response.temporal_calibration??null);})
+      .catch(()=>{if(active)setTemporalCalibration(null);});
+    load();const timer=setInterval(load,15000);
+    return()=>{active=false;clearInterval(timer);};
+  },[historicalReplay,visibleDecision?.market_mechanics?.instrument_id,visibleDecision?.venue]);
   useEffect(()=>{
     let active=true;
     if(historicalReplay||!visibleDecision?.decision_id){setExecutionAttempts([]);return()=>{active=false;};}
@@ -217,6 +229,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
           <View><Text style={styles.temporalLabel}>Edge validity</Text><Text style={styles.temporalValue}>{temporalEstimate.edge_validity_horizon_windows||"—"} windows</Text></View>
         </View>
         <Text style={styles.temporalMeta}>Confidence {(temporalEstimate.temporal_confidence*100).toFixed(0)}% · Uncertainty {(temporalEstimate.temporal_uncertainty*100).toFixed(0)}% · {temporalEstimate.dominant_scale} scale</Text>
+        {temporalCalibration?<Text style={styles.temporalMeta}>Calibration {temporalCalibration.completed_edges} completed edges · maturity {temporalCalibration.mean_maturity_windows.toFixed(1)} windows · lifetime {temporalCalibration.mean_lifetime_windows.toFixed(1)} windows</Text>:<Text style={styles.temporalMeta}>Temporal outcome calibration awaiting completed edges</Text>}
       </View>:null}
       <VariableMeasurements frame={frame}/>
       {historicalReplay || demo ? <Text style={styles.measurementsFootnote}>{demo ? "Demo data · broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : null}
