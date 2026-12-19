@@ -112,3 +112,8 @@ Constraints preserved:
 ## Task 4 — Shared execution simulator
 - Added `backtest_execution.rs` as the provider-neutral simulation entry point and routed Alpaca, Exness, Binance USD-M, Spot, and COIN-M handlers through it. The existing shared replay remains the delegated implementation, preserving next-observation fill causality and the existing partial-fill/participation behavior.
 - **Not complete:** this is a compatibility boundary, not the requested extraction of the simulator. Provider execution models sourced from `InstrumentSpec`, universal margin/stop-out handling, equity share/session rules, and persisted per-run model assumptions are not implemented here. The item remains unchecked; no engine math or live risk gates were changed.
+
+## Task 5 — Validation tools
+- Added bounded walk-forward fold planning with train/evaluation separation, a reserved hold-out segment, a fold-count cap, and an explicit fresh-versus-carry-state plan flag.
+- Added an `InSampleRange` type and a bounded parameter-sweep evaluator whose callback receives only that in-sample range; the hold-out range is never passed to the sweep.
+- **Not complete:** no POST route, gateway proxy, engine fold execution, fresh/carry learner orchestration, progress reporting, or persisted full sweep record is wired. Item 5 remains unchecked; the added code is the leakage-safe planning and sweep boundary, not a complete validation runner.

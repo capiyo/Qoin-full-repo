@@ -1,0 +1,126 @@
+//! Leakage-resistant planning primitives for walk-forward and parameter-sweep runs.
+use serde::{Deserialize,Serialize};
+
+const MAX_FOLDS:usize=20;
+const MAX_SWEEP_TRIALS:usize=256;
+
+#[derive(Debug,Clone,Deserialize,Serialize,PartialEq,Eq)]
+pub(crate) struct WalkForwardConfig{
+ pub from_ms:i64,pub to_ms:i64,pub train_ms:i64,pub evaluate_ms:i64,pub step_ms:i64,
+ pub holdout_ms:i64,pub folds:usize,#[serde(default)]pub carry_state:bool,
+}
+
+#[derive(Debug,Clone,Copy,Deserialize,Serialize,PartialEq,Eq)]
+pub(crate) struct InSampleRange{start_ms:i64,end_ms:i64}
+impl InSampleRange{
+ pub(crate) fn new(start_ms:i64,end_ms:i64,holdout_start_ms:i64)->Result<Self,String>{
+  if start_ms<=0||end_ms<=start_ms||end_ms>holdout_start_ms{
+   return Err("in-sample range must be positive, non-empty, and end no later than the hold-out boundary".into())
+  }
+  Ok(Self{start_ms,end_ms})
+ }
+ pub(crate) fn start_ms(&self)->i64{self.start_ms}
+ pub(crate) fn end_ms(&self)->i64{self.end_ms}
+}
+
+#[derive(Debug,Clone,Serialize,PartialEq,Eq)]
+pub(crate) struct WalkForwardFold{
+ pub index:usize,pub train:InSampleRange,pub evaluate_start_ms:i64,pub evaluate_end_ms:i64,
+}
+
+#[derive(Debug,Clone,Serialize,PartialEq,Eq)]
+pub(crate) struct WalkForwardPlan{
+ pub folds:Vec<WalkForwardFold>,pub holdout_start_ms:i64,pub holdout_end_ms:i64,
+ pub carry_state:bool,
+}
+
+impl WalkForwardPlan{
+ pub(crate) fn build(config:&WalkForwardConfig)->Result<Self,String>{
+  if config.from_ms<=0||config.to_ms<=config.from_ms||config.train_ms<=0
+   ||config.evaluate_ms<=0||config.step_ms<=0||config.holdout_ms<=0
+   ||!(2..=MAX_FOLDS).contains(&config.folds){
+   return Err("walk-forward range, durations, hold-out, or fold count is invalid".into())
+  }
+  let holdout_start=config.to_ms.checked_sub(config.holdout_ms)
+   .filter(|value|*value>config.from_ms)
+   .ok_or("hold-out segment must leave room for at least one in-sample fold")?;
+  let mut folds=Vec::with_capacity(config.folds);
+  let mut train_start=config.from_ms;
+  for index in 0..config.folds{
+   let train_end=train_start.checked_add(config.train_ms).ok_or("walk-forward train boundary overflow")?;
+   let evaluate_end=train_end.checked_add(config.evaluate_ms).ok_or("walk-forward evaluation boundary overflow")?;
+   if train_end>=holdout_start||evaluate_end>holdout_start{break}
+   let train=InSampleRange::new(train_start,train_end,holdout_start)?;
+   if train.end_ms()>train_end||train_end>evaluate_end||evaluate_end>holdout_start{
+    return Err("walk-forward leakage guard rejected an overlapping fold".into())
+   }
+   folds.push(WalkForwardFold{index,train,evaluate_start_ms:train_end,evaluate_end_ms:evaluate_end});
+   train_start=train_start.checked_add(config.step_ms).ok_or("walk-forward step overflow")?;
+  }
+  if folds.is_empty(){return Err("walk-forward configuration produces no complete in-sample/evaluation folds".into())}
+  Ok(Self{folds,holdout_start_ms:holdout_start,holdout_end_ms:config.to_ms,carry_state:config.carry_state})
+ }
+}
+
+#[derive(Debug,Clone,Deserialize,Serialize,PartialEq)]
+pub(crate) struct ParameterSweepConfig{
+ pub thresholds:Vec<f64>,pub max_trials:usize,
+}
+#[derive(Debug,Clone,Serialize,PartialEq)]
+pub(crate) struct ParameterSweepTrial{pub threshold:f64,pub score:f64}
+#[derive(Debug,Clone,Serialize,PartialEq)]
+pub(crate) struct ParameterSweepResult{
+ pub in_sample_start_ms:i64,pub in_sample_end_ms:i64,pub chosen_threshold:f64,
+ pub trials:Vec<ParameterSweepTrial>,pub holdout_read:bool,
+}
+
+/// The evaluator receives only an InSampleRange; the hold-out interval is not
+/// representable in this function's input and therefore cannot be searched.
+pub(crate) fn run_parameter_sweep<F>(
+ range:InSampleRange,config:&ParameterSweepConfig,mut evaluate:F,
+)->Result<ParameterSweepResult,String>
+where F:FnMut(InSampleRange,f64)->Result<f64,String>{
+ if config.thresholds.is_empty()||config.max_trials==0||config.max_trials>MAX_SWEEP_TRIALS
+  ||config.thresholds.len()>config.max_trials
+  ||config.thresholds.iter().any(|value|!value.is_finite()){
+  return Err("parameter sweep thresholds or hard trial cap are invalid".into())
+ }
+ let mut unique=std::collections::BTreeSet::new();
+ let mut trials=Vec::with_capacity(config.thresholds.len());
+ for threshold in &config.thresholds{
+  if !unique.insert(threshold.to_bits()){continue}
+  let score=evaluate(range,*threshold)?;
+  if !score.is_finite(){return Err("parameter sweep evaluator returned a non-finite score".into())}
+  trials.push(ParameterSweepTrial{threshold:*threshold,score});
+ }
+ let chosen=trials.iter().max_by(|a,b|a.score.total_cmp(&b.score))
+  .ok_or("parameter sweep has no valid trials")?.threshold;
+ Ok(ParameterSweepResult{in_sample_start_ms:range.start_ms(),in_sample_end_ms:range.end_ms(),
+  chosen_threshold:chosen,trials,holdout_read:false})
+}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ #[test]fn folds_never_cross_holdout_or_overlap_train_and_evaluation(){
+  let plan=WalkForwardPlan::build(&WalkForwardConfig{from_ms:1_000,to_ms:100_000,train_ms:20_000,
+   evaluate_ms:10_000,step_ms:10_000,holdout_ms:10_000,folds:8,carry_state:false}).unwrap();
+  assert!(!plan.folds.is_empty());
+  for fold in &plan.folds{
+   assert!(fold.train.end_ms()<=fold.evaluate_start_ms);
+   assert!(fold.evaluate_start_ms<fold.evaluate_end_ms);
+   assert!(fold.evaluate_end_ms<=plan.holdout_start_ms);
+  }
+ }
+ #[test]fn sweep_evaluator_only_receives_the_in_sample_range(){
+  let range=InSampleRange::new(1_000,8_000,9_000).unwrap();
+  let result=run_parameter_sweep(range,&ParameterSweepConfig{thresholds:vec![0.1,0.2],max_trials:2},
+   |in_sample,threshold|{assert_eq!(in_sample.end_ms(),8_000);Ok(threshold)}).unwrap();
+  assert_eq!(result.chosen_threshold,0.2);assert!(!result.holdout_read);
+ }
+ #[test]fn invalid_holdout_and_excessive_sweeps_are_rejected(){
+  assert!(InSampleRange::new(1,10,9).is_err());
+  assert!(run_parameter_sweep(InSampleRange::new(1,8,9).unwrap(),
+   &ParameterSweepConfig{thresholds:vec![0.1],max_trials:MAX_SWEEP_TRIALS+1},|_,_|Ok(1.0)).is_err());
+ }
+}
