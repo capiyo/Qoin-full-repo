@@ -628,7 +628,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     if(holdoutStart<=start){setStatus("Hold-out days must leave a non-empty in-sample range.");return;}
     setFeeSweepBusy(true);setFeeSweepResult(null);setStatus("Running in-sample-only provider fee sensitivity trials…");
     try{
-      const response=await runQoinBacktestFeeSweep({provider:providerRequest.provider,request:providerRequest.request,config:{thresholds,max_trials:Math.max(...thresholds.length,1)},holdout_start_ms:holdoutStart,session_id:session?.session_id});
+      const response=await runQoinBacktestFeeSweep({provider:providerRequest.provider,request:providerRequest.request,config:{thresholds,max_trials:Math.max(thresholds.length,1)},holdout_start_ms:holdoutStart,session_id:session?.session_id});
       setFeeSweepResult(response as unknown as Record<string,unknown>);
       setStatus("Fee sensitivity sweep completed. Trials used in-sample data only; the hold-out was not read.");
     }catch(error){setStatus(error instanceof Error?error.message:"Fee sensitivity sweep failed.");}
