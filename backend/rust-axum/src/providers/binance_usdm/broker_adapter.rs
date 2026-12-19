@@ -326,6 +326,54 @@ impl BinanceUsdmBrokerAdapter {
             .ok_or_else(|| ContractError::Broker("Binance USD-M position mode response was malformed".into()))
     }
 
+    async fn emergency_close_unprotected_entry(
+        &self,
+        owner_uid: &str,
+        entry: &NormalizedOrder,
+        symbol: &str,
+        hedge_mode: bool,
+    ) -> Result<BrokerOrderReceipt, ContractError> {
+        let close_side = match entry.side {
+            OrderSide::Buy => OrderSide::Sell,
+            OrderSide::Sell => OrderSide::Buy,
+        };
+        let digest = hex::encode(Sha256::digest(
+            format!("{}:emergency-close-after-stop-failure", entry.client_order_id).as_bytes()
+        ));
+        let client_order_id = format!("qec{}", &digest[..33]);
+        let provider_client_order_id = Self::provider_client_order_id(&client_order_id)?;
+        let mut params = vec![
+            ("symbol".into(), symbol.into()),
+            ("side".into(), match close_side { OrderSide::Buy => "BUY", OrderSide::Sell => "SELL" }.into()),
+            ("type".into(), "MARKET".into()),
+            ("quantity".into(), entry.quantity.normalize().to_string()),
+            ("newClientOrderId".into(), provider_client_order_id),
+        ];
+        if hedge_mode {
+            params.push(("positionSide".into(), Self::position_side(close_side, true).into()));
+        } else {
+            params.push(("reduceOnly".into(), "true".into()));
+        }
+        let response = match self.signed_post("/fapi/v1/order", params).await {
+            Ok(value) => value,
+            Err(submit_error) => {
+                if let Some(mut receipt) = self.find_order_by_client_order_id(
+                    owner_uid, &entry.account_id, &client_order_id
+                ).await? {
+                    receipt.client_order_id = client_order_id;
+                    return Ok(receipt);
+                }
+                return Err(ContractError::ExistingOrder(format!(
+                    "protective stop failed after entry {}; emergency reduce-only close outcome is unknown; reconcile client order {} before any further action ({submit_error})",
+                    entry.client_order_id, client_order_id
+                )));
+            }
+        };
+        let mut receipt = Self::receipt(&response, &entry.account_id)?;
+        receipt.client_order_id = client_order_id;
+        Ok(receipt)
+    }
+
     async fn configure_symbol(&self, symbol: &str) -> Result<(), ContractError> {
         let margin = self.signed_post("/fapi/v1/marginType", vec![
             ("symbol".into(), symbol.into()),
@@ -712,9 +760,31 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                 Err(error) => {
                     let reconciled = self.find_order_by_client_order_id(owner_uid, &order.account_id, &stop_client_order_id).await?;
                     if reconciled.is_none() {
-                        return Err(ContractError::ExistingOrder(format!(
-                            "Binance USD-M entry {} was accepted but protective STOP_MARKET {} is not confirmed; reconcile both orders and do not resubmit the entry ({error})",
-                            receipt.broker_order_id, stop_client_order_id
+                        let close = self.emergency_close_unprotected_entry(
+                            owner_uid, &order, &symbol, hedge_mode,
+                        ).await?;
+                        let protective_orders = self.database.collection::<mongodb::bson::Document>("broker_protective_orders");
+                        protective_orders.update_one(
+                            mongodb::bson::doc! { "owner_uid": owner_uid, "client_order_id": &order.client_order_id },
+                            mongodb::bson::doc! { "$set": {
+                                "owner_uid": owner_uid,
+                                "broker_id": "binance_usdm",
+                                "account_id": &order.account_id,
+                                "client_order_id": &order.client_order_id,
+                                "entry_broker_order_id": &receipt.broker_order_id,
+                                "protective_client_order_id": &stop_client_order_id,
+                                "emergency_close_client_order_id": &close.client_order_id,
+                                "emergency_close_broker_order_id": &close.broker_order_id,
+                                "status": "entry_closed_after_protective_failure",
+                                "updated_at_ms": chrono::Utc::now().timestamp_millis()
+                            }},
+                            mongodb::options::UpdateOptions::builder().upsert(true).build(),
+                        ).await.map_err(|record_error| ContractError::Broker(format!(
+                            "Binance USD-M entry was emergency-closed after protective failure, but the durable protective-failure record failed: {record_error}"
+                        )))?;
+                        return Err(ContractError::Rejected(format!(
+                            "Binance USD-M entry {} was accepted, STOP_MARKET {} was rejected, and emergency reduce-only close {} was accepted; entry must not be retried ({error})",
+                            receipt.broker_order_id, stop_client_order_id, close.broker_order_id
                         )));
                     }
                     serde_json::json!({
