@@ -292,7 +292,10 @@ mod tests {
             "account_failure_mock", "alpaca_mock", "interactive_brokers_mock",
             "oanda_mock", "pepperstone_mock", "pepperstone_stale_mock",
         ]);
-        assert!(BrokerRegistry::default().configured_brokers().expect("live registry").is_empty());
+        let unconfigured = BrokerRegistry::default();
+        let configured = unconfigured.configured_brokers().expect("live registry");
+        assert!(configured.is_empty());
+        assert!(!configured.iter().any(|broker| broker == "binance_usdm"));
     }
 
     #[tokio::test]
