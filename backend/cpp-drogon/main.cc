@@ -1,4 +1,5 @@
 #include <drogon/drogon.h>
+#include <algorithm>
 #include <drogon/WebSocketClient.h>
 #include <drogon/WebSocketController.h>
 #include <cstdlib>
