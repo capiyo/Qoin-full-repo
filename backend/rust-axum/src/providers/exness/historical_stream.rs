@@ -507,6 +507,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         Ok(value) => value,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
+    let assumptions_for_run = assumptions.clone();
     let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
         replay_events, &result.decisions, crate::state_paced::DEFAULT_MODEL_VERSION,
         &instrument_spec, assumptions, initial_equity, true,
@@ -525,6 +526,8 @@ pub(crate) async fn run_exness_state_paced_backtest(
         config.insert("window_minutes".into(), serde_json::json!(window_minutes));
         config.insert("broker_id".into(), serde_json::json!("exness"));
         config.insert("account_id".into(), serde_json::json!(request.account_id));
+        config.insert("instrument_spec".into(), serde_json::json!(instrument_spec));
+        config.insert("shared_decimal_assumptions".into(), serde_json::json!(assumptions_for_run));
         config.insert("account_currency".into(), serde_json::json!(account_currency));
         config.insert("instrument_quote_currency".into(), serde_json::json!(quote_currency));
         config.insert("timeframe".into(), serde_json::json!(request.timeframe.unwrap_or_else(|| "M1".into())));
