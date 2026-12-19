@@ -341,6 +341,19 @@ mod tests {
     }
 
     #[test]
+    fn user_credentials_are_scoped_to_one_exact_provider_account() {
+        let environment = BrokerEnvironment::from_user_api_credentials(
+            "binance_usdm", "user-key".into(), "user-secret".into(), "test-account".into(),
+        ).unwrap();
+        assert!(environment.account_authorized("binance_usdm", "test-account"));
+        assert!(!environment.account_authorized("binance_usdm", "other-account"));
+        assert!(environment.credentials("binance_spot").is_none());
+        assert!(BrokerEnvironment::from_user_api_credentials(
+            "binance_usdm", "key".into(), String::new(), "test-account".into(),
+        ).is_err());
+    }
+
+    #[test]
     fn unknown_brokers_never_resolve_credentials() {
         let env = BrokerEnvironment { providers: BTreeMap::new() };
         assert!(env.credentials("unknown").is_none());
