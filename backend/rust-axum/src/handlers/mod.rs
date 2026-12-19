@@ -4792,6 +4792,30 @@ pub(crate) async fn ingest(
                                                                                 "edge lifecycle observation persistence failed");
                                                                             market_mechanics_action = Some("WAIT".to_owned());
                                                                         }
+                                                                        if let Some(previous) = previous_edge.as_ref().filter(|previous|
+                                                                            edge_state.superseded_transition.is_some()
+                                                                                || (matches!(edge_state.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
+                                                                                    && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED"))) {
+                                                                            let outcome = match (previous.decision_eligible_at_ms, previous.first_deterioration_at_ms) {
+                                                                                (Some(eligible), Some(deteriorated)) if eligible <= deteriorated => "timely",
+                                                                                (Some(_), None) => "timely",
+                                                                                (Some(_), Some(_)) | (None, Some(_)) => "late",
+                                                                                (None, None) => "unpromoted",
+                                                                            };
+                                                                            if let Err(error) = edge_observations.update_one(
+                                                                                doc! { "edge_id": &previous.edge_id, "event_time_ms": previous.last_event_time_ms },
+                                                                                doc! { "$set": {
+                                                                                    "outcome": outcome,
+                                                                                    "outcome_available_at_ms": event.ts_ms,
+                                                                                    "calibration_version": "qoin-temporal-calibration-v1",
+                                                                                }},
+                                                                                None,
+                                                                            ).await {
+                                                                                tracing::error!(error=%error, edge_id=%previous.edge_id,
+                                                                                    "completed edge outcome persistence failed");
+                                                                                market_mechanics_action = Some("WAIT".to_owned());
+                                                                            }
+                                                                        }
                                                                         if let Err(error) = adaptive_states.update_one(
                                                                             state_filter,
                                                                             update,
