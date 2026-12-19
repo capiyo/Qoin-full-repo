@@ -1515,7 +1515,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         .transpose()
         .map_err(|error| format!("adaptive learner initialization failed: {error}"))?;
     let adaptive_config = AdaptiveMechanicsConfig {
-        learning_only_ms: config.learning_only_ms,
+        learning_only_ms: 0, // provider-backed adaptive readiness is evidence-driven
         learned_weight: config.learned_weight,
         live_weight: config.live_weight,
         ..AdaptiveMechanicsConfig::default()
@@ -2541,7 +2541,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn synthetic_runner_uses_shared_windows_and_waits_for_warmup() {
+    async fn synthetic_runner_uses_shared_windows_without_a_fixed_learning_delay() {
         let mut source = historical_source(synthetic_events(13));
         let result = run_state_paced_backtest(
             &mut source,
@@ -2556,8 +2556,9 @@ mod tests {
         assert_eq!(result.windows_processed, 12);
         assert_eq!(result.valid_windows, 12);
         assert_eq!(result.decisions.len(), 12);
-        assert!(result.decisions[..11].iter().all(|decision| {
-            decision.reason.as_deref() == Some("learning_only") && decision.entry_trace.is_none()
+        assert!(result.decisions.iter().all(|decision| {
+            decision.reason.as_deref() == Some("synthetic_fixture_non_executable")
+                && decision.entry_trace.is_none()
         }));
         assert_eq!(result.decisions[11].decision_at_ms, 3_601_000);
         assert_eq!(result.run.data_mode, BacktestDataMode::Synthetic);
