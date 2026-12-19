@@ -128,6 +128,15 @@ mod tests {
     }
 
     #[test]
+    fn linked_account_environment_selects_only_the_official_usdm_hosts() {
+        let testnet = Config::for_user_environment("testnet").unwrap();
+        let mainnet = Config::for_user_environment("mainnet").unwrap();
+        assert_eq!(testnet.base_url, "https://testnet.binancefuture.com");
+        assert_eq!(mainnet.base_url, "https://fapi.binance.com");
+        assert!(Config::for_user_environment("https://evil.example").is_err());
+    }
+
+    #[test]
     fn recv_window_bounds_are_documented() {
         assert!((1..=60_000).contains(&5_000));
         assert!(!(1..=60_000).contains(&0));
