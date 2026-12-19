@@ -54,7 +54,7 @@ export function LoginScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboard}>
         <ScrollView style={styles.cardScroll} contentContainerStyle={styles.card} keyboardShouldPersistTaps="handled">
           <View style={styles.sheetHandle} />
-          <Text style={styles.brand}>Funspot</Text>
+          <Text style={styles.brand}>Qoin</Text>
           <Text style={styles.subtitle}>Sign in or create your account to keep your research in sync.</Text>
           <Text style={styles.fieldLabel}>Email address</Text>
           <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#848E9C" selectionColor="#F0B90B" underlineColorAndroid="transparent" autoCapitalize="none" autoComplete="email" keyboardType="email-address" editable={!emailBusy} style={styles.input} accessibilityLabel="Email address" />
