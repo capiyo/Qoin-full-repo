@@ -158,14 +158,29 @@ fn calibration_metrics(decisions:&[StatePacedBacktestDecision])->(Vec<serde_json
 }
 fn learned_live_agreement(decisions:&[StatePacedBacktestDecision])->(Option<f64>,usize){
  let mut comparable=0usize;let mut matched=0usize;
- for trace in decisions.iter().filter_map(|d|d.entry_trace.as_ref()){
-  if !trace.learned_score.is_finite()||!trace.live_score.is_finite(){continue}
-  comparable+=1;
-  let learned=trace.learned_score.total_cmp(&0.0);let live=trace.live_score.total_cmp(&0.0);
-  if learned==live{matched+=1}
+ for decision in decisions{
+  if let Some(value)=decision.learned_live_contribution.as_ref(){
+   let learned=value.get("learned_weighted_features").and_then(|v|v.as_array());
+   let live=value.get("live_weighted_features").and_then(|v|v.as_array());
+   if let (Some(learned),Some(live))=(learned,live){
+    for (learned,live) in learned.iter().zip(live){
+     let (Some(learned),Some(live))=(learned.as_f64(),live.as_f64()) else{continue};
+     if !learned.is_finite()||!live.is_finite(){continue}
+     comparable+=1;
+     if learned.total_cmp(&0.0)==live.total_cmp(&0.0){matched+=1}
+    }
+    continue;
+   }
+  }
+  if let Some(trace)=decision.entry_trace.as_ref(){
+   if !trace.learned_score.is_finite()||!trace.live_score.is_finite(){continue}
+   comparable+=1;
+   if trace.learned_score.total_cmp(&0.0)==trace.live_score.total_cmp(&0.0){matched+=1}
+  }
  }
- ( (comparable>0).then_some(matched as f64/comparable as f64),comparable )
+ ((comparable>0).then_some(matched as f64/comparable as f64),comparable)
 }
+
 fn volatility_regime_counts(decisions:&[StatePacedBacktestDecision])->serde_json::Value{
  let mut values=decisions.iter().filter_map(|decision|{
   let state=decision.vector_state.as_ref()?;
@@ -238,4 +253,25 @@ mod calibration_tests {
         assert_eq!(brier,None);
         assert_eq!(count,0);
     }
+}
+
+#[cfg(test)]
+mod learned_live_agreement_tests {
+ use super::learned_live_agreement;
+ use crate::state_paced_backtest::StatePacedBacktestDecision;
+ #[test]
+ fn adaptive_weighted_feature_pairs_contribute_to_learned_live_agreement(){
+  let decision:StatePacedBacktestDecision=serde_json::from_value(serde_json::json!({
+   "decision_at_ms":1000,"decision_event_id":"a","window_start_ms":1,"window_end_ms":2,
+   "valid_windows":20,"action":"buy","score":0.5,"reason":null,"entry_trace":null,
+   "vector_trace":null,"market_mechanics":null,"adaptive_mechanics":null,"vector_state":null,
+   "interaction_state":null,"learned_live_contribution":{
+    "learned_weighted_features":[0.4,-0.2,0.0],"live_weighted_features":[0.3,-0.1,0.8]},
+   "warmup_complete":true,"buy_probability":null,"sell_probability":null,"decision_size":null,
+   "realized_next_window_direction":null
+  })).unwrap();
+  let (agreement,count)=learned_live_agreement(&[decision]);
+  assert_eq!(count,3);
+  assert_eq!(agreement,Some(2.0/3.0));
+ }
 }
