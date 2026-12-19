@@ -1,0 +1,28 @@
+# Backtest implementation ledger
+
+Branch: `master`
+Repository: `capiyo/Qoin-full-repo`
+Baseline: current repository state inspected from `master`; the previous conversation recorded HEAD `2bb7eb447c9cd7010157233c713e04f316e376bb`. Reconfirm the live HEAD before subsequent commits.
+
+Rules: one commit per numbered checklist item; update this ledger in the same commit as each item. No build, test, lint, format, or typecheck commands are run. Proof is source inspection only and must be recorded exactly; unchecked means not complete.
+
+| Item | Exact title | Status | Commit | Proof result |
+|---|---|---|---|---|
+| 1 | Alpaca market calendar and gaps. | [ ] | — | Not inspected |
+| 2 | Move Exness history into providers/exness/{mod.rs, config.rs, historical_stream.rs}. | [ ] | — | Not inspected |
+| 3 | Move Binance Spot and COIN-M into providers/binance_spot/ and providers/binance_coinm/. | [ ] | — | Not inspected |
+| 4 | Shared execution simulator in backend/rust-axum/src/backtest_execution.rs. | [ ] | — | Not inspected |
+| 5 | Validation tools. | [ ] | — | Not inspected |
+| 6 | Metrics and diagnostics. | [ ] | — | Not inspected |
+| 7 | Replay API. | [ ] | — | Not inspected |
+| 8 | Frontend results view and controls. | [ ] | — | Not inspected |
+| 9 | Test code and docs (written, not run). | [ ] | — | Not inspected |
+
+## Decisions and limitations
+
+- Preserve the engine, its five-minute windows, 60-minute warm-up, 20/80 decision flow, and live risk gates.
+- Backtests remain simulation-only; never place or enable live orders.
+- Persist derived state only; do not persist raw market history or introduce lookahead.
+- Provider-specific names remain confined to provider folders, registry, per-provider frontend files, and documentation.
+- The prior conversation's last recorded master HEAD was `2bb7eb447c9cd7010157233c713e04f316e376bb`; the live branch head must be checked before editing to detect any discrepancy.
+- No executable verification commands will be run, per the owner's instruction. Source-level proof will be recorded without claiming compilation or test success.
