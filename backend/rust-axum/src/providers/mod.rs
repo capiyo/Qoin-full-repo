@@ -273,10 +273,23 @@ mod tests {
     }
 
     #[test]
-    fn providers_are_not_live_ready_without_conformance_evidence() {
-        assert!(PROVIDERS.iter().all(|provider| !provider.live_ready && !provider.live));
-        assert_eq!(descriptor("BINANCE_USDM").map(|provider| provider.id), Some("binance_usdm"));
+    fn only_the_verified_binance_usdm_execution_adapter_is_live_ready() {
+        let usdm = descriptor("BINANCE_USDM").unwrap();
+        assert!(usdm.live);
+        assert!(usdm.live_ready);
+        assert!(PROVIDERS.iter().filter(|provider| provider.id != "binance_usdm")
+            .all(|provider| !provider.live && !provider.live_ready));
         assert_eq!(descriptor("alpaca").map(|provider| provider.live_ready), Some(false));
+    }
+
+    #[test]
+    fn credential_catalogue_is_descriptor_driven_and_exposes_usdm_environment() {
+        let catalogue = credential_descriptors();
+        let usdm = catalogue.iter().find(|item| item.provider_id == "binance_usdm").unwrap();
+        assert_eq!(usdm.environments, &["testnet", "mainnet"]);
+        assert!(usdm.fields.iter().any(|field| field.key == "api_secret" && field.secret));
+        assert!(catalogue.iter().any(|item| item.provider_id == "exness"));
+        assert!(catalogue.iter().any(|item| item.provider_id == "binance_spot"));
     }
 
     #[test]
