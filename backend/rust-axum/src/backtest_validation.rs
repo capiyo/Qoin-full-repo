@@ -180,7 +180,7 @@ pub(crate) async fn persist_walk_forward_result(
 )->Result<(),String>{
  if owner_uid.trim().is_empty()||run_id.trim().is_empty(){return Err("walk-forward persistence requires owner and run identity".into())}
  let mut document=mongodb::bson::to_document(result).map_err(|e|format!("walk-forward serialization failed: {e}"))?;
- document.insert("owner_uid",owner_uid);document.insert("run_id",run_id);document.insert("kind","walk_forward");
+ document.insert("owner_uid",owner_uid);document.insert("run_id",run_id);document.insert("kind","walk_forward");document.insert("status","completed");document.insert("progress",doc!{"completed_folds":result.folds.len() as i64,"total_folds":result.folds.len() as i64,"phase":"completed"});
  collection.update_one(doc!{"owner_uid":owner_uid,"run_id":run_id,"kind":"walk_forward"},
   doc!{"$set":document},Some(mongodb::options::UpdateOptions::builder().upsert(true).build()))
   .await.map_err(|e|format!("walk-forward persistence failed: {e}"))?;
@@ -232,7 +232,7 @@ mod walk_forward_execution_tests {
 #[derive(Debug,Clone,Deserialize)]
 pub(crate) struct WalkForwardRequest{
  pub provider:String,pub request:serde_json::Value,pub config:WalkForwardConfig,
- #[serde(default)]pub session_id:Option<String>,
+ #[serde(default)]pub session_id:Option<String>,#[serde(default)]pub run_id:Option<String>,
 }
 async fn run_provider_payload(
  state:crate::models::AppState,headers:axum::http::HeaderMap,provider:&str,
@@ -306,6 +306,7 @@ pub(crate) async fn run_walk_forward(
     Ok(payload)=>fold_payloads.push(payload),
     Err(error)=>return((axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error}))).into_response()),
    }
+   let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},doc!{"$set":{"status":"running","progress.completed_folds":(index+1) as i64,"progress.total_folds":plan.folds.len() as i64,"progress.phase":"in_sample"}},None).await;
    if let Some(session_id)=input.session_id.as_deref(){
     let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
      doc!{"$set":{"walk_forward_progress.completed_folds":(index+1) as i64,
@@ -313,6 +314,7 @@ pub(crate) async fn run_walk_forward(
    }
   }
  }
+ let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},doc!{"$set":{"status":"running","progress.phase":"out_of_sample"}},None).await;
  let holdout_payload=match run_provider_payload(state.clone(),headers.clone(),&provider,input.request.clone(),input.config.from_ms,plan.holdout_end_ms).await{
   Ok(v)=>v,Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":"hold-out replay failed","details":error}))).into_response()
  };
@@ -338,4 +340,17 @@ pub(crate) async fn run_walk_forward(
     "walk_forward_run_id":&run_id}},None).await;
  }
  axum::Json(serde_json::json!({"run_id":run_id,"result":result,"mode":"historical_simulation_only","live_promotion_allowed":false})).into_response()
+}
+
+pub(crate) async fn get_walk_forward_status(
+ axum::extract::State(state):axum::extract::State<crate::models::AppState>,headers:axum::http::HeaderMap,
+ axum::extract::Path(run_id):axum::extract::Path<String>,
+)->axum::response::Response{
+ use axum::response::IntoResponse;
+ let owner=match crate::handlers::authenticated_owner_uid(&state,&headers).await{Ok(uid)=>uid,Err(status)=>return(status,axum::Json(serde_json::json!({"error":"valid sign-in is required"}))).into_response()};
+ match state.backtest_jobs.find_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},None).await{
+  Ok(Some(mut doc))=>{doc.remove("_id");axum::Json(mongodb::bson::from_document::<serde_json::Value>(doc).unwrap_or(serde_json::Value::Null)).into_response()},
+  Ok(None)=>(axum::http::StatusCode::NOT_FOUND,axum::Json(serde_json::json!({"error":"walk-forward run not found"}))).into_response(),
+  Err(_)=>(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"walk-forward progress unavailable"}))).into_response()
+ }
 }
