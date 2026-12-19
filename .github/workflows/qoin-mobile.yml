@@ -69,7 +69,7 @@ jobs:
           EXPO_PUBLIC_FIREBASE_APP_ID: "1:661929781606:android:56a13272d99e6865f780a7"
           EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID: 661929781606-c3lj4r1ufg1350tdd8vsdlemois1j1cb.apps.googleusercontent.com
           EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: 661929781606-i8b8cvrbhig3sddfstupqmt0d9n5h4qf.apps.googleusercontent.com
-        run: pnpm --filter @qoin/mobile exec expo export --platform android --output-dir /tmp/funspot-android-export
+        run: pnpm --filter @qoin/mobile exec expo export --platform android --output-dir /tmp/qoin-android-export
 
   android-native-build:
     name: Expo SDK 51 generated Android build
