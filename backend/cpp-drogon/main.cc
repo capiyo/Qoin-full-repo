@@ -125,7 +125,7 @@ void proxyGet(const drogon::HttpRequestPtr& incoming,
     if (!executionToken.empty()) request->addHeader("x-qoin-execution-token", executionToken);
     const auto ledgerMaintenanceToken = incoming->getHeader("x-qoin-ledger-maintenance-token");
     if (!ledgerMaintenanceToken.empty()) request->addHeader("x-qoin-ledger-maintenance-token", ledgerMaintenanceToken);
-    client->sendRequest(request, [callback = std::move(callback)](drogon::ReqResult result,
+    client->sendRequest(request, [client, callback = std::move(callback)](drogon::ReqResult result,
         const drogon::HttpResponsePtr& response) mutable {
         if (result != drogon::ReqResult::Ok || !response) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "flow engine unavailable"}});
@@ -159,7 +159,7 @@ void proxyPostJson(const drogon::HttpRequestPtr& incoming,
     if (!executionToken.empty()) request->addHeader("x-qoin-execution-token", executionToken);
     const auto ledgerMaintenanceToken = incoming->getHeader("x-qoin-ledger-maintenance-token");
     if (!ledgerMaintenanceToken.empty()) request->addHeader("x-qoin-ledger-maintenance-token", ledgerMaintenanceToken);
-    client->sendRequest(request, [callback = std::move(callback)](
+    client->sendRequest(request, [client, callback = std::move(callback)](
         drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
         if (result != drogon::ReqResult::Ok || !response) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "flow engine unavailable"}});
@@ -186,7 +186,7 @@ void proxyDelete(const drogon::HttpRequestPtr& incoming,
     request->addHeader("accept", "application/json");
     const auto authorization = incoming->getHeader("authorization");
     if (!authorization.empty()) request->addHeader("authorization", authorization);
-    client->sendRequest(request, [callback = std::move(callback)](
+    client->sendRequest(request, [client, callback = std::move(callback)](
         drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
         if (result != drogon::ReqResult::Ok || !response) {
             auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "flow engine unavailable"}});
@@ -424,7 +424,7 @@ int main() {
         request->setPath("/internal/events");
         request->setContentTypeCode(drogon::CT_APPLICATION_JSON);
         request->setBody(std::string(req->getBody()));
-        client->sendRequest(request, [cb = std::move(cb)](drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
+        client->sendRequest(request, [client, cb = std::move(cb)](drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
             if (result != drogon::ReqResult::Ok || !response) {
                 auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "flow engine unavailable"}});
                 error->setStatusCode(drogon::k503ServiceUnavailable);
@@ -450,7 +450,7 @@ int main() {
         request->setPath("/internal/strategy");
         request->setContentTypeCode(drogon::CT_APPLICATION_JSON);
         request->setBody(std::string(req->getBody()));
-        client->sendRequest(request, [cb = std::move(cb)](drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
+        client->sendRequest(request, [client, cb = std::move(cb)](drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
             if (result != drogon::ReqResult::Ok || !response) {
                 auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "flow engine unavailable"}});
                 error->setStatusCode(drogon::k503ServiceUnavailable);
