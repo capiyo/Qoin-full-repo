@@ -45,7 +45,7 @@ The live Exness API client loads the encrypted record only for the matching sign
 - The user must create an Exness API key and Ed25519 signing key through Exness Key Management.
 - The API key must grant account and instrument read access; internal transfers additionally require the Exness `Internal transfers` scope.
 - Use the exact HTTPS Trader API Gateway and Payments API origins assigned by Exness. Qoin validates HTTPS origins and does not guess provider hosts.
-- This connector supports Exness platform accounts only. MT4/MT5 accounts are not supported by the Exness Payments API internal transfer route.
+- This connector supports eligible Exness API accounts only. Other account platforms are outside this connector's supported scope and cannot be used with its internal-transfer route.
 - Internal transfers are Exness-to-Exness account movements. They do not move funds directly from the Qoin M-Pesa wallet into Exness.
 - A successful credential validation does not authorize live orders. Funding reconciliation, risk checks, operator approval and the execution kill switch remain independent gates.
 
