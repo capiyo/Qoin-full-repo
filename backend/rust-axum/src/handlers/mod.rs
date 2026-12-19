@@ -4848,7 +4848,8 @@ pub(crate) async fn ingest(
                                                                 "score", "feature_names", "feature_values", "availability",
                                                                 "coverage", "attention", "learned_relationships",
                                                                 "attended_features", "directional_contributions",
-                                                                "reason", "schema_fingerprint",
+                                                                "reason", "schema_fingerprint", "temporal",
+                                                                "edge_lifecycle", "edge_execution_eligible",
                                                             ] {
                                                                 if let Some(value) = adaptive.get(field) {
                                                                     if let Ok(value) = mongodb::bson::to_bson(value) {
