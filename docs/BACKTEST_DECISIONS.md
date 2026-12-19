@@ -58,3 +58,33 @@
 - Add source-level tests for malformed symbols, inverted ranges, and ranges that include an unfinished/current five-minute bar.
 - These tests exercise validation before credentials or network access are needed.
 - No tests were executed, per the explicit no-test-command instruction.
+
+## Task 8 — Repository-state documentation
+
+- Updated `docs/STATE_OF_REPO.md` with the current historical provider capability matrix, Alpaca's proxy-bar limitations, the shared dispatch path, session support, and the no-raw-history-persistence boundary.
+- Historical support and live execution readiness are documented as separate capabilities.
+
+## Task 9 — Completion record and final constraints
+
+The following implementation commits were created individually and pushed directly to `master`:
+
+| Task | Commit | Scope |
+|---|---|---|
+| 1 | `e02c1f64` | Alpaca historical stream |
+| 2 | `91257c8e` | Web Stocks adapter and shared request contract |
+| 3 | `b909a182` | Simulated execution replay and bounded/idempotent persistence |
+| 4 | `bb067cb5` | Alpaca autonomous backtest-session support |
+| 5 | `9395152b` | Shared provider dispatch for synchronous and session runs |
+| 6 | `157ca6e5` | Provider capability and session eligibility regression coverage |
+| 7 | `c89b278f` | Alpaca stream input-boundary regression cases |
+| 8 | `e7d35b73` | Repository-state documentation |
+
+The baseline discrepancy is recorded above: work began from live `master` HEAD `ffc09a5f`, not the earlier `a2fbfba0` snapshot. The last confirmed `master` HEAD before this completion-record commit is `e7d35b7303500ba86fe6d0ab0793aa7ac9fe82db`.
+
+Constraints preserved:
+- No changes to live-engine mathematics, signal thresholds, or risk gates.
+- No raw Alpaca bar archive or historical tick/bar warehouse in MongoDB.
+- Bar close timestamps are used; no future candle close is visible at bar open.
+- Alpaca OHLCV remains proxy data; no synthetic aggressor side, quotes, depth, or intrabar path.
+- No live broker orders are submitted or enabled by backtesting.
+- No build, test, lint, or typecheck commands were run. Source-level regression cases were edited but not executed.
