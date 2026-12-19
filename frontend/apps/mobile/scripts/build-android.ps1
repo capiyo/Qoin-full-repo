@@ -71,7 +71,7 @@ try {
     Write-Host "Package ID: $PackageId"
     Write-Host "Signing alias: $KeyAlias"
     Write-Host "APK destination: $FinalApk"
-    Write-Warning "Qoin currently shares package ID com.tech.Funzy with Future. Android treats them as the same app identity."
+    Write-Host "Qoin Android package identity is independent from Future: $PackageId" -ForegroundColor DarkGray
 
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
     $SdkRoot = $env:ANDROID_SDK_ROOT
