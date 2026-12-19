@@ -231,6 +231,10 @@ pub(super) async fn temporal_history(
         let event_time_ms = document.get_i64("event_ts_ms")
             .or_else(|_| document.get_i32("event_ts_ms").map(i64::from))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let edge_lifecycle = document.get_document("adaptive_mechanics")
+            .ok()
+            .and_then(|adaptive| adaptive.get_document("edge_lifecycle").ok())
+            .and_then(|edge| mongodb::bson::from_document::<Value>(edge.clone()).ok());
         let action = document.get_str("decision").ok().unwrap_or("WAIT");
         let score = document.get_f64("score").ok();
         items.push(json!({
@@ -238,6 +242,7 @@ pub(super) async fn temporal_history(
             "venue_id": &query.venue_id,
             "event_time_ms": event_time_ms,
             "temporal": temporal,
+            "edge_lifecycle": edge_lifecycle,
             "action": action,
             "score": score,
             "source": "live_market_signal_history"
