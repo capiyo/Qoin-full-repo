@@ -239,7 +239,7 @@ test("first-load state renders no modal or onboarding surface", () => {
 });
 
 
-import { formatDecisionExecutionOutcome, formatReplayExecutionOutcome } from "../src/decisionExecution.ts";
+import { formatDecisionExecutionOutcome, formatReplayExecutionOutcome, replayExecutionForDecision } from "../src/decisionExecution.ts";
 
 test("live execution display helper renders provider, fill, fees and realized PnL", () => {
   assert.equal(
@@ -265,4 +265,20 @@ test("replay display helper uses the replay API fill and PnL without deriving va
     "filled · 2 @ 50 · PnL 7",
   );
   assert.equal(formatReplayExecutionOutcome(null), "No simulated fill recorded for this replay decision.");
+});
+
+
+test("replay execution maps fills only to the exact originating decision id", () => {
+  const fills = [
+    { decision_id: "decision-a", ts_ms: 10, side: "Buy", quantity: "2", price: "100", fee: "0.1", realized_pnl: "0" },
+    { decision_id: "decision-b", ts_ms: 20, side: "Sell", quantity: "2", price: "105", fee: "0.1", realized_pnl: "10" },
+  ];
+  const execution = replayExecutionForDecision("decision-b", fills, "USDT");
+  assert.equal(execution.status, "filled");
+  assert.equal(execution.fills.length, 1);
+  assert.equal(execution.fills[0].decision_id, "decision-b");
+  assert.equal(execution.fills[0].realized_pnl, "10");
+  assert.equal(execution.fills[0].fees_currency, "USDT");
+  assert.equal(formatReplayExecutionOutcome(execution), "Filled Sell · 2 @ 105 · PnL 10 · Fees 0.1 USDT");
+  assert.equal(replayExecutionForDecision("decision-missing", fills).status, "no_fill");
 });
