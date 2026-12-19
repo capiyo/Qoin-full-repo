@@ -373,7 +373,6 @@ jobs:
             /internal/backtest/jobs \
             /internal/backtest/walk-forward \
             /internal/market-data/backfill/binance-usdm \
-            /internal/market-data/backfill/mt5-ticks \
             /internal/market-data/backfill/binance-derivatives \
             /internal/market-data/backfill/legacy-job \
             /internal/market-data/import/exness-ticks \
