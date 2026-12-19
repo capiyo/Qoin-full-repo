@@ -320,7 +320,7 @@ async fn scanner_lease_is_owned(
         .map_err(|error| error.to_string())
 }
 
-async fn record_state_paced_execution(
+pub(crate) async fn record_state_paced_execution(
     state: &AppState,
     owner_uid: &str,
     decision_id: &str,
@@ -339,6 +339,10 @@ async fn record_state_paced_execution(
         .and_then(|value| value.as_str().map(str::to_owned).or_else(|| value.as_f64().map(|number| number.to_string())));
     let fees = payload.get("fees").or_else(|| payload.get("commission"))
         .and_then(|value| value.as_str().map(str::to_owned).or_else(|| value.as_f64().map(|number| number.to_string())));
+    let fees_currency = payload.get("fees_currency").or_else(|| payload.get("commission_asset")).and_then(serde_json::Value::as_str).map(str::to_owned);
+    let realized_pnl = payload.get("realized_pnl").or_else(|| payload.get("realizedPnl"))
+        .and_then(|value| value.as_str().map(str::to_owned).or_else(|| value.as_f64().map(|number| number.to_string())));
+    let fill_time_ms = payload.get("fill_time_ms").or_else(|| payload.get("transact_time_ms")).and_then(serde_json::Value::as_i64);
     let acknowledged_at_ms = payload.get("accepted_at_ms").and_then(serde_json::Value::as_i64);
     let option_string = |value: Option<String>| value
         .map(mongodb::bson::Bson::String)
@@ -352,6 +356,9 @@ async fn record_state_paced_execution(
     let fill_price_bson = option_string(fill_price.clone());
     let fill_quantity_bson = option_string(fill_quantity.clone());
     let fees_bson = option_string(fees.clone());
+    let fees_currency_bson = option_string(fees_currency.clone());
+    let realized_pnl_bson = option_string(realized_pnl.clone());
+    let fill_time_bson = option_i64(fill_time_ms);
     let acknowledged_at_bson = option_i64(acknowledged_at_ms);
     let now_ms = chrono::Utc::now().timestamp_millis();
     let attempt = doc! {
@@ -365,6 +372,9 @@ async fn record_state_paced_execution(
         "fill_price": fill_price_bson.clone(),
         "fill_quantity": fill_quantity_bson.clone(),
         "fees": fees_bson.clone(),
+        "fees_currency": fees_currency_bson.clone(),
+        "realized_pnl": realized_pnl_bson.clone(),
+        "fill_time_ms": fill_time_bson.clone(),
         "dispatched_at_ms": dispatched_at_ms,
         "acknowledged_at_ms": acknowledged_at_bson.clone(),
         "updated_at_ms": now_ms
@@ -384,6 +394,9 @@ async fn record_state_paced_execution(
             "execution_fill_price": fill_price_bson,
             "execution_fill_quantity": fill_quantity_bson,
             "execution_fees": fees_bson,
+            "execution_fees_currency": fees_currency_bson,
+            "execution_realized_pnl": realized_pnl_bson,
+            "execution_fill_time_ms": fill_time_bson,
             "execution_dispatched_at_ms": dispatched_at_ms,
             "execution_acknowledged_at_ms": acknowledged_at_bson,
             "execution_updated_at_ms": now_ms
@@ -804,18 +817,7 @@ async fn dispatch_state_paced_decisions_for_owner(
                 }
             };
             let payload: serde_json::Value = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
-            let execution_status = if status.is_success() {
-                "submitted"
-            } else if payload.get("reconciliation_required").and_then(serde_json::Value::as_bool) == Some(true) {
-                "reconciliation_required"
-            } else {
-                "rejected"
-            };
-            let reason = payload.get("error").and_then(serde_json::Value::as_str);
-            record_state_paced_execution(
-                state, owner_uid, &decision_id, &broker_id, &account_id,
-                execution_status, reason, Some(&client_order_id), dispatched_at_ms, &payload,
-            ).await;
+
         }
     }
 }
