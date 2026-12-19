@@ -2614,3 +2614,41 @@ pub(crate) fn annotate_realized_next_window_direction(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod next_window_label_tests {
+    use super::*;
+
+    fn event(id:&str,ts:i64,price:f64)->MarketEvent{
+        MarketEvent{event_id:id.into(),venue:"test".into(),symbol:"EURUSD".into(),
+            event_type:"trade".into(),ts_ms:ts,price:Some(price),size:Some(1.0),side:Some("buy".into()),
+            bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,open_interest:None,liquidation_side:None}
+    }
+    fn decision()->StatePacedBacktestDecision{
+        serde_json::from_value(serde_json::json!({
+            "decision_at_ms":1000,"decision_event_id":"decision-event",
+            "window_start_ms":0,"window_end_ms":300000,"valid_windows":20,"action":"buy",
+            "score":0.5,"reason":null,"entry_trace":null,"vector_trace":null,
+            "market_mechanics":null,"adaptive_mechanics":null,"vector_state":null,
+            "interaction_state":null,"learned_live_contribution":null,"warmup_complete":true,
+            "buy_probability":null,"sell_probability":null,"decision_size":null,
+            "realized_next_window_direction":null
+        })).unwrap()
+    }
+    #[test]
+    fn labels_only_the_immediately_following_completed_window(){
+        let mut decisions=vec![decision()];
+        let events=vec![event("current",299_999,100.0),event("next-open",300_001,101.0),
+            event("next-close",599_999,102.0),event("later",600_001,90.0)];
+        annotate_realized_next_window_direction(&mut decisions,&events,300_000).unwrap();
+        assert_eq!(decisions[0].realized_next_window_direction.as_deref(),Some("up"));
+    }
+    #[test]
+    fn does_not_invent_direction_when_next_window_has_one_trade_or_no_trades(){
+        let mut decisions=vec![decision()];
+        annotate_realized_next_window_direction(&mut decisions,&[event("only",300_001,101.0)],300_000).unwrap();
+        assert_eq!(decisions[0].realized_next_window_direction,None);
+        annotate_realized_next_window_direction(&mut decisions,&[],300_000).unwrap();
+        assert_eq!(decisions[0].realized_next_window_direction,None);
+    }
+}
