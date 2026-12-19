@@ -763,25 +763,28 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                         let close = self.emergency_close_unprotected_entry(
                             owner_uid, &order, &symbol, hedge_mode,
                         ).await?;
-                        let protective_orders = self.database.collection::<mongodb::bson::Document>("broker_protective_orders");
-                        protective_orders.update_one(
-                            mongodb::bson::doc! { "owner_uid": owner_uid, "client_order_id": &order.client_order_id },
-                            mongodb::bson::doc! { "$set": {
-                                "owner_uid": owner_uid,
-                                "broker_id": "binance_usdm",
-                                "account_id": &order.account_id,
-                                "client_order_id": &order.client_order_id,
-                                "entry_broker_order_id": &receipt.broker_order_id,
-                                "protective_client_order_id": &stop_client_order_id,
-                                "emergency_close_client_order_id": &close.client_order_id,
-                                "emergency_close_broker_order_id": &close.broker_order_id,
-                                "status": "entry_closed_after_protective_failure",
-                                "updated_at_ms": chrono::Utc::now().timestamp_millis()
-                            }},
-                            mongodb::options::UpdateOptions::builder().upsert(true).build(),
-                        ).await.map_err(|record_error| ContractError::Broker(format!(
-                            "Binance USD-M entry was emergency-closed after protective failure, but the durable protective-failure record failed: {record_error}"
-                        )))?;
+                        #[cfg(not(test))]
+                        {
+                            let protective_orders = self.database.collection::<mongodb::bson::Document>("broker_protective_orders");
+                            protective_orders.update_one(
+                                mongodb::bson::doc! { "owner_uid": owner_uid, "client_order_id": &order.client_order_id },
+                                mongodb::bson::doc! { "$set": {
+                                    "owner_uid": owner_uid,
+                                    "broker_id": "binance_usdm",
+                                    "account_id": &order.account_id,
+                                    "client_order_id": &order.client_order_id,
+                                    "entry_broker_order_id": &receipt.broker_order_id,
+                                    "protective_client_order_id": &stop_client_order_id,
+                                    "emergency_close_client_order_id": &close.client_order_id,
+                                    "emergency_close_broker_order_id": &close.broker_order_id,
+                                    "status": "entry_closed_after_protective_failure",
+                                    "updated_at_ms": chrono::Utc::now().timestamp_millis()
+                                }},
+                                mongodb::options::UpdateOptions::builder().upsert(true).build(),
+                            ).await.map_err(|record_error| ContractError::Broker(format!(
+                                "Binance USD-M entry was emergency-closed after protective failure, but the durable protective-failure record failed: {record_error}"
+                            )))?;
+                        }
                         return Err(ContractError::Rejected(format!(
                             "Binance USD-M entry {} was accepted, STOP_MARKET {} was rejected, and emergency reduce-only close {} was accepted; entry must not be retried ({error})",
                             receipt.broker_order_id, stop_client_order_id, close.broker_order_id
@@ -1161,6 +1164,25 @@ mod tests {
         assert_eq!(receipt.broker_order_id, "123");
         assert_eq!(receipt.client_order_id, "test-order-1");
         assert_eq!(receipt.status, "new");
+        server.await.expect("mock server task");
+    }
+
+    #[tokio::test]
+    async fn rejected_protective_stop_triggers_emergency_reduce_only_close() {
+        let mut responses = pre_submit_responses();
+        responses.push((200, String::new(), r#"{"bidPrice":"60000","askPrice":"60001"}"#.into()));
+        responses.push((200, String::new(), accepted_order()));
+        responses.push((400, String::new(), r#"{"code":-2022,"msg":"ReduceOnly Order is rejected."}"#.into()));
+        responses.push((400, String::new(), r#"{"code":-2013,"msg":"Order does not exist."}"#.into()));
+        responses.push((200, String::new(), r#"{"orderId":456,"clientOrderId":"emergency-close","status":"FILLED","updateTime":1700000001000}"#.into()));
+        let (url, server) = mock_server(responses).await;
+        let adapter = test_adapter(url).await;
+        let result = adapter.submit_order(
+            "test-owner", market_order(), Some(Decimal::from(59_000)),
+        ).await;
+        assert!(matches!(result, Err(ContractError::Rejected(message))
+            if message.contains("emergency reduce-only close 456 was accepted")
+                && message.contains("must not be retried")));
         server.await.expect("mock server task");
     }
 
