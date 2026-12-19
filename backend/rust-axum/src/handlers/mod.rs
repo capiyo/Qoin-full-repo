@@ -10151,3 +10151,34 @@ mod trading_preferences_validation_tests {
         assert!(validate_trading_preferences(&input).is_err());
     }
 }
+
+
+#[cfg(test)]
+mod broker_execution_pnl_audit_tests {
+    use super::*;
+
+    #[test]
+    fn realized_pnl_is_part_of_durable_execution_event_identity() {
+        let mut report = broker_contract::BrokerExecutionReport {
+            broker_id: "binance_usdm".into(),
+            account_id: "account-1".into(),
+            broker_order_id: "order-1".into(),
+            execution_id: "fill-1".into(),
+            cumulative_quantity: rust_decimal::Decimal::ONE,
+            last_fill_quantity: rust_decimal::Decimal::ONE,
+            last_fill_price: rust_decimal::Decimal::from(100),
+            fee_amount: Some(rust_decimal::Decimal::new(1, 2)),
+            fee_currency: Some("USDT".into()),
+            realized_pnl: None,
+            event_time_ms: 1_700_000_000_000,
+        };
+        let without_pnl = broker_execution_fingerprint(
+            &report, "client-1", rust_decimal::Decimal::ONE,
+        );
+        report.realized_pnl = Some(rust_decimal::Decimal::from(-7));
+        let with_pnl = broker_execution_fingerprint(
+            &report, "client-1", rust_decimal::Decimal::ONE,
+        );
+        assert_ne!(without_pnl, with_pnl);
+    }
+}
