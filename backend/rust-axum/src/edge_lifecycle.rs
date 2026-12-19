@@ -139,8 +139,7 @@ impl EdgeLifecycleState {
             return Err("edge lifecycle schema identity changed");
         }
         let strength = decision.score.abs().clamp(0.0, 1.0);
-        let direction = if decision.score >= 0.0 { "buy" } else { "sell" };
-        if direction != self.direction {
+        if matches!(decision.action.as_str(), "buy" | "sell") && decision.action != self.direction {
             self.invalidated_at_ms = Some(snapshot.event_time_cutoff_ms);
             self.transition("INVALIDATED", snapshot.event_time_cutoff_ms, "directional relationship reversed");
             self.last_event_time_ms = snapshot.event_time_cutoff_ms;
@@ -171,7 +170,7 @@ impl EdgeLifecycleState {
         let next = if self.decay_progression >= 0.85 {
             self.expired_at_ms = Some(snapshot.event_time_cutoff_ms);
             "EXPIRED"
-        } else if decision.temporal.decision_eligible {
+        } else if decision.temporal.decision_eligible && matches!(decision.action.as_str(), "buy" | "sell") {
             self.decision_eligible_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
             self.validated_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
             "DECISION_ELIGIBLE"
@@ -196,8 +195,7 @@ impl EdgeLifecycleState {
 }
 
 pub fn relationship_fingerprint(decision: &AdaptiveMechanicsDecision) -> String {
-    let mut canonical = format!("{}|{}", decision.schema_fingerprint,
-        if decision.score >= 0.0 { "buy" } else { "sell" });
+    let mut canonical = decision.schema_fingerprint.clone();
     for row in &decision.learned_relationships {
         for value in row { canonical.push_str(&format!("|{}", (value * 10.0).round() as i64)); }
     }
@@ -217,16 +215,21 @@ pub fn advance_edge(
     minimum_coverage: f64,
 ) -> Result<EdgeLifecycleState, &'static str> {
     let fingerprint = relationship_fingerprint(decision);
-    let direction = if decision.score >= 0.0 { "buy" } else { "sell" }.to_owned();
     match previous {
         Some(mut state) if state.relationship_fingerprint == fingerprint
-            && state.direction == direction && state.schema_fingerprint == decision.schema_fingerprint
+            && state.schema_fingerprint == decision.schema_fingerprint
             && state.lifecycle_status != "EXPIRED" && state.lifecycle_status != "INVALIDATED" => {
                 state.advance(snapshot, decision, minimum_coverage)?;
                 Ok(state)
             }
+        Some(state) if decision.action == "neutral"
+            && state.relationship_fingerprint == fingerprint
+            && state.schema_fingerprint == decision.schema_fingerprint => Ok(state),
         previous => {
             let generation = previous.map(|state| state.generation.saturating_add(1)).unwrap_or(1);
+            let direction = if matches!(decision.action.as_str(), "buy" | "sell") {
+                decision.action.clone()
+            } else { "neutral".to_owned() };
             Ok(EdgeLifecycleState::new(snapshot, decision, generation, fingerprint, direction))
         }
     }
