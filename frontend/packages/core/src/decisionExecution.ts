@@ -18,7 +18,8 @@ export function formatDecisionExecutionOutcome(attempts: DecisionExecutionDispla
     const fill = attempt.fill_quantity != null && attempt.fill_price != null
       ? " · " + attempt.fill_quantity + " @ " + attempt.fill_price : "";
     const fees = attempt.fees == null ? "" : " · Fees " + attempt.fees + (attempt.fees_currency ? " " + attempt.fees_currency : "");
-    const pnl = attempt.realized_pnl == null ? "" : " · PnL " + attempt.realized_pnl;
+    const closed = /close|closed|liquidat|reduce/.test(status);
+    const pnl = attempt.realized_pnl == null || (Number(attempt.realized_pnl) === 0 && !closed) ? "" : " · PnL " + attempt.realized_pnl;
     return (attempt.provider || "Provider") + (attempt.account_id ? " · " + attempt.account_id : "") + " · " + status + fill + fees + pnl;
   }).join(" | ");
 }
@@ -38,16 +39,19 @@ export function replayExecutionForDecision(
   decisionId: string,
   fills: ReplayExecutionFill[],
   feesCurrency?: string,
-): { status: string; fills: Array<ReplayExecutionFill & { fees_currency?: string }> } {
+  decisionAction?: string,
+): { status: string; decision_action?: string; fills: Array<ReplayExecutionFill & { fees_currency?: string }> } {
   const matching = fills.filter(fill => fill.decision_id === decisionId);
   return {
     status: matching.length ? "filled" : "no_fill",
+    decision_action: decisionAction,
     fills: matching.map(fill => ({ ...fill, fees_currency: feesCurrency })),
   };
 }
 
 export function formatReplayExecutionOutcome(execution: {
   status?: string;
+  decision_action?: string;
   skip_reason?: string | null;
   fills?: Array<{
     side?: string; fill_price?: string | number | null; fill_quantity?: string | number | null;
@@ -68,7 +72,7 @@ export function formatReplayExecutionOutcome(execution: {
     return execution.fills.map(fill =>
       (fill.forced_liquidation ? "Forced liquidation" : "Filled " + (fill.side ?? ""))
       + (fill.quantity != null && fill.price != null ? " · " + fill.quantity + " @ " + fill.price : "")
-      + (fill.realized_pnl != null ? " · PnL " + fill.realized_pnl : "")
+      + (fill.realized_pnl != null && (execution.decision_action?.toUpperCase() === "CLOSE" || Number(fill.realized_pnl) !== 0 || fill.forced_liquidation) ? " · PnL " + fill.realized_pnl : "")
       + (fill.fee != null || fill.fees != null ? " · Fees " + (fill.fee ?? fill.fees) + (fill.fees_currency ? " " + fill.fees_currency : "") : "")
     ).join(" | ");
   }
