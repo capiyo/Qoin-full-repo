@@ -273,7 +273,7 @@ test("replay execution maps fills only to the exact originating decision id", ()
     { decision_id: "decision-a", ts_ms: 10, side: "Buy", quantity: "2", price: "100", fee: "0.1", realized_pnl: "0" },
     { decision_id: "decision-b", ts_ms: 20, side: "Sell", quantity: "2", price: "105", fee: "0.1", realized_pnl: "10" },
   ];
-  const execution = replayExecutionForDecision("decision-b", fills, "USDT");
+  const execution = replayExecutionForDecision("decision-b", fills, "USDT", "SELL");
   assert.equal(execution.status, "filled");
   assert.equal(execution.fills.length, 1);
   assert.equal(execution.fills[0].decision_id, "decision-b");
