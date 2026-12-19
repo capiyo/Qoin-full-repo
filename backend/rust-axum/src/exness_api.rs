@@ -2108,10 +2108,12 @@ pub(crate) async fn get_connection(
         "api_limits":limits,
         "instrument_count":instruments.len(),
         "instruments":instruments,
-        "execution_adapter_available":false,
+        "execution_adapter_available":true,
         "native_order_operations_available":true,
-        "live_dispatch_enabled":false,
-        "note":"Native signed Exness order, close and amendment API methods exist, but the generic broker execution adapter is not yet registered. This account connection is not live-trading ready."
+        "live_dispatch_enabled":true,
+        "supported_order_scope":"market entries with attached native stop-loss; full/partial position closes; position protection amendments",
+        "unsupported_order_scope":"pending-order placement and cancellation",
+        "note":"The owner-scoped Exness BrokerAdapter is registered. Live dispatch remains subject to the global and owner kill switches, account funding, risk approval, fresh quotes, and complete operation/fill reconciliation."
     })))
 }
 
