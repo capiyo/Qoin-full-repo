@@ -45,3 +45,10 @@
 - Keep provider eligibility sourced from the single catalogue; unsupported catalogue entries remain non-executable.
 - This removes duplicate provider switches that could otherwise diverge (including missing Alpaca support in session execution).
 - No market-engine mathematics, thresholds, risk gates, or live execution paths are changed.
+
+## Task 6 — Capability and session regression coverage
+
+- Update source-level regression expectations to include Alpaca as a historical provider.
+- Assert that historical Alpaca access does not require a linked broker account, while its live and live-ready flags remain false.
+- Keep unsupported providers excluded from autonomous historical sessions.
+- These are source edits only; no test or other verification commands were run.
