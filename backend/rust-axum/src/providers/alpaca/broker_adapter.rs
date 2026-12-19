@@ -6,7 +6,7 @@ use reqwest::{Method, StatusCode};
 use rust_decimal::Decimal;
 use serde_json::Value;
 use std::{str::FromStr, time::Duration};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 use crate::{
     broker_contract::{
@@ -38,6 +38,13 @@ impl AlpacaBrokerAdapter {
         let mut payload = load_user_credentials(&self.database, owner_uid, "alpaca", account_id)
             .await.map_err(ContractError::InvalidAccount)?;
         let environment = payload.environment.trim().to_ascii_lowercase();
+        let connection = self.database.collection::<Document>("broker_connections").find_one(doc!{
+            "owner_uid":owner_uid,"broker_id":"alpaca","account_id":account_id,"status":"active"
+        },None).await.map_err(|_|ContractError::Broker("Alpaca credential connection lookup failed".into()))?
+            .ok_or_else(||ContractError::InvalidAccount("Alpaca encrypted credential connection is not active".into()))?;
+        if connection.get_str("environment").ok()!=Some(environment.as_str()) {
+            return Err(ContractError::InvalidAccount("Alpaca credential environment does not match the owner-linked connection".into()));
+        }
         let base_url = match environment.as_str() {
             "paper" => "https://paper-api.alpaca.markets",
             "live" => "https://api.alpaca.markets",
