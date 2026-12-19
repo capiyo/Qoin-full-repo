@@ -455,24 +455,75 @@ pub(crate) async fn run_exness_state_paced_backtest(
             open_interest:event.open_interest, liquidation_side:event.liquidation_side,
         });
     }
-    let mut execution = match crate::backtest_execution::replay_with_state_paced_decisions(
+    if canonical.quote_currency != account_currency || canonical.settlement_currency != account_currency {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Exness Decimal replay requires quote, settlement and account currencies to match; no unobserved FX conversion is inferred"
+        })));
+    }
+    let instrument_spec = crate::broker_contract::InstrumentSpec {
+        instrument_id: canonical.instrument_id.clone(),
+        broker_id: "exness".into(),
+        venue_id: canonical.venue_id.clone(),
+        broker_symbol: canonical.native_symbol.clone(),
+        asset_class: crate::broker_contract::AssetClass::Forex,
+        base_currency: canonical.base_currency.clone(),
+        quote_currency: canonical.quote_currency.clone(),
+        settlement_currency: canonical.settlement_currency.clone(),
+        quantity_unit: crate::broker_contract::QuantityUnit::Lots,
+        contract_multiplier: canonical.contract_multiplier,
+        tick_size: canonical.tick_size,
+        quantity_step: canonical.quantity_step,
+        minimum_quantity: minimum_volume,
+        minimum_notional: None,
+        price_currency_to_account_rate: rust_decimal::Decimal::ONE,
+        conversion_rate_observed_at_ms: request.to_ms,
+    };
+    let as_decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
+        .map_err(|_| "Exness execution assumption cannot be represented as Decimal".to_owned());
+    let fee = match as_decimal(request.fee_bps.unwrap_or(10.0)) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let slippage = match as_decimal(request.slippage_bps.unwrap_or(5.0) + request.market_impact_bps.unwrap_or(5.0)) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let participation = match as_decimal(request.max_participation_rate.unwrap_or(0.10)) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let assumptions = crate::backtest_execution::ExecutionAssumptions {
+        maker_fee_bps: fee,
+        taker_fee_bps: fee,
+        spread_bps: rust_decimal::Decimal::ZERO,
+        slippage_bps: slippage,
+        latency_ms: request.latency_ms.unwrap_or(0),
+        max_participation: participation,
+        leverage: rust_decimal::Decimal::ONE,
+        maintenance_margin_rate: rust_decimal::Decimal::new(5, 2),
+        stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
+        contract_model: crate::backtest_execution::ExecutionContractModel::Forex,
+        remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
+        allow_fractional_equity_shares: false,
+        allow_short: true,
+        account_currency: account_currency.clone(),
+        calendar_id: "Exness FX weekday sessions; no verified holiday/daily-break feed".into(),
+    };
+    let initial_equity = match as_decimal(request.initial_capital.unwrap_or(10_000.0)) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
         replay_events, &result.decisions, crate::state_paced::DEFAULT_MODEL_VERSION,
-        request.initial_capital.unwrap_or(10_000.0), request.fee_bps.unwrap_or(10.0),
-        request.slippage_bps.unwrap_or(5.0), request.latency_ms.unwrap_or(0),
-        request.max_participation_rate.unwrap_or(0.10), request.market_impact_bps.unwrap_or(5.0),
+        &instrument_spec, assumptions, initial_equity, true,
+        |ts_ms| {
+            chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ts_ms)
+                .is_some_and(|time| !matches!(time.weekday(), chrono::Weekday::Sat | chrono::Weekday::Sun))
+        },
     ) {
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
-    for fill in &mut execution.fills {
-        fill.price /= contract_multiplier_f64;
-    }
-    for point in &mut execution.equity_curve {
-        point.mark_price /= contract_multiplier_f64;
-    }
-    execution.assumptions.push(format!(
-        "Exness contract size {contract_multiplier} is applied to notional and PnL; simulator quantities are broker lots."
-    ));
     if let Some(config) = result.run.config.as_object_mut() {
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
         config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
@@ -497,16 +548,16 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "contract_size":contract_multiplier,
             "minimum_volume":minimum_volume,
             "volume_step":quantity_step,
-            "minimum_volume_and_step_enforcement":"reported from verified Exness conditions; order sizing is not yet rounded to broker lot increments",
+            "minimum_volume_and_step_enforcement":"shared Decimal simulator validates broker minimum and volume step",
             "price_tick_size":rust_decimal::Decimal::new(1, point_digits),
             "price_precision_digits":point_digits,
             "simulated_capital_currency":account_currency,
             "instrument_quote_currency":quote_currency,
-            "broker_lot_step_and_margin":"lot minimum/step enforcement and margin are not modeled in this candle-proxy route",
-            "commission_schedule":"Exness commission_settings are not applied; the configured fee_bps assumption is used",
-            "price_tick_enforcement":"provider point_digits are recorded but simulated execution prices are not rounded to broker ticks",
+            "broker_lot_step_and_margin":"lot minimum and step are enforced; conservative 1x margin and 5% maintenance assumptions are used because account-specific leverage tiers are not supplied by this historical candle endpoint",
+            "commission_schedule":"configured fee_bps assumption; Exness account commission_settings are not returned by this historical candle endpoint",
+            "price_tick_enforcement":"shared Decimal simulator validates the verified provider point_digits tick",
             "swap_and_sessions":"historical swap/rollover charges and broker session calendar are not modeled",
-            "margin_model":"1x cash-equivalent long/short exposure; leverage and margin calls are not modeled",
+            "margin_model":"conservative 1x leverage with 5% maintenance margin and 100% equity-to-margin stop-out; not an account-specific Exness tier",
             "live_orders_submitted":false
         }));
     }
