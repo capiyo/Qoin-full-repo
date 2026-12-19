@@ -4597,7 +4597,7 @@ pub(crate) async fn ingest(
                                                     },
                                                 ) {
                                                     Ok(decision) => {
-                                                        let edge_state = match crate::edge_lifecycle::advance_edge_with_calibration(
+                                                        let mut edge_state = match crate::edge_lifecycle::advance_edge_with_calibration(
                                                             previous_edge.clone(), &adaptive_snapshot, &decision,
                                                             crate::adaptive_mechanics::AdaptiveMechanicsConfig::default().minimum_coverage,
                                                             &learner.temporal_calibration,
@@ -4646,6 +4646,12 @@ pub(crate) async fn ingest(
                                                                     "event_persisted":false,
                                                                     "decision_generated":false
                                                                 })));
+                                                            }
+                                                            for scale in &mut edge_state.scales {
+                                                                scale.completed_outcomes = learner.temporal_calibration
+                                                                    .scale_completed_outcomes.get(&scale.name).copied().unwrap_or(0);
+                                                                scale.successful_outcomes = learner.temporal_calibration
+                                                                    .scale_timely_outcomes.get(&scale.name).copied().unwrap_or(0);
                                                             }
                                                         }
                                                         let edge_eligible = edge_state.execution_eligible(event.ts_ms);
