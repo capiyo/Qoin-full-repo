@@ -1,4 +1,4 @@
-/* Funspot visual parity: quiet, atmospheric surfaces that dissolve into Qoin's canvas.
+/* Qoin visual parity: quiet, atmospheric surfaces that dissolve into Qoin's canvas.
    Keep content and engine semantics untouched; this layer changes presentation only. */
 :root {
   --qoin-canvas: #FFFFFF;
@@ -26,7 +26,7 @@
 .qoin-shell :where(button,input,select,textarea) { font-family: inherit; }
 .qoin-shell :where(h1,h2,h3,h4,p,small,span,label,button) { font-synthesis: none; }
 
-/* Funspot's type scale: compact labels, readable 12–14px body copy, restrained headings. */
+/* Qoin's type scale: compact labels, readable 12–14px body copy, restrained headings. */
 .qoin-shell .instrument-card.qoin-instrument-card,
 .qoin-shell .qoin-instrument-card *,
 .qoin-shell .qoin-mechanics-screen,
@@ -189,8 +189,8 @@
 }
 
 
-/* Final Funspot FeedItem/PostCard parity.
-   Funspot owns a 10px feed gutter; content itself uses 14px horizontal insets,
+/* Final Qoin FeedItem/PostCard parity.
+   Qoin owns a 10px feed gutter; content itself uses 14px horizontal insets,
    a 12px metadata-to-copy rhythm, 10px media spacing and a 14px floor. */
 .qoin-shell .qoin-home-columns .instrument-list > .instrument-card.qoin-instrument-card,
 .qoin-shell .qoin-home-slide .instrument-list > .instrument-card.qoin-instrument-card,
@@ -1282,9 +1282,9 @@
 }
 
 
-/* Final Funspot theme parity layer.
+/* Final Qoin theme parity layer.
    One shared night canvas; feed cards dissolve into it. Raised blue is
-   reserved for controls and active states, exactly as in Funspot. */
+   reserved for controls and active states, exactly as in Qoin. */
 :root {
   color-scheme: dark;
   --qoin-canvas: #FFFFFF;
@@ -1312,7 +1312,7 @@ html, body, #root,
 .qoin-shell .qoin-home-slide,
 .qoin-shell .qoin-list-view,
 .qoin-shell .desktop-profile-sidebar,
-.qoin-shell .desktop-funspot-profile,
+.qoin-shell .desktop-qoin-profile,
 .qoin-shell .desktop-archive-column,
 .qoin-shell .desktop-mechanics-dock,
 .qoin-shell .instrument-page-shell,
@@ -1336,7 +1336,7 @@ html, body, #root,
   color: #1D4ED8 !important;
 }
 
-/* Funspot header: same canvas, blue styling, restrained divider. */
+/* Qoin header: same canvas, blue styling, restrained divider. */
 .qoin-shell > .topbar {
   border: 0 !important;
   border-bottom: 1px solid rgba(255,255,255,.08) !important;
@@ -1349,7 +1349,7 @@ html, body, #root,
 }
 .qoin-shell > .topbar .brand-mark,
 .qoin-shell .desktop-mechanics-mark,
-.qoin-shell .desktop-funspot-avatar {
+.qoin-shell .desktop-qoin-avatar {
   background: #F4F6FA !important;
   color: #2563EB !important;
 }
@@ -1416,7 +1416,7 @@ html, body, #root,
   content: none !important;
 }
 
-/* Text and semantic accents use Funspot's exact dark palette. */
+/* Text and semantic accents use Qoin's exact dark palette. */
 .qoin-shell :is(h1,h2,h3,h4,strong,.asset-copy strong,.qoin-card-primary > strong) {
   color: #1D4ED8;
 }
