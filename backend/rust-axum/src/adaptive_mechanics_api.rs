@@ -188,7 +188,7 @@ pub(super) async fn temporal_history(
         .sort(doc! { "event_time_ms": -1_i32 })
         .limit(limit)
         .build();
-    let mut cursor = research.find(research_filter, options).await
+    let mut cursor = research.find(research_filter, Some(options)).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     while let Some(document) = cursor.try_next().await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
@@ -219,7 +219,7 @@ pub(super) async fn temporal_history(
         .sort(doc! { "event_ts_ms": -1_i32 })
         .limit(limit)
         .build();
-    let mut live_cursor = live_history.find(live_filter, live_options).await
+    let mut live_cursor = live_history.find(live_filter, Some(live_options)).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     while let Some(document) = live_cursor.try_next().await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
@@ -253,7 +253,7 @@ pub(super) async fn temporal_history(
     let mut calibration_cursor = runtime_states.find(doc! {
         "instrument_id": &query.instrument_id,
         "venue_id": &query.venue_id,
-    }, calibration_options).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }, Some(calibration_options)).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut temporal_calibration = None;
     if let Some(document) = calibration_cursor.try_next().await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
@@ -273,7 +273,7 @@ pub(super) async fn temporal_history(
         .sort(doc! { "event_time_ms": -1_i32 })
         .limit(limit)
         .build();
-    let mut edge_cursor = edge_observations.find(edge_filter, edge_options).await
+    let mut edge_cursor = edge_observations.find(edge_filter, Some(edge_options)).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut edge_history = Vec::new();
     while let Some(document) = edge_cursor.try_next().await
