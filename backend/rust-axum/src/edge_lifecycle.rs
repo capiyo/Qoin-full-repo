@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::adaptive_mechanics::{AdaptiveMechanicsDecision, AdaptiveWindowSnapshot, TemporalCalibrationState};
+use crate::adaptive_mechanics::{AdaptiveMechanicsDecision, AdaptiveWindowSnapshot, TemporalCalibrationState, ADAPTIVE_WINDOW_DURATION_MS};
 
 const SCALE_NAMES: [&str; 3] = ["short", "developing", "long"];
 
@@ -100,6 +100,10 @@ pub struct EdgeLifecycleState {
     pub decay_progression: f64,
     pub estimated_remaining_validity_windows: u64,
     pub last_event_time_ms: i64,
+    #[serde(default)]
+    pub data_availability_status: String,
+    #[serde(default)]
+    pub missed_observation_windows: u64,
     pub dominant_scale: String,
     #[serde(default)]
     pub conflicting_scales: bool,
@@ -131,6 +135,8 @@ impl EdgeLifecycleState {
             maturity: 0.0, decay_progression: 0.0,
             estimated_remaining_validity_windows: decision.temporal.edge_validity_horizon_windows,
             last_event_time_ms: snapshot.event_time_cutoff_ms,
+            data_availability_status: "FRESH".into(),
+            missed_observation_windows: 0,
             dominant_scale: decision.temporal.dominant_scale.clone(),
             conflicting_scales: false,
             scales: SCALE_NAMES.iter().map(|name| TemporalScaleLearner::new(name, calibration)).collect(),
@@ -158,6 +164,18 @@ impl EdgeLifecycleState {
         if decision.schema_fingerprint != self.schema_fingerprint {
             return Err("edge lifecycle schema identity changed");
         }
+        let elapsed_ms = snapshot.event_time_cutoff_ms - self.last_event_time_ms;
+        self.missed_observation_windows = (elapsed_ms / ADAPTIVE_WINDOW_DURATION_MS)
+            .saturating_sub(1).max(0) as u64;
+        self.data_availability_status = if self.missed_observation_windows > 0 {
+            "UNCLASSIFIED_NO_EVENT_GAP".into()
+        } else if decision.coverage < minimum_coverage {
+            "INSUFFICIENT_FEATURE_COVERAGE".into()
+        } else if decision.temporal.lifecycle_status == "DATA_UNAVAILABLE" {
+            "STALE_MARKET_DATA".into()
+        } else {
+            "FRESH".into()
+        };
         let strength = decision.score.abs().clamp(0.0, 1.0);
         if matches!(decision.action.as_str(), "buy" | "sell") && decision.action != self.direction {
             self.invalidated_at_ms = Some(snapshot.event_time_cutoff_ms);
