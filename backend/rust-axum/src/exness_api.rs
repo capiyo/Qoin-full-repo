@@ -1398,6 +1398,179 @@ pub(crate) struct ExnessCredentialConnectRequest {
     sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
 }
 
+#[derive(Debug, Deserialize)]
+struct ProviderCredentialConnectRequest {
+    sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
+}
+
+pub(crate) async fn get_provider_credential_catalogue() -> impl IntoResponse {
+    (StatusCode::OK, Json(serde_json::json!({
+        "providers": crate::providers::credential_descriptors()
+    })))
+}
+
+/// One descriptor-routed credential endpoint. Existing provider-specific handlers remain
+/// compatibility shims; all new credential forms post to this route.
+pub(crate) async fn connect_provider_credentials(
+    State(state): State<crate::models::AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(provider_id): axum::extract::Path<String>,
+    Json(request): Json<ProviderCredentialConnectRequest>,
+) -> axum::response::Response {
+    match provider_id.trim().to_ascii_lowercase().as_str() {
+        "exness" => connect_exness_credentials(
+            State(state), headers,
+            Json(ExnessCredentialConnectRequest { sealed_credentials: request.sealed_credentials }),
+        ).await.into_response(),
+        "binance_spot" => connect_binance_spot_credentials(
+            State(state), headers,
+            Json(BinanceSpotCredentialConnectRequest { sealed_credentials: request.sealed_credentials }),
+        ).await.into_response(),
+        "binance_usdm" => connect_binance_usdm_credentials(
+            State(state), headers, request.sealed_credentials,
+        ).await.into_response(),
+        _ => (StatusCode::NOT_FOUND, Json(serde_json::json!({
+            "error": "this provider does not publish a supported credential descriptor"
+        }))).into_response(),
+    }
+}
+
+async fn connect_binance_usdm_credentials(
+    State(state): State<crate::models::AppState>,
+    headers: HeaderMap,
+    sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(_) => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if ensure_user_record(&state.users, &owner_uid).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Qoin account is unavailable"})));
+    }
+    if let Err(error) = crate::broker_credentials::validate_envelope_shape(&sealed_credentials) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+    }
+    let payload = match crate::broker_credentials::decrypt_exness_credentials(&sealed_credentials) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"encrypted Binance USD-M credentials could not be opened"}))),
+    };
+    if payload.api_key.trim().is_empty() || payload.api_secret.trim().is_empty()
+        || payload.api_key.len() > 256 || payload.api_secret.len() > 512
+        || !payload.api_key.is_ascii() || !payload.api_secret.is_ascii()
+        || payload.account_id.trim().is_empty() || payload.account_id.len() > 64
+        || !payload.account_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"valid API key, secret and stable account reference are required"})));
+    }
+    let base_url = match payload.environment.trim().to_ascii_lowercase().as_str() {
+        "testnet" => "https://testnet.binancefuture.com",
+        "mainnet" => "https://fapi.binance.com",
+        _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"select testnet or mainnet for this Binance USD-M credential"}))),
+    };
+    use hmac::{Hmac, Mac};
+    let timestamp = chrono::Utc::now().timestamp_millis();
+    let query = format!("timestamp={timestamp}&recvWindow=5000");
+    let mut mac = match Hmac::<Sha256>::new_from_slice(payload.api_secret.as_bytes()) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"Binance API secret is invalid"}))),
+    };
+    mac.update(query.as_bytes());
+    let signature = hex::encode(mac.finalize().into_bytes());
+    let client = match reqwest::Client::builder()
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Binance validation client is unavailable"}))),
+    };
+    let response = match client.get(format!("{base_url}/fapi/v2/account?{query}&signature={signature}"))
+        .header("X-MBX-APIKEY", &payload.api_key).send().await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Binance USD-M credential validation request failed"}))),
+    };
+    if !response.status().is_success() {
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Binance rejected the USD-M API key, secret, IP restrictions or account permissions"})));
+    }
+    let account: Value = match response.json().await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"Binance returned an invalid USD-M account snapshot"}))),
+    };
+    if account.get("canTrade").and_then(Value::as_bool) != Some(true) {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"Binance USD-M API key does not have futures trading permission"})));
+    }
+    let account_id = payload.account_id.clone();
+    let fingerprint = hex::encode(Sha256::digest(payload.api_key.as_bytes()));
+    let connections = state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let same_key = match connections.find_one(doc! {
+        "broker_id":"binance_usdm", "credential_fingerprint":&fingerprint, "status":"active"
+    }, None).await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Binance USD-M credential ownership lookup is unavailable"}))),
+    };
+    if same_key.as_ref().is_some_and(|record|
+        record.get_str("owner_uid").ok().is_some_and(|uid| uid != owner_uid)
+            || record.get_str("account_id").ok().is_some_and(|id| id != account_id)
+    ) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"this Binance API key is already linked to another Qoin user or account"})));
+    }
+    let existing = match state.broker_accounts.find_one(doc! {
+        "broker_id":"binance_usdm", "account_id":&account_id, "status":"active"
+    }, None).await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Binance USD-M account ownership lookup is unavailable"}))),
+    };
+    if existing.as_ref().is_some_and(|record| record.get_str("owner_uid").ok().is_some_and(|uid| uid != owner_uid)) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"this Binance USD-M account is already linked to another Qoin user"})));
+    }
+    let envelope = match mongodb::bson::to_document(&sealed_credentials) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"encrypted credentials could not be stored"}))),
+    };
+    let now = mongodb::bson::DateTime::now();
+    let account_type = if payload.environment.eq_ignore_ascii_case("mainnet") { "live" } else { "testnet" };
+    let connection_record = doc! {
+        "owner_uid":&owner_uid, "broker_id":"binance_usdm", "account_id":&account_id,
+        "credential_fingerprint":&fingerprint, "environment":account_type,
+        "status":"active", "credential_version":1,
+        "encryption_algorithm":"RSA-OAEP-256+A256GCM", "sealed_envelope":envelope,
+        "validated_at":now.clone(), "updated_at":now.clone()
+    };
+    if connections.update_one(
+        doc!{"owner_uid":&owner_uid,"broker_id":"binance_usdm","account_id":&account_id},
+        doc!{"$set":connection_record},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"encrypted Binance USD-M credentials could not be saved"})));
+    }
+    let account_record = doc! {
+        "owner_uid":&owner_uid, "broker_id":"binance_usdm", "account_id":&account_id,
+        "account_name":"Binance USD-M", "account_type":account_type,
+        "base_currency":"USDT", "environment":account_type,
+        "status":"active", "trading_enabled":true,
+        "credential_connection":"owner_encrypted", "updated_at":now
+    };
+    if state.broker_accounts.update_one(
+        doc!{"broker_id":"binance_usdm","account_id":&account_id},
+        doc!{"$set":account_record},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.is_err() {
+        let _ = connections.update_one(
+            doc!{"owner_uid":&owner_uid,"broker_id":"binance_usdm","account_id":&account_id},
+            doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}}, None,
+        ).await;
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Binance USD-M account mapping failed; credential connection was revoked"})));
+    }
+    (StatusCode::OK, Json(serde_json::json!({
+        "connected":true, "broker_id":"binance_usdm", "account_id":account_id,
+        "account_name":"Binance USD-M", "account_type":account_type,
+        "environment":account_type, "trading_enabled":true,
+        "message":"Binance USD-M credentials were verified against the selected environment and stored encrypted."
+    })))
+}
+
 pub(crate) async fn get_broker_credential_public_key() -> impl IntoResponse {
     match crate::broker_credentials::public_key_pem() {
         Ok(public_key_pem)=>(StatusCode::OK,Json(serde_json::json!({"algorithm":"RSA-OAEP-256+A256GCM","version":1,"public_key_pem":public_key_pem}))),
