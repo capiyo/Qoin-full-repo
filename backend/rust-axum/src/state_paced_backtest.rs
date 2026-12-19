@@ -2690,3 +2690,27 @@ pub(crate) fn annotate_execution_decision_sizes(
    .max_by(f64::total_cmp);
  }
 }
+
+#[cfg(test)]
+mod decision_size_annotation_tests {
+ use super::{annotate_execution_decision_sizes,StatePacedBacktestDecision};
+ use crate::backtest::{ReplayFill,ReplayOrderStatus};
+ #[test]
+ fn decision_size_comes_from_matching_execution_target_not_signal_score(){
+  let mut decision:StatePacedBacktestDecision=serde_json::from_value(serde_json::json!({
+   "decision_at_ms":1000,"decision_event_id":"decision-event","window_start_ms":1,"window_end_ms":2,
+   "valid_windows":20,"action":"buy","score":0.97,"reason":null,"entry_trace":null,"vector_trace":null,
+   "market_mechanics":null,"adaptive_mechanics":null,"vector_state":null,"interaction_state":null,
+   "learned_live_contribution":null,"warmup_complete":true,"buy_probability":null,"sell_probability":null,
+   "decision_size":null,"realized_next_window_direction":null
+  })).unwrap();
+  let fill=ReplayFill{order_id:"order-1".into(),status:ReplayOrderStatus::PartiallyFilled,
+   ts_ms:2000,event_id:"fill-event".into(),action:"BUY".into(),price:100.0,quantity:0.4,fee:0.1,
+   slippage_cost:0.0,realized_pnl:0.0,equity_after:999.9,reason:"partial".into(),
+   decision_ts_ms:1000,decision_event_id:"decision-event".into(),submitted_ts_ms:1100,
+   submitted_event_id:"submit-event".into(),target_quantity:2.5,filled_quantity:0.4,
+   remaining_quantity:2.1,market_impact_bps:0.0,market_impact_cost:0.0};
+  annotate_execution_decision_sizes(std::slice::from_mut(&mut decision),&[fill]);
+  assert_eq!(decision.decision_size,Some(2.5));
+ }
+}
