@@ -90,3 +90,6 @@ Per-owner latest-decision selection now sorts on a dedicated `owner_execution_up
 
 
 Owner-specific recency field keys are hex-encoded from the authenticated owner UID before use as MongoDB dotted update paths; the raw UID is not embedded in the field name.
+
+
+The Mechanics decision label normalizes close variants such as `CLOSE_HARD_RISK` to the requested `CLOSE` label while preserving the source action and execution record unchanged.
