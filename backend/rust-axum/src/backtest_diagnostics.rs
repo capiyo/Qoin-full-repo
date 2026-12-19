@@ -56,12 +56,12 @@ pub(crate) fn augment_run_metrics(
   "trade_count":execution.trade_count,"net_pnl":execution.net_pnl,
   "turnover":execution.turnover_quote,"average_exposure_pct":execution.average_exposure_pct
  }));
- let diagnostics=json!({
+ let holding_time=matched_holding_time_ms(&execution.fills);\n let diagnostics=json!({
   "sortino_ratio":execution.sortino_ratio,"calmar_ratio":execution.calmar_ratio,
   "average_win":average_win,"average_loss":average_loss,
   "expectancy_per_exit_order":execution.expectancy_per_exit_order,
   "average_exposure_pct":execution.average_exposure_pct,
-  "holding_time_ms":null,"holding_time_status":"unavailable: replay fill records do not yet retain position-lifecycle linkage",
+  "holding_time_ms":holding_time,"holding_time_status":if holding_time.is_some(){"computed by FIFO matching entry and closing fills"}else{"unavailable: no matched round-trip fills in this run"},
   "turnover":execution.turnover_quote,"cost_share_of_gross_pnl_pct":cost_share,
   "gross_pnl_before_execution_costs_and_funding":gross_pnl,
   "longest_drawdown_duration_ms":longest_drawdown_ms,
@@ -100,4 +100,37 @@ mod diagnostics_edge_case_tests{
   assert_eq!(trade_averages(&[2.5]),(Some(2.5),None));
   assert_eq!(trade_averages(&[-1.25]),(None,Some(-1.25)));
  }
+}
+
+/// FIFO position-lifecycle estimate from actual simulated fill timestamps.
+/// Unmatched opening lots are not treated as completed holding periods.
+fn matched_holding_time_ms(fills:&[crate::backtest::ReplayFill])->Option<f64>{
+ use std::collections::VecDeque;
+ let mut longs=VecDeque::<(f64,i64)>::new();
+ let mut shorts=VecDeque::<(f64,i64)>::new();
+ let mut durations=Vec::new();
+ let mut ordered=fills.iter().collect::<Vec<_>>();
+ ordered.sort_by_key(|fill|fill.ts_ms);
+ for fill in ordered{
+  if !fill.quantity.is_finite()||fill.quantity<=0.0||fill.ts_ms<=0{continue}
+  match fill.action.as_str(){
+   "BUY"=>longs.push_back((fill.quantity,fill.ts_ms)),
+   "SELL_SHORT"=>shorts.push_back((fill.quantity,fill.ts_ms)),
+   "SELL"|"BUY_TO_COVER"=>{
+    let queue=if fill.action=="SELL"{&mut longs}else{&mut shorts};
+    let mut remaining=fill.quantity;
+    while remaining>f64::EPSILON{
+     let Some((quantity,opened))=queue.pop_front() else{break};
+     let matched=quantity.min(remaining);
+     if fill.ts_ms>=opened{durations.push((fill.ts_ms-opened) as f64*matched);}
+     if quantity>matched+f64::EPSILON{queue.push_front((quantity-matched,opened));}
+     remaining-=matched;
+    }
+   }
+   _=>{}
+  }
+ }
+ let weight: f64=durations.iter().sum::<f64>();
+ let quantity: f64=durations.iter().map(|_|1.0).sum();
+ (quantity>0.0).then_some(weight/quantity)
 }
