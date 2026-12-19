@@ -48,9 +48,9 @@ The generic web credential component renders the provider catalogue fields and e
 
 | Provider | Written tests |
 |---|---|
-| Binance USD-M | Existing local mock-server tests cover signed account/order paths, idempotent order lookup, rejected protective STOP_MARKET after accepted entry, deterministic reduce-only emergency close and no entry resubmission. |
+| Binance USD-M | Existing local mock-server tests cover signed account/order paths, idempotent order lookup, rejected protective STOP_MARKET after accepted entry, a reconciled REJECTED protective order, deterministic reduce-only emergency close and no entry resubmission. |
 | Exness | Written tests cover native-stop market payload, provider operation ID validation, negative realized-PnL parsing, partial fills/cumulative quantity, fees/currency, realized PnL, provider event times and unknown-operation recovery after adapter restart. |
-| Alpaca | Mock-server tests cover account authentication headers and order lookup by deterministic client ID. Written tests cover OTO stop payload, long-only position validation, signed realized cost-basis arithmetic and unknown close recovery after adapter restart. |
+| Alpaca | Mock-server tests cover account authentication headers and order lookup by deterministic client ID. Written tests cover OTO stop payload, long-only position validation, fresh quote/quantity/stop preflight, signed realized cost-basis arithmetic and unknown close recovery after adapter restart. |
 | Generic credentials | Tests cover missing required secrets, invalid environments, unknown providers, exact-account isolation and rejected/blocked provider account snapshots. |
 | Registry | Test asserts the default unconfigured registry remains empty even while Binance USD-M, Exness and Alpaca descriptors are live-ready. |
 | Audit | Test proves realized PnL participates in immutable broker execution event identity. Durable execution events persist/reload realized PnL and reconciliation appends per-account decision audit records. |

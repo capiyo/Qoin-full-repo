@@ -20,7 +20,7 @@ The provider catalogue supplies field descriptors, required/secret flags and env
 
 ## 4. Binance USD-M
 
-The descriptor is `live=true/live_ready=true`. The adapter is registered even when a deployment has only owner-linked credentials. The scoped resolver loads the exact owner's encrypted key/secret and account-selected testnet/mainnet environment. The unconfigured default `BrokerRegistry` remains empty. Market orders, reduce-only closes and native STOP_MARKET protection are supported. If an accepted entry's stop is rejected and reconciled absent, a deterministic reduce-only emergency market close is submitted; the entry is never blindly resubmitted. The scanner's CLOSE/reverse path passes `reduce_only=true`.
+The descriptor is `live=true/live_ready=true`. The adapter is registered even when a deployment has only owner-linked credentials. The scoped resolver loads the exact owner's encrypted key/secret and account-selected testnet/mainnet environment. The unconfigured default `BrokerRegistry` remains empty. Market orders, reduce-only closes and native STOP_MARKET protection are supported. If an accepted entry's stop is rejected, not found, lookup fails or reconciles to a non-working status, a deterministic reduce-only emergency market close is submitted; the entry is never blindly resubmitted. The scanner's CLOSE/reverse path passes `reduce_only=true`.
 
 ## 5. Exness
 
