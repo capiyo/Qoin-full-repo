@@ -117,6 +117,25 @@ export type QoinAdaptiveTemporalEstimate = {
   opportunity_maturity: number; edge_decay_pressure: number; lifecycle_status: string;
   dominant_scale: string; decision_eligible: boolean; scales: QoinAdaptiveTemporalScale[];
 };
+export type QoinEdgeScaleLearner = {
+  name: string; observations: number; strength_mean: number; strength_m2: number;
+  relationship_stability: number; convergence: number; maturity: number; decay_pressure: number;
+  confidence: number; uncertainty: number; completed_outcomes: number; successful_outcomes: number;
+  last_event_time_ms?: number | null;
+};
+export type QoinEdgeLifecycleTransition = { from: string; to: string; event_time_ms: number; reason: string };
+export type QoinEdgeLifecycleState = {
+  instrument_id: string; venue_id: string; schema_fingerprint: string; edge_id: string;
+  generation: number; relationship_fingerprint: string; direction: string; lifecycle_status: string;
+  first_detectable_at_ms: number; relationship_formed_at_ms: number;
+  first_mature_at_ms?: number | null; validated_at_ms?: number | null;
+  decision_eligible_at_ms?: number | null; first_deterioration_at_ms?: number | null;
+  expired_at_ms?: number | null; invalidated_at_ms?: number | null;
+  strength: number; maximum_strength: number; maturity: number; decay_progression: number;
+  estimated_remaining_validity_windows: number; last_event_time_ms: number;
+  dominant_scale: string; scales: QoinEdgeScaleLearner[]; transitions: QoinEdgeLifecycleTransition[];
+};
+
 export type QoinVectorDecision = {
   symbol: string;
   venue?: string;
@@ -131,6 +150,8 @@ export type QoinVectorDecision = {
   /** Market-specific seven-variable gate attached by the live ingestion engine. */
   market_mechanics?: QoinMarketMechanicsDecision | null;
   temporal?: QoinAdaptiveTemporalEstimate | null;
+  edge_lifecycle?: QoinEdgeLifecycleState | null;
+  edge_execution_eligible?: boolean;
   market_mechanics_gate?: string;
   /** Exact backend vector-engine signal retained with the state-paced decision. */
   vector_trace?: Record<string, unknown> | null;
@@ -329,7 +350,7 @@ export function getQoinMarketMechanicsProfiles(): Promise<QoinMarketMechanicsPro
 
 export type QoinAdaptiveTemporalEvent = {
   instrument_id: string; venue_id: string; event_time_ms: number;
-  temporal: QoinAdaptiveTemporalEstimate; action?: string; score?: number;
+  temporal: QoinAdaptiveTemporalEstimate; edge_lifecycle?: QoinEdgeLifecycleState | null; action?: string; score?: number;
 };
 export type QoinAdaptiveTemporalHistory = {
   items: QoinAdaptiveTemporalEvent[]; next_before_ms?: number | null; has_more: boolean;
