@@ -322,6 +322,8 @@ mod tests {
         assert!(replacement.generation > state.generation);
         assert_ne!(replacement.edge_id,state.edge_id);
         assert_eq!(replacement.maturity,0.0);
+        assert_eq!(replacement.supersedes_edge_id.as_deref(),Some(state.edge_id.as_str()));
+        assert_eq!(replacement.superseded_transition.as_ref().map(|transition|transition.to.as_str()),Some("INVALIDATED"));
     }
 
     #[test]
@@ -331,4 +333,39 @@ mod tests {
         assert!(scale.record_outcome(true,101,100).is_ok());
         assert_eq!(scale.successful_outcomes,1);
     }
+    #[test]
+    fn observed_strength_decay_expires_edge_without_elapsed_time_timer() {
+        let (first, decision) = fixture(300_000, 0.9);
+        let state = advance_edge(None, &first, &decision, 0.5).unwrap();
+        let (next, mut weakening) = fixture(600_000, 0.1);
+        weakening.action = "neutral".into();
+        let expired = advance_edge(Some(state), &next, &weakening, 0.5).unwrap();
+        assert_eq!(expired.lifecycle_status, "EXPIRED");
+        assert_eq!(expired.expired_at_ms, Some(600_000));
+        assert!(!expired.execution_eligible(600_000));
+    }
+
+    #[test]
+    fn missing_feature_coverage_does_not_masquerade_as_edge_expiry() {
+        let (first, decision) = fixture(300_000, 0.9);
+        let state = advance_edge(None, &first, &decision, 0.5).unwrap();
+        let (next, mut outage) = fixture(600_000, 0.0);
+        outage.coverage = 0.0;
+        outage.action = "neutral".into();
+        let paused = advance_edge(Some(state), &next, &outage, 0.5).unwrap();
+        assert_ne!(paused.lifecycle_status, "EXPIRED");
+        assert_eq!(paused.expired_at_ms, None);
+    }
+
+    #[test]
+    fn originating_temporal_scale_is_part_of_edge_identity() {
+        let (first, decision) = fixture(300_000, 0.8);
+        let short = advance_edge(None, &first, &decision, 0.5).unwrap();
+        let mut long_decision = decision.clone();
+        long_decision.temporal.dominant_scale = "long".into();
+        let long = advance_edge(None, &first, &long_decision, 0.5).unwrap();
+        assert_ne!(short.edge_id, long.edge_id);
+        assert_eq!(long.originating_scale, "long");
+    }
+
 }
