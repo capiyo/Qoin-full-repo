@@ -104,8 +104,12 @@ pub struct SimulatedFill{
  #[serde(default)]pub realized_pnl:Decimal,#[serde(default)]pub forced_liquidation:bool,
 }
 #[derive(Debug,Clone,Serialize,Deserialize)]
+pub struct ExecutionEquityPoint {
+ pub ts_ms:i64,pub equity:Decimal,pub mark_price:Decimal,pub exposure_pct:Decimal,
+}
+#[derive(Debug,Clone,Serialize,Deserialize)]
 pub struct ExecutionSimulationSummary{
- pub fills:Vec<SimulatedFill>,pub cancelled_quantity:Decimal,pub remaining_quantity:Decimal,
+ pub fills:Vec<SimulatedFill>,pub equity_curve:Vec<ExecutionEquityPoint>,pub cancelled_quantity:Decimal,pub remaining_quantity:Decimal,
  pub fees_paid:Decimal,pub slippage_paid:Decimal,pub turnover_account:Decimal,
  pub realized_pnl:Decimal,pub unrealized_pnl:Decimal,pub open_position_quantity:Decimal,
  pub open_position_notional:Decimal,pub ending_equity:Decimal,pub peak_margin_used:Decimal,
