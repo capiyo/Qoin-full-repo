@@ -1858,3 +1858,10 @@ export async function runQoinBacktestWalkForward(input:{
   method:"POST",body:JSON.stringify(input),
  });
 }
+
+export async function runQoinBacktestFeeSweep(input:{
+ provider:string;request:Record<string,unknown>;config:{thresholds:number[];max_trials:number};
+ holdout_start_ms:number;session_id?:string;
+}):Promise<{run_id:string;parameter:"fee_bps";score:"net_return_pct";result:Record<string,unknown>;trial_runs:unknown[];holdout_read:false;label:"in_sample_only"}>{
+ return authenticatedQoinRequest("/api/v1/backtest/parameter-sweep",{method:"POST",body:JSON.stringify(input)});
+}
