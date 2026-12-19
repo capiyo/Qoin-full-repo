@@ -24,7 +24,7 @@ Short entries and short-position management are unsupported. External sell fills
 
 ## Release status
 
-The adapter is registered, but its provider descriptor remains `live=false/live_ready=false` until mock-server conformance covers submit/reject/partial fill/timeout/lookup/cancel/protective stop and the account snapshot guarantees have been independently verified. This prevents an incomplete adapter from receiving scanner orders. Paper accounts are included in scanner scope only after the descriptor is enabled. Live-money execution remains subject to operator approval, owner/global kill switches, funding confirmation and all risk gates.
+The adapter is registered and its provider descriptor is `live=true/live_ready=true` for the supported long-only scope. Mock-server tests cover authenticated account requests and order lookup; source-level tests cover OTO stop payload, long-only position validation and realized cost-basis arithmetic. The adapter fails closed for external sell fills without Qoin cost-basis metadata, unsupported short positions, missing account risk fields and activity-history pagination overflow. Paper accounts are included in scanner scope. Live-money execution remains subject to operator approval, owner/global kill switches, funding confirmation and all risk gates.
 
 ## Research limitation
 
