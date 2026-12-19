@@ -1,4 +1,4 @@
-/* Qoin's black-and-blue palette with Funspot's integrated-surface design.
+/* Qoin's black-and-blue palette with Qoin's integrated-surface design.
    Surfaces belong to the page canvas: tonal fades replace boxed cards and borders. */
 :root {
   color-scheme: dark;
@@ -221,7 +221,7 @@ html, body, #root,
   outline-offset: 3px !important;
 }
 
-/* Keep the existing Funspot-like layout and scrolling; only restyle surfaces. */
+/* Keep the existing Qoin-like layout and scrolling; only restyle surfaces. */
 @media (prefers-reduced-motion: no-preference) {
   .qoin-shell .instrument-card,
   .qoin-shell .archive-swipe-card,
@@ -579,7 +579,7 @@ html, body, #root,
   }
 }
 
-/* Archive and Explore follow the Funspot ChatCard / FeedItem rhythm:
+/* Archive and Explore follow the Qoin ChatCard / FeedItem rhythm:
    canvas-coloured, unboxed rows with matching type scale and spacing. */
 .qoin-shell .explore-social-card,
 .qoin-shell .explore-compact-card,
@@ -826,7 +826,7 @@ html, body, #root,
 .qoin-google-auth .qoin-auth-resend{display:block;margin:14px auto 0;padding:7px;background:transparent;border:0;color:#2563EB;font-size:11px}
 
 
-/* Desktop profile metadata follows Funspot's compact profile-field rhythm. */
+/* Desktop profile metadata follows Qoin's compact profile-field rhythm. */
 .qoin-shell .desktop-profile-metadata {
   display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0;
   margin: 8px 0 12px; padding: 8px 0;
