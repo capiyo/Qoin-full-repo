@@ -1122,7 +1122,11 @@ fn decision_from_boundary(
                 "attended_features": value.get("attended_features"),
                 "directional_contributions": value.get("directional_contributions"),
             })),
-            learned_live_contribution: None,
+            learned_live_contribution: adaptive_mechanics.as_ref().map(|value| serde_json::json!({
+                "learned_weighted_features": value.get("learned_weighted_features"),
+                "live_weighted_features": value.get("live_weighted_features"),
+                "directional_contributions": value.get("directional_contributions"),
+            })),
             warmup_complete: adaptive_mechanics.as_ref().and_then(|value| value.get("warmup_complete").and_then(serde_json::Value::as_bool)),
             buy_probability: None,
             sell_probability: None,

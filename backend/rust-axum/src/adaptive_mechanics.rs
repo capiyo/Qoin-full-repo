@@ -84,6 +84,11 @@ pub struct AdaptiveMechanicsDecision {
     pub learned_relationships: Vec<Vec<f64>>,
     pub attended_features: Vec<f64>,
     pub directional_contributions: Vec<f64>,
+    /// Exact weighted input components used to form the combined feature vector.
+    #[serde(default)]
+    pub learned_weighted_features: Vec<Option<f64>>,
+    #[serde(default)]
+    pub live_weighted_features: Vec<Option<f64>>,
     pub score: f64,
     pub action: String,
     pub reason: String,
@@ -430,6 +435,20 @@ pub fn evaluate_adaptive_snapshot(
             (config.learned_weight * learned_mean + config.live_weight * current).clamp(-1.0, 1.0)
         })
     }).collect::<Vec<_>>();
+    // Persist the two weighted input components without changing the combined
+    // values consumed by attention or any downstream decision threshold.
+    let learned_weighted_features = live_values.iter().enumerate().map(|(index, live)| {
+        live.map(|current| {
+            let diagonal = index * n + index;
+            let learned_mean = if relationships.pair_counts[diagonal] > 0 {
+                relationships.pair_means_left[diagonal]
+            } else { current };
+            config.learned_weight * learned_mean
+        })
+    }).collect::<Vec<_>>();
+    let live_weighted_features = live_values.iter().map(|live| {
+        live.map(|current| config.live_weight * current)
+    }).collect::<Vec<_>>();
     let learned = relationships.correlation_matrix();
     let mut attention = vec![vec![0.0; n]; n];
     let mut attended = vec![0.0; n];
@@ -495,6 +514,8 @@ pub fn evaluate_adaptive_snapshot(
         learned_relationships: learned,
         attended_features: attended,
         directional_contributions,
+        learned_weighted_features,
+        live_weighted_features,
         score,
         action: action.to_owned(),
         reason: reason.to_owned(),
