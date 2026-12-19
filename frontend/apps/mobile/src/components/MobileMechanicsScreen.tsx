@@ -162,10 +162,14 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   useEffect(()=>{
     let active=true;
     if(historicalReplay||!visibleDecision?.decision_id){setExecutionAttempts([]);return()=>{active=false;};}
-    getQoinDecisionExecutionAttempts(visibleDecision.decision_id)
-      .then(response=>{if(active)setExecutionAttempts(response.items??[]);})
-      .catch(()=>{if(active)setExecutionAttempts([]);});
-    return()=>{active=false;};
+    const loadExecutionAttempts=()=>{
+      getQoinDecisionExecutionAttempts(visibleDecision.decision_id!)
+        .then(response=>{if(active)setExecutionAttempts(response.items??[]);})
+        .catch(()=>{if(active)setExecutionAttempts([]);});
+    };
+    loadExecutionAttempts();
+    const timer=setInterval(loadExecutionAttempts,5000);
+    return()=>{active=false;clearInterval(timer);};
   },[historicalReplay,visibleDecision?.decision_id]);
   const replayExecution=replayFrame?.decision.execution??null;
   const candidateProfileDecision=visibleDecision?.market_mechanics;
