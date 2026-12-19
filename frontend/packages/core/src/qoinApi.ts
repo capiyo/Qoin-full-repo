@@ -353,8 +353,20 @@ export type QoinAdaptiveTemporalEvent = {
   instrument_id: string; venue_id: string; event_time_ms: number;
   temporal: QoinAdaptiveTemporalEstimate; edge_lifecycle?: QoinEdgeLifecycleState | null; action?: string; score?: number;
 };
+export type QoinEdgeLifecycleObservation = {
+  edge_id: string | null; generation: number | null; instrument_id: string | null; venue_id: string | null;
+  event_time_ms: number | null; direction: string | null; lifecycle_status: string | null;
+  strength: number | null; maximum_strength: number | null; maturity: number | null;
+  decay_progression: number | null; estimated_remaining_validity_windows: number | null;
+  dominant_scale: string | null; scales: QoinEdgeScaleLearner[] | null;
+  transitions: QoinEdgeLifecycleTransition[] | null; decision_eligible_at_ms?: number | null;
+  first_deterioration_at_ms?: number | null; expired_at_ms?: number | null;
+  invalidated_at_ms?: number | null; outcome?: string | null; outcome_available_at_ms?: number | null;
+  calibration_version?: string | null;
+};
 export type QoinAdaptiveTemporalHistory = {
-  items: QoinAdaptiveTemporalEvent[]; next_before_ms?: number | null; has_more: boolean;
+  items: QoinAdaptiveTemporalEvent[]; edge_observations: QoinEdgeLifecycleObservation[];
+  next_before_ms?: number | null; has_more: boolean;
 };
 export function getQoinAdaptiveTemporalHistory(
   instrumentId: string, venueId: string, limit = 50,
