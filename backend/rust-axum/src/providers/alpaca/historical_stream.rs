@@ -439,3 +439,52 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     }
     (StatusCode::OK, Json(payload))
 }
+
+
+#[cfg(test)]
+mod decimal_adapter_regression_tests {
+    use crate::backtest_execution::{
+        simulate_provider_execution, ExecutionAssumptions, ExecutionContractModel,
+        ExecutionIntent, ExecutionWindow, RemainderPolicy,
+    };
+    use crate::broker_contract::{AssetClass, QuantityUnit, OrderSide};
+    use rust_decimal::Decimal;
+
+    #[test]
+    fn alpaca_equity_fill_fee_and_maintenance_stop_out_use_share_spec() {
+        let instrument = crate::broker_contract::InstrumentSpec {
+            instrument_id: "alpaca:AAPL".into(), broker_id: "alpaca".into(),
+            venue_id: "alpaca".into(), broker_symbol: "AAPL".into(),
+            asset_class: AssetClass::Equity, base_currency: None,
+            quote_currency: "USD".into(), settlement_currency: "USD".into(),
+            quantity_unit: QuantityUnit::Shares, contract_multiplier: Decimal::ONE,
+            tick_size: Decimal::new(1, 2), quantity_step: Decimal::new(1, 3),
+            minimum_quantity: Decimal::new(1, 3), minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+        };
+        let assumptions = ExecutionAssumptions {
+            maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),
+            spread_bps: Decimal::ZERO, slippage_bps: Decimal::ZERO, latency_ms: 0,
+            max_participation: Decimal::ONE, leverage: Decimal::ONE,
+            maintenance_margin_rate: Decimal::new(25, 2),
+            stop_out_equity_to_margin: Decimal::ONE,
+            contract_model: ExecutionContractModel::Equity,
+            remainder_policy: RemainderPolicy::Cancel, allow_fractional_equity_shares: true,
+            allow_short: false, account_currency: "USD".into(), calendar_id: "NYSE regular session".into(),
+        };
+        let result = simulate_provider_execution(&instrument, assumptions, Decimal::from(100),
+            &[ExecutionIntent { decision_id: "alpaca-known-fill".into(), decision_ts_ms: 1_000,
+                side: OrderSide::Buy, quantity: Decimal::ONE }],
+            &[
+                ExecutionWindow { ts_ms: 2_000, open: Decimal::from(100), close: Decimal::from(100),
+                    volume: Decimal::from(10), session_open: true },
+                ExecutionWindow { ts_ms: 3_000, open: Decimal::ONE, close: Decimal::ONE,
+                    volume: Decimal::from(10), session_open: true },
+            ]).unwrap();
+        assert_eq!(result.fills[0].price, Decimal::from(100));
+        assert_eq!(result.fills[0].quantity, Decimal::ONE);
+        assert_eq!(result.fills[0].fee, Decimal::new(1, 1));
+        assert!(result.stopped_out);
+        assert!(result.fills.iter().any(|fill| fill.forced_liquidation));
+    }
+}
