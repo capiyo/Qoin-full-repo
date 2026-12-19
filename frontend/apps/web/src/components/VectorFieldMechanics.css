@@ -1194,7 +1194,7 @@ body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
 }
 
 
-.qoin-adaptive-temporal{margin:12px 0;padding:14px 16px;border:1px solid rgba(255,255,255,.10);border-radius:12px;background:rgba(255,255,255,.025);color:inherit}
+.qoin-adaptive-temporal{margin:12px 0;padding:12px 2px;border:0;border-radius:0;background:transparent;color:inherit}
 .qoin-adaptive-temporal>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .qoin-adaptive-temporal>header strong{font-size:13px;font-weight:650}
 .qoin-adaptive-temporal>header span,.qoin-adaptive-temporal small{font-size:11px;opacity:.68}
