@@ -25,7 +25,7 @@ impl QoinIdentityVerifier {
         if claims.sub!=expected_id || email.is_empty() || claims.iat>chrono::Utc::now().timestamp() as usize+60 {
             return Err("Qoin session claims are invalid".into());
         }
-        Ok(VerifiedIdentity{owner_uid:claims.sub,email:Some(email.clone()),display_name:email.split('@').next().unwrap_or("Funspot user").to_owned(),provider:"legacy_email".into(),firebase_uid:None,project_id:None})
+        Ok(VerifiedIdentity{owner_uid:claims.sub,email:Some(email.clone()),display_name:email.split('@').next().unwrap_or("Qoin user").to_owned(),provider:"legacy_email".into(),firebase_uid:None,project_id:None})
     }
 }
 
@@ -94,7 +94,7 @@ impl FirebaseIdentityVerifier {
             return Err("Firebase ID token subject or issue time is invalid".into());
         }
         let owner_uid=format!("firebase_{}",hex::encode(Sha256::digest(format!("{}:{}",self.project_id,claims.sub).as_bytes())));
-        Ok(VerifiedIdentity{owner_uid,email:claims.email.map(|v|v.trim().to_ascii_lowercase()),display_name:claims.name.filter(|v|!v.trim().is_empty()).unwrap_or_else(||"Funspot user".into()),provider:"firebase".into(),firebase_uid:Some(claims.sub),project_id:Some(self.project_id.clone())})
+        Ok(VerifiedIdentity{owner_uid,email:claims.email.map(|v|v.trim().to_ascii_lowercase()),display_name:claims.name.filter(|v|!v.trim().is_empty()).unwrap_or_else(||"Qoin user".into()),provider:"firebase".into(),firebase_uid:Some(claims.sub),project_id:Some(self.project_id.clone())})
     }
 }
 
