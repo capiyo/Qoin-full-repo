@@ -38,7 +38,7 @@ import {
   type QoinGlobalKillSwitchState,
 } from "@qoin/core";
 import "./LiveTradingPanel.css";
-import ExnessCredentialConnect from "./ExnessCredentialConnect";
+import BrokerCredentialConnect from "./BrokerCredentialConnect";
 import BrokerOAuthConnect from "./BrokerOAuthConnect";
 
 type Props = { symbol: string; name: string; assetClass: string };
@@ -622,7 +622,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         })}
       </div> : null}
       {statusError ? <p className="qoin-live-error" role="alert">{statusError}</p> : null}
-      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : <><BrokerOAuthConnect /><ExnessCredentialConnect onConnected={async () => {
+      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : <><BrokerOAuthConnect /><BrokerCredentialConnect onConnected={async () => {
         const result = await getQoinBrokerAccounts();
         const liveAccounts = result.items.filter(item => item.account_type === "live" && item.status === "active");
         setAccounts(liveAccounts);
