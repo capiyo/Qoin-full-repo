@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { getQoinBacktestSessions, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { getQoinBacktestSessions, getQoinDecisionExecutionAttempts, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -658,6 +658,19 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       }))
     : baseDomains;
   const domains = visibleDomains;
+  const [executionAttempts, setExecutionAttempts] = useState<QoinDecisionExecutionAttempt[]>([]);
+  useEffect(() => {
+    let active = true;
+    if (historicalReplay || !visibleDecision?.decision_id) {
+      setExecutionAttempts([]);
+      return () => { active = false; };
+    }
+    getQoinDecisionExecutionAttempts(visibleDecision.decision_id)
+      .then(response => { if (active) setExecutionAttempts(response.items ?? []); })
+      .catch(() => { if (active) setExecutionAttempts([]); });
+    return () => { active = false; };
+  }, [historicalReplay, visibleDecision?.decision_id]);
+  const replayExecution = replayFrame?.decision.execution ?? null;
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
   const activeDomainIndex = selectedDomain == null ? null : Math.min(selectedDomain, Math.max(0, visibleDomains.length - 1));
   const activeDomain = activeDomainIndex == null ? null : visibleDomains[activeDomainIndex];
@@ -731,6 +744,17 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
         onPointerDown={() => setReplayPlaying(false)} onChange={event => setReplayIndex(Number(event.target.value))}
         aria-label="Select historical replay event" />
     </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
+
+    <section className="qoin-decision-execution" aria-label="Decision execution outcome">
+      <strong>{historicalReplay ? "Simulated execution" : "Execution outcome"}</strong>
+      {historicalReplay ? (
+        replayExecution ? <span>{replayExecution.skip_reason ? "Skipped: " + replayExecution.skip_reason : (replayExecution.status ?? "Simulated")}{replayExecution.fill_quantity != null && replayExecution.fill_price != null ? " · " + replayExecution.fill_quantity + " @ " + replayExecution.fill_price : ""}{replayExecution.realized_pnl != null ? " · PnL " + replayExecution.realized_pnl : ""}{replayExecution.fees != null ? " · Fees " + replayExecution.fees + (replayExecution.fees_currency ? " " + replayExecution.fees_currency : "") : ""}</span> : <span>No simulated fill recorded for this replay decision.</span>
+      ) : executionAttempts.length ? executionAttempts.map((attempt, index) => <span key={attempt.client_order_id ?? attempt.account_id ?? index}>
+        {(attempt.provider ?? "Provider") + (attempt.account_id ? " · " + attempt.account_id : "")} · {attempt.skip_reason ? "Skipped: " + attempt.skip_reason : (attempt.status ?? "unknown").replaceAll("_", " ")}
+        {attempt.fill_quantity && attempt.fill_price ? " · " + attempt.fill_quantity + " @ " + attempt.fill_price : ""}
+        {attempt.realized_pnl != null ? " · PnL " + attempt.realized_pnl : ""}
+      </span>) : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
+    </section>
 
     <section className="qoin-vector-field-stage">
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
