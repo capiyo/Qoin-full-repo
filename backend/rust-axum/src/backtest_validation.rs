@@ -194,7 +194,7 @@ pub(crate) async fn persist_parameter_sweep(
 )->Result<(),String>{
  if owner_uid.trim().is_empty()||run_id.trim().is_empty()||result.holdout_read{return Err("parameter sweep persistence identity or in-sample isolation is invalid".into())}
  let mut document=mongodb::bson::to_document(result).map_err(|e|format!("parameter sweep serialization failed: {e}"))?;
- document.insert("owner_uid",owner_uid);document.insert("run_id",run_id);document.insert("kind","parameter_sweep");
+ document.insert("owner_uid",owner_uid);document.insert("run_id",run_id);document.insert("kind","parameter_sweep");document.insert("status","completed");document.insert("progress",doc!{"completed_trials":result.trials.len() as i64,"total_trials":result.trials.len() as i64,"phase":"completed"});
  collection.update_one(doc!{"owner_uid":owner_uid,"run_id":run_id,"kind":"parameter_sweep"},
   doc!{"$set":document},Some(mongodb::options::UpdateOptions::builder().upsert(true).build()))
   .await.map_err(|e|format!("parameter sweep persistence failed: {e}"))?;
@@ -316,6 +316,9 @@ pub(crate) async fn run_walk_forward(
   let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},
    doc!{"$set":{"status":"running","progress.completed_folds":plan.folds.len() as i64,
     "progress.total_folds":plan.folds.len() as i64,"progress.phase":"in_sample_carry"}},None).await;
+  let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"parameter_sweep"},
+   doc!{"$set":{"status":"running","progress.completed_trials":trial_payloads.len() as i64,
+    "progress.total_trials":input.config.thresholds.len() as i64,"progress.phase":"in_sample"}},None).await;
   if let Some(session_id)=input.session_id.as_deref(){
    let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
     doc!{"$set":{"walk_forward_progress.completed_folds":plan.folds.len() as i64,
@@ -389,6 +392,7 @@ pub(crate) async fn get_walk_forward_status(
 
 #[derive(Debug,Clone,Deserialize)]
 pub(crate) struct FeeSensitivitySweepRequest{
+ #[serde(default)]pub run_id:Option<String>,
  pub provider:String,pub request:serde_json::Value,pub config:ParameterSweepConfig,
  pub holdout_start_ms:i64,#[serde(default)]pub session_id:Option<String>,
 }
@@ -421,7 +425,17 @@ pub(crate) async fn run_fee_sensitivity_sweep(
   ||input.config.thresholds.iter().any(|value|!value.is_finite()||*value<0.0||*value>1_000.0){
   return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"fee basis-point trials must be finite, non-negative and within the 256-trial cap"}))).into_response()
  }
- let run_id=format!("fee-sweep-{}",uuid::Uuid::new_v4());
+ let run_id=input.run_id.as_deref().map(str::trim).filter(|value|!value.is_empty()).map(str::to_owned)
+  .unwrap_or_else(||format!("fee-sweep-{}",uuid::Uuid::new_v4()));
+ if run_id.len()>160||!run_id.bytes().all(|byte|byte.is_ascii_alphanumeric()||b"-_".contains(&byte)){
+  return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"invalid fee sweep run ID"}))).into_response()
+ }
+ let initial=doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"parameter_sweep","status":"queued",
+  "progress":{"completed_trials":0,"total_trials":input.config.thresholds.len() as i64,"phase":"in_sample"}};
+ if let Err(error)=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"parameter_sweep"},
+  doc!{"$setOnInsert":initial},Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await{
+  return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"fee sweep job initialization failed","details":error.to_string()}))).into_response()
+ }
  let mut scores=std::collections::BTreeMap::<u64,f64>::new();
  let mut unique=std::collections::BTreeSet::new();
  let mut trial_payloads=Vec::new();
@@ -460,7 +474,7 @@ pub(crate) async fn run_fee_sensitivity_sweep(
    doc!{"$set":{"fee_sweep_progress.completed_trials":trial_payloads.len() as i64,
     "fee_sweep_progress.total_trials":trial_payloads.len() as i64,"fee_sweep_progress.status":"completed"}},None).await;
  }
- axum::Json(serde_json::json!({"run_id":run_id,"parameter":"fee_bps","score":"net_return_pct",
+ axum::Json(serde_json::json!({"run_id":run_id,"status":"completed","parameter":"fee_bps","score":"net_return_pct",
   "result":result,"trial_runs":trial_payloads,"holdout_read":false,"label":"in_sample_only"})).into_response()
 }
 
@@ -493,5 +507,20 @@ mod fold_payload_metric_tests{
   assert_eq!(metrics["realized_pnl_from_returned_fills"],3.0);
   assert!(metrics.get("execution_summary").is_none());
   assert!(metrics.get("events").is_none());
+ }
+}
+
+pub(crate) async fn get_parameter_sweep_status(
+ axum::extract::State(state):axum::extract::State<crate::models::AppState>,headers:axum::http::HeaderMap,
+ axum::extract::Path(run_id):axum::extract::Path<String>,
+)->axum::response::Response{
+ use axum::response::IntoResponse;
+ let owner=match crate::handlers::authenticated_owner_uid(&state,&headers).await{
+  Ok(uid)=>uid,Err(status)=>return(status,axum::Json(serde_json::json!({"error":"valid sign-in is required"}))).into_response()
+ };
+ match state.backtest_jobs.find_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"parameter_sweep"},None).await{
+  Ok(Some(mut document))=>{document.remove("_id");axum::Json(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or(serde_json::Value::Null)).into_response()},
+  Ok(None)=>(axum::http::StatusCode::NOT_FOUND,axum::Json(serde_json::json!({"error":"parameter sweep run not found"}))).into_response(),
+  Err(_)=>(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"parameter sweep progress unavailable"}))).into_response()
  }
 }
