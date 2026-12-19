@@ -678,6 +678,8 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
     const timer = window.setInterval(loadExecutionAttempts, 5000);
     return () => { active = false; window.clearInterval(timer); };
   }, [historicalReplay, visibleDecision?.decision_id]);
+  const temporalEstimate = visibleDecision?.temporal
+    ?? (visibleDecision?.vector_trace?.temporal as NonNullable<QoinVectorDecision["temporal"]> | undefined);
   const replayExecution = replayFrame?.decision.execution ?? null;
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
   const activeDomainIndex = selectedDomain == null ? null : Math.min(selectedDomain, Math.max(0, visibleDomains.length - 1));
@@ -761,8 +763,8 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       ) : executionAttempts.length ? <span>{formatDecisionExecutionOutcome(executionAttempts)}</span> : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
     </section>
 
-    {visibleDecision?.temporal ? <section className="qoin-adaptive-temporal" aria-label="Adaptive temporal intelligence">
-      <header><strong>Adaptive temporal intelligence</strong><span>{visibleDecision.temporal.lifecycle_status.replaceAll("_", " ")} · {visibleDecision.temporal.dominant_scale} scale</span></header>
+    {temporalEstimate ? <section className="qoin-adaptive-temporal" aria-label="Adaptive temporal intelligence">
+      <header><strong>Adaptive temporal intelligence</strong><span>{temporalEstimate.lifecycle_status.replaceAll("_", " ")} · {visibleDecision.temporal.dominant_scale} scale</span></header>
       <div className="qoin-adaptive-temporal-horizons">
         <div><span>Learning horizon</span><strong>{visibleDecision.temporal.learning_horizon_windows} windows</strong></div>
         <div><span>Observation horizon</span><strong>{visibleDecision.temporal.observation_horizon_windows} windows</strong></div>
