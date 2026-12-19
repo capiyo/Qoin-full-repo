@@ -4,7 +4,7 @@ Work is performed directly on `master`, one commit per numbered item. No builds,
 
 | Item | Checklist title | Status | Commit | Proof result |
 |---:|---|---|---|---|
-| 1 | Scanner worker. | [ ] | — | Not yet verified |
+| 1 | Scanner worker. | [ ] | 8e0b056f6b8be5d9d6c943a3167cf3b0f0b00bbb | Existing worker and dispatch call found in routes/mod.rs; required scanner_worker.rs extraction, authoritative decision-collection alignment, and CLOSE/reverse handling are not implemented or proven. |
 | 2 | Kill switch and Start/Stop semantics. | [ ] | — | Not yet verified |
 | 3 | Provider-neutral credential flow. | [ ] | — | Not yet verified |
 | 4 | Make Binance USD-M live-capable. | [ ] | — | Not yet verified |
