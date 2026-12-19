@@ -12,7 +12,7 @@ export default function BrokerOAuthConnect() {
  async function discover(id:string){setBusy(id);setError("");try{const result=await discoverQoinBrokerOAuthAccounts(id);setAccounts(current=>({...current,[id]:result.items}));}catch(e){setError(e instanceof Error?e.message:"Provider account discovery is not configured for this broker.");}finally{setBusy("");}}
  async function revoke(id:string){setBusy(id);setError("");try{const result=await revokeQoinBrokerOAuth(id);setNotice(result.provider_revocation==="revoked"?"Provider authorization revoked and local tokens cleared.":result.provider_revocation==="not_supported"?"Local tokens cleared; this provider does not expose a configured remote revocation endpoint.":result.provider_revocation==="revocation_failed"?"Local tokens cleared, but provider-side revocation failed. Revoke access in the broker portal as well.":"Broker disconnected.");await refresh();}catch(e){setError(e instanceof Error?e.message:"Broker authorization could not be revoked.");}finally{setBusy("");}}
  return <section className="qoin-broker-oauth" aria-label="Broker authorization">
-  <div className="qoin-live-trading-heading"><strong>Broker authorization</strong><small>Connect through each broker's official authorization page. Your Funspot sign-in remains the account owner.</small></div>
+  <div className="qoin-live-trading-heading"><strong>Broker authorization</strong><small>Connect through each broker's official authorization page. Your Qoin sign-in remains the account owner.</small></div>
   {notice?<p role="status">{notice}</p>:null}
   {error?<p className="qoin-live-error" role="alert">{error}</p>:null}
   <div className="qoin-live-account-state" key="ig-session-v3">
