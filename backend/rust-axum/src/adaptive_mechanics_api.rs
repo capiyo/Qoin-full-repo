@@ -197,10 +197,11 @@ pub(super) async fn temporal_history(
     let next_before_ms = items.last()
         .and_then(|item| item.get("event_time_ms"))
         .and_then(Value::as_i64);
+    let has_more = items.len() as i64 == limit;
     Ok(Json(json!({
         "items": items,
         "next_before_ms": next_before_ms,
-        "has_more": items.len() as i64 == limit,
+        "has_more": has_more,
         "execution_authorized": false
     })))
 }
