@@ -141,3 +141,6 @@ Constraints preserved:
 - Added source-level tests for NYSE calendar/DST/early-close behavior, overnight/weekend warm-up restarts, walk-forward fold boundaries, in-sample-only sweep callbacks, deterministic seeded bootstrap intervals, zero/one-trade metric handling, and fake-provider handler-registry lookup. Existing replay tests cover partial fills and COIN-M native lot-step behavior.
 - Updated repository state, broker-neutral execution, unified backtesting, and state-paced engine decision docs with provider sources, limits, assumptions, missing market microstructure, provider onboarding steps, and the profitability disclaimer.
 - **Not complete:** no stop-out test exists because the universal margin/stop-out simulator is not implemented; replay API, calibration metrics, and registry fake-handler integration are only partially represented. Tests were written but not run, per instruction.
+
+## Completion checkpoint
+The nine-item checklist was implemented in order on `master`. Items 1–3 are source-complete. Items 4–9 have committed partial implementations and explicit limitations recorded in `docs/BACKTEST_LEDGER.md`; they are not marked complete. No build, test, lint, format, or typecheck commands were run.
