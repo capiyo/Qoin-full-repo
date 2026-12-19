@@ -4700,6 +4700,47 @@ pub(crate) async fn ingest(
                                                                                 }
                                                                             }
                                                                         }
+                                                                        let edge_observations: Collection<Document> = s.database.collection("adaptive_edge_observations");
+                                                                        let observation_index = mongodb::IndexModel::builder()
+                                                                            .keys(doc! { "edge_id": 1_i32, "event_time_ms": 1_i32 })
+                                                                            .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                                                                            .build();
+                                                                        let observation_persisted = match edge_observations.create_index(observation_index, None).await {
+                                                                            Ok(_) => edge_observations.update_one(
+                                                                                doc! { "edge_id": &edge_state.edge_id, "event_time_ms": edge_state.last_event_time_ms },
+                                                                                doc! { "$setOnInsert": {
+                                                                                    "edge_id": &edge_state.edge_id,
+                                                                                    "generation": edge_state.generation as i64,
+                                                                                    "instrument_id": &edge_state.instrument_id,
+                                                                                    "venue_id": &edge_state.venue_id,
+                                                                                    "schema_fingerprint": &edge_state.schema_fingerprint,
+                                                                                    "event_time_ms": edge_state.last_event_time_ms,
+                                                                                    "direction": &edge_state.direction,
+                                                                                    "lifecycle_status": &edge_state.lifecycle_status,
+                                                                                    "strength": edge_state.strength,
+                                                                                    "maximum_strength": edge_state.maximum_strength,
+                                                                                    "maturity": edge_state.maturity,
+                                                                                    "decay_progression": edge_state.decay_progression,
+                                                                                    "estimated_remaining_validity_windows": edge_state.estimated_remaining_validity_windows as i64,
+                                                                                    "dominant_scale": &edge_state.dominant_scale,
+                                                                                    "scales": mongodb::bson::to_bson(&edge_state.scales).unwrap_or(mongodb::bson::Bson::Null),
+                                                                                    "decision_eligible_at_ms": edge_state.decision_eligible_at_ms,
+                                                                                    "first_deterioration_at_ms": edge_state.first_deterioration_at_ms,
+                                                                                    "expired_at_ms": edge_state.expired_at_ms,
+                                                                                    "invalidated_at_ms": edge_state.invalidated_at_ms,
+                                                                                    "outcome": mongodb::bson::Bson::Null,
+                                                                                    "outcome_available_at_ms": mongodb::bson::Bson::Null,
+                                                                                    "calibration_version": "qoin-temporal-calibration-v1",
+                                                                                }},
+                                                                                Some(UpdateOptions::builder().upsert(true).build()),
+                                                                            ).await,
+                                                                            Err(error) => Err(error),
+                                                                        };
+                                                                        if let Err(error) = observation_persisted {
+                                                                            tracing::error!(error=%error, edge_id=%edge_state.edge_id,
+                                                                                "edge lifecycle observation persistence failed");
+                                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                                        }
                                                                         if let Err(error) = adaptive_states.update_one(
                                                                             state_filter,
                                                                             update,
