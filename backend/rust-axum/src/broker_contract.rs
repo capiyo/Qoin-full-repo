@@ -367,11 +367,11 @@ pub struct BrokerCapabilities {
     pub instrument_discovery: bool,
     /// Provider can return validated specifications for a known instrument.
     pub instrument_specifications: bool,
-    /// Provider supports transfers between its own accounts, not Funspot wallet funding.
+    /// Provider supports transfers between its own accounts, not Qoin wallet funding.
     pub internal_account_transfers: bool,
-    /// Provider can fund a broker account directly from the Funspot wallet.
+    /// Provider can fund a broker account directly from the Qoin wallet.
     pub wallet_to_broker_funding: bool,
-    /// Provider can withdraw broker funds directly into the Funspot wallet.
+    /// Provider can withdraw broker funds directly into the Qoin wallet.
     pub broker_to_wallet_withdrawals: bool,
 }
 
