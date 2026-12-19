@@ -52,7 +52,7 @@ mod scanner_account_filter_tests {
     #[test]
     fn account_filter_keeps_same_account_id_isolated_by_broker() {
         let brokers = vec!["broker-a".to_owned(), "broker-b.to_owned()];
-        let keys = vec!["ig:12345".to_owned(), "ctrader:12345".to_owned()];
+        let keys = vec!["broker-a:12345".to_owned(), "broker-b:12345".to_owned()];
         let filter = scanner_account_filter("owner-a", &brokers, Some(&keys)).unwrap();
         let clauses = filter.get_array("$or").unwrap();
         assert_eq!(clauses.len(), 2);
@@ -69,8 +69,8 @@ mod scanner_account_filter_tests {
     fn account_filter_rejects_malformed_duplicate_and_unselected_pairs() {
         let brokers = vec!["broker-a".to_owned()];
         assert!(scanner_account_filter("owner-a", &brokers, Some(&["12345".into()])).is_err());
-        assert!(scanner_account_filter("owner-a", &brokers, Some(&["ctrader:12345".into()])).is_err());
-        assert!(scanner_account_filter("owner-a", &brokers, Some(&["ig:1".into(), "ig:1".into()])).is_err());
+        assert!(scanner_account_filter("owner-a", &brokers, Some(&["broker-b:12345".into()])).is_err());
+        assert!(scanner_account_filter("owner-a", &brokers, Some(&["broker-a:1".into(), "broker-a:1".into()])).is_err());
     }
     #[tokio::test]
     #[ignore = "requires the disposable MongoDB service used by the broker integration workflow"]
@@ -89,7 +89,7 @@ mod scanner_account_filter_tests {
             doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-3", "status":"disabled", "trading_enabled":false },
         ], None).await.expect("seed isolated broker accounts");
         let brokers = vec!["broker-a".to_owned(), "broker-b.to_owned()];
-        let selected = vec!["ig:account-1".to_owned()];
+        let selected = vec!["broker-a:account-1".to_owned()];
         let cursor = accounts.find(
             scanner_account_filter("owner-a", &brokers, Some(&selected)).unwrap(), None,
         ).await.expect("query exact selected account");
