@@ -222,13 +222,21 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
   if position!=Decimal::ZERO&&equity_mark<=maintenance.checked_mul(assumptions.stop_out_equity_to_margin).ok_or("stop-out threshold overflow")?{
    let side=if position>Decimal::ZERO{OrderSide::Sell}else{OrderSide::Buy};
    let close_quantity=position.abs();
-   let close_notional=execution_notional(instrument,assumptions.contract_model,close_quantity,window.close)?;
+   let liquidation_cost=assumptions.spread_bps/Decimal::from(20_000)+assumptions.slippage_bps/Decimal::from(10_000);
+   let liquidation_side=if position>Decimal::ZERO{OrderSide::Sell}else{OrderSide::Buy};
+   let liquidation_factor=match liquidation_side{OrderSide::Buy=>Decimal::ONE+liquidation_cost,OrderSide::Sell=>Decimal::ONE-liquidation_cost};
+   let raw_liquidation_price=window.close.checked_mul(liquidation_factor).ok_or("liquidation price overflow")?;
+   let liquidation_ticks=(raw_liquidation_price/instrument.tick_size).floor();
+   let liquidation_ticks=if liquidation_side==OrderSide::Buy&&liquidation_ticks*instrument.tick_size<raw_liquidation_price{liquidation_ticks+Decimal::ONE}else{liquidation_ticks};
+   let liquidation_price=liquidation_ticks*instrument.tick_size;
+   if liquidation_price<=Decimal::ZERO{return Err("stop-out costs produce a non-positive liquidation price".into())}
+   let close_notional=execution_notional(instrument,assumptions.contract_model,close_quantity,liquidation_price)?;
    let close_fee=close_notional.checked_mul(assumptions.taker_fee_bps/Decimal::from(10_000)).ok_or("liquidation fee overflow")?;
    let close_slippage=close_notional.checked_mul(assumptions.slippage_bps/Decimal::from(10_000)).ok_or("liquidation slippage overflow")?;
-   let close_pnl=execution_pnl(instrument,assumptions.contract_model,close_quantity,average_entry,window.close,position>Decimal::ZERO)?;
+   let close_pnl=execution_pnl(instrument,assumptions.contract_model,close_quantity,average_entry,liquidation_price,position>Decimal::ZERO)?;
    cash+=close_pnl-close_fee;realized+=close_pnl;fees+=close_fee;slippage+=close_slippage;turnover+=close_notional;
-   fills.push(SimulatedFill{decision_id:"system_stop_out".into(),ts_ms:window.ts_ms,side,quantity:close_quantity,
-    price:window.close,fee:close_fee,slippage_cost:close_slippage,notional_account:close_notional,
+   fills.push(SimulatedFill{decision_id:"system_stop_out".into(),ts_ms:window.ts_ms,side:liquidation_side,quantity:close_quantity,
+    price:liquidation_price,fee:close_fee,slippage_cost:close_slippage,notional_account:close_notional,
     realized_pnl:close_pnl,forced_liquidation:true});
    position=Decimal::ZERO;average_entry=Decimal::ZERO;stopped=true;
   }
