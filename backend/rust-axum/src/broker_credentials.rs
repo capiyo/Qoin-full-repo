@@ -312,6 +312,19 @@ mod tests {
     }
 
     #[test]
+    fn descriptor_validation_fails_closed_for_missing_secrets_and_invalid_environment() {
+        let missing_secret = serde_json::from_str::<UserBrokerCredentials>(
+            r#"{"api_key":"key","account_id":"acct","environment":"testnet"}"#
+        ).unwrap();
+        assert!(validate_provider_payload("binance_usdm", &missing_secret).is_err());
+        let invalid_environment = serde_json::from_str::<UserBrokerCredentials>(
+            r#"{"api_key":"key","api_secret":"secret","account_id":"acct","environment":"production"}"#
+        ).unwrap();
+        assert!(validate_provider_payload("binance_usdm", &invalid_environment).is_err());
+        assert!(validate_provider_payload("unknown_provider", &invalid_environment).is_err());
+    }
+
+    #[test]
     fn provider_neutral_payload_rejects_unknown_fields() {
         assert!(serde_json::from_str::<UserBrokerCredentials>(
             r#"{"api_key":"key","unrecognized":"secret"}"#
