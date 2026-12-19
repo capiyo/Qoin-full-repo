@@ -685,10 +685,10 @@ mod tests {
     #[test]
     fn market_entry_is_an_oto_with_client_order_id_and_native_stop() {
         let order=NormalizedOrder{
-            broker_id:"alpaca".into(),account_id:"account-1".into(),instrument_id:"AAPL".into(),
+            account_id:"account-1".into(),instrument_id:"AAPL".into(),
             side:OrderSide::Buy,order_type:OrderType::Market,quantity:Decimal::from(2),
             limit_price:None,stop_price:None,client_order_id:"qoin-client-1".into(),
-            reduce_only:false,time_in_force:"day".into(),
+            reduce_only:false,time_in_force:Some("day".into()),
         };
         let payload=AlpacaBrokerAdapter::market_entry_payload(&order,Decimal::from(95));
         assert_eq!(payload["order_class"],"oto");
