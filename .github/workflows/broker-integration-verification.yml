@@ -67,6 +67,8 @@ jobs:
       # This repository intentionally has no committed pnpm lockfile yet.
       # Install from the workspace manifests rather than failing setup on a missing lock.
       - run: pnpm install --no-frozen-lockfile
+      - name: Run mounted backtest UI interaction tests
+        run: pnpm --filter @qoin/react-web test:backtest-ui
       - name: Build web application
         run: pnpm build:web
 
