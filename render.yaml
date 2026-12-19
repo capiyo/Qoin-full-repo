@@ -160,7 +160,7 @@ services:
       - key: QOIN_DROGON_PORT
         value: "10000"
       - key: QOIN_CORS_ORIGINS
-        value: https://qoiny.netlify.app,https://funspot.co.ke,https://www.funspot.co.ke
+        value: https://qoiny.netlify.app,https://qoin.co.ke,https://www.qoin.co.ke,https://funspot.co.ke,https://www.funspot.co.ke
 
   - type: web
     name: qoin-web
