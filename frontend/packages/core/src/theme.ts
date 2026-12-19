@@ -1,4 +1,4 @@
-// Funspot's shared Binance-inspired Midnight design tokens.
+// Qoin's shared Binance-inspired Midnight design tokens.
 // Semantic names are the source of truth; legacy names remain aliases for existing screens.
 export const qoinColors = {
   background: "#0B0E11",
