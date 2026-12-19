@@ -1,6 +1,6 @@
 # Broker-neutral OAuth configuration
 
-OAuth is an optional provider capability, not a broker default. Funspot's verified user identity owns each grant; provider credentials are never derived from Google credentials or from an email address.
+OAuth is an optional provider capability, not a broker default. Qoin's verified user identity owns each grant; provider credentials are never derived from Google credentials or from an email address.
 
 ## Runtime secrets
 
@@ -31,7 +31,7 @@ Example shape (placeholders only):
 }
 ```
 
-Only HTTPS endpoints are accepted. The authorization-code flow uses state and a ten-minute one-time state record. PKCE S256 is enabled by default and may be disabled only for providers whose official flow does not support it. The callback exchanges the code server-side using provider-configured HTTP method, client-auth mode and token response field names and stores encrypted tokens under the authenticated Funspot owner UID and provider ID. It redirects only to the fixed `QOIN_BROKER_OAUTH_RETURN_URL` and adds a non-secret completion status; the browser never receives tokens.
+Only HTTPS endpoints are accepted. The authorization-code flow uses state and a ten-minute one-time state record. PKCE S256 is enabled by default and may be disabled only for providers whose official flow does not support it. The callback exchanges the code server-side using provider-configured HTTP method, client-auth mode and token response field names and stores encrypted tokens under the authenticated Qoin owner UID and provider ID. It redirects only to the fixed `QOIN_BROKER_OAUTH_RETURN_URL` and adds a non-secret completion status; the browser never receives tokens.
 
 ## cTrader Open API provider configuration
 
@@ -62,7 +62,7 @@ Set `ctrader_environment` to `demo` for demo accounts. cTrader account discovery
 
 ## IG session-v3
 
-IG's documented flow is not an authorization-code redirect. The user supplies their IG API key, username and password to the authenticated Funspot connection form. The backend sends them once to the official `POST /session` Version 3 endpoint over HTTPS, then encrypts the returned OAuth access/refresh tokens together with the API key and fixed live/demo API base URL. The password is not stored. Refresh uses IG's `POST /session/refresh-token` endpoint; disconnect calls `DELETE /session` before clearing the local grant.
+IG's documented flow is not an authorization-code redirect. The user supplies their IG API key, username and password to the authenticated Qoin connection form. The backend sends them once to the official `POST /session` Version 3 endpoint over HTTPS, then encrypts the returned OAuth access/refresh tokens together with the API key and fixed live/demo API base URL. The password is not stored. Refresh uses IG's `POST /session/refresh-token` endpoint; disconnect calls `DELETE /session` before clearing the local grant.
 
 - Live API base: `https://api.ig.com/gateway/deal`
 - Demo API base: `https://demo-api.ig.com/gateway/deal`
@@ -70,7 +70,7 @@ IG's documented flow is not an authorization-code redirect. The user supplies th
 - Token refresh: `POST /session/refresh-token`, header `Version: 1`, `X-IG-API-KEY`, JSON `refresh_token`.
 - Account discovery: `GET /accounts`, header `Version: 1`, `X-IG-API-KEY`, and `Authorization: Bearer <access_token>`.
 
-IG session-v3 setup is available at `POST /api/v1/broker-oauth/ig/session`. The returned account list is persisted owner-scoped with `status=pending_verification` and `trading_enabled=false`. The registered IG adapter consumes the shared vault and verifies that the selected account is returned by IG and linked to the same Funspot owner. IG trading methods remain fail-closed until market metadata, account snapshots, pricing, margin, native protection and reconciliation are implemented and tested. API keys and passwords must never be committed to the repository or supplied as deployment-wide shared user credentials.
+IG session-v3 setup is available at `POST /api/v1/broker-oauth/ig/session`. The returned account list is persisted owner-scoped with `status=pending_verification` and `trading_enabled=false`. The registered IG adapter consumes the shared vault and verifies that the selected account is returned by IG and linked to the same Qoin owner. IG trading methods remain fail-closed until market metadata, account snapshots, pricing, margin, native protection and reconciliation are implemented and tested. API keys and passwords must never be committed to the repository or supplied as deployment-wide shared user credentials.
 
 ## API
 
@@ -84,4 +84,4 @@ The generic provider registry is for providers with an official authorization-co
 
 ## Integration boundary and limitations
 
-OAuth grants are not automatically execution credentials. The registered IG and cTrader adapters consume the shared `BrokerAdapter::oauth_access_token` contract and verify owner-scoped account authorization. Their execution methods remain fail-closed pending full instrument, account snapshot, pricing, margin, native protection and reconciliation conformance. Existing Exness signed API and MT5 bridge authentication remain separate. IG disconnect calls its documented session logout endpoint; cTrader local disconnect clears Funspot's grant because no provider revocation endpoint is configured. Other providers use remote revocation only when their official endpoint is configured. No OAuth grant enables live order dispatch by itself.
+OAuth grants are not automatically execution credentials. The registered IG and cTrader adapters consume the shared `BrokerAdapter::oauth_access_token` contract and verify owner-scoped account authorization. Their execution methods remain fail-closed pending full instrument, account snapshot, pricing, margin, native protection and reconciliation conformance. Existing Exness signed API and MT5 bridge authentication remain separate. IG disconnect calls its documented session logout endpoint; cTrader local disconnect clears Qoin's grant because no provider revocation endpoint is configured. Other providers use remote revocation only when their official endpoint is configured. No OAuth grant enables live order dispatch by itself.
