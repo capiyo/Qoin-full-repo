@@ -84,3 +84,6 @@ The replay display now carries the decision action alongside its exact-ID fill a
 
 
 CI follow-up: the latest completed Rust workspace job on the feature commits failed only at the repository's existing `Check state-paced formatting` step, with rustfmt diffs in `backend/rust-axum/src/state_paced_backtest.rs` at lines 1043, 1124, 1278, 1298, 1311, 1329, 1336, 1366, 1401, 1454, 1563, 1571, and 2692–2846. Compilation, Clippy, and tests were skipped by the workflow after that formatting failure. This file is outside the Mechanics execution change; it remains an outstanding repository formatting failure, not a passing check. The current feature-commit Rust/frontend workflow runs were still queued at the time of this note.
+
+
+Per-owner latest-decision selection now sorts on a dedicated `owner_execution_updated_at_ms.<owner_uid>` field written with each attempt. This avoids one owner's newer attempt timestamp causing another owner's Mechanics view to select the wrong decision from the shared record. Embedded attempt retention was raised to 200 entries per decision to preserve multi-account visibility while remaining bounded.
