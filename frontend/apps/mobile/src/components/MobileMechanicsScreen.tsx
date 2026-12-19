@@ -186,7 +186,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       <VectorCanvas frame={displayFrame} selectedId={selection.selectedId} onSelect={name=>setSelection(s=>selectMechanicsVector(s,name))} width={width} height={Math.max(260,Math.min(height-245,width*0.72))} replayPositions={replayFrame?.mechanics_3d} outcome={decisionAction}/>
     </View>
     <View style={{paddingHorizontal:16,paddingVertical:8,gap:4}}>
-      <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800"}}>{String(visibleDecision?.decision??visibleDecision?.action??"WAIT").toUpperCase()+" · "+(historicalReplay?"SIMULATED EXECUTION":"EXECUTION OUTCOME")}</Text>
+      <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800"}}>{(String(visibleDecision?.decision??visibleDecision?.action??"WAIT").toUpperCase().startsWith("CLOSE")?"CLOSE":String(visibleDecision?.decision??visibleDecision?.action??"WAIT").toUpperCase())+" · "+(historicalReplay?"SIMULATED EXECUTION":"EXECUTION OUTCOME")}</Text>
       {historicalReplay ? <Text style={{color:"#EAECEF",fontSize:11}}>{formatReplayExecutionOutcome(replayExecution)}</Text>
       : executionAttempts.length ? <Text style={{color:"#EAECEF",fontSize:11}}>{formatDecisionExecutionOutcome(executionAttempts)}</Text>
       : <Text style={{color:"#848E9C",fontSize:11}}>{visibleDecision?.decision_id?"No execution attempt recorded.":"Decision identity unavailable."}</Text>}
