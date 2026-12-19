@@ -574,14 +574,17 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
     }
 
     async fn modify_order(&self,owner_uid:&str,account_id:&str,broker_order_id:&str,price:Option<Decimal>,
-        stop_loss:Option<Decimal>,_take_profit:Option<Decimal>,_idempotency_key:&str)->Result<BrokerOrderReceipt,ContractError>{
+        stop_loss:Option<Decimal>,_take_profit:Option<Decimal>,idempotency_key:&str)->Result<BrokerOrderReceipt,ContractError>{
         if price.is_none()&&stop_loss.is_none(){return Err(ContractError::InvalidOrder("Alpaca amendment contains no supported fields".into()));}
         let mut body=serde_json::Map::new();
         if let Some(value)=price{body.insert("limit_price".into(),serde_json::json!(value.normalize().to_string()));}
         if let Some(value)=stop_loss{body.insert("stop_price".into(),serde_json::json!(value.normalize().to_string()));}
         let session=self.session(owner_uid,account_id).await?;
+        self.reserve_operation(owner_uid,account_id,idempotency_key,"order_amend").await?;
         let value=self.request(&session,Method::PATCH,&format!("/v2/orders/{broker_order_id}"),&[],Some(Value::Object(body)),false).await?;
-        Self::receipt(account_id,Self::text(&value,&["client_order_id"]).as_deref().unwrap_or_default(),&value)
+        let receipt=Self::receipt(account_id,Self::text(&value,&["client_order_id"]).as_deref().unwrap_or_default(),&value)?;
+        self.record_operation(owner_uid,account_id,idempotency_key,&receipt.broker_order_id,&receipt.status).await?;
+        Ok(receipt)
     }
 
     async fn open_positions(&self,owner_uid:&str,account_id:&str)->Result<Vec<BrokerPositionSnapshot>,ContractError>{
@@ -597,7 +600,7 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
     }
 
     async fn modify_position_protection(&self,owner_uid:&str,account_id:&str,position_id:&str,
-        stop_loss:Option<Decimal>,take_profit:Option<Decimal>,_idempotency_key:&str)->Result<BrokerOrderReceipt,ContractError>{
+        stop_loss:Option<Decimal>,take_profit:Option<Decimal>,idempotency_key:&str)->Result<BrokerOrderReceipt,ContractError>{
         if take_profit.is_some(){return Err(ContractError::Unsupported("Alpaca OTO protection amendment supports stop-loss only".into()));}
         let stop=stop_loss.ok_or_else(||ContractError::InvalidOrder("Alpaca stop-loss amendment is missing".into()))?;
         let session=self.session(owner_uid,account_id).await?;
@@ -605,9 +608,12 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let child=Self::find_stop_order(&orders,position_id)
             .ok_or_else(||ContractError::Unsupported("Alpaca has no open protective stop order to amend for this position".into()))?;
         let order_id=Self::text(child,&["id"]).ok_or_else(||ContractError::Broker("Alpaca protective order omitted ID".into()))?;
+        self.reserve_operation(owner_uid,account_id,idempotency_key,"position_protection_amend").await?;
         let value=self.request(&session,Method::PATCH,&format!("/v2/orders/{order_id}"),&[],
             Some(serde_json::json!({"stop_price":stop.normalize().to_string()})),false).await?;
-        Self::receipt(account_id,Self::text(&value,&["client_order_id"]).as_deref().unwrap_or_default(),&value)
+        let receipt=Self::receipt(account_id,Self::text(&value,&["client_order_id"]).as_deref().unwrap_or_default(),&value)?;
+        self.record_operation(owner_uid,account_id,idempotency_key,&receipt.broker_order_id,&receipt.status).await?;
+        Ok(receipt)
     }
 
     async fn close_position(&self,owner_uid:&str,account_id:&str,position_id:&str,volume:Option<Decimal>,
