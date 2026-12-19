@@ -1158,6 +1158,33 @@ mod tests {
         (format!("http://{address}"), task)
     }
 
+    async fn mock_server_capture(
+        responses: Vec<(u16, String, String)>,
+    ) -> (String, JoinHandle<()>, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("mock listener");
+        let address = listener.local_addr().expect("mock listener address");
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(async move {
+            for (status, headers, body) in responses {
+                let (mut socket, _) = listener.accept().await.expect("mock connection");
+                let mut request = [0u8; 8192];
+                let read = socket.read(&mut request).await.unwrap_or(0);
+                let _ = sender.send(String::from_utf8_lossy(&request[..read]).into_owned());
+                if status == 0 { drop(socket); continue; }
+                let reason = match status {
+                    200 => "OK", 400 => "Bad Request", 418 => "I'm a teapot",
+                    429 => "Too Many Requests", _ => "Mock Response",
+                };
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\\r\\nContent-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n{headers}\\r\\n{body}",
+                    body.len(),
+                );
+                socket.write_all(response.as_bytes()).await.expect("mock response");
+            }
+        });
+        (format!("http://{address}"), task, receiver)
+    }
+
     #[tokio::test]
     async fn mock_http_server_returns_exchange_metadata() {
         let (url, server) = mock_server(vec![(
@@ -1267,7 +1294,7 @@ mod tests {
         responses.push((400, String::new(), r#"{"code":-2022,"msg":"ReduceOnly Order is rejected."}"#.into()));
         responses.push((400, String::new(), r#"{"code":-2013,"msg":"Order does not exist."}"#.into()));
         responses.push((200, String::new(), r#"{"orderId":456,"clientOrderId":"emergency-close","status":"FILLED","updateTime":1700000001000}"#.into()));
-        let (url, server) = mock_server(responses).await;
+        let (url, server, mut captured_requests) = mock_server_capture(responses).await;
         let adapter = test_adapter(url).await;
         let result = adapter.submit_order(
             "test-owner", market_order(), Some(Decimal::from(59_000)),
@@ -1276,6 +1303,12 @@ mod tests {
             if message.contains("emergency reduce-only close 456 was accepted")
                 && message.contains("must not be retried")));
         server.await.expect("mock server task");
+        let mut request_log = Vec::new();
+        while let Ok(request) = captured_requests.try_recv() { request_log.push(request); }
+        assert!(request_log.iter().any(|request|
+            request.contains("reduceOnly=true") && request.contains("side=SELL")
+                && request.contains("type=MARKET")
+        ), "emergency close must be a reduce-only market sell");
     }
 
     #[tokio::test]
