@@ -97,7 +97,7 @@ impl BinanceSpotBrokerAdapter {
         }, None).await
             .map_err(|_| ContractError::Broker("Binance Spot account ownership check failed".into()))?;
         if owner_count != 1 {
-            return Err(ContractError::InvalidAccount("Binance Spot account is linked to multiple Funspot users; refusing shared-key account access".into()));
+            return Err(ContractError::InvalidAccount("Binance Spot account is linked to multiple Qoin users; refusing shared-key account access".into()));
         }
         let currency = linked.get_str("base_currency").or_else(|_| linked.get_str("account_currency")).or_else(|_| linked.get_str("currency"))
             .map(str::to_ascii_uppercase)
