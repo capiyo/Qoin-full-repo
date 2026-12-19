@@ -15,7 +15,7 @@ import { clearQoinPrivateCache } from "@qoin/cache";
 import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinHistoricalBacktestProviders, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { getQoinAlgorithmDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinHistoricalBacktestProviders, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -456,6 +456,8 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [feeSweepValues,setFeeSweepValues]=useState("5,10,15,20");
   const [feeSweepBusy,setFeeSweepBusy]=useState(false);
   const [feeSweepResult,setFeeSweepResult]=useState<Record<string,unknown>|null>(null);
+  const [feeSweepRunId,setFeeSweepRunId]=useState<string|null>(null);
+  const [feeSweepStatus,setFeeSweepStatus]=useState<QoinFeeSweepStatus|null>(null);
   useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setResult(null);setReplayDecisions([]);setDecisionCursor(null);setStatus("");},[provider,symbol,venue]);
   useEffect(()=>{
     if(!result?.run?.run_id){setReplayDecisions([]);setDecisionCursor(null);return}
@@ -583,6 +585,13 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     void poll();const timer=window.setInterval(()=>void poll(),1000);
     return()=>{active=false;window.clearInterval(timer)};
   },[walkForwardRunId,walkForwardBusy]);
+  useEffect(()=>{
+    if(!feeSweepRunId||!feeSweepBusy)return;
+    let active=true;
+    const poll=async()=>{try{const value=await getQoinBacktestFeeSweepStatus(feeSweepRunId);if(active)setFeeSweepStatus(value);}catch{/* final POST response remains authoritative */}};
+    void poll();const timer=window.setInterval(()=>void poll(),1000);
+    return()=>{active=false;window.clearInterval(timer)};
+  },[feeSweepRunId,feeSweepBusy]);
   const runFeeSweep=async()=>{
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
@@ -600,10 +609,13 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     const providerRequest=adapter.sessionRequest(input);
     const holdoutStart=end-walkHoldoutDays*24*60*60_000;
     if(holdoutStart<=start){setStatus("Hold-out days must leave a non-empty in-sample range.");return;}
+    const runId=globalThis.crypto?.randomUUID?.()||("fee-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2));
+    setFeeSweepRunId(runId);setFeeSweepStatus({run_id:runId,status:"queued",progress:{completed_trials:0,total_trials:thresholds.length,phase:"in_sample"}});
     setFeeSweepBusy(true);setFeeSweepResult(null);setStatus("Running in-sample-only provider fee sensitivity trials…");
     try{
-      const response=await runQoinBacktestFeeSweep({provider:providerRequest.provider,request:providerRequest.request,config:{thresholds,max_trials:Math.max(thresholds.length,1)},holdout_start_ms:holdoutStart,session_id:session?.session_id});
+      const response=await runQoinBacktestFeeSweep({run_id:runId,provider:providerRequest.provider,request:providerRequest.request,config:{thresholds,max_trials:Math.max(thresholds.length,1)},holdout_start_ms:holdoutStart,session_id:session?.session_id});
       setFeeSweepResult(response as unknown as Record<string,unknown>);
+      setFeeSweepStatus(current=>current?{...current,status:"completed",progress:{completed_trials:thresholds.length,total_trials:thresholds.length,phase:"completed"}}:current);
       setStatus("Fee sensitivity sweep completed. Trials used in-sample data only; the hold-out was not read.");
     }catch(error){setStatus(error instanceof Error?error.message:"Fee sensitivity sweep failed.");}
     finally{setFeeSweepBusy(false);}
@@ -699,7 +711,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       })}</ol>
     </div>:null}
     {sessionError?<p className="disclaimer" role="alert">{sessionError}</p>:null}
-    {feeSweepBusy?<div className="backtest-session-progress" aria-live="polite"><strong>In-sample fee sweep running</strong><p>Provider simulations are being evaluated at each fee assumption. Hold-out data is excluded.</p><progress aria-label="Fee sweep progress"/></div>:null}
+    {feeSweepBusy?<div className="backtest-session-progress" aria-live="polite"><strong>In-sample fee sweep running</strong><p>Provider simulations are being evaluated at each fee assumption. Hold-out data is excluded.</p><div className="backtest-progress-heading"><span>Trials</span><strong>{feeSweepStatus?.progress?.completed_trials??0}/{feeSweepStatus?.progress?.total_trials??0}</strong></div><progress aria-label="Fee sweep progress" value={feeSweepStatus?.progress?.completed_trials??0} max={Math.max(1,feeSweepStatus?.progress?.total_trials??1)}/></div>:null}
     {feeSweepResult?<section className="backtest-fill-report" aria-label="Execution fee sensitivity sweep">
       <div className="backtest-progress-heading"><strong>Fee sensitivity results</strong><span>In-sample only · hold-out not read</span></div>
       <p>Chosen fee: {String((feeSweepResult.result as Record<string,unknown>)?.chosen_threshold??"—")} bps</p>

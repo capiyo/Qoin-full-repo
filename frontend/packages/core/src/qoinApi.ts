@@ -1848,8 +1848,18 @@ export async function getQoinBacktestRunSummary(runId:string):Promise<Record<str
 }
 
 export async function runQoinBacktestFeeSweep(input:{
- provider:string;request:Record<string,unknown>;config:{thresholds:number[];max_trials:number};
+ run_id:string;provider:string;request:Record<string,unknown>;config:{thresholds:number[];max_trials:number};
  holdout_start_ms:number;session_id?:string;
 }):Promise<{run_id:string;parameter:"fee_bps";score:"net_return_pct";result:Record<string,unknown>;trial_runs:unknown[];holdout_read:false;label:"in_sample_only"}>{
  return authenticatedQoinRequest("/api/v1/backtest/parameter-sweep",{method:"POST",body:JSON.stringify(input)});
+}
+
+export type QoinFeeSweepStatus = {
+ run_id:string;status:"queued"|"running"|"completed"|"failed"|string;
+ progress?:{completed_trials?:number;total_trials?:number;phase?:string};
+ trials?:unknown[];chosen_threshold?:number;
+};
+export async function getQoinBacktestFeeSweepStatus(runId:string):Promise<QoinFeeSweepStatus>{
+ if(!runId.trim())throw new Error("A fee sweep run ID is required.");
+ return authenticatedQoinRequest("/api/v1/backtest/parameter-sweep/"+encodeURIComponent(runId));
 }
