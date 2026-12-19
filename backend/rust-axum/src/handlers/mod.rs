@@ -1563,6 +1563,7 @@ mod broker_receipt_lifecycle_tests {
             last_fill_price: price.parse().unwrap(),
             fee_amount: Some(fee.parse().unwrap()),
             fee_currency: Some("USD".to_owned()),
+            realized_pnl: None,
             event_time_ms: time_ms,
         }
     }
@@ -1707,6 +1708,7 @@ mod broker_execution_mongodb_integration_tests {
             last_fill_price: price.parse().unwrap(),
             fee_amount: Some("-0.01".parse().unwrap()),
             fee_currency: Some("USD".into()),
+            realized_pnl: None,
             event_time_ms: time_ms,
         }
     }
