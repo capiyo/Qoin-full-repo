@@ -51,7 +51,7 @@ mod scanner_account_filter_tests {
 
     #[test]
     fn account_filter_keeps_same_account_id_isolated_by_broker() {
-        let brokers = vec!["ig".to_owned(), "ctrader".to_owned()];
+        let brokers = vec!["broker-a".to_owned(), "broker-b.to_owned()];
         let keys = vec!["ig:12345".to_owned(), "ctrader:12345".to_owned()];
         let filter = scanner_account_filter("owner-a", &brokers, Some(&keys)).unwrap();
         let clauses = filter.get_array("$or").unwrap();
@@ -60,14 +60,14 @@ mod scanner_account_filter_tests {
             let document = value.as_document().unwrap();
             (document.get_str("broker_id").unwrap(), document.get_str("account_id").unwrap())
         }).collect::<Vec<_>>();
-        assert!(pairs.contains(&("ig", "12345")));
-        assert!(pairs.contains(&("ctrader", "12345")));
+        assert!(pairs.contains(&("broker-a", "12345")));
+        assert!(pairs.contains(&("broker-b, "12345")));
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
     }
 
     #[test]
     fn account_filter_rejects_malformed_duplicate_and_unselected_pairs() {
-        let brokers = vec!["ig".to_owned()];
+        let brokers = vec!["broker-a".to_owned()];
         assert!(scanner_account_filter("owner-a", &brokers, Some(&["12345".into()])).is_err());
         assert!(scanner_account_filter("owner-a", &brokers, Some(&["ctrader:12345".into()])).is_err());
         assert!(scanner_account_filter("owner-a", &brokers, Some(&["ig:1".into(), "ig:1".into()])).is_err());
@@ -82,13 +82,13 @@ mod scanner_account_filter_tests {
         let database = client.database(&format!("qoin_scanner_account_scope_{}", mongodb::bson::oid::ObjectId::new().to_hex()));
         let accounts = database.collection::<Document>("broker_accounts");
         accounts.insert_many(vec![
-            doc! { "owner_uid":"owner-a", "broker_id":"ig", "account_id":"account-1", "status":"active", "trading_enabled":true },
-            doc! { "owner_uid":"owner-a", "broker_id":"ctrader", "account_id":"account-1", "status":"active", "trading_enabled":true },
-            doc! { "owner_uid":"owner-a", "broker_id":"ig", "account_id":"account-2", "status":"active", "trading_enabled":true },
-            doc! { "owner_uid":"owner-b", "broker_id":"ig", "account_id":"account-1", "status":"active", "trading_enabled":true },
-            doc! { "owner_uid":"owner-a", "broker_id":"ig", "account_id":"account-3", "status":"disabled", "trading_enabled":false },
+            doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-1", "status":"active", "trading_enabled":true },
+            doc! { "owner_uid":"owner-a", "broker_id":"broker-b, "account_id":"account-1", "status":"active", "trading_enabled":true },
+            doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-2", "status":"active", "trading_enabled":true },
+            doc! { "owner_uid":"owner-b", "broker_id":"broker-a", "account_id":"account-1", "status":"active", "trading_enabled":true },
+            doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-3", "status":"disabled", "trading_enabled":false },
         ], None).await.expect("seed isolated broker accounts");
-        let brokers = vec!["ig".to_owned(), "ctrader".to_owned()];
+        let brokers = vec!["broker-a".to_owned(), "broker-b.to_owned()];
         let selected = vec!["ig:account-1".to_owned()];
         let cursor = accounts.find(
             scanner_account_filter("owner-a", &brokers, Some(&selected)).unwrap(), None,
@@ -96,7 +96,7 @@ mod scanner_account_filter_tests {
         let matches = cursor.try_collect::<Vec<_>>().await.expect("collect selected accounts");
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].get_str("owner_uid").unwrap(), "owner-a");
-        assert_eq!(matches[0].get_str("broker_id").unwrap(), "ig");
+        assert_eq!(matches[0].get_str("broker_id").unwrap(), "broker-a");
         assert_eq!(matches[0].get_str("account_id").unwrap(), "account-1");
         database.drop(None).await.expect("drop isolated MongoDB test database");
     }
@@ -1280,7 +1280,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             async move {
                                 // Resolve the account's provider-native instrument key from
                                 // the exact fresh quote that produced this canonical engine symbol.
-                                // cTrader uses numeric symbol IDs and IG uses epics; neither may
+                                // Some providers use numeric symbol IDs or venue-specific epics; neither may
                                 // receive the engine's namespaced display symbol.
                                 let provider_instrument_id = match account_quote_instrument_ids
                                     .get(&(broker_id.clone(),account_id.clone(),native_symbol.clone())) {
