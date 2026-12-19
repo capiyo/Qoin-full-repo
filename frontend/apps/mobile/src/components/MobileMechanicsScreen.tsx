@@ -220,6 +220,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
           <Text style={styles.temporalLabel}>Edge {edgeLifecycle.edge_id.slice(0,10)} · generation {edgeLifecycle.generation}</Text>
           <Text style={styles.temporalValue}>{edgeLifecycle.direction.toUpperCase()} · strength {(edgeLifecycle.strength*100).toFixed(0)}% · peak {(edgeLifecycle.maximum_strength*100).toFixed(0)}%</Text>
           <Text style={styles.temporalMeta}>Maturity {(edgeLifecycle.maturity*100).toFixed(0)}% · decay {(edgeLifecycle.decay_progression*100).toFixed(0)}% · remaining {edgeLifecycle.estimated_remaining_validity_windows} windows</Text>
+          <Text style={styles.temporalMeta}>Scale disagreement {edgeLifecycle.conflicting_scales?"detected":"not detected"}</Text>
           {edgeLifecycle.scales.map(scale=><Text key={scale.name} style={styles.temporalMeta}>{scale.name}: {scale.observations} observations · confidence {(scale.confidence*100).toFixed(0)}% · stability {(scale.relationship_stability*100).toFixed(0)}%</Text>)}
         </View>:null}
         <View style={styles.temporalGrid}>
