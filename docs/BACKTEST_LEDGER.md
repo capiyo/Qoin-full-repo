@@ -31,3 +31,12 @@ No build, test, lint, format, or typecheck command was run. Tests mentioned belo
 - Dividends, halts, auctions, queue position, hidden liquidity, adverse selection, and universal broker margin/stop-out behavior are not modeled consistently. Backtest results are not proof of live profitability.
 - Provider-specific names are confined to provider modules, the provider/handler registries, provider frontend files, and documentation, apart from retained deprecated compatibility route paths.
 - The checklist is not fully complete: items 4–9 remain unchecked for the exact gaps above. No claim is made that the repository compiles or that any test passes.
+
+
+## User-requested decision-record subtask (Item 5)
+
+Source implementation commits: `946c4b870081af4d845d52a4057a9a67d4ff4162`, `bcab5ac0909c9d6182ab4068b72bf77f411daa0e`, `9a3ea759f50855793dd4ba7f8595d042c1952de7`, and `ecd31408e62493d250bd0a99f31c4c562597ac5a`. Documentation commit: `5040e1d768355f0921bd4e26b80ac493b8e7a9d5`.
+
+Decision records now retain raw unsigned buy/sell pressure counts aggregated from valid retained state-paced windows, and populate the legacy score fields with the normalized pressure share and complement (0.5/0.5 when both counts are zero). These are explicitly uncalibrated pressure-share scores, not probabilities. The decision vector record preserves the exact emitted feature names and values, actual variable count, availability, attended values and directional contributions where emitted; it does not pad to 20. The immediately following completed window label continues to be annotated after the decision pass. Source-only tests cover pressure-share arithmetic, the zero-count fallback, missing-count behavior, and exact vector names/count. Tests were not run.
+
+The numbered validation-tools row above remains unchecked because its broader fold/sweep validation work is incomplete; this subtask's source and documentation changes are committed.
