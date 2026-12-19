@@ -1,0 +1,16 @@
+# Backtesting implementation decisions
+
+## Repository baseline
+- Work starts from live `master` HEAD `ffc09a5fb6c7f3550a9a1e2632793e8b445cef72` (`ffc09a5f`), superseding the earlier task snapshot `a2fbfba0`.
+- Preserve Rust/Axum + C++/Drogon + React and MongoDB authority.
+- Backtesting is research-only; no broker orders are submitted.
+- No build, test, lint, or typecheck commands are run.
+
+## Task 1 — Alpaca historical stream
+- Add a provider-owned paginated Alpaca historical stock-bars adapter using server environment credentials.
+- Request five-minute bars and timestamp each event at candle close (bar open + five minutes), never at candle open.
+- Include 60 minutes of pre-range history for warmup; retain the user's requested range separately in run configuration.
+- Classify OHLCV as proxy observations, never fabricated trade-level flow. No aggressor side, bid/ask, depth, or intrabar path is inferred.
+- Bound response size, page size, event count, symbol syntax, chronological ordering, supported feed, and closed-bar time.
+- Alpaca remains not live-ready; no execution adapter or order path is enabled.
+- Known limitation: result output is a research state-paced replay of proxy bars; execution fills/metrics and provider-neutral adapter extraction remain future tasks.

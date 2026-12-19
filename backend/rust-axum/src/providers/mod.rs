@@ -8,6 +8,7 @@ use axum::Json;
 use serde::Serialize;
 
 pub mod binance_usdm;
+pub mod alpaca;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ProviderDescriptor {
@@ -57,7 +58,7 @@ pub static PROVIDERS: &[ProviderDescriptor] = &[
     ProviderDescriptor { id: "forex_com", display_name: "FOREX.com", asset_classes: FOREX, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "cmc_markets", display_name: "CMC Markets", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "exness", display_name: "Exness", asset_classes: FOREX, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(250_000), historical_data_mode: Some("Provider candle history"), historical_requires_account: true, live: false },
-    ProviderDescriptor { id: "alpaca", display_name: "Alpaca", asset_classes: EQUITIES, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
+    ProviderDescriptor { id: "alpaca", display_name: "Alpaca", asset_classes: EQUITIES, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Five-minute OHLCV bars (proxy observations)"), historical_requires_account: false, live: false },
 ];
 
 
@@ -88,6 +89,14 @@ pub async fn run_backtest(
     }
     if let Some(object) = input.as_object_mut() { object.remove("provider"); }
     match provider.as_str() {
+        "alpaca" => match serde_json::from_value::<crate::providers::alpaca::historical_stream::AlpacaStatePacedBacktestRequest>(input) {
+            Ok(request) => crate::providers::alpaca::historical_stream::run_alpaca_state_paced_backtest(
+                axum::extract::State(state), headers, axum::Json(request),
+            ).await.into_response(),
+            Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
+                "error":"invalid Alpaca backtest request", "details":error.to_string()
+            }))).into_response(),
+        },
         "exness" => match serde_json::from_value::<crate::exness_api::ExnessStatePacedBacktestRequest>(input) {
             Ok(request) => crate::exness_api::run_exness_state_paced_backtest(
                 axum::extract::State(state), headers, axum::Json(request),
