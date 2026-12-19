@@ -28,7 +28,6 @@ The following code is not part of the active persistence allowlist:
 
 | Legacy data | Code path / guard | Current status |
 |---|---|---|
-| Raw historical market events | `persist_historical_market_event`, Binance/MT5/Exness import handlers; `QOIN_BINANCE_HISTORICAL_BACKFILL_ENABLED`, `QOIN_MT5_HISTORICAL_BACKFILL_ENABLED`, `QOIN_EXNESS_HISTORICAL_TICK_IMPORT_ENABLED` | All three flags are `false` in Render. Import handlers are not registered as active routes. |
 | Market backfill job records | Legacy handlers using `market_backfill_jobs` | No active route or worker is registered. Historical backfill workers are not started by `routes/mod.rs`. |
 | Legacy asynchronous backtest jobs | `backtest_jobs.rs`; `QOIN_LEGACY_BACKTEST_JOBS_ENABLED` | Flag is `false`; start and control paths fail closed; no route is registered and current web/mobile clients have no callers. This module uses the retired replay path and must not be re-exposed. |
 | V1 set-relation ledger | `persist_set_ledger_records`, correction proposal and adaptive snapshot persistence; `QOIN_SET_RELATION_LEDGER_WRITES_ENABLED` | Flag is `false`; writers fail closed. |
