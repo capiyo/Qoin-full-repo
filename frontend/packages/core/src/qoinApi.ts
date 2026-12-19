@@ -1439,6 +1439,24 @@ export async function getQoinBacktestRuns(input: {symbol?: string; limit?: numbe
   return authenticatedQoinRequest("/api/v1/backtest/runs" + (suffix ? "?" + suffix : ""));
 }
 
+
+export type QoinWalkForwardConfig = {
+ from_ms:number;to_ms:number;train_ms:number;evaluate_ms:number;step_ms:number;holdout_ms:number;folds:number;carry_state:boolean;
+};
+export type QoinWalkForwardStatus = {
+ run_id:string;status:"queued"|"running"|"completed"|"failed"|string;
+ progress?:{completed_folds?:number;total_folds?:number;phase?:string};
+ result?:Record<string,unknown>;error?:string;
+};
+export async function startQoinBacktestWalkForward(input:{
+ run_id:string;provider:string;request:Record<string,unknown>;config:QoinWalkForwardConfig;session_id?:string;
+}):Promise<{run_id:string;result:Record<string,unknown>;mode:string;live_promotion_allowed:false}>{
+ return authenticatedQoinRequest("/api/v1/backtest/walk-forward",{method:"POST",body:JSON.stringify(input)});
+}
+export async function getQoinBacktestWalkForwardStatus(runId:string):Promise<QoinWalkForwardStatus>{
+ if(!runId.trim())throw new Error("A walk-forward run ID is required.");
+ return authenticatedQoinRequest("/api/v1/backtest/walk-forward/"+encodeURIComponent(runId));
+}
 export type QoinBacktestReplayPage<T> = { run_id:string; next_cursor:string|null; has_more:boolean } & Record<string,unknown>;
 export async function getQoinBacktestEquity(runId:string,input:{cursor?:string;limit?:number;from_ms?:number;to_ms?:number}={}):Promise<QoinBacktestReplayPage<{ts_ms:number;equity:number;exposure_pct?:number}>>{
  const query=new URLSearchParams();for(const [key,value] of Object.entries(input))if(value!==undefined)query.set(key,String(value));

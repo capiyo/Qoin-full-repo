@@ -426,6 +426,10 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [replayDecisions,setReplayDecisions]=useState<QoinStatePacedBacktestDecision[]>([]);
   const [decisionCursor,setDecisionCursor]=useState<string|null>(null);
   const [decisionLoading,setDecisionLoading]=useState(false);
+  const [walkForwardRunId,setWalkForwardRunId]=useState<string|null>(null);
+  const [walkForwardStatus,setWalkForwardStatus]=useState<QoinWalkForwardStatus|null>(null);
+  const [walkForwardBusy,setWalkForwardBusy]=useState(false);
+  const [walkForwardError,setWalkForwardError]=useState("");
   const executionCurrency=result?.execution?.settlement_currency||result?.execution?.initial_capital_currency||"";
   const executionQuantityLabel=result?.execution?.position_quantity_unit==="native_contracts"?"Contracts":"Quantity";
   const [session,setSession]=useState<QoinBacktestSession|null>(null);
@@ -568,6 +572,40 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     }catch(error){setStatus(error instanceof Error?error.message:"Walk-forward validation failed.");}
     finally{setWalkForwardBusy(false);}
   };
+
+  const runWalkForward=async()=>{
+    if(!authenticated){onRequireAuth();return}
+    const start=Date.parse(from),end=Date.parse(to),duration=end-start;
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||duration<=0){setWalkForwardError("Enter a valid bounded range before walk-forward validation.");return}
+    const adapter=resolveHistoricalBacktestAdapter(sourceProvider);
+    if(!adapter||!selectedHistoricalProvider?.historical){setWalkForwardError("The selected provider has no registered historical replay adapter.");return}
+    const normalizedAssetClass=normalizeHistoricalAssetClass(assetClass,sourceProvider);
+    if(!normalizedAssetClass||!historicalProviderSupportsAssetClass(selectedHistoricalProvider,assetClass,contractType)){setWalkForwardError("The provider does not support this instrument's market class.");return}
+    const linkedAccount=selectedHistoricalProvider.requires_account?brokerAccounts.find(account=>account.broker_id===sourceProvider&&account.account_id===accountId&&account.status==="active"):undefined;
+    if(selectedHistoricalProvider.requires_account&&!linkedAccount){setWalkForwardError("Select an active linked provider account first.");return}
+    const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
+    const input:HistoricalBacktestInput={providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,accountId:linkedAccount?.account_id,fromMs:start,toMs:end,maxEvents:selectedHistoricalProvider.max_events??0,windowMinutes,exnessTimeframe};
+    const sessionRequest=adapter.sessionRequest(input);
+    const trainMs=Math.floor(duration*0.35),evaluateMs=Math.floor(duration*0.10),holdoutMs=Math.floor(duration*0.20);
+    const folds=Math.min(5,Math.floor((duration-holdoutMs-trainMs)/evaluateMs));
+    if(evaluateMs<=0||folds<2){setWalkForwardError("The selected date range is too short for two in-sample folds and a separate hold-out window.");return}
+    const runId=globalThis.crypto?.randomUUID?.()||("wf-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2));
+    setWalkForwardRunId(runId);setWalkForwardStatus({run_id:runId,status:"running",progress:{completed_folds:0,total_folds:folds,phase:"in_sample"}});
+    setWalkForwardError("");setWalkForwardBusy(true);
+    void startQoinBacktestWalkForward({run_id:runId,provider:sessionRequest.provider,request:sessionRequest.request,
+      config:{from_ms:start,to_ms:end,train_ms:trainMs,evaluate_ms:evaluateMs,step_ms:evaluateMs,holdout_ms:holdoutMs,folds,carry_state:false},
+      session_id:session?.session_id}).then(value=>{
+        setWalkForwardStatus({run_id:value.run_id,status:"completed",progress:{completed_folds:folds,total_folds:folds,phase:"completed"},result:value.result});
+      }).catch(error=>setWalkForwardError(error instanceof Error?error.message:"Walk-forward validation failed."))
+      .finally(()=>setWalkForwardBusy(false));
+  };
+  useEffect(()=>{
+    if(!walkForwardRunId||!walkForwardBusy)return;
+    let active=true;
+    const poll=async()=>{try{const value=await getQoinBacktestWalkForwardStatus(walkForwardRunId);if(active)setWalkForwardStatus(value);}catch{/* the POST request remains authoritative */}};
+    void poll();const timer=window.setInterval(()=>void poll(),1000);
+    return()=>{active=false;window.clearInterval(timer)};
+  },[walkForwardRunId,walkForwardBusy]);
   const cancel=async()=>{
     if(!session || !["queued","running","recovering"].includes(session.status) || session.cancel_requested)return;
     try{
@@ -625,6 +663,15 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <small>Historical replay only. No broker orders or live account changes are submitted.</small>
     </div>}
     {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : <button className="primary-button" onClick={()=>void run()} disabled={busy||historicalProvidersLoading||Boolean(historicalProvidersError)||!selectedHistoricalProvider?.historical}>{busy?"Starting backtest…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>}
+    <button type="button" className="secondary-button" onClick={()=>void runWalkForward()} disabled={walkForwardBusy||busy||historicalProvidersLoading||Boolean(historicalProvidersError)||!selectedHistoricalProvider?.historical}>{walkForwardBusy?"Running walk-forward…":"Run walk-forward validation"}</button>
+    {walkForwardError?<p className="disclaimer" role="alert">{walkForwardError}</p>:null}
+    {walkForwardStatus?<div className="backtest-session-progress" aria-live="polite">
+      <div className="backtest-progress-heading"><strong>In-sample walk-forward</strong><span>{walkForwardStatus.progress?.completed_folds??0}/{walkForwardStatus.progress?.total_folds??0} folds · {walkForwardStatus.status}</span></div>
+      <progress aria-label="In-sample walk-forward progress" value={walkForwardStatus.progress?.completed_folds??0} max={Math.max(1,walkForwardStatus.progress?.total_folds??1)}/>
+      <p className="disclaimer">In-sample folds are evaluated before the separate out-of-sample hold-out. Live promotion is disabled.</p>
+      <div className="backtest-progress-heading"><strong>Out-of-sample hold-out</strong><span>{walkForwardStatus.result?.holdout_metrics?"Evaluated":"Pending"}</span></div>
+      {walkForwardStatus.result?.holdout_metrics?<pre>{JSON.stringify(walkForwardStatus.result.holdout_metrics,null,2)}</pre>:null}
+    </div>:null}
     {session?<div className="backtest-session-progress" aria-live="polite">
       <div className="backtest-metrics">
         <div><span>Session</span><strong>{session.cancel_requested?"cancelling":session.status}</strong></div>
