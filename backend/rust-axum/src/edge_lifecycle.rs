@@ -79,6 +79,7 @@ pub struct EdgeLifecycleState {
     pub generation: u64,
     pub relationship_fingerprint: String,
     pub direction: String,
+    pub originating_scale: String,
     pub lifecycle_status: String,
     pub first_detectable_at_ms: i64,
     pub relationship_formed_at_ms: i64,
@@ -107,11 +108,13 @@ impl EdgeLifecycleState {
     fn new(snapshot: &AdaptiveWindowSnapshot, decision: &AdaptiveMechanicsDecision,
            generation: u64, relationship_fingerprint: String, direction: String) -> Self {
         let edge_id = edge_identity(&snapshot.instrument_id, &snapshot.venue_id,
-            &decision.schema_fingerprint, &relationship_fingerprint, &direction, generation);
+            &decision.schema_fingerprint, &relationship_fingerprint, &direction,
+            &decision.temporal.dominant_scale, generation);
         Self {
             instrument_id: snapshot.instrument_id.clone(), venue_id: snapshot.venue_id.clone(),
             schema_fingerprint: decision.schema_fingerprint.clone(), edge_id, generation,
-            relationship_fingerprint, direction, lifecycle_status: "DETECTED".into(),
+            relationship_fingerprint, direction, originating_scale: decision.temporal.dominant_scale.clone(),
+            lifecycle_status: "DETECTED".into(),
             first_detectable_at_ms: snapshot.event_time_cutoff_ms,
             relationship_formed_at_ms: snapshot.event_time_cutoff_ms,
             first_mature_at_ms: None, validated_at_ms: None, decision_eligible_at_ms: None,
@@ -217,14 +220,17 @@ impl EdgeLifecycleState {
 pub fn relationship_fingerprint(decision: &AdaptiveMechanicsDecision) -> String {
     let mut canonical = decision.schema_fingerprint.clone();
     for row in &decision.learned_relationships {
-        for value in row { canonical.push_str(&format!("|{}", (value * 10.0).round() as i64)); }
+        for value in row {
+            let relationship_class = if *value >= 0.35 { 1 } else if *value <= -0.35 { -1 } else { 0 };
+            canonical.push_str(&format!("|{relationship_class}"));
+        }
     }
     hex::encode(Sha256::digest(canonical.as_bytes()))
 }
 
 fn edge_identity(instrument: &str, venue: &str, schema: &str, relationship: &str,
-                 direction: &str, generation: u64) -> String {
-    let value = format!("{instrument}|{venue}|{schema}|{relationship}|{direction}|{generation}");
+                 direction: &str, temporal_scale: &str, generation: u64) -> String {
+    let value = format!("{instrument}|{venue}|{schema}|{relationship}|{direction}|{temporal_scale}|{generation}");
     hex::encode(Sha256::digest(value.as_bytes()))
 }
 
