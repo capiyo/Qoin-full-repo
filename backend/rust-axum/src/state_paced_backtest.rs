@@ -1088,6 +1088,8 @@ fn decision_from_boundary(
                     previous.first_detectable_at_ms, previous.first_mature_at_ms,
                     event.ts_ms, previous.maximum_strength,
                     if next_edge.superseded_transition.is_some() { 1.0 } else { next_edge.decay_progression },
+                    previous.decision_eligible_at_ms,
+                    previous.first_deterioration_at_ms,
                 ).map_err(|error| format!("causal backtest temporal calibration rejected edge outcome: {error}"))?;
             }
             let edge_eligible = next_edge.execution_eligible(event.ts_ms);
