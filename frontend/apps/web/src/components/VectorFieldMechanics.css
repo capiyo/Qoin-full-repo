@@ -288,7 +288,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  max-width: 150px;
+  max-width: 210px;
   padding: 6px 9px;
   overflow: hidden;
   color: var(--mechanics-text);
@@ -1166,4 +1166,29 @@ body > .qoin-chart-sheet-backdrop .qoin-historical-chart-frame svg {
   #root .qoin-shell .qoin-mechanics-screen.qoin-vector-field-screen .qoin-mechanics-report-footnote {
     display: none !important;
   }
+}
+
+.qoin-vector-webgl-label .qoin-vector-webgl-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qoin-vector-webgl-label .qoin-vector-webgl-measure {
+  position: relative;
+  flex: none;
+  margin-left: 7px;
+  padding: 1px 0 4px;
+  color: var(--mechanics-accent, #F0B90B);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 700;
+}
+.qoin-vector-webgl-label .qoin-vector-webgl-measure::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: calc(var(--measure, 0) * 100%);
+  background: currentColor;
+  border-radius: 1px;
 }
