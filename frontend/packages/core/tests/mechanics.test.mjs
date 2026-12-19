@@ -282,3 +282,29 @@ test("replay execution maps fills only to the exact originating decision id", ()
   assert.equal(formatReplayExecutionOutcome(execution), "Filled Sell · 2 @ 105 · PnL 10 · Fees 0.1 USDT");
   assert.equal(replayExecutionForDecision("decision-missing", fills).status, "no_fill");
 });
+
+
+test("execution display suppresses opening zero PnL but keeps a closed breakeven result", () => {
+  assert.equal(
+    formatDecisionExecutionOutcome([{ status: "filled", realized_pnl: "0" }]),
+    "Provider · filled",
+  );
+  assert.equal(
+    formatDecisionExecutionOutcome([{ status: "closed", realized_pnl: "0" }]),
+    "Provider · closed · PnL 0",
+  );
+  assert.equal(
+    formatReplayExecutionOutcome({
+      status: "filled", decision_action: "BUY",
+      fills: [{ side: "Buy", quantity: "1", price: "100", realized_pnl: "0", fee: "0.1" }],
+    }),
+    "Filled Buy · 1 @ 100 · Fees 0.1",
+  );
+  assert.equal(
+    formatReplayExecutionOutcome({
+      status: "filled", decision_action: "CLOSE",
+      fills: [{ side: "Sell", quantity: "1", price: "100", realized_pnl: "0", fee: "0.1" }],
+    }),
+    "Filled Sell · 1 @ 100 · PnL 0 · Fees 0.1",
+  );
+});
