@@ -2390,8 +2390,6 @@ mod scanner_live_dispatch_gate_tests {
         assert!(filter.get_str("owner_uid").is_err());
     }
 
-    use super::*;
-
     #[test]
     fn worker_blocks_when_any_kill_switch_is_engaged() {
         assert!(scanner_kill_switch_block_reason(true, true, true).is_some());
