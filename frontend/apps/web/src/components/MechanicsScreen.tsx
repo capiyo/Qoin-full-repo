@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { formatMechanicsMeasure, mechanicsMeasure, getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -36,7 +36,7 @@ type Props = {
 };
 type Vec3 = [number, number, number];
 type Domain = { key: string; name: string; short: string; feeders: string[] };
-type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number };
+type SceneNode = { id: string; label: string; point: Vec3; kind: "main" | "center" | "feeder"; radius: number; measure?: number | null; sign?: number };
 type SceneEdge = { from: number; to: number; strength?: number; terminal?: boolean };
 
 const MARKET_DOMAINS: Record<"forex" | "stocks" | "derivatives", Domain[]> = {
@@ -150,9 +150,11 @@ function makeScene(mode: "main" | "feeder", domainIndex: number, decision: QoinV
     const positions = fibonacciSphere(domains.length, 2.45, 0.42);
     const nodes = domains.map((domain, i): SceneNode => {
       const value = influence(domain.key);
+      const rawValue = featureValue(decision, domain.key, marketProfile);
       const base = positions[i];
       return {
         id: domain.name, label: domain.name,
+        measure: mechanicsMeasure(rawValue), sign: rawValue == null ? 0 : Math.sign(rawValue),
         point: [base[0] * (1 + Math.abs(value) * 0.16), base[1] + value * 0.48, base[2] + value * 0.34],
         kind: "main", radius: 14 + Math.abs(value) * 5,
       };
@@ -527,7 +529,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   return <div ref={hostRef} className="qoin-vector-field-canvas" role="img" aria-label={mode === "main" ? `${domains.length} adaptive market vectors converging on one force node. Select a vector to inspect its feeders.` : "WebGL three-dimensional feeder field."}>
     <canvas ref={canvasRef} className="qoin-vector-webgl-surface" aria-hidden="true" />
     <div className="qoin-vector-webgl-labels" aria-label="Select a market variable">
-      {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "feeder" ? "feeder" : node.kind === "center" ? "force" : "main")} role={node.kind === "main" && mode === "main" ? "button" : undefined} tabIndex={node.kind === "main" && mode === "main" ? 0 : undefined} aria-label={node.kind === "main" ? "Open feeders for " + node.label : undefined} onClick={node.kind === "main" && mode === "main" ? () => selectRef.current?.(index) : undefined} onKeyDown={node.kind === "main" && mode === "main" ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectRef.current?.(index); } } : undefined} style={{ pointerEvents: node.kind === "main" && mode === "main" ? "auto" : "none", cursor: node.kind === "main" && mode === "main" ? "pointer" : "default" }}>{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>)}
+      {renderScene.nodes.map((node, index) => <span key={node.id} ref={element => { labelRefs.current[index] = element; }} className={"qoin-vector-webgl-label " + (node.kind === "feeder" ? "feeder" : node.kind === "center" ? "force" : "main")} role={node.kind === "main" && mode === "main" ? "button" : undefined} tabIndex={node.kind === "main" && mode === "main" ? 0 : undefined} aria-label={node.kind === "main" ? "Open feeders for " + node.label : undefined} onClick={node.kind === "main" && mode === "main" ? () => selectRef.current?.(index) : undefined} onKeyDown={node.kind === "main" && mode === "main" ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectRef.current?.(index); } } : undefined} style={{ pointerEvents: node.kind === "main" && mode === "main" ? "auto" : "none", cursor: node.kind === "main" && mode === "main" ? "pointer" : "default" }}><span className="qoin-vector-webgl-name">{node.label.length > 25 ? node.label.slice(0, 23) + "…" : node.label}</span>{node.measure !== undefined ? <span className="qoin-vector-webgl-measure" style={{ "--measure": node.measure ?? 0 } as CSSProperties} title="Measurement, capped between 0 and 1">{node.sign ? (node.sign > 0 ? "▲" : "▼") : ""}{formatMechanicsMeasure(node.measure)}</span> : null}</span>)}
     </div>
     <span className="qoin-vector-webgl-mode">{mode === "main" ? `WEBGL 3D VECTOR FIELD · ${domains.length} DOMAINS` : "WEBGL 3D FEEDER FIELD"}</span>
   </div>;
