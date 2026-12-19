@@ -234,6 +234,7 @@ mod walk_forward_execution_tests {
 
 #[derive(Debug,Clone,Deserialize)]
 pub(crate) struct WalkForwardRequest{
+ #[serde(default)]pub run_id:Option<String>,
  pub provider:String,pub request:serde_json::Value,pub config:WalkForwardConfig,
  #[serde(default)]pub session_id:Option<String>,#[serde(default)]pub run_id:Option<String>,
 }
@@ -294,7 +295,17 @@ pub(crate) async fn run_walk_forward(
   return (axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward config range must exactly match provider request range"}))).into_response()
  }
  let plan=match WalkForwardPlan::build(&input.config){Ok(v)=>v,Err(e)=>return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":e}))).into_response()};
- let run_id=format!("walk-forward-{}",uuid::Uuid::new_v4());
+ let run_id=input.run_id.as_deref().map(str::trim).filter(|value|!value.is_empty()).map(str::to_owned)
+  .unwrap_or_else(||format!("walk-forward-{}",uuid::Uuid::new_v4()));
+ if run_id.len()>160||!run_id.bytes().all(|byte|byte.is_ascii_alphanumeric()||b"-_".contains(&byte)){
+  return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"invalid walk-forward run ID"}))).into_response()
+ }
+ let initial=doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward","status":"queued",
+  "progress":{"completed_folds":0,"total_folds":plan.folds.len() as i64,"phase":"queued"}};
+ if let Err(error)=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},
+  doc!{"$setOnInsert":initial},Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await{
+  return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":"walk-forward job initialization failed","details":error.to_string()}))).into_response()
+ }
  let mut fold_payloads=Vec::<serde_json::Value>::new();
  if plan.carry_state{
   let Some(first)=plan.folds.first() else{return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"walk-forward plan has no folds"}))).into_response()};
