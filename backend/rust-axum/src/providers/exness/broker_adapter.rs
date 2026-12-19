@@ -4,13 +4,13 @@ use async_trait::async_trait;
 use mongodb::{bson::{doc, Document}, Database};
 use rust_decimal::Decimal;
 use serde_json::Value;
-use std::{str::FromStr, sync::Arc};
+use std::str::FromStr;
 use zeroize::Zeroize;
 
 use crate::{
     broker_contract::{
         AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities,
-        BrokerCommissionSchedule, BrokerExecutionReport, BrokerOrderReceipt,
+        BrokerExecutionReport, BrokerOrderReceipt,
         BrokerPositionSnapshot, BrokerQuote, ContractError, InstrumentSpec,
         NormalizedOrder, OrderSide, OrderType, QuantityUnit,
     },
@@ -168,7 +168,7 @@ impl ExnessBrokerAdapter {
                 .filter(|value| *value > Decimal::ZERO)
                 .ok_or_else(|| ContractError::Broker("Exness position mark price is missing".into()))?;
             let unrealized_pnl = Self::decimal(row, &["unrealized_pnl", "profit", "floating_profit"])
-                .unwrap_or(Decimal::ZERO);
+                .ok_or_else(|| ContractError::Broker("Exness position omitted floating PnL".into()))?;
             let position = BrokerPositionSnapshot {
                 broker_id: "exness".into(), account_id: account_id.into(),
                 position_id, instrument_id, side, quantity, entry_price, mark_price,
@@ -271,9 +271,11 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             .ok_or_else(|| ContractError::Broker("UTC day boundary could not be calculated".into()))?
             .and_utc().timestamp_millis();
         let deals = client.get_deals_since(midnight, now).await.map_err(ContractError::Broker)?;
-        let daily_realized_pnl = deals.iter().filter_map(|deal|
-            Self::decimal(deal, &["realized_pnl", "realized_profit", "profit", "pnl"])
-        ).fold(Decimal::ZERO, |sum, value| sum + value);
+        let daily_realized_pnl = deals.iter().try_fold(Decimal::ZERO, |sum, deal| {
+            let value = Self::decimal(deal, &["realized_pnl", "realized_profit", "profit", "pnl"])
+                .ok_or_else(|| ContractError::Broker("Exness deal history omitted realized PnL".into()))?;
+            sum.checked_add(value).ok_or_else(|| ContractError::Broker("Exness daily realized PnL overflow".into()))
+        })?;
         let daily_unrealized_pnl = positions.iter().map(|position| position.unrealized_pnl)
             .fold(Decimal::ZERO, |sum, value| sum + value);
         let account_status = Self::text(settings, &["account_status", "status"]).unwrap_or_default();
@@ -481,14 +483,19 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn order_status(&self, owner_uid: &str, account_id: &str, broker_order_id: &str)
         -> Result<BrokerOrderReceipt, ContractError>
     {
+        let operation = self.database.collection::<Document>("broker_operations").find_one(doc! {
+            "owner_uid":owner_uid, "broker_id":"exness", "account_id":account_id,
+            "provider_operation_id":broker_order_id
+        }, None).await.map_err(|_| ContractError::Broker("Exness operation journal lookup failed".into()))?
+            .ok_or_else(|| ContractError::InvalidAccount("Exness operation is not owned by this Qoin account".into()))?;
         let client = self.client(owner_uid, account_id).await?;
         let status = client.get_operation_status(broker_order_id).await.map_err(ContractError::Broker)?;
         Ok(BrokerOrderReceipt {
             broker_id:"exness".into(), account_id:account_id.into(),
-            client_order_id:Self::text(Self::data(&status), &["client_request_id"]).unwrap_or_default(),
+            client_order_id:operation.get_str("idempotency_key").unwrap_or_default().into(),
             broker_order_id:broker_order_id.into(),
             status:Self::text(Self::data(&status), &["status"]).unwrap_or_else(||"unknown".into()),
-            accepted_at_ms:chrono::Utc::now().timestamp_millis(),
+            accepted_at_ms:operation.get_i64("created_at_ms").unwrap_or_else(|_|chrono::Utc::now().timestamp_millis()),
             raw_status:Self::text(Self::data(&status), &["status"]),
         })
     }
