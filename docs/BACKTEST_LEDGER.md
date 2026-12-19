@@ -107,3 +107,20 @@ Source inspection confirms that the same lifecycle transition function is used b
 **Status: in progress — do not mark complete.** Current timing labels are lifecycle timing outcomes, not profitability/PnL labels. Cross-instrument calibration, per-scale outcome calibration, complete end-to-end restart/concurrency/authorization tests, and latest full validation remain open. No passing CI result is claimed yet.
 
 CI evidence at this update: the Rust workspace formatting check previously failed on formatting differences in `state_paced_backtest.rs`; a separate Axum integration build exposed a pre-existing malformed scanner helper delimiter, corrected in `5567461131d261601adea7295ae2b4e7e9c81c65`. New engine, mobile and integration workflows have been queued; their latest results must be inspected before completion is claimed.
+
+
+
+### Follow-up hardening and test coverage
+
+Additional direct-to-master commits:
+- `f426f760069c52e538d926f1659d6e21a8b77cde`: scanner now rejects adaptive-mechanics-v1 opportunities unless the persisted `adaptive_mechanics.edge_execution_eligible` value is true; missing values fail closed.
+- `70f9de4de6f822f3a22c9478722b1bb67c10b77e`: scanner regression test for missing/false/true lifecycle eligibility.
+- `84864cdf6afde0276502cc340eac2040824f9114`: edge checkpoint BSON recovery, duplicate-window rejection and shared live/backtest transition parity tests.
+- `a45857f7319752b92eff6ed0ec7ee49c47746a46`: persist superseded edge terminal state and outcome in historical observations.
+- `6e0319d1df14d70ac019a8c80492369656e97a68`: correct MongoDB FindOptions argument wrapping in temporal-history API.
+- `95e3fd3b7f5cd82851d603536600c1a0939d068f` and `1d444376eddd447c16f12f79dfa2a3e0a00aeb53`: reuse startup indexes and repair the observation persistence statement boundary.
+- `b4d6a9a5e29e241ba3a13aef317d8d8428354545`: document scanner enforcement and cross-generation scale calibration.
+
+Independent scale learners now retain per-scale completed/timely lifecycle outcome counts across edge generations. Dominant-scale scoring incorporates each scale's smoothed timing usefulness. These labels measure opportunity timing only, not profitable trade outcomes.
+
+**Validation remains pending.** The current GitHub engine, Rust workspace, Axum/Drogon/MongoDB integration, React Native and container workflows are queued; earlier Rust formatting verification reported pre-existing formatting differences in `state_paced_backtest.rs`. An earlier integration build exposed a malformed scanner helper declaration, fixed in `5567461131d261601adea7295ae2b4e7e9c81c65`. Do not mark this stage complete until the latest queued jobs are inspected and all remaining gaps in `docs/ADAPTIVE_TEMPORAL_INTELLIGENCE.md` are closed.
