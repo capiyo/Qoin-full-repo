@@ -27,7 +27,6 @@ Request fields:
 
 The endpoint invokes the same `run_state_paced_backtest` runner used by the synthetic fixture route, but the production route constructs `MongoHistoricalWindowSource` directly over MongoDB. It therefore uses the configured five-minute window cadence, twelve-window ring capacity, minimum observation/window quality gates, exponential half-life decay, and learning-only interval. It does not invoke a separate copy of the seven-force vector engine.
 
-Trade-level mode is appropriate only for preserved, provenance-tagged trade feeds that actually contain positive observed size and explicit buy/sell aggressor side. It fails closed if a trade event lacks those fields, and the selected range must contain at least one trade. Quote feeds such as Exness and MT5 tick histories should use proxy mode; it accepts observed price or bid/ask quote observations and does not invent trade side, traded size, open interest, fills, or liquidity.
 
 The source is read-only. It fetches one row beyond the requested event ceiling and fails rather than returning a silently truncated replay. Events must be historical-only, match the selected provider/symbol/venue/range, and be strictly ordered by timestamp and event ID. Optional dataset IDs are applied as exact filters.
 
