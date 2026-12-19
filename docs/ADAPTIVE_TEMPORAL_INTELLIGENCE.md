@@ -75,8 +75,8 @@ The existing web and React Native Mechanics screens now display edge identity/ge
 
 1. Add hierarchical cross-instrument calibration by market class with instrument-local shrinkage. Current calibration is instrument-local.
 2. Feed verified broker execution/reconciliation outcomes and causal market-return outcomes into temporal calibration. Current timing labels do not represent profitability.
-4. Add full integration tests for MongoDB restart recovery, concurrent event idempotency, Axum/Drogon API authorization, live/backtest parity, expired-edge scanner rejection and web/mobile rendering.
-5. Resolve any existing repository formatting/CI failures, run all Rust, web and mobile validation on the latest master commit, and record the exact passing evidence.
+3. Add full integration tests for MongoDB restart recovery, concurrent event idempotency, Axum/Drogon API authorization, live/backtest parity, expired-edge scanner rejection and web/mobile rendering.
+4. Resolve any existing repository formatting/CI failures, run all Rust, web and mobile validation on the latest master commit, and record the exact passing evidence.
 
 ## Safety
 
