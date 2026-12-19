@@ -284,6 +284,8 @@ pub(super) async fn temporal_history(
             "instrument_id": document.get_str("instrument_id").ok(),
             "venue_id": document.get_str("venue_id").ok(),
             "event_time_ms": document.get_i64("event_time_ms").ok().or_else(|| document.get_i32("event_time_ms").ok().map(i64::from)),
+            "data_availability_status": document.get_str("data_availability_status").ok(),
+            "missed_observation_windows": document.get_i64("missed_observation_windows").ok().or_else(|| document.get_i32("missed_observation_windows").ok().map(i64::from)),
             "direction": document.get_str("direction").ok(),
             "originating_scale": document.get_str("originating_scale").ok(),
             "lifecycle_status": document.get_str("lifecycle_status").ok(),
