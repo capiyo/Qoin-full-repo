@@ -400,12 +400,15 @@ function localDateTimeValue(date:Date):string {
   return new Date(date.getTime()-date.getTimezoneOffset()*60_000).toISOString().slice(0,16);
 }
 function buildBacktestMechanicsFrames(result: QoinStatePacedBacktestResult & { execution?: QoinStatePacedExecutionSummary }): QoinReplayFrame[] {
-  const fills = (result.execution?.fills ?? []) as ReplayExecutionFill[];\n  return result.decisions.filter(item => Boolean(item.adaptive_mechanics || item.vector_trace)).map(item => ({
+  const fills = (result.execution?.fills ?? []) as ReplayExecutionFill[];
+  return result.decisions.filter(item => Boolean(item.adaptive_mechanics || item.vector_trace)).map(item => ({
     event_ts_ms: item.decision_at_ms, event_id: item.decision_event_id,
     event_type: "adaptive_backtest_decision", price: null, equity: 0,
     state: { last_price:null,last_mark_price:null,spread_bps:null,ofi:0,liquidity_imbalance:0,ewma_abs_return:0,funding_rate:null,open_interest_change:0,liquidation_pressure:0,basis_bps:null,event_count:0 },
     decision: {
       action:item.action, reason:item.reason || "Recorded adaptive backtest decision",
+      decision_id:item.decision_event_id,
+      execution:replayExecutionForDecision(item.decision_event_id,fills,result.execution?.settlement_currency),
       score:item.score, market_mechanics:item.market_mechanics,
       engine_mechanics:(item.adaptive_mechanics || item.vector_trace || null) as QoinReplayFrame["decision"]["engine_mechanics"],
     },
