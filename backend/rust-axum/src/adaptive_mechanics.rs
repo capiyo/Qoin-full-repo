@@ -72,6 +72,40 @@ pub struct AdaptiveWindowSnapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveTemporalScale {
+    pub name: String,
+    pub learning_horizon_windows: u64,
+    pub observation_horizon_windows: u64,
+    pub decision_horizon_windows: u64,
+    pub edge_validity_horizon_windows: u64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AdaptiveTemporalEstimate {
+    pub learning_horizon_windows: u64,
+    pub observation_horizon_windows: u64,
+    pub decision_horizon_windows: u64,
+    pub edge_validity_horizon_windows: u64,
+    pub temporal_confidence: f64,
+    pub temporal_uncertainty: f64,
+    pub relationship_stability: f64,
+    pub opportunity_maturity: f64,
+    pub edge_decay_pressure: f64,
+    pub lifecycle_status: String,
+    pub dominant_scale: String,
+    pub decision_eligible: bool,
+    pub scales: Vec<AdaptiveTemporalScale>,
+}
+impl Default for AdaptiveTemporalEstimate {
+    fn default() -> Self {
+        Self { learning_horizon_windows: 0, observation_horizon_windows: 0, decision_horizon_windows: 0,
+            edge_validity_horizon_windows: 0, temporal_confidence: 0.0, temporal_uncertainty: 1.0,
+            relationship_stability: 0.0, opportunity_maturity: 0.0, edge_decay_pressure: 1.0,
+            lifecycle_status: "DETECTED".to_owned(), dominant_scale: "developing".to_owned(),
+            decision_eligible: false, scales: Vec::new() }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveMechanicsDecision {
     pub instrument_id: String,
     pub venue_id: String,
@@ -95,6 +129,8 @@ pub struct AdaptiveMechanicsDecision {
     /// Engine-owned warm-up gate at the exact decision boundary.
     #[serde(default)]
     pub warmup_complete: bool,
+    #[serde(default)]
+    pub temporal: AdaptiveTemporalEstimate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -110,7 +146,7 @@ pub struct AdaptiveMechanicsConfig {
     pub learned_weight: f64,
     /// Weight assigned to the current live window.
     pub live_weight: f64,
-    /// No directional decisions during the first configured learning interval.
+    /// Legacy compatibility field; adaptive readiness is evidence-driven.
     pub learning_only_ms: i64,
 }
 
@@ -125,7 +161,7 @@ impl Default for AdaptiveMechanicsConfig {
             relationship_learning_rate: 0.05,
             learned_weight: 0.20,
             live_weight: 0.80,
-            learning_only_ms: 60 * 60 * 1_000,
+            learning_only_ms: 0,
         }
     }
 }
@@ -415,6 +451,64 @@ fn softmax(values: &[f64]) -> Vec<f64> {
     exps.into_iter().map(|value| value / sum).collect()
 }
 
+fn estimate_adaptive_temporal(
+    schema: &AdaptiveVariableSchema, relationships: &AdaptiveRelationshipState,
+    snapshot: &AdaptiveWindowSnapshot, coverage: f64, score: f64, config: &AdaptiveMechanicsConfig,
+) -> AdaptiveTemporalEstimate {
+    let correlations = relationships.correlation_matrix();
+    let n = schema.variables.len();
+    let mut total = 0.0;
+    let mut pairs = 0_u64;
+    for i in 0..n { for j in (i + 1)..n {
+        let index = i * n + j;
+        if relationships.pair_counts.get(index).copied().unwrap_or(0) >= 2 {
+            total += correlations[i][j].abs(); pairs += 1;
+        }
+    }}
+    let stability = if pairs == 0 { 0.5 } else { (total / pairs as f64).clamp(0.0, 1.0) };
+    let freshness = snapshot.spread_age_ms.map(|age|
+        (1.0 - age.max(0) as f64 / config.maximum_spread_age_ms as f64).clamp(0.0, 1.0)
+    ).unwrap_or(0.0);
+    let sample_maturity = (relationships.observations as f64 /
+        (relationships.observations as f64 + 2.0)).clamp(0.0, 1.0);
+    let maturity = (coverage * sample_maturity * (0.5 + 0.5 * stability)).clamp(0.0, 1.0);
+    let confidence = (coverage * freshness * sample_maturity * (0.5 + 0.5 * stability)).clamp(0.0, 1.0);
+    let uncertainty = 1.0 - confidence;
+    let decay = (1.0 - stability) * (1.0 - score.abs().clamp(0.0, 1.0));
+    let learning = 2 + (uncertainty * 8.0).ceil() as u64;
+    let observation = 1 + ((1.0 - stability) * 6.0).ceil() as u64;
+    let decision = 1 + (uncertainty * 4.0).ceil() as u64;
+    let validity = if score.abs() >= config.signal_threshold {
+        1 + (stability * maturity * 8.0).ceil() as u64
+    } else { 0 };
+    let eligible = relationships.observations >= 2 && coverage >= config.minimum_coverage
+        && freshness > 0.0 && confidence >= 0.35 && score.abs() >= config.signal_threshold;
+    let lifecycle = if coverage < config.minimum_coverage { "INVALIDATED" }
+        else if freshness <= 0.0 { "DATA_UNAVAILABLE" }
+        else if relationships.observations == 0 { "DETECTED" }
+        else if relationships.observations < 2 { "DEVELOPING" }
+        else if eligible { "DECISION_ELIGIBLE" }
+        else if maturity >= 0.55 { "VALIDATED" } else { "MATURING" };
+    let dominant = if observation <= 2 && confidence >= 0.65 { "short" }
+        else if learning >= 7 || uncertainty >= 0.65 { "long" } else { "developing" };
+    let scales = vec![
+        AdaptiveTemporalScale { name: "short".into(), learning_horizon_windows: learning.min(3).max(1),
+            observation_horizon_windows: observation.min(2).max(1), decision_horizon_windows: decision.min(2).max(1),
+            edge_validity_horizon_windows: validity.min(3) },
+        AdaptiveTemporalScale { name: "developing".into(), learning_horizon_windows: learning,
+            observation_horizon_windows: observation, decision_horizon_windows: decision,
+            edge_validity_horizon_windows: validity },
+        AdaptiveTemporalScale { name: "long".into(), learning_horizon_windows: learning.saturating_mul(2),
+            observation_horizon_windows: observation.saturating_mul(2), decision_horizon_windows: decision.saturating_mul(2),
+            edge_validity_horizon_windows: validity.saturating_mul(2) },
+    ];
+    AdaptiveTemporalEstimate { learning_horizon_windows: learning, observation_horizon_windows: observation,
+        decision_horizon_windows: decision, edge_validity_horizon_windows: validity, temporal_confidence: confidence,
+        temporal_uncertainty: uncertainty, relationship_stability: stability, opportunity_maturity: maturity,
+        edge_decay_pressure: decay, lifecycle_status: lifecycle.into(), dominant_scale: dominant.into(),
+        decision_eligible: eligible, scales }
+}
+
 /// Evaluate the current completed window using a market-sized NxN attention
 /// matrix and relationships learned only from earlier completed windows.
 pub fn evaluate_adaptive_snapshot(
@@ -442,7 +536,7 @@ pub fn evaluate_adaptive_snapshot(
         || config.learned_weight < 0.0
         || config.live_weight < 0.0
         || (config.learned_weight + config.live_weight - 1.0).abs() > 1e-9
-        || config.learning_only_ms <= 0
+        || config.learning_only_ms < 0
     {
         return Err(AdaptiveMechanicsError::InvalidSnapshot);
     }
@@ -510,9 +604,9 @@ pub fn evaluate_adaptive_snapshot(
     let score = directional_contributions.iter().sum::<f64>().clamp(-1.0, 1.0);
     let spread_ok = snapshot.spread_bps.is_some_and(|value| value <= config.maximum_spread_bps)
         && snapshot.spread_age_ms.is_some_and(|age| age <= config.maximum_spread_age_ms);
-    let warmup_complete = relationships.first_window_start_ms.is_some_and(|start| {
-        snapshot.event_time_cutoff_ms.saturating_sub(start) >= config.learning_only_ms
-    });
+    // Readiness is based on completed relationship evidence, not elapsed wall-clock time.
+    let temporal = estimate_adaptive_temporal(schema, relationships, snapshot, coverage, score, config);
+    let warmup_complete = relationships.observations >= 2;
     let (action, reason) = if n == 0 {
         ("neutral", "insufficient provider-supported variable coverage")
     } else if !warmup_complete {
@@ -549,6 +643,7 @@ pub fn evaluate_adaptive_snapshot(
         action: action.to_owned(),
         reason: reason.to_owned(),
         warmup_complete,
+        temporal,
     })
 }
 
