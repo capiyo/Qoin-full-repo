@@ -87,7 +87,7 @@ async function readFirebaseUser(callback:(user:QoinUser|null)=>void,user:QoinFir
     if(!response.ok){if(revision===authRevision)callback(null);return;}
     const data=await response.json();
     if(revision!==authRevision)return;
-    callback({uid:data.user.id,email:data.user.email||user.email||"",displayName:data.user.display_name||user.displayName||"Funspot user",photoURL:user.photoURL});
+    callback({uid:data.user.id,email:data.user.email||user.email||"",displayName:data.user.display_name||user.displayName||"Qoin user",photoURL:user.photoURL});
   }catch{if(revision===authRevision)callback(null);}
 }
 async function readEmailSession(callback:(user:QoinUser|null)=>void){
@@ -103,7 +103,7 @@ async function readEmailSession(callback:(user:QoinUser|null)=>void){
     const data=await response.json();
     if(revision!==authRevision)return;
     activeAuthMethod="email";
-    emailSessionUser={uid:data.user.id,email:data.user.email||"",displayName:data.user.display_name||"Funspot user",photoURL:null};
+    emailSessionUser={uid:data.user.id,email:data.user.email||"",displayName:data.user.display_name||"Qoin user",photoURL:null};
     callback(emailSessionUser);
   }catch{if(revision===authRevision)callback(null);}
 }
