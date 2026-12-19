@@ -1,3 +1,4 @@
+use chrono::Datelike;
 //! Exness provider-owned historical candle stream and backtest handler.
 use async_trait::async_trait;
 use axum::{extract::State,http::{HeaderMap,StatusCode},response::IntoResponse,Json};
@@ -379,13 +380,6 @@ pub(crate) async fn run_exness_state_paced_backtest(
             "provider_quote_currency":quote_currency
         })));
     }
-    let contract_multiplier_f64 = match contract_multiplier.to_string().parse::<f64>()
-        .ok().filter(|value| value.is_finite() && *value > 0.0) {
-        Some(value) => value,
-        None => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-            "error":"Exness contract size cannot be represented safely by the backtest simulator"
-        }))),
-    };
     let market_profile = match crate::state_paced_backtest::market_profile_for_definition(&canonical) {
         Ok(profile) => profile,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
@@ -447,10 +441,10 @@ pub(crate) async fn run_exness_state_paced_backtest(
         replay_events.push(crate::backtest_execution::ReplayEvent {
             event_id:event.event_id, venue:event.venue, symbol:event.symbol,
             event_type:event.event_type, ts_ms:event.ts_ms,
-            price:event.price.map(|price| price * contract_multiplier_f64), size:event.size,
+            price:event.price, size:event.size,
             side:event.side,
-            bid:event.bid.map(|price| price * contract_multiplier_f64),
-            ask:event.ask.map(|price| price * contract_multiplier_f64),
+            bid:event.bid,
+            ask:event.ask,
             bid_size:event.bid_size, ask_size:event.ask_size, funding_rate:event.funding_rate,
             open_interest:event.open_interest, liquidation_side:event.liquidation_side,
         });
