@@ -384,7 +384,7 @@ impl BrokerAdapter for IgBrokerAdapter {
             .find_one(doc!{"owner_uid":owner_uid,"broker_id":"ig","account_id":account_id,"oauth_authorized":true},None)
             .await.map_err(|_| ContractError::Broker("IG owner/account mapping lookup failed".into()))?;
         if linked.is_none() {
-            return Err(ContractError::InvalidAccount("IG account has not been linked to this Funspot owner".into()));
+            return Err(ContractError::InvalidAccount("IG account has not been linked to this Qoin owner".into()));
         }
         Ok(())
     }
