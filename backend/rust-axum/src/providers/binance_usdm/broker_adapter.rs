@@ -44,7 +44,6 @@ impl BinanceUsdmBrokerAdapter {
         database: mongodb::Database,
         credentials: Arc<BrokerEnvironment>,
     ) -> Result<Self, ContractError> {
-        let config = Config::from_env().map_err(ContractError::Broker)?;
         let configured = credentials.credentials("binance_usdm")
             .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M API key and secret are not configured".into()))?;
         if configured.api_key().is_none() || configured.api_secret().is_none()
@@ -54,6 +53,16 @@ impl BinanceUsdmBrokerAdapter {
                 "Binance USD-M requires one API key/secret pair and exactly one allowlisted account ID".into(),
             ));
         }
+        Self::new_registry(database, credentials)
+    }
+
+    /// Construct the provider adapter even when only user-linked encrypted credentials
+    /// are configured. Account-scoped requests resolve their own credentials at dispatch.
+    pub fn new_registry(
+        database: mongodb::Database,
+        credentials: Arc<BrokerEnvironment>,
+    ) -> Result<Self, ContractError> {
+        let config = Config::from_env().map_err(ContractError::Broker)?;
         let http = reqwest::Client::builder()
             .https_only(true)
             .connect_timeout(Duration::from_secs(5))
