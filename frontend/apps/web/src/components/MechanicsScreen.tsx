@@ -824,6 +824,9 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         <span>Observed maturity {temporalCalibration.mean_maturity_windows.toFixed(2)} windows</span>
         <span>Observed lifetime {temporalCalibration.mean_lifetime_windows.toFixed(2)} windows</span>
         <span>Mean peak strength {(temporalCalibration.mean_peak_strength * 100).toFixed(1)}%</span>
+        <span>Timely decisions {temporalCalibration.timely_decisions}</span>
+        <span>Late decisions {temporalCalibration.late_decisions}</span>
+        <span>Unpromoted expired edges {temporalCalibration.unpromoted_expired_edges}</span>
         <span>Last outcome available {temporalCalibration.last_outcome_available_at_ms ? new Date(temporalCalibration.last_outcome_available_at_ms).toLocaleString() : "—"}</span>
       </div> : <small>Temporal calibration is waiting for completed edge outcomes.</small>}
       {edgeHistory.length ? <div className="qoin-adaptive-temporal-scales" aria-label="Historical edge lifecycle">
