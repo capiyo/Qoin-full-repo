@@ -41,7 +41,7 @@ The live path fails closed unless the current edge state is decision-eligible. T
 
 ## Independent temporal scales
 
-Each edge maintains independent short, developing and long scale learners. Each learner has its own observation count, effective horizon, signed strength mean, dispersion, relationship stability, convergence, maturity, decay pressure, confidence and uncertainty. Each learner's smoothing response uses its own currently estimated horizon.
+Each edge maintains independent short, developing and long scale learners. Each learner has its own observation count, effective horizon, signed strength mean, dispersion, relationship stability, convergence, maturity, decay pressure, confidence, uncertainty and completed/timely outcome counts. Each learner's smoothing response uses its own currently estimated horizon. Completed lifecycle timing outcomes are accumulated per scale and carried into new edge generations; dominant-scale selection incorporates the scale's smoothed timing usefulness.
 
 The dominant scale is selected from the learner evidence. Opposing confident signed scale states are surfaced as scale disagreement; a short-scale reversal can therefore coexist with a continuing longer-scale relationship without automatically replacing the edge.
 
@@ -75,7 +75,6 @@ The existing web and React Native Mechanics screens now display edge identity/ge
 
 1. Add hierarchical cross-instrument calibration by market class with instrument-local shrinkage. Current calibration is instrument-local.
 2. Feed verified broker execution/reconciliation outcomes and causal market-return outcomes into temporal calibration. Current timing labels do not represent profitability.
-3. Add explicit per-scale outcome attribution and use scale-specific predictive performance in dominant-scale selection; current independent scale learners expose their own evidence and disagreement, but calibration is not yet scale-specific.
 4. Add full integration tests for MongoDB restart recovery, concurrent event idempotency, Axum/Drogon API authorization, live/backtest parity, expired-edge scanner rejection and web/mobile rendering.
 5. Resolve any existing repository formatting/CI failures, run all Rust, web and mobile validation on the latest master commit, and record the exact passing evidence.
 
