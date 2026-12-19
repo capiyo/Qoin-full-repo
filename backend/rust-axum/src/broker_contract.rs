@@ -1062,6 +1062,18 @@ pub trait BrokerAdapter: Send + Sync {
             Err(ContractError::InvalidAccount("broker account is not authorized for this deployment".into()))
         }
     }
+
+    /// Return a short-lived adapter bound to the exact owner's encrypted account
+    /// credentials. Providers without per-user credentials keep their registered
+    /// adapter and return None.
+    async fn account_scoped_adapter(
+        &self,
+        _owner_uid: &str,
+        _account_id: &str,
+        _database: &mongodb::Database,
+    ) -> Result<Option<Arc<dyn BrokerAdapter>>, ContractError> {
+        Ok(None)
+    }
     /// True only when the provider guarantees deduplication for a repeated identical
     /// request carrying the same idempotency key.
     fn supports_idempotency_key(&self) -> bool { false }
