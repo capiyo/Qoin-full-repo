@@ -1546,7 +1546,7 @@ async fn connect_binance_usdm_credentials(
     let account_type = if payload.environment.eq_ignore_ascii_case("mainnet") { "live" } else { "testnet" };
     let connection_record = doc! {
         "owner_uid":&owner_uid, "broker_id":"binance_usdm", "account_id":&account_id,
-        "credential_fingerprint":&fingerprint, "environment":account_type,
+        "credential_fingerprint":&fingerprint, "environment":payload.environment.to_ascii_lowercase(),
         "status":"active", "credential_version":1,
         "encryption_algorithm":"RSA-OAEP-256+A256GCM", "sealed_envelope":envelope,
         "validated_at":now.clone(), "updated_at":now.clone()
@@ -1561,7 +1561,7 @@ async fn connect_binance_usdm_credentials(
     let account_record = doc! {
         "owner_uid":&owner_uid, "broker_id":"binance_usdm", "account_id":&account_id,
         "account_name":"Binance USD-M", "account_type":account_type,
-        "base_currency":"USDT", "environment":account_type,
+        "base_currency":"USDT", "environment":payload.environment.to_ascii_lowercase(),
         "status":"active", "trading_enabled":true,
         "credential_connection":"owner_encrypted", "updated_at":now
     };
