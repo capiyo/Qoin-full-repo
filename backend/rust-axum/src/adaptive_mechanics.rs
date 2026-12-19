@@ -568,7 +568,15 @@ fn estimate_adaptive_temporal(
             + (calibration.mean_maturity_windows.max(1.0) * calibration_confidence)).round().max(1.0) as u64
     } else { learning_base };
     let observation = 1 + ((1.0 - stability) * 6.0).ceil() as u64;
-    let decision = 1 + (uncertainty * 4.0).ceil() as u64;
+    let timing_samples = calibration.timely_decisions
+        .saturating_add(calibration.late_decisions)
+        .saturating_add(calibration.unpromoted_expired_edges);
+    let late_pressure = if timing_samples == 0 { 0.0 } else {
+        calibration.late_decisions.saturating_add(calibration.unpromoted_expired_edges) as f64
+            / timing_samples as f64
+    };
+    let decision_base = 1.0 + uncertainty * 4.0;
+    let decision = (decision_base * (1.0 - 0.5 * late_pressure)).round().max(1.0) as u64;
     let validity_base = if score.abs() >= config.signal_threshold {
         1 + (stability * learned_maturity * 8.0).ceil() as u64
     } else { 0 };
@@ -1158,8 +1166,13 @@ mod tests {
             300_000, Some(600_000), 1_500_000, 0.92, 0.88, Some(900_000), Some(1_200_000),
         ).is_ok());
         assert_eq!(learner.temporal_calibration.completed_edges, 1);
+        assert_eq!(learner.temporal_calibration.timely_decisions, 1);
         assert!((learner.temporal_calibration.mean_maturity_windows - 1.0).abs() < 1e-9);
         assert!((learner.temporal_calibration.mean_lifetime_windows - 4.0).abs() < 1e-9);
+        learner.record_completed_edge(
+            1_600_000, Some(1_800_000), 2_100_000, 0.85, 1.0, Some(1_950_000), Some(1_850_000),
+        ).unwrap();
+        assert_eq!(learner.temporal_calibration.late_decisions, 1);
         assert!(learner.record_completed_edge(
             300_000, Some(600_000), 1_500_000, 0.92, 0.88, Some(900_000), Some(1_200_000),
         ).is_err());
