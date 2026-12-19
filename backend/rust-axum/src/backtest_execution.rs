@@ -65,6 +65,10 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use crate::broker_contract::{AssetClass, InstrumentSpec, OrderSide, QuantityUnit};
 
+#[derive(Debug,Clone,Copy,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+pub enum ExecutionContractModel { Forex, Equity, Spot, Linear, Inverse }
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all="snake_case")]
 pub enum RemainderPolicy { Carry, Cancel }
@@ -74,7 +78,7 @@ pub struct ExecutionAssumptions {
  pub maker_fee_bps:Decimal,pub taker_fee_bps:Decimal,pub spread_bps:Decimal,
  pub slippage_bps:Decimal,pub latency_ms:i64,pub max_participation:Decimal,
  pub leverage:Decimal,pub maintenance_margin_rate:Decimal,
- pub stop_out_equity_to_margin:Decimal,pub remainder_policy:RemainderPolicy,
+ pub stop_out_equity_to_margin:Decimal,pub contract_model:ExecutionContractModel,pub remainder_policy:RemainderPolicy,
  pub allow_fractional_equity_shares:bool,pub account_currency:String,pub calendar_id:String,
 }
 impl ExecutionAssumptions {
@@ -104,13 +108,34 @@ pub struct ExecutionSimulationSummary{
 }
 struct Pending{intent:ExecutionIntent,remaining:Decimal}
 
+
+fn validate_backtest_instrument(instrument:&InstrumentSpec,assumptions:&ExecutionAssumptions)->Result<(),String>{
+ if instrument.instrument_id.trim().is_empty()||instrument.broker_id.trim().is_empty()||instrument.venue_id.trim().is_empty()
+  ||instrument.broker_symbol.trim().is_empty()||instrument.quote_currency.trim().is_empty()||instrument.settlement_currency.trim().is_empty()
+  ||instrument.tick_size<=Decimal::ZERO||instrument.quantity_step<=Decimal::ZERO||instrument.minimum_quantity<=Decimal::ZERO
+  ||instrument.contract_multiplier<=Decimal::ZERO||instrument.price_currency_to_account_rate<=Decimal::ZERO
+  ||instrument.conversion_rate_observed_at_ms<=0||instrument.minimum_notional.is_some_and(|v|v<Decimal::ZERO){
+  return Err("backtest instrument identity, currency conversion, tick, lot or contract terms are invalid".into())
+ }
+ let compatible=match assumptions.contract_model{
+  ExecutionContractModel::Forex=>instrument.asset_class==AssetClass::Forex,
+  ExecutionContractModel::Equity=>matches!(instrument.asset_class,AssetClass::Equity|AssetClass::Etf),
+  ExecutionContractModel::Spot=>instrument.asset_class==AssetClass::Crypto,
+  ExecutionContractModel::Linear|ExecutionContractModel::Inverse=>instrument.asset_class==AssetClass::Derivative,
+ };
+ if !compatible{return Err("execution contract model does not match canonical instrument asset class".into())}
+ if assumptions.contract_model==ExecutionContractModel::Inverse&&instrument.settlement_currency!=assumptions.account_currency{
+  return Err("inverse contract account currency must match its settlement currency".into())
+ }
+ Ok(())
+}
 /// Deterministic provider-neutral simulator. Every fill is priced from a window
 /// strictly later than its decision; closed sessions cannot generate fills.
 pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:ExecutionAssumptions,
  initial_equity:Decimal,intents:&[ExecutionIntent],windows:&[ExecutionWindow])
  ->Result<ExecutionSimulationSummary,String>{
  assumptions.validate()?;
- instrument.validate().map_err(|error|format!("instrument execution specification is invalid: {error}"))?;
+ validate_backtest_instrument(instrument,&assumptions)?;
  if initial_equity<=Decimal::ZERO||instrument.tick_size<=Decimal::ZERO
   ||instrument.quantity_step<=Decimal::ZERO||instrument.contract_multiplier<=Decimal::ZERO
   ||instrument.price_currency_to_account_rate<=Decimal::ZERO{return Err("invalid capital or instrument execution terms".into())}
@@ -145,8 +170,10 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
    let ticks=if p.intent.side==OrderSide::Buy&&ticks*instrument.tick_size<raw_price{ticks+Decimal::ONE}else{ticks};
    let price=ticks*instrument.tick_size;
    if price<=Decimal::ZERO{return Err("execution costs produced non-positive tick-rounded fill price".into())}
-   let notional=q.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_mul(price))
-    .and_then(|v|v.checked_mul(instrument.price_currency_to_account_rate)).ok_or("notional conversion overflow")?;
+   let notional=match assumptions.contract_model{
+    ExecutionContractModel::Inverse=>q.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_div(price)).and_then(|v|v.checked_mul(instrument.price_currency_to_account_rate)),
+    _=>q.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_mul(price)).and_then(|v|v.checked_mul(instrument.price_currency_to_account_rate)),
+   }.ok_or("notional conversion overflow")?;
    if instrument.minimum_notional.is_some_and(|minimum|notional<minimum){continue}
    let fee=notional.checked_mul(assumptions.taker_fee_bps/Decimal::from(10_000)).ok_or("fee overflow")?;
    let slip=notional.checked_mul(assumptions.slippage_bps/Decimal::from(10_000)).ok_or("slippage overflow")?;
@@ -201,6 +228,7 @@ mod provider_execution_tests {
             leverage: Decimal::ONE,
             maintenance_margin_rate: Decimal::new(5, 1),
             stop_out_equity_to_margin: Decimal::ONE,
+            contract_model: ExecutionContractModel::Forex,
             remainder_policy: RemainderPolicy::Carry,
             allow_fractional_equity_shares: false,
             account_currency: "USD".into(),
@@ -262,6 +290,21 @@ mod provider_execution_tests {
         assert_eq!(result.fills.len(),1);
         assert_eq!(result.fills[0].quantity,Decimal::ONE);
         assert!(result.fills[0].notional_account>=Decimal::from(60));
+    }
+
+
+    #[test]
+    fn inverse_contract_notional_is_face_value_divided_by_price_in_settlement_coin() {
+        let spec=InstrumentSpec{instrument_id:"BTCUSD_PERP".into(),broker_id:"binance_coinm".into(),venue_id:"binance_coinm".into(),
+         broker_symbol:"BTCUSD_PERP".into(),asset_class:AssetClass::Derivative,base_currency:Some("BTC".into()),
+         quote_currency:"USD".into(),settlement_currency:"BTC".into(),quantity_unit:QuantityUnit::Contracts,
+         contract_multiplier:Decimal::from(100),tick_size:Decimal::ONE,quantity_step:Decimal::ONE,
+         minimum_quantity:Decimal::ONE,minimum_notional:None,price_currency_to_account_rate:Decimal::ONE,conversion_rate_observed_at_ms:1};
+        let mut model=assumptions(Decimal::ZERO);model.contract_model=ExecutionContractModel::Inverse;model.account_currency="BTC".into();
+        let result=simulate_provider_execution(&spec,model,Decimal::ONE,
+         &[ExecutionIntent{decision_id:"inverse-1".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE}],
+         &[ExecutionWindow{ts_ms:2_000,open:Decimal::from(10_000),volume:Decimal::from(10),session_open:true}]).unwrap();
+        assert_eq!(result.turnover_account,Decimal::new(1,2));
     }
 
     #[test]
