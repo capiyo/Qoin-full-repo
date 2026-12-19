@@ -117,3 +117,8 @@ Constraints preserved:
 - Added bounded walk-forward fold planning with train/evaluation separation, a reserved hold-out segment, a fold-count cap, and an explicit fresh-versus-carry-state plan flag.
 - Added an `InSampleRange` type and a bounded parameter-sweep evaluator whose callback receives only that in-sample range; the hold-out range is never passed to the sweep.
 - **Not complete:** no POST route, gateway proxy, engine fold execution, fresh/carry learner orchestration, progress reporting, or persisted full sweep record is wired. Item 5 remains unchecked; the added code is the leakage-safe planning and sweep boundary, not a complete validation runner.
+
+## Task 6 — Metrics and diagnostics
+- Added stored execution diagnostics for Sortino/Calmar, average win/loss, expectancy, exposure, turnover, cost share, longest drawdown duration, per-symbol summary, signal counts/frequency, per-window equity and drawdown series, and deterministic seeded block-bootstrap intervals for return, Sharpe, and win rate. The bootstrap uses the existing research-statistics module.
+- Calibration bins/Brier score and learned-versus-live relationship agreement are explicitly marked unavailable because the current decision records do not carry calibrated probabilities or a comparable agreement label. Holding time is likewise marked unavailable because fill records do not retain a linked position lifecycle. Per-regime breakdown is empty until regime labels are retained.
+- **Not complete:** calibration, holding-time, per-regime and learned/live agreement calculations are not implemented. Item 6 remains unchecked; no inference of missing probabilities or regime labels is fabricated.

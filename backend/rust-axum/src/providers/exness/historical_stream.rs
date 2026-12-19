@@ -516,6 +516,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         "profit_factor":execution.profit_factor,"fees_paid":execution.fees_paid,
         "slippage_paid":execution.slippage_paid,"market_impact_paid":execution.market_impact_paid
     });
+    crate::backtest_diagnostics::augment_run_metrics(&mut result.run, &execution, &result.decisions, &instrument);
     result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
         &result.run.dataset_hash, &result.run.model_version, &result.run.config,
     );

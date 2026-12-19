@@ -301,6 +301,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         "fees_paid":execution.fees_paid,"slippage_paid":execution.slippage_paid,
         "market_impact_paid":execution.market_impact_paid
     });
+    crate::backtest_diagnostics::augment_run_metrics(&mut result.run, &execution, &result.decisions, &symbol);
     result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
         &result.run.dataset_hash, &result.run.model_version, &result.run.config,
     );

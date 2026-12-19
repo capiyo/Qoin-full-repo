@@ -658,6 +658,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         "funding_settlements":execution.funding_settlements,
         "funding_settlements_skipped_missing_mark":execution.funding_settlements_skipped_missing_mark
     });
+    crate::backtest_diagnostics::augment_run_metrics(&mut result.run, &execution, &result.decisions, &symbol);
     result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
         &result.run.dataset_hash, &result.run.model_version, &result.run.config,
     );

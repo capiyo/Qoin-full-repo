@@ -124,9 +124,82 @@ pub(crate) fn infer_fold_returns(values: &[f64], trials: usize, iterations: usiz
     result
 }
 
+
+#[derive(Debug,Clone,Serialize)]
+pub(crate) struct ExecutionBootstrapIntervals{
+ pub return_ci_95_pct:Option<[f64;2]>,
+ pub sharpe_ci_95:Option<[f64;2]>,
+ pub win_rate_ci_95_pct:Option<[f64;2]>,
+ pub iterations:usize,pub block_length:usize,pub seed:u64,
+}
+fn percentile_interval(mut values:Vec<f64>)->Option<[f64;2]>{
+ if values.is_empty(){return None}
+ values.sort_by(f64::total_cmp);
+ let low=((values.len() as f64*0.025).floor() as usize).min(values.len()-1);
+ let high=((values.len() as f64*0.975).floor() as usize).min(values.len()-1);
+ Some([values[low],values[high]])
+}
+fn circular_block_sample(values:&[f64],block:usize,state:&mut u64)->Vec<f64>{
+ let mut sample=Vec::with_capacity(values.len());
+ while sample.len()<values.len(){
+  let start=(splitmix64(state) as usize)%values.len();
+  for offset in 0..block{
+   if sample.len()==values.len(){break}
+   sample.push(values[(start+offset)%values.len()]);
+  }
+ }
+ sample
+}
+/// Seeded circular moving-block bootstrap for equity returns, Sharpe, and trade win rate.
+pub(crate) fn bootstrap_execution_metrics(
+ returns:&[f64],trade_pnls:&[f64],iterations:usize,seed:u64,
+)->ExecutionBootstrapIntervals{
+ let returns=returns.iter().copied().filter(|v|v.is_finite()).collect::<Vec<_>>();
+ let trades=trade_pnls.iter().copied().filter(|v|v.is_finite()).collect::<Vec<_>>();
+ let iterations=iterations.clamp(1_000,50_000);
+ let return_block=(returns.len() as f64).sqrt().ceil().max(1.0) as usize;
+ let trade_block=(trades.len() as f64).sqrt().ceil().max(1.0) as usize;
+ let mut state=seed;
+ let mut return_samples=Vec::with_capacity(iterations);
+ let mut sharpe_samples=Vec::with_capacity(iterations);
+ let mut win_samples=Vec::with_capacity(iterations);
+ if returns.len()>=3{
+  for _ in 0..iterations{
+   let sample=circular_block_sample(&returns,return_block,&mut state);
+   let average=mean(&sample);
+   let variance=sample.iter().map(|v|(v-average).powi(2)).sum::<f64>()/(sample.len()-1) as f64;
+   return_samples.push(average*100.0);
+   if variance>f64::EPSILON{sharpe_samples.push(average/variance.sqrt())}
+  }
+ }
+ if !trades.is_empty(){
+  for _ in 0..iterations{
+   let sample=circular_block_sample(&trades,trade_block,&mut state);
+   win_samples.push(sample.iter().filter(|v|**v>0.0).count() as f64/sample.len() as f64*100.0);
+  }
+ }
+ ExecutionBootstrapIntervals{
+  return_ci_95_pct:percentile_interval(return_samples),
+  sharpe_ci_95:percentile_interval(sharpe_samples),
+  win_rate_ci_95_pct:percentile_interval(win_samples),
+  iterations,block_length:return_block,seed,
+ }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn execution_bootstrap_intervals_are_seeded_and_repeatable() {
+        let returns=[0.01,-0.02,0.015,0.004,-0.003,0.008,0.012];
+        let trades=[1.0,-0.5,0.25,-0.1,0.7];
+        let a=bootstrap_execution_metrics(&returns,&trades,1_000,77);
+        let b=bootstrap_execution_metrics(&returns,&trades,1_000,77);
+        assert_eq!(a.return_ci_95_pct,b.return_ci_95_pct);
+        assert_eq!(a.sharpe_ci_95,b.sharpe_ci_95);
+        assert_eq!(a.win_rate_ci_95_pct,b.win_rate_ci_95_pct);
+    }
 
     #[test]
     fn bootstrap_is_deterministic_and_bounded_by_observed_range() {
