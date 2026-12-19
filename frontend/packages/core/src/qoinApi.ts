@@ -1636,8 +1636,47 @@ export function getQoinAlgorithmSelections(): Promise<{ items: QoinAlgorithmSele
 export function saveQoinAlgorithmSelection(input: { symbol: string; algorithm_id: string; version: string }): Promise<QoinAlgorithmSelection & { persisted: boolean }> {
   return authenticatedQoinRequest("/api/v1/me/algorithm-selections", { method: "POST", body: JSON.stringify(input) });
 }
-export function getQoinAlgorithmDecision(symbol: string, venue?: string): Promise<QoinVectorDecision> {
-  return authenticatedQoinRequest("/api/v1/me/algorithm-decision?symbol=" + encodeURIComponent(symbol) + (venue ? "&venue=" + encodeURIComponent(venue) : ""));
+export type QoinDecisionExecutionAttempt = {
+  account_id: string | null;
+  provider: string | null;
+  status: string | null;
+  skip_reason: string | null;
+  client_order_id: string | null;
+  broker_order_id: string | null;
+  fill_price: string | null;
+  fill_quantity: string | null;
+  fees: string | null;
+  fees_currency: string | null;
+  realized_pnl: string | null;
+  dispatched_at_ms: number | null;
+  acknowledged_at_ms: number | null;
+  fill_time_ms: number | null;
+  updated_at_ms: number | null;
+};
+export type QoinDecisionExecutionAttempts = {
+  decision_id: string;
+  items: QoinDecisionExecutionAttempt[];
+  count: number;
+};
+export function getQoinAlgorithmDecision(symbol: string, venue?: string, decisionId?: string): Promise<QoinVectorDecision> {
+  const params = new URLSearchParams({ symbol });
+  if (venue) params.set("venue", venue);
+  if (decisionId) params.set("decision_id", decisionId);
+  return authenticatedQoinRequest("/api/v1/me/algorithm-decision?" + params.toString());
+}
+export function getQoinDecisionExecutionAttempts(decisionId: string): Promise<QoinDecisionExecutionAttempts> {
+  return authenticatedQoinRequest("/api/v1/me/algorithm-decision/executions?decision_id=" + encodeURIComponent(decisionId));
+}
+export function formatDecisionExecutionOutcome(attempts: QoinDecisionExecutionAttempt[]): string {
+  if (!attempts.length) return "No execution attempt recorded";
+  return attempts.map(attempt => {
+    if (attempt.skip_reason) return "Skipped: " + attempt.skip_reason;
+    const status = (attempt.status || "unknown").replaceAll("_", " ");
+    const fill = attempt.fill_quantity && attempt.fill_price
+      ? " · " + attempt.fill_quantity + " @ " + attempt.fill_price : "";
+    const pnl = attempt.realized_pnl == null ? "" : " · PnL " + attempt.realized_pnl;
+    return (attempt.provider || "Provider") + " · " + status + fill + pnl;
+  }).join(" | ");
 }
 
 
