@@ -1651,6 +1651,7 @@ pub(crate) async fn run(){
         .route("/internal/mechanics/profiles",get(market_mechanics_api::profiles))
         .route("/internal/mechanics/adaptive/discover",post(adaptive_mechanics_api::discover))
         .route("/internal/mechanics/adaptive/observe",post(adaptive_mechanics_api::observe))
+        .route("/internal/mechanics/adaptive/temporal",get(adaptive_mechanics_api::temporal_history))
         .route("/internal/mechanics/evaluate",post(market_mechanics_api::evaluate))
                         .route("/internal/notifications/unread-summary",get(notifications::unread_summary))
         .route("/internal/notifications/record",post(notifications::record_client_event))
