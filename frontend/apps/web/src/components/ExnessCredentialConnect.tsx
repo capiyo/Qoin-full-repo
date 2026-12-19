@@ -39,14 +39,14 @@ export default function ExnessCredentialConnect({ onConnected }: Props) {
 
   return <section className="qoin-exness-connect">
     <div className="qoin-exness-connect-heading">
-      <div><strong>Exness account connection</strong><small>Connect your own Exness API credentials to this signed-in Funspot account.</small></div>
+      <div><strong>Exness account connection</strong><small>Connect your own Exness API credentials to this signed-in Qoin account.</small></div>
       <button type="button" className="qoin-live-review-button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
         {expanded ? "Close" : "Connect Exness"}
       </button>
     </div>
     {success ? <p className="qoin-exness-connect-success" role="status">{success}</p> : null}
     {expanded ? <form onSubmit={(event) => void submit(event)} className="qoin-exness-connect-form">
-      <p className="qoin-exness-connect-security">Credentials are encrypted in this browser before upload. Funspot stores only the encrypted envelope. Never email or paste broker secrets into chat.</p>
+      <p className="qoin-exness-connect-security">Credentials are encrypted in this browser before upload. Qoin stores only the encrypted envelope. Never email or paste broker secrets into chat.</p>
       <label>Exness API key identifier<input autoComplete="off" value={apiKey} onChange={event => setApiKey(event.target.value)} required maxLength={4096} /></label>
       <label>Exness private signing key<input type="password" autoComplete="new-password" value={privateKey} onChange={event => setPrivateKey(event.target.value)} required maxLength={8192} /></label>
       <label>Exness platform account number<input inputMode="numeric" autoComplete="off" value={accountId} onChange={event => setAccountId(event.target.value.replace(/\\D/g, ""))} required maxLength={20} /></label>
