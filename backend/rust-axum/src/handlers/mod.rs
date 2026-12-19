@@ -4597,9 +4597,10 @@ pub(crate) async fn ingest(
                                                     },
                                                 ) {
                                                     Ok(decision) => {
-                                                        let edge_state = match crate::edge_lifecycle::advance_edge(
+                                                        let edge_state = match crate::edge_lifecycle::advance_edge_with_calibration(
                                                             previous_edge.clone(), &adaptive_snapshot, &decision,
                                                             crate::adaptive_mechanics::AdaptiveMechanicsConfig::default().minimum_coverage,
+                                                            &learner.temporal_calibration,
                                                         ) {
                                                             Ok(value) => value,
                                                             Err(error) => {
@@ -4622,6 +4623,12 @@ pub(crate) async fn ingest(
                                                             edge_state.superseded_transition.is_some()
                                                                 || (matches!(edge_state.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
                                                                     && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED"))) {
+                                                            let timely = previous.decision_eligible_at_ms.is_some_and(|eligible|
+                                                                previous.first_deterioration_at_ms.is_none_or(|deteriorated| eligible <= deteriorated));
+                                                            let scale_outcomes = previous.scales.iter().map(|scale| (
+                                                                scale.name.clone(),
+                                                                timely && scale.maturity >= 0.5 && scale.confidence >= 0.35,
+                                                            )).collect::<Vec<_>>();
                                                             if let Err(error) = learner.record_completed_edge(
                                                                 previous.first_detectable_at_ms,
                                                                 previous.first_mature_at_ms,
@@ -4630,6 +4637,7 @@ pub(crate) async fn ingest(
                                                                 if edge_state.superseded_transition.is_some() { 1.0 } else { edge_state.decay_progression },
                                                                 previous.decision_eligible_at_ms,
                                                                 previous.first_deterioration_at_ms,
+                                                                &scale_outcomes,
                                                             ) {
                                                                 tracing::error!(error, instrument_id=%definition.instrument_id,
                                                                     "causal temporal outcome calibration rejected edge completion");
