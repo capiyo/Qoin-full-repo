@@ -21,6 +21,7 @@ use tower_http::trace::TraceLayer;
 
 mod asset_universe;
 mod adaptive_learning;
+mod edge_lifecycle;
 pub mod adaptive_mechanics;
 mod adaptive_mechanics_api;
 pub mod state_paced;
