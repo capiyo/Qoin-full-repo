@@ -1,15 +1,15 @@
-# Funspot — Domain-Extensible Intelligence Platform
+# Qoin — Domain-Extensible Intelligence Platform
 
-> **Product name:** Funspot  
-> **Primary domain:** [funspot.co.ke](https://www.funspot.co.ke)  
+> **Product name:** Qoin  
+> **Primary domain:** [qoin.co.ke](https://www.qoin.co.ke)  
 > **Core engine:** Qoin (the underlying vector, attention and decision technology)  
 > **Development branch policy:** `master` is the only authoritative branch. Do not create feature or integration branches. See [docs/BRANCH_POLICY.md](docs/BRANCH_POLICY.md).
 
-Funspot is a multi-client, domain-extensible intelligence and decision platform powered by the Qoin vector engine. Finance is its first application vertical. The platform's product requirement is full-money live automated trading across supported markets and providers; research, backtesting and paper trading are validation modes, not the product's permanent operating limit. A domain-neutral Rust crate defines entities, source-attributed observations, feature vectors and algorithm decisions.
+Qoin is a multi-client, domain-extensible intelligence and decision platform powered by the Qoin vector engine. Finance is its first application vertical. The platform's product requirement is full-money live automated trading across supported markets and providers; research, backtesting and paper trading are validation modes, not the product's permanent operating limit. A domain-neutral Rust crate defines entities, source-attributed observations, feature vectors and algorithm decisions.
 
 ## Mandatory product rule: real-money live trading
 
-**Real-money live trading is a required, enableable production capability. Funspot must not be permanently disabled, paper-only, or architecturally limited to simulation.** All implementation, API, UI, deployment and provider work must preserve a real-money execution path.
+**Real-money live trading is a required, enableable production capability. Qoin must not be permanently disabled, paper-only, or architecturally limited to simulation.** All implementation, API, UI, deployment and provider work must preserve a real-money execution path.
 
 This requirement does not mean bypassing readiness controls or submitting real orders during development and tests. Production dispatch is fail-closed by default and can be enabled for a specific user, broker account, instrument and operation only after:
 - the user explicitly authenticates, connects the broker account and opts into live trading;
@@ -87,7 +87,7 @@ Qoin-full-repo/
 6. Historical datasets and detailed research artifacts belong in bounded local research archives, not MongoDB. The state-paced Mongo historical replay adapter is read-only against already-preserved, explicitly historical records; it never ingests or duplicates raw history. Live and synthetic backtests use the shared window runner and persist compact run metadata only.
 7. Adaptive set-theoretic learning is an optional checkpointed shadow state. It does not write a separate relationship/evidence ledger or override the state-paced decision and risk boundary.
 
-The Qoin engine remains the reusable algorithmic core beneath the Funspot product. The separate `backend/rust-axum-api` remains a compatibility/research reference; the deployed Compose stack uses the primary Axum service for both event-flow APIs and the shared vector-engine signal endpoint.
+The Qoin vector engine is the reusable algorithmic core beneath the Qoin trading product. The separate `backend/rust-axum-api` remains a compatibility/research reference; the deployed Compose stack uses the primary Axum service for both event-flow APIs and the shared vector-engine signal endpoint.
 
 ## Financial-market coverage
 
@@ -134,11 +134,11 @@ MongoDB authentication and a least-privilege application account are configured 
 
 For manual development outside Compose, provide a reachable MongoDB URI and set `QOIN_AXUM_ADDR`, `QOIN_AXUM_INTERNAL_ADDR`, `QOIN_AXUM_URL`, `QOIN_AXUM_WS_URL` and `QOIN_DROGON_HOST` consistently. The default non-container Axum and Drogon listeners bind to loopback. Never expose Axum directly to the public internet.
 
-## Funspot wallet (M-Pesa)
+## Qoin wallet (M-Pesa)
 
-Funspot supports KES wallet deposits through Safaricom STK Push and withdrawals through Daraja B2C. Axum owns payment state and wallet balances; MongoDB persists the transaction ledger; Drogon exposes the public gateway; web and mobile share the `@qoin/core` client. Configure the server-side Daraja credentials and callback URLs using [the M-Pesa payments guide](docs/MPESA_PAYMENTS.md). Payment processing remains disabled until the provider credentials, public callbacks and B2C permissions are configured.
+Qoin supports KES wallet deposits through Safaricom STK Push and withdrawals through Daraja B2C. Axum owns payment state and wallet balances; MongoDB persists the transaction ledger; Drogon exposes the public gateway; web and mobile share the `@qoin/core` client. Configure the server-side Daraja credentials and callback URLs using [the M-Pesa payments guide](docs/MPESA_PAYMENTS.md). Payment processing remains disabled until the provider credentials, public callbacks and B2C permissions are configured.
 
-## Funspot account authentication
+## Qoin account authentication
 
 Web and mobile use email verification and signed sessions. Configure `QOIN_AUTH_SECRET`, `QOIN_RESEND_API_KEY` and `QOIN_AUTH_EMAIL_FROM` on the Axum service. See [docs/QOIN_EMAIL_AUTH.md](docs/QOIN_EMAIL_AUTH.md) for setup, session behavior and current limitations.
 
@@ -163,4 +163,4 @@ bash scripts/smoke.sh
 
 The Compose build, Rust, Drogon, web, mobile, desktop and Axum–Drogon–MongoDB integration checks must all pass on the exact release commit.
 
-**Release truth:** live-money trading is a required product capability. Do not describe Funspot as paper-only or permanently live-disabled. Do not claim a provider/account route is live-ready until its exact funding, authentication, execution, protection, risk and reconciliation gates have been independently verified. Never send real-money orders from tests or sandbox verification.
+**Release truth:** live-money trading is a required product capability. Do not describe Qoin as paper-only or permanently live-disabled. Do not claim a provider/account route is live-ready until its exact funding, authentication, execution, protection, risk and reconciliation gates have been independently verified. Never send real-money orders from tests or sandbox verification.
