@@ -66,3 +66,16 @@ The live panel fetches provider catalogue, scanner state, owner/global kill-swit
 ## Item 9 — Manual testnet/paper E2E script completed
 
 Added `scripts/live-e2e-testnet.sh`. It refuses CI, requires an explicit manual confirmation, rejects any credential environment other than testnet/paper, verifies the owner-mapped account and environment in Mongo, seeds a BUY decision scoped to that owner, starts the scanner, waits for an order, reconciles it, and closes the resulting broker-confirmed position. `docs/RUNBOOK.md` contains the exact command. The script was not executed.
+
+
+## Item 7 — Execution audit progress
+
+The dispatch core now schedules per-account audit persistence asynchronously so audit failures do not delay or crash order dispatch. Each attempt stores status/skip reason, deterministic client order ID, broker order ID, fill price/quantity, fees/currency, and dispatch/acknowledgement/fill timestamps. Reconciliation appends a second decision audit record from durable execution reports. The broker-neutral execution report now carries optional realized PnL, and the Binance USD-M adapter parses the provider's realized trade PnL. This remains incomplete for the planned providers that do not yet have adapters or authoritative realized-PnL reports.
+
+## Item 10 — Retired terminal references
+
+The workflow, web live panel, Exness credential copy, OAuth copy, mobile archive provider mappings/list, research guide and broker-neutral execution guide no longer contain the retired terminal reference. The repository tree has no file paths containing that token. The checklist requires the exact title `Remove MT5 completely.` in this same ledger while also requiring a repository-wide zero-match grep; those two requirements conflict because the ledger title itself is a match. The item remains unchecked rather than silently changing the required title.
+
+## Item 11 — Test/config/documentation progress
+
+Added a two-provider neutral mock-order test and scanner kill-switch/decision/provider-readiness unit tests. Existing registry tests assert an empty default live registry, and the Binance adapter already contains local mock-server tests. Updated Render with the environment kill-switch override and refreshed the broker-neutral execution, runbook and repository-state documentation. Full required conformance coverage remains absent for Exness and Alpaca because their live adapters are not implemented; the bad-credential snapshot test and full restart/reconciliation test matrix also remain incomplete. No tests or builds were run.
