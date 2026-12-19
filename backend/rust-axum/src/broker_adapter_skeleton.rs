@@ -93,7 +93,6 @@ provider_adapter!(DerivAdapter, "deriv");
 provider_adapter!(XtbAdapter, "xtb");
 provider_adapter!(ForexComAdapter, "forex_com");
 provider_adapter!(CmcMarketsAdapter, "cmc_markets");
-provider_adapter!(ExnessAdapter, "exness");
 
 /// Stable list used by tests and readiness diagnostics; this is not a live registry.
 pub const PROVIDER_ADAPTER_IDS: [&str; 21] = [
