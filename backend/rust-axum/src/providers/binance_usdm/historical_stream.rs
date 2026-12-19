@@ -853,3 +853,52 @@ mod funding_query_tests {
         assert_eq!(values.get("limit").map(String::as_str), Some("1000"));
     }
 }
+
+
+#[cfg(test)]
+mod decimal_adapter_regression_tests {
+    use crate::backtest_execution::{
+        simulate_provider_execution, ExecutionAssumptions, ExecutionContractModel,
+        ExecutionIntent, ExecutionWindow, RemainderPolicy,
+    };
+    use crate::broker_contract::{AssetClass, QuantityUnit, OrderSide};
+    use rust_decimal::Decimal;
+
+    #[test]
+    fn binance_usdm_linear_fill_fee_and_stop_out_use_exchange_filters() {
+        let instrument = crate::broker_contract::InstrumentSpec {
+            instrument_id: "binance_usdm:BTCUSDT".into(), broker_id: "binance_usdm".into(),
+            venue_id: "binance_usdm".into(), broker_symbol: "BTCUSDT".into(),
+            asset_class: AssetClass::Crypto, base_currency: Some("BTC".into()),
+            quote_currency: "USDT".into(), settlement_currency: "USDT".into(),
+            quantity_unit: QuantityUnit::BaseUnits, contract_multiplier: Decimal::ONE,
+            tick_size: Decimal::new(1, 1), quantity_step: Decimal::new(1, 3),
+            minimum_quantity: Decimal::new(1, 3), minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+        };
+        let assumptions = ExecutionAssumptions {
+            maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),
+            spread_bps: Decimal::ZERO, slippage_bps: Decimal::ZERO, latency_ms: 0,
+            max_participation: Decimal::ONE, leverage: Decimal::from(100),
+            maintenance_margin_rate: Decimal::new(5, 2),
+            stop_out_equity_to_margin: Decimal::ONE,
+            contract_model: ExecutionContractModel::Linear,
+            remainder_policy: RemainderPolicy::Cancel, allow_fractional_equity_shares: false,
+            allow_short: true, account_currency: "USDT".into(), calendar_id: "Binance USD-M 24/7 UTC".into(),
+        };
+        let result = simulate_provider_execution(&instrument, assumptions, Decimal::from(20),
+            &[ExecutionIntent { decision_id: "usdm-known-fill".into(), decision_ts_ms: 1_000,
+                side: OrderSide::Buy, quantity: Decimal::ONE }],
+            &[
+                ExecutionWindow { ts_ms: 2_000, open: Decimal::from(100), close: Decimal::from(100),
+                    volume: Decimal::from(10), session_open: true },
+                ExecutionWindow { ts_ms: 3_000, open: Decimal::ONE, close: Decimal::ONE,
+                    volume: Decimal::from(10), session_open: true },
+            ]).unwrap();
+        assert_eq!(result.fills[0].price, Decimal::from(100));
+        assert_eq!(result.fills[0].quantity, Decimal::ONE);
+        assert_eq!(result.fills[0].fee, Decimal::new(1, 1));
+        assert!(result.stopped_out);
+        assert!(result.fills.iter().any(|fill| fill.forced_liquidation));
+    }
+}
