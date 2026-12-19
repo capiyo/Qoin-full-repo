@@ -2,33 +2,83 @@
 
 ## Purpose
 
-Qoin no longer treats one hour as the universal learning or decision warm-up. The five-minute event window remains a causal processing boundary; it is not a fixed learning horizon. Temporal horizons are expressed in completed windows and estimated independently from current evidence.
+Qoin does not use a universal one-hour learning or decision warm-up. The five-minute provider window remains a causal processing boundary, not a learning duration. Horizons are expressed as completed windows and estimated from current evidence.
 
-## Implemented in this change set
+## Existing adaptive temporal engine
 
-- `AdaptiveMechanicsConfig` defaults to no elapsed-time warm-up. Directional readiness requires completed prior relationship observations and a separate temporal-evidence eligibility check.
-- `AdaptiveTemporalEstimate` reports independent learning, observation, decision and edge-validity horizons, temporal confidence and uncertainty, relationship stability, opportunity maturity, edge-decay pressure, lifecycle status, dominant scale and short/developing/long scale estimates.
-- The estimate uses provider-supported feature coverage, pairwise relationship stability, completed observation count and spread freshness. It does not alter the existing directional score, signal threshold, position sizing or risk policy.
-- State-paced default learning delay is zero. The legacy `QOIN_STATE_PACED_LEARNING_ONLY_MS` environment override is no longer used to impose a fixed warm-up.
-- The authoritative live event handler and provider-backed backtest both call the same adaptive Mechanics evaluator. Live ingestion builds the provider-derived schema and causal five-minute snapshot, evaluates temporal eligibility before selecting BUY/SELL/WAIT, then learns from the completed window and persists its learner checkpoint. Backtests use the same estimator and record the estimate inside each adaptive Mechanics decision. Synthetic compatibility fixtures remain non-executable.
-- Adaptive Mechanics checkpoints store the latest temporal estimate in MongoDB. Compact, idempotent `adaptive_temporal_events` records preserve estimates from the authenticated observe API without raw market rows.
-- An authenticated temporal-history read endpoint is available through Axum and the Drogon gateway. It combines owner-scoped research observations with sanitized temporal estimates extracted from the authoritative live `market_signal_history` records.
-- The web and React Native Mechanics screens display horizons and temporal confidence from backend decision traces; the web screen also reads persisted temporal history.
+- `AdaptiveMechanicsConfig` defaults to no elapsed-time warm-up.
+- `AdaptiveTemporalEstimate` reports separate learning, observation, decision and edge-validity horizons, confidence, uncertainty, relationship stability, maturity, decay pressure, lifecycle status and scale estimates.
+- The estimator uses provider-supported feature coverage, pairwise relationship evidence and market-data freshness. It does not modify directional thresholds, sizing or risk policy.
+- The authoritative live event handler and provider-backed backtest use the same adaptive Mechanics evaluator. Decisions are evaluated before the current completed window is learned.
+- MongoDB stores instrument/schema-specific relationship checkpoints and compact temporal event history.
 
-## Important interpretation
+## Edge identity and lifecycle added in this stage
 
-A horizon value is a count of completed causal windows, not a promise that an opportunity will last that long. The current estimator derives horizon lengths from uncertainty and relationship stability. The three scale views are derived from the same evidence state; they are not yet three independent online learners.
+The Rust `edge_lifecycle` module now maintains a persistent edge state per canonical instrument and venue.
 
-`edge_decay_pressure` is an instability/weak-edge pressure estimate, not a claim that a separately observed prior edge has already decayed. A real expiry transition requires an instrument-scoped prior edge identity and successive edge-strength observations.
+An edge identity is derived from:
+- Canonical instrument and venue.
+- Schema fingerprint.
+- Coarse learned relationship topology.
+- QoinVector attention topology.
+- Direction.
+- Originating temporal scale.
+- Edge generation.
 
-## Remaining implementation work
+Instantaneous feature movement is treated as an observation rather than automatically creating a new edge generation. A material relationship-topology change or directional reversal supersedes the prior edge and records an invalidation transition. A new generation starts with zero maturity.
 
-1. Persist instrument-scoped edge identities, prior edge strength and lifecycle transitions so expiry and invalidation are based on observed decay rather than a single-window proxy.
-2. Train temporal horizon calibration from causally available historical decision outcomes using chronological walk-forward updates. Do not use completed outcomes before their availability time.
-3. Replace derived scale views with independently maintained, causal multi-timescale learner state where source data supports it.
-4. Add end-to-end tests for Axum, Drogon, MongoDB recovery, live/backtest parity and owner isolation.
-5. Run the repository's Rust, frontend and integration validation on the exact master commit before marking this work complete.
+Lifecycle state is advanced only on strictly later completed provider windows:
+- `DETECTED`
+- `DEVELOPING`
+- `MATURING`
+- `VALIDATED`
+- `DECISION_ELIGIBLE`
+- `EXPIRED` or `INVALIDATED`
+
+The state records first detection, relationship formation, maturity, validation, eligibility, first deterioration, peak strength, current strength, decay progression, remaining-validity estimate, dominant scale and transition history. Natural expiry is based on observed strength decay relative to the edge's own peak; no wall-clock expiry timer is used. Insufficient feature coverage pauses lifecycle progression rather than being interpreted as expiry. A missing event stream cannot advance the lifecycle and does not itself expire an edge.
+
+The live path fails closed unless the current edge state is decision-eligible. The state-paced backtest invokes the same lifecycle transition function chronologically and stores lifecycle state in each adaptive decision. Existing broker authorization, market freshness, sizing, exposure, risk, protective-order and reconciliation controls remain in force.
+
+## Independent temporal scales
+
+Each edge maintains independent short, developing and long scale learners. Each learner has its own observation count, effective horizon, signed strength mean, dispersion, relationship stability, convergence, maturity, decay pressure, confidence and uncertainty. Each learner's smoothing response uses its own currently estimated horizon.
+
+The dominant scale is selected from the learner evidence. Opposing confident signed scale states are surfaced as scale disagreement; a short-scale reversal can therefore coexist with a continuing longer-scale relationship without automatically replacing the edge.
+
+## Causal temporal outcome calibration
+
+When an edge actually expires or is invalidated, the engine records an outcome only at the terminal observation time. The instrument-local calibration records:
+- Completed edge count.
+- Mean time to maturity.
+- Mean observed edge lifetime.
+- Mean peak strength and decay at completion.
+- Timely, late and unpromoted edge counts.
+- Last outcome-availability timestamp and calibration version.
+
+An edge is classified as timely when decision eligibility was reached before observed deterioration (or no deterioration occurred); it is late when deterioration preceded eligibility; it is unpromoted when the edge completed without a decision-eligibility timestamp. The estimator uses completed lifecycle observations to adapt learning and validity horizons and reduces the decision horizon when prior lifecycle outcomes show late promotion. These updates do not modify directional signal thresholds or trading risk policy.
+
+Historical calibration is chronological: the completed edge is incorporated only after its terminal timestamp, so it cannot influence the decision that preceded its completion. Backtests use the same transition and calibration functions while replaying windows in order.
+
+**Important limitation:** these are lifecycle-timing outcomes, not verified profitable-trade outcomes. Actual broker/PnL success labels are not yet fed into temporal calibration.
+
+## MongoDB persistence and APIs
+
+MongoDB is authoritative. The live runtime checkpoint stores the learner and current edge state. `adaptive_edge_observations` stores compact per-window edge/scale snapshots and later receives the terminal timing outcome. `adaptive_edge_lifecycle_events` stores idempotent transitions, including invalidation of superseded edge IDs. Unique indexes protect edge/time identities. The temporal-history endpoint returns sanitized edge observations and calibration state through the existing authenticated Axum/Drogon route.
+
+Raw market rows are not copied into these edge collections. Existing short-lived `market_signal_history` remains a source for the current signal trace; long-lived edge observations are separate.
+
+## Frontend
+
+The existing web and React Native Mechanics screens now display edge identity/generation, direction, lifecycle, strength/peak, maturity, decay, remaining-validity estimate, scale disagreement and independent scale learner statistics. Web Mechanics also reads persisted edge history and instrument-local temporal calibration. The mobile interface displays current edge and calibration state. No mock live metrics are introduced.
+
+## Remaining work — not yet complete
+
+1. Add hierarchical cross-instrument calibration by market class with instrument-local shrinkage. Current calibration is instrument-local.
+2. Feed verified broker execution/reconciliation outcomes and causal market-return outcomes into temporal calibration. Current timing labels do not represent profitability.
+3. Add explicit per-scale outcome attribution and use scale-specific predictive performance in dominant-scale selection; current independent scale learners expose their own evidence and disagreement, but calibration is not yet scale-specific.
+4. Add full integration tests for MongoDB restart recovery, concurrent event idempotency, Axum/Drogon API authorization, live/backtest parity, expired-edge scanner rejection and web/mobile rendering.
+5. Resolve any existing repository formatting/CI failures, run all Rust, web and mobile validation on the latest master commit, and record the exact passing evidence.
 
 ## Safety
 
-Temporal eligibility is an additional decision-readiness condition. It does not authorize execution. Existing signal thresholds, account authorization, position sizing, exposure controls, broker validation, protective orders, kill switches and reconciliation remain authoritative. No real-money orders are submitted by this implementation.
+Temporal eligibility is an additional readiness condition, not execution authorization. No real-money orders are submitted by this implementation. Existing risk gates and execution protections remain authoritative.
