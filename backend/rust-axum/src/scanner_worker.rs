@@ -2393,7 +2393,7 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
-    fn scanner_scope_accepts_only_live_accounts_or_binance_usdm_testnet() {
+    fn scanner_scope_accepts_live_binance_testnet_and_alpaca_paper_accounts() {
         let filter = scanner_account_filter(
             "owner-1", &["binance_usdm".to_owned()], None,
         ).unwrap();
