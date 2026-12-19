@@ -337,6 +337,11 @@ impl BinanceUsdmBrokerAdapter {
             .ok_or_else(|| ContractError::Broker("Binance USD-M position mode response was malformed".into()))
     }
 
+    fn protective_order_status_is_safe(status:&str)->bool{
+        matches!(status.trim().to_ascii_uppercase().as_str(),
+            "NEW"|"PARTIALLY_FILLED"|"PENDING_NEW"|"ACCEPTED"|"WORKING"|"FILLED")
+    }
+
     async fn emergency_close_unprotected_entry(
         &self,
         owner_uid: &str,
@@ -850,11 +855,18 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             let stop_response = match self.signed_post("/fapi/v1/order", stop_params).await {
                 Ok(value) => value,
                 Err(error) => {
-                    let reconciled = self.find_order_by_client_order_id(owner_uid, &order.account_id, &stop_client_order_id).await?;
-                    if reconciled.is_none() {
-                        let close = self.emergency_close_unprotected_entry(
-                            owner_uid, &order, &symbol, hedge_mode,
-                        ).await?;
+                    let reconciled = self.find_order_by_client_order_id(owner_uid, &order.account_id, &stop_client_order_id).await;
+                    let reconciled_receipt = match reconciled {
+                        Ok(Some(receipt)) if Self::protective_order_status_is_safe(&receipt.status) => receipt,
+                        lookup => {
+                            let lookup_reason = match lookup {
+                                Ok(Some(receipt)) => format!("protective order resolved in non-working state {}", receipt.status),
+                                Ok(None) => "protective order was not found by deterministic client ID".into(),
+                                Err(error) => format!("protective order lookup failed: {error}"),
+                            };
+                            let close = self.emergency_close_unprotected_entry(
+                                owner_uid, &order, &symbol, hedge_mode,
+                            ).await?;
                         #[cfg(not(test))]
                         {
                             let protective_orders = self.database.collection::<mongodb::bson::Document>("broker_protective_orders");
@@ -877,13 +889,14 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                                 "Binance USD-M entry was emergency-closed after protective failure, but the durable protective-failure record failed: {record_error}"
                             )))?;
                         }
-                        return Err(ContractError::Rejected(format!(
-                            "Binance USD-M entry {} was accepted, STOP_MARKET {} was rejected, and emergency reduce-only close {} was accepted; entry must not be retried ({error})",
-                            receipt.broker_order_id, stop_client_order_id, close.broker_order_id
-                        )));
-                    }
+                            return Err(ContractError::Rejected(format!(
+                                "Binance USD-M entry {} was accepted, STOP_MARKET {} was not confirmed active ({lookup_reason}; {error}), and emergency reduce-only close {} was accepted; entry must not be retried",
+                                receipt.broker_order_id, stop_client_order_id, close.broker_order_id
+                            )));
+                        }
+                    };
                     serde_json::json!({
-                        "orderId":reconciled.as_ref().map(|value|value.broker_order_id.clone()).unwrap_or_default(),
+                        "orderId":reconciled_receipt.broker_order_id,
                         "clientOrderId":stop_client_order_id,
                         "status":"RECONCILED"
                     })
@@ -1309,6 +1322,26 @@ mod tests {
             request.contains("reduceOnly=true") && request.contains("side=SELL")
                 && request.contains("type=MARKET")
         ), "emergency close must be a reduce-only market sell");
+    }
+
+    #[tokio::test]
+    async fn reconciled_rejected_protective_stop_still_triggers_emergency_close() {
+        let mut responses=pre_submit_responses();
+        responses.push((200,String::new(),r#"{"bidPrice":"60000","askPrice":"60001"}"#.into()));
+        responses.push((200,String::new(),accepted_order()));
+        responses.push((400,String::new(),r#"{"code":-2022,"msg":"stop rejected"}"#.into()));
+        responses.push((200,String::new(),r#"{"orderId":789,"clientOrderId":"qsl-rejected","status":"REJECTED"}"#.into()));
+        responses.push((200,String::new(),r#"{"orderId":457,"clientOrderId":"emergency-close","status":"FILLED","updateTime":1700000001000}"#.into()));
+        let (url,server,mut captured)=mock_server_capture(responses).await;
+        let adapter=test_adapter(url).await;
+        let result=adapter.submit_order("test-owner",market_order(),Some(Decimal::from(59_000))).await;
+        assert!(matches!(result,Err(ContractError::Rejected(message)) if message.contains("not confirmed active")&&message.contains("emergency reduce-only close 457")));
+        server.await.expect("mock server task");
+        let mut requests=Vec::new();
+        while let Ok(request)=captured.try_recv(){requests.push(request);}
+        assert!(requests.iter().any(|request|
+            request.contains("reduceOnly=true")&&request.contains("side=SELL")&&request.contains("type=MARKET")
+        ));
     }
 
     #[tokio::test]
