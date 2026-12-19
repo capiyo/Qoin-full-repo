@@ -327,6 +327,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         contract_model: crate::backtest_execution::ExecutionContractModel::Equity,
         remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
         allow_fractional_equity_shares: true,
+        allow_short: false,
         account_currency: "USD".into(),
         calendar_id: "NYSE America/New_York 2015-2035 regular sessions".into(),
     };
