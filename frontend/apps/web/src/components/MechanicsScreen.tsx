@@ -683,6 +683,10 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     ?? visibleDecision?.market_mechanics?.temporal
     ?? (visibleDecision?.vector_trace?.temporal as NonNullable<QoinVectorDecision["temporal"]> | undefined)
     ?? temporalHistory[0]?.temporal;
+  const edgeLifecycle = visibleDecision?.edge_lifecycle
+    ?? visibleDecision?.market_mechanics?.edge_lifecycle
+    ?? (visibleDecision?.vector_trace?.edge_lifecycle as import("@qoin/core").QoinEdgeLifecycleState | undefined)
+    ?? temporalHistory[0]?.edge_lifecycle;
   useEffect(() => {
     let active = true;
     const resolvedInstrumentId = instrumentId || decision?.market_mechanics?.instrument_id;
@@ -784,21 +788,29 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     </section>
 
     {temporalEstimate ? <section className="qoin-adaptive-temporal" aria-label="Adaptive temporal intelligence">
-      <header><strong>Adaptive temporal intelligence</strong><span>{temporalEstimate.lifecycle_status.replaceAll("_", " ")} · {visibleDecision.temporal.dominant_scale} scale</span></header>
+      <header><strong>Adaptive temporal intelligence</strong><span>{edgeLifecycle?.lifecycle_status.replaceAll("_", " ") ?? temporalEstimate.lifecycle_status.replaceAll("_", " ")} · {edgeLifecycle?.dominant_scale ?? temporalEstimate.dominant_scale} scale</span></header>
+      {edgeLifecycle ? <div className="qoin-adaptive-temporal-confidence">
+        <span>Edge {edgeLifecycle.edge_id.slice(0, 12)} · generation {edgeLifecycle.generation}</span>
+        <span>Direction {edgeLifecycle.direction.toUpperCase()}</span>
+        <span>Strength {(edgeLifecycle.strength * 100).toFixed(1)}% · peak {(edgeLifecycle.maximum_strength * 100).toFixed(1)}%</span>
+        <span>Maturity {(edgeLifecycle.maturity * 100).toFixed(1)}% · decay {(edgeLifecycle.decay_progression * 100).toFixed(1)}%</span>
+        <span>Remaining estimate {edgeLifecycle.estimated_remaining_validity_windows} windows</span>
+        <span>{edgeLifecycle.decision_eligible_at_ms ? "Decision eligible recorded" : edgeLifecycle.expired_at_ms ? "Edge expired" : edgeLifecycle.invalidated_at_ms ? "Edge invalidated" : "Eligibility not yet recorded"}</span>
+      </div> : <small>Persistent edge identity is not available for this decision.</small>
       <div className="qoin-adaptive-temporal-horizons">
-        <div><span>Learning horizon</span><strong>{visibleDecision.temporal.learning_horizon_windows} windows</strong></div>
-        <div><span>Observation horizon</span><strong>{visibleDecision.temporal.observation_horizon_windows} windows</strong></div>
-        <div><span>Decision horizon</span><strong>{visibleDecision.temporal.decision_horizon_windows} windows</strong></div>
-        <div><span>Edge validity</span><strong>{visibleDecision.temporal.edge_validity_horizon_windows ? visibleDecision.temporal.edge_validity_horizon_windows + " windows" : "No active edge"}</strong></div>
+        <div><span>Learning horizon</span><strong>{temporalEstimate.learning_horizon_windows} windows</strong></div>
+        <div><span>Observation horizon</span><strong>{temporalEstimate.observation_horizon_windows} windows</strong></div>
+        <div><span>Decision horizon</span><strong>{temporalEstimate.decision_horizon_windows} windows</strong></div>
+        <div><span>Edge validity</span><strong>{temporalEstimate.edge_validity_horizon_windows ? temporalEstimate.edge_validity_horizon_windows + " windows" : "No active edge"}</strong></div>
       </div>
       <div className="qoin-adaptive-temporal-confidence">
-        <span>Confidence {(visibleDecision.temporal.temporal_confidence * 100).toFixed(1)}%</span>
-        <span>Uncertainty {(visibleDecision.temporal.temporal_uncertainty * 100).toFixed(1)}%</span>
-        <span>Relationship stability {(visibleDecision.temporal.relationship_stability * 100).toFixed(1)}%</span>
-        <span>Opportunity maturity {(visibleDecision.temporal.opportunity_maturity * 100).toFixed(1)}%</span>
+        <span>Confidence {(temporalEstimate.temporal_confidence * 100).toFixed(1)}%</span>
+        <span>Uncertainty {(temporalEstimate.temporal_uncertainty * 100).toFixed(1)}%</span>
+        <span>Relationship stability {(temporalEstimate.relationship_stability * 100).toFixed(1)}%</span>
+        <span>Opportunity maturity {(temporalEstimate.opportunity_maturity * 100).toFixed(1)}%</span>
       </div>
       <div className="qoin-adaptive-temporal-scales">
-        {visibleDecision.temporal.scales.map(scale => <div key={scale.name}>
+        {(edgeLifecycle?.scales ?? temporalEstimate.scales).map(scale => <div key={scale.name}>
           <strong>{scale.name}</strong><span>Learn {scale.learning_horizon_windows} · Observe {scale.observation_horizon_windows} · Decide {scale.decision_horizon_windows} · Valid {scale.edge_validity_horizon_windows}</span>
         </div>)}
       </div>
