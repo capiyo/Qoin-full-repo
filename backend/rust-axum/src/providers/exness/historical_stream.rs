@@ -631,3 +631,53 @@ pub(crate) async fn run_exness_state_paced_backtest(
 }
 
 
+
+
+#[cfg(test)]
+mod decimal_adapter_regression_tests {
+    use super::*;
+    use crate::backtest_execution::{
+        simulate_provider_execution, ExecutionAssumptions, ExecutionContractModel,
+        ExecutionIntent, ExecutionWindow, RemainderPolicy,
+    };
+    use crate::broker_contract::{AssetClass, QuantityUnit, OrderSide};
+    use rust_decimal::Decimal;
+
+    #[test]
+    fn exness_lot_fill_fee_and_maintenance_stop_out_use_provider_spec() {
+        let instrument = crate::broker_contract::InstrumentSpec {
+            instrument_id: "exness:EURUSD".into(), broker_id: "exness".into(),
+            venue_id: "exness".into(), broker_symbol: "EURUSD".into(),
+            asset_class: AssetClass::Forex, base_currency: Some("EUR".into()),
+            quote_currency: "USD".into(), settlement_currency: "USD".into(),
+            quantity_unit: QuantityUnit::Lots, contract_multiplier: Decimal::from(100_000),
+            tick_size: Decimal::new(1, 5), quantity_step: Decimal::new(1, 2),
+            minimum_quantity: Decimal::new(1, 2), minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+        };
+        let assumptions = ExecutionAssumptions {
+            maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),
+            spread_bps: Decimal::ZERO, slippage_bps: Decimal::ZERO, latency_ms: 0,
+            max_participation: Decimal::ONE, leverage: Decimal::from(100),
+            maintenance_margin_rate: Decimal::new(5, 1),
+            stop_out_equity_to_margin: Decimal::ONE,
+            contract_model: ExecutionContractModel::Forex,
+            remainder_policy: RemainderPolicy::Cancel, allow_fractional_equity_shares: false,
+            allow_short: true, account_currency: "USD".into(), calendar_id: "Exness FX weekday".into(),
+        };
+        let result = simulate_provider_execution(&instrument, assumptions, Decimal::from(200),
+            &[ExecutionIntent { decision_id: "exness-known-fill".into(), decision_ts_ms: 1_000,
+                side: OrderSide::Buy, quantity: Decimal::new(1, 2) }],
+            &[
+                ExecutionWindow { ts_ms: 2_000, open: Decimal::ONE, close: Decimal::ONE,
+                    volume: Decimal::ONE, session_open: true },
+                ExecutionWindow { ts_ms: 3_000, open: Decimal::new(2, 1), close: Decimal::new(2, 1),
+                    volume: Decimal::ONE, session_open: true },
+            ]).unwrap();
+        assert_eq!(result.fills[0].price, Decimal::ONE);
+        assert_eq!(result.fills[0].quantity, Decimal::new(1, 2));
+        assert_eq!(result.fills[0].fee, Decimal::ONE);
+        assert!(result.stopped_out);
+        assert!(result.fills.iter().any(|fill| fill.forced_liquidation));
+    }
+}
