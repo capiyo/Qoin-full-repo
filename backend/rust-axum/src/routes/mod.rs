@@ -3753,6 +3753,8 @@ pub(crate) async fn run(){
         .route("/internal/backtest/sessions/active",get(crate::backtest_sessions::get_active))
         .route("/internal/backtest/sessions/:session_id",get(crate::backtest_sessions::get))
         .route("/internal/backtest/run",post(crate::providers::run_backtest))
+        // Deprecated compatibility alias; provider-neutral /internal/backtest/run is canonical.
+        .route("/internal/backtest/state-paced/exness-stream",post(crate::providers::exness::historical_stream::run_exness_state_paced_backtest))
         .route("/internal/backtest/runs",get(crate::providers::binance_usdm::historical_stream::list_backtest_runs))
         .route("/internal/backtest/runs/:run_id",get(crate::providers::binance_usdm::historical_stream::get_backtest_run))
         .route("/internal/backtest/state-paced/binance-coinm-stream",post(crate::binance_coinm_historical_stream::run_binance_coinm_state_paced_backtest))

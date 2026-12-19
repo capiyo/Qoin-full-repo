@@ -97,3 +97,8 @@ Constraints preserved:
 
 - The shared window runner now accepts an optional source gap threshold. When exceeded it clears rolling windows, resets the symbol snapshot and adaptive learner, and starts a fresh 60-minute learning-only interval. Alpaca sets this threshold to 60 minutes; other providers retain their existing behavior.
 - The run digest scope and stored source metadata include the restart threshold, and run metrics count warm-up restarts.
+
+## Task 2 — Move Exness history into providers/exness/{mod.rs, config.rs, historical_stream.rs}
+- Moved the Exness historical candle stream and state-paced request handler into the provider-owned module; moved provider candle-limit and instrument metadata parsing into `config.rs`.
+- Kept Exness account credential resolution and API client operations in `exness_api.rs`; retained a deprecated `/internal/backtest/state-paced/exness-stream` alias to the new handler.
+- Parsed the requested asset class into shared asset-class and market-class enums and checked it against the Exness descriptor before requesting history. The provider-reported instrument category must match the request; unsupported classes return a clear error. Run metadata records the parsed request class, not a hard-coded Forex literal.

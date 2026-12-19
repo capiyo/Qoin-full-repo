@@ -9,6 +9,7 @@ use serde::Serialize;
 
 pub mod binance_usdm;
 pub mod alpaca;
+pub mod exness;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ProviderDescriptor {
@@ -108,8 +109,8 @@ pub(crate) async fn dispatch_backtest_provider(
                 "error":"invalid Alpaca backtest request", "details":error.to_string()
             }))).into_response(),
         },
-        "exness" => match serde_json::from_value::<crate::exness_api::ExnessStatePacedBacktestRequest>(input) {
-            Ok(request) => crate::exness_api::run_exness_state_paced_backtest(
+        "exness" => match serde_json::from_value::<crate::providers::exness::historical_stream::ExnessStatePacedBacktestRequest>(input) {
+            Ok(request) => crate::providers::exness::historical_stream::run_exness_state_paced_backtest(
                 axum::extract::State(state), headers, axum::Json(request),
             ).await.into_response(),
             Err(error) => (axum::http::StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({
