@@ -49,7 +49,8 @@ impl TemporalScaleLearner {
         self.decay_pressure = (1.0 - self.strength_mean.max(0.0)) * (1.0 - self.relationship_stability);
         self.observations = self.observations.saturating_add(1);
         let sample_confidence = self.observations as f64 / (self.observations as f64 + horizon as f64);
-        self.confidence = (sample_confidence * self.relationship_stability * self.convergence).clamp(0.0, 1.0);
+        self.confidence = (sample_confidence * self.relationship_stability
+            * (0.5 + 0.5 * self.convergence)).clamp(0.0, 1.0);
         self.uncertainty = 1.0 - self.confidence;
         self.last_event_time_ms = Some(event_time_ms);
     }
