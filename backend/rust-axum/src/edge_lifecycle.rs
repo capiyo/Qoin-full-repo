@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::adaptive_mechanics::{AdaptiveMechanicsDecision, AdaptiveWindowSnapshot};
+use crate::adaptive_mechanics::{AdaptiveMechanicsDecision, AdaptiveWindowSnapshot, TemporalCalibrationState};
 
 const SCALE_NAMES: [&str; 3] = ["short", "developing", "long"];
 
@@ -26,11 +26,13 @@ pub struct TemporalScaleLearner {
 }
 
 impl TemporalScaleLearner {
-    fn new(name: &str) -> Self {
+    fn new(name: &str, calibration: &TemporalCalibrationState) -> Self {
         Self { name: name.to_owned(), observations: 0, effective_horizon_windows: 0, strength_mean: 0.0,
             strength_m2: 0.0, relationship_stability: 0.0, convergence: 0.0,
             maturity: 0.0, decay_pressure: 1.0, confidence: 0.0, uncertainty: 1.0,
-            completed_outcomes: 0, successful_outcomes: 0, last_event_time_ms: None }
+            completed_outcomes: calibration.scale_completed_outcomes.get(name).copied().unwrap_or(0),
+            successful_outcomes: calibration.scale_timely_outcomes.get(name).copied().unwrap_or(0),
+            last_event_time_ms: None }
     }
 
     fn observe(&mut self, strength: f64, stability: f64, event_time_ms: i64, horizon_windows: u64) {
@@ -108,7 +110,8 @@ pub struct EdgeLifecycleState {
 
 impl EdgeLifecycleState {
     fn new(snapshot: &AdaptiveWindowSnapshot, decision: &AdaptiveMechanicsDecision,
-           generation: u64, relationship_fingerprint: String, direction: String) -> Self {
+           generation: u64, relationship_fingerprint: String, direction: String,
+           calibration: &TemporalCalibrationState) -> Self {
         let edge_id = edge_identity(&snapshot.instrument_id, &snapshot.venue_id,
             &decision.schema_fingerprint, &relationship_fingerprint, &direction,
             &decision.temporal.dominant_scale, generation);
@@ -127,7 +130,7 @@ impl EdgeLifecycleState {
             last_event_time_ms: snapshot.event_time_cutoff_ms,
             dominant_scale: decision.temporal.dominant_scale.clone(),
             conflicting_scales: false,
-            scales: SCALE_NAMES.iter().map(|name| TemporalScaleLearner::new(name)).collect(),
+            scales: SCALE_NAMES.iter().map(|name| TemporalScaleLearner::new(name, calibration)).collect(),
             transitions: vec![EdgeTransition { from: "NONE".into(), to: "DETECTED".into(),
                 event_time_ms: snapshot.event_time_cutoff_ms, reason: "first causal observation for this edge generation".into() }],
             supersedes_edge_id: None,
@@ -286,6 +289,17 @@ pub fn advance_edge(
     decision: &AdaptiveMechanicsDecision,
     minimum_coverage: f64,
 ) -> Result<EdgeLifecycleState, &'static str> {
+    advance_edge_with_calibration(previous, snapshot, decision, minimum_coverage,
+        &TemporalCalibrationState::default())
+}
+
+pub fn advance_edge_with_calibration(
+    previous: Option<EdgeLifecycleState>,
+    snapshot: &AdaptiveWindowSnapshot,
+    decision: &AdaptiveMechanicsDecision,
+    minimum_coverage: f64,
+    calibration: &TemporalCalibrationState,
+) -> Result<EdgeLifecycleState, &'static str> {
     let fingerprint = relationship_fingerprint(decision);
     match previous {
         Some(mut state) if state.relationship_fingerprint == fingerprint
@@ -303,7 +317,7 @@ pub fn advance_edge(
             let direction = if matches!(decision.action.as_str(), "buy" | "sell") {
                 decision.action.clone()
             } else { "neutral".to_owned() };
-            let mut next = EdgeLifecycleState::new(snapshot, decision, generation, fingerprint, direction);
+            let mut next = EdgeLifecycleState::new(snapshot, decision, generation, fingerprint, direction, calibration);
             if let Some(previous) = previous {
                 if previous.lifecycle_status != "EXPIRED" && previous.lifecycle_status != "INVALIDATED" {
                     let transition = EdgeTransition {
@@ -374,7 +388,7 @@ mod tests {
 
     #[test]
     fn outcomes_are_not_available_before_their_completion_timestamp() {
-        let mut scale=TemporalScaleLearner::new("short");
+        let mut scale=TemporalScaleLearner::new("short", &TemporalCalibrationState::default());
         assert!(scale.record_outcome(true,100,100).is_err());
         assert!(scale.record_outcome(true,101,100).is_ok());
         assert_eq!(scale.successful_outcomes,1);
