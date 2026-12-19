@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
+import { nextFillSort, openReplayDecision, sortFillRows, type FillSortKey } from "./backtestUiModel.mjs";
 
 type RecordValue = Record<string, unknown>;
-type SortKey = "ts_ms" | "price" | "quantity" | "realized_pnl";
+type SortKey = FillSortKey;
 
 function record(value: unknown): RecordValue {
   return value && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : {};
@@ -53,19 +54,14 @@ export default function BacktestDiagnosticsPanel({
   }).join(" ");
   const [sortKey, setSortKey] = useState<SortKey>("ts_ms");
   const [descending, setDescending] = useState(true);
-  const sortedFills = useMemo(() => {
-    const rows = fills.map(record);
-    rows.sort((left, right) => {
-      const a = number(left[sortKey]);
-      const b = number(right[sortKey]);
-      const order = a == null && b == null ? 0 : a == null ? -1 : b == null ? 1 : a - b;
-      return descending ? -order : order;
-    });
-    return rows.slice(0, 100);
-  }, [fills, sortKey, descending]);
+  const sortedFills = useMemo(
+    () => sortFillRows(fills, sortKey, descending).map(record),
+    [fills, sortKey, descending],
+  );
   const toggleSort = (key: SortKey) => {
-    if (sortKey === key) setDescending(value => !value);
-    else { setSortKey(key); setDescending(true); }
+    const next = nextFillSort(sortKey, descending, key);
+    setSortKey(next.sortKey);
+    setDescending(next.descending);
   };
   const metric = (label: string, value: unknown, suffix = "") => {
     const parsed = number(value);
@@ -150,7 +146,7 @@ export default function BacktestDiagnosticsPanel({
           <td>{number(decision.score)?.toFixed(4)??"—"}</td>
           <td>{decision.warmup_complete===true?"Complete":decision.warmup_complete===false?"Learning":"—"}</td>
           <td>{String(decision.realized_next_window_direction??"pending")}</td>
-          <td><button type="button" onClick={()=>onOpenDecision?.(String(decision.decision_event_id??""))} disabled={!onOpenDecision||!decision.vector_state&&!decision.vector_trace&&!decision.adaptive_mechanics}>Open</button></td>
+          <td><button type="button" onClick={()=>openReplayDecision(onOpenDecision,String(decision.decision_event_id??""))} disabled={!onOpenDecision||!decision.vector_state&&!decision.vector_trace&&!decision.adaptive_mechanics}>Open</button></td>
         </tr>)}
       </tbody></table></div> : <p className="disclaimer">No persisted decisions are available for this run.</p>}
     </section>
