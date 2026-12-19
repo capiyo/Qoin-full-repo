@@ -1,0 +1,2424 @@
+/* Funspot global card-surface contract.
+   Cards are content groupings, never painted containers. This file is imported last
+   so legacy themes and platform parity layers cannot reintroduce card chrome. */
+#root .qoin-shell :is(
+  .instrument-card,.qoin-instrument-card,.archive-swipe-card,.explore-social-card,
+  .explore-compact-card,.qoin-demo-instrument,.algorithm-card,.coverage-card,
+  .market-pulse-panel,.explore-note,.empty-state,.archive-card-face,
+  .archive-card-live-face,.archive-card-chart-face,.archive-card-backtest-face,
+  .qoin-card-pager,.archive-card-pager,.archive-broker-section,.archive-broker-item,
+  .archive-chart-placeholder,.qoin-model-primary,.qoin-model-stat-grid > div,
+  .engine-metrics > div,.attention-panel,.live-state-panel,.feature-space-panel,
+  .strategy-map-panel,.contribution-panel,.macro-item,.news-item,.provider-empty,
+  .raw-tape,.raw-tape-toggle,.trace-panel,.trace-source,.trace-gate,
+  .decision-trace-panel,.decision-insight-panel,.mechanics-panel,
+  .qoin-live-data-panel,.qoin-mechanics-decision-strip,.qoin-trading-chart-panel,
+  .qoin-home-card,.qoin-stat-card,.qoin-metric-card,.qoin-data-card,
+  .qoin-panel,.qoin-surface-card,.qoin-content-card,.qoin-section-card,
+  .qoin-list-card,.qoin-position-card,.qoin-order-card,.qoin-portfolio-card
+) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+#root .qoin-shell :is(
+  .instrument-card,.qoin-instrument-card,.archive-swipe-card,.explore-social-card,
+  .explore-compact-card,.qoin-demo-instrument,.algorithm-card,.coverage-card,
+  .market-pulse-panel,.explore-note,.empty-state,.archive-card-face,
+  .archive-card-live-face,.archive-card-chart-face,.archive-card-backtest-face,
+  .qoin-card-pager,.archive-card-pager,.archive-broker-section,.archive-broker-item,
+  .archive-chart-placeholder,.qoin-model-primary,.qoin-model-stat-grid > div,
+  .engine-metrics > div,.attention-panel,.live-state-panel,.feature-space-panel,
+  .strategy-map-panel,.contribution-panel,.macro-item,.news-item,.provider-empty,
+  .raw-tape,.trace-panel,.decision-trace-panel,.decision-insight-panel,
+  .mechanics-panel,.qoin-live-data-panel,.qoin-mechanics-decision-strip,
+  .qoin-trading-chart-panel,.qoin-home-card,.qoin-stat-card,.qoin-metric-card,
+  .qoin-data-card,.qoin-panel,.qoin-surface-card,.qoin-content-card,
+  .qoin-section-card,.qoin-list-card,.qoin-position-card,.qoin-order-card,
+  .qoin-portfolio-card
+):is(:hover,:focus,:focus-within,:active) {
+  background: transparent !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+/* Catch legacy and newly introduced card wrappers by their semantic class names.
+   Functional modal sheets, overlays and form controls retain their own treatment. */
+#root .qoin-shell :is(
+  [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
+  [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
+  [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell :is(
+  [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
+  [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
+  [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea):is(:hover,:focus,:focus-within,:active) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+/* Inline-styled evidence ledger is a content list, not a card surface. */
+#root .qoin-shell [aria-label="Research decision and evidence ledger"],
+#root .qoin-shell [aria-label="Research decision and evidence ledger"] details,
+#root .qoin-shell [aria-label="Research decision and evidence ledger"] > div > div {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+/* No pseudo-element card frames, gradients or decorative outlines. */
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.archive-swipe-card,
+.explore-social-card,.explore-compact-card,.qoin-demo-instrument,.algorithm-card,
+.coverage-card,.market-pulse-panel,.explore-note,.empty-state,.qoin-panel,
+.qoin-surface-card,.qoin-content-card,.qoin-section-card)::before,
+#root .qoin-shell :is(.instrument-card,.qoin-instrument-card,.archive-swipe-card,
+.explore-social-card,.explore-compact-card,.qoin-demo-instrument,.algorithm-card,
+.coverage-card,.market-pulse-panel,.explore-note,.empty-state,.qoin-panel,
+.qoin-surface-card,.qoin-content-card,.qoin-section-card)::after {
+  content: none !important;
+  display: none !important;
+}
+
+/* Binance theme remains the sole theme; market data groupings are transparent. */
+#root .qoin-shell :is(
+  .qoin-live-trading,.qoin-live-readiness,.qoin-live-order-review,.qoin-live-receipt,
+  .qoin-derivatives-panel,.qoin-derivatives-result,.qoin-derivatives-single-value,
+  .qoin-market-coverage,.qoin-market-coverage-item,.qoin-wallet-balance,
+  .qoin-payment-history,.qoin-vector-field-stage,.qoin-vector-terminal,
+  .qoin-replay-timeline,.qm-decision,.qm-chart,.qm-live-grid > span,
+  .qm-detail-grid > span,.qm-detail-row,.qm-setting
+) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+/* The vector modal/sheet, account popovers, navigation and form controls are
+   intentional interaction surfaces and retain their Binance styling. */
+
+/* Outrank legacy desktop archive selectors that used to repaint card faces. */
+#root .qoin-shell .qoin-workspace > .desktop-archive-column .instrument-card,
+#root .qoin-shell .qoin-workspace > .desktop-archive-column .instrument-card:hover,
+#root .qoin-shell .qoin-home-columns .instrument-card,
+#root .qoin-shell .qoin-home-columns .instrument-card:hover,
+#root .qoin-shell .qoin-home-slide .instrument-card,
+#root .qoin-shell .qoin-home-slide .instrument-card:hover {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+#root .qoin-shell :is(.qoin-payments-page,.qoin-derivatives-metrics > div) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Remove decorative pseudo-frames from every semantic card wrapper as well. */
+#root .qoin-shell :is(
+  [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
+  [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
+  [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea)::before,
+#root .qoin-shell :is(
+  [class~="card"],[class*="-card"],[class*="_card"],[class*="Card"],
+  [class~="panel"],[class*="-panel"],[class*="_panel"],[class*="Panel"],
+  [class~="tile"],[class*="-tile"],[class*="_tile"],[class*="Tile"]
+):not(.qoin-mechanics-sheet):not(.modal):not(.modal-content):not(.modal-backdrop):not(button):not(input):not(select):not(textarea)::after {
+  content: none !important;
+  display: none !important;
+}
+
+/* Restore the Binance page canvas on desktop workspace columns. */
+#root .qoin-shell .qoin-workspace,
+#root .qoin-shell .qoin-workspace > .desktop-funspot-profile,
+#root .qoin-shell .qoin-workspace > .desktop-profile-sidebar,
+#root .qoin-shell .qoin-workspace > .desktop-profile-column,
+#root .qoin-shell .qoin-workspace > .desktop-archive-column,
+#root .qoin-shell .qoin-workspace > .desktop-mechanics-dock {
+  background: var(--fs-bg) !important;
+  background-color: var(--fs-bg) !important;
+}
+/* Remaining research and execution summaries are unboxed content groups. */
+#root .qoin-shell :is(
+  .archive-market-summary,.trace-table-wrap,.trace-gates > div,
+  .backtest-panel,.backtest-metrics > div,.disclaimer,
+  .qoin-live-trading-body
+) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+/* The vector market modal stays a Binance modal, but its chart contents do not
+   inherit a second nested panel surface. Inputs and buttons keep their styling. */
+#root .qoin-shell .qoin-vector-market-modal .qoin-trading-chart-panel,
+#root .qoin-shell .qoin-vector-market-modal .qoin-trading-chart-panel :not(button):not(input):not(select):not(textarea):not(svg):not(canvas) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+
+/* Remaining content rows and decision summaries inherit the Binance page canvas. */
+#root .qoin-shell .qoin-connected-broker-list > article,
+#root .qoin-shell .backtest-last-decision,
+#root .qoin-shell .qoin-replay-feature-trace,
+#root .qoin-shell .qoin-replay-feature-trace .trace-table-wrap {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .qoin-connected-broker-list > article {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+#root .qoin-shell .qoin-replay-feature-trace { padding-left: 0 !important; padding-right: 0 !important; }
+
+
+/* Sign-in is a functional dialog, not a content card. Keep it on Binance surfaces. */
+#root .qoin-shell .auth-overlay {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 20px !important;
+  background: rgba(3, 6, 10, .72) !important;
+  backdrop-filter: blur(8px);
+}
+#root .qoin-shell .auth-dialog.qoin-google-auth {
+  position: relative !important;
+  width: min(420px, 100%) !important;
+  max-height: min(90dvh, 820px) !important;
+  overflow: auto !important;
+  padding: 30px !important;
+  border: 0 !important;
+  border-radius: 22px !important;
+  background: var(--fs-surface, #181A20) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  box-shadow: 0 24px 70px rgba(0,0,0,.48) !important;
+}
+#root .qoin-shell .auth-dialog.qoin-google-auth h2 { color: var(--fs-text, #EAECEF) !important; }
+#root .qoin-shell .auth-dialog.qoin-google-auth .auth-gate-copy,
+#root .qoin-shell .auth-dialog.qoin-google-auth .auth-gate-footnote { color: var(--fs-muted, #848E9C) !important; }
+#root .qoin-shell .auth-dialog.qoin-google-auth .eyebrow { color: var(--fs-yellow, #F0B90B) !important; }
+#root .qoin-shell .auth-dialog.qoin-google-auth .auth-dialog-close {
+  position: absolute !important;
+  top: 12px !important;
+  right: 14px !important;
+  margin: 0 !important;
+  color: var(--fs-muted, #848E9C) !important;
+}
+#root .qoin-shell .qoin-auth-sheet-handle { display: none; }
+#root .qoin-shell .auth-dialog.qoin-google-auth .qoin-email-auth-button {
+  display: flex;
+  width: 100%;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fs-yellow, #F0B90B);
+  color: #181A20;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+#root .qoin-shell .auth-dialog.qoin-google-auth .qoin-email-auth-button:disabled { opacity: .5; cursor: wait; }
+@media (max-width: 650px) {
+  #root .qoin-shell .auth-overlay {
+    align-items: flex-end !important;
+    justify-content: stretch !important;
+    padding: 0 !important;
+  }
+  #root .qoin-shell .auth-dialog.qoin-google-auth {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: 90dvh !important;
+    margin: 0 !important;
+    padding: 16px 22px calc(24px + env(safe-area-inset-bottom)) !important;
+    border-radius: 26px 26px 0 0 !important;
+    background: var(--fs-surface, #181A20) !important;
+    box-shadow: 0 -16px 48px rgba(0,0,0,.4) !important;
+    animation: funspot-auth-sheet-in .22s ease-out both;
+  }
+  #root .qoin-shell .qoin-auth-sheet-handle {
+    display: block;
+    width: 38px;
+    height: 4px;
+    margin: 0 auto 18px;
+    border-radius: 4px;
+    background: #5E6673;
+  }
+}
+@keyframes funspot-auth-sheet-in {
+  from { transform: translateY(28px); opacity: .85; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+
+/* Payment form controls retain affordance but use Binance Midnight, not legacy white. */
+#root .qoin-shell .qoin-payments-page { color: var(--fs-text, #EAECEF) !important; }
+#root .qoin-shell .qoin-payment-form label,
+#root .qoin-shell .qoin-payment-history article small,
+#root .qoin-shell .qoin-payments-page .qoin-wallet-balance span,
+#root .qoin-shell .qoin-payments-page .qoin-wallet-balance small { color: var(--fs-muted, #848E9C) !important; }
+#root .qoin-shell .qoin-payment-form input {
+  background: var(--fs-surface, #181A20) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border: 1px solid var(--fs-border, #2B3139) !important;
+}
+#root .qoin-shell .qoin-payment-switch button {
+  border-color: var(--fs-border, #2B3139) !important;
+  background: transparent !important;
+  color: var(--fs-muted, #848E9C) !important;
+}
+#root .qoin-shell .qoin-payment-switch button.active {
+  border-color: var(--fs-yellow, #F0B90B) !important;
+  background: var(--fs-surface-2, #1E2329) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+}
+#root .qoin-shell .qoin-payment-message { color: var(--fs-green, #0ECB81) !important; }
+
+
+/* Last legacy web-only wrappers found in the full stylesheet audit. */
+#root .qoin-shell :is(
+  .broker-capital-preview,.vector-output-bridge,.decision-output-visual,
+  .set-cardinality-map,.relation-flow-map,.set-overlap-map,
+  .exchange-selector,.desktop-sidebar-profile
+),
+#root .qoin-shell .broker-collection-stats > div,
+#root .qoin-shell .vector-space-plot svg {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .vector-coordinate-row,
+#root .qoin-shell .vector-interaction-summary > div {
+  border-bottom: 0 !important;
+}
+#root .qoin-shell input:not([type="checkbox"]):not([type="radio"]),
+#root .qoin-shell select,
+#root .qoin-shell textarea {
+  background-color: var(--fs-surface, #181A20) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border-color: var(--fs-border, #2B3139) !important;
+}
+#root .qoin-shell .qoin-algorithm-picker {
+  background: var(--fs-surface, #181A20) !important;
+  border-color: var(--fs-border, #2B3139) !important;
+  color: var(--fs-text, #EAECEF) !important;
+}
+
+
+/* Remaining nested fact groups, replay snippets and mechanics readouts are plain content. */
+#root .qoin-shell :is(
+  .instrument-overview-facts > div,.decision-insight-columns > div,
+  .vector-state-insights > div,.demo-profile-stats > div,
+  .archive-card-news-item,.archive-card-news-empty,.explore-comment-preview,
+  .archive-comment-preview,.explore-social-actions,.qoin-mechanics-topbar,
+  .qoin-mechanics-detail-grid > span,.qoin-mechanics-detail-row
+),
+#root .qoin-shell .trace-details pre,
+#root .qoin-shell .raw-event-list pre {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .preview-tag,
+#root .qoin-shell .coverage-status,
+#root .qoin-shell .broker-status.market_data_only {
+  background: var(--fs-yellow-soft, rgba(240,185,11,.12)) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .advanced-research-tools > summary {
+  background: var(--fs-surface-2, #1E2329) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+
+/* Mechanics' nested research sections share the canvas; only actual sheets stay raised. */
+#root .qoin-shell .qoin-mechanics-screen :is(
+  section,article,aside,.panel,.set-cardinality-map,.set-overlap-map,
+  .relation-flow-map,.set-relationship-visual,.set-venn-wrap,.set-ledger-panel,
+  .decision-trace-panel,.feature-space-panel,.live-state-panel,.attention-panel,
+  .backtest-panel,.backtest-method-panel,.backtest-results,.backtest-metrics,
+  .trace-table-wrap,.trace-details,.trading-chart,.chart-container,.vector-map,.chart-frame
+):not(.qoin-vector-modal):not(.qoin-chart-sheet):not(.qoin-vector-market-modal):not(.qoin-mechanics-sheet):not(.qoin-mechanics-info-sheet) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .demo-chat-item summary {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .vector-modal.mechanics-modal {
+  background: var(--fs-bg, #0B0E11) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .vector-modal.mechanics-modal :is(.modal-header,.modal-body,.modal-footer,.mechanics-tabs) {
+  background: transparent !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .vector-modal.mechanics-modal .mechanics-tabs button.active {
+  background: var(--fs-yellow-soft, rgba(240,185,11,.12)) !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  border: 0 !important;
+}
+
+
+/* Header scanner action: Binance-yellow text only, never a filled pill. */
+#root .qoin-shell > .topbar .market-scan-toggle,
+#root .qoin-shell > .topbar .market-scan-toggle.is-live {
+  min-width: 0 !important;
+  height: auto !important;
+  padding: 6px 4px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  box-shadow: none !important;
+  outline: 0;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  letter-spacing: .01em;
+}
+#root .qoin-shell > .topbar .market-scan-toggle strong {
+  color: var(--fs-yellow, #F0B90B) !important;
+  font-weight: 900 !important;
+}
+#root .qoin-shell > .topbar .market-scan-toggle:hover:not(:disabled),
+#root .qoin-shell > .topbar .market-scan-toggle:focus-visible {
+  background: transparent !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  opacity: .82;
+}
+#root .qoin-shell > .topbar .market-scan-toggle:focus-visible {
+  outline: 1px solid var(--fs-yellow, #F0B90B) !important;
+  outline-offset: 3px;
+}
+#root .qoin-shell > .topbar .market-scan-toggle:disabled {
+  background: transparent !important;
+  color: var(--fs-yellow, #F0B90B) !important;
+  opacity: .55;
+}
+
+
+/* Archive feed density: each instrument is a compact row, not a viewport-sized panel. */
+#root .qoin-shell .instrument-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+}
+#root .qoin-shell .instrument-card.archive-swipe-card {
+  display: block !important;
+  width: 100% !important;
+  min-height: 0 !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 0 10px !important;
+  overflow: visible !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-face-viewport {
+  display: block !important;
+  width: 100% !important;
+  min-height: 0 !important;
+  height: auto !important;
+  overflow: hidden !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-face-track {
+  display: flex !important;
+  align-items: flex-start !important;
+  min-height: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-face {
+  display: flex !important;
+  flex: 0 0 100% !important;
+  flex-direction: column !important;
+  align-self: flex-start !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  gap: 7px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-topline {
+  display: flex !important;
+  min-height: 26px !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-mode-switch {
+  display: inline-flex !important;
+  gap: 12px !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-mode-switch button {
+  min-height: 24px !important;
+  padding: 2px 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--fs-muted, #848E9C) !important;
+  font-size: 10px !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-mode-switch button.active {
+  color: var(--fs-yellow, #F0B90B) !important;
+  text-decoration: none !important;
+  text-underline-offset: 0;
+}
+#root .qoin-shell .archive-swipe-card .archive-algorithm-label {
+  overflow: hidden !important;
+  max-width: 52% !important;
+  color: var(--fs-muted, #848E9C) !important;
+  font-size: 9px !important;
+  line-height: 1.3 !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-header {
+  display: flex !important;
+  align-items: center !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-identity {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-height: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-identity .asset-mark {
+  width: 28px !important;
+  height: 28px !important;
+  flex-basis: 28px !important;
+  font-size: 11px !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-identity .asset-copy {
+  gap: 1px !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-identity .asset-copy strong {
+  font-size: 12px !important;
+  line-height: 1.2 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-identity .asset-copy small {
+  font-size: 9px !important;
+  line-height: 1.2 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-market-summary {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  padding: 6px 0 0 !important;
+  border: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-market-summary > div {
+  display: flex !important;
+  min-width: 0 !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  padding: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-data-label {
+  font-size: 8px !important;
+  line-height: 1.2 !important;
+  letter-spacing: .04em !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-market-summary strong {
+  overflow: hidden !important;
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-description {
+  display: -webkit-box !important;
+  overflow: hidden !important;
+  margin: 0 !important;
+  font-size: 10px !important;
+  line-height: 1.35 !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .instrument-list { gap: 10px !important; }
+  #root .qoin-shell .archive-swipe-card { padding-bottom: 9px !important; }
+  #root .qoin-shell .archive-swipe-card .archive-card-face { gap: 5px !important; }
+  #root .qoin-shell .archive-swipe-card .archive-market-summary { gap: 5px !important; }
+  #root .qoin-shell .archive-swipe-card .archive-market-summary strong { font-size: 10px !important; }
+}
+
+/* Archive typography follows the compact 11px app-header scale. */
+#root .qoin-shell .archive-swipe-card {
+  font-family: inherit !important;
+  font-size: 11px !important;
+  line-height: 1.35 !important;
+}
+#root .qoin-shell .archive-swipe-card :is(
+  .archive-instrument-identity .asset-copy strong,
+  .archive-market-summary strong,
+  .archive-card-topline strong,
+  .archive-card-face h2,
+  .archive-card-face h3,
+  .archive-card-face h4,
+  .backtest-last-decision strong,
+  .backtest-metrics strong
+) {
+  font-size: 11px !important;
+  line-height: 1.3 !important;
+  letter-spacing: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card :is(
+  p,span,label,small,dt,dd,th,td,
+  .archive-algorithm-label,.archive-data-label,
+  .backtest-controls label,.backtest-panel .disclaimer,
+  .trace-table,.trace-details summary
+) {
+  font-size: 10px !important;
+  line-height: 1.35 !important;
+}
+#root .qoin-shell .archive-swipe-card :is(
+  button,input,select,textarea
+) {
+  font-family: inherit !important;
+  font-size: 10px !important;
+}
+
+ 
+/* Archive History opens as one rounded-top bottom sheet; no second swipe card. */
+#root .qoin-shell .funspot-history-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 12000 !important;
+  display: flex !important;
+  align-items: flex-end !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  background: rgba(3, 6, 10, .72) !important;
+  backdrop-filter: blur(7px);
+}
+#root .qoin-shell .funspot-history-sheet {
+  display: flex !important;
+  flex-direction: column !important;
+  width: min(820px, 100%) !important;
+  max-width: 100% !important;
+  max-height: min(88dvh, 900px) !important;
+  min-height: 0 !important;
+  margin: 0 auto !important;
+  padding: 10px 22px calc(22px + env(safe-area-inset-bottom)) !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 26px 26px 0 0 !important;
+  background: var(--fs-surface, #181A20) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  box-shadow: 0 -18px 54px rgba(0,0,0,.48) !important;
+  animation: funspot-history-sheet-in .22s ease-out both;
+}
+#root .qoin-shell .funspot-history-sheet-handle {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 4px;
+  margin: 0 auto 12px;
+  border-radius: 4px;
+  background: #5E6673;
+}
+#root .qoin-shell .funspot-history-sheet-header {
+  display: flex !important;
+  flex: 0 0 auto;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  min-height: 38px !important;
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .funspot-history-sheet-header > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+#root .qoin-shell .funspot-history-sheet-header span {
+  color: var(--fs-yellow, #F0B90B) !important;
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  letter-spacing: .08em;
+}
+#root .qoin-shell .funspot-history-sheet-header strong {
+  color: var(--fs-text, #EAECEF) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+#root .qoin-shell .funspot-history-sheet-close {
+  display: inline-flex !important;
+  flex: 0 0 34px;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 34px !important;
+  height: 34px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: var(--fs-surface-2, #1E2329) !important;
+  color: var(--fs-text, #EAECEF) !important;
+  font-size: 23px !important;
+  line-height: 1 !important;
+}
+#root .qoin-shell .funspot-history-sheet-content {
+  min-height: 0 !important;
+  flex: 1 1 auto !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  padding: 0 2px 8px !important;
+  scrollbar-width: thin;
+}
+#root .qoin-shell .funspot-history-sheet-content .backtest-state-paced {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet-content .backtest-state-paced > h3 {
+  margin: 0 0 6px !important;
+  color: var(--fs-text, #EAECEF) !important;
+  font-size: 13px !important;
+}
+@keyframes funspot-history-sheet-in {
+  from { transform: translateY(30px); opacity: .88; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .funspot-history-sheet {
+    width: 100% !important;
+    max-height: 90dvh !important;
+    padding: 9px 16px calc(18px + env(safe-area-inset-bottom)) !important;
+    border-radius: 26px 26px 0 0 !important;
+  }
+}
+
+
+/* Login controls are deliberately last in the stylesheet import chain so older blue auth rules cannot override them. */
+#root .qoin-shell .auth-dialog .qoin-auth-brand,
+#root .qoin-shell .auth-dialog .qoin-email-auth-button,
+#root .qoin-shell .auth-dialog button[type="submit"] {
+  background: #F0B90B !important;
+  border: 1px solid #F0B90B !important;
+  color: #0B0E11 !important;
+}
+#root .qoin-shell .auth-dialog .qoin-auth-brand {
+  display: grid !important;
+  place-items: center !important;
+}
+#root .qoin-shell .auth-dialog input:focus,
+#root .qoin-shell .auth-dialog input:focus-visible {
+  border-color: #F0B90B !important;
+  outline: 2px solid rgba(240,185,11,.35) !important;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 2px rgba(240,185,11,.16) !important;
+}
+#root .qoin-shell .auth-dialog .auth-gate-mark {
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+}
+
+
+/* Archive cards follow the compact Funspot Chats rhythm: identity, quiet metadata, then a clean data/footer row. */
+#root .qoin-shell .instrument-list > .archive-swipe-card {
+  width: min(100%, 620px) !important;
+  max-width: 620px !important;
+  align-self: center !important;
+  gap: 7px !important;
+  padding: 10px 0 12px !important;
+  margin: 0 auto 8px !important;
+  border: 0 !important;
+  border-bottom: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-face {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 7px !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-topline {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  min-height: 25px !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-mode-switch {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 13px !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-mode-switch > button {
+  min-height: 24px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted, #848E9C) !important;
+  font-size: 10px !important;
+  font-weight: 650 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-mode-switch > button.active {
+  color: #F0B90B !important;
+  background: transparent !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-open-hint {
+  color: var(--qoin-muted, #848E9C) !important;
+  font-size: 8px !important;
+  font-weight: 750 !important;
+  letter-spacing: .08em !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-header {
+  display: flex !important;
+  align-items: center !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-identity {
+  display: flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+  min-width: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .asset-mark {
+  display: inline-flex !important;
+  flex: 0 0 34px !important;
+  width: 34px !important;
+  height: 34px !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: rgba(240, 185, 11, .10) !important;
+  color: #F0B90B !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+}
+#root .qoin-shell .archive-swipe-card .asset-copy {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .asset-copy strong {
+  overflow: hidden !important;
+  color: var(--qoin-text, #EAECEF) !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  letter-spacing: -.01em !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+#root .qoin-shell .archive-swipe-card .asset-copy small {
+  color: var(--qoin-muted, #848E9C) !important;
+  font-size: 10px !important;
+  letter-spacing: .035em !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-meta {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 5px 10px !important;
+  min-width: 0 !important;
+  margin: 0 0 1px 43px !important;
+  color: var(--qoin-muted, #848E9C) !important;
+  font-size: 8px !important;
+  font-weight: 700 !important;
+  letter-spacing: .065em !important;
+  line-height: 1.35 !important;
+  text-transform: none !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-meta > span {
+  color: inherit !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-meta > span + span::before {
+  content: "·";
+  margin-right: 10px;
+  color: rgba(132, 142, 156, .55);
+}
+#root .qoin-shell .archive-swipe-card .archive-market-summary {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  margin: 2px 0 0 !important;
+  padding: 8px 0 0 !important;
+  border: 0 !important;
+  border-top: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-market-summary > div {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 3px !important;
+  min-width: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-data-label {
+  color: var(--qoin-muted, #848E9C) !important;
+  font-size: 8px !important;
+  font-weight: 700 !important;
+  letter-spacing: .07em !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-market-summary strong {
+  overflow: hidden !important;
+  max-width: 100% !important;
+  color: var(--qoin-text, #EAECEF) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-instrument-description {
+  margin: 0 !important;
+  color: var(--qoin-muted, #848E9C) !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .instrument-list > .archive-swipe-card {
+    width: 75% !important;
+    max-width: 560px !important;
+    min-width: 0 !important;
+    margin-right: auto !important;
+    margin-left: auto !important;
+    padding-top: 9px !important;
+    padding-bottom: 10px !important;
+  }
+  #root .qoin-shell .archive-swipe-card .archive-card-meta {
+    margin-left: 42px !important;
+    gap: 4px 7px !important;
+    font-size: 7px !important;
+  }
+  #root .qoin-shell .archive-swipe-card .archive-market-summary {
+    gap: 5px !important;
+  }
+  #root .qoin-shell .archive-swipe-card .archive-data-label {
+    font-size: 7px !important;
+  }
+  #root .qoin-shell .archive-swipe-card .archive-market-summary strong {
+    font-size: 10px !important;
+  }
+}
+
+/* Archive card editorial brief and footer: spacing only, no separators or card chrome. */
+#root .qoin-shell .archive-swipe-card .archive-card-news {
+  display: grid !important;
+  gap: 3px !important;
+  margin: 8px 0 2px 42px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news-label {
+  color: #F0B90B !important;
+  font-size: 8px !important;
+  font-weight: 800 !important;
+  letter-spacing: .08em !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news p {
+  display: block !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  color: #B7BDC6 !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-footer {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin: 9px 0 0 42px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-footer-mechanics {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 5px 10px !important;
+  color: #848E9C !important;
+  font-size: 8px !important;
+  font-weight: 700 !important;
+  letter-spacing: .04em !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-footer .archive-like-button {
+  flex: 0 0 auto !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .archive-swipe-card .archive-card-news,
+  #root .qoin-shell .archive-swipe-card .archive-card-footer {
+    margin-left: 42px !important;
+  }
+  #root .qoin-shell .archive-swipe-card .archive-card-news p {
+    font-size: 9px !important;
+  }
+}
+
+/* Final Archive width pass: use the available feed width on mobile and desktop. */
+#root .qoin-shell .qoin-home-slide[aria-label="Archive"] > .instrument-list,
+#root .qoin-shell .desktop-archive-column .desktop-archive-list {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-market-summary {
+  border-top: 0 !important;
+  padding-top: 2px !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news,
+#root .qoin-shell .archive-swipe-card .archive-card-footer {
+  width: calc(100% - 42px) !important;
+  max-width: calc(100% - 42px) !important;
+  min-width: 0 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news p {
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .qoin-home-slide[aria-label="Archive"] {
+    padding-right: 12px !important;
+    padding-left: 12px !important;
+  }
+  #root .qoin-shell .qoin-home-slide[aria-label="Archive"] > .instrument-list,
+  #root .qoin-shell .qoin-home-slide[aria-label="Archive"] .instrument-list > .archive-swipe-card {
+    width: 100% !important;
+    max-width: none !important;
+  }
+  #root .qoin-shell .archive-swipe-card .archive-card-news,
+  #root .qoin-shell .archive-swipe-card .archive-card-footer {
+    width: calc(100% - 42px) !important;
+    max-width: calc(100% - 42px) !important;
+    margin-left: 42px !important;
+  }
+}
+@media (min-width: 1100px) {
+  html[data-qoin-platform="desktop"] .workspace.qoin-workspace:not(.research-route-active) {
+    grid-template-columns: minmax(200px, .7fr) minmax(380px, 1.2fr) minmax(380px, 1.2fr) !important;
+  }
+  #root .qoin-shell .desktop-archive-column {
+    min-width: 0 !important;
+    padding-right: 14px !important;
+    padding-left: 14px !important;
+  }
+}
+
+
+/* Mechanics owns the app chrome while an instrument session is open.
+   Override legacy light-theme header rules loaded by older surface styles. */
+#root .qoin-shell.qoin-mechanics-active > .topbar,
+#root .qoin-shell.qoin-mechanics-active > .topbar.home-chrome-visible {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(132, 142, 156, .14) !important;
+  box-shadow: none !important;
+  color: #EAECEF !important;
+}
+#root .qoin-shell.qoin-mechanics-active > .topbar .brand {
+  color: #F0B90B !important;
+}
+#root .qoin-shell.qoin-mechanics-active > .topbar .topbar-right,
+#root .qoin-shell.qoin-mechanics-active > .topbar .mobile-header-menu,
+#root .qoin-shell.qoin-mechanics-active > .topbar .header-notifications {
+  color: #B7BDC6 !important;
+}
+#root .qoin-shell.qoin-mechanics-active > .topbar .mobile-header-menu,
+#root .qoin-shell.qoin-mechanics-active > .topbar .avatar {
+  background: #1E2329 !important;
+  border: 0 !important;
+  color: #EAECEF !important;
+}
+
+/* Floating navigation: selection is communicated by yellow iconography only.
+   Suppress browser tap flashes and every pressed/hover/focus background tint. */
+#root .qoin-shell .floating-navigation .floating-nav-item,
+#root .qoin-shell .floating-navigation .floating-nav-item:hover,
+#root .qoin-shell .floating-navigation .floating-nav-item:active,
+#root .qoin-shell .floating-navigation .floating-nav-item:focus,
+#root .qoin-shell .floating-navigation .floating-nav-item:focus-visible {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+  outline: 0 !important;
+  transition: color .14s ease, opacity .14s ease !important;
+}
+#root .qoin-shell .floating-navigation .floating-nav-item {
+  color: #848E9C !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+#root .qoin-shell .floating-navigation .floating-nav-item.active,
+#root .qoin-shell .floating-navigation .floating-nav-item.active:hover,
+#root .qoin-shell .floating-navigation .floating-nav-item.active:active,
+#root .qoin-shell .floating-navigation .floating-nav-item.active:focus,
+#root .qoin-shell .floating-navigation .floating-nav-item.active:focus-visible {
+  color: #F0B90B !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .floating-navigation .floating-nav-item svg {
+  color: inherit !important;
+  fill: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+
+/* Phone web navigation: keep all four market destinations visible in one row. */
+@media (max-width: 650px) {
+  #root .qoin-shell > .floating-navigation {
+    display: flex !important;
+    width: max-content !important;
+    max-width: calc(100vw - 24px) !important;
+    flex-wrap: nowrap !important;
+    justify-content: center !important;
+    overflow: visible !important;
+    gap: 3px !important;
+    padding: 4px !important;
+    box-sizing: border-box !important;
+  }
+  #root .qoin-shell > .floating-navigation > .floating-nav-item {
+    display: grid !important;
+    flex: 0 0 42px !important;
+    width: 42px !important;
+    min-width: 42px !important;
+    max-width: 42px !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    padding: 0 !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  #root .qoin-shell > .floating-navigation > .floating-nav-item:nth-child(4) {
+    display: grid !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+}
+
+/* Card likes: a bare heart and count, never a filled or selected button. */
+#root .qoin-shell .qoin-instrument-card .like-button,
+#root .qoin-shell .qoin-instrument-card .like-btn,
+#root .qoin-shell .instrument-card .like-button,
+#root .qoin-shell .instrument-card .like-btn,
+#root .qoin-shell .archive-card .like-button,
+#root .qoin-shell .archive-card .like-btn,
+#root .qoin-shell [class*="like"] button {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  color: #848E9C !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+#root .qoin-shell .qoin-instrument-card .like-button.active,
+#root .qoin-shell .qoin-instrument-card .like-btn.active,
+#root .qoin-shell .instrument-card .like-button.active,
+#root .qoin-shell .instrument-card .like-btn.active,
+#root .qoin-shell .archive-card .like-button.active,
+#root .qoin-shell .archive-card .like-btn.active,
+#root .qoin-shell [class*="like"] button[aria-pressed="true"] {
+  color: #F6465D !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .qoin-instrument-card [class*="like"] svg,
+#root .qoin-shell .instrument-card [class*="like"] svg,
+#root .qoin-shell .archive-card [class*="like"] svg {
+  fill: none !important;
+  background: transparent !important;
+}
+#root .qoin-shell .qoin-instrument-card [class*="like"] span,
+#root .qoin-shell .instrument-card [class*="like"] span,
+#root .qoin-shell .archive-card [class*="like"] span {
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+
+/* Backtest route: override legacy white research surfaces with the Funspot canvas. */
+#root .qoin-shell .backtest-arena,
+#root .qoin-shell .backtest-arena > .vector-intro,
+#root .qoin-shell .backtest-arena > .backtest-method-panel,
+#root .qoin-shell .backtest-arena > .backtest-state-paced,
+#root .qoin-shell .backtest-arena .backtest-state-paced,
+#root .qoin-shell .backtest-arena .backtest-metrics,
+#root .qoin-shell .backtest-arena .backtest-metrics > div,
+#root .qoin-shell .backtest-arena .backtest-results-scroll,
+#root .qoin-shell .backtest-arena .backtest-panel,
+#root .qoin-shell .backtest-arena .disclaimer {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  color: var(--fs-text, #EAECEF) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .backtest-arena :is(h3,strong,th) {
+  color: var(--fs-text, #EAECEF) !important;
+}
+#root .qoin-shell .backtest-arena :is(p,span,label,small,td,li) {
+  color: var(--fs-secondary, #B7BDC6) !important;
+}
+#root .qoin-shell .backtest-arena .backtest-fields input,
+#root .qoin-shell .backtest-arena .backtest-fields select {
+  color: var(--fs-text, #EAECEF) !important;
+  background: var(--fs-surface, #181A20) !important;
+  border: 1px solid var(--fs-border, #2B3139) !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .backtest-arena .backtest-state-paced > button,
+#root .qoin-shell .backtest-arena .backtest-state-paced > .primary-button {
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .backtest-arena .backtest-results-scroll table {
+  background: transparent !important;
+  color: var(--fs-text, #EAECEF) !important;
+}
+#root .qoin-shell .backtest-arena .backtest-results-scroll :is(th,td) {
+  background: transparent !important;
+  color: var(--fs-secondary, #B7BDC6) !important;
+  border-color: var(--fs-border, #2B3139) !important;
+}
+
+
+/* Mobile header account control is a circular portrait, never a hamburger glyph. */
+#root .qoin-shell > .topbar > .mobile-header-menu {
+  display: inline-flex !important;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  flex: 0 0 36px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell > .topbar > .mobile-header-menu .mobile-header-avatar {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  object-fit: cover !important;
+}
+
+
+/* Archive cards: sentence-case copy, quiet Live label, History pinned top-right. */
+#root .qoin-shell .archive-swipe-card,
+#root .qoin-shell .archive-swipe-card * {
+  text-transform: none !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-topline {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-live-label,
+#root .qoin-shell .archive-swipe-card .archive-card-live-label:hover,
+#root .qoin-shell .archive-swipe-card .archive-card-live-label:focus {
+  text-decoration: none !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  outline-offset: 2px;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-history-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 24px !important;
+  margin-left: auto !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--qoin-muted, #848E9C) !important;
+  font: inherit !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  text-decoration: none !important;
+  cursor: pointer !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-history-button:hover,
+#root .qoin-shell .archive-swipe-card .archive-card-history-button:focus {
+  color: #F0B90B !important;
+  text-decoration: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+
+/* Market brief typography: larger, readable editorial lines on every card. */
+#root .qoin-shell .archive-swipe-card .archive-card-news {
+  gap: 6px !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news-label {
+  font-size: 12px !important;
+  line-height: 1.35 !important;
+}
+#root .qoin-shell .archive-swipe-card .archive-card-news p {
+  font-size: 14px !important;
+  line-height: 1.5 !important;
+  font-weight: 500 !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .archive-swipe-card .archive-card-news p {
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+  }
+  #root .qoin-shell .archive-swipe-card .archive-card-news-label {
+    font-size: 11px !important;
+  }
+}
+
+
+/* Backtest modal: historical coverage tiles use the Binance Midnight surface. */
+.qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-metrics > div,
+.funspot-history-sheet .backtest-state-paced .backtest-metrics > div {
+  border: 1px solid #2B3139 !important;
+  background: #181A20 !important;
+  color: #EAECEF !important;
+  box-shadow: none !important;
+}
+.qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-metrics > div > span,
+.funspot-history-sheet .backtest-state-paced .backtest-metrics > div > span {
+  color: #848E9C !important;
+}
+.qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-metrics > div > strong,
+.funspot-history-sheet .backtest-state-paced .backtest-metrics > div > strong {
+  color: #EAECEF !important;
+  overflow-wrap: anywhere !important;
+}
+
+/* Rebuild the floating market dock as a fixed four-slot control.
+   Grid sizing prevents the Derivatives destination from being clipped or squeezed. */
+#root .qoin-shell > nav.floating-navigation {
+  display: grid !important;
+  grid-template-columns: repeat(4, 44px) !important;
+  grid-template-rows: 44px !important;
+  grid-auto-flow: column !important;
+  align-items: center !important;
+  justify-items: center !important;
+  justify-content: center !important;
+  align-content: center !important;
+  gap: 5px !important;
+  width: max-content !important;
+  min-width: 0 !important;
+  max-width: calc(100vw - 24px) !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 6px !important;
+  box-sizing: border-box !important;
+  overflow: visible !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 999px !important;
+  background: rgba(24, 26, 32, .97) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .38) !important;
+  backdrop-filter: blur(16px) !important;
+}
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item {
+  display: grid !important;
+  place-items: center !important;
+  position: relative !important;
+  flex: none !important;
+  width: 44px !important;
+  min-width: 44px !important;
+  max-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: #848E9C !important;
+  cursor: pointer !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item:nth-child(1),
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item:nth-child(2),
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item:nth-child(3),
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item:nth-child(4) {
+  display: grid !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item.active,
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item.active:hover,
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item.active:focus-visible {
+  color: #F0B90B !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell > nav.floating-navigation > button.floating-nav-item > svg.floating-nav-icon {
+  display: block !important;
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  color: inherit !important;
+  stroke: currentColor !important;
+  fill: none !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell > nav.floating-navigation {
+    grid-template-columns: repeat(4, 44px) !important;
+    width: max-content !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+}
+
+ 
+/* Definitive four-slot mobile dock: use grid, not the previous flex layout.
+   The old grid-template-columns declaration had no effect while display was flex. */
+@media (max-width: 650px) {
+  #root nav.floating-navigation {
+    display: grid !important;
+    grid-template-columns: repeat(4, 44px) !important;
+    grid-auto-flow: column !important;
+    grid-auto-columns: 44px !important;
+    gap: 4px !important;
+    width: 198px !important;
+    min-width: 198px !important;
+    max-width: 198px !important;
+    box-sizing: border-box !important;
+    flex: 0 0 198px !important;
+    overflow: visible !important;
+    justify-content: center !important;
+  }
+  #root nav.floating-navigation > button.floating-nav-item {
+    display: grid !important;
+    place-items: center !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    flex: none !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+  #root nav.floating-navigation > button.floating-nav-item:nth-child(4) {
+    display: grid !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+}
+
+/* Like controls are icon-and-count only; strip legacy hover/liked button fills too. */
+#root .qoin-shell button.explore-social-like,
+#root .qoin-shell button.explore-social-like:hover,
+#root .qoin-shell button.explore-social-like:focus,
+#root .qoin-shell button.explore-social-like:active,
+#root .qoin-shell button.explore-social-like.liked,
+#root .qoin-shell button.archive-like-button,
+#root .qoin-shell button.archive-like-button:hover,
+#root .qoin-shell button.archive-like-button:focus,
+#root .qoin-shell button.archive-like-button:active,
+#root .qoin-shell button.archive-like-button.liked {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline-offset: 2px;
+  padding: 0 !important;
+}
+
+/* Backtest bottom sheet: eliminate remaining legacy white form, result and table surfaces. */
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-fields,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll {
+  background: #0B0E11 !important;
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  color: #EAECEF !important;
+  border-color: #2B3139 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-fields label {
+  color: #B7BDC6 !important;
+  background: transparent !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced input,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced select,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced textarea {
+  color: #EAECEF !important;
+  color-scheme: dark;
+  background: #1E2329 !important;
+  background-color: #1E2329 !important;
+  border: 1px solid #2B3139 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll table,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll thead,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll tbody,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll tr,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll th,
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll td {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #EAECEF !important;
+  border-color: #2B3139 !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll th {
+  background: #181A20 !important;
+  color: #B7BDC6 !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced .disclaimer {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #848E9C !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* The three historical-coverage tiles in the Backtest modal use the dark Funspot palette. */
+#root .qoin-shell .funspot-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div {
+  background: #181A20 !important;
+  background-color: #181A20 !important;
+  background-image: none !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div > span {
+  color: #848E9C !important;
+}
+#root .qoin-shell .funspot-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div > strong {
+  color: #EAECEF !important;
+}
+
+
+/* Structural header layout: title/actions row followed by a full-width search row. */
+#root .qoin-shell > .topbar {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+  padding: 8px 18px 10px !important;
+  box-sizing: border-box !important;
+  position: relative !important;
+}
+#root .qoin-shell > .topbar > .topbar-main-row {
+  display: flex !important;
+  flex: 0 0 42px !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+#root .qoin-shell > .topbar > .topbar-main-row > .brand {
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-self: auto !important;
+  grid-column: auto !important;
+  grid-row: auto !important;
+}
+#root .qoin-shell > .topbar > .topbar-main-row > .topbar-right {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-self: auto !important;
+  grid-column: auto !important;
+  grid-row: auto !important;
+  margin-left: auto !important;
+}
+#root .qoin-shell > .topbar > .header-search-wrap {
+  display: flex !important;
+  flex: 0 0 38px !important;
+  align-self: stretch !important;
+  grid-column: auto !important;
+  grid-row: auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 38px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  align-items: center !important;
+  gap: 9px !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 10px !important;
+  background: #181A20 !important;
+  box-sizing: border-box !important;
+}
+#root .qoin-shell > .topbar > .header-search-wrap .header-search-input {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  font-size: 13px !important;
+}
+#root .qoin-shell > .topbar .topbar-right .avatar {
+  display: grid !important;
+  flex: 0 0 36px !important;
+}
+#root .qoin-shell > .topbar .avatar,
+#root .qoin-shell > .topbar .avatar img {
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  border-radius: 50% !important;
+  object-fit: cover !important;
+  overflow: hidden !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar {
+    gap: 5px !important;
+    padding: calc(env(safe-area-inset-top) + 6px) 14px 8px !important;
+  }
+  #root .qoin-shell > .topbar > .topbar-main-row {
+    flex-basis: 40px !important;
+  }
+  #root .qoin-shell > .topbar > .header-search-wrap {
+    flex-basis: 36px !important;
+    height: 36px !important;
+    border-radius: 10px !important;
+  }
+}
+
+
+/* Final market-feed surface and type contract. */
+#root .qoin-shell .instrument-card,
+#root .qoin-shell .archive-swipe-card,
+#root .qoin-shell .archive-card-face,
+#root .qoin-shell .archive-card-live-face,
+#root .qoin-shell .explore-social-card,
+#root .qoin-shell .explore-compact-card,
+#root .qoin-shell .archive-card-news,
+#root .qoin-shell .archive-card-meta,
+#root .qoin-shell .archive-market-summary,
+#root .qoin-shell .archive-card-footer,
+#root .qoin-shell .explore-social-actions {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .archive-swipe-card *,
+#root .qoin-shell .explore-social-card * {
+  text-transform: none !important;
+}
+#root .qoin-shell .archive-card-live-label,
+#root .qoin-shell .archive-card-live-label:hover,
+#root .qoin-shell .archive-card-live-label:focus,
+#root .qoin-shell .archive-card-live-label:active {
+  text-decoration: none !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .archive-card-news {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 5px !important;
+  padding: 8px 0 !important;
+}
+#root .qoin-shell .archive-card-news p {
+  margin: 0 !important;
+  color: #B7BDC6 !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  line-height: 1.45 !important;
+  text-transform: none !important;
+}
+#root .qoin-shell .archive-card-news-label {
+  color: #848E9C !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+}
+#root .qoin-shell .archive-like-button,
+#root .qoin-shell .archive-like-button:hover,
+#root .qoin-shell .archive-like-button:focus,
+#root .qoin-shell .archive-like-button:active,
+#root .qoin-shell .explore-social-like,
+#root .qoin-shell .explore-social-like:hover,
+#root .qoin-shell .explore-social-like:focus,
+#root .qoin-shell .explore-social-like:active {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  padding: 0 !important;
+  color: #848E9C !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  text-decoration: none !important;
+}
+#root .qoin-shell .archive-like-button.liked,
+#root .qoin-shell .explore-social-like.liked {
+  color: #F0B90B !important;
+  background: transparent !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell .archive-card-news p { font-size: 13px !important; }
+}
+
+
+
+/* Shared Funspot chat-card structure for Archive, Forex, Derivatives and Stocks. */
+#root .qoin-shell .funspot-market-chat-card {
+  display: flex !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  margin: 0 0 10px !important;
+  padding: 12px 0 8px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: var(--fs-text, #EAECEF) !important;
+  line-height: 1.25 !important;
+  cursor: pointer;
+}
+#root .qoin-shell .funspot-market-chat-card:hover,
+#root .qoin-shell .funspot-market-chat-card:focus,
+#root .qoin-shell .funspot-market-chat-card:focus-within,
+#root .qoin-shell .funspot-market-chat-card:active {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  transform: none !important;
+}
+#root .qoin-shell .market-card-content {
+  min-width: 0;
+  padding: 0 12px;
+  pointer-events: none;
+}
+#root .qoin-shell .market-card-meta {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#root .qoin-shell .market-card-identity {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 7px;
+}
+#root .qoin-shell .market-card-avatar {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(240, 185, 11, .10);
+  color: var(--fs-yellow, #F0B90B);
+  font-size: 10px;
+  font-weight: 800;
+}
+#root .qoin-shell .market-card-name {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+#root .qoin-shell .market-card-name strong {
+  overflow: hidden;
+  color: var(--fs-text, #EAECEF);
+  font-size: 14px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#root .qoin-shell .market-card-name small {
+  color: var(--fs-muted, #848E9C);
+  font-size: 9px;
+  line-height: 1.2;
+}
+#root .qoin-shell .market-card-status {
+  flex: 0 0 auto;
+  color: var(--fs-muted, #848E9C);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+#root .qoin-shell .market-card-status.is-live,
+#root .qoin-shell .market-card-status.is-sample {
+  color: var(--fs-yellow, #F0B90B);
+}
+#root .qoin-shell .market-card-secondary {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  margin: 3px 0 0 31px;
+  color: var(--fs-muted, #848E9C);
+  font-size: 11px;
+  line-height: 1.3;
+}
+#root .qoin-shell .market-card-secondary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#root .qoin-shell .market-card-secondary > span + span::before {
+  content: "·";
+  margin-right: 8px;
+  color: rgba(132, 142, 156, .65);
+}
+#root .qoin-shell .market-card-preview {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 8px;
+}
+#root .qoin-shell .market-card-preview-mark {
+  flex: 0 0 auto;
+  padding-top: 1px;
+  color: var(--fs-muted, #848E9C);
+  font-size: 12px;
+}
+#root .qoin-shell .market-card-preview-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+}
+#root .qoin-shell .market-card-preview-label {
+  color: var(--fs-muted, #848E9C);
+  font-size: 10px;
+  font-weight: 700;
+}
+#root .qoin-shell .market-card-preview-copy p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--fs-text-secondary, #B7BDC6);
+  font-size: 13px;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+#root .qoin-shell .market-card-result {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 9px;
+}
+#root .qoin-shell .market-card-result > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+#root .qoin-shell .market-card-data-label {
+  color: var(--fs-muted, #848E9C);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+#root .qoin-shell .market-card-result strong {
+  overflow: hidden;
+  color: var(--fs-text, #EAECEF);
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#root .qoin-shell .market-card-result .market-card-action-value {
+  color: var(--fs-yellow, #F0B90B);
+}
+#root .qoin-shell .market-card-result .market-card-muted {
+  color: var(--fs-muted, #848E9C);
+}
+#root .qoin-shell .market-card-activity {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-top: 8px;
+  color: var(--fs-muted, #848E9C);
+  font-size: 9px;
+  line-height: 1.3;
+}
+#root .qoin-shell .market-card-comment-preview {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+#root .qoin-shell .market-card-comment-mark {
+  flex: 0 0 auto;
+  color: var(--fs-muted, #848E9C);
+  font-size: 16px;
+  line-height: 1;
+}
+#root .qoin-shell .market-card-comment-text {
+  overflow: hidden;
+  color: var(--fs-text-secondary, #B7BDC6);
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#root .qoin-shell .market-card-comment-text strong {
+  color: var(--fs-text, #EAECEF);
+  font-weight: 700;
+}
+#root .qoin-shell .market-card-footer {
+  min-width: 0;
+  margin-top: 10px;
+  padding: 0 12px 0;
+}
+#root .qoin-shell .market-card-footer-top {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#root .qoin-shell .market-card-comment-prompt {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fs-text-secondary, #B7BDC6);
+  font: inherit;
+  font-size: 10px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#root .qoin-shell .market-card-comment-prompt:disabled {
+  opacity: .6;
+  cursor: default;
+}
+#root .qoin-shell .market-card-footer-symbol {
+  flex: 0 0 auto;
+  overflow: hidden;
+  color: var(--fs-muted, #848E9C);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#root .qoin-shell .market-card-actions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 7px;
+}
+#root .qoin-shell .market-card-action {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fs-muted, #848E9C);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+#root .qoin-shell .market-card-action > span {
+  flex: 0 0 auto;
+  color: var(--fs-yellow, #F0B90B);
+  font-size: 15px;
+  line-height: 1;
+}
+#root .qoin-shell .market-card-action small {
+  overflow: hidden;
+  color: inherit;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#root .qoin-shell .market-card-action.is-liked > span {
+  color: var(--fs-red, #F6465D);
+}
+#root .qoin-shell .market-card-action:disabled {
+  opacity: .45;
+  cursor: default;
+}
+#root .qoin-shell .market-card-action:focus-visible,
+#root .qoin-shell .market-card-comment-prompt:focus-visible {
+  outline: 1px solid var(--fs-yellow, #F0B90B);
+  outline-offset: 2px;
+}
+@media (max-width: 520px) {
+  #root .qoin-shell .funspot-market-chat-card {
+    padding-top: 10px !important;
+    padding-bottom: 8px !important;
+  }
+  #root .qoin-shell .market-card-content,
+  #root .qoin-shell .market-card-footer {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+  #root .qoin-shell .market-card-result {
+    gap: 5px;
+  }
+  #root .qoin-shell .market-card-result strong {
+    font-size: 10px;
+  }
+  #root .qoin-shell .market-card-actions {
+    gap: 1px;
+  }
+  #root .qoin-shell .market-card-action {
+    gap: 3px;
+  }
+}
+
+
+/* Homepage search: keep the brand row and WhatsApp-style search field together
+   in a two-row header. The search stays outside the scrolling market lists. */
+.qoin-shell:not(.qoin-mechanics-active) > .topbar {
+  box-sizing: border-box !important;
+  display: flex !important;
+  flex: 0 0 96px !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 0 !important;
+  width: 100% !important;
+  height: 96px !important;
+  min-height: 96px !important;
+  padding: 0 18px 8px !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .topbar .topbar-main-row {
+  display: flex !important;
+  flex: 0 0 48px !important;
+  align-items: center !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .topbar .header-search-wrap {
+  display: flex !important;
+  flex: 0 0 38px !important;
+  align-items: center !important;
+  gap: 9px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 38px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: #181A20 !important;
+  color: #848E9C !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .topbar .header-search-icon {
+  display: grid !important;
+  flex: 0 0 17px !important;
+  width: 17px !important;
+  height: 17px !important;
+  place-items: center !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .topbar .header-search-icon svg {
+  display: block !important;
+  width: 17px !important;
+  height: 17px !important;
+  fill: none !important;
+  stroke: currentColor !important;
+  stroke-width: 1.8 !important;
+  stroke-linecap: round !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .topbar .header-search-input {
+  display: block !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  color: #EAECEF !important;
+  caret-color: #F0B90B !important;
+  color-scheme: dark !important;
+  font: 400 12px/1.2 "DM Sans", sans-serif !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .topbar .header-search-input::placeholder {
+  color: #848E9C !important;
+  opacity: 1 !important;
+}
+@media (max-width: 650px) {
+  .qoin-shell:not(.qoin-mechanics-active) > .topbar {
+    flex-basis: 94px !important;
+    height: 94px !important;
+    min-height: 94px !important;
+    padding: 0 14px 8px !important;
+  }
+  .qoin-shell:not(.qoin-mechanics-active) > .topbar .topbar-main-row {
+    flex-basis: 46px !important;
+    height: 46px !important;
+  }
+  .qoin-shell:not(.qoin-mechanics-active) > .topbar .header-search-wrap {
+    flex-basis: 38px !important;
+    height: 38px !important;
+  }
+  .qoin-shell:not(.qoin-mechanics-active) > .topbar .topbar-right {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    min-width: max-content !important;
+    margin-left: auto !important;
+    gap: 6px !important;
+  }
+  .qoin-shell:not(.qoin-mechanics-active) > .topbar .topbar-right .avatar {
+    display: grid !important;
+    flex: 0 0 32px !important;
+    width: 32px !important;
+    height: 32px !important;
+  }
+}
+
+
+/* Phone web only: hide the app header and floating dock while scrolling,
+   then restore both after the feed has been idle. Desktop chrome is unchanged. */
+@media (max-width: 650px) {
+  #root .qoin-shell > .topbar,
+  #root .qoin-shell > nav.floating-navigation {
+    transition: opacity 180ms ease, transform 180ms ease !important;
+    will-change: opacity, transform;
+  }
+  #root .qoin-shell > .topbar.home-chrome-hidden {
+    opacity: 0 !important;
+    transform: translate3d(0, -110%, 0) !important;
+    pointer-events: none !important;
+  }
+  #root .qoin-shell > nav.floating-navigation.home-chrome-hidden {
+    opacity: 0 !important;
+    transform: translate3d(-50%, 90px, 0) !important;
+    pointer-events: none !important;
+  }
+}
+
+
+/* Backtest sheet: one uninterrupted canvas, with no dividers or nested surfaces. */
+#root .qoin-shell .funspot-history-sheet,
+#root .qoin-shell .funspot-history-sheet :where(*) {
+  background-color: #0B0E11 !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet {
+  background: #0B0E11 !important;
+  color: #EAECEF !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(hr, .divider, .separator, [role="separator"]) {
+  display: none !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(*):not(svg):not(path) {
+  border-color: transparent !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(button) {
+  background: transparent !important;
+  color: #F0B90B !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(input, select, textarea):not(svg):not(path) {
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 40px !important;
+  padding: 9px 10px !important;
+  background: #181A20 !important;
+  background-color: #181A20 !important;
+  color: #EAECEF !important;
+  color-scheme: dark !important;
+  accent-color: #F0B90B !important;
+  border: 1px solid #2B3139 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  font: inherit !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(input[type="date"], input[type="time"], input[type="datetime-local"], input[type="datetime"]):not(svg):not(path) {
+  color: #EAECEF !important;
+  background: #181A20 !important;
+  color-scheme: dark !important;
+  -webkit-appearance: auto !important;
+  appearance: auto !important;
+}
+#root .qoin-shell .funspot-history-sheet input::-webkit-calendar-picker-indicator {
+  opacity: .85 !important;
+  filter: invert(82%) sepia(17%) saturate(1162%) hue-rotate(3deg) brightness(104%) contrast(101%) !important;
+  cursor: pointer !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(input, select, textarea):not(svg):not(path):focus {
+  outline: 0 !important;
+  border-color: #F0B90B !important;
+  background: #181A20 !important;
+  box-shadow: 0 0 0 2px rgba(240,185,11,.12) !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(input, select, textarea)::placeholder {
+  color: #848E9C !important;
+  opacity: 1 !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced > button.primary-button {
+  min-height: 42px !important;
+  padding: 10px 14px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+  font-weight: 800 !important;
+}
+#root .qoin-shell .funspot-history-sheet .backtest-state-paced > button.primary-button:disabled {
+  opacity: .55 !important;
+  cursor: not-allowed !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(button) {
+  color: #F0B90B !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(input, select, textarea)::placeholder {
+  color: #848E9C !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(table, thead, tbody, tr, th, td) {
+  background: #0B0E11 !important;
+  border: 0 !important;
+}
+#root .qoin-shell .funspot-history-sheet :where(*::before, *::after) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  content: none !important;
+}
+
+/* Mobile homepage feed runs to the viewport edge; the dock floats above it
+   instead of reserving a blank navigation-sized block in the document flow. */
+@media (max-width: 650px) {
+  #root .qoin-shell .qoin-home-slide {
+    padding-bottom: 12px !important;
+    scroll-padding-bottom: 12px !important;
+  }
+  #root .qoin-shell > nav.floating-navigation {
+    position: fixed !important;
+    left: 50% !important;
+    right: auto !important;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px) !important;
+    z-index: 1000 !important;
+    margin: 0 !important;
+  }
+  #root .qoin-shell > nav.floating-navigation.home-chrome-visible {
+    transform: translate3d(-50%, 0, 0) !important;
+  }
+  #root .qoin-shell > nav.floating-navigation.home-chrome-hidden {
+    transform: translate3d(-50%, 90px, 0) !important;
+  }
+}
+
+/* The home feed lives inside .qoin-workspace, not as a direct shell child.
+   Give that wrapper the exact remaining viewport after the two-row header. */
+.qoin-shell:not(.qoin-mechanics-active) > .qoin-workspace:has(> .qoin-home-lists) {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .qoin-workspace:has(> .qoin-home-lists) > .qoin-home-lists {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .qoin-workspace > .qoin-home-lists > .qoin-home-carousel {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+}
+.qoin-shell:not(.qoin-mechanics-active) > .qoin-workspace > .qoin-home-lists .qoin-home-slide {
+  height: 100% !important;
+  min-height: 0 !important;
+}
+/* Exact mobile bottom-edge contract: no feed padding and no dock gutter
+   beyond the device's actual safe-area inset. */
+@media (max-width: 650px) {
+  #root .qoin-shell .qoin-home-slide {
+    padding-bottom: 0 !important;
+    scroll-padding-bottom: 0 !important;
+  }
+  #root .qoin-shell > nav.floating-navigation {
+    bottom: env(safe-area-inset-bottom, 0px) !important;
+  }
+}
+
+
+/* Final modal contract: every overlay uses the same dark surface and 20px top corners. */
+#root .qoin-shell :is(.funspot-history-sheet,.auth-dialog.qoin-google-auth,.qoin-vector-modal,.qoin-chart-sheet,.qoin-comments-surface,.qoin-mechanics-sheet,.qoin-mechanics-info-sheet) {
+  border-radius: 20px !important;
+}
+@media (max-width: 650px) {
+  #root .qoin-shell :is(.funspot-history-sheet,.auth-dialog.qoin-google-auth,.qoin-vector-modal,.qoin-chart-sheet,.qoin-comments-surface,.qoin-mechanics-sheet,.qoin-mechanics-info-sheet) {
+    border-radius: 20px 20px 0 0 !important;
+  }
+}
