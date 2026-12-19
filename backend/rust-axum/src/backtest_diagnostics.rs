@@ -113,7 +113,7 @@ fn matched_holding_time_ms(fills:&[crate::backtest::ReplayFill])->Option<f64>{
  use std::collections::VecDeque;
  let mut longs=VecDeque::<(f64,i64)>::new();
  let mut shorts=VecDeque::<(f64,i64)>::new();
- let mut durations=Vec::new();
+ let mut weighted_duration=0.0f64;let mut matched_quantity=0.0f64;
  let mut ordered=fills.iter().collect::<Vec<_>>();
  ordered.sort_by_key(|fill|fill.ts_ms);
  for fill in ordered{
@@ -127,7 +127,7 @@ fn matched_holding_time_ms(fills:&[crate::backtest::ReplayFill])->Option<f64>{
     while remaining>f64::EPSILON{
      let Some((quantity,opened))=queue.pop_front() else{break};
      let matched=quantity.min(remaining);
-     if fill.ts_ms>=opened{durations.push((fill.ts_ms-opened) as f64*matched);}
+     if fill.ts_ms>=opened{weighted_duration+=(fill.ts_ms-opened) as f64*matched;matched_quantity+=matched;}
      if quantity>matched+f64::EPSILON{queue.push_front((quantity-matched,opened));}
      remaining-=matched;
     }
@@ -135,9 +135,7 @@ fn matched_holding_time_ms(fills:&[crate::backtest::ReplayFill])->Option<f64>{
    _=>{}
   }
  }
- let weight: f64=durations.iter().sum::<f64>();
- let quantity: f64=durations.iter().map(|_|1.0).sum();
- (quantity>0.0).then_some(weight/quantity)
+ (matched_quantity>0.0).then_some(weighted_duration/matched_quantity)
 }
 
 /// Calibration uses only engine probabilities and labels persisted on the
