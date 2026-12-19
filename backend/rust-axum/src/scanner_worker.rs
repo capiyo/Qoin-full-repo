@@ -325,7 +325,11 @@ async fn scanner_lease_is_owned(
         .map_err(|error| error.to_string())
 }
 
-pub(crate) async fn record_state_paced_execution(
+pub(crate) fn scanner_decision_record_filter(decision_id: &str) -> Document {
+    doc! { "decision_id": decision_id }
+}
+
+async fn record_state_paced_execution(
     state: &AppState,
     owner_uid: &str,
     decision_id: &str,
@@ -408,10 +412,11 @@ pub(crate) async fn record_state_paced_execution(
         }
     };
     let decisions = &state.state_paced_decisions;
-    if let Err(error) = decisions.update_one(doc! {
-        "owner_uid": owner_uid,
-        "decision_id": decision_id
-    }, update, None).await {
+    if let Err(error) = decisions.update_one(
+        scanner_decision_record_filter(decision_id),
+        update,
+        None,
+    ).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, decision_id=%decision_id,
             broker_id=%broker_id, account_id=%account_id,
             "state-paced decision execution record could not be updated");
@@ -2376,6 +2381,15 @@ mod bounded_scanner_worker_tests {
 
 #[cfg(test)]
 mod scanner_live_dispatch_gate_tests {
+    use super::*;
+
+    #[test]
+    fn all_owner_scanners_append_attempts_to_the_same_decision_record() {
+        let filter = scanner_decision_record_filter("decision-42");
+        assert_eq!(filter.get_str("decision_id").unwrap(), "decision-42");
+        assert!(filter.get_str("owner_uid").is_err());
+    }
+
     use super::*;
 
     #[test]
