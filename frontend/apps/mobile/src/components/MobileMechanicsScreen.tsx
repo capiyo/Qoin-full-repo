@@ -234,7 +234,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
 const styles=StyleSheet.create({
   screen:{flex:1,backgroundColor:"transparent",paddingTop:0,borderWidth:0,borderColor:"transparent"},
   measurementsScroll:{maxHeight:196,flexGrow:0,marginHorizontal:14,marginBottom:8},
-  temporalPanel:{marginBottom:10,paddingHorizontal:2,paddingVertical:8,gap:8,borderBottomWidth:1,borderBottomColor:"rgba(255,255,255,0.08)"},
+  temporalPanel:{marginBottom:10,paddingHorizontal:2,paddingVertical:8,gap:8,borderWidth:0,backgroundColor:"transparent"},
   temporalHeading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
   temporalTitle:{color:"#EAECEF",fontSize:10,fontWeight:"800"},
   temporalStatus:{color:"#F0B90B",fontSize:8,fontWeight:"700",textTransform:"capitalize"},
