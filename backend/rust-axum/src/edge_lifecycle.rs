@@ -167,13 +167,19 @@ impl EdgeLifecycleState {
             self.first_deterioration_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
             self.decay_progression = ((self.maximum_strength - strength) / self.maximum_strength).clamp(0.0, 1.0);
         }
+        let scale_confidence = self.scales.iter().map(|scale| scale.confidence).fold(0.0_f64, f64::max);
         let next = if self.decay_progression >= 0.85 {
             self.expired_at_ms = Some(snapshot.event_time_cutoff_ms);
             "EXPIRED"
-        } else if decision.temporal.decision_eligible && matches!(decision.action.as_str(), "buy" | "sell") {
+        } else if decision.temporal.decision_eligible
+            && matches!(decision.action.as_str(), "buy" | "sell")
+            && self.lifecycle_status == "VALIDATED" {
             self.decision_eligible_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
-            self.validated_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
             "DECISION_ELIGIBLE"
+        } else if self.maturity >= 0.75 && scale_confidence >= 0.45 {
+            self.first_mature_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
+            self.validated_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
+            "VALIDATED"
         } else if self.maturity >= 0.55 {
             self.first_mature_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
             "MATURING"
