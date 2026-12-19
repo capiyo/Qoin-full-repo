@@ -9,7 +9,7 @@ import {
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
-import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, type QoinDecisionExecutionAttempt, type Candle } from "@qoin/core";
+import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type Candle } from "@qoin/core";
 import { CandleChart } from "./CandleChart";
 import { OrderTicket } from "./OrderTicket";
 
@@ -187,8 +187,8 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     </View>
     <View style={{paddingHorizontal:16,paddingVertical:8,gap:4}}>
       <Text style={{color:"#F0B90B",fontSize:11,fontWeight:"800"}}>{historicalReplay?"SIMULATED EXECUTION":"EXECUTION OUTCOME"}</Text>
-      {historicalReplay ? <Text style={{color:"#EAECEF",fontSize:11}}>{replayExecution ? (replayExecution.skip_reason?"Skipped: "+replayExecution.skip_reason:(replayExecution.status??"Simulated"))+(replayExecution.fill_quantity!=null&&replayExecution.fill_price!=null?" · "+replayExecution.fill_quantity+" @ "+replayExecution.fill_price:"")+(replayExecution.realized_pnl!=null?" · PnL "+replayExecution.realized_pnl:"")+(replayExecution.fees!=null?" · Fees "+replayExecution.fees+(replayExecution.fees_currency?" "+replayExecution.fees_currency:""):"") : "No simulated fill recorded for this replay decision."}</Text>
-      : executionAttempts.length ? executionAttempts.map((attempt,index)=><Text key={attempt.client_order_id??attempt.account_id??String(index)} style={{color:"#EAECEF",fontSize:11}}>{(attempt.provider??"Provider")+(attempt.account_id?" · "+attempt.account_id:"")+" · "+(attempt.skip_reason?"Skipped: "+attempt.skip_reason:(attempt.status??"unknown").replaceAll("_"," "))+(attempt.fill_quantity&&attempt.fill_price?" · "+attempt.fill_quantity+" @ "+attempt.fill_price:"")+(attempt.realized_pnl!=null?" · PnL "+attempt.realized_pnl:"")}</Text>)
+      {historicalReplay ? <Text style={{color:"#EAECEF",fontSize:11}}>{formatReplayExecutionOutcome(replayExecution)}</Text>
+      : executionAttempts.length ? <Text style={{color:"#EAECEF",fontSize:11}}>{formatDecisionExecutionOutcome(executionAttempts)}</Text>
       : <Text style={{color:"#848E9C",fontSize:11}}>{visibleDecision?.decision_id?"No execution attempt recorded.":"Decision identity unavailable."}</Text>}
     </View>
     <ScrollView style={styles.measurementsScroll} contentContainerStyle={styles.measurementsContent} showsVerticalScrollIndicator={false}>
