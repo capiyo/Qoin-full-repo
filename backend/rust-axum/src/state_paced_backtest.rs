@@ -1331,6 +1331,43 @@ fn persisted_engine_vector(
     }))
 }
 
+#[cfg(test)]
+mod engine_output_record_tests {
+    use super::{persisted_engine_vector, uncalibrated_pressure_share};
+
+    #[test]
+    fn pressure_share_uses_engine_unsigned_counts_and_zero_fallback() {
+        let output = serde_json::json!({"buy_pressure": 3u64, "sell_pressure": 1u64});
+        let (buy, sell) = uncalibrated_pressure_share(Some(&output));
+        assert_eq!(buy, Some(0.75));
+        assert_eq!(sell, Some(0.25));
+
+        let zero = serde_json::json!({"buy_pressure": 0u64, "sell_pressure": 0u64});
+        assert_eq!(uncalibrated_pressure_share(Some(&zero)), (Some(0.5), Some(0.5)));
+    }
+
+    #[test]
+    fn pressure_share_is_absent_when_engine_does_not_emit_both_counts() {
+        let output = serde_json::json!({"buy_pressure": 3u64});
+        assert_eq!(uncalibrated_pressure_share(Some(&output)), (None, None));
+    }
+
+    #[test]
+    fn vector_record_preserves_only_the_engine_emitted_variables() {
+        let output = serde_json::json!({
+            "feature_names": ["flow", "spread", "volatility"],
+            "feature_values": [0.2, null, 0.8],
+            "availability": [true, false, true]
+        });
+        let record = persisted_engine_vector(Some(&output), "feature_values").unwrap();
+        assert_eq!(record["variable_count"], 3);
+        assert_eq!(record["variables"][0]["name"], "flow");
+        assert_eq!(record["variables"][1]["name"], "spread");
+        assert_eq!(record["variables"][1]["available"], false);
+        assert_eq!(record["variables"][2]["value"], 0.8);
+    }
+}
+
 /// Processes the source strictly in event-time order. At a boundary, the
 /// current boundary event is the decision-time live observation; it is not
 /// added to the completed window's accumulator. It is added to the new window
