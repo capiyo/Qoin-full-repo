@@ -1204,6 +1204,10 @@ pub(crate) async fn get_algorithm_decision(
     (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"selected algorithm is not executable"})))
 }
 
+fn decision_execution_attempt_filter(owner_uid: &str, decision_id: &str) -> Document {
+    doc! { "owner_uid": owner_uid, "decision_id": decision_id }
+}
+
 fn decision_execution_attempt_view(attempt: &Document) -> serde_json::Value {
     let string = |key: &str| attempt.get_str(key).ok().map(str::to_owned);
     let timestamp = |key: &str| attempt.get_i64(key).ok();
@@ -1240,7 +1244,7 @@ pub(crate) async fn get_decision_execution_attempts(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"valid decision_id is required"})));
     }
     let record = match s.state_paced_decisions.find_one(
-        doc! {"owner_uid": &owner_uid, "decision_id": &decision_id},
+        decision_execution_attempt_filter(&owner_uid, &decision_id),
         Some(FindOneOptions::builder().projection(doc! {"_id":0,"execution_attempts":1}).build())
     ).await {
         Ok(Some(record)) => record,
@@ -1270,6 +1274,13 @@ pub(crate) async fn get_decision_execution_attempts(
 mod decision_execution_attempt_view_tests {
     use super::decision_execution_attempt_view;
     use mongodb::bson::doc;
+
+    #[test]
+    fn execution_attempt_query_is_bound_to_owner_and_decision() {
+        let filter = super::decision_execution_attempt_filter("owner-a", "decision-1");
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+        assert_eq!(filter.get_str("decision_id").unwrap(), "decision-1");
+    }
 
     #[test]
     fn execution_attempt_projection_exposes_economics_but_never_credentials() {
