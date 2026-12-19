@@ -57,7 +57,7 @@ The existing adapter already implements signed account, instrument, quote, order
 
 ## Item 7 — Execution audit trail progress
 
-The worker-side decision attempt recorder now captures per-account dispatch status/skip reason, deterministic client order ID, broker order ID, fill price and quantity, fees, fee currency, dispatch/acknowledgement/fill timestamps, and realized PnL when present in the reconciliation payload. The dispatch core invokes this recorder after the broker execution handler and treats recorder failures as non-fatal. The worker no longer writes a duplicate post-dispatch attempt. The remaining completion proof is the later reconciliation path updating the original decision's account-specific attempt with realized PnL after fills are reconciled; this item remains unchecked.
+The worker-side decision attempt recorder captures per-account dispatch status/skip reason, deterministic client order ID, broker order ID, fill price and quantity, fees, fee currency, dispatch/acknowledgement/fill timestamps, and realized PnL when present in the reconciliation payload. The dispatch core invokes this recorder after the broker execution handler and treats recorder failures as non-fatal. Reconciliation appends the durable execution-report data, including realized PnL when the adapter supplies it. The recorder writes through `AppState.state_paced_decisions`, the same authoritative collection used by dispatch. Item 7 remains unchecked because planned Exness and Alpaca adapters do not yet provide the complete execution reports and authoritative realized economics required for full provider coverage.
 
 ## Item 8 — Live panel status UI completed
 
