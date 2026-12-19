@@ -1531,6 +1531,9 @@ pub(crate) async fn run(){
     let exness_adapter = crate::providers::exness::broker_adapter::ExnessBrokerAdapter::new(db.clone());
     broker_registry.register(Arc::new(exness_adapter))
         .expect("Exness adapter registration must be unique");
+    let alpaca_adapter = crate::providers::alpaca::broker_adapter::AlpacaBrokerAdapter::new(db.clone());
+    broker_registry.register(Arc::new(alpaca_adapter))
+        .expect("Alpaca adapter registration must be unique");
     if crate::providers::is_configured("ig", &broker_environment) {
         broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
             db.clone(), http_client.clone()
