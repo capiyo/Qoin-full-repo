@@ -1041,6 +1041,7 @@ fn decision_from_boundary(
     adaptive_schema: Option<&crate::adaptive_mechanics::AdaptiveVariableSchema>,
     mut adaptive_relationships: Option<&mut AdaptiveRelationshipState>,
     adaptive_config: &AdaptiveMechanicsConfig,
+    mut edge_lifecycle: Option<&mut crate::edge_lifecycle::EdgeLifecycleState>,
 ) -> Result<StatePacedBacktestDecision, String> {
     let (buy_pressure, sell_pressure) = ring_directional_pressure(ring);
     let (buy_probability, sell_probability) = uncalibrated_pressure_share(buy_pressure, sell_pressure);
@@ -1075,6 +1076,12 @@ fn decision_from_boundary(
                     .map_err(|error| {
                         format!("adaptive backtest vector evaluation failed: {error}")
                     })?;
+            let previous_edge = edge_lifecycle.as_deref().cloned();
+            let next_edge = crate::edge_lifecycle::advance_edge(
+                previous_edge, &snapshot, &decision, adaptive_config.minimum_coverage,
+            ).map_err(|error| format!("adaptive backtest edge lifecycle failed: {error}"))?;
+            let edge_eligible = next_edge.execution_eligible(event.ts_ms);
+            if let Some(slot) = edge_lifecycle.as_deref_mut() { *slot = next_edge.clone(); }
             // Decision first, observation second: a window can never train its own signal.
             // Empty windows remain neutral but do not advance the learner's history.
             if !snapshot.variables.is_empty() {
@@ -1084,10 +1091,17 @@ fn decision_from_boundary(
                         format!("adaptive backtest learning update failed: {error}")
                     })?;
             }
-            Some(
-                serde_json::to_value(decision)
-                    .map_err(|error| format!("adaptive decision serialization failed: {error}"))?,
-            )
+            let mut decision_value = serde_json::to_value(decision)
+                .map_err(|error| format!("adaptive decision serialization failed: {error}"))?;
+            decision_value["edge_lifecycle"] = serde_json::to_value(&next_edge)
+                .map_err(|error| format!("edge lifecycle serialization failed: {error}"))?;
+            decision_value["edge_execution_eligible"] = serde_json::Value::Bool(edge_eligible);
+            if !edge_eligible {
+                decision_value["action"] = serde_json::Value::String("neutral".into());
+                decision_value["reason"] = serde_json::Value::String(
+                    "edge lifecycle has not independently established decision eligibility".into());
+            }
+            Some(decision_value)
         }
         _ => None,
     };
@@ -1514,6 +1528,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         .map(AdaptiveRelationshipState::new)
         .transpose()
         .map_err(|error| format!("adaptive learner initialization failed: {error}"))?;
+    let mut adaptive_edge_lifecycle: Option<crate::edge_lifecycle::EdgeLifecycleState> = None;
     let adaptive_config = AdaptiveMechanicsConfig {
         learning_only_ms: 0, // provider-backed adaptive readiness is evidence-driven
         learned_weight: config.learned_weight,
@@ -1677,6 +1692,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 adaptive_schema.as_ref(),
                 adaptive_relationships.as_mut(),
                 &adaptive_config,
+                adaptive_edge_lifecycle.as_mut(),
             )?;
             decisions.push(decision);
         }
