@@ -4,15 +4,15 @@ import App from "./App";
 import { WebQoinQueryProvider } from "../../../packages/cache/src/WebQueryProvider";
 import { webQoinPersister } from "../../../packages/cache/src/persistence/webPersister";
 import "./styles.css";
-import "./funspot-parity.css";
+import "./qoin-parity.css";
 import "./qoin-clean-home.css";
-import "./qoin-funspot-surfaces.css";
+import "./qoin-surfaces.css";
 import "./qoin-fade-surfaces.css";
 import "./qoin-olympiad.css";
 import "./binance-midnight.css";
 import "./transparent-page-cards.css";
-import "./funspot-no-card-surfaces.css";
-import "./funspot-theme-contract.css";
+import "./qoin-no-card-surfaces.css";
+import "./qoin-theme-contract.css";
 // Keep the desktop spacing overrides last so they win over the older layout stylesheets.
 import "./desktop-tight-margins.css";
 
