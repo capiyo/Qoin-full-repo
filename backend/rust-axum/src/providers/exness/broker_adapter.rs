@@ -229,6 +229,9 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         }
         let client = self.client(owner_uid, account_id).await?;
         let account = client.get_account_details().await.map_err(ContractError::Broker)?;
+        if Self::text(Self::data(&account), &["account_id","id"]).as_deref()!=Some(account_id) {
+            return Err(ContractError::InvalidAccount("Exness account snapshot identity does not match the owner-linked account".into()));
+        }
         let account_status = Self::text(Self::data(&account), &["account_status", "status"]).unwrap_or_default();
         if !matches!(account_status.to_ascii_lowercase().as_str(), "active" | "enabled" | "open") {
             return Err(ContractError::InvalidAccount("Exness account is not in an active trading state".into()));
