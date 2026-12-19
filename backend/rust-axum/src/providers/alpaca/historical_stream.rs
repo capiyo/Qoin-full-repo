@@ -277,19 +277,77 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     let latency_ms = request.latency_ms.unwrap_or(0);
     let max_participation_rate = request.max_participation_rate.unwrap_or(0.10);
     let market_impact_bps = request.market_impact_bps.unwrap_or(5.0);
-    let execution = match crate::backtest_execution::replay_with_state_paced_decisions(
-        replay_events, &result.decisions, DEFAULT_MODEL_VERSION,
-        initial_capital, fee_bps, slippage_bps, latency_ms,
-        max_participation_rate, market_impact_bps,
+    if canonical.quote_currency != "USD" || canonical.settlement_currency != "USD" {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"Alpaca Decimal execution currently requires USD-quoted instruments; no unobserved FX conversion is inferred"
+        })));
+    }
+    let instrument = crate::broker_contract::InstrumentSpec {
+        instrument_id: canonical.instrument_id.clone(),
+        broker_id: "alpaca".into(),
+        venue_id: canonical.venue_id.clone(),
+        broker_symbol: canonical.native_symbol.clone(),
+        asset_class: crate::broker_contract::AssetClass::Equity,
+        base_currency: canonical.base_currency.clone(),
+        quote_currency: canonical.quote_currency.clone(),
+        settlement_currency: canonical.settlement_currency.clone(),
+        quantity_unit: crate::broker_contract::QuantityUnit::Shares,
+        contract_multiplier: canonical.contract_multiplier,
+        tick_size: canonical.tick_size,
+        quantity_step: canonical.quantity_step,
+        minimum_quantity: canonical.quantity_step,
+        minimum_notional: None,
+        price_currency_to_account_rate: rust_decimal::Decimal::ONE,
+        conversion_rate_observed_at_ms: request.to_ms,
+    };
+    let decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
+        .map_err(|_| "execution assumption cannot be represented as Decimal".to_owned());
+    let taker_fee = match decimal(fee_bps) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let combined_slippage = match decimal(slippage_bps + market_impact_bps) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let participation = match decimal(max_participation_rate) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let assumptions = crate::backtest_execution::ExecutionAssumptions {
+        maker_fee_bps: taker_fee,
+        taker_fee_bps: taker_fee,
+        spread_bps: rust_decimal::Decimal::ZERO,
+        slippage_bps: combined_slippage,
+        latency_ms,
+        max_participation: participation,
+        leverage: rust_decimal::Decimal::ONE,
+        maintenance_margin_rate: rust_decimal::Decimal::new(25, 2),
+        stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
+        contract_model: crate::backtest_execution::ExecutionContractModel::Equity,
+        remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
+        allow_fractional_equity_shares: true,
+        account_currency: "USD".into(),
+        calendar_id: "NYSE America/New_York 2015-2035 regular sessions".into(),
+    };
+    let initial_equity = match decimal(initial_capital) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
+        replay_events, &result.decisions, DEFAULT_MODEL_VERSION, &instrument, assumptions,
+        initial_equity, false, calendar::is_regular_session_bar_close,
     ) {
         Ok(value) => value,
         Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
     if let Some(run_config) = result.run.config.as_object_mut() {
         run_config.insert("execution_assumptions".into(), serde_json::json!({
-            "initial_capital":initial_capital, "fee_bps":fee_bps, "slippage_bps":slippage_bps,
+            "initial_capital":initial_capital, "fee_bps":fee_bps, "spread_bps":0.0,
+            "slippage_bps":slippage_bps, "market_impact_bps":market_impact_bps,
+            "simulator_slippage_bps":slippage_bps + market_impact_bps,
             "latency_ms":latency_ms, "max_participation_rate":max_participation_rate,
-            "market_impact_bps":market_impact_bps,
+            "instrument_spec":instrument, "shared_decimal_assumptions":execution.assumptions,
             "market_data":"five-minute OHLCV close observations; no aggressor side, bid/ask, order-book depth, or intrabar path is available",
             "liquidity_assumption":"reported bar volume is used only as a participation-cap proxy",
             "live_orders_submitted":false
