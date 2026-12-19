@@ -61,3 +61,27 @@ Additional live-history/UI integration: `1abf05d26fc9505d5008bd42383c13cad84687a
 
 
 Mobile Mechanics presentation was added in `9c00cf6278a8420d7b22b17c03c514764f93526a` and kept on the page background without introducing a new card surface in `84d915b538f658086685c50241c7307316060179`; web temporal panel styling was likewise aligned to the existing page background in `6e074c0905a1e1bc47e70a366df0e0be07ea8a0e`. Documentation updated in `e08aed83f833929d4d92eb8b559290e8bcc50654`. End-to-end tests and repository validation remain outstanding.
+
+
+
+## Edge lifecycle and self-adaptive temporal calibration — implementation status
+
+Direct-to-master implementation commits include:
+- `b8cc8a495df64c32309c5b75a0293919903ccf06`: edge lifecycle state, stable identity, generation, independent scale learner primitives and deterministic unit fixtures.
+- `32fcb21ddc175e3ac11f69c105566532e38750fc`: register lifecycle module.
+- `17b735924594b3fd07295ffbe6e9a34c923b65a1`: live state recovery, lifecycle decision gate and Mongo checkpoint/event persistence.
+- `61438633d3e2a514b09dab862c345db41015e13d`: chronological backtest lifecycle replay using the same transition function.
+- `57a0d26a1644b127aa5b6fb927d1ed1b0c635e6a`, `8d6ec5936012315f6657257271eda880bad56c2e`, `67ac17665021c087d0e4b0edc5e92f0a9d6f688c`, `67b7f7d486d5104498915facd981e2c625a17edd`, `979987ba53c74c51e008c00405b7f3055a6f69ef`, `831f33fdf6b144da3de955d9f7cb5f91579edbce`: preserve identity through neutral observations, ordered lifecycle transitions, superseded-edge invalidation, stable relationship/vector identity and originating temporal scale.
+- `66627b071678ddbb38b388b1102e97827d8ea3cf`, `4666a51cab4545f0f0ae0b20ab52ef6ee60cecfc`, `efeddba3ecffa30c4c1d7508824408920fb058a0`, `a2cdf7a1189123116cde934e4cf708b19bf7d6ff`, `2f6166d6ae775446b0d395e45082e63fd4b71eb0`: persist compact per-window edge observations, lifecycle transitions and MongoDB indexes.
+- `e0747764b3bea2eee9c166899b543ce2b25f229f`, `1d8127e41b9c9f744158a87bbc1c128e6998cf68`, `bb72e7d56a97249d563e9016fabf1d810ede92eb`, `7c95bc73f9d69653b61f318263c35fc45feaa6e8`, `aa369f402db22f6551f64e2e7bf6dcc1b4f5944c`, `f377a2eec5e6b0aeab31062bd275bc5816457517`, `605c5767669070ddb42e0f51f2bbb30434f6a2ef`: instrument-local chronological terminal-edge calibration, maturity/lifetime estimates and timing-outcome feedback into horizons; backtest carries calibration across data-gap learner resets.
+- `77e6c191daa8d7b47bb5e7c9e3d39e3606ed990e`, `d97b17534ff777deed59b1a41e903f99d2390748`, `584efbf045773ceae5e50ae4a5265be0551e6517`: authenticated temporal API includes edge lifecycle and history/calibration data.
+- `b754704bd051aca203067979ee0c0a6c6880d0c0`, `73d6c6fa3a6d3ac8140f1ce4dfb777145b675b27`, `b43f5c609be39291f9e37df5abdc62c80c821835`, `b6e6aa8006c2973decbf65c52fc1ba6f1a6639f6`, `ab95701098e5af53f8182f8207a2e2cb3890c9e2`: frontend contracts for lifecycle, independent scale learners, history and calibration.
+- `4c3184e03529244433c215afa5b8838bf38d63da`, `6805a7825945a00b7551e2e88adce79594512980`, `3d4472e7a4ee98dbe4df1b37f2425a90a7c9d356`, `0e2c44528552cc36ef5116e0b3f5e20b4e988b3b`, `c5a0964ca04169ad0c1b5751843c2ee7f0fd3462`, `f646c954b8a50df61bb668928a236b67485ccfd6`, `ef6eacf13d91aecb06a133bcdd3b95419bcb7fa7`, `da957438bc9f702d815e78ac8afb9a340bdcbb9e`, `dc52285c0ec9dd1e027e4b919a77e29053f67d9d`, `2eb8337c843350d851a91cbd63a520372749b719`: web and mobile lifecycle, scale disagreement and calibration displays.
+- `5567461131d261601adea7295ae2b4e7e9c81c65`: corrected an existing malformed scanner helper declaration discovered by the Axum integration build.
+- `b42c77968bdb870e6e35d2b512d8abc172684107`: architecture/status documentation.
+
+Source inspection confirms that the same lifecycle transition function is used by live and provider-backed backtest. MongoDB persists the current lifecycle checkpoint, per-window scale observations, terminal timing labels and idempotent transition events. Early/expired decisions fail closed at the live signal boundary.
+
+**Status: in progress — do not mark complete.** Current timing labels are lifecycle timing outcomes, not profitability/PnL labels. Cross-instrument calibration, per-scale outcome calibration, complete end-to-end restart/concurrency/authorization tests, and latest full validation remain open. No passing CI result is claimed yet.
+
+CI evidence at this update: the Rust workspace formatting check previously failed on formatting differences in `state_paced_backtest.rs`; a separate Axum integration build exposed a pre-existing malformed scanner helper delimiter, corrected in `5567461131d261601adea7295ae2b4e7e9c81c65`. New engine, mobile and integration workflows have been queued; their latest results must be inspected before completion is claimed.
