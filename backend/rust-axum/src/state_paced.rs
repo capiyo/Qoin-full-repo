@@ -15,7 +15,7 @@ pub const DEFAULT_WINDOW_MS: i64 = 5 * 60 * 1_000;
 pub const DEFAULT_RING_CAPACITY: usize = 12;
 pub const DEFAULT_MIN_OBSERVATIONS: u64 = 30;
 pub const DEFAULT_MIN_VALID_WINDOWS: usize = 8;
-pub const DEFAULT_LEARNING_ONLY_MS: i64 = 60 * 60 * 1_000;
+pub const DEFAULT_LEARNING_ONLY_MS: i64 = 0;
 pub const DEFAULT_CHECKPOINT_TTL_SECONDS: u64 = 24 * 60 * 60;
 pub const DEFAULT_BACKTEST_RETENTION: usize = 100;
 pub const DEFAULT_MODEL_VERSION: &str = "qoin-state-paced-v1";
@@ -506,8 +506,9 @@ impl StatePacedConfig {
             "QOIN_STATE_PACED_DECAY_HALF_LIFE_WINDOWS",
             config.decay_half_life_windows,
         )?;
-        config.learning_only_ms =
-            integer("QOIN_STATE_PACED_LEARNING_ONLY_MS", config.learning_only_ms)?;
+        // Legacy compatibility field only. Adaptive readiness is computed from
+        // completed causal observations, never a configured wall-clock delay.
+        config.learning_only_ms = 0;
         // State-paced V1 weights are independent of the adaptive V2 learner's
         // influence settings and must never inherit its environment variables.
         config.learned_weight = float("QOIN_STATE_PACED_LEARNED_WEIGHT", config.learned_weight)?;
