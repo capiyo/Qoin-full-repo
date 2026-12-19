@@ -511,7 +511,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     let instrument_spec = crate::broker_contract::InstrumentSpec {
         instrument_id: canonical.instrument_id.clone(), broker_id: "binance_usdm".into(),
         venue_id: canonical.venue_id.clone(), broker_symbol: canonical.native_symbol.clone(),
-        asset_class: crate::broker_contract::AssetClass::Derivative,
+        asset_class: crate::broker_contract::AssetClass::Crypto,
         base_currency: canonical.base_currency.clone(), quote_currency: canonical.quote_currency.clone(),
         settlement_currency: canonical.settlement_currency.clone(),
         quantity_unit: crate::broker_contract::QuantityUnit::BaseUnits,
@@ -546,6 +546,7 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
     let initial_equity = match as_decimal(request.initial_capital.unwrap_or(10_000.0)) {
         Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
+    let assumptions_for_run = assumptions.clone();
     let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
         replay_events, &result.decisions, DEFAULT_MODEL_VERSION, &instrument_spec,
         assumptions, initial_equity, true, |_| true,
@@ -558,6 +559,8 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         config.insert("asset_class".into(), serde_json::json!("derivatives"));
         config.insert("window_minutes".into(), serde_json::json!(window_minutes));
         config.insert("provider".into(), serde_json::json!("binance_usdm"));
+        config.insert("instrument_spec".into(), serde_json::json!(instrument_spec));
+        config.insert("shared_decimal_assumptions".into(), serde_json::json!(assumptions_for_run));
         config.insert("execution_assumptions".into(), serde_json::json!({
             "initial_capital":request.initial_capital.unwrap_or(10_000.0),
             "fee_bps":request.fee_bps.unwrap_or(10.0),
