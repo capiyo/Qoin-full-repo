@@ -13,7 +13,6 @@ No `crates/qoin-vector-engine` files were changed; it remains the seven-force si
 
 The state-paced migration is implemented through the multi-hour synthetic integration phase. The active state-paced path uses bounded in-memory windows/checkpoints, a 12-window ring, five-minute decisions, a 60-minute learning-only period, 30-observation minimums, eight-valid-of-twelve eligibility, exponential decay, learned/live score wrappers, hard-risk-first decision-only position management, and synthetic window-at-a-time backtesting.
 
-Legacy market-data/replay routes and automatic historical backfill workers are retired from the active route/startup surface. The synthetic runner persists compact `backtest_runs` metadata only. The MT5 bridge now uses MongoDB reservations and a read-only legacy SQLite import utility, but the actual bridge-host cutover is blocked until the operator can verify/import the existing local journal.
 
 **Do not treat this report as a claim that all current-head CI is green or that production trading is enabled.**
 
@@ -29,7 +28,6 @@ Legacy market-data/replay routes and automatic historical backfill workers are r
 | 5 — Position lifecycle | Implemented, activation constrained | Rust run `48614634386`; integration run `48614634226`; hard-risk-first close, snapshots, decision-only output. B-002 remains open. |
 | 6 — Window source/backtest | Implemented, synthetic only | Same Rust/integration runs `48614634386` / `48614634226`; no-lookahead, rolling hash, 12 boundary decisions and idempotent `backtest_runs`. B-001 remains open. |
 | 7 — Legacy pipeline retirement | Operationally retired | Rust `48618662784`; integration `48618662718`; gateway `48618662926`; vector quality `48618662993`; engine `48618662697`; React Native `48618662971`; container build `48618662604`. Legacy data was not dropped or truncated. |
-| 8 — MT5 MongoDB idempotency | Implemented; cutover blocked | Unique client ID reservation before send, majority+journal writes, deterministic comment/magic, duplicate/reconciliation handling, read-only SQLite import. Mock/migration CI pending; B-003 remains open. |
 | 9 — Growth guards/retention | Implemented; CI pending | Atomic session admission, capped startup checkpoint recovery, checkpoint TTL, bounded `backtest_runs` retention (default 100; max 10,000). Integration fixture sets retention to two. |
 | 10 — Multi-hour synthetic audit | Implemented; CI pending | Three-hour fixture: 1,080 events, 36 windows, 35 boundary decisions, 11 learning-only decisions; asserts no writes to decisions, positions, live orders, checkpoints, raw events, or retired stores. |
 
@@ -53,7 +51,6 @@ This work does not claim that every market has a live feed or that derivative ex
 - Position records use insert-once/conditional-open-to-closed persistence.
 - Active session checkpoints are upserted and protected by TTL plus explicit session-end cleanup.
 - The synthetic runner persists compact `backtest_runs` metadata only.
-- The MT5 bridge stores execution idempotency reservations and its migration marker in MongoDB.
 - Provider streams start only when `QOIN_LEDGER_MAINTENANCE_TOKEN` is a non-empty secret of at least 32 characters. Health exposes `market_event_ingestion.ready`; missing configuration prevents provider sockets from starting.
 - `qoin-measure-ledger-v2` is disabled because its evaluator still depended on the retired raw-event stream. Existing saved selections receive an explicit HTTP 410 response instead of a stale historical decision.
 
@@ -63,7 +60,6 @@ This work does not claim that every market has a live feed or that derivative ex
 - Legacy synchronous replay and asynchronous backtest-job routes removed.
 - Historical backfill/import routes removed.
 - Legacy market-data, ledger-maintenance, dataset-manifest, research-archive and legacy market-vector routes removed.
-- Automatic historical Binance and MT5 workers no longer start.
 - Startup indexes/recovery mutations for retired stores removed.
 - Old helper implementations remain in source, but Phase 7 route and fresh-database integration assertions verify that retired paths are not reachable. Existing collections were left untouched.
 
@@ -75,7 +71,6 @@ The live event handler still performs compact current-state upserts to `operatin
 
 - `crates/qoin-vector-engine` is unchanged; compare against `master` reports zero changed files in that crate.
 - Wallet, M-Pesa, `live_orders`, and `broker_fanout` idempotency implementations were not modified.
-- MT5 bridge reservations are inserted before `order_check`/`order_send`; unknown outcomes are never automatically resent.
 - Legacy SQLite is read only by the one-time migration utility. No ongoing SQLite persistence remains in the bridge. The source file is never modified or deleted by the utility.
 
 ## CI verification status on master
@@ -83,4 +78,3 @@ The live event handler still performs compact current-state upserts to `operatin
 - The Axum–Drogon–MongoDB integration workflow passed on integration commit `5a45384999b5e4290214e11e62ced39c323e6e0a`, including assertions that live ingestion writes zero documents to `market_events`, `market_states`, `market_vectors`, `trade_decisions`, and the legacy relationship ledger.
 - The Rust engine workflow on that earlier integration commit exposed one invalid BSON regression-test fixture: it created an adaptive model with no observed feature. The fixture was corrected on master by adding a valid OrderFlowImbalance observation before serialization.
 - The subsequent master integration commit `32c8e77203486f54c2fa284279ccaafdcf2effd4` triggered the Rust workspace, engine, vector-quality, container, mobile, live-workspace, and Axum–Drogon–MongoDB integration workflows. At the time of this report update those runs were queued; no green result is claimed for that commit yet.
-- Live trading remains disabled. B-002 (daily realized-loss definition) and B-003 (MT5 idempotency journal cutover on the actual bridge host) remain open. Historical data licensing/coverage is still governed by B-001.
