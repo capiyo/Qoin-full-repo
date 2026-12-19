@@ -110,7 +110,7 @@ export default function BacktestDiagnosticsPanel({
     </div>
     <section className="backtest-fill-report" aria-label="Uncalibrated pressure-share reliability chart">
       <div className="backtest-progress-heading"><strong>Calibration reliability</strong><span>Observed outcomes vs uncalibrated buy-pressure share</span></div>
-      {calibrationPoints.length ? <svg viewBox="0 0 100 42" role="img" aria-label="Probability calibration chart" preserveAspectRatio="none">
+      {calibrationPoints.length ? <svg viewBox="0 0 100 42" role="img" aria-label="Uncalibrated pressure-share reliability chart" preserveAspectRatio="none">
         <line x1="4" y1="38" x2="96" y2="4" stroke="currentColor" opacity=".35" strokeDasharray="2 2" strokeWidth=".7"/>
         <line x1="4" y1="38" x2="96" y2="38" stroke="currentColor" opacity=".18" strokeWidth=".5"/>
         {calibrationPoints.map((point,index)=><circle key={index} cx={point.x} cy={point.y} r="1.7" fill="#F0B90B"/>)}
