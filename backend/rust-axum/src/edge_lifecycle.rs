@@ -96,6 +96,7 @@ pub struct EdgeLifecycleState {
     pub estimated_remaining_validity_windows: u64,
     pub last_event_time_ms: i64,
     pub dominant_scale: String,
+    pub conflicting_scales: bool,
     pub scales: Vec<TemporalScaleLearner>,
     pub transitions: Vec<EdgeTransition>,
     #[serde(default)]
@@ -124,6 +125,7 @@ impl EdgeLifecycleState {
             estimated_remaining_validity_windows: decision.temporal.edge_validity_horizon_windows,
             last_event_time_ms: snapshot.event_time_cutoff_ms,
             dominant_scale: decision.temporal.dominant_scale.clone(),
+            conflicting_scales: false,
             scales: SCALE_NAMES.iter().map(|name| TemporalScaleLearner::new(name)).collect(),
             transitions: vec![EdgeTransition { from: "NONE".into(), to: "DETECTED".into(),
                 event_time_ms: snapshot.event_time_cutoff_ms, reason: "first causal observation for this edge generation".into() }],
@@ -167,7 +169,7 @@ impl EdgeLifecycleState {
                 .find(|estimate| estimate.name == scale.name)
                 .map(|estimate| estimate.observation_horizon_windows)
                 .unwrap_or(decision.temporal.observation_horizon_windows);
-            scale.observe(strength, stability, snapshot.event_time_cutoff_ms, horizon);
+            scale.observe(decision.score.clamp(-1.0, 1.0), stability, snapshot.event_time_cutoff_ms, horizon);
         }
         self.strength = strength;
         self.maximum_strength = self.maximum_strength.max(strength);
@@ -177,6 +179,10 @@ impl EdgeLifecycleState {
             .max_by(|a,b| (a.confidence * a.maturity * a.relationship_stability)
                 .total_cmp(&(b.confidence * b.maturity * b.relationship_stability)))
             .map(|scale| scale.name.clone()).unwrap_or_else(|| "developing".into());
+        let confident_scales = self.scales.iter().filter(|scale|
+            scale.confidence >= 0.2 && scale.strength_mean.abs() >= 0.1).collect::<Vec<_>>();
+        self.conflicting_scales = confident_scales.iter().any(|scale| scale.strength_mean > 0.0)
+            && confident_scales.iter().any(|scale| scale.strength_mean < 0.0);
         let deterioration = self.maximum_strength > 0.0
             && strength < self.maximum_strength
             && (self.maximum_strength - strength) / self.maximum_strength >= 0.18;
