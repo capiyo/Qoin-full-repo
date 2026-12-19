@@ -7,7 +7,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test:backtest-ui": "tsx --test src/backtest/backtestUiModel.test.mjs src/backtest/backtestMountedComponents.test.tsx"
+    "test:backtest-ui": "tsx --test src/backtest/backtestUiModel.test.mjs src/backtest/backtestMountedComponents.test.tsx ../../packages/core/tests/mechanics.test.mjs"
   },
   "dependencies": {
     "@qoin/core": "workspace:*",
