@@ -311,6 +311,7 @@ export type QoinMarketMechanicsDecision = {
   attention: number[][];
   unavailable_features: string[];
   rationale: string;
+  temporal?: QoinAdaptiveTemporalEstimate | null;
 };
 export type QoinMarketMechanicsProfiles = {
   engine: string;
