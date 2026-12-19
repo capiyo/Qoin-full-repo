@@ -478,6 +478,7 @@ async fn dispatch_state_paced_decisions_for_owner(
     let current_cutoff_ms = now_ms.saturating_sub(300_000);
     let decisions_collection = state.state_paced_decisions.clone();
     let mut cursor = match decisions_collection.find(doc! {
+        "owner_uid": owner_uid,
         "decision": { "$in": ["BUY", "SELL", "CLOSE"] },
         "strategy_key": "qoin-vector-baseline",
         "model_version": crate::state_paced::DEFAULT_MODEL_VERSION,
