@@ -1353,7 +1353,9 @@ fn persisted_engine_vector(
 
 #[cfg(test)]
 mod engine_output_record_tests {
-    use super::{persisted_engine_vector, uncalibrated_pressure_share};
+    use super::{persisted_engine_vector, ring_directional_pressure, uncalibrated_pressure_share};
+    use crate::state_paced::{WindowRing, WindowSummary};
+    use std::collections::VecDeque;
 
     #[test]
     fn pressure_share_uses_engine_unsigned_counts_and_zero_fallback() {
@@ -1367,6 +1369,36 @@ mod engine_output_record_tests {
     #[test]
     fn pressure_share_is_absent_when_engine_does_not_emit_both_counts() {
         assert_eq!(uncalibrated_pressure_share(Some(3), None), (None, None));
+    }
+
+    #[test]
+    fn pressure_counts_are_aggregated_from_valid_retained_windows_only() {
+        let summary = |buy_pressure, sell_pressure, valid| WindowSummary::<7> {
+            schema_version: 1,
+            dimension_count: 7,
+            n: buy_pressure + sell_pressure,
+            mean: vec![0.0; 7],
+            co_moment: vec![0.0; 49],
+            buy_pressure,
+            sell_pressure,
+            window_start_ms: 1,
+            window_end_ms: 2,
+            first_observation_ms: Some(1),
+            last_observation_ms: Some(1),
+            max_feed_gap_ms: 0,
+            valid,
+        };
+        let ring = WindowRing {
+            capacity: 12,
+            windows: VecDeque::from([
+                summary(3, 1, true),
+                summary(2, 2, true),
+                summary(100, 0, false),
+            ]),
+        };
+        let counts = ring_directional_pressure(&ring);
+        assert_eq!(counts, (Some(5), Some(3)));
+        assert_eq!(uncalibrated_pressure_share(counts.0, counts.1), (Some(0.625), Some(0.375)));
     }
 
     #[test]
