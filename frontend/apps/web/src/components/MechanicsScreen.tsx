@@ -761,6 +761,28 @@ export default function MechanicsScreen({ decision, symbol, market, name, histor
       ) : executionAttempts.length ? <span>{formatDecisionExecutionOutcome(executionAttempts)}</span> : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
     </section>
 
+    {visibleDecision?.temporal ? <section className="qoin-adaptive-temporal" aria-label="Adaptive temporal intelligence">
+      <header><strong>Adaptive temporal intelligence</strong><span>{visibleDecision.temporal.lifecycle_status.replaceAll("_", " ")} · {visibleDecision.temporal.dominant_scale} scale</span></header>
+      <div className="qoin-adaptive-temporal-horizons">
+        <div><span>Learning horizon</span><strong>{visibleDecision.temporal.learning_horizon_windows} windows</strong></div>
+        <div><span>Observation horizon</span><strong>{visibleDecision.temporal.observation_horizon_windows} windows</strong></div>
+        <div><span>Decision horizon</span><strong>{visibleDecision.temporal.decision_horizon_windows} windows</strong></div>
+        <div><span>Edge validity</span><strong>{visibleDecision.temporal.edge_validity_horizon_windows ? visibleDecision.temporal.edge_validity_horizon_windows + " windows" : "No active edge"}</strong></div>
+      </div>
+      <div className="qoin-adaptive-temporal-confidence">
+        <span>Confidence {(visibleDecision.temporal.temporal_confidence * 100).toFixed(1)}%</span>
+        <span>Uncertainty {(visibleDecision.temporal.temporal_uncertainty * 100).toFixed(1)}%</span>
+        <span>Relationship stability {(visibleDecision.temporal.relationship_stability * 100).toFixed(1)}%</span>
+        <span>Opportunity maturity {(visibleDecision.temporal.opportunity_maturity * 100).toFixed(1)}%</span>
+      </div>
+      <div className="qoin-adaptive-temporal-scales">
+        {visibleDecision.temporal.scales.map(scale => <div key={scale.name}>
+          <strong>{scale.name}</strong><span>Learn {scale.learning_horizon_windows} · Observe {scale.observation_horizon_windows} · Decide {scale.decision_horizon_windows} · Valid {scale.edge_validity_horizon_windows}</span>
+        </div>)}
+      </div>
+      <small>{visibleDecision.temporal.decision_eligible ? "Temporal evidence is mature enough for decision evaluation; existing signal and risk gates still apply." : "Temporal evidence is still developing. No signal or execution permission is granted by this estimate."}</small>
+    </section> : null}
+
     <section className="qoin-vector-field-stage">
       <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
     </section>
