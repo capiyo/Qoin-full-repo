@@ -1613,6 +1613,7 @@ pub(crate) async fn run(){
         .route("/internal/me/preferences",get(get_qoin_user_preferences).put(update_qoin_user_preferences))
         .route("/internal/me/algorithm-selections",get(get_algorithm_selections).post(put_algorithm_selection))
         .route("/internal/me/algorithm-decision",get(get_algorithm_decision))
+        .route("/internal/me/algorithm-decision/executions",get(get_decision_execution_attempts))
         .route("/internal/broker-accounts",get(get_broker_accounts))
         .route("/internal/trading/readiness",get(broker_env_api::get_broker_readiness))
         .route("/internal/brokers/configuration",get(broker_env_api::get_broker_configuration))
