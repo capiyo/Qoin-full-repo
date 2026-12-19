@@ -22,3 +22,11 @@
 - Restrict the adapter to the Stocks asset class; do not offer Alpaca as Forex, crypto, or derivatives history.
 - Keep transport provider-neutral through the existing `runQoinProviderStatePacedBacktest` function. Provider-specific shaping stays in the Alpaca adapter.
 - Session requests retain the same provider ID and request fields as direct runs.
+
+## Task 3 — Alpaca execution replay and result durability
+
+- Replay the exact captured OHLCV event tape against the state-paced decisions from the same provider pass; do not make a second historical-data request.
+- Apply the shared simulated execution-cost model (capital, fees, slippage, latency, participation cap, and market impact) and expose its fills/equity summary.
+- Persist fills and run metadata through the existing idempotent backtest persistence helpers when the request policy enables persistence; verify persisted fill counts and apply configured retention.
+- Bound returned decisions and fill details while retaining total counts and truncation flags.
+- Execution remains simulated only; no broker adapter is resolved and no live order is submitted.

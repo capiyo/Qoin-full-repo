@@ -24,6 +24,12 @@ pub(crate) struct AlpacaStatePacedBacktestRequest {
     pub from_ms: i64,
     pub to_ms: i64,
     pub max_events: Option<i64>,
+    pub initial_capital: Option<f64>,
+    pub fee_bps: Option<f64>,
+    pub slippage_bps: Option<f64>,
+    pub latency_ms: Option<i64>,
+    pub max_participation_rate: Option<f64>,
+    pub market_impact_bps: Option<f64>,
 }
 
 pub(crate) struct AlpacaHistoricalStream {
@@ -183,6 +189,9 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     if !(1..=1_000_000).contains(&max_events) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"max_events must be between 1 and 1000000"})));
     }
+    if request.from_ms <= 0 || request.to_ms <= request.from_ms {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"from_ms must be positive and to_ms must be greater than from_ms"})));
+    }
     let warmup_start_ms = request.from_ms.saturating_sub(WARMUP_MS).max(1);
     let canonical = match crate::state_paced_backtest::resolve_canonical_market_instrument(
         &state.market_instrument_definitions, "alpaca", &symbol,
@@ -204,11 +213,13 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         market_profile: Some(market_profile), data_mode: BacktestDataMode::Proxy,
         range_start_ms: Some(warmup_start_ms), range_end_ms: Some(request.to_ms),
     };
-    let stream = match AlpacaHistoricalStream::new(symbol, warmup_start_ms, request.to_ms) {
+    let captured_events = crate::state_paced_backtest::new_captured_event_buffer();
+    let first_stream = match AlpacaHistoricalStream::new(symbol, warmup_start_ms, request.to_ms) {
         Ok(stream) => stream,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
-    let mut source = match StreamingHistoricalWindowSource::new(metadata, stream, max_events) {
+    let capturing_stream = crate::state_paced_backtest::CapturingHistoricalStream::new(first_stream, captured_events.clone());
+    let mut source = match StreamingHistoricalWindowSource::new(metadata, capturing_stream, max_events) {
         Ok(source) => source,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
@@ -228,7 +239,102 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
             "required_valid_windows":config.min_valid_windows
         })));
     }
+    drop(source);
+    let captured_events = match crate::state_paced_backtest::take_captured_events(captured_events) {
+        Ok(events) => events,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":error}))),
+    };
+    let replay_events = captured_events.into_iter().map(|event| crate::backtest::ReplayEvent {
+        event_id:event.event_id, venue:event.venue, symbol:event.symbol,
+        event_type:event.event_type, ts_ms:event.ts_ms, price:event.price, size:event.size,
+        side:event.side, bid:event.bid, ask:event.ask, bid_size:event.bid_size,
+        ask_size:event.ask_size, funding_rate:event.funding_rate,
+        open_interest:event.open_interest, liquidation_side:event.liquidation_side,
+    }).collect::<Vec<_>>();
+    let initial_capital = request.initial_capital.unwrap_or(10_000.0);
+    let fee_bps = request.fee_bps.unwrap_or(10.0);
+    let slippage_bps = request.slippage_bps.unwrap_or(5.0);
+    let latency_ms = request.latency_ms.unwrap_or(0);
+    let max_participation_rate = request.max_participation_rate.unwrap_or(0.10);
+    let market_impact_bps = request.market_impact_bps.unwrap_or(5.0);
+    let execution = match crate::backtest::replay_with_state_paced_decisions(
+        replay_events, &result.decisions, DEFAULT_MODEL_VERSION,
+        initial_capital, fee_bps, slippage_bps, latency_ms,
+        max_participation_rate, market_impact_bps,
+    ) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+    };
     if let Some(run_config) = result.run.config.as_object_mut() {
+        run_config.insert("execution_assumptions".into(), serde_json::json!({
+            "initial_capital":initial_capital, "fee_bps":fee_bps, "slippage_bps":slippage_bps,
+            "latency_ms":latency_ms, "max_participation_rate":max_participation_rate,
+            "market_impact_bps":market_impact_bps,
+            "market_data":"five-minute OHLCV close observations; no aggressor side, bid/ask, order-book depth, or intrabar path is available",
+            "liquidity_assumption":"reported bar volume is used only as a participation-cap proxy",
+            "live_orders_submitted":false
+        }));
+    }
+    result.run.aggregate_metrics["execution"] = serde_json::json!({
+        "mode":"simulated_only","orders_submitted":false,"fills":execution.fills.len(),
+        "trade_count":execution.trade_count,"initial_capital":execution.initial_capital,
+        "final_equity":execution.final_equity,"net_pnl":execution.net_pnl,
+        "net_return_pct":execution.net_return_pct,"max_drawdown_pct":execution.max_drawdown_pct,
+        "win_rate_pct":execution.win_rate_pct,"profit_factor":execution.profit_factor,
+        "fees_paid":execution.fees_paid,"slippage_paid":execution.slippage_paid,
+        "market_impact_paid":execution.market_impact_paid
+    });
+    result.run.run_id = crate::state_paced_backtest::deterministic_backtest_run_id(
+        &result.run.dataset_hash, &result.run.model_version, &result.run.config,
+    );
+    if crate::handlers::should_persist_backtest_run(&headers) {
+        let persisted_fill_count = match crate::state_paced_backtest::persist_backtest_fills_once(
+            &state.backtest_fills, &owner_uid, &result.run.run_id, &execution.fills,
+        ).await {
+            Ok(count) => count,
+            Err(error) => {
+                tracing::error!(error=%error,run_id=%result.run.run_id,"Alpaca stream backtest fill persistence failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest fill persistence failed; result was not published"})));
+            }
+        };
+        if persisted_fill_count != execution.fills.len() {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest fill persistence verification failed"})));
+        }
+        if let Err(error) = crate::state_paced_backtest::persist_backtest_run_once(&state.backtest_runs, &result.run).await {
+            tracing::error!(error=%error,run_id=%result.run.run_id,"Alpaca stream backtest metadata persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run metadata persistence failed"})));
+        }
+        if let Err(error) = crate::state_paced_backtest::prune_backtest_runs(
+            &state.backtest_runs, state.state_paced_config.backtest_retention,
+        ).await {
+            tracing::error!(error=%error,"Alpaca state-paced backtest retention cleanup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest run retention cleanup failed"})));
+        }
+    }
+    const DECISION_RESPONSE_LIMIT: usize = 5_000;
+    let decisions_total_count = result.decisions.len();
+    if result.decisions.len() > DECISION_RESPONSE_LIMIT {
+        result.decisions.drain(0..result.decisions.len() - DECISION_RESPONSE_LIMIT);
+    }
+    let mut payload = serde_json::to_value(result).unwrap_or_default();
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("decisions_total_count".into(), serde_json::json!(decisions_total_count));
+        object.insert("decisions_truncated".into(), serde_json::json!(decisions_total_count > DECISION_RESPONSE_LIMIT));
+        object.insert("execution".into(), serde_json::json!({
+            "mode":"simulated_only","orders_submitted":false,
+            "fills":execution.fills.iter().rev().take(1_000).cloned().collect::<Vec<_>>(),
+            "fills_total":execution.fills.len(),"fills_truncated":execution.fills.len() > 1_000,
+            "equity_curve":execution.equity_curve,"final_equity":execution.final_equity,
+            "net_pnl":execution.net_pnl,"net_return_pct":execution.net_return_pct,
+            "max_drawdown_pct":execution.max_drawdown_pct,"trade_count":execution.trade_count,
+            "win_rate_pct":execution.win_rate_pct,"profit_factor":execution.profit_factor,
+            "fees_paid":execution.fees_paid,"slippage_paid":execution.slippage_paid,
+            "market_impact_paid":execution.market_impact_paid,"assumptions":execution.assumptions
+        }));
+    }
+    (StatusCode::OK, Json(payload))
+}
+
         run_config.insert("owner_uid".into(), serde_json::json!(owner_uid));
         run_config.insert("source_kind".into(), serde_json::json!("provider_historical_stream"));
         run_config.insert("provider".into(), serde_json::json!("alpaca"));
