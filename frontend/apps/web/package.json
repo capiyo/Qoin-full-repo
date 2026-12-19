@@ -29,6 +29,7 @@
     "vite": "^5.4.10",
     "react-test-renderer": "^18.3.1",
     "tsx": "^4.20.6",
-    "@types/react-test-renderer": "^18.3.1"
+    "@types/react-test-renderer": "^18.3.1",
+    "@types/node": "^22.10.0"
   }
 }
