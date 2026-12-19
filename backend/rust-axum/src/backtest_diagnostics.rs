@@ -195,3 +195,47 @@ fn volatility_regime_counts(decisions:&[StatePacedBacktestDecision])->serde_json
  }
  json!({"method":"in_run_volatility_terciles","low_upper":low,"mid_upper":high,"decision_counts":counts})
 }
+
+#[cfg(test)]
+mod calibration_tests {
+    use super::calibration_metrics;
+    use crate::state_paced_backtest::StatePacedBacktestDecision;
+
+    fn decision(buy:f64,sell:f64,direction:&str)->StatePacedBacktestDecision {
+        serde_json::from_value(serde_json::json!({
+            "decision_at_ms":1000,"decision_event_id":"event-1",
+            "window_start_ms":0,"window_end_ms":300000,"valid_windows":20,
+            "action":"buy","score":0.4,"reason":null,"entry_trace":null,
+            "vector_trace":null,"market_mechanics":null,"adaptive_mechanics":null,
+            "vector_state":null,"interaction_state":null,"learned_live_contribution":null,
+            "warmup_complete":true,"buy_probability":buy,"sell_probability":sell,
+            "decision_size":null,"realized_next_window_direction":direction
+        })).unwrap()
+    }
+
+    #[test]
+    fn brier_score_uses_stored_probabilities_and_realized_direction_only() {
+        let decisions=vec![decision(0.8,0.2,"up"),decision(0.3,0.7,"down")];
+        let (bins,brier,count)=calibration_metrics(&decisions);
+        assert_eq!(count,2);
+        assert_eq!(bins.len(),2);
+        assert!((brier.unwrap()-0.065).abs()<1e-12);
+    }
+
+    #[test]
+    fn missing_or_flat_realized_labels_are_excluded_from_calibration() {
+        let decisions=vec![decision(0.9,0.1,"flat"),decision(0.8,0.2,"up")];
+        let (_,brier,count)=calibration_metrics(&decisions);
+        assert_eq!(count,1);
+        assert!((brier.unwrap()-0.04).abs()<1e-12);
+    }
+
+    #[test]
+    fn invalid_probability_pairs_are_excluded_not_clamped() {
+        let decisions=vec![decision(1.2,-0.2,"up")];
+        let (bins,brier,count)=calibration_metrics(&decisions);
+        assert!(bins.is_empty());
+        assert_eq!(brier,None);
+        assert_eq!(count,0);
+    }
+}
