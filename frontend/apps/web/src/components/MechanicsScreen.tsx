@@ -798,6 +798,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
         <span>Maturity {(edgeLifecycle.maturity * 100).toFixed(1)}% · decay {(edgeLifecycle.decay_progression * 100).toFixed(1)}%</span>
         <span>Remaining estimate {edgeLifecycle.estimated_remaining_validity_windows} windows</span>
         <span>Scale disagreement {edgeLifecycle.conflicting_scales ? "detected" : "not detected"}</span>
+        <span>Data {edgeLifecycle.data_availability_status.replaceAll("_", " ").toLowerCase()} · missed windows {edgeLifecycle.missed_observation_windows}</span>
         <span>{edgeLifecycle.decision_eligible_at_ms ? "Decision eligible recorded" : edgeLifecycle.expired_at_ms ? "Edge expired" : edgeLifecycle.invalidated_at_ms ? "Edge invalidated" : "Eligibility not yet recorded"}</span>
       </div> : <small>Persistent edge identity is not available for this decision.</small>
       <div className="qoin-adaptive-temporal-horizons">
