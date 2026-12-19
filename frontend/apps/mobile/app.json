@@ -1,8 +1,9 @@
 {
   "expo": {
-    "name": "Funspot",
-    "slug": "funspot",
+    "name": "Qoin",
+    "slug": "qoin",
     "scheme": [
+      "qoin",
       "funspot",
       "com.tech.Funzy"
     ],
@@ -27,7 +28,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Funspot to select a profile picture from your photo library."
+          "photosPermission": "Allow Qoin to select a profile picture from your photo library."
         }
       ]
     ]
