@@ -585,7 +585,7 @@ impl ExnessApiClient {
         ws_url.set_query(None);
         let mut request = ws_url.as_str().into_client_request().map_err(|_| "could not construct Exness transaction WebSocket request")?;
         for (name, value) in headers.iter() { request.headers_mut().insert(name.clone(), value.clone()); }
-        request.headers_mut().insert(axum::http::header::USER_AGENT, HeaderValue::from_static("Funspot/1.0"));
+        request.headers_mut().insert(axum::http::header::USER_AGENT, HeaderValue::from_static("Qoin/1.0"));
         request.headers_mut().insert(HeaderName::from_static("sec-websocket-protocol"), HeaderValue::from_static("exness-ws-protocol"));
         let (mut socket, _) = match connect_async(request).await {
             Ok(value) => value,
@@ -1849,12 +1849,12 @@ async fn authorized_client(
     state: &crate::models::AppState, headers: &HeaderMap, account_id: &str,
 ) -> Result<ExnessApiClient, (StatusCode, &'static str)> {
     let owner_uid=authenticated_owner_uid_or_backtest_worker(state,headers).await
-        .map_err(|_|(StatusCode::UNAUTHORIZED,"valid Funspot sign-in is required"))?;
+        .map_err(|_|(StatusCode::UNAUTHORIZED,"valid Qoin sign-in is required"))?;
     ensure_user_record(&state.users,&owner_uid).await
-        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Funspot account is unavailable"))?;
+        .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"Qoin account is unavailable"))?;
     let mapped=state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"},None).await
         .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"broker account lookup is unavailable"))?;
-    if mapped.is_none(){return Err((StatusCode::FORBIDDEN,"Exness account is not linked to this Funspot user"));}
+    if mapped.is_none(){return Err((StatusCode::FORBIDDEN,"Exness account is not linked to this Qoin user"));}
     let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
     if let Some(record)=connections.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","status":"active","account_id":account_id},None).await
         .map_err(|_|(StatusCode::SERVICE_UNAVAILABLE,"broker credential connection is unavailable"))? {
@@ -1892,10 +1892,10 @@ pub(crate) async fn connect_exness_credentials(
     State(state):State<crate::models::AppState>,headers:HeaderMap,Json(request):Json<ExnessCredentialConnectRequest>,
 )->impl IntoResponse {
     let owner_uid=match qoin_uid_from_headers(state.identity_verifier.as_ref(),&headers).await{
-        Ok(uid)=>uid,Err(_)=>return(StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+        Ok(uid)=>uid,Err(_)=>return(StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     if ensure_user_record(&state.users,&owner_uid).await.is_err(){
-        return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Funspot account is unavailable"})));
+        return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Qoin account is unavailable"})));
     }
     if let Err(error)=crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials){
         return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":error})));
@@ -1946,7 +1946,7 @@ pub(crate) async fn connect_exness_credentials(
     if prior_mapping.as_ref().is_some_and(|record|record.get_str("owner_uid").ok().is_some_and(|uid|uid!=owner_uid)) {
         let _=connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},
             doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}},None).await;
-        return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"this Exness account is already linked to a different Funspot user"})));
+        return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"this Exness account is already linked to a different Qoin user"})));
     }
     let account_record=doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id,
         "account_name":account_name,"account_type":account_type,"base_currency":&currency,
@@ -1956,18 +1956,18 @@ pub(crate) async fn connect_exness_credentials(
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
         let _=connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},
             doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}},None).await;
-        return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"Exness account is already linked to another Funspot user or could not be mapped"})));
+        return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"Exness account is already linked to another Qoin user or could not be mapped"})));
     }
     (StatusCode::OK,Json(serde_json::json!({"connected":true,"broker_id":"exness","account_id":account_id,
         "account_name":account_name,"account_type":account_type,"base_currency":currency,"instrument_count":instruments.len(),
-        "message":"Exness credentials validated and stored encrypted for this Funspot account. Trading remains subject to separate funding and live-execution gates."})))
+        "message":"Exness credentials validated and stored encrypted for this Qoin account. Trading remains subject to separate funding and live-execution gates."})))
 }
 
 pub(crate) async fn disconnect_exness_credentials(
     State(state):State<crate::models::AppState>,headers:HeaderMap,
 )->impl IntoResponse{
     let owner_uid=match qoin_uid_from_headers(state.identity_verifier.as_ref(),&headers).await{
-        Ok(uid)=>uid,Err(_)=>return(StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+        Ok(uid)=>uid,Err(_)=>return(StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
     if connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness"},
@@ -2036,10 +2036,10 @@ pub(crate) async fn create_internal_transfer(
     }
     let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid,
-        Err(_) => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+        Err(_) => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     if ensure_user_record(&state.users, &owner_uid).await.is_err() {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Funspot account is unavailable"})));
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Qoin account is unavailable"})));
     }
     if input.source_account == input.destination_account
         || input.source_account.is_empty() || input.destination_account.is_empty()
@@ -2140,7 +2140,7 @@ pub(crate) async fn get_internal_transfer_status(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let owner_uid=match qoin_uid_from_headers(state.identity_verifier.as_ref(),&headers).await {
-        Ok(uid)=>uid,Err(_)=>return (StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Funspot sign-in is required"}))),
+        Ok(uid)=>uid,Err(_)=>return (StatusCode::UNAUTHORIZED,Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     let transfers=state.database.collection::<mongodb::bson::Document>("exness_internal_transfers");
     let record=match transfers.find_one(doc!{"owner_uid":&owner_uid,"transfer_id":&query.transfer_id},None).await {
