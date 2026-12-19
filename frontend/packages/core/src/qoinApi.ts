@@ -1669,17 +1669,6 @@ export function getQoinAlgorithmDecision(symbol: string, venue?: string, decisio
 export function getQoinDecisionExecutionAttempts(decisionId: string): Promise<QoinDecisionExecutionAttempts> {
   return authenticatedQoinRequest("/api/v1/me/algorithm-decision/executions?decision_id=" + encodeURIComponent(decisionId));
 }
-export function formatDecisionExecutionOutcome(attempts: QoinDecisionExecutionAttempt[]): string {
-  if (!attempts.length) return "No execution attempt recorded";
-  return attempts.map(attempt => {
-    if (attempt.skip_reason) return "Skipped: " + attempt.skip_reason;
-    const status = (attempt.status || "unknown").replaceAll("_", " ");
-    const fill = attempt.fill_quantity && attempt.fill_price
-      ? " · " + attempt.fill_quantity + " @ " + attempt.fill_price : "";
-    const pnl = attempt.realized_pnl == null ? "" : " · PnL " + attempt.realized_pnl;
-    return (attempt.provider || "Provider") + " · " + status + fill + pnl;
-  }).join(" | ");
-}
 
 
 /** Authenticated per-user operating cycle and paper-only execution ledger. */
