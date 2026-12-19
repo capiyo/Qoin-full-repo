@@ -1,10 +1,10 @@
 # Qoin M-Pesa wallet payments
 
-Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot services, identities, databases or application code. It is owned by the authenticated Qoin user. A Qoin wallet deposit does not automatically fund a third-party brokerage account or provide broker margin; broker funding remains subject to that broker's own supported deposit rails and account mapping.
+Qoin's wallet is a standalone KES payment feature. It does not depend on Qoin services, identities, databases or application code. It is owned by the authenticated Qoin user. A Qoin wallet deposit does not automatically fund a third-party brokerage account or provide broker margin; broker funding remains subject to that broker's own supported deposit rails and account mapping.
 
 ## Flow and ownership
 
-- A cleared Funspot/Qoin wallet balance is not the same as broker margin. The live-order endpoint now requires a matching `broker_funding_transfers` record for the authenticated owner, broker and account with `source: "qoin_wallet"`, `status: "confirmed"`, `broker_balance_verified: true`, and `reconciled: true`. A wallet balance or an existing broker balance alone cannot satisfy this gate.
+- A cleared Qoin/Qoin wallet balance is not the same as broker margin. The live-order endpoint now requires a matching `broker_funding_transfers` record for the authenticated owner, broker and account with `source: "qoin_wallet"`, `status: "confirmed"`, `broker_balance_verified: true`, and `reconciled: true`. A wallet balance or an existing broker balance alone cannot satisfy this gate.
 - No production wallet-to-broker funding adapter is currently registered. Until a broker-supported funding rail and its reconciliation writer create that confirmation record, live order submission remains locked. Do not manually insert confirmation records or bypass this gate.
 
 - The authenticated API now exposes `POST /api/v1/broker-funding/intents` and `GET /api/v1/broker-funding/intents`. Intent creation requires an owner-matched, OAuth-authorized live broker account and an `Idempotency-Key`. It records a durable `manual_required` transfer intent; it does **not** debit the Qoin wallet, call a broker, or claim that money moved.
@@ -20,7 +20,7 @@ Qoin's wallet is a standalone KES payment feature. It does not depend on Funspot
 - Withdrawals reserve the wallet amount before sending a Daraja B2C request. The payout destination must exactly match the user's server-recorded `verified_mpesa_phone`, which is set only after a successful STK deposit callback or status reconciliation confirms the amount and originating phone. A client cannot choose an arbitrary withdrawal destination. A failed B2C result refunds the reservation once. A missing or ambiguous B2C result leaves funds reserved until the provider transaction status is reconciled; it is never automatically refunded on timeout.
 - Transaction requests require an `Idempotency-Key`. The database enforces one transaction per Qoin user and key.
 - Safaricom callbacks require the configured random callback token in their URL query string.
-- STK confirmation establishes which M-Pesa number completed that payment; it is not an independent Safaricom KYC check that the phone subscriber and Funspot account holder are the same legal person. Users must deposit from their own number, and stronger identity-to-subscriber verification requires an approved provider identity check.
+- STK confirmation establishes which M-Pesa number completed that payment; it is not an independent Safaricom KYC check that the phone subscriber and Qoin account holder are the same legal person. Users must deposit from their own number, and stronger identity-to-subscriber verification requires an approved provider identity check.
 
 Amounts are integer Kenyan shillings. STK passwords use the Nairobi UTC+3 clock. Configure `QOIN_MPESA_TRANSACTION_TYPE=CustomerPayBillOnline` for a PayBill or `CustomerBuyGoodsOnline` for a Till. The current API accepts KES 10 through KES 150,000 per request. The wallet balance is server-authoritative; the client cannot set or adjust it. A successful STK-confirmed deposit also records the phone as the user's verified M-Pesa payout destination (`verified_mpesa_phone` and `mpesa_phone_verified_at`).
 
