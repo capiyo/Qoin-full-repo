@@ -5,7 +5,7 @@ Work is performed directly on `master`, one commit per numbered item. No builds,
 | Item | Checklist title | Status | Commit | Proof result |
 |---:|---|---|---|---|
 | 1 | Scanner worker. | [ ] | 4df76709f619aaf4a04932fba127f70a0b0c7c14 (superseded extraction commit); correction commit pending | Worker and listed helpers extracted to scanner_worker.rs; module declared and spawned; decision query now uses AppState.state_paced_decisions. CLOSE/reverse reduce-only, pre-submit owner/global kill-switch read, and no-account/lease-loss opportunity statuses remain incomplete; item deliberately unchecked. |
-| 2 | Kill switch and Start/Stop semantics. | [ ] | — | Not yet verified |
+| 2 | Kill switch and Start/Stop semantics. | [x] | 7b4dfa77c4706bdae21de8c680bab8cb183ba328; this commit | Owner/global read, engage and release endpoints and gateway proxies; env override; dispatch checks both switches; scanner state includes switch and lease health; last cycle/decision/order result are exposed; Start atomically sets running/live/enabled and Stop sets stopped/disabled. |
 | 3 | Provider-neutral credential flow. | [ ] | — | Not yet verified |
 | 4 | Make Binance USD-M live-capable. | [ ] | — | Not yet verified |
 | 5 | Exness live adapter. | [ ] | — | Not yet verified |

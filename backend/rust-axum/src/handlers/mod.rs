@@ -9451,6 +9451,8 @@ pub(crate) async fn get_scanner_state(
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
     };
+    let kill_switch_state = read_owner_kill_switch_state(&s, &owner_uid).await
+        .unwrap_or_else(|_| serde_json::json!({"engaged":true,"unavailable":true}));
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     match controls.find_one(doc!{"owner_uid":&owner_uid}, None).await {
         Ok(Some(mut document)) => {
@@ -9459,6 +9461,9 @@ pub(crate) async fn get_scanner_state(
             let now_ms = chrono::Utc::now().timestamp_millis();
             let suppress_live_count = scanner_lease_should_suppress_live_count(&document, now_ms);
             let mut state = serde_json::to_value(document).unwrap_or_default();
+            if let Some(object) = state.as_object_mut() {
+                object.insert("kill_switch".into(), kill_switch_state.clone());
+            }
             // A crashed or disconnected worker must never leave a stale Live N
             // visible indefinitely. Keep desired_state intact so a recovered
             // supervisor can reclaim the generation, but suppress live counts.
@@ -9484,6 +9489,7 @@ pub(crate) async fn get_scanner_state(
             "scanner_worker":"not_started",
             "execution_enabled":false,
             "execution_mode":"disabled",
+            "kill_switch":kill_switch_state,
             "message":"Scanner is stopped. No worker lease is held."
         }))),
         Err(error) => {
