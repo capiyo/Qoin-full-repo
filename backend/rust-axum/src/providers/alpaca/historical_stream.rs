@@ -360,3 +360,22 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         "execution":{"mode":"research_only","orders_submitted":false}
     })))
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alpaca_stream_rejects_invalid_symbols_before_reading_credentials() {
+        assert!(AlpacaHistoricalStream::new("AAPL/../MSFT".into(), 1, 2).is_err());
+        assert!(AlpacaHistoricalStream::new("".into(), 1, 2).is_err());
+    }
+
+    #[test]
+    fn alpaca_stream_rejects_invalid_or_unclosed_ranges() {
+        assert!(AlpacaHistoricalStream::new("AAPL".into(), 2, 1).is_err());
+        let now = chrono::Utc::now().timestamp_millis();
+        assert!(AlpacaHistoricalStream::new("AAPL".into(), 1, now).is_err());
+    }
+}

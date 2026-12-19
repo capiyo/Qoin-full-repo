@@ -52,3 +52,9 @@
 - Assert that historical Alpaca access does not require a linked broker account, while its live and live-ready flags remain false.
 - Keep unsupported providers excluded from autonomous historical sessions.
 - These are source edits only; no test or other verification commands were run.
+
+## Task 7 — Alpaca stream boundary regression cases
+
+- Add source-level tests for malformed symbols, inverted ranges, and ranges that include an unfinished/current five-minute bar.
+- These tests exercise validation before credentials or network access are needed.
+- No tests were executed, per the explicit no-test-command instruction.
