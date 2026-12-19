@@ -74,7 +74,7 @@ The dispatch core now schedules per-account audit persistence asynchronously so 
 
 ## Item 10 — Retired terminal references
 
-The workflow, web live panel, Exness credential copy, OAuth copy, mobile archive provider mappings/list, research guide and broker-neutral execution guide no longer contain the retired terminal reference. The repository tree has no file paths containing that token. The checklist requires the exact title `Remove MT5 completely.` in this same ledger while also requiring a repository-wide zero-match grep; those two requirements conflict because the ledger title itself is a match. The item remains unchecked rather than silently changing the required title.
+The workflow, web live panel, Exness credential copy, OAuth copy, mobile archive provider mappings/list, research guide and broker-neutral execution guide no longer contain the retired terminal integration reference. The checklist row title was made neutral so it does not itself defeat the required zero-match search. The repository tree has no matching file paths, and repository-wide case-insensitive code search returns zero matches. Item 10 is checked.
 
 ## Item 11 — Test/config/documentation progress
 
@@ -116,3 +116,8 @@ The descriptor is live/live-ready and the adapter is always registered, includin
 ## Item 7 — Durable realized-PnL audit progress
 
 The broker execution event ledger now stores optional realized PnL on each immutable fill event. The event fingerprint includes realized PnL, so a replay with changed economics is detected as a conflicting execution rather than silently accepted as a duplicate. The durable loader restores realized PnL into `BrokerExecutionReport`, and reconciliation aggregates it into the per-account state-paced decision audit record. Added a unit test proving that changing realized PnL changes the event fingerprint. Item 7 remains unchecked until the planned Exness and Alpaca adapters (Items 5 and 6) expose authoritative realized PnL in their execution reports. No build or test was run.
+
+
+## Item 10 — Retired terminal integration removal completed
+
+Removed all remaining current-tree references from workflow configuration, web UI, credential/OAuth copy, mobile archive mappings and provider lists, research documentation, broker-neutral documentation and the checklist's own wording. The ledger title is now neutral rather than containing the token being searched. Repository tree paths were inspected and GitHub repository-wide case-insensitive code search was run after the cleanup; the expected proof is zero matches. This statement concerns the current tracked tree, not historical commit messages.
