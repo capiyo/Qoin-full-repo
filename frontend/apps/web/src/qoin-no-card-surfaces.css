@@ -168,7 +168,7 @@
 
 /* Restore the Binance page canvas on desktop workspace columns. */
 #root .qoin-shell .qoin-workspace,
-#root .qoin-shell .qoin-workspace > .desktop-funspot-profile,
+#root .qoin-shell .qoin-workspace > .desktop-qoin-profile,
 #root .qoin-shell .qoin-workspace > .desktop-profile-sidebar,
 #root .qoin-shell .qoin-workspace > .desktop-profile-column,
 #root .qoin-shell .qoin-workspace > .desktop-archive-column,
@@ -284,7 +284,7 @@
     border-radius: 26px 26px 0 0 !important;
     background: var(--fs-surface, #181A20) !important;
     box-shadow: 0 -16px 48px rgba(0,0,0,.4) !important;
-    animation: funspot-auth-sheet-in .22s ease-out both;
+    animation: qoin-auth-sheet-in .22s ease-out both;
   }
   #root .qoin-shell .qoin-auth-sheet-handle {
     display: block;
@@ -295,7 +295,7 @@
     background: #5E6673;
   }
 }
-@keyframes funspot-auth-sheet-in {
+@keyframes qoin-auth-sheet-in {
   from { transform: translateY(28px); opacity: .85; }
   to { transform: translateY(0); opacity: 1; }
 }
@@ -660,7 +660,7 @@
 
  
 /* Archive History opens as one rounded-top bottom sheet; no second swipe card. */
-#root .qoin-shell .funspot-history-backdrop {
+#root .qoin-shell .qoin-history-backdrop {
   position: fixed !important;
   inset: 0 !important;
   z-index: 12000 !important;
@@ -671,7 +671,7 @@
   background: rgba(3, 6, 10, .72) !important;
   backdrop-filter: blur(7px);
 }
-#root .qoin-shell .funspot-history-sheet {
+#root .qoin-shell .qoin-history-sheet {
   display: flex !important;
   flex-direction: column !important;
   width: min(820px, 100%) !important;
@@ -686,9 +686,9 @@
   background: var(--fs-surface, #181A20) !important;
   color: var(--fs-text, #EAECEF) !important;
   box-shadow: 0 -18px 54px rgba(0,0,0,.48) !important;
-  animation: funspot-history-sheet-in .22s ease-out both;
+  animation: qoin-history-sheet-in .22s ease-out both;
 }
-#root .qoin-shell .funspot-history-sheet-handle {
+#root .qoin-shell .qoin-history-sheet-handle {
   flex: 0 0 auto;
   width: 38px;
   height: 4px;
@@ -696,7 +696,7 @@
   border-radius: 4px;
   background: #5E6673;
 }
-#root .qoin-shell .funspot-history-sheet-header {
+#root .qoin-shell .qoin-history-sheet-header {
   display: flex !important;
   flex: 0 0 auto;
   align-items: center !important;
@@ -708,24 +708,24 @@
   border: 0 !important;
   background: transparent !important;
 }
-#root .qoin-shell .funspot-history-sheet-header > div {
+#root .qoin-shell .qoin-history-sheet-header > div {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
-#root .qoin-shell .funspot-history-sheet-header span {
+#root .qoin-shell .qoin-history-sheet-header span {
   color: var(--fs-yellow, #F0B90B) !important;
   font-size: 9px !important;
   font-weight: 800 !important;
   letter-spacing: .08em;
 }
-#root .qoin-shell .funspot-history-sheet-header strong {
+#root .qoin-shell .qoin-history-sheet-header strong {
   color: var(--fs-text, #EAECEF) !important;
   font-size: 13px !important;
   font-weight: 700 !important;
 }
-#root .qoin-shell .funspot-history-sheet-close {
+#root .qoin-shell .qoin-history-sheet-close {
   display: inline-flex !important;
   flex: 0 0 34px;
   align-items: center !important;
@@ -740,7 +740,7 @@
   font-size: 23px !important;
   line-height: 1 !important;
 }
-#root .qoin-shell .funspot-history-sheet-content {
+#root .qoin-shell .qoin-history-sheet-content {
   min-height: 0 !important;
   flex: 1 1 auto !important;
   overflow-x: hidden !important;
@@ -749,7 +749,7 @@
   padding: 0 2px 8px !important;
   scrollbar-width: thin;
 }
-#root .qoin-shell .funspot-history-sheet-content .backtest-state-paced {
+#root .qoin-shell .qoin-history-sheet-content .backtest-state-paced {
   width: 100% !important;
   max-width: none !important;
   margin: 0 !important;
@@ -759,17 +759,17 @@
   background: transparent !important;
   box-shadow: none !important;
 }
-#root .qoin-shell .funspot-history-sheet-content .backtest-state-paced > h3 {
+#root .qoin-shell .qoin-history-sheet-content .backtest-state-paced > h3 {
   margin: 0 0 6px !important;
   color: var(--fs-text, #EAECEF) !important;
   font-size: 13px !important;
 }
-@keyframes funspot-history-sheet-in {
+@keyframes qoin-history-sheet-in {
   from { transform: translateY(30px); opacity: .88; }
   to { transform: translateY(0); opacity: 1; }
 }
 @media (max-width: 650px) {
-  #root .qoin-shell .funspot-history-sheet {
+  #root .qoin-shell .qoin-history-sheet {
     width: 100% !important;
     max-height: 90dvh !important;
     padding: 9px 16px calc(18px + env(safe-area-inset-bottom)) !important;
@@ -1391,19 +1391,19 @@
 
 
 /* Backtest modal: historical coverage tiles use the Binance Midnight surface. */
-.qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-metrics > div,
-.funspot-history-sheet .backtest-state-paced .backtest-metrics > div {
+.qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-metrics > div,
+.qoin-history-sheet .backtest-state-paced .backtest-metrics > div {
   border: 1px solid #2B3139 !important;
   background: #181A20 !important;
   color: #EAECEF !important;
   box-shadow: none !important;
 }
-.qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-metrics > div > span,
-.funspot-history-sheet .backtest-state-paced .backtest-metrics > div > span {
+.qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-metrics > div > span,
+.qoin-history-sheet .backtest-state-paced .backtest-metrics > div > span {
   color: #848E9C !important;
 }
-.qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-metrics > div > strong,
-.funspot-history-sheet .backtest-state-paced .backtest-metrics > div > strong {
+.qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-metrics > div > strong,
+.qoin-history-sheet .backtest-state-paced .backtest-metrics > div > strong {
   color: #EAECEF !important;
   overflow-wrap: anywhere !important;
 }
@@ -1556,9 +1556,9 @@
 }
 
 /* Backtest bottom sheet: eliminate remaining legacy white form, result and table surfaces. */
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced,
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-fields,
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll {
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced,
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-fields,
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-results-scroll {
   background: #0B0E11 !important;
   background-color: #0B0E11 !important;
   background-image: none !important;
@@ -1566,13 +1566,13 @@
   border-color: #2B3139 !important;
   box-shadow: none !important;
 }
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-fields label {
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-fields label {
   color: #B7BDC6 !important;
   background: transparent !important;
 }
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced input,
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced select,
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced textarea {
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced input,
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced select,
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced textarea {
   color: #EAECEF !important;
   color-scheme: dark;
   background: #1E2329 !important;
@@ -1580,22 +1580,22 @@
   border: 1px solid #2B3139 !important;
   box-shadow: none !important;
 }
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll table,
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll thead,
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll tbody,
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll tr,
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll th,
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll td {
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-results-scroll table,
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-results-scroll thead,
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-results-scroll tbody,
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-results-scroll tr,
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-results-scroll th,
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-results-scroll td {
   background: transparent !important;
   background-color: transparent !important;
   color: #EAECEF !important;
   border-color: #2B3139 !important;
 }
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .backtest-results-scroll th {
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .backtest-results-scroll th {
   background: #181A20 !important;
   color: #B7BDC6 !important;
 }
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced .disclaimer {
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced .disclaimer {
   background: transparent !important;
   background-color: transparent !important;
   color: #848E9C !important;
@@ -1604,7 +1604,7 @@
 }
 
 /* The three historical-coverage tiles in the Backtest modal use the dark Qoin palette. */
-#root .qoin-shell .funspot-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div {
+#root .qoin-shell .qoin-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div {
   background: #181A20 !important;
   background-color: #181A20 !important;
   background-image: none !important;
@@ -1612,10 +1612,10 @@
   border-radius: 10px !important;
   box-shadow: none !important;
 }
-#root .qoin-shell .funspot-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div > span {
+#root .qoin-shell .qoin-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div > span {
   color: #848E9C !important;
 }
-#root .qoin-shell .funspot-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div > strong {
+#root .qoin-shell .qoin-history-sheet-content > .backtest-state-paced > .backtest-metrics[aria-live="polite"] > div > strong {
   color: #EAECEF !important;
 }
 
@@ -1798,7 +1798,7 @@
 
 
 /* Shared Qoin chat-card structure for Archive, Forex, Derivatives and Stocks. */
-#root .qoin-shell .funspot-market-chat-card {
+#root .qoin-shell .qoin-market-chat-card {
   display: flex !important;
   width: 100% !important;
   min-width: 0 !important;
@@ -1816,10 +1816,10 @@
   line-height: 1.25 !important;
   cursor: pointer;
 }
-#root .qoin-shell .funspot-market-chat-card:hover,
-#root .qoin-shell .funspot-market-chat-card:focus,
-#root .qoin-shell .funspot-market-chat-card:focus-within,
-#root .qoin-shell .funspot-market-chat-card:active {
+#root .qoin-shell .qoin-market-chat-card:hover,
+#root .qoin-shell .qoin-market-chat-card:focus,
+#root .qoin-shell .qoin-market-chat-card:focus-within,
+#root .qoin-shell .qoin-market-chat-card:active {
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
@@ -2102,7 +2102,7 @@
   outline-offset: 2px;
 }
 @media (max-width: 520px) {
-  #root .qoin-shell .funspot-market-chat-card {
+  #root .qoin-shell .qoin-market-chat-card {
     padding-top: 10px !important;
     padding-bottom: 8px !important;
   }
@@ -2252,32 +2252,32 @@
 
 
 /* Backtest sheet: one uninterrupted canvas, with no dividers or nested surfaces. */
-#root .qoin-shell .funspot-history-sheet,
-#root .qoin-shell .funspot-history-sheet :where(*) {
+#root .qoin-shell .qoin-history-sheet,
+#root .qoin-shell .qoin-history-sheet :where(*) {
   background-color: #0B0E11 !important;
   background-image: none !important;
   border: 0 !important;
   outline: 0 !important;
   box-shadow: none !important;
 }
-#root .qoin-shell .funspot-history-sheet {
+#root .qoin-shell .qoin-history-sheet {
   background: #0B0E11 !important;
   color: #EAECEF !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(hr, .divider, .separator, [role="separator"]) {
+#root .qoin-shell .qoin-history-sheet :where(hr, .divider, .separator, [role="separator"]) {
   display: none !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(*):not(svg):not(path) {
+#root .qoin-shell .qoin-history-sheet :where(*):not(svg):not(path) {
   border-color: transparent !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(button) {
+#root .qoin-shell .qoin-history-sheet :where(button) {
   background: transparent !important;
   color: #F0B90B !important;
   border: 0 !important;
   border-radius: 6px !important;
   box-shadow: none !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(input, select, textarea):not(svg):not(path) {
+#root .qoin-shell .qoin-history-sheet :where(input, select, textarea):not(svg):not(path) {
   width: 100% !important;
   min-width: 0 !important;
   min-height: 40px !important;
@@ -2292,29 +2292,29 @@
   box-shadow: none !important;
   font: inherit !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(input[type="date"], input[type="time"], input[type="datetime-local"], input[type="datetime"]):not(svg):not(path) {
+#root .qoin-shell .qoin-history-sheet :where(input[type="date"], input[type="time"], input[type="datetime-local"], input[type="datetime"]):not(svg):not(path) {
   color: #EAECEF !important;
   background: #181A20 !important;
   color-scheme: dark !important;
   -webkit-appearance: auto !important;
   appearance: auto !important;
 }
-#root .qoin-shell .funspot-history-sheet input::-webkit-calendar-picker-indicator {
+#root .qoin-shell .qoin-history-sheet input::-webkit-calendar-picker-indicator {
   opacity: .85 !important;
   filter: invert(82%) sepia(17%) saturate(1162%) hue-rotate(3deg) brightness(104%) contrast(101%) !important;
   cursor: pointer !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(input, select, textarea):not(svg):not(path):focus {
+#root .qoin-shell .qoin-history-sheet :where(input, select, textarea):not(svg):not(path):focus {
   outline: 0 !important;
   border-color: #F0B90B !important;
   background: #181A20 !important;
   box-shadow: 0 0 0 2px rgba(240,185,11,.12) !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(input, select, textarea)::placeholder {
+#root .qoin-shell .qoin-history-sheet :where(input, select, textarea)::placeholder {
   color: #848E9C !important;
   opacity: 1 !important;
 }
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced > button.primary-button {
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced > button.primary-button {
   min-height: 42px !important;
   padding: 10px 14px !important;
   border: 0 !important;
@@ -2323,21 +2323,21 @@
   color: #0B0E11 !important;
   font-weight: 800 !important;
 }
-#root .qoin-shell .funspot-history-sheet .backtest-state-paced > button.primary-button:disabled {
+#root .qoin-shell .qoin-history-sheet .backtest-state-paced > button.primary-button:disabled {
   opacity: .55 !important;
   cursor: not-allowed !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(button) {
+#root .qoin-shell .qoin-history-sheet :where(button) {
   color: #F0B90B !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(input, select, textarea)::placeholder {
+#root .qoin-shell .qoin-history-sheet :where(input, select, textarea)::placeholder {
   color: #848E9C !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(table, thead, tbody, tr, th, td) {
+#root .qoin-shell .qoin-history-sheet :where(table, thead, tbody, tr, th, td) {
   background: #0B0E11 !important;
   border: 0 !important;
 }
-#root .qoin-shell .funspot-history-sheet :where(*::before, *::after) {
+#root .qoin-shell .qoin-history-sheet :where(*::before, *::after) {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
@@ -2414,11 +2414,11 @@
 
 
 /* Final modal contract: every overlay uses the same dark surface and 20px top corners. */
-#root .qoin-shell :is(.funspot-history-sheet,.auth-dialog.qoin-google-auth,.qoin-vector-modal,.qoin-chart-sheet,.qoin-comments-surface,.qoin-mechanics-sheet,.qoin-mechanics-info-sheet) {
+#root .qoin-shell :is(.qoin-history-sheet,.auth-dialog.qoin-google-auth,.qoin-vector-modal,.qoin-chart-sheet,.qoin-comments-surface,.qoin-mechanics-sheet,.qoin-mechanics-info-sheet) {
   border-radius: 20px !important;
 }
 @media (max-width: 650px) {
-  #root .qoin-shell :is(.funspot-history-sheet,.auth-dialog.qoin-google-auth,.qoin-vector-modal,.qoin-chart-sheet,.qoin-comments-surface,.qoin-mechanics-sheet,.qoin-mechanics-info-sheet) {
+  #root .qoin-shell :is(.qoin-history-sheet,.auth-dialog.qoin-google-auth,.qoin-vector-modal,.qoin-chart-sheet,.qoin-comments-surface,.qoin-mechanics-sheet,.qoin-mechanics-info-sheet) {
     border-radius: 20px 20px 0 0 !important;
   }
 }
