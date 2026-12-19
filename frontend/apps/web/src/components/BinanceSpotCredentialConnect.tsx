@@ -45,11 +45,11 @@ export default function BinanceSpotCredentialConnect({ onConnected }: Props) {
     </div>
     {success ? <p className="qoin-exness-connect-success" role="status">{success}</p> : null}
     {expanded ? <form onSubmit={(event) => void submit(event)} className="qoin-exness-connect-form">
-      <p className="qoin-exness-connect-security">Credentials are encrypted in this browser before upload. Funspot stores only the encrypted envelope. Use an API key with read and Spot trading permissions; disable withdrawals and restrict the key by IP where possible. Never paste secrets into chat.</p>
+      <p className="qoin-exness-connect-security">Credentials are encrypted in this browser before upload. Qoin stores only the encrypted envelope. Use an API key with read and Spot trading permissions; disable withdrawals and restrict the key by IP where possible. Never paste secrets into chat.</p>
       <label>Binance API key<input autoComplete="off" value={apiKey} onChange={event => setApiKey(event.target.value)} required maxLength={256} /></label>
       <label>Binance API secret<input type="password" autoComplete="new-password" value={apiSecret} onChange={event => setApiSecret(event.target.value)} required maxLength={256} /></label>
-      <label>Funspot account reference<input autoComplete="off" value={accountId} onChange={event => setAccountId(event.target.value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64))} required maxLength={64} /></label>
-      <small>This reference identifies the linked account inside Funspot; it is not your Binance login or account number. Validation currently uses Binance production Spot. Trading is created disabled.</small>
+      <label>Qoin account reference<input autoComplete="off" value={accountId} onChange={event => setAccountId(event.target.value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64))} required maxLength={64} /></label>
+      <small>This reference identifies the linked account inside Qoin; it is not your Binance login or account number. Validation currently uses Binance production Spot. Trading is created disabled.</small>
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
       <button type="submit" disabled={busy || !apiKey.trim() || !apiSecret || !accountId.trim()}>
         {busy ? "Encrypting and verifying…" : "Encrypt & connect account"}
