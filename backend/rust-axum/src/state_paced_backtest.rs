@@ -2579,3 +2579,34 @@ pub(crate) async fn persist_backtest_decisions_once(
  }
  Ok(decisions.len())
 }
+
+/// Attach the realized direction of the immediately following completed window.
+/// This is a post-decision label and is never fed back into the engine.
+pub(crate) fn annotate_realized_next_window_direction(
+    decisions: &mut [StatePacedBacktestDecision],
+    events: &[MarketEvent],
+    window_ms: i64,
+) -> Result<(), String> {
+    if window_ms <= 0 { return Err("next-window label duration must be positive".into()); }
+    for decision in decisions {
+        let start = decision.window_end_ms;
+        let end = start.checked_add(window_ms).ok_or("next-window label boundary overflow")?;
+        let mut first: Option<(i64, f64)> = None;
+        let mut last: Option<(i64, f64)> = None;
+        for event in events.iter().filter(|event| {
+            event.event_type == "trade" && event.ts_ms >= start && event.ts_ms < end
+                && event.price.map_or(false, |p| p.is_finite() && p > 0.0)
+                && event.size.map_or(false, |q| q.is_finite() && q > 0.0)
+        }) {
+            let price = event.price.unwrap_or_default();
+            if first.map_or(true, |(ts, _)| event.ts_ms < ts) { first = Some((event.ts_ms, price)); }
+            if last.map_or(true, |(ts, _)| event.ts_ms > ts) { last = Some((event.ts_ms, price)); }
+        }
+        decision.realized_next_window_direction = match (first, last) {
+            (Some((first_ts, first_price)), Some((last_ts, last_price))) if last_ts > first_ts =>
+                Some((if last_price > first_price { "up" } else if last_price < first_price { "down" } else { "flat" }).to_owned()),
+            _ => None,
+        };
+    }
+    Ok(())
+}
