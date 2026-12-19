@@ -126,7 +126,7 @@ export type QoinEdgeScaleLearner = {
 export type QoinEdgeLifecycleTransition = { from: string; to: string; event_time_ms: number; reason: string };
 export type QoinEdgeLifecycleState = {
   instrument_id: string; venue_id: string; schema_fingerprint: string; edge_id: string;
-  generation: number; relationship_fingerprint: string; direction: string; lifecycle_status: string;
+  generation: number; relationship_fingerprint: string; direction: string; originating_scale: string; lifecycle_status: string;
   first_detectable_at_ms: number; relationship_formed_at_ms: number;
   first_mature_at_ms?: number | null; validated_at_ms?: number | null;
   decision_eligible_at_ms?: number | null; first_deterioration_at_ms?: number | null;
