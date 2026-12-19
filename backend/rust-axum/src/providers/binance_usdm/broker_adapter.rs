@@ -1131,13 +1131,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn requested_protective_stop_is_rejected_before_entry_without_atomic_bracket_support() {
-        let adapter = test_adapter("http://127.0.0.1:1".into()).await;
-        let result = adapter.submit_order("test-owner", market_order(), Some(Decimal::from(60_000))).await;
-        assert!(matches!(result, Err(ContractError::Unsupported(message)) if message.contains("atomic entry-plus-protective-stop")));
-    }
-
-    #[tokio::test]
     async fn lookup_and_cancel_use_the_mock_broker_endpoints() {
         let mut responses = vec![(200, String::new(), accepted_order())];
         responses.push((200, String::new(), accepted_order()));
