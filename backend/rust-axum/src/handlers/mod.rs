@@ -4618,15 +4618,16 @@ pub(crate) async fn ingest(
                                                                 })));
                                                             }
                                                         };
-                                                        if matches!(edge_state.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
-                                                            && previous_edge.as_ref().is_some_and(|previous|
-                                                                !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")) {
+                                                        if let Some(previous) = previous_edge.as_ref().filter(|previous|
+                                                            edge_state.superseded_transition.is_some()
+                                                                || (matches!(edge_state.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
+                                                                    && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED"))) {
                                                             if let Err(error) = learner.record_completed_edge(
-                                                                previous_edge.as_ref().unwrap().first_detectable_at_ms,
-                                                                previous_edge.as_ref().unwrap().first_mature_at_ms,
+                                                                previous.first_detectable_at_ms,
+                                                                previous.first_mature_at_ms,
                                                                 event.ts_ms,
-                                                                previous_edge.as_ref().unwrap().maximum_strength,
-                                                                edge_state.decay_progression,
+                                                                previous.maximum_strength,
+                                                                if edge_state.superseded_transition.is_some() { 1.0 } else { edge_state.decay_progression },
                                                             ) {
                                                                 tracing::error!(error, instrument_id=%definition.instrument_id,
                                                                     "causal temporal outcome calibration rejected edge completion");
@@ -4689,6 +4690,33 @@ pub(crate) async fn ingest(
                                                                             tracing::error!(error=%error, "edge lifecycle event index unavailable");
                                                                             market_mechanics_action = Some("WAIT".to_owned());
                                                                         } else {
+                                                                            if let (Some(previous_edge_id), Some(transition)) =
+                                                                                (edge_state.supersedes_edge_id.as_ref(), edge_state.superseded_transition.as_ref()) {
+                                                                                let old_filter = doc! {
+                                                                                    "edge_id": previous_edge_id,
+                                                                                    "event_time_ms": transition.event_time_ms,
+                                                                                    "to": "INVALIDATED",
+                                                                                };
+                                                                                let old_event = doc! {
+                                                                                    "edge_id": previous_edge_id,
+                                                                                    "superseded_by_edge_id": &edge_state.edge_id,
+                                                                                    "instrument_id": &edge_state.instrument_id,
+                                                                                    "venue_id": &edge_state.venue_id,
+                                                                                    "schema_fingerprint": &edge_state.schema_fingerprint,
+                                                                                    "from": &transition.from,
+                                                                                    "to": &transition.to,
+                                                                                    "event_time_ms": transition.event_time_ms,
+                                                                                    "reason": &transition.reason,
+                                                                                };
+                                                                                if let Err(error) = edge_events.update_one(
+                                                                                    old_filter, doc! { "$setOnInsert": old_event },
+                                                                                    Some(UpdateOptions::builder().upsert(true).build()),
+                                                                                ).await {
+                                                                                    tracing::error!(error=%error, edge_id=%previous_edge_id,
+                                                                                        "superseded edge invalidation persistence failed");
+                                                                                    market_mechanics_action = Some("WAIT".to_owned());
+                                                                                }
+                                                                            }
                                                                             for transition in &edge_state.transitions {
                                                                                 let event_filter = doc! {
                                                                                     "edge_id": &edge_state.edge_id,
