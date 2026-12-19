@@ -111,3 +111,8 @@ The provider catalogue now publishes credential field descriptors, field types, 
 ## Item 4 — Binance USD-M live execution completed
 
 The descriptor is live/live-ready and the adapter is always registered, including deployments with no deployment-wide Binance keys. Owner-linked credentials are decrypted only for the authenticated owner/account and converted into a short-lived adapter configured for the account's selected testnet/mainnet environment. Both dispatch and scanner account filters admit testnet mappings only for Binance USD-M. The unconfigured default BrokerRegistry remains empty. Protective STOP_MARKET failure is reconciled by deterministic client order ID; if absent, the adapter submits an emergency reduce-only market close and does not retry the entry. The mock-server test asserts the actual reduce-only close request. Scanner CLOSE/reverse orders pass reduce_only=true based on position inventory. No build or test was run.
+
+
+## Item 7 — Durable realized-PnL audit progress
+
+The broker execution event ledger now stores optional realized PnL on each immutable fill event. The event fingerprint includes realized PnL, so a replay with changed economics is detected as a conflicting execution rather than silently accepted as a duplicate. The durable loader restores realized PnL into `BrokerExecutionReport`, and reconciliation aggregates it into the per-account state-paced decision audit record. Added a unit test proving that changing realized PnL changes the event fingerprint. Item 7 remains unchecked until the planned Exness and Alpaca adapters (Items 5 and 6) expose authoritative realized PnL in their execution reports. No build or test was run.
