@@ -3,7 +3,7 @@
 Updated: 2026-12-19  
 Branch: `master`
 
-This document records source-level and written-test coverage. No build, test, lint, format or typecheck command was run as part of this implementation. Test source is evidence of coverage intent, not evidence that the tests pass.
+This document records source-level and written-test coverage. No build, test, lint, format or typecheck command was invoked manually. GitHub Actions may run configured workflows automatically after pushes. Test source is evidence of coverage intent, not evidence that the tests pass.
 
 ## Safety invariants
 
