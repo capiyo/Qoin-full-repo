@@ -581,6 +581,17 @@ int main() {
         proxyGet(req, std::move(cb), "/internal/me/algorithm-decision" +
             (symbol.empty() ? std::string{} : "?symbol=" + drogon::utils::urlEncode(symbol)));
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/me/algorithm-decision/executions", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        const auto decisionId = req->getParameter("decision_id");
+        if (decisionId.empty() || decisionId.size() > 128) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid decision_id is required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/internal/me/algorithm-decision/executions?decision_id=" + drogon::utils::urlEncode(decisionId));
+    }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/notifications", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/notifications");
