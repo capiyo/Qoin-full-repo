@@ -5,7 +5,7 @@ Authoritative branch: master
 
 ## Product direction
 
-Funspot is intended to be a full-money automated trading platform. Live trading is a required product capability, not a permanently prohibited or paper-only product mode. Paper trading and backtesting remain optional research and validation tools; they are not substitutes for the intended live-trading capability.
+Qoin is intended to be a full-money automated trading platform. Live trading is a required product capability, not a permanently prohibited or paper-only product mode. Paper trading and backtesting remain optional research and validation tools; they are not substitutes for the intended live-trading capability.
 
 Product direction does not authorize an unverified broker, account, funding rail, instrument or order path. Real-money dispatch must remain fail-closed until the exact provider/account path has passed the operational gates below. Describe individual live routes accurately as ready, blocked or not implemented; do not describe the entire product as paper-only.
 
