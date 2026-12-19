@@ -1217,6 +1217,10 @@ pub(crate) async fn get_algorithm_decision(
     (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"selected algorithm is not executable"})))
 }
 
+fn decision_execution_attempt_owned_by(attempt: &Document, owner_uid: &str) -> bool {
+    attempt.get_str("owner_uid").ok() == Some(owner_uid)
+}
+
 fn decision_execution_attempt_view(attempt: &Document) -> serde_json::Value {
     let string = |key: &str| attempt.get_str(key).ok().map(str::to_owned);
     let timestamp = |key: &str| attempt.get_i64(key).ok();
@@ -1269,7 +1273,7 @@ pub(crate) async fn get_decision_execution_attempts(
     let attempts = record.get_array("execution_attempts").ok()
         .into_iter().flatten()
         .filter_map(|value| value.as_document())
-        .filter(|attempt| attempt.get_str("owner_uid").ok() == Some(owner_uid.as_str()))
+        .filter(|attempt| decision_execution_attempt_owned_by(attempt, &owner_uid))
         .map(decision_execution_attempt_view)
         .collect::<Vec<_>>();
     let count = attempts.len();
@@ -1307,8 +1311,8 @@ mod decision_execution_attempt_view_tests {
         let owner = "owner-a";
         let own = doc! { "owner_uid": "owner-a", "account_id": "account-1" };
         let other = doc! { "owner_uid": "owner-b", "account_id": "account-2" };
-        assert_eq!(own.get_str("owner_uid").ok(), Some(owner));
-        assert_ne!(other.get_str("owner_uid").ok(), Some(owner));
+        assert!(super::decision_execution_attempt_owned_by(&own, owner));
+        assert!(!super::decision_execution_attempt_owned_by(&other, owner));
     }
 
     #[test]
