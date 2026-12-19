@@ -1126,9 +1126,13 @@ fn owner_executed_state_paced_decision_filter(
     filter
 }
 
+pub(crate) fn owner_execution_key(owner_uid: &str) -> String {
+    hex::encode(owner_uid.as_bytes())
+}
+
 fn owner_execution_recency_sort(owner_uid: &str) -> Document {
     let mut sort = Document::new();
-    sort.insert(format!("owner_execution_updated_at_ms.{owner_uid}"), -1);
+    sort.insert(format!("owner_execution_updated_at_ms.{}", owner_execution_key(owner_uid)), -1);
     sort.insert("window_end_ms", -1);
     sort
 }
@@ -1348,7 +1352,7 @@ mod decision_execution_attempt_view_tests {
     #[test]
     fn live_mechanics_sorts_by_the_authenticated_owners_execution_timestamp() {
         let sort = super::owner_execution_recency_sort("owner-a");
-        assert_eq!(sort.get_i32("owner_execution_updated_at_ms.owner-a").unwrap(), -1);
+        assert_eq!(sort.get_i32(&format!("owner_execution_updated_at_ms.{}", super::owner_execution_key("owner-a"))).unwrap(), -1);
         assert_eq!(sort.get_i32("window_end_ms").unwrap(), -1);
     }
 
