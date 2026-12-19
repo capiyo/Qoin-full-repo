@@ -84,3 +84,10 @@ Added a two-provider neutral mock-order test and scanner kill-switch/decision/pr
 ## Item 7 — Authoritative audit collection correction
 
 The scanner execution-attempt recorder now writes through `AppState.state_paced_decisions` instead of opening a second collection by name. This keeps audit mutations on the same collection handle used by state-paced dispatch and avoids a collection-name drift. The item remains unchecked because Exness and Alpaca do not yet provide the required execution/reconciliation reports and provider-wide realized-PnL coverage is incomplete. No build or test was run.
+
+
+## Item 4 — Binance USD-M completion progress
+
+Set the Binance USD-M provider descriptor to `live=true` and `live_ready=true`. The existing runtime registration in `routes/mod.rs` registers `BinanceUsdmBrokerAdapter` only when `providers::is_configured("binance_usdm", broker_environment)` is true; the unconfigured registry test explicitly asserts that its default remains empty and excludes Binance USD-M. Added a mock HTTP-server test for an accepted entry followed by a rejected and confirmed-absent STOP_MARKET; the adapter submits a deterministic emergency MARKET close with `reduceOnly=true` (or the matching hedge-mode position side), records the protective failure, and returns a non-retryable rejection so the entry is never blindly repeated. The scanner close/reverse branch computes `reduce_only = !closing_positions.is_empty()` and passes it into the NormalizedOrder; the `reduce_only: false` at line 236 is in the separate risk-sizing helper for opening orders, not the close branch.
+
+Item 4 remains unchecked until Item 3 wires per-owner encrypted credentials and the selected testnet/mainnet environment into the Binance adapter. Setting the descriptor flags does not itself make the current deployment-credential adapter safe for user-linked accounts. No build or test command was run.
