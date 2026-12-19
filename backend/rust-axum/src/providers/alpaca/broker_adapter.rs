@@ -262,6 +262,44 @@ impl AlpacaBrokerAdapter {
         response.json::<Value>().await.map(Some).map_err(|_|ContractError::Broker("Alpaca order lookup response was invalid".into()))
     }
 
+    fn realized_long_close(entry_price: Decimal, fill_price: Decimal, quantity: Decimal)
+        -> Result<Decimal, ContractError> {
+        fill_price.checked_sub(entry_price).and_then(|difference|difference.checked_mul(quantity))
+            .ok_or_else(||ContractError::Broker("Alpaca realized PnL arithmetic overflow".into()))
+    }
+
+    async fn operation_for_provider_order(
+        &self, owner_uid:&str, account_id:&str, order_id:&str,
+    )->Result<Option<Document>,ContractError>{
+        self.database.collection::<Document>("broker_operations").find_one(doc!{
+            "owner_uid":owner_uid,"broker_id":"alpaca","account_id":account_id,
+            "provider_order_id":order_id
+        },None).await.map_err(|_|ContractError::Broker("Alpaca execution audit journal lookup failed".into()))
+    }
+
+    async fn realized_for_fill(
+        &self, owner_uid:&str, account_id:&str, activity:&Value,
+    )->Result<Decimal,ContractError>{
+        let side=Self::text(activity,&["side"]).unwrap_or_default().to_ascii_lowercase();
+        if side=="buy" { return Ok(Decimal::ZERO); }
+        if side!="sell" {
+            return Err(ContractError::Unsupported("Alpaca fill side is not supported by the long-only execution adapter".into()));
+        }
+        let order_id=Self::text(activity,&["order_id"])
+            .ok_or_else(||ContractError::Broker("Alpaca sell fill omitted order ID".into()))?;
+        let operation=self.operation_for_provider_order(owner_uid,account_id,&order_id).await?
+            .ok_or_else(||ContractError::Unsupported("Alpaca sell fill is not linked to a Qoin-managed long-position close; realized PnL cannot be inferred safely".into()))?;
+        if operation.get_str("position_side").ok()!=Some("long") {
+            return Err(ContractError::Unsupported("Alpaca realized PnL is only available for recorded long-position closes".into()));
+        }
+        let entry=operation.get_str("position_entry_price").ok()
+            .and_then(|value|Decimal::from_str(value).ok())
+            .ok_or_else(||ContractError::Broker("Alpaca close audit omitted entry cost basis".into()))?;
+        let price=Self::decimal(activity,&["price"]).ok_or_else(||ContractError::Broker("Alpaca fill price missing".into()))?;
+        let quantity=Self::decimal(activity,&["qty"]).ok_or_else(||ContractError::Broker("Alpaca fill quantity missing".into()))?;
+        Self::realized_long_close(entry,price,quantity)
+    }
+
     async fn activities(
         &self, session: &AlpacaSession, from_ms: i64, to_ms: i64,
     ) -> Result<Vec<Value>, ContractError> {
@@ -331,15 +369,10 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         if activities.len() >= 100 {
             return Err(ContractError::Unsupported("Alpaca daily fill history reached the one-page safety bound; paginate before enabling live risk snapshots".into()));
         }
-        let daily_realized_pnl=if let Some(value)=Self::decimal(&account,&["daily_realized_pnl","realized_pnl_today"]){
-            value
-        } else if activities.is_empty(){ Decimal::ZERO } else {
-            activities.iter().try_fold(Decimal::ZERO,|sum,activity|{
-                let pnl=Self::decimal(activity,&["realized_pnl","realized_profit"])
-                    .ok_or_else(||ContractError::Unsupported("Alpaca fill activity does not expose authoritative realized PnL; daily loss preflight is unavailable".into()))?;
-                sum.checked_add(pnl).ok_or_else(||ContractError::Broker("Alpaca realized PnL overflow".into()))
-            })?
-        };
+        let daily_realized_pnl=activities.iter().try_fold(Decimal::ZERO,|sum,activity|{
+            let pnl=self.realized_for_fill(owner_uid,account_id,activity).await?;
+            sum.checked_add(pnl).ok_or_else(||ContractError::Broker("Alpaca realized PnL overflow".into()))
+        })?;
         let currency=Self::text(&account,&["currency"]).unwrap_or_else(||"USD".into()).to_ascii_uppercase();
         let balance=Self::decimal(&account,&["cash"]).ok_or_else(||ContractError::Broker("Alpaca account cash balance unavailable".into()))?;
         let equity=Self::decimal(&account,&["equity"]).ok_or_else(||ContractError::Broker("Alpaca account equity unavailable".into()))?;
@@ -510,11 +543,14 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
             if fee_amount.is_some()!=fee_currency.is_some(){
                 return Err(ContractError::Broker("Alpaca fill fee amount/currency pair is incomplete".into()));
             }
+            let activity_side=Self::text(&activity,&["side"]).unwrap_or_default().to_ascii_lowercase();
+            let realized_pnl=if activity_side=="sell" {
+                Some(self.realized_for_fill(owner_uid,account_id,&activity).await?)
+            } else { None };
             reports.push(BrokerExecutionReport{
                 broker_id:"alpaca".into(),account_id:account_id.into(),broker_order_id:broker_order_id.into(),
                 execution_id,cumulative_quantity:cumulative,last_fill_quantity:quantity,last_fill_price:price,
-                fee_amount,fee_currency,
-                realized_pnl:Self::decimal(&activity,&["realized_pnl","realized_profit"]),
+                fee_amount,fee_currency,realized_pnl,
                 event_time_ms:Self::time_ms(&activity,&["transaction_time"])
                     .ok_or_else(||ContractError::Broker("Alpaca fill activity omitted transaction time".into()))?,
             });
@@ -577,11 +613,21 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         let positions=self.positions(&session).await?;
         let position=positions.iter().find(|position|Self::text(position,&["symbol"]).as_deref()==Some(position_id))
             .ok_or_else(||ContractError::InvalidOrder("Alpaca position no longer exists".into()))?;
+        if Self::text(position,&["side"]).as_deref()!=Some("long") {
+            return Err(ContractError::Unsupported("Alpaca adapter currently closes long equity positions only".into()));
+        }
+        let available=Self::decimal(position,&["qty"]).ok_or_else(||ContractError::Broker("Alpaca position quantity missing".into()))?;
         if let Some(volume)=volume{
-            let available=Self::decimal(position,&["qty"]).ok_or_else(||ContractError::Broker("Alpaca position quantity missing".into()))?;
             if volume<=Decimal::ZERO||volume>available{return Err(ContractError::InvalidOrder("Alpaca close quantity exceeds the open position".into()));}
         }
+        let entry_price=Self::decimal(position,&["avg_entry_price"])
+            .ok_or_else(||ContractError::Broker("Alpaca close cannot be journaled without average entry price".into()))?;
         self.reserve_operation(owner_uid,account_id,idempotency_key,"position_close").await?;
+        self.database.collection::<Document>("broker_operations").update_one(
+            doc!{"owner_uid":owner_uid,"broker_id":"alpaca","account_id":account_id,"idempotency_key":idempotency_key},
+            doc!{"$set":{"position_entry_price":entry_price.normalize().to_string(),"position_side":"long","symbol":position_id}},
+            None,
+        ).await.map_err(|_|ContractError::Broker("Alpaca close cost basis could not be journaled".into()))?;
         let query=volume.map(|value|vec![("qty",value.normalize().to_string())]).unwrap_or_default();
         let response=self.request(&session,Method::DELETE,&format!("/v2/positions/{position_id}"),&query,None,false).await;
         let value=match response{
