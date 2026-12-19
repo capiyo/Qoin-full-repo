@@ -1329,7 +1329,10 @@ fn persisted_engine_vector(
 ) -> Option<serde_json::Value> {
     let output = engine_output?;
     let names = output.get("feature_names")?.as_array()?;
-    let values = output.get(values_key).and_then(serde_json::Value::as_array);
+    let values = output.get(values_key)
+        .or_else(|| output.get("feature_values"))
+        .or_else(|| output.get("features"))
+        .and_then(serde_json::Value::as_array);
     let availability = output.get("availability").and_then(serde_json::Value::as_array);
     let attended = output.get("attended_features").and_then(serde_json::Value::as_array);
     let contributions = output.get("directional_contributions").and_then(serde_json::Value::as_array);
