@@ -1,0 +1,287 @@
+//! Causal, instrument-scoped edge lifecycle and independent temporal-scale learners.
+//! State advances once per completed provider window; no wall-clock expiry timer is used.
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::adaptive_mechanics::{AdaptiveMechanicsDecision, AdaptiveWindowSnapshot};
+
+const SCALE_NAMES: [&str; 3] = ["short", "developing", "long"];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TemporalScaleLearner {
+    pub name: String,
+    pub observations: u64,
+    pub strength_mean: f64,
+    pub strength_m2: f64,
+    pub relationship_stability: f64,
+    pub convergence: f64,
+    pub maturity: f64,
+    pub decay_pressure: f64,
+    pub confidence: f64,
+    pub uncertainty: f64,
+    pub completed_outcomes: u64,
+    pub successful_outcomes: u64,
+    pub last_event_time_ms: Option<i64>,
+}
+
+impl TemporalScaleLearner {
+    fn new(name: &str) -> Self {
+        Self { name: name.to_owned(), observations: 0, strength_mean: 0.0,
+            strength_m2: 0.0, relationship_stability: 0.0, convergence: 0.0,
+            maturity: 0.0, decay_pressure: 1.0, confidence: 0.0, uncertainty: 1.0,
+            completed_outcomes: 0, successful_outcomes: 0, last_event_time_ms: None }
+    }
+
+    fn observe(&mut self, strength: f64, stability: f64, event_time_ms: i64) {
+        // Each learner has its own evidence history and a distinct, data-derived
+        // smoothing response based on its own accumulated sample count.
+        let scale = match self.name.as_str() { "short" => 1.0, "developing" => 3.0, _ => 9.0 };
+        let alpha = (1.0 / (self.observations as f64 + scale)).clamp(0.01, 1.0);
+        let previous = self.strength_mean;
+        self.strength_mean += alpha * (strength - self.strength_mean);
+        self.strength_m2 += (strength - previous) * (strength - self.strength_mean);
+        let movement = (self.strength_mean - previous).abs().clamp(0.0, 1.0);
+        self.relationship_stability += alpha * (stability - self.relationship_stability);
+        self.convergence += alpha * ((1.0 - movement) - self.convergence);
+        self.maturity = (self.observations as f64 / (self.observations as f64 + scale)).clamp(0.0, 1.0);
+        self.decay_pressure = (1.0 - self.strength_mean.max(0.0)) * (1.0 - self.relationship_stability);
+        self.observations = self.observations.saturating_add(1);
+        let sample_confidence = self.observations as f64 / (self.observations as f64 + scale);
+        self.confidence = (sample_confidence * self.relationship_stability * self.convergence).clamp(0.0, 1.0);
+        self.uncertainty = 1.0 - self.confidence;
+        self.last_event_time_ms = Some(event_time_ms);
+    }
+
+    pub fn record_outcome(&mut self, success: bool, available_at_ms: i64, decision_time_ms: i64) -> Result<(), &'static str> {
+        if available_at_ms <= decision_time_ms { return Err("outcome must become available after its decision"); }
+        self.completed_outcomes = self.completed_outcomes.saturating_add(1);
+        if success { self.successful_outcomes = self.successful_outcomes.saturating_add(1); }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EdgeTransition {
+    pub from: String,
+    pub to: String,
+    pub event_time_ms: i64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EdgeLifecycleState {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub schema_fingerprint: String,
+    pub edge_id: String,
+    pub generation: u64,
+    pub relationship_fingerprint: String,
+    pub direction: String,
+    pub lifecycle_status: String,
+    pub first_detectable_at_ms: i64,
+    pub relationship_formed_at_ms: i64,
+    pub first_mature_at_ms: Option<i64>,
+    pub validated_at_ms: Option<i64>,
+    pub decision_eligible_at_ms: Option<i64>,
+    pub first_deterioration_at_ms: Option<i64>,
+    pub expired_at_ms: Option<i64>,
+    pub invalidated_at_ms: Option<i64>,
+    pub strength: f64,
+    pub maximum_strength: f64,
+    pub maturity: f64,
+    pub decay_progression: f64,
+    pub estimated_remaining_validity_windows: u64,
+    pub last_event_time_ms: i64,
+    pub dominant_scale: String,
+    pub scales: Vec<TemporalScaleLearner>,
+    pub transitions: Vec<EdgeTransition>,
+}
+
+impl EdgeLifecycleState {
+    fn new(snapshot: &AdaptiveWindowSnapshot, decision: &AdaptiveMechanicsDecision,
+           generation: u64, relationship_fingerprint: String, direction: String) -> Self {
+        let edge_id = edge_identity(&snapshot.instrument_id, &snapshot.venue_id,
+            &decision.schema_fingerprint, &relationship_fingerprint, &direction, generation);
+        Self {
+            instrument_id: snapshot.instrument_id.clone(), venue_id: snapshot.venue_id.clone(),
+            schema_fingerprint: decision.schema_fingerprint.clone(), edge_id, generation,
+            relationship_fingerprint, direction, lifecycle_status: "DETECTED".into(),
+            first_detectable_at_ms: snapshot.event_time_cutoff_ms,
+            relationship_formed_at_ms: snapshot.event_time_cutoff_ms,
+            first_mature_at_ms: None, validated_at_ms: None, decision_eligible_at_ms: None,
+            first_deterioration_at_ms: None, expired_at_ms: None, invalidated_at_ms: None,
+            strength: decision.score.abs(), maximum_strength: decision.score.abs(),
+            maturity: 0.0, decay_progression: 0.0,
+            estimated_remaining_validity_windows: decision.temporal.edge_validity_horizon_windows,
+            last_event_time_ms: snapshot.event_time_cutoff_ms,
+            dominant_scale: decision.temporal.dominant_scale.clone(),
+            scales: SCALE_NAMES.iter().map(|name| TemporalScaleLearner::new(name)).collect(),
+            transitions: vec![EdgeTransition { from: "NONE".into(), to: "DETECTED".into(),
+                event_time_ms: snapshot.event_time_cutoff_ms, reason: "first causal observation for this edge generation".into() }],
+        }
+    }
+
+    fn transition(&mut self, next: &str, at: i64, reason: &str) {
+        if self.lifecycle_status == next { return; }
+        self.transitions.push(EdgeTransition { from: self.lifecycle_status.clone(),
+            to: next.to_owned(), event_time_ms: at, reason: reason.to_owned() });
+        if self.transitions.len() > 96 { self.transitions.remove(0); }
+        self.lifecycle_status = next.to_owned();
+    }
+
+    pub fn advance(&mut self, snapshot: &AdaptiveWindowSnapshot, decision: &AdaptiveMechanicsDecision,
+                   minimum_coverage: f64) -> Result<(), &'static str> {
+        if snapshot.instrument_id != self.instrument_id || snapshot.venue_id != self.venue_id
+            || snapshot.event_time_cutoff_ms <= self.last_event_time_ms {
+            return Err("edge lifecycle requires a strictly later window for the same instrument and venue");
+        }
+        if decision.schema_fingerprint != self.schema_fingerprint {
+            return Err("edge lifecycle schema identity changed");
+        }
+        let strength = decision.score.abs().clamp(0.0, 1.0);
+        let direction = if decision.score >= 0.0 { "buy" } else { "sell" };
+        if direction != self.direction {
+            self.invalidated_at_ms = Some(snapshot.event_time_cutoff_ms);
+            self.transition("INVALIDATED", snapshot.event_time_cutoff_ms, "directional relationship reversed");
+            self.last_event_time_ms = snapshot.event_time_cutoff_ms;
+            return Ok(());
+        }
+        if decision.coverage < minimum_coverage {
+            // Missing features are not evidence of expiry or inactivity.
+            self.last_event_time_ms = snapshot.event_time_cutoff_ms;
+            return Ok(());
+        }
+        let stability = decision.temporal.relationship_stability.clamp(0.0, 1.0);
+        for scale in &mut self.scales { scale.observe(strength, stability, snapshot.event_time_cutoff_ms); }
+        self.strength = strength;
+        self.maximum_strength = self.maximum_strength.max(strength);
+        self.maturity = decision.temporal.opportunity_maturity.clamp(0.0, 1.0);
+        self.estimated_remaining_validity_windows = decision.temporal.edge_validity_horizon_windows;
+        self.dominant_scale = self.scales.iter()
+            .max_by(|a,b| (a.confidence * a.maturity * a.relationship_stability)
+                .total_cmp(&(b.confidence * b.maturity * b.relationship_stability)))
+            .map(|scale| scale.name.clone()).unwrap_or_else(|| "developing".into());
+        let deterioration = self.maximum_strength > 0.0
+            && strength < self.maximum_strength
+            && (self.maximum_strength - strength) / self.maximum_strength >= 0.18;
+        if deterioration {
+            self.first_deterioration_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
+            self.decay_progression = ((self.maximum_strength - strength) / self.maximum_strength).clamp(0.0, 1.0);
+        }
+        let next = if self.decay_progression >= 0.85 {
+            self.expired_at_ms = Some(snapshot.event_time_cutoff_ms);
+            "EXPIRED"
+        } else if decision.temporal.decision_eligible {
+            self.decision_eligible_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
+            self.validated_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
+            "DECISION_ELIGIBLE"
+        } else if self.maturity >= 0.55 {
+            self.first_mature_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
+            "MATURING"
+        } else if self.scales.iter().map(|scale| scale.observations).max().unwrap_or(0) >= 2 {
+            "DEVELOPING"
+        } else { "DETECTED" };
+        self.transition(next, snapshot.event_time_cutoff_ms,
+            if next == "EXPIRED" { "observed edge-strength decay crossed lifecycle invalidation boundary" }
+            else { "completed-window evidence advanced edge lifecycle" });
+        self.last_event_time_ms = snapshot.event_time_cutoff_ms;
+        Ok(())
+    }
+
+    pub fn execution_eligible(&self, at_ms: i64) -> bool {
+        self.lifecycle_status == "DECISION_ELIGIBLE"
+            && self.expired_at_ms.is_none() && self.invalidated_at_ms.is_none()
+            && self.last_event_time_ms <= at_ms
+    }
+}
+
+pub fn relationship_fingerprint(decision: &AdaptiveMechanicsDecision) -> String {
+    let mut canonical = format!("{}|{}", decision.schema_fingerprint,
+        if decision.score >= 0.0 { "buy" } else { "sell" });
+    for row in &decision.learned_relationships {
+        for value in row { canonical.push_str(&format!("|{}", (value * 10.0).round() as i64)); }
+    }
+    hex::encode(Sha256::digest(canonical.as_bytes()))
+}
+
+fn edge_identity(instrument: &str, venue: &str, schema: &str, relationship: &str,
+                 direction: &str, generation: u64) -> String {
+    let value = format!("{instrument}|{venue}|{schema}|{relationship}|{direction}|{generation}");
+    hex::encode(Sha256::digest(value.as_bytes()))
+}
+
+pub fn advance_edge(
+    previous: Option<EdgeLifecycleState>,
+    snapshot: &AdaptiveWindowSnapshot,
+    decision: &AdaptiveMechanicsDecision,
+    minimum_coverage: f64,
+) -> Result<EdgeLifecycleState, &'static str> {
+    let fingerprint = relationship_fingerprint(decision);
+    let direction = if decision.score >= 0.0 { "buy" } else { "sell" }.to_owned();
+    match previous {
+        Some(mut state) if state.relationship_fingerprint == fingerprint
+            && state.direction == direction && state.schema_fingerprint == decision.schema_fingerprint
+            && state.lifecycle_status != "EXPIRED" && state.lifecycle_status != "INVALIDATED" => {
+                state.advance(snapshot, decision, minimum_coverage)?;
+                Ok(state)
+            }
+        previous => {
+            let generation = previous.map(|state| state.generation.saturating_add(1)).unwrap_or(1);
+            Ok(EdgeLifecycleState::new(snapshot, decision, generation, fingerprint, direction))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adaptive_mechanics::{AdaptiveTemporalEstimate, AdaptiveMechanicsDecision, AdaptiveWindowSnapshot, AdaptiveVariableObservation};
+
+    fn fixture(time: i64, score: f64) -> (AdaptiveWindowSnapshot, AdaptiveMechanicsDecision) {
+        let snapshot = AdaptiveWindowSnapshot { instrument_id:"EURUSD".into(), venue_id:"venue".into(),
+            window_start_ms:time-300_000,event_time_cutoff_ms:time,variables:vec![AdaptiveVariableObservation{
+                key:"flow".into(),value:Some(score),quality:1.0,source:"provider".into(),
+                event_time_ms:time-1,available_at_ms:time-1}],spread_bps:Some(1.0),spread_age_ms:Some(1)};
+        let decision = AdaptiveMechanicsDecision { instrument_id:"EURUSD".into(),venue_id:"venue".into(),
+            schema_fingerprint:"schema".into(),feature_names:vec!["flow".into()],feature_values:vec![Some(score)],
+            availability:vec![true],coverage:1.0,attention:vec![vec![1.0]],learned_relationships:vec![vec![0.8]],
+            attended_features:vec![score],directional_contributions:vec![score],learned_weighted_features:vec![Some(score)],
+            live_weighted_features:vec![Some(score)],score,action:if score>=0.0{"buy"}else{"sell"}.into(),
+            reason:"fixture".into(),warmup_complete:true,temporal:AdaptiveTemporalEstimate{
+                relationship_stability:0.9,opportunity_maturity:0.7,edge_validity_horizon_windows:4,
+                temporal_confidence:0.8,decision_eligible:true,..AdaptiveTemporalEstimate::default()}};
+        (snapshot,decision)
+    }
+
+    #[test]
+    fn continuing_edge_keeps_identity_and_updates_independent_scale_learners() {
+        let (first, decision) = fixture(300_000,0.8);
+        let state = advance_edge(None,&first,&decision,0.5).unwrap();
+        let id = state.edge_id.clone();
+        let (next, decision) = fixture(600_000,0.75);
+        let state = advance_edge(Some(state),&next,&decision,0.5).unwrap();
+        assert_eq!(state.edge_id,id);
+        assert_eq!(state.scales.len(),3);
+        assert!(state.scales.iter().all(|scale|scale.observations==1));
+    }
+
+    #[test]
+    fn direction_reversal_invalidates_and_new_generation_does_not_inherit_maturity() {
+        let (first, decision) = fixture(300_000,0.8);
+        let state = advance_edge(None,&first,&decision,0.5).unwrap();
+        let (next, mut reversed) = fixture(600_000,-0.8);
+        reversed.learned_relationships[0][0] = -0.8;
+        let replacement = advance_edge(Some(state.clone()),&next,&reversed,0.5).unwrap();
+        assert!(replacement.generation > state.generation);
+        assert_ne!(replacement.edge_id,state.edge_id);
+        assert_eq!(replacement.maturity,0.0);
+    }
+
+    #[test]
+    fn outcomes_are_not_available_before_their_completion_timestamp() {
+        let mut scale=TemporalScaleLearner::new("short");
+        assert!(scale.record_outcome(true,100,100).is_err());
+        assert!(scale.record_outcome(true,101,100).is_ok());
+        assert_eq!(scale.successful_outcomes,1);
+    }
+}
