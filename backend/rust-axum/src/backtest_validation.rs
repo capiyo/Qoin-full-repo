@@ -344,9 +344,6 @@ pub(crate) async fn run_walk_forward(
   let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},
    doc!{"$set":{"status":"running","progress.completed_folds":plan.folds.len() as i64,
     "progress.total_folds":plan.folds.len() as i64,"progress.phase":"in_sample_carry"}},None).await;
-  let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"parameter_sweep"},
-   doc!{"$set":{"status":"running","progress.completed_trials":trial_payloads.len() as i64,
-    "progress.total_trials":input.config.thresholds.len() as i64,"progress.phase":"in_sample"}},None).await;
   if let Some(session_id)=input.session_id.as_deref(){
    let _=state.backtest_sessions.update_one(doc!{"owner_uid":&owner,"session_id":session_id},
     doc!{"$set":{"walk_forward_progress.completed_folds":plan.folds.len() as i64,
