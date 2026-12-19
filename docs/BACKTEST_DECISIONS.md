@@ -93,3 +93,6 @@ Owner-specific recency field keys are hex-encoded from the authenticated owner U
 
 
 The Mechanics decision label normalizes close variants such as `CLOSE_HARD_RISK` to the requested `CLOSE` label while preserving the source action and execution record unchanged.
+
+
+Live web and mobile Mechanics refresh the selected decision's owner-scoped execution attempts every five seconds while the screen is open, so order acknowledgements, fills, and realized PnL that arrive after the initial decision load become visible without changing the engine decision.
