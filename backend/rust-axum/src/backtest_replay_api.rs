@@ -1,0 +1,91 @@
+//! Owner-scoped, cursor-paginated backtest replay reads.
+//! These handlers expose persisted decisions, fills and equity summaries only;
+//! raw market events and future windows are never returned.
+use axum::{extract::{Path,Query,State},http::{HeaderMap,StatusCode},response::IntoResponse,Json};
+use futures_util::TryStreamExt;
+use mongodb::{bson::doc,options::FindOptions};
+use serde::Deserialize;
+use crate::models::AppState;
+
+#[derive(Debug,Deserialize)]
+pub(crate) struct ReplayQuery{
+ pub from_ms:Option<i64>,pub to_ms:Option<i64>,pub cursor:Option<String>,pub limit:Option<usize>,
+}
+fn cursor_value(value:Option<&str>)->Result<Option<(i64,String)>,String>{
+ let Some(value)=value else{return Ok(None)};
+ let (ts,id)=value.split_once('|').ok_or("cursor must be timestamp|record_id")?;
+ let ts=ts.parse::<i64>().map_err(|_|"cursor timestamp is invalid")?;
+ if ts<=0||id.trim().is_empty()||id.len()>256{return Err("cursor is invalid".into())}
+ Ok(Some((ts,id.to_owned())))
+}
+async fn owner_run(state:&AppState,owner:&str,run:&str)->Result<bool,mongodb::error::Error>{
+ Ok(state.backtest_runs.find_one(doc!{"run_id":run,"config.owner_uid":owner},None).await?.is_some())
+}
+async fn owner(headers:&HeaderMap,state:&AppState)->Result<String,StatusCode>{
+ crate::handlers::authenticated_owner_uid(state,headers).await
+}
+fn valid_range(q:&ReplayQuery)->bool{
+ !q.from_ms.is_some_and(|v|v<=0)&&!q.to_ms.is_some_and(|v|v<=0)
+ &&!matches!((q.from_ms,q.to_ms),(Some(a),Some(b)) if b<a)
+}
+
+pub(crate) async fn equity(State(state):State<AppState>,headers:HeaderMap,Path(run_id):Path<String>,Query(q):Query<ReplayQuery>)->impl IntoResponse{
+ let owner=match owner(&headers,&state).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"valid sign-in is required"})))};
+ if !valid_range(&q){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid equity range"})))}
+ let limit=q.limit.unwrap_or(500);if !(1..=2_000).contains(&limit){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"limit must be between 1 and 2000"})))}
+ let offset=match q.cursor.as_deref(){Some(v)=>match v.parse::<usize>(){Ok(n)=>n,Err(_)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"equity cursor must be a non-negative offset"})))},None=>0};
+ let mut doc=match state.backtest_runs.find_one(doc!{"run_id":&run_id,"config.owner_uid":&owner},None).await{
+  Ok(Some(v))=>v,Ok(None)=>return(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"backtest run not found"}))),Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest run unavailable"})))};
+ doc.remove("_id");let run=match mongodb::bson::from_document::<serde_json::Value>(doc){Ok(v)=>v,Err(_)=>return(StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"stored run is invalid"})))};
+ let all=run.pointer("/aggregate_metrics/diagnostics/equity_series").and_then(|v|v.as_array()).cloned().unwrap_or_default();
+ let filtered=all.into_iter().filter(|p|{let ts=p.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or_default();q.from_ms.is_none_or(|v|ts>=v)&&q.to_ms.is_none_or(|v|ts<=v)}).collect::<Vec<_>>();
+ let page=filtered.iter().skip(offset).take(limit+1).cloned().collect::<Vec<_>>();let more=page.len()>limit;
+ let points=page.into_iter().take(limit).collect::<Vec<_>>();
+ (StatusCode::OK,Json(serde_json::json!({"run_id":run_id,"points":points,"next_cursor":if more{Some((offset+limit).to_string())}else{None},"has_more":more})))
+}
+
+pub(crate) async fn trades(State(state):State<AppState>,headers:HeaderMap,Path(run_id):Path<String>,Query(q):Query<ReplayQuery>)->impl IntoResponse{
+ let owner=match owner(&headers,&state).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"valid sign-in is required"})))};
+ if !valid_range(&q){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid trade range"})))}
+ let limit=q.limit.unwrap_or(500);if !(1..=2_000).contains(&limit){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"limit must be between 1 and 2000"})))}
+ let cursor=match cursor_value(q.cursor.as_deref()){Ok(v)=>v,Err(e)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":e})))};
+ match owner_run(&state,&owner,&run_id).await{Ok(true)=>{},Ok(false)=>return(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"backtest run not found"}))),Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest run unavailable"})))}
+ let mut db=match state.backtest_fills.find(doc!{"owner_uid":&owner,"run_id":&run_id,"record_type":{"$ne":"decision_chunk"}},Some(FindOptions::builder().sort(doc!{"chunk_index":1}).build())).await{
+  Ok(v)=>v,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest trades unavailable"})))};
+ let mut values=Vec::<serde_json::Value>::new();
+ loop{match db.try_next().await{Ok(Some(chunk))=>{if let Ok(fills)=chunk.get_array("fills"){for fill in fills{if let Ok(v)=mongodb::bson::from_bson::<serde_json::Value>(fill.clone()){values.push(v)}}}},
+  Ok(None)=>break,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest trades unavailable"})))}}
+ values.sort_by(|a,b|a.get("ts_ms").and_then(|v|v.as_i64()).cmp(&b.get("ts_ms").and_then(|v|v.as_i64())).then_with(||a.get("event_id").and_then(|v|v.as_str()).cmp(&b.get("event_id").and_then(|v|v.as_str()))));
+ values.retain(|v|{let ts=v.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or_default();let id=v.get("event_id").and_then(|v|v.as_str()).unwrap_or("");q.from_ms.is_none_or(|n|ts>=n)&&q.to_ms.is_none_or(|n|ts<=n)&&cursor.as_ref().is_none_or(|(t,i)|ts>*t||(ts==*t&&id>*i))});
+ let more=values.len()>limit;if more{values.truncate(limit)}
+ let next=values.last().map(|v|format!("{}|{}",v.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or_default(),v.get("event_id").and_then(|v|v.as_str()).unwrap_or("")));
+ (StatusCode::OK,Json(serde_json::json!({"run_id":run_id,"trades":values,"next_cursor":if more{next}else{None},"has_more":more})))
+}
+
+pub(crate) async fn decisions(State(state):State<AppState>,headers:HeaderMap,Path(run_id):Path<String>,Query(q):Query<ReplayQuery>)->impl IntoResponse{
+ let owner=match owner(&headers,&state).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"valid sign-in is required"})))};
+ if !valid_range(&q){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid decision range"})))}
+ let limit=q.limit.unwrap_or(250);if !(1..=1_000).contains(&limit){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"limit must be between 1 and 1000"})))}
+ let cursor=match cursor_value(q.cursor.as_deref()){Ok(v)=>v,Err(e)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":e})))};
+ match owner_run(&state,&owner,&run_id).await{Ok(true)=>{},Ok(false)=>return(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"backtest run not found"}))),Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest run unavailable"})))}
+ let mut db=match state.backtest_fills.find(doc!{"owner_uid":&owner,"run_id":&run_id,"record_type":"decision_chunk"},Some(FindOptions::builder().sort(doc!{"chunk_index":1}).build())).await{
+  Ok(v)=>v,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest decisions unavailable"})))};
+ let mut values=Vec::<crate::state_paced_backtest::StatePacedBacktestDecision>::new();
+ loop{match db.try_next().await{Ok(Some(chunk))=>{if let Ok(items)=chunk.get_array("decisions"){for item in items{if let Ok(v)=mongodb::bson::from_bson::<crate::state_paced_backtest::StatePacedBacktestDecision>(item.clone()){values.push(v)}}}},
+  Ok(None)=>break,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest decisions unavailable"})))}}
+ values.sort_by(|a,b|a.decision_at_ms.cmp(&b.decision_at_ms).then_with(||a.decision_event_id.cmp(&b.decision_event_id)));
+ values.retain(|v|q.from_ms.is_none_or(|n|v.decision_at_ms>=n)&&q.to_ms.is_none_or(|n|v.decision_at_ms<=n)&&cursor.as_ref().is_none_or(|(t,id)|v.decision_at_ms>*t||(v.decision_at_ms==*t&&v.decision_event_id>*id)));
+ let more=values.len()>limit;if more{values.truncate(limit)}
+ let next=values.last().map(|v|format!("{}|{}",v.decision_at_ms,v.decision_event_id));
+ (StatusCode::OK,Json(serde_json::json!({"run_id":run_id,"decisions":values,"next_cursor":if more{next}else{None},"has_more":more})))
+}
+
+pub(crate) async fn decision(State(state):State<AppState>,headers:HeaderMap,Path((run_id,decision_id)):Path<(String,String)>)->impl IntoResponse{
+ let owner=match owner(&headers,&state).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"valid sign-in is required"})))};
+ match owner_run(&state,&owner,&run_id).await{Ok(true)=>{},Ok(false)=>return(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"backtest run not found"}))),Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest run unavailable"})))}
+ if decision_id.trim().is_empty()||decision_id.len()>256{return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid decision ID"})))}
+ let mut db=match state.backtest_fills.find(doc!{"owner_uid":&owner,"run_id":&run_id,"record_type":"decision_chunk"},None).await{Ok(v)=>v,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest decisions unavailable"})))};
+ loop{match db.try_next().await{Ok(Some(chunk))=>{if let Ok(items)=chunk.get_array("decisions"){for item in items{if let Ok(v)=mongodb::bson::from_bson::<crate::state_paced_backtest::StatePacedBacktestDecision>(item.clone()){if v.decision_event_id==decision_id{return(StatusCode::OK,Json(serde_json::json!({"run_id":run_id,"decision":v})))}}}}},
+  Ok(None)=>break,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest decisions unavailable"})))}}
+ (StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"backtest decision not found"})))
+}

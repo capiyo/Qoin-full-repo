@@ -33,6 +33,7 @@ mod backtest;
 mod backtest_execution;
 mod backtest_validation;
 mod backtest_diagnostics;
+mod backtest_replay_api;
 mod backtest_jobs;
 mod backtest_sessions;
 mod research_statistics;

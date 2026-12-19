@@ -906,6 +906,47 @@ int main() {
         if (!query.empty()) path += "?" + query;
         proxyGet(req, std::move(cb), path);
     }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/backtest/runs/{1}/equity", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId) {
+        std::string path = "/internal/backtest/runs/" + drogon::utils::urlEncode(runId) + "/equity";
+        const auto cursor = req->getParameter("cursor"); const auto limit = req->getParameter("limit");
+        const auto from = req->getParameter("from_ms"); const auto to = req->getParameter("to_ms");
+        std::string query;
+        if (!cursor.empty()) query += "cursor=" + drogon::utils::urlEncode(cursor);
+        if (!limit.empty()) query += (query.empty()?"":"&") + std::string("limit=") + drogon::utils::urlEncode(limit);
+        if (!from.empty()) query += (query.empty()?"":"&") + std::string("from_ms=") + drogon::utils::urlEncode(from);
+        if (!to.empty()) query += (query.empty()?"":"&") + std::string("to_ms=") + drogon::utils::urlEncode(to);
+        if (!query.empty()) path += "?" + query; proxyGet(req, std::move(cb), path);
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/backtest/runs/{1}/trades", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId) {
+        std::string path = "/internal/backtest/runs/" + drogon::utils::urlEncode(runId) + "/trades";
+        const auto cursor = req->getParameter("cursor"); const auto limit = req->getParameter("limit");
+        const auto from = req->getParameter("from_ms"); const auto to = req->getParameter("to_ms");
+        std::string query;
+        if (!cursor.empty()) query += "cursor=" + drogon::utils::urlEncode(cursor);
+        if (!limit.empty()) query += (query.empty()?"":"&") + std::string("limit=") + drogon::utils::urlEncode(limit);
+        if (!from.empty()) query += (query.empty()?"":"&") + std::string("from_ms=") + drogon::utils::urlEncode(from);
+        if (!to.empty()) query += (query.empty()?"":"&") + std::string("to_ms=") + drogon::utils::urlEncode(to);
+        if (!query.empty()) path += "?" + query; proxyGet(req, std::move(cb), path);
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/backtest/runs/{1}/decisions", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId) {
+        std::string path = "/internal/backtest/runs/" + drogon::utils::urlEncode(runId) + "/decisions";
+        const auto cursor = req->getParameter("cursor"); const auto limit = req->getParameter("limit");
+        const auto from = req->getParameter("from_ms"); const auto to = req->getParameter("to_ms");
+        std::string query;
+        if (!cursor.empty()) query += "cursor=" + drogon::utils::urlEncode(cursor);
+        if (!limit.empty()) query += (query.empty()?"":"&") + std::string("limit=") + drogon::utils::urlEncode(limit);
+        if (!from.empty()) query += (query.empty()?"":"&") + std::string("from_ms=") + drogon::utils::urlEncode(from);
+        if (!to.empty()) query += (query.empty()?"":"&") + std::string("to_ms=") + drogon::utils::urlEncode(to);
+        if (!query.empty()) path += "?" + query; proxyGet(req, std::move(cb), path);
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/backtest/runs/{1}/decisions/{2}", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId, const std::string& decisionId) {
+        proxyGet(req, std::move(cb), "/internal/backtest/runs/" + drogon::utils::urlEncode(runId) +
+            "/decisions/" + drogon::utils::urlEncode(decisionId));
+    }, {drogon::Get});
     drogon::app().registerHandler("/api/v1/backtest/runs/{1}", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& runId) {
         std::string path = "/internal/backtest/runs/" + drogon::utils::urlEncode(runId);
