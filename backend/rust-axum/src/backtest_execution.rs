@@ -126,7 +126,11 @@ fn validate_backtest_instrument(
         ExecutionContractModel::Forex => instrument.asset_class == AssetClass::Forex,
         ExecutionContractModel::Equity => matches!(instrument.asset_class, AssetClass::Equity | AssetClass::Etf),
         ExecutionContractModel::Spot => instrument.asset_class == AssetClass::Crypto,
-        ExecutionContractModel::Linear | ExecutionContractModel::Inverse => instrument.asset_class == AssetClass::Derivative,
+        // Crypto instruments cover exchange-listed perpetual contracts in the
+        // provider-neutral broker contract. The richer market definition carries
+        // the perpetual-swap identity; AssetClass::Derivative is reserved for
+        // expiry/strike instruments whose full terms are represented separately.
+        ExecutionContractModel::Linear | ExecutionContractModel::Inverse => instrument.asset_class == AssetClass::Crypto,
     };
     if !compatible {
         return Err("execution contract model does not match the instrument asset class".into());
