@@ -325,6 +325,23 @@ export type QoinMarketMechanicsProfiles = {
 export function getQoinMarketMechanicsProfiles(): Promise<QoinMarketMechanicsProfiles> {
   return request<QoinMarketMechanicsProfiles>("/api/v1/mechanics/profiles");
 }
+
+export type QoinAdaptiveTemporalEvent = {
+  instrument_id: string; venue_id: string; event_time_ms: number;
+  temporal: QoinAdaptiveTemporalEstimate; action?: string; score?: number;
+};
+export type QoinAdaptiveTemporalHistory = {
+  items: QoinAdaptiveTemporalEvent[]; next_before_ms?: number | null; has_more: boolean;
+};
+export function getQoinAdaptiveTemporalHistory(
+  instrumentId: string, venueId: string, limit = 50,
+): Promise<QoinAdaptiveTemporalHistory> {
+  const query = new URLSearchParams({
+    instrument_id: instrumentId, venue_id: venueId, limit: String(limit),
+  });
+  return request<QoinAdaptiveTemporalHistory>(`/api/v1/mechanics/adaptive/temporal?${query.toString()}`);
+}
+
 /** Evaluates a causally timestamped, profile-specific seven-variable snapshot; research only. */
 export function evaluateQoinMarketMechanics(
   snapshot: QoinMarketMechanicsSnapshot,
