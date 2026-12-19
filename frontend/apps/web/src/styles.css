@@ -219,7 +219,7 @@ html[data-qoin-platform="desktop"] button{user-select:none}
 
 .auth-gate{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#F5F8FD 0,#F7F9FC 58%);color:#1D4ED8}.auth-gate-card{width:min(430px,100%);padding:30px;border:1px solid #E8EDF4;border-radius:22px;background:#FFFFFF;box-shadow:0 24px 80px #0006}.auth-gate-mark{display:grid;place-items:center;width:43px;height:43px;margin-bottom:25px;border-radius:15px;background:#2867DC;color:#FFFFFF;font:800 27px DM Sans,sans-serif}.auth-gate .eyebrow{color:#2867DC}.auth-gate h1{margin:0;color:#1D4ED8;font:800 clamp(29px,7vw,38px)/1.12 DM Sans,sans-serif;letter-spacing:-.055em}.auth-gate-copy{margin:12px 0 23px;color:#8794A7;font-size:12px;line-height:1.7}.auth-gate-form{display:flex;flex-direction:column;gap:13px}.auth-gate-form label{display:flex;flex-direction:column;gap:6px;color:#7B8494;font-size:11px;font-weight:700}.auth-gate-form input{width:100%;padding:12px 13px;border:1px solid #E8EDF4;border-radius:10px;outline:none;background:#F7F9FC;color:#1D4ED8;font-size:13px}.auth-gate-form input:focus{border-color:#2867DC}.auth-gate-form .primary-button{margin-top:4px;padding:13px;border-radius:11px;background:#2867DC;color:#FFFFFF}.auth-gate-form .primary-button:disabled{opacity:.55;cursor:wait}.auth-gate-error{margin:0;color:#f19a9f;font-size:11px;line-height:1.5}.auth-gate-switch{width:100%;margin-top:15px;padding:11px;border:0;border-radius:10px;background:#F1F4F8;color:#2867DC;font-size:11px;font-weight:700}.auth-gate-footnote{margin:16px 0 0;color:#687A92;font-size:9px;text-align:center}.auth-gate-loading{display:flex;align-items:center;gap:9px;color:#8794A7;font-size:11px}.auth-gate-loading span{width:7px;height:7px;border-radius:50%;background:#2867DC;box-shadow:0 0 0 5px #2867DC1c;animation:qoin-pulse 1.3s ease-in-out infinite}@keyframes qoin-pulse{50%{opacity:.35;transform:scale(.8)}}
 
-/* Desktop workstation: persistent Funspot-style profile rail, no desktop tab bar. */
+/* Desktop workstation: persistent Qoin-style profile rail, no desktop tab bar. */
 @media (min-width: 1100px) {
   .qoin-shell { max-width: none; width: 100%; margin: 0; padding: 0 34px 90px 304px; }
   .desktop-profile-sidebar { position: fixed; z-index: 25; inset: 0 auto 0 0; width: 270px; display: flex; flex-direction: column; padding: 27px 18px 20px; border-right: 1px solid #E8EDF4; background: #F5F8FD; }
@@ -347,7 +347,7 @@ html[data-qoin-platform="desktop"] .vector-modal.instrument-route-page{width:100
 .backtest-method-panel .disclaimer{margin:0;background:var(--qoin-bg)}
 
 
-/* Funspot-matched workspace structure: header, profile rail, two independent work panes. */
+/* Qoin-matched workspace structure: header, profile rail, two independent work panes. */
 .qoin-shell{display:flex;width:100%;max-width:none;height:100dvh;min-height:0;flex-direction:column;margin:0;padding:0;overflow:hidden}
 .qoin-shell>.topbar{z-index:30;flex:0 0 66px;width:100%;height:66px;padding:0 22px}
 .qoin-shell>.topbar>.brand{display:flex}
@@ -1119,7 +1119,7 @@ body{background:#FFFFFF;color:var(--qoin-text)}
 .desktop-sidebar-profile.profile-surface .desktop-profile-avatar{margin:0}
 
 
-/* Mobile app shell: compact Funspot-style brand/menu header with the existing two-item dock. */
+/* Mobile app shell: compact Qoin-style brand/menu header with the existing two-item dock. */
 .mobile-header-menu{display:none;flex:0 0 auto;width:36px;height:36px;align-items:center;justify-content:center;border:1px solid #E5EAF2;border-radius:50%;background:#FFFFFF;color:#1D4ED8;font-size:17px;line-height:1;cursor:pointer}
 .mobile-header-menu:focus-visible{outline:2px solid #1D4ED8;outline-offset:3px}
 @media(max-width:650px){
@@ -1134,7 +1134,7 @@ body{background:#FFFFFF;color:var(--qoin-text)}
 }
 
 
-/* Desktop counterpart to Funspot's horizontal WebNavbar. */
+/* Desktop counterpart to Qoin's horizontal WebNavbar. */
 @media(min-width:651px){
  .qoin-shell>.topbar{display:flex;align-items:center;gap:22px}
  .qoin-shell>.topbar>.desktop-header-navigation{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-width:0;margin:0 auto}
@@ -1335,7 +1335,7 @@ body{background:#FFFFFF;color:var(--qoin-text)}
  .explore-commodity-card>p{min-height:0}
 }
 
-/* Archive currency-channel news, following Funspot's compact channel-switch pattern. */
+/* Archive currency-channel news, following Qoin's compact channel-switch pattern. */
 .archive-market-news{display:flex;flex-direction:column;gap:13px;margin:20px 0;padding:17px;border:1px solid #E5EAF2;border-radius:17px;background:linear-gradient(145deg,#FFFFFF,#F7F9FC)}
 .archive-news-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
 .archive-news-heading h2{margin:4px 0;color:#1D4ED8;font:750 18px/1.2 DM Sans,sans-serif}
@@ -1376,7 +1376,7 @@ body{background:#FFFFFF;color:var(--qoin-text)}
 @keyframes qoin-pulse-motion{0%,100%{opacity:.34;stroke-width:.65}50%{opacity:.95;stroke-width:1.35}}
 
 
-/* Funspot homepage parity: compact AppHeader and clean collection lists. */
+/* Qoin homepage parity: compact AppHeader and clean collection lists. */
 .qoin-shell{width:100%;max-width:none;margin:0 auto;padding:0 18px 88px;background:#FFFFFF;color:var(--qoin-text)}
 .topbar{height:48px;min-height:48px;justify-content:flex-start;gap:16px;padding:0;border:0;background:#FFFFFF}
 .brand{gap:9px;color:var(--qoin-text);font-family:"DM Sans",sans-serif;font-size:16px;font-weight:800;letter-spacing:-.2px}
@@ -1490,7 +1490,7 @@ body{background:#FFFFFF;color:var(--qoin-text)}
   .qoin-home-slide{height:100%;min-height:0;padding-bottom:calc(66px + env(safe-area-inset-bottom))}
 }
 
-/* Funspot-matched mobile chrome: hide on downward scroll, restore on upward scroll. */
+/* Qoin-matched mobile chrome: hide on downward scroll, restore on upward scroll. */
 @media(max-width:650px){
   .qoin-shell>.topbar{
     transition:opacity 260ms ease,transform 260ms ease;
@@ -1650,7 +1650,7 @@ body{background:#FFFFFF;color:var(--qoin-text)}
 }
 
 
-/* Qoin mobile navigation follows Funspot's icon-only floating pill: two round touch targets. */
+/* Qoin mobile navigation follows Qoin's icon-only floating pill: two round touch targets. */
 @media(max-width:650px){
   .qoin-shell>.floating-navigation{
     display:flex!important;
@@ -1705,7 +1705,7 @@ body{background:#FFFFFF;color:var(--qoin-text)}
 }
 
 
-/* Match Funspot's compact, restrained header sizing without introducing extra navigation icons. */
+/* Match Qoin's compact, restrained header sizing without introducing extra navigation icons. */
 .qoin-shell > .topbar {
   min-height: 56px;
   height: 56px;
@@ -2465,7 +2465,7 @@ html, body, #root, #app, .qoin-shell,
 }
 
 
-/* Funspot homepage parity: Qoin cards are feed content, never coloured containers. */
+/* Qoin homepage parity: Qoin cards are feed content, never coloured containers. */
 :root {
   color-scheme: light;
   --qoin-canvas: #FFFFFF;
@@ -2507,8 +2507,8 @@ html, body, #root {
 .qoin-shell > .topbar .brand-mark,
 .qoin-shell .desktop-profile-sidebar,
 .qoin-shell .desktop-profile-sidebar *,
-.qoin-shell .desktop-funspot-profile,
-.qoin-shell .desktop-funspot-profile * {
+.qoin-shell .desktop-qoin-profile,
+.qoin-shell .desktop-qoin-profile * {
   box-shadow: none !important;
 }
 .qoin-shell .brand-mark {
@@ -3407,7 +3407,7 @@ html, body, #root {
 @media(max-width:650px){.qoin-shell>.topbar .topbar-right{gap:6px}.qoin-shell>.topbar .market-scan-toggle{min-width:62px;height:32px;padding:0 10px;font-size:10px}.qoin-shell>.topbar .header-notifications{width:30px;height:30px;flex-basis:30px}.qoin-shell>.topbar .avatar{margin-left:0}}
 
 
-/* Funspot login: replace remaining blue auth accents with Binance yellow. */
+/* Qoin login: replace remaining blue auth accents with Binance yellow. */
 .auth-dialog .qoin-auth-brand,
 .auth-dialog .qoin-email-auth-button,
 .auth-dialog button[type="submit"] {
@@ -3461,7 +3461,7 @@ html, body, #root {
 }
 
 
-/* Funspot Backtest: one full-viewport canvas, never nested content surfaces. */
+/* Qoin Backtest: one full-viewport canvas, never nested content surfaces. */
 #root .backtest-page-shell {
   position: fixed !important;
   z-index: 80 !important;
@@ -3793,7 +3793,7 @@ html, body, #root {
 }
 
 
-/* Funspot comments — full homepage-theme rebuild.
+/* Qoin comments — full homepage-theme rebuild.
    The dialog is typography-led: no nested panels, fills, borders or separators. */
 #root .qoin-comments-backdrop {
   position: fixed !important;
@@ -3981,14 +3981,14 @@ html, body, #root, #root * {
   .instrument-card, .qoin-instrument-card, .archive-swipe-card,
   .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
   .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
-  .market-chat-card, .funspot-market-chat-card, .archive-card-face,
+  .market-chat-card, .qoin-market-chat-card, .archive-card-face,
   .archive-card-live-face, .archive-card-chart-face, .archive-card-backtest-face
 ),
 #root .qoin-shell :is(
   .instrument-card, .qoin-instrument-card, .archive-swipe-card,
   .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
   .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
-  .market-chat-card, .funspot-market-chat-card, .archive-card-face,
+  .market-chat-card, .qoin-market-chat-card, .archive-card-face,
   .archive-card-live-face, .archive-card-chart-face, .archive-card-backtest-face
 ) :is(a, button, [role="button"]) {
   -webkit-tap-highlight-color: transparent !important;
@@ -3997,14 +3997,14 @@ html, body, #root, #root * {
   .instrument-card, .qoin-instrument-card, .archive-swipe-card,
   .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
   .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
-  .market-chat-card, .funspot-market-chat-card, .archive-card-face,
+  .market-chat-card, .qoin-market-chat-card, .archive-card-face,
   .archive-card-live-face, .archive-card-chart-face, .archive-card-backtest-face
 ):active,
 #root .qoin-shell :is(
   .instrument-card, .qoin-instrument-card, .archive-swipe-card,
   .explore-social-card, .explore-compact-card, .qoin-demo-instrument,
   .algorithm-card, .coverage-card, .market-pulse-panel, .explore-note,
-  .market-chat-card, .funspot-market-chat-card, .archive-card-face,
+  .market-chat-card, .qoin-market-chat-card, .archive-card-face,
   .archive-card-live-face, .archive-card-chart-face, .archive-card-backtest-face
 ):focus {
   background: transparent !important;
@@ -4033,35 +4033,35 @@ html, body, #root, #root * {
 
 
 /* Compact Binance-style guest/member profile */
-.funspot-profile-page{width:min(100%,900px);margin:0 auto;padding:18px 20px 32px;gap:12px}
-.funspot-profile-page .account-page-heading{margin-bottom:2px;align-items:center}
-.funspot-profile-page .account-page-heading h1{font-size:23px;letter-spacing:-.04em;margin:2px 0}
-.funspot-profile-page .account-page-heading p:not(.eyebrow){font-size:12px;color:var(--muted,#848e9c);margin:3px 0}
-.funspot-profile-page .account-page-card{padding:15px 16px;border-radius:12px}
-.funspot-profile-hero{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.funspot-profile-hero .account-page-identity{align-items:center;gap:13px}
-.funspot-profile-hero .account-page-avatar{width:54px;height:54px;min-width:54px;border-radius:50%;font-size:21px;background:#f0b90b;color:#111}
-.funspot-profile-name h2{font-size:17px;margin:0 0 3px}
-.funspot-profile-name p{font-size:12px;color:var(--muted,#848e9c);margin:0 0 7px}
-.funspot-profile-name>span{display:inline-flex;font-size:9px;letter-spacing:.08em;font-weight:700;padding:4px 7px;border-radius:4px}
+.qoin-profile-page{width:min(100%,900px);margin:0 auto;padding:18px 20px 32px;gap:12px}
+.qoin-profile-page .account-page-heading{margin-bottom:2px;align-items:center}
+.qoin-profile-page .account-page-heading h1{font-size:23px;letter-spacing:-.04em;margin:2px 0}
+.qoin-profile-page .account-page-heading p:not(.eyebrow){font-size:12px;color:var(--muted,#848e9c);margin:3px 0}
+.qoin-profile-page .account-page-card{padding:15px 16px;border-radius:12px}
+.qoin-profile-hero{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.qoin-profile-hero .account-page-identity{align-items:center;gap:13px}
+.qoin-profile-hero .account-page-avatar{width:54px;height:54px;min-width:54px;border-radius:50%;font-size:21px;background:#f0b90b;color:#111}
+.qoin-profile-name h2{font-size:17px;margin:0 0 3px}
+.qoin-profile-name p{font-size:12px;color:var(--muted,#848e9c);margin:0 0 7px}
+.qoin-profile-name>span{display:inline-flex;font-size:9px;letter-spacing:.08em;font-weight:700;padding:4px 7px;border-radius:4px}
 .profile-status-guest{background:rgba(240,185,11,.13);color:#f0b90b}
 .profile-status-member{background:rgba(14,203,129,.12);color:#0ecb81}
-.funspot-profile-join{border:0;border-radius:6px;background:#f0b90b;color:#111;font-size:12px;font-weight:700;padding:9px 15px;cursor:pointer}
-.funspot-profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.funspot-profile-card .eyebrow{margin:0 0 9px;font-size:10px}
-.funspot-profile-detail{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid rgba(132,142,156,.13);font-size:12px}
-.funspot-profile-detail span{color:var(--muted,#848e9c)}
-.funspot-profile-detail strong{text-align:right;font-size:12px;font-weight:600;color:var(--text,#eaecef)}
-.funspot-profile-guest-note{display:flex;align-items:center;justify-content:space-between;gap:14px}
-.funspot-profile-guest-note strong{font-size:13px}
-.funspot-profile-guest-note p{font-size:11px;line-height:1.5;color:var(--muted,#848e9c);margin:4px 0 0;max-width:520px}
-@media(max-width:700px){.funspot-profile-page{padding:12px 12px 24px}.funspot-profile-grid{grid-template-columns:1fr}.funspot-profile-hero{align-items:flex-start}.funspot-profile-hero .account-page-identity{gap:10px}.funspot-profile-hero .account-page-avatar{width:46px;height:46px;min-width:46px}.funspot-profile-join{padding:8px 10px;font-size:11px}.funspot-profile-guest-note{align-items:flex-start;flex-direction:column}}
+.qoin-profile-join{border:0;border-radius:6px;background:#f0b90b;color:#111;font-size:12px;font-weight:700;padding:9px 15px;cursor:pointer}
+.qoin-profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.qoin-profile-card .eyebrow{margin:0 0 9px;font-size:10px}
+.qoin-profile-detail{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid rgba(132,142,156,.13);font-size:12px}
+.qoin-profile-detail span{color:var(--muted,#848e9c)}
+.qoin-profile-detail strong{text-align:right;font-size:12px;font-weight:600;color:var(--text,#eaecef)}
+.qoin-profile-guest-note{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.qoin-profile-guest-note strong{font-size:13px}
+.qoin-profile-guest-note p{font-size:11px;line-height:1.5;color:var(--muted,#848e9c);margin:4px 0 0;max-width:520px}
+@media(max-width:700px){.qoin-profile-page{padding:12px 12px 24px}.qoin-profile-grid{grid-template-columns:1fr}.qoin-profile-hero{align-items:flex-start}.qoin-profile-hero .account-page-identity{gap:10px}.qoin-profile-hero .account-page-avatar{width:46px;height:46px;min-width:46px}.qoin-profile-join{padding:8px 10px;font-size:11px}.qoin-profile-guest-note{align-items:flex-start;flex-direction:column}}
 
 
 /* Profile is a full-height workspace for both guests and authenticated members.
    The page scrolls as one surface; its first content grid expands to use the
    available viewport instead of leaving an unused gap below short guest data. */
-#root .qoin-shell .qoin-workspace > .funspot-profile-page {
+#root .qoin-shell .qoin-workspace > .qoin-profile-page {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -4077,25 +4077,25 @@ html, body, #root, #root * {
   background: var(--fs-bg, #0b0e11) !important;
   color: var(--fs-text, #eaecef) !important;
 }
-#root .qoin-shell .funspot-profile-page > .funspot-profile-grid {
+#root .qoin-shell .qoin-profile-page > .qoin-profile-grid {
   flex: 1 0 auto;
   align-content: stretch;
   grid-auto-rows: minmax(min-content, 1fr);
 }
-#root .qoin-shell .funspot-profile-page > .funspot-profile-grid > .funspot-profile-card {
+#root .qoin-shell .qoin-profile-page > .qoin-profile-grid > .qoin-profile-card {
   min-height: 100%;
 }
-#root .qoin-shell .funspot-profile-page .account-page-card,
-#root .qoin-shell .funspot-profile-page .demo-profile-section {
+#root .qoin-shell .qoin-profile-page .account-page-card,
+#root .qoin-shell .qoin-profile-page .demo-profile-section {
   background: var(--fs-surface, #181a20) !important;
   border-color: var(--fs-border, #2b3139) !important;
   color: var(--fs-text, #eaecef) !important;
 }
 @media (max-width: 700px) {
-  #root .qoin-shell .qoin-workspace > .funspot-profile-page {
+  #root .qoin-shell .qoin-workspace > .qoin-profile-page {
     padding-bottom: calc(112px + env(safe-area-inset-bottom));
   }
-  #root .qoin-shell .funspot-profile-page > .funspot-profile-grid {
+  #root .qoin-shell .qoin-profile-page > .qoin-profile-grid {
     grid-auto-rows: minmax(min-content, auto);
   }
 }
@@ -4103,7 +4103,7 @@ html, body, #root, #root * {
 
 /* Compact global market search in the main navigation. */
 .qoin-shell .topbar-main-row { gap: 16px; }
-.qoin-shell .funspot-navbar-search {
+.qoin-shell .qoin-navbar-search {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4117,8 +4117,8 @@ html, body, #root, #root * {
   background: #181a20;
   color: #848e9c;
 }
-.qoin-shell .funspot-navbar-search > span { flex: none; font-size: 19px; line-height: 1; }
-.qoin-shell .funspot-navbar-search input {
+.qoin-shell .qoin-navbar-search > span { flex: none; font-size: 19px; line-height: 1; }
+.qoin-shell .qoin-navbar-search input {
   width: 100%;
   min-width: 0;
   padding: 0;
@@ -4128,13 +4128,13 @@ html, body, #root, #root * {
   color: #eaecef;
   font-size: 12px;
 }
-.qoin-shell .funspot-navbar-search input::placeholder { color: #848e9c; }
-.qoin-shell .funspot-navbar-search input::-webkit-search-cancel-button { cursor: pointer; }
-.qoin-shell .funspot-navbar-search kbd {
+.qoin-shell .qoin-navbar-search input::placeholder { color: #848e9c; }
+.qoin-shell .qoin-navbar-search input::-webkit-search-cancel-button { cursor: pointer; }
+.qoin-shell .qoin-navbar-search kbd {
 }
 @media (max-width: 650px) {
   .qoin-shell .topbar-main-row { gap: 8px; }
-  .qoin-shell .funspot-navbar-search {
+  .qoin-shell .qoin-navbar-search {
     flex: 1 1 auto;
     width: auto;
     min-width: 90px;
@@ -4142,34 +4142,34 @@ html, body, #root, #root * {
     height: 32px;
     padding: 0 7px;
   }
-  .qoin-shell .funspot-navbar-search input { font-size: 11px; }
+  .qoin-shell .qoin-navbar-search input { font-size: 11px; }
 }
 
 
 
-/* Native controls share the existing Funspot header row beside the profile avatar. */
-.funspot-native-window-actions{display:flex;align-items:center;height:34px;flex:0 0 auto;gap:2px;-webkit-app-region:no-drag}
-.funspot-native-window-actions button{display:grid;place-items:center;width:34px;height:30px;padding:0;border:0;border-radius:4px;background:transparent;color:#eaecef;font-family:Arial,sans-serif;font-size:17px;font-weight:400;line-height:1}
-.funspot-native-window-actions button:hover{background:#2b3139}
-.funspot-native-window-actions .funspot-native-close:hover{background:#f6465d;color:#fff}
-@media(max-width:650px){.qoin-shell>.topbar .funspot-native-window-actions{gap:0}.qoin-shell>.topbar .funspot-native-window-actions button{width:27px;height:29px;font-size:15px}}
+/* Native controls share the existing Qoin header row beside the profile avatar. */
+.qoin-native-window-actions{display:flex;align-items:center;height:34px;flex:0 0 auto;gap:2px;-webkit-app-region:no-drag}
+.qoin-native-window-actions button{display:grid;place-items:center;width:34px;height:30px;padding:0;border:0;border-radius:4px;background:transparent;color:#eaecef;font-family:Arial,sans-serif;font-size:17px;font-weight:400;line-height:1}
+.qoin-native-window-actions button:hover{background:#2b3139}
+.qoin-native-window-actions .qoin-native-close:hover{background:#f6465d;color:#fff}
+@media(max-width:650px){.qoin-shell>.topbar .qoin-native-window-actions{gap:0}.qoin-shell>.topbar .qoin-native-window-actions button{width:27px;height:29px;font-size:15px}}
 
 
 /* Profile details are a compact vertical list; do not stretch cards into columns. */
-#root .qoin-shell .funspot-profile-page > .funspot-profile-grid {
+#root .qoin-shell .qoin-profile-page > .qoin-profile-grid {
   display: flex !important;
   flex-direction: column !important;
   flex: 0 0 auto !important;
   align-content: start !important;
   gap: 10px !important;
 }
-#root .qoin-shell .funspot-profile-page > .funspot-profile-grid > .funspot-profile-card {
+#root .qoin-shell .qoin-profile-page > .qoin-profile-grid > .qoin-profile-card {
   width: 100% !important;
   min-height: 0 !important;
   height: auto !important;
   margin-bottom: 0 !important;
 }
-#root .qoin-shell .funspot-profile-page {
+#root .qoin-shell .qoin-profile-page {
   height: auto !important;
   min-height: 100% !important;
   align-items: stretch !important;
@@ -4256,7 +4256,7 @@ html, body, #root, #root * {
   .qoin-shell .header-broker-count { flex: 0 0 auto !important; font-size: 9px !important; }
   .qoin-shell .header-broker-names { display: flex !important; flex: 1 1 auto !important; min-width: 0 !important; overflow-x: auto !important; gap: clamp(9px, .9vw, 15px) !important; }
   .qoin-shell .header-broker-names button { flex: 0 0 auto !important; width: auto !important; min-width: max-content !important; padding: 5px 0 !important; font-size: 10px !important; }
-  .qoin-shell .funspot-navbar-search { flex: 0 1 clamp(165px, 19vw, 250px) !important; width: clamp(165px, 19vw, 250px) !important; min-width: 145px !important; margin: 0 !important; }
+  .qoin-shell .qoin-navbar-search { flex: 0 1 clamp(165px, 19vw, 250px) !important; width: clamp(165px, 19vw, 250px) !important; min-width: 145px !important; margin: 0 !important; }
   .qoin-shell .topbar-right { display: flex !important; flex: 0 0 auto !important; align-items: center !important; gap: 9px !important; margin-left: auto !important; white-space: nowrap !important; }
   .qoin-shell .header-notifications { flex: 0 0 34px !important; }
   .qoin-shell .topbar-right > .avatar { flex: 0 0 34px !important; }
@@ -4359,10 +4359,10 @@ html, body, #root, #root * {
   .qoin-shell > .topbar .desktop-header-navigation *,
   .qoin-shell > .topbar .topbar-right,
   .qoin-shell > .topbar .topbar-right button,
-  .qoin-shell > .topbar .funspot-navbar-search,
-  .qoin-shell > .topbar .funspot-navbar-search input,
-  .qoin-shell > .topbar .funspot-navbar-search kbd,
-  .qoin-shell > .topbar .funspot-navbar-search span {
+  .qoin-shell > .topbar .qoin-navbar-search,
+  .qoin-shell > .topbar .qoin-navbar-search input,
+  .qoin-shell > .topbar .qoin-navbar-search kbd,
+  .qoin-shell > .topbar .qoin-navbar-search span {
     font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
   }
 
@@ -4382,7 +4382,7 @@ html, body, #root, #root * {
     font-size: 11px !important;
     font-weight: 500 !important;
   }
-  .qoin-shell > .topbar .funspot-navbar-search input {
+  .qoin-shell > .topbar .qoin-navbar-search input {
     font-size: 13px !important;
     font-weight: 400 !important;
   }
@@ -4432,8 +4432,8 @@ html, body, #root, #root * {
 .qoin-shell > .topbar .header-broker-names button,
 .qoin-shell > .topbar .topbar-right button:not(.avatar):not(.header-notifications),
 .qoin-shell > .topbar .market-scan-toggle,
-.qoin-shell > .topbar .funspot-navbar-search input,
-.qoin-shell > .topbar .funspot-navbar-search kbd {
+.qoin-shell > .topbar .qoin-navbar-search input,
+.qoin-shell > .topbar .qoin-navbar-search kbd {
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
   font-size: 11px !important;
   font-weight: 700 !important;
@@ -4445,7 +4445,7 @@ html, body, #root, #root * {
   font-size: 11px !important;
 }
 @media (max-width: 650px) {
-  .qoin-shell > .topbar .funspot-navbar-search input {
+  .qoin-shell > .topbar .qoin-navbar-search input {
     font-size: 11px !important;
   }
 }
@@ -4454,7 +4454,7 @@ html, body, #root, #root * {
 
 /* Profile field keys use the same Archive SAMPLE typography as navbar labels. */
 #root .qoin-shell .desktop-profile-column .desktop-profile-details > div > span,
-#root .qoin-shell .funspot-profile-page .funspot-profile-detail > span {
+#root .qoin-shell .qoin-profile-page .qoin-profile-detail > span {
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
   font-size: 11px !important;
   font-weight: 700 !important;
@@ -4623,7 +4623,7 @@ html, body, #root, #root * {
     pointer-events: none;
   }
   body > [data-modal-zone="archive"] > .qoin-chart-sheet,
-  body > [data-modal-zone="archive"] > .funspot-history-sheet {
+  body > [data-modal-zone="archive"] > .qoin-history-sheet {
     width: 100% !important;
     max-width: none !important;
     height: 100% !important;
@@ -4681,7 +4681,7 @@ html, body, #root, #root * {
    visible dialog. Only each actual panel receives pointer input. */
 @media (min-width: 1100px) {
   body > .qoin-chart-sheet-backdrop,
-  body > .funspot-history-backdrop,
+  body > .qoin-history-backdrop,
   body > .modal-backdrop:not(.instrument-route-backdrop),
   body > .auth-overlay,
   body > .qoin-comments-backdrop,
@@ -4699,7 +4699,7 @@ html, body, #root, #root * {
   }
 
   body > .qoin-chart-sheet-backdrop > *,
-  body > .funspot-history-backdrop > *,
+  body > .qoin-history-backdrop > *,
   body > .modal-backdrop:not(.instrument-route-backdrop) > *,
   body > .auth-overlay > *,
   body > .qoin-comments-backdrop > *,
@@ -4719,13 +4719,13 @@ html, body, #root, #root * {
    the originating column stays fixed. */
 @media (min-width: 1100px) {
   body > [data-modal-zone="archive"] > .qoin-chart-sheet,
-  body > [data-modal-zone="archive"] > .funspot-history-sheet,
+  body > [data-modal-zone="archive"] > .qoin-history-sheet,
   body > .qoin-vector-modal-backdrop > *,
   body > .qoin-mechanics-backdrop > *,
   body > [data-modal-zone="mechanics"] > *,
   body > [data-modal-zone="profile"] > *,
   body > .qoin-profile-backdrop > * {
-    animation: funspot-desktop-sheet-rise 460ms cubic-bezier(.22, 1, .36, 1) both;
+    animation: qoin-desktop-sheet-rise 460ms cubic-bezier(.22, 1, .36, 1) both;
     will-change: transform, opacity;
   }
 
@@ -4735,16 +4735,16 @@ html, body, #root, #root * {
   body > [data-modal-zone="mechanics"],
   body > [data-modal-zone="profile"],
   body > .qoin-profile-backdrop {
-    animation: funspot-desktop-zone-fade 220ms ease-out both;
+    animation: qoin-desktop-zone-fade 220ms ease-out both;
   }
 }
 
-@keyframes funspot-desktop-sheet-rise {
+@keyframes qoin-desktop-sheet-rise {
   from { transform: translate3d(0, 105%, 0); opacity: .72; }
   to { transform: translate3d(0, 0, 0); opacity: 1; }
 }
 
-@keyframes funspot-desktop-zone-fade {
+@keyframes qoin-desktop-zone-fade {
   from { opacity: 0; }
   to { opacity: 1; }
 }
@@ -4752,7 +4752,7 @@ html, body, #root, #root * {
 @media (prefers-reduced-motion: reduce) {
   @media (min-width: 1100px) {
     body > [data-modal-zone="archive"] > .qoin-chart-sheet,
-    body > [data-modal-zone="archive"] > .funspot-history-sheet,
+    body > [data-modal-zone="archive"] > .qoin-history-sheet,
     body > .qoin-vector-modal-backdrop > *,
     body > .qoin-mechanics-backdrop > *,
     body > [data-modal-zone="mechanics"] > *,
@@ -4768,7 +4768,7 @@ html, body, #root, #root * {
    sheet/panel with the independent CSS translate property so existing centering
    transforms and platform-specific geometry remain intact. */
 .qoin-chart-sheet,
-.funspot-history-sheet,
+.qoin-history-sheet,
 .vector-modal,
 .mechanics-modal,
 .auth-dialog,
@@ -4779,12 +4779,12 @@ html, body, #root, #root * {
 .qoin-profile-backdrop > *,
 .archive-commentary-backdrop > *,
 .instrument-route-backdrop > * {
-  animation: funspot-modal-rise 460ms cubic-bezier(.22, 1, .36, 1) both;
+  animation: qoin-modal-rise 460ms cubic-bezier(.22, 1, .36, 1) both;
   will-change: translate, opacity;
 }
 
 .qoin-chart-sheet-backdrop,
-.funspot-history-backdrop,
+.qoin-history-backdrop,
 .modal-backdrop,
 .instrument-route-backdrop,
 .auth-overlay,
@@ -4793,22 +4793,22 @@ html, body, #root, #root * {
 .qoin-mechanics-backdrop,
 .backtest-mechanics-overlay,
 .qoin-profile-backdrop {
-  animation: funspot-modal-overlay-in 200ms ease-out both;
+  animation: qoin-modal-overlay-in 200ms ease-out both;
 }
 
-@keyframes funspot-modal-rise {
+@keyframes qoin-modal-rise {
   from { translate: 0 105%; opacity: .72; }
   to { translate: 0 0; opacity: 1; }
 }
 
-@keyframes funspot-modal-overlay-in {
+@keyframes qoin-modal-overlay-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .qoin-chart-sheet,
-  .funspot-history-sheet,
+  .qoin-history-sheet,
   .vector-modal,
   .mechanics-modal,
   .auth-dialog,
@@ -4820,7 +4820,7 @@ html, body, #root, #root * {
   .archive-commentary-backdrop > *,
   .instrument-route-backdrop > *,
   .qoin-chart-sheet-backdrop,
-  .funspot-history-backdrop,
+  .qoin-history-backdrop,
   .modal-backdrop,
   .instrument-route-backdrop,
   .auth-overlay,
@@ -4854,7 +4854,7 @@ html, body, #root, #root * {
   }
 
   body > [data-modal-zone="archive"] > .qoin-chart-sheet,
-  body > [data-modal-zone="archive"] > .funspot-history-sheet,
+  body > [data-modal-zone="archive"] > .qoin-history-sheet,
   body > [data-modal-zone="mechanics"] > .qoin-chart-sheet,
   body > [data-modal-zone="mechanics"] > .qoin-vector-modal {
     position: absolute !important;
