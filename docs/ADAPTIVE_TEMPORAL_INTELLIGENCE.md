@@ -13,7 +13,7 @@ Qoin no longer treats one hour as the universal learning or decision warm-up. Th
 - The authoritative live event handler and provider-backed backtest both call the same adaptive Mechanics evaluator. Live ingestion builds the provider-derived schema and causal five-minute snapshot, evaluates temporal eligibility before selecting BUY/SELL/WAIT, then learns from the completed window and persists its learner checkpoint. Backtests use the same estimator and record the estimate inside each adaptive Mechanics decision. Synthetic compatibility fixtures remain non-executable.
 - Adaptive Mechanics checkpoints store the latest temporal estimate in MongoDB. Compact, idempotent `adaptive_temporal_events` records preserve estimates from the authenticated observe API without raw market rows.
 - An authenticated temporal-history read endpoint is available through Axum and the Drogon gateway. It combines owner-scoped research observations with sanitized temporal estimates extracted from the authoritative live `market_signal_history` records.
-- The web Mechanics screen displays horizons, confidence, uncertainty, relationship stability, maturity and the three scale estimates from backend decision traces or persisted temporal history.
+- The web and React Native Mechanics screens display horizons and temporal confidence from backend decision traces; the web screen also reads persisted temporal history.
 
 ## Important interpretation
 
@@ -26,7 +26,7 @@ A horizon value is a count of completed causal windows, not a promise that an op
 1. Persist instrument-scoped edge identities, prior edge strength and lifecycle transitions so expiry and invalidation are based on observed decay rather than a single-window proxy.
 2. Train temporal horizon calibration from causally available historical decision outcomes using chronological walk-forward updates. Do not use completed outcomes before their availability time.
 3. Replace derived scale views with independently maintained, causal multi-timescale learner state where source data supports it.
-4. Add corresponding mobile Mechanics presentation and end-to-end tests for Axum, Drogon, MongoDB recovery, live/backtest parity and owner isolation.
+4. Add end-to-end tests for Axum, Drogon, MongoDB recovery, live/backtest parity and owner isolation.
 5. Run the repository's Rust, frontend and integration validation on the exact master commit before marking this work complete.
 
 ## Safety
