@@ -3366,3 +3366,34 @@ mod signed_position_backtest_tests {
     }
 
 }
+
+#[cfg(test)]
+mod standard_risk_ratio_tests {
+    use super::{replay_statistics,ReplayEquityPoint};
+    const YEAR_MS:i64=365*24*60*60*1_000;
+
+    #[test]
+    fn sortino_uses_annualized_downside_deviation_and_calmar_uses_geometric_annual_return_over_max_drawdown(){
+        let curve=vec![
+            ReplayEquityPoint{ts_ms:1,equity:100.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1+YEAR_MS,equity:110.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1+2*YEAR_MS,equity:99.0,mark_price:1.0,exposure_pct:0.0},
+        ];
+        let metrics=replay_statistics(&curve,&[],100.0);
+        let expected_annual_return=((99.0_f64/100.0).powf(0.5)-1.0);
+        assert!(metrics.sortino_ratio.unwrap().abs()<1e-12);
+        assert!((metrics.calmar_ratio.unwrap()-expected_annual_return/0.10).abs()<1e-12);
+    }
+
+    #[test]
+    fn sortino_and_calmar_are_unavailable_when_their_denominators_are_zero(){
+        let curve=vec![
+            ReplayEquityPoint{ts_ms:1,equity:100.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1+YEAR_MS,equity:110.0,mark_price:1.0,exposure_pct:0.0},
+            ReplayEquityPoint{ts_ms:1+2*YEAR_MS,equity:121.0,mark_price:1.0,exposure_pct:0.0},
+        ];
+        let metrics=replay_statistics(&curve,&[],100.0);
+        assert_eq!(metrics.sortino_ratio,None);
+        assert_eq!(metrics.calmar_ratio,None);
+    }
+}
