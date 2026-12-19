@@ -54,7 +54,7 @@ export function SignalScreen() {
       const result = await evaluateQoinSignal({ observation: forces, has_open_position: false });
       setSignal(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not reach Funspot.");
+      setError(err instanceof Error ? err.message : "Could not reach Qoin.");
     } finally {
       setBusy(false);
     }
@@ -68,7 +68,7 @@ export function SignalScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View>
-            <Text style={styles.kicker}>FUNSPOT / RESEARCH ENGINE</Text>
+            <Text style={styles.kicker}>QOIN / RESEARCH ENGINE</Text>
             <Text style={styles.title}>Force vectors</Text>
           </View>
           <View style={styles.statusPill}>
