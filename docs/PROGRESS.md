@@ -65,7 +65,7 @@ Updated: 2026-10-23
 
 ## Master porting and operating-cycle integration (2026-11-28)
 - Audited 45 repository branches and the open pull-request set against master; old snapshots are not merged wholesale because many are substantially behind the authoritative tree and would revert newer implementations.
-- Confirmed that Firebase ID-token verification, backend-only broker environment loading, the set-theoretic relationship ledger, multi-horizon research, multi-market vector-space primitives, canonical instrument registry filtering, and Funspot-parity UI foundations are already present on master.
+- Confirmed that Firebase ID-token verification, backend-only broker environment loading, the set-theoretic relationship ledger, multi-horizon research, multi-market vector-space primitives, canonical instrument registry filtering, and Qoin-parity UI foundations are already present on master.
 - Ported the missing operating-cycle/paper-session runtime integration into the current Axum application rather than replacing its newer V1 seven-force vector authority with the older branch implementation.
 - Added authenticated per-Firebase-UID cycle/session state, MongoDB persistence and lazy restoration, cycle configuration/start/stop/status routes, paper-session snapshots/history/archive routes, event-driven paper ledger processing, and automatic session finalization at cycle completion.
 - Added Drogon GET/PUT/POST forwarding for operating-cycle and paper-session endpoints, shared @qoin/core request/response contracts, and authenticated web and React Native Explore panels.
