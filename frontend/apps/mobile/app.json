@@ -4,7 +4,7 @@
     "slug": "qoin",
     "scheme": [
       "qoin",
-      "funspot",
+      "qoin",
       "com.tech.Funzy"
     ],
     "version": "0.1.0",
