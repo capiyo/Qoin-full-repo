@@ -604,14 +604,50 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
     let latency_ms = request.latency_ms.unwrap_or(0);
     let max_participation_rate = request.max_participation_rate.unwrap_or(0.10);
     let market_impact_bps = request.market_impact_bps.unwrap_or(5.0);
-    let execution = match crate::backtest_execution::replay_with_coinm_inverse_state_paced_decisions(
-        replay_events, &result.decisions, DEFAULT_MODEL_VERSION, initial_capital,
-        spec.contract_size_quote.to_string().parse::<f64>().unwrap_or(0.0),
-        fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps,
-        spec.quantity_step.to_string().parse::<f64>().unwrap_or(0.0),
+    let instrument_spec = crate::broker_contract::InstrumentSpec {
+        instrument_id: canonical.instrument_id.clone(), broker_id: "binance_coinm".into(),
+        venue_id: canonical.venue_id.clone(), broker_symbol: canonical.native_symbol.clone(),
+        asset_class: crate::broker_contract::AssetClass::Crypto,
+        base_currency: Some(spec.base_asset.clone()), quote_currency: spec.quote_asset.clone(),
+        settlement_currency: spec.margin_asset.clone(),
+        quantity_unit: crate::broker_contract::QuantityUnit::Contracts,
+        contract_multiplier: spec.contract_size_quote, tick_size: spec.tick_size,
+        quantity_step: spec.quantity_step, minimum_quantity: spec.quantity_step,
+        minimum_notional: None, price_currency_to_account_rate: rust_decimal::Decimal::ONE,
+        conversion_rate_observed_at_ms: request.to_ms,
+    };
+    let as_decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
+        .map_err(|_| "Binance COIN-M execution assumption cannot be represented as Decimal".to_owned());
+    let fee = match as_decimal(fee_bps) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let slippage = match as_decimal(slippage_bps + market_impact_bps) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let participation = match as_decimal(max_participation_rate) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let assumptions = crate::backtest_execution::ExecutionAssumptions {
+        maker_fee_bps: fee, taker_fee_bps: fee, spread_bps: rust_decimal::Decimal::ZERO,
+        slippage_bps: slippage, latency_ms, max_participation: participation,
+        leverage: rust_decimal::Decimal::ONE,
+        maintenance_margin_rate: rust_decimal::Decimal::new(5, 3),
+        stop_out_equity_to_margin: rust_decimal::Decimal::ONE,
+        contract_model: crate::backtest_execution::ExecutionContractModel::Inverse,
+        remainder_policy: crate::backtest_execution::RemainderPolicy::Cancel,
+        allow_fractional_equity_shares: false, allow_short: true,
+        account_currency: spec.margin_asset.clone(),
+        calendar_id: "Binance COIN-M perpetual 24/7 UTC".into(),
+    };
+    let initial_equity = match as_decimal(initial_capital) {
+        Ok(value) => value, Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
+    };
+    let assumptions_for_run = assumptions.clone();
+    let execution = match crate::backtest_execution::replay_with_decimal_provider_execution(
+        replay_events, &result.decisions, DEFAULT_MODEL_VERSION, &instrument_spec,
+        assumptions, initial_equity, true, |_| true,
     ) {
-        Ok(value) => value,
-        Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
+        Ok(value) => value, Err(error) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":error}))),
     };
     if let Some(config) = result.run.config.as_object_mut() {
         config.insert("owner_uid".into(), serde_json::json!(owner_uid));
@@ -620,6 +656,8 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         config.insert("window_minutes".into(), serde_json::json!(window_minutes));
         config.insert("provider".into(), serde_json::json!("binance_coinm"));
         config.insert("canonical_instrument_id".into(), serde_json::json!(canonical.instrument_id));
+        config.insert("instrument_spec".into(), serde_json::json!(instrument_spec));
+        config.insert("shared_decimal_assumptions".into(), serde_json::json!(assumptions_for_run));
         config.insert("execution_assumptions".into(), serde_json::json!({
             "initial_capital":initial_capital,
             "initial_capital_currency":spec.margin_asset,
@@ -638,7 +676,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
             "pnl_formula_long":"contracts * contract_size_quote * (1 / entry_price - 1 / exit_price)",
             "pnl_formula_short":"contracts * contract_size_quote * (1 / exit_price - 1 / entry_price)",
             "funding_formula_settlement_coin":"-signed_contracts * contract_size_quote / mark_price * funding_rate",
-            "margin_model":"1x gross notional cap measured against settlement-coin equity; exchange leverage tiers, maintenance margin, liquidation and ADL are not modeled",
+            "margin_model":"conservative 1x leverage, 0.5% maintenance margin and 100% equity-to-margin stop-out, all denominated in settlement coin; account-specific leverage tiers are unavailable in public history",
             "price_tick_size":spec.tick_size,
             "quantity_step":spec.quantity_step,
             "quantity_step_enforced":true,
