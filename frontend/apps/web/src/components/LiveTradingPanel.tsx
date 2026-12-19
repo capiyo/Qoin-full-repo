@@ -628,7 +628,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         setAccounts(liveAccounts);
         if (liveAccounts[0]) setAccountKey(liveAccounts[0].broker_id + ":" + liveAccounts[0].account_id);
       }} />
-      {accounts.length === 0 ? <p>No eligible live account is connected yet. Connect an Exness platform account above, or provision a supported MT5 bridge account. Real-money orders require an account-specific, provider-confirmed wallet-to-broker funding transfer and all execution checks.</p> : <>
+      {accounts.length === 0 ? <p>No eligible live account is connected yet. Connect a supported broker platform account above. Real-money orders require an account-specific, provider-confirmed wallet-to-broker funding transfer and all execution checks.</p> : <>
         <label>Live broker account
           <select value={accountKey} onChange={(event) => { setAccountKey(event.target.value); setReview(false); setReceipt(null); }}>
             {accounts.map((account) => <option key={account.broker_id + ":" + account.account_id} value={account.broker_id + ":" + account.account_id}>
