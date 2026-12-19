@@ -36,15 +36,24 @@ pub(crate) async fn equity(State(state):State<AppState>,headers:HeaderMap,Path(r
  let owner=match owner(&headers,&state).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"valid sign-in is required"})))};
  if !valid_range(&q){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"invalid equity range"})))}
  let limit=q.limit.unwrap_or(500);if !(1..=2_000).contains(&limit){return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"limit must be between 1 and 2000"})))}
- let offset=match q.cursor.as_deref(){Some(v)=>match v.parse::<usize>(){Ok(n)=>n,Err(_)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"equity cursor must be a non-negative offset"})))},None=>0};
+ let cursor=match cursor_value(q.cursor.as_deref()){Ok(v)=>v,Err(e)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":e})))};
+ let cursor_index=match cursor.as_ref(){Some((_,id))=>match id.parse::<usize>(){Ok(v)=>Some(v),Err(_)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"equity cursor index is invalid"})))},None=>None};
  let mut doc=match state.backtest_runs.find_one(doc!{"run_id":&run_id,"config.owner_uid":&owner},None).await{
   Ok(Some(v))=>v,Ok(None)=>return(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"backtest run not found"}))),Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest run unavailable"})))};
  doc.remove("_id");let run=match mongodb::bson::from_document::<serde_json::Value>(doc){Ok(v)=>v,Err(_)=>return(StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"stored run is invalid"})))};
  let all=run.pointer("/aggregate_metrics/diagnostics/equity_series").and_then(|v|v.as_array()).cloned().unwrap_or_default();
- let filtered=all.into_iter().filter(|p|{let ts=p.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or_default();q.from_ms.is_none_or(|v|ts>=v)&&q.to_ms.is_none_or(|v|ts<=v)}).collect::<Vec<_>>();
- let page=filtered.iter().skip(offset).take(limit+1).cloned().collect::<Vec<_>>();let more=page.len()>limit;
- let points=page.into_iter().take(limit).collect::<Vec<_>>();
- (StatusCode::OK,Json(serde_json::json!({"run_id":run_id,"points":points,"next_cursor":if more{Some((offset+limit).to_string())}else{None},"has_more":more})))
+ let mut filtered=all.into_iter().enumerate().filter_map(|(index,point)|{
+  let ts=point.get("ts_ms").and_then(|v|v.as_i64())?;
+  (q.from_ms.is_none_or(|v|ts>=v)&&q.to_ms.is_none_or(|v|ts<=v)
+   &&cursor.as_ref().is_none_or(|(after,_)|ts>*after||ts==*after&&cursor_index.is_some_and(|n|index>n)))
+   .then_some((index,ts,point))
+ }).collect::<Vec<_>>();
+ filtered.sort_by_key(|(_,ts,_)|*ts);
+ let mut page=filtered.into_iter().take(limit+1).collect::<Vec<_>>();let more=page.len()>limit;
+ if more{page.truncate(limit)}
+ let next=page.last().map(|(index,ts,_)|format!("{ts}|{index}"));
+ let points=page.into_iter().map(|(_,_,point)|point).collect::<Vec<_>>();
+ (StatusCode::OK,Json(serde_json::json!({"run_id":run_id,"points":points,"next_cursor":if more{next}else{None},"has_more":more})))
 }
 
 pub(crate) async fn trades(State(state):State<AppState>,headers:HeaderMap,Path(run_id):Path<String>,Query(q):Query<ReplayQuery>)->impl IntoResponse{
