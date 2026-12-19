@@ -87,3 +87,6 @@ CI follow-up: the latest completed Rust workspace job on the feature commits fai
 
 
 Per-owner latest-decision selection now sorts on a dedicated `owner_execution_updated_at_ms.<owner_uid>` field written with each attempt. This avoids one owner's newer attempt timestamp causing another owner's Mechanics view to select the wrong decision from the shared record. Embedded attempt retention was raised to 200 entries per decision to preserve multi-account visibility while remaining bounded.
+
+
+Owner-specific recency field keys are hex-encoded from the authenticated owner UID before use as MongoDB dotted update paths; the raw UID is not embedded in the field name.
