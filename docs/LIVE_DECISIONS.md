@@ -53,3 +53,16 @@ The existing encrypted credential envelope is provider-neutral and decrypted pay
 ## Item 4 — Binance USD-M adapter progress and remaining blocker
 
 The existing adapter already implements signed account, instrument, quote, order, order lookup, cancellation, execution-report, and position calls; startup registration already occurs when the deployment provider is configured. Additional code adds reduce-only close capability and a STOP_MARKET protective order with deterministic protective client ID, pre-entry stop-price/tick/market-side validation, ambiguous-result lookup, and a durable protective-order record. The descriptor remains disabled because this adapter still consumes deployment-wide credentials and the environment is selected from deployment configuration rather than the linked credential's environment field. It is not eligible to place user-linked live orders until that account-scoped credential path and conformance work are complete.
+
+
+## Item 7 — Execution audit trail progress
+
+The worker-side decision attempt recorder now captures per-account dispatch status/skip reason, deterministic client order ID, broker order ID, fill price and quantity, fees, fee currency, dispatch/acknowledgement/fill timestamps, and realized PnL when present in the reconciliation payload. The dispatch core invokes this recorder after the broker execution handler and treats recorder failures as non-fatal. The worker no longer writes a duplicate post-dispatch attempt. The remaining completion proof is the later reconciliation path updating the original decision's account-specific attempt with realized PnL after fills are reconciled; this item remains unchecked.
+
+## Item 8 — Live panel status UI completed
+
+The live panel fetches provider catalogue, scanner state, owner/global kill-switch state and order history through `qoinApi.ts`. It displays connected accounts with catalogue provider names and environment/account state, scanner state, lease health, last cycle, last decision, last order result per account, latest skip reason, and one-tap owner/global kill-switch engage/release controls. No frontend build or typecheck was run.
+
+## Item 9 — Manual testnet/paper E2E script completed
+
+Added `scripts/live-e2e-testnet.sh`. It refuses CI, requires an explicit manual confirmation, rejects any credential environment other than testnet/paper, verifies the owner-mapped account and environment in Mongo, seeds a BUY decision scoped to that owner, starts the scanner, waits for an order, reconciles it, and closes the resulting broker-confirmed position. `docs/RUNBOOK.md` contains the exact command. The script was not executed.
