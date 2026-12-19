@@ -1644,6 +1644,10 @@ pub(crate) async fn dispatch_state_paced_order(
             "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
             "account_type":{"$in":["live","paper"]},"status":"active","trading_enabled":true
         },
+        "exness" => doc! {
+            "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
+            "account_type":{"$in":["live","demo"]},"status":"active","trading_enabled":true
+        },
         _ => doc! {
             "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
             "account_type":"live","status":"active","trading_enabled":true
