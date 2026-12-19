@@ -638,6 +638,22 @@ export type QoinProviderCredentialDescriptor = {
 export function getQoinProviderCredentialCatalogue(): Promise<{providers:QoinProviderCredentialDescriptor[]}> {
   return authenticatedQoinRequest("/api/v1/broker-credentials/catalogue");
 }
+export type QoinBrokerCredentialConnection = {
+  broker_id: string; account_id: string; status: string; credential_version: number;
+};
+export function getQoinBrokerCredentialConnections(): Promise<{connections:QoinBrokerCredentialConnection[]}> {
+  return authenticatedQoinRequest("/api/v1/broker-credentials");
+}
+export function disconnectQoinBrokerAccount(
+  brokerId: string,
+  accountId?: string,
+): Promise<{connected:boolean;broker_id:string;revoked_connections:number;disabled_accounts:number}> {
+  return authenticatedQoinRequest("/api/v1/broker-credentials/disconnect", {
+    method:"POST", headers:{"content-type":"application/json"},
+    body:JSON.stringify({broker_id:brokerId,account_id:accountId}),
+  });
+}
+
 
 /** Browser-seals provider fields and posts only the encrypted envelope to the descriptor route. */
 export async function connectQoinBrokerAccount(
