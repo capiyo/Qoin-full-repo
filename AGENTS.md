@@ -14,7 +14,7 @@
 
 ## Mandatory real-money product rule
 
-- Full-money live automated trading is a required Funspot product capability across supported markets and providers. It must be implemented as an enableable production path and must never be made permanently disabled or paper-only.
+- Full-money live automated trading is a required Qoin product capability across supported markets and providers. It must be implemented as an enableable production path and must never be made permanently disabled or paper-only.
 - Do not confuse this product requirement with permission to bypass readiness controls. Production order dispatch remains fail-closed by default and may be enabled only for the exact authenticated user, broker account, instrument and operation after all required release gates pass.
 - The user must explicitly opt into live trading and authorize the broker account. Never silently convert paper sessions to live or treat a scanner/model signal as authorization.
 - Once explicit live authorization and configured risk policy are in place, do not require manual approval for every individual model decision/order.
@@ -30,7 +30,7 @@
 - C++/Drogon remains the HTTP/WebSocket gateway; it must not duplicate authoritative engine decisions.
 - MongoDB remains the backend persistence layer.
 - Web and React Native clients share the established `@qoin/core` contracts where applicable.
-- Qoin authentication and user data must remain Qoin-owned. Never depend on Funspot authentication, backend services, or data.
+- Qoin authentication and user data must remain Qoin-owned. Never depend on Future authentication, backend services, or data.
 - Broker credentials remain server-side and must never be accepted from or exposed to frontend clients.
 
 ## Verification and reporting
