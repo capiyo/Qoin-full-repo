@@ -386,4 +386,38 @@ mod tests {
         assert_eq!(long.originating_scale, "long");
     }
 
+    #[test]
+    fn short_and_long_scales_can_disagree_without_replacing_the_edge() {
+        let (first, mut decision) = fixture(300_000, 0.8);
+        decision.temporal.scales = vec![
+            crate::adaptive_mechanics::AdaptiveTemporalScale {
+                name: "short".into(), learning_horizon_windows: 1, observation_horizon_windows: 1,
+                decision_horizon_windows: 1, edge_validity_horizon_windows: 1,
+            },
+            crate::adaptive_mechanics::AdaptiveTemporalScale {
+                name: "developing".into(), learning_horizon_windows: 3, observation_horizon_windows: 3,
+                decision_horizon_windows: 3, edge_validity_horizon_windows: 3,
+            },
+            crate::adaptive_mechanics::AdaptiveTemporalScale {
+                name: "long".into(), learning_horizon_windows: 9, observation_horizon_windows: 9,
+                decision_horizon_windows: 9, edge_validity_horizon_windows: 9,
+            },
+        ];
+        let mut state = advance_edge(None, &first, &decision, 0.5).unwrap();
+        for window in 1..9 {
+            let (snapshot, mut next) = fixture(300_000 + window * 300_000, 0.8);
+            next.temporal.scales = decision.temporal.scales.clone();
+            state = advance_edge(Some(state), &snapshot, &next, 0.5).unwrap();
+        }
+        let (snapshot, mut reversal) = fixture(3_000_000, -0.2);
+        reversal.action = "neutral".into();
+        reversal.temporal.scales = decision.temporal.scales.clone();
+        let state = advance_edge(Some(state), &snapshot, &reversal, 0.5).unwrap();
+        let short = state.scales.iter().find(|scale| scale.name == "short").unwrap();
+        let long = state.scales.iter().find(|scale| scale.name == "long").unwrap();
+        assert!(short.strength_mean < 0.0);
+        assert!(long.strength_mean > 0.0);
+        assert!(state.conflicting_scales);
+    }
+
 }
