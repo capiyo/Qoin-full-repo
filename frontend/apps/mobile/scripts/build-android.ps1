@@ -9,7 +9,7 @@ $KeystorePath = "D:\Projects\Future\funspot-upload.jks"
 $PasswordCache = "D:\FutureBuild\credentials\funspot-keystore-password.dpapi"
 $KeyAlias = "funzykey"
 $OutputDir = "D:\FunspotBuild"
-$FinalApk = Join-Path $OutputDir ("Funspot-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".apk")
+$FinalApk = Join-Path $OutputDir ("Qoin-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".apk")
 $GradleInit = Join-Path $OutputDir "funspot-signing.init.gradle"
 $PlainPassword = $null
 $SecurePassword = $null
@@ -18,7 +18,7 @@ $Bstr = [IntPtr]::Zero
 function Stop-Build([string]$Message) { throw $Message }
 
 try {
-    Write-Host "=== FUNSPOT ANDROID RELEASE BUILD ===" -ForegroundColor Cyan
+    Write-Host "=== QOIN ANDROID RELEASE BUILD ===" -ForegroundColor Cyan
 
     # Keep all Android build caches, SDK state, temporary files and package caches on D:.
     $BuildDrive = Get-PSDrive -Name D -PSProvider FileSystem -ErrorAction SilentlyContinue
@@ -71,7 +71,7 @@ try {
     Write-Host "Package ID: $PackageId"
     Write-Host "Signing alias: $KeyAlias"
     Write-Host "APK destination: $FinalApk"
-    Write-Warning "Funspot currently shares package ID com.tech.Funzy with Future. Android treats them as the same app identity."
+    Write-Warning "Qoin currently shares package ID com.tech.Funzy with Future. Android treats them as the same app identity."
 
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
     $SdkRoot = $env:ANDROID_SDK_ROOT
@@ -156,7 +156,7 @@ allprojects {
                 def storePass = env.get("FUTURE_ANDROID_KEYSTORE_PASSWORD")
                 def alias = env.get("FUTURE_ANDROID_KEY_ALIAS")
                 def keyPass = env.get("FUTURE_ANDROID_KEY_PASSWORD")
-                if (!(store && storePass && alias && keyPass)) throw new GradleException("Funspot release signing environment is incomplete.")
+                if (!(store && storePass && alias && keyPass)) throw new GradleException("Qoin release signing environment is incomplete.")
                 def signing = androidExt.signingConfigs.findByName("funspotRelease")
                 if (signing == null) signing = androidExt.signingConfigs.create("funspotRelease")
                 signing.storeFile = new File(store)
@@ -195,7 +195,7 @@ allprojects {
         if ($LASTEXITCODE -ne 0) { Stop-Build "APK signature verification failed." }
     }
     $Result = Get-Item $FinalApk
-    Write-Host "SUCCESS: Funspot APK created." -ForegroundColor Green
+    Write-Host "SUCCESS: Qoin APK created." -ForegroundColor Green
     Write-Host "APK: $($Result.FullName)"
     Write-Host ("Size: {0:N2} MB" -f ($Result.Length / 1MB))
 }
