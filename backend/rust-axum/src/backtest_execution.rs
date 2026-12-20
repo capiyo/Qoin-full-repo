@@ -195,6 +195,7 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
  (Vec::new(),Decimal::ZERO,Decimal::ZERO,Decimal::ZERO,initial_equity,Decimal::ZERO,Decimal::ZERO,Decimal::ZERO,false);
  let mut position=Decimal::ZERO;
  let mut average_entry=Decimal::ZERO;
+ let mut equity_curve=Vec::with_capacity(ws.len());
  for window in &ws{
   if stopped{break}
   if !window.session_open||window.volume<=Decimal::ZERO{continue}
@@ -268,13 +269,26 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
     realized_pnl:close_pnl,forced_liquidation:true});
    position=Decimal::ZERO;average_entry=Decimal::ZERO;stopped=true;
   }
+  let window_unrealized=if position==Decimal::ZERO{Decimal::ZERO}else{
+   execution_pnl(instrument,assumptions.contract_model,position.abs(),average_entry,window.close,position>Decimal::ZERO)?
+  };
+  let window_equity=cash+window_unrealized;
+  let window_notional=if position==Decimal::ZERO{Decimal::ZERO}else{
+   execution_notional(instrument,assumptions.contract_model,position.abs(),window.close)?
+  };
+  let exposure_pct=if window_equity>Decimal::ZERO{
+   window_notional.checked_div(window_equity).unwrap_or(Decimal::ZERO)*Decimal::from(100)
+  }else{Decimal::ZERO};
+  equity_curve.push(ExecutionEquityPoint{
+   ts_ms:window.ts_ms,equity:window_equity,mark_price:window.close,exposure_pct,
+  });
  }
  for item in &mut pending{if assumptions.remainder_policy==RemainderPolicy::Cancel&&item.remaining>Decimal::ZERO{cancelled+=item.remaining;item.remaining=Decimal::ZERO}}
  let remaining=pending.iter().map(|item|item.remaining).sum();
  let final_price=ws.iter().rev().find(|window|window.session_open).map(|window|window.close).unwrap_or(Decimal::ZERO);
  let unrealized=if position==Decimal::ZERO||final_price<=Decimal::ZERO{Decimal::ZERO}else{execution_pnl(instrument,assumptions.contract_model,position.abs(),average_entry,final_price,position>Decimal::ZERO)?};
  let open_notional=if position==Decimal::ZERO{Decimal::ZERO}else{execution_notional(instrument,assumptions.contract_model,position.abs(),final_price)?};
- Ok(ExecutionSimulationSummary{fills,cancelled_quantity:cancelled,remaining_quantity:remaining,fees_paid:fees,
+ Ok(ExecutionSimulationSummary{fills,equity_curve,cancelled_quantity:cancelled,remaining_quantity:remaining,fees_paid:fees,
   slippage_paid:slippage,turnover_account:turnover,realized_pnl:realized,unrealized_pnl:unrealized,
   open_position_quantity:position,open_position_notional:open_notional,ending_equity:cash+unrealized,
   peak_margin_used:peak_margin,stopped_out:stopped,assumptions})
