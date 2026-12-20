@@ -439,13 +439,13 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
 
 #[derive(Debug, Clone, PartialEq)]
 struct HistoricalStrategyEvidence {
-    sample_count: usize,
-    expected_edge_bps: f64,
-    adverse_excursion_bps: f64,
-    horizon_ms: i64,
-    first_sample_ts_ms: i64,
-    last_sample_ts_ms: i64,
-    sample_event_ids: Vec<String>,
+    pub(crate) sample_count: usize,
+    pub(crate) expected_edge_bps: f64,
+    pub(crate) adverse_excursion_bps: f64,
+    pub(crate) horizon_ms: i64,
+    pub(crate) first_sample_ts_ms: i64,
+    pub(crate) last_sample_ts_ms: i64,
+    pub(crate) sample_event_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -456,10 +456,10 @@ struct HistoricalOutcomeSample {
 
 #[derive(Debug, Clone, PartialEq)]
 struct HistoricalSlippageEvidence {
-    sample_count: usize,
+    pub(crate) sample_count: usize,
     pub(crate) slippage_cost_bps: f64,
-    latest_evidence_ts_ms: i64,
-    evidence_ids: Vec<String>,
+    pub(crate) latest_evidence_ts_ms: i64,
+    pub(crate) evidence_ids: Vec<String>,
 }
 
 /// Use only persisted broker-reconciled fills. The 95th percentile of
@@ -750,7 +750,7 @@ pub(crate) struct OpportunityEconomics {
     pub(crate) gross_edge_bps: f64,
     pub(crate) spread_cost_bps: f64,
     pub(crate) commission_cost_bps: f64,
-    slippage_cost_bps: f64,
+    pub(crate) slippage_cost_bps: f64,
     pub(crate) net_edge_bps: f64,
 }
 
