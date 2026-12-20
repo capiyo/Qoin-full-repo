@@ -156,18 +156,21 @@ pub(crate) trait WindowSource: Send {
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String>;
 }
 
+#[allow(dead_code)] // Optional live-source adapter; production wiring is provider-specific.
 #[async_trait]
 pub(crate) trait LiveStream: Send {
     async fn next_event(&mut self) -> Result<Option<MarketEvent>, String>;
 }
 
 /// Adapts a live event stream to the same source interface used by history.
+#[allow(dead_code)]
 pub(crate) struct LiveWindowSource<S: LiveStream> {
     metadata: WindowSourceMetadata,
     stream: S,
     last_order_key: Option<(i64, String)>,
 }
 
+#[allow(dead_code)]
 impl<S: LiveStream> LiveWindowSource<S> {
     pub(crate) fn new(metadata: WindowSourceMetadata, stream: S) -> Result<Self, String> {
         if metadata.provider.trim().is_empty()
@@ -365,11 +368,13 @@ impl<S: HistoricalStream> WindowSource for StreamingHistoricalWindowSource<S> {
 
 /// In-memory historical source used by deterministic synthetic fixtures.
 /// It is also the adapter boundary for a future licensed trade-level source.
+#[allow(dead_code)]
 pub(crate) struct HistoricalWindowSource {
     metadata: WindowSourceMetadata,
     events: VecDeque<MarketEvent>,
 }
 
+#[allow(dead_code)]
 impl HistoricalWindowSource {
     pub(crate) fn new(
         mut events: Vec<MarketEvent>,
@@ -440,6 +445,7 @@ impl HistoricalWindowSource {
 /// Read-only, provider-neutral MongoDB source for immutable historical events.
 /// The caller chooses the provider/dataset; this adapter only enforces the
 /// common event contract and never calls a provider API or writes to MongoDB.
+#[allow(dead_code)]
 pub(crate) struct MongoHistoricalWindowSource {
     metadata: WindowSourceMetadata,
     cursor: mongodb::Cursor<Document>,
@@ -475,6 +481,7 @@ fn validate_event_mode(
     }
 }
 
+#[allow(dead_code)]
 impl MongoHistoricalWindowSource {
     pub(crate) async fn new(
         events: Collection<Document>,
@@ -601,6 +608,7 @@ impl WindowSource for MongoHistoricalWindowSource {
 }
 
 #[async_trait]
+#[allow(dead_code)]
 impl WindowSource for HistoricalWindowSource {
     fn metadata(&self) -> &WindowSourceMetadata {
         &self.metadata
@@ -2126,6 +2134,7 @@ pub(crate) async fn persist_backtest_run_once(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn synthetic_fixture_events(
     symbol: &str,
     venue: &str,
@@ -2183,6 +2192,130 @@ pub(crate) fn synthetic_fixture_events(
         }
     }
     events
+}
+
+#[cfg(test)]
+pub(crate) fn slice_events_for_fold(
+    events: &[MarketEvent],
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<Vec<MarketEvent>, String> {
+    if from_ms <= 0 || to_ms <= from_ms {
+        return Err("fold event range must be positive and non-empty".into());
+    }
+    if events.windows(2).any(|pair| {
+        (pair[1].ts_ms, pair[1].event_id.as_str()) <= (pair[0].ts_ms, pair[0].event_id.as_str())
+    }) {
+        return Err("fold source events must be strictly ordered by timestamp and event ID".into());
+    }
+    Ok(events
+        .iter()
+        .filter(|event| event.ts_ms >= from_ms && event.ts_ms < to_ms)
+        .cloned()
+        .collect())
+}
+#[cfg(test)]
+mod fold_event_slice_tests {
+    use super::*;
+    fn event(id: &str, ts: i64) -> MarketEvent {
+        MarketEvent {
+            event_id: id.into(),
+            venue: "test".into(),
+            symbol: "EURUSD".into(),
+            event_type: "trade".into(),
+            ts_ms: ts,
+            price: Some(1.0),
+            size: Some(1.0),
+            side: Some("buy".into()),
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        }
+    }
+    #[test]
+    fn fold_slice_is_half_open_and_excludes_future_events() {
+        let events = vec![
+            event("a", 100),
+            event("b", 200),
+            event("c", 300),
+            event("d", 400),
+        ];
+        let slice = slice_events_for_fold(&events, 200, 400).unwrap();
+        assert_eq!(
+            slice
+                .iter()
+                .map(|e| e.event_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["b", "c"]
+        );
+        assert!(slice.iter().all(|e| e.ts_ms < 400));
+    }
+    #[test]
+    fn fold_slice_rejects_invalid_ranges_and_unordered_input() {
+        assert!(slice_events_for_fold(&[event("a", 200), event("b", 100)], 100, 300).is_err());
+        assert!(slice_events_for_fold(&[], 300, 300).is_err());
+    }
+}
+
+/// Attach the position size already selected by the execution engine to its
+/// originating decision. No sizing calculation is performed here.
+pub(crate) fn annotate_execution_decision_sizes(
+    decisions: &mut [StatePacedBacktestDecision],
+    fills: &[crate::backtest::ReplayFill],
+) {
+    for decision in decisions {
+        decision.decision_size = fills
+            .iter()
+            .filter(|fill| fill.decision_event_id == decision.decision_event_id)
+            .map(|fill| fill.target_quantity)
+            .filter(|quantity| quantity.is_finite() && *quantity > 0.0)
+            .max_by(f64::total_cmp);
+    }
+}
+
+#[cfg(test)]
+mod decision_size_annotation_tests {
+    use super::{annotate_execution_decision_sizes, StatePacedBacktestDecision};
+    use crate::backtest::{ReplayFill, ReplayOrderStatus};
+    #[test]
+    fn decision_size_comes_from_matching_execution_target_not_signal_score() {
+        let mut decision:StatePacedBacktestDecision=serde_json::from_value(serde_json::json!({
+   "decision_at_ms":1000,"decision_event_id":"decision-event","window_start_ms":1,"window_end_ms":2,
+   "valid_windows":20,"action":"buy","score":0.97,"reason":null,"entry_trace":null,"vector_trace":null,
+   "market_mechanics":null,"adaptive_mechanics":null,"vector_state":null,"interaction_state":null,
+   "learned_live_contribution":null,"warmup_complete":true,"buy_probability":null,"sell_probability":null,
+   "decision_size":null,"realized_next_window_direction":null
+  })).unwrap();
+        let fill = ReplayFill {
+            order_id: "order-1".into(),
+            status: ReplayOrderStatus::PartiallyFilled,
+            ts_ms: 2000,
+            event_id: "fill-event".into(),
+            action: "BUY".into(),
+            price: 100.0,
+            quantity: 0.4,
+            fee: 0.1,
+            slippage_cost: 0.0,
+            realized_pnl: 0.0,
+            equity_after: 999.9,
+            reason: "partial".into(),
+            decision_ts_ms: 1000,
+            decision_event_id: "decision-event".into(),
+            submitted_ts_ms: 1100,
+            submitted_event_id: "submit-event".into(),
+            target_quantity: 2.5,
+            filled_quantity: 0.4,
+            remaining_quantity: 2.1,
+            market_impact_bps: 0.0,
+            market_impact_cost: 0.0,
+        };
+        annotate_execution_decision_sizes(std::slice::from_mut(&mut decision), &[fill]);
+        assert_eq!(decision.decision_size, Some(2.5));
+    }
 }
 
 #[cfg(test)]
@@ -2797,21 +2930,21 @@ mod tests {
             open_interest: None,
             liquidation_side: None,
         };
-        let mut state = SymbolState {
+        let state = SymbolState {
             venue: "exness".to_owned(),
             symbol: "EURUSD".to_owned(),
+            trade_count: 2,
+            last_trade_ts_ms: Some(10_000),
+            last_signed_trade_ts_ms: Some(10_000),
+            classified_trade_size: 1.0,
+            last_price_ts_ms: Some(10_000),
+            recent_return_observations: VecDeque::from([(9_000, 0.01), (9_500, -0.01)]),
+            order_flow_imbalance: 0.7,
+            ewma_abs_return: 0.0,
+            state_quality: 0.9,
+            last_event_ts_ms: Some(10_000),
             ..SymbolState::default()
         };
-        state.trade_count = 2;
-        state.last_trade_ts_ms = Some(10_000);
-        state.last_signed_trade_ts_ms = Some(10_000);
-        state.classified_trade_size = 1.0;
-        state.last_price_ts_ms = Some(10_000);
-        state.recent_return_observations = VecDeque::from([(9_000, 0.01), (9_500, -0.01)]);
-        state.order_flow_imbalance = 0.7;
-        state.ewma_abs_return = 0.0;
-        state.state_quality = 0.9;
-        state.last_event_ts_ms = Some(10_000);
         let decision = market_profile_decision(
             &event,
             &state,
@@ -3046,125 +3179,3 @@ mod next_window_label_tests {
     }
 }
 
-pub(crate) fn slice_events_for_fold(
-    events: &[MarketEvent],
-    from_ms: i64,
-    to_ms: i64,
-) -> Result<Vec<MarketEvent>, String> {
-    if from_ms <= 0 || to_ms <= from_ms {
-        return Err("fold event range must be positive and non-empty".into());
-    }
-    if events.windows(2).any(|pair| {
-        (pair[1].ts_ms, pair[1].event_id.as_str()) <= (pair[0].ts_ms, pair[0].event_id.as_str())
-    }) {
-        return Err("fold source events must be strictly ordered by timestamp and event ID".into());
-    }
-    Ok(events
-        .iter()
-        .filter(|event| event.ts_ms >= from_ms && event.ts_ms < to_ms)
-        .cloned()
-        .collect())
-}
-#[cfg(test)]
-mod fold_event_slice_tests {
-    use super::*;
-    fn event(id: &str, ts: i64) -> MarketEvent {
-        MarketEvent {
-            event_id: id.into(),
-            venue: "test".into(),
-            symbol: "EURUSD".into(),
-            event_type: "trade".into(),
-            ts_ms: ts,
-            price: Some(1.0),
-            size: Some(1.0),
-            side: Some("buy".into()),
-            bid: None,
-            ask: None,
-            bid_size: None,
-            ask_size: None,
-            funding_rate: None,
-            open_interest: None,
-            liquidation_side: None,
-        }
-    }
-    #[test]
-    fn fold_slice_is_half_open_and_excludes_future_events() {
-        let events = vec![
-            event("a", 100),
-            event("b", 200),
-            event("c", 300),
-            event("d", 400),
-        ];
-        let slice = slice_events_for_fold(&events, 200, 400).unwrap();
-        assert_eq!(
-            slice
-                .iter()
-                .map(|e| e.event_id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["b", "c"]
-        );
-        assert!(slice.iter().all(|e| e.ts_ms < 400));
-    }
-    #[test]
-    fn fold_slice_rejects_invalid_ranges_and_unordered_input() {
-        assert!(slice_events_for_fold(&[event("a", 200), event("b", 100)], 100, 300).is_err());
-        assert!(slice_events_for_fold(&[], 300, 300).is_err());
-    }
-}
-
-/// Attach the position size already selected by the execution engine to its
-/// originating decision. No sizing calculation is performed here.
-pub(crate) fn annotate_execution_decision_sizes(
-    decisions: &mut [StatePacedBacktestDecision],
-    fills: &[crate::backtest::ReplayFill],
-) {
-    for decision in decisions {
-        decision.decision_size = fills
-            .iter()
-            .filter(|fill| fill.decision_event_id == decision.decision_event_id)
-            .map(|fill| fill.target_quantity)
-            .filter(|quantity| quantity.is_finite() && *quantity > 0.0)
-            .max_by(f64::total_cmp);
-    }
-}
-
-#[cfg(test)]
-mod decision_size_annotation_tests {
-    use super::{annotate_execution_decision_sizes, StatePacedBacktestDecision};
-    use crate::backtest::{ReplayFill, ReplayOrderStatus};
-    #[test]
-    fn decision_size_comes_from_matching_execution_target_not_signal_score() {
-        let mut decision:StatePacedBacktestDecision=serde_json::from_value(serde_json::json!({
-   "decision_at_ms":1000,"decision_event_id":"decision-event","window_start_ms":1,"window_end_ms":2,
-   "valid_windows":20,"action":"buy","score":0.97,"reason":null,"entry_trace":null,"vector_trace":null,
-   "market_mechanics":null,"adaptive_mechanics":null,"vector_state":null,"interaction_state":null,
-   "learned_live_contribution":null,"warmup_complete":true,"buy_probability":null,"sell_probability":null,
-   "decision_size":null,"realized_next_window_direction":null
-  })).unwrap();
-        let fill = ReplayFill {
-            order_id: "order-1".into(),
-            status: ReplayOrderStatus::PartiallyFilled,
-            ts_ms: 2000,
-            event_id: "fill-event".into(),
-            action: "BUY".into(),
-            price: 100.0,
-            quantity: 0.4,
-            fee: 0.1,
-            slippage_cost: 0.0,
-            realized_pnl: 0.0,
-            equity_after: 999.9,
-            reason: "partial".into(),
-            decision_ts_ms: 1000,
-            decision_event_id: "decision-event".into(),
-            submitted_ts_ms: 1100,
-            submitted_event_id: "submit-event".into(),
-            target_quantity: 2.5,
-            filled_quantity: 0.4,
-            remaining_quantity: 2.1,
-            market_impact_bps: 0.0,
-            market_impact_cost: 0.0,
-        };
-        annotate_execution_decision_sizes(std::slice::from_mut(&mut decision), &[fill]);
-        assert_eq!(decision.decision_size, Some(2.5));
-    }
-}
