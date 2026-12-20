@@ -400,6 +400,7 @@ impl HistoricalWindowSource {
                 data_mode,
                 range_start_ms: None,
                 range_end_ms: None,
+                warmup_restart_after_gap_ms: None,
             };
             validate_source_event(event, &metadata)?;
             let key = (event.ts_ms, event.event_id.clone());
@@ -428,6 +429,7 @@ impl HistoricalWindowSource {
                 data_mode,
                 range_start_ms,
                 range_end_ms,
+                warmup_restart_after_gap_ms: None,
             },
             events: events.into(),
         })
@@ -1317,12 +1319,12 @@ fn decision_from_boundary(
         entry_trace: Some(trace),
         vector_trace: Some(vector_trace),
         market_mechanics,
-        vector_state: persisted_engine_vector(vector_trace.as_ref(), "features"),
-        interaction_state: vector_trace.as_ref().map(|value| serde_json::json!({
+        vector_state: persisted_engine_vector(&vector_trace, "features"),
+        interaction_state: Some(serde_json::json!({
             "attention": value.get("attention"),
             "attend": value.get("attend"),
             "pulse": value.get("pulse"),
-            "interaction_contribution": value.get("interaction_contribution"),
+            "interaction_contribution": vector_trace.get("interaction_contribution"),
         })),
         learned_live_contribution: Some(serde_json::to_value(&trace).map_err(|error| error.to_string())?),
         warmup_complete: Some(warmup_complete),
