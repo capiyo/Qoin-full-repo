@@ -68,7 +68,7 @@ pub(crate) async fn trades(State(state):State<AppState>,headers:HeaderMap,Path(r
  loop{match db.try_next().await{Ok(Some(chunk))=>{if let Ok(fills)=chunk.get_array("fills"){for fill in fills{if let Ok(v)=mongodb::bson::from_bson::<serde_json::Value>(fill.clone()){values.push(v)}}}},
   Ok(None)=>break,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"backtest trades unavailable"})))}}
  values.sort_by(|a,b|a.get("ts_ms").and_then(|v|v.as_i64()).cmp(&b.get("ts_ms").and_then(|v|v.as_i64())).then_with(||a.get("event_id").and_then(|v|v.as_str()).cmp(&b.get("event_id").and_then(|v|v.as_str()))));
- values.retain(|v|{let ts=v.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or_default();let id=v.get("event_id").and_then(|v|v.as_str()).unwrap_or("");q.from_ms.is_none_or(|n|ts>=n)&&q.to_ms.is_none_or(|n|ts<=n)&&cursor.as_ref().is_none_or(|(t,i)|ts>*t||(ts==*t&&id>*i))});
+ values.retain(|v|{let ts=v.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or_default();let id=v.get("event_id").and_then(|v|v.as_str()).unwrap_or("");q.from_ms.is_none_or(|n|ts>=n)&&q.to_ms.is_none_or(|n|ts<=n)&&cursor.as_ref().is_none_or(|(t,i)|ts>*t||(ts==*t&&id>i.as_str()))});
  let more=values.len()>limit;if more{values.truncate(limit)}
  let next=values.last().map(|v|format!("{}|{}",v.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or_default(),v.get("event_id").and_then(|v|v.as_str()).unwrap_or("")));
  (StatusCode::OK,Json(serde_json::json!({"run_id":run_id,"trades":values,"next_cursor":if more{next}else{None},"has_more":more})))
