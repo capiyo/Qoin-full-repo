@@ -135,3 +135,24 @@ Independent scale learners now retain per-scale completed/timely lifecycle outco
 - `187e6a2895d49273a177aa8c9c12701ea840a8f3` records these limitations in the temporal architecture document.
 
 The engine intentionally does not infer market inactivity from silence. Current calibration remains instrument-local and timing-based; verified trade profitability and market-class pooled calibration remain outstanding. Latest CI workflows are still queued, so no passing validation is claimed.
+
+
+
+### Compiler-driven verification fixes (20 December 2026)
+
+The following direct-to-master fixes were made from actual GitHub Actions compiler output:
+- `551efe7c3bd1d63ce71251e04d6e4c866c81d98a`: reconciliation Decimal import.
+- `3a872a2ec99d79b3bbe9ce986c50fbd0c7a800b7`, `a1aca00b0d399a093dfeda8a1ed60fbda9750efb`: remove duplicate walk-forward fields and preserve optional checkpoints.
+- `500796245486680629642a8c72564ff8083ad94a`: replay cursor string comparison.
+- `2fff10d8f3b18e0d0872bd03bb5651b4a9c3e42d`: preserve Alpaca symbol ownership and canonical model version import.
+- `2a3b8321adca01885abebe6eed5daeada5df0753`: own reconciliation audit reason across async work.
+- `8756e7ecde72712f976aaa902a514a846eb9223c`, `e1d2901952fd30aadfa1096662286730804eb28f`, `915a85e8ebd016e5a9eec58938e5079128fa9261`: complete provider stream metadata fixtures.
+- `2fc37c3ab5d7a8947e9dc3f8233dc8a1d6885369`, `41f8d2433c42c1a759b4625e32facb70445fedec`, `e7f0ea9c4d2eeac6d35b0acb3d7280cfb186494a`: canonical tick-size field and crate-visible evidence contracts.
+- `f256e73e95f84ad105cb52b6648f13dc39a3f67e`: record marked equity and exposure per execution window.
+- `591538c42aa2b6316871b10b9bcf6cecd6d6cd12`, `d1a6a303523fefec179478ba0dcbe9e04c481cef`, `f24a81ab2d0aba5a1e1c462b8c97836c4a2a32fa`: complete backtest decision and broker report test fixtures.
+- `933d2d866a230241d691c78a9f3c0656d327a401`: state-paced source formatting corrections; formatter check passed on this revision.
+- `ec65bc193bde4ab54b87c17dea14a06f19c2564b`: preserve vector/entry traces while deriving display state.
+
+CI evidence: web build, React Native, Drogon gateway, Python reference tests and vector quality have passed on recent revisions. Rust formatting passed on the latest checked Rust workspace revision. Rust compilation exposed additional test-fixture errors after the first fixes; those are corrected through `915a85e8ebd016e5a9eec58938e5079128fa9261`. The verification workflows for that latest revision were queued when this ledger update was written; no Rust workspace or full integration pass is claimed yet.
+
+Still outstanding: time-to-peak calibration, verified realized-trade outcome feedback, market-class hierarchical pooling, authoritative market-session calendars, and full final CI completion.
