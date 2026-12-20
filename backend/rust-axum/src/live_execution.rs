@@ -1680,36 +1680,40 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let symbol = decision.get_str("symbol").unwrap_or_default();
     let venue = decision.get_str("venue").unwrap_or_default();
-    let signal_snapshots = state.database.collection::<Document>("market_signal_snapshots");
-    let adaptive_opportunity = match signal_snapshots.find_one(
-        doc! {
-            "venue_id": venue,
-            "native_symbol": symbol,
-        },
-        Some(mongodb::options::FindOneOptions::builder()
-            .sort(doc! { "event_ts_ms": -1_i32 })
-            .build()),
-    ).await {
-        Ok(value) => value,
-        Err(error) => {
-            tracing::error!(error=%error, decision_id=%decision_id,
-                "adaptive Mechanics eligibility lookup failed before live dispatch");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"adaptive edge eligibility could not be verified; no broker order was submitted",
-                "dispatch_started":false
-            }))).into_response();
+    // Reduce-only closes must remain available to reduce exposure even when
+    // an entry edge has expired. The independent lifecycle gate applies to
+    // position-opening dispatches only.
+    let adaptive_edge_link = if submission.order.reduce_only {
+        None
+    } else {
+        let signal_snapshots = state.database.collection::<Document>("market_signal_snapshots");
+        let adaptive_opportunity = match signal_snapshots.find_one(
+            doc! { "venue_id": venue, "native_symbol": symbol },
+            Some(mongodb::options::FindOneOptions::builder()
+                .sort(doc! { "event_ts_ms": -1_i32 })
+                .build()),
+        ).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(error=%error, decision_id=%decision_id,
+                    "adaptive Mechanics eligibility lookup failed before live dispatch");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"adaptive edge eligibility could not be verified; no broker order was submitted",
+                    "dispatch_started":false
+                }))).into_response();
+            }
+        };
+        match adaptive_opportunity.as_ref().map(|candidate| {
+            adaptive_opportunity_execution_link(
+                candidate, &submission.order.instrument_id, venue,
+                submission.order.side, now_ms, max_age_ms,
+            )
+        }).transpose() {
+            Ok(value) => value.flatten(),
+            Err(reason) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+                "error":reason, "decision_id":decision_id, "dispatch_started":false
+            }))).into_response(),
         }
-    };
-    let adaptive_edge_link = match adaptive_opportunity.as_ref().map(|candidate| {
-        adaptive_opportunity_execution_link(
-            candidate, &submission.order.instrument_id, venue,
-            submission.order.side, now_ms, max_age_ms,
-        )
-    }).transpose() {
-        Ok(value) => value.flatten(),
-        Err(reason) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
-            "error":reason, "decision_id":decision_id, "dispatch_started":false
-        }))).into_response(),
     };
     let latest = match state.state_paced_decisions.find_one(
         doc! {"symbol":symbol,"venue":venue,"strategy_key":"qoin-vector-baseline"},
