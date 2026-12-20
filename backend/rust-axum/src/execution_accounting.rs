@@ -596,6 +596,7 @@ mod tests {
             broker_order_id: "close-order".into(), execution_id: id.into(),
             cumulative_quantity: d(cumulative), last_fill_quantity: d(quantity),
             last_fill_price: d(price), fee_amount: fee, fee_currency: currency.map(str::to_owned),
+            realized_pnl: None,
             event_time_ms: 1_100,
         }
     }
