@@ -410,6 +410,9 @@ impl VariableHub {
     /// Record a derived variable with a reconciled contribution breakdown.
     /// Each contribution must name one direct dependency; signed effects must
     /// add up to the raw derived value relative to the supplied baseline.
+    // Provenance remains explicit at this public boundary so callers cannot
+    // confuse event time, availability time, producer or calculation version.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_derived_with_attribution(
         &mut self,
         feature: MarketFeature,
