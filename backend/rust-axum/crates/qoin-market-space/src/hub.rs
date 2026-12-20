@@ -45,7 +45,6 @@ const PRICE_DISPLACEMENT: &[MarketFeature] = &[MarketFeature::PriceDisplacement]
 const RATE_AND_RETURN: &[MarketFeature] = &[MarketFeature::RateOfChange, MarketFeature::LogReturn];
 const REALIZED_VOL: &[MarketFeature] = &[MarketFeature::RealizedVolatility];
 const RETURN_AND_VOL: &[MarketFeature] = &[MarketFeature::LogReturn, MarketFeature::RealizedVolatility];
-const MOMENTUM: &[MarketFeature] = &[MarketFeature::Momentum];
 const MOMENTUM_VOL: &[MarketFeature] = &[MarketFeature::Momentum, MarketFeature::RealizedVolatility];
 const MOMENTUM_TIMEFRAME: &[MarketFeature] = &[MarketFeature::Momentum, MarketFeature::TimeframeAgreement];
 const TREND_PERSISTENCE: &[MarketFeature] = &[MarketFeature::TrendStrength, MarketFeature::TrendPersistence];
@@ -305,6 +304,9 @@ impl VariableHub {
 
     /// Record a canonical input from event aggregation or an aligned specialist
     /// producer. It remains Observed until a past-only profile normalizes it.
+    // Keep event-time and provenance arguments explicit at this boundary: callers
+    // cannot accidentally substitute availability time for event time.
+    #[allow(clippy::too_many_arguments)]
     pub fn observe_input(
         &mut self,
         feature: MarketFeature,
@@ -346,6 +348,9 @@ impl VariableHub {
     /// Record the raw output of a derived feature calculator. All declared
     /// dependencies must already be normalized and fresh; their exact revisions
     /// are captured so any upstream update invalidates this derived value.
+    // Keep event-time and provenance arguments explicit at this boundary: callers
+    // cannot accidentally substitute availability time for event time.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_derived(
         &mut self,
         feature: MarketFeature,
