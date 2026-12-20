@@ -156,3 +156,13 @@ The following direct-to-master fixes were made from actual GitHub Actions compil
 CI evidence: web build, React Native, Drogon gateway, Python reference tests and vector quality have passed on recent revisions. Rust formatting passed on the latest checked Rust workspace revision. Rust compilation exposed additional test-fixture errors after the first fixes; those are corrected through `915a85e8ebd016e5a9eec58938e5079128fa9261`. The verification workflows for that latest revision were queued when this ledger update was written; no Rust workspace or full integration pass is claimed yet.
 
 Still outstanding: time-to-peak calibration, verified realized-trade outcome feedback, market-class hierarchical pooling, authoritative market-session calendars, and full final CI completion.
+
+
+### Causal time-to-peak calibration (20 December 2026)
+
+- `dc3a6c9746dbb615fe98ea8931a9d8e58041ff44`, `5a96e024afd005ab19481721c3029eb8f0c0c85c`, `928aaeb64caebaefd6f41c2394e326052474f86f`, `f8a9e77cf733021cdaded9531bb138c007a1bf50`: persist each edge's first maximum-strength timestamp and pass it through live and chronological backtest terminal feedback.
+- `aa3c65248c7e1dee38eb6b26d216b23a0db50c47`: update the causal mean time-to-peak and sample count only from completed edge outcomes; add chronological calibration assertions.
+- `0bedb86377235f199975f93274963e07f67181a`, `a8b688673c3150d7e598755569acd12d1dee4170`, `45744308bc3031c0ca7b11ad80f76369891f248d`, `062e975aa59e4be64a876308cc7d0dc0c79b7332`: expose peak timestamp, API type and web/mobile calibration presentation.
+- `2af5547ad7d883e8cdf1987d216e3b8664b66470`, `f482bc178986a2df28e6ff7d4c1a48c574934831`: correct Rust compilation errors found in prior CI logs (optional checkpoint assertions and route-visible request DTOs).
+
+Validation note: the previous Rust workspace and integration runs failed before these latest fixes. New workflows for the current master revision must complete before claiming Rust verification. The remaining architectural gaps (verified realized-trade outcomes, market-class hierarchical calibration, authoritative session calendars and full Mongo/API lifecycle integration) remain open.
