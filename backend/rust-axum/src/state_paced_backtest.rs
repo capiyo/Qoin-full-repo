@@ -1372,8 +1372,8 @@ fn decision_from_boundary(
         action,
         score: Some(score),
         reason,
-        entry_trace: Some(trace),
-        vector_trace: Some(vector_trace),
+        entry_trace: Some(trace.clone()),
+        vector_trace: Some(vector_trace.clone()),
         market_mechanics,
         vector_state: persisted_engine_vector(Some(&vector_trace), "features"),
         interaction_state: Some(serde_json::json!({
