@@ -1445,7 +1445,7 @@ pub(crate) struct ExnessCredentialConnectRequest {
 }
 
 #[derive(Debug, Deserialize)]
-struct ProviderCredentialConnectRequest {
+pub(crate) struct ProviderCredentialConnectRequest {
     sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
 }
 
@@ -1857,7 +1857,7 @@ pub(crate) async fn connect_exness_credentials(
 
 
 #[derive(Debug, Deserialize)]
-struct BinanceSpotCredentialConnectRequest {
+pub(crate) struct BinanceSpotCredentialConnectRequest {
     sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
 }
 
