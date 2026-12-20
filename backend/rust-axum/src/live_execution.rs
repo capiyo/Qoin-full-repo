@@ -167,6 +167,7 @@ fn adaptive_opportunity_execution_link(
         crate::broker_contract::OrderSide::Sell => "sell",
     };
     let lifecycle = edge.get_str("lifecycle_status").unwrap_or_default();
+    let signal_decision = opportunity.get_str("decision").unwrap_or_default().to_ascii_uppercase();
     let eligible_at_ms = edge.get_i64("decision_eligible_at_ms")
         .or_else(|_| edge.get_i32("decision_eligible_at_ms").map(i64::from))
         .unwrap_or_default();
@@ -180,6 +181,7 @@ fn adaptive_opportunity_execution_link(
         || canonical_symbol(edge_instrument) != canonical_symbol(instrument_id)
         || edge_venue != venue_id
         || direction != expected_direction
+        || signal_decision != expected_direction.to_ascii_uppercase()
         || lifecycle != "DECISION_ELIGIBLE"
         || eligible_at_ms <= 0
         || last_event_time_ms < eligible_at_ms
@@ -1678,18 +1680,23 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let symbol = decision.get_str("symbol").unwrap_or_default();
     let venue = decision.get_str("venue").unwrap_or_default();
-    let opportunities: Collection<Document> = state.database.collection("instrument_opportunities");
-    let adaptive_opportunity = match opportunities.find_one(doc! {
-        "decision_id": &decision_id,
-        "native_symbol": symbol,
-        "venue_id": venue,
-    }, None).await {
+    let signal_snapshots: Collection<Document> = state.database.collection("market_signal_snapshots");
+    let adaptive_opportunity = match signal_snapshots.find_one(
+        doc! {
+            "venue_id": venue,
+            "native_symbol": symbol,
+            "strategy_version": "adaptive-mechanics-v1",
+        },
+        Some(mongodb::options::FindOneOptions::builder()
+            .sort(doc! { "event_ts_ms": -1_i32 })
+            .build()),
+    ).await {
         Ok(value) => value,
         Err(error) => {
             tracing::error!(error=%error, decision_id=%decision_id,
-                "adaptive opportunity eligibility lookup failed before live dispatch");
+                "adaptive Mechanics eligibility lookup failed before live dispatch");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"opportunity lifecycle eligibility could not be verified; no broker order was submitted",
+                "error":"adaptive edge eligibility could not be verified; no broker order was submitted",
                 "dispatch_started":false
             }))).into_response();
         }
