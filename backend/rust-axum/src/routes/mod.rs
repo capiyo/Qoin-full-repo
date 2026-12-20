@@ -819,8 +819,6 @@ pub(crate) fn owner_validation_evidence_filter(
     }
 }
 
-#[derive(Debug, Clone)]
-
 pub(crate) fn validate_opportunity_economics(document: &Document) -> Option<OpportunityEconomics> {
     // "verified" must represent the complete evidence chain, not merely a
     // positive edge calculation. Each upstream input is independently required.
