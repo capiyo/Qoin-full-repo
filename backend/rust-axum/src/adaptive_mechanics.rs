@@ -954,16 +954,27 @@ mod tests {
         let learned_decision = evaluate_adaptive_snapshot(
             &schema, &learner, &current, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
-        let untrained = AdaptiveRelationshipState::new(&schema).unwrap();
-        let untrained_decision = evaluate_adaptive_snapshot(
-            &schema, &untrained, &current, &AdaptiveMechanicsConfig::default(),
+        // Hold learned means constant while removing only cross-coordinate
+        // relationship evidence. This isolates message coupling from the
+        // separate learned/live feature blend.
+        let mut relationship_free = learner.clone();
+        let dimension = schema.variables.len();
+        for row in 0..dimension {
+            for column in 0..dimension {
+                if row != column {
+                    relationship_free.co_moment[row * dimension + column] = 0.0;
+                }
+            }
+        }
+        let relationship_free_decision = evaluate_adaptive_snapshot(
+            &schema, &relationship_free, &current, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
 
         assert!(learned_decision.learned_relationships[0][1] > 0.99);
         assert_eq!(learned_decision.attention.len(), schema.variables.len());
         assert!(learned_decision.attention.iter().all(|row| row.len() == schema.variables.len()));
         assert!(
-            learned_decision.attended_features[0] > untrained_decision.attended_features[0],
+            learned_decision.attended_features[0] > relationship_free_decision.attended_features[0],
             "a learned positive relationship must reinforce the connected coordinate's message"
         );
     }
