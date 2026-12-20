@@ -438,7 +438,7 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
 
 
 #[derive(Debug, Clone, PartialEq)]
-struct HistoricalStrategyEvidence {
+pub(crate) struct HistoricalStrategyEvidence {
     pub(crate) sample_count: usize,
     pub(crate) expected_edge_bps: f64,
     pub(crate) adverse_excursion_bps: f64,
@@ -455,7 +455,7 @@ struct HistoricalOutcomeSample {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct HistoricalSlippageEvidence {
+pub(crate) struct HistoricalSlippageEvidence {
     pub(crate) sample_count: usize,
     pub(crate) slippage_cost_bps: f64,
     pub(crate) latest_evidence_ts_ms: i64,
