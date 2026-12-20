@@ -260,6 +260,10 @@ pub struct TemporalCalibrationState {
     pub version: String,
     pub completed_edges: u64,
     pub mean_maturity_windows: f64,
+    #[serde(default)]
+    pub mean_time_to_peak_windows: f64,
+    #[serde(default)]
+    pub peak_timing_observations: u64,
     pub mean_lifetime_windows: f64,
     pub mean_peak_strength: f64,
     pub mean_decay_at_completion: f64,
@@ -273,7 +277,7 @@ pub struct TemporalCalibrationState {
 impl Default for TemporalCalibrationState {
     fn default() -> Self {
         Self { version: "qoin-temporal-calibration-v1".into(), completed_edges: 0,
-            mean_maturity_windows: 0.0, mean_lifetime_windows: 0.0,
+            mean_maturity_windows: 0.0, mean_time_to_peak_windows: 0.0, peak_timing_observations: 0, mean_lifetime_windows: 0.0,
             mean_peak_strength: 0.0, mean_decay_at_completion: 0.0,
             timely_decisions: 0, late_decisions: 0, unpromoted_expired_edges: 0,
             scale_completed_outcomes: std::collections::BTreeMap::new(),
@@ -374,6 +378,7 @@ impl AdaptiveRelationshipState {
         &mut self,
         first_detectable_at_ms: i64,
         first_mature_at_ms: Option<i64>,
+        peak_strength_at_ms: Option<i64>,
         completed_at_ms: i64,
         peak_strength: f64,
         decay_progression: f64,
@@ -396,6 +401,12 @@ impl AdaptiveRelationshipState {
             .unwrap_or_else(|| (completed_at_ms - first_detectable_at_ms) as f64 / ADAPTIVE_WINDOW_DURATION_MS as f64);
         let lifetime_windows = (completed_at_ms - first_detectable_at_ms) as f64
             / ADAPTIVE_WINDOW_DURATION_MS as f64;
+        if let Some(peak_at_ms) = peak_strength_at_ms.filter(|time| *time >= first_detectable_at_ms && *time <= completed_at_ms) {
+            let peak_windows = (peak_at_ms - first_detectable_at_ms) as f64 / ADAPTIVE_WINDOW_DURATION_MS as f64;
+            calibration.peak_timing_observations = calibration.peak_timing_observations.saturating_add(1);
+            let peak_alpha = 1.0 / calibration.peak_timing_observations as f64;
+            calibration.mean_time_to_peak_windows += peak_alpha * (peak_windows - calibration.mean_time_to_peak_windows);
+        }
         let count = calibration.completed_edges.saturating_add(1) as f64;
         let alpha = 1.0 / count;
         calibration.mean_maturity_windows += alpha * (maturity_windows - calibration.mean_maturity_windows);
