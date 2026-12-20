@@ -455,11 +455,44 @@ impl AdaptiveRelationshipState {
             .map_err(|error| format!("adaptive learner checkpoint decode failed: {error}"))?;
         let n = schema.variables.len();
         let keys = schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>();
+        let calibration = &state.temporal_calibration;
+        let calibration_counts = calibration.timely_decisions
+            .saturating_add(calibration.late_decisions)
+            .saturating_add(calibration.unpromoted_expired_edges);
+        let calibration_valid = !calibration.version.trim().is_empty()
+            && calibration.version.len() <= 128
+            && calibration.mean_maturity_windows.is_finite()
+            && calibration.mean_maturity_windows >= 0.0
+            && calibration.mean_time_to_peak_windows.is_finite()
+            && calibration.mean_time_to_peak_windows >= 0.0
+            && calibration.mean_lifetime_windows.is_finite()
+            && calibration.mean_lifetime_windows >= 0.0
+            && calibration.mean_peak_strength.is_finite()
+            && (0.0..=1.0).contains(&calibration.mean_peak_strength)
+            && calibration.mean_decay_at_completion.is_finite()
+            && (0.0..=1.0).contains(&calibration.mean_decay_at_completion)
+            && calibration.peak_timing_observations <= calibration.completed_edges
+            && (calibration_counts == calibration.completed_edges
+                || calibration.completed_edges == 0 && calibration_counts == 0)
+            && calibration.last_outcome_available_at_ms.is_none_or(|value| value > 0)
+            && calibration.scale_completed_outcomes.iter().all(|(name, completed)| {
+                !name.trim().is_empty()
+                    && calibration.scale_timely_outcomes.get(name).copied().unwrap_or(0) <= *completed
+            })
+            && calibration.scale_timely_outcomes.iter().all(|(name, timely)| {
+                !name.trim().is_empty()
+                    && *timely <= calibration.scale_completed_outcomes.get(name).copied().unwrap_or(0)
+            });
         if state.schema_fingerprint != schema.schema_fingerprint || state.variable_keys != keys
             || state.pair_means_left.len() != n*n || state.pair_means_right.len() != n*n
             || state.co_moment.len() != n*n || state.pair_counts.len() != n*n
             || state.pair_means_left.iter().chain(&state.pair_means_right).chain(&state.co_moment)
                 .any(|value| !value.is_finite())
+            || state.pair_means_left.iter().chain(&state.pair_means_right)
+                .any(|value| !(-1.0..=1.0).contains(value))
+            || (0..n).any(|index| state.co_moment[index * n + index] < -1e-9)
+            || state.pair_counts.iter().any(|count| *count > state.observations)
+            || !calibration_valid
             || state.first_window_start_ms.is_some_and(|value| value <= 0)
             || state.last_window_end_ms.is_some_and(|value| value <= 0)
             || matches!((state.first_window_start_ms,state.last_window_end_ms), (Some(first),Some(last)) if last < first)
@@ -1180,6 +1213,25 @@ mod tests {
         assert_eq!(restored.schema_fingerprint, schema.schema_fingerprint);
         assert_eq!(restored.last_window_end_ms, Some(first.event_time_cutoff_ms));
         assert_eq!(restored.observations, 1);
+    }
+
+    #[test]
+    fn checkpoint_rejects_corrupt_temporal_calibration_and_pair_counts() {
+        let (schema, snapshot) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.observe_window(&schema, &snapshot).unwrap();
+
+        let mut corrupt_calibration = learner.clone();
+        corrupt_calibration.temporal_calibration.mean_time_to_peak_windows = f64::NAN;
+        assert!(AdaptiveRelationshipState::restore_checkpoint(
+            &schema, &corrupt_calibration.serialize_checkpoint().unwrap(),
+        ).is_err());
+
+        let mut corrupt_counts = learner;
+        corrupt_counts.pair_counts[0] = corrupt_counts.observations + 1;
+        assert!(AdaptiveRelationshipState::restore_checkpoint(
+            &schema, &corrupt_counts.serialize_checkpoint().unwrap(),
+        ).is_err());
     }
 
     #[test]
