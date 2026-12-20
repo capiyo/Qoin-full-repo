@@ -331,7 +331,7 @@ pub(crate) fn scanner_decision_record_filter(decision_id: &str) -> Document {
     doc! { "decision_id": decision_id }
 }
 
-async fn record_state_paced_execution(
+pub(crate) async fn record_state_paced_execution(
     state: &AppState,
     owner_uid: &str,
     decision_id: &str,
