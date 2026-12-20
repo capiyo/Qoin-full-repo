@@ -487,10 +487,18 @@ fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
         return false;
     };
     let edge_id = edge.get_str("edge_id").unwrap_or_default();
+    let direction = edge.get_str("direction").unwrap_or_default().to_ascii_uppercase();
+    let signal_direction = candidate.get_str("decision").unwrap_or_default().to_ascii_uppercase();
     let eligible_at_ms = edge.get_i64("decision_eligible_at_ms")
         .or_else(|_| edge.get_i32("decision_eligible_at_ms").map(i64::from))
         .unwrap_or_default();
-    edge_id.len() > 0
+    let generation = edge.get_i64("generation")
+        .or_else(|_| edge.get_i32("generation").map(i64::from))
+        .unwrap_or_default();
+    !edge_id.is_empty()
+        && generation > 0
+        && matches!(direction.as_str(), "BUY" | "SELL")
+        && direction == signal_direction
         && edge.get_str("lifecycle_status").ok() == Some("DECISION_ELIGIBLE")
         && eligible_at_ms > 0
         && edge.get("expired_at_ms").is_none_or(|value| value.is_null())
@@ -2486,10 +2494,13 @@ mod scanner_live_dispatch_gate_tests {
         }));
         let eligible_edge = doc! {
             "strategy_version": "adaptive-mechanics-v1",
+            "decision": "BUY",
             "adaptive_mechanics": {
                 "edge_execution_eligible": true,
                 "edge_lifecycle": {
                     "edge_id": "edge-1",
+                    "generation": 1_i64,
+                    "direction": "buy",
                     "lifecycle_status": "DECISION_ELIGIBLE",
                     "decision_eligible_at_ms": 10_000_i64,
                     "expired_at_ms": mongodb::bson::Bson::Null,
