@@ -278,7 +278,7 @@ pub struct TemporalCalibrationState {
 }
 impl Default for TemporalCalibrationState {
     fn default() -> Self {
-        Self { version: "qoin-temporal-calibration-v1".into(), completed_edges: 0,
+        Self { version: "qoin-temporal-calibration-v2".into(), completed_edges: 0,
             mean_maturity_windows: 0.0, maturity_timing_observations: 0,
             mean_time_to_peak_windows: 0.0, peak_timing_observations: 0,
             mean_peak_strength: 0.0, mean_decay_at_completion: 0.0,
@@ -411,6 +411,17 @@ impl AdaptiveRelationshipState {
             return Err("temporal edge outcome is invalid, duplicated, or not yet chronologically available");
         }
         let calibration = &mut self.temporal_calibration;
+        if calibration.version == "qoin-temporal-calibration-v1" {
+            // v1 treated every completed edge as a maturity-time sample. Keep
+            // its learned mean as legacy evidence, then count only observed
+            // maturity timestamps from this version onward.
+            if calibration.maturity_timing_observations == 0
+                && calibration.mean_maturity_windows > 0.0
+            {
+                calibration.maturity_timing_observations = calibration.completed_edges;
+            }
+            calibration.version = "qoin-temporal-calibration-v2".into();
+        }
         let lifetime_windows = (completed_at_ms - first_detectable_at_ms) as f64
             / ADAPTIVE_WINDOW_DURATION_MS as f64;
         if let Some(mature_at_ms) = first_mature_at_ms {
@@ -1267,6 +1278,25 @@ mod tests {
         corrupt_counts.pair_counts[0] = corrupt_counts.observations + 1;
         assert!(AdaptiveRelationshipState::restore_checkpoint(
             &schema, &corrupt_counts.serialize_checkpoint().unwrap(),
+        ).is_err());
+    }
+
+    #[test]
+    fn edges_that_never_mature_do_not_pollute_maturity_or_peak_timing() {
+        let (schema, _) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.record_completed_edge(
+            300_000, None, Some(600_000), 900_000, 0.8, 1.0,
+            None, None, &[],
+        ).unwrap();
+        assert_eq!(learner.temporal_calibration.completed_edges, 1);
+        assert_eq!(learner.temporal_calibration.maturity_timing_observations, 0);
+        assert_eq!(learner.temporal_calibration.mean_maturity_windows, 0.0);
+        assert_eq!(learner.temporal_calibration.peak_timing_observations, 1);
+        assert_eq!(learner.temporal_calibration.version, "qoin-temporal-calibration-v2");
+        assert!(learner.record_completed_edge(
+            1_000_000, Some(1_100_000), Some(1_900_000), 1_800_000,
+            0.8, 0.2, None, None, &[],
         ).is_err());
     }
 
