@@ -131,6 +131,75 @@ pub(crate) fn canonical_symbol(value: &str) -> String {
     symbol.chars().filter(|character| character.is_ascii_alphanumeric()).collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AdaptiveEdgeExecutionLink {
+    edge_id: String,
+    generation: i64,
+    direction: String,
+    venue_id: String,
+    eligible_at_ms: i64,
+}
+
+fn adaptive_opportunity_execution_link(
+    opportunity: &Document,
+    instrument_id: &str,
+    venue_id: &str,
+    side: crate::broker_contract::OrderSide,
+    now_ms: i64,
+    max_age_ms: i64,
+) -> Result<Option<AdaptiveEdgeExecutionLink>, &'static str> {
+    if opportunity.get_str("strategy_version").ok() != Some("adaptive-mechanics-v1") {
+        return Ok(None);
+    }
+    let mechanics = opportunity.get_document("adaptive_mechanics")
+        .map_err(|_| "adaptive opportunity is missing persisted Mechanics eligibility")?;
+    if mechanics.get_bool("edge_execution_eligible").ok() != Some(true) {
+        return Err("adaptive edge has not established persisted execution eligibility");
+    }
+    let edge = mechanics.get_document("edge_lifecycle")
+        .map_err(|_| "adaptive opportunity is missing its persisted edge lifecycle")?;
+    let edge_id = edge.get_str("edge_id").unwrap_or_default().trim();
+    let edge_instrument = edge.get_str("instrument_id").unwrap_or_default();
+    let edge_venue = edge.get_str("venue_id").unwrap_or_default();
+    let direction = edge.get_str("direction").unwrap_or_default().to_ascii_lowercase();
+    let expected_direction = match side {
+        crate::broker_contract::OrderSide::Buy => "buy",
+        crate::broker_contract::OrderSide::Sell => "sell",
+    };
+    let lifecycle = edge.get_str("lifecycle_status").unwrap_or_default();
+    let eligible_at_ms = edge.get_i64("decision_eligible_at_ms")
+        .or_else(|_| edge.get_i32("decision_eligible_at_ms").map(i64::from))
+        .unwrap_or_default();
+    let last_event_time_ms = edge.get_i64("last_event_time_ms")
+        .or_else(|_| edge.get_i32("last_event_time_ms").map(i64::from))
+        .unwrap_or_default();
+    let generation = edge.get_i64("generation")
+        .or_else(|_| edge.get_i32("generation").map(i64::from))
+        .unwrap_or_default();
+    if edge_id.is_empty() || edge_id.len() > 160
+        || canonical_symbol(edge_instrument) != canonical_symbol(instrument_id)
+        || edge_venue != venue_id
+        || direction != expected_direction
+        || lifecycle != "DECISION_ELIGIBLE"
+        || eligible_at_ms <= 0
+        || last_event_time_ms < eligible_at_ms
+        || last_event_time_ms > now_ms
+        || now_ms.saturating_sub(last_event_time_ms) > max_age_ms
+        || edge.get("expired_at_ms").is_some_and(|value| !value.is_null())
+        || edge.get("invalidated_at_ms").is_some_and(|value| !value.is_null())
+        || generation <= 0
+    {
+        return Err("adaptive edge lifecycle is stale, terminal, mismatched or not decision-eligible");
+    }
+    Ok(Some(AdaptiveEdgeExecutionLink {
+        edge_id: edge_id.to_owned(),
+        generation,
+        direction,
+        venue_id: edge_venue.to_owned(),
+        eligible_at_ms,
+    }))
+}
+
 fn validate_decision_record(
     decision: &Document,
     decision_id: &str,
@@ -1609,6 +1678,33 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let symbol = decision.get_str("symbol").unwrap_or_default();
     let venue = decision.get_str("venue").unwrap_or_default();
+    let opportunities: Collection<Document> = state.database.collection("instrument_opportunities");
+    let adaptive_opportunity = match opportunities.find_one(doc! {
+        "decision_id": &decision_id,
+        "native_symbol": symbol,
+        "venue_id": venue,
+    }, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, decision_id=%decision_id,
+                "adaptive opportunity eligibility lookup failed before live dispatch");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"opportunity lifecycle eligibility could not be verified; no broker order was submitted",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let adaptive_edge_link = match adaptive_opportunity.as_ref().map(|candidate| {
+        adaptive_opportunity_execution_link(
+            candidate, &submission.order.instrument_id, venue,
+            submission.order.side, now_ms, max_age_ms,
+        )
+    }).transpose() {
+        Ok(value) => value.flatten(),
+        Err(reason) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":reason, "decision_id":decision_id, "dispatch_started":false
+        }))).into_response(),
+    };
     let latest = match state.state_paced_decisions.find_one(
         doc! {"symbol":symbol,"venue":venue,"strategy_key":"qoin-vector-baseline"},
         mongodb::options::FindOneOptions::builder().sort(doc! {"window_end_ms":-1,"created_at_ms":-1}).build(),
@@ -1890,12 +1986,12 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response(),
     };
-    if let Err(error) = approval_collection.insert_one(doc! {
+    let mut approval_document = doc! {
         "owner_uid": &owner_uid,
-        "decision_id": decision_id,
+        "decision_id": &decision_id,
         "client_order_id": &submission.order.client_order_id,
         "broker_id": &broker_id,
-        "account_id": account_id,
+        "account_id": &account_id,
         "instrument_id": &aggregate_approval.instrument_id,
         "status": "approved_pending_dispatch",
         "portfolio_snapshot": snapshot_bson,
@@ -1904,7 +2000,15 @@ pub(crate) async fn dispatch_state_paced_order(
         "maximum_loss_at_stop_portfolio": aggregate_approval.maximum_loss_at_stop_portfolio.to_string(),
         "created_at_ms": now_ms,
         "updated_at_ms": now_ms
-    }, None).await {
+    };
+    if let Some(edge) = adaptive_edge_link.as_ref() {
+        approval_document.insert("adaptive_edge_id", edge.edge_id.clone());
+        approval_document.insert("adaptive_edge_generation", edge.generation);
+        approval_document.insert("adaptive_edge_direction", edge.direction.clone());
+        approval_document.insert("adaptive_edge_venue_id", edge.venue_id.clone());
+        approval_document.insert("adaptive_edge_eligible_at_ms", edge.eligible_at_ms);
+    }
+    if let Err(error) = approval_collection.insert_one(approval_document, None).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, client_order_id=%submission.order.client_order_id,
             "aggregate portfolio risk approval could not be durably recorded");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
@@ -2130,6 +2234,54 @@ mod tests {
             protective_stop_price: Some(Decimal::new(109, 2)),
         };
         (order, preflight, instrument, quote)
+    }
+
+    #[test]
+    fn adaptive_opportunity_requires_current_persisted_matching_edge_eligibility() {
+        let mut opportunity = doc! {
+            "strategy_version": "adaptive-mechanics-v1",
+            "adaptive_mechanics": {
+                "edge_execution_eligible": true,
+                "edge_lifecycle": {
+                    "edge_id": "edge-1", "generation": 2_i64,
+                    "instrument_id": "fx:EURUSD", "venue_id": "exness",
+                    "direction": "buy", "lifecycle_status": "DECISION_ELIGIBLE",
+                    "decision_eligible_at_ms": 10_000_i64,
+                    "last_event_time_ms": 10_500_i64,
+                    "expired_at_ms": mongodb::bson::Bson::Null,
+                    "invalidated_at_ms": mongodb::bson::Bson::Null,
+                }
+            }
+        };
+        let link = adaptive_opportunity_execution_link(
+            &opportunity, "EURUSD", "exness",
+            crate::broker_contract::OrderSide::Buy, 11_000, 2_000,
+        ).unwrap().unwrap();
+        assert_eq!(link.edge_id, "edge-1");
+        assert_eq!(link.generation, 2);
+        assert!(adaptive_opportunity_execution_link(
+            &opportunity, "EURUSD", "exness",
+            crate::broker_contract::OrderSide::Sell, 11_000, 2_000,
+        ).is_err());
+        assert!(adaptive_opportunity_execution_link(
+            &opportunity, "GBPUSD", "exness",
+            crate::broker_contract::OrderSide::Buy, 11_000, 2_000,
+        ).is_err());
+        opportunity.get_document_mut("adaptive_mechanics").unwrap()
+            .insert("edge_execution_eligible", false);
+        assert!(adaptive_opportunity_execution_link(
+            &opportunity, "EURUSD", "exness",
+            crate::broker_contract::OrderSide::Buy, 11_000, 2_000,
+        ).is_err());
+    }
+
+    #[test]
+    fn legacy_opportunities_do_not_require_adaptive_edge_metadata() {
+        let opportunity = doc! { "strategy_version": "legacy-strategy" };
+        assert_eq!(adaptive_opportunity_execution_link(
+            &opportunity, "EURUSD", "exness",
+            crate::broker_contract::OrderSide::Buy, 11_000, 2_000,
+        ), Ok(None));
     }
 
     #[test]
