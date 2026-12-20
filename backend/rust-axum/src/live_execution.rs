@@ -1680,7 +1680,7 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let symbol = decision.get_str("symbol").unwrap_or_default();
     let venue = decision.get_str("venue").unwrap_or_default();
-    let signal_snapshots: Collection<Document> = state.database.collection("market_signal_snapshots");
+    let signal_snapshots = state.database.collection::<Document>("market_signal_snapshots");
     let adaptive_opportunity = match signal_snapshots.find_one(
         doc! {
             "venue_id": venue,
