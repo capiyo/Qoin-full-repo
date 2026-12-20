@@ -997,7 +997,8 @@ pub(crate) fn adaptive_profile_window(
     {
         return Err(
             "adaptive live window identity or event-time boundary is inconsistent".to_owned(),
-        );    }
+        );
+    }
 
     let schema = adaptive_schema_for_profile(profile, instrument_id, venue_id, &event.symbol)?;
     let adaptive_snapshot = adaptive_snapshot_from_market_snapshot(snapshot.clone())?;
@@ -1996,7 +1997,8 @@ fn is_executable_observation(event: &MarketEvent) -> bool {
 pub(crate) fn deterministic_backtest_run_id(
     dataset_hash: &str,
     model_version: &str,
-    config: &serde_json::Value,) -> String {
+    config: &serde_json::Value,
+) -> String {
     let mut digest = Sha256::new();
     digest.update(b"qoin-state-paced-backtest-v1\0");
     digest.update(dataset_hash.as_bytes());
@@ -3155,3 +3157,4 @@ mod decision_size_annotation_tests {
         assert_eq!(decision.decision_size, Some(2.5));
     }
 }
+
