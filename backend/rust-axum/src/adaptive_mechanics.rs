@@ -1187,21 +1187,23 @@ mod tests {
         let (schema, first) = fixture();
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
         assert!(learner.record_completed_edge(
-            300_000, Some(600_000), 1_500_000, 0.92, 0.88, Some(900_000), Some(1_200_000), &[( "short".into(), true )],
+            300_000, Some(600_000), Some(900_000), 1_500_000, 0.92, 0.88, Some(900_000), Some(1_200_000), &[( "short".into(), true )],
         ).is_ok());
         assert_eq!(learner.temporal_calibration.completed_edges, 1);
         assert_eq!(learner.temporal_calibration.timely_decisions, 1);
         assert!((learner.temporal_calibration.mean_maturity_windows - 1.0).abs() < 1e-9);
         assert!((learner.temporal_calibration.mean_lifetime_windows - 4.0).abs() < 1e-9);
+        assert_eq!(learner.temporal_calibration.peak_timing_observations, 1);
+        assert!((learner.temporal_calibration.mean_time_to_peak_windows - 2.0).abs() < 1e-9);
         learner.record_completed_edge(
-            1_600_000, Some(1_800_000), 2_100_000, 0.85, 1.0, Some(1_950_000), Some(1_850_000), &[( "short".into(), false )],
+            1_600_000, Some(1_800_000), Some(1_950_000), 2_100_000, 0.85, 1.0, Some(1_950_000), Some(1_850_000), &[( "short".into(), false )],
         ).unwrap();
         assert_eq!(learner.temporal_calibration.late_decisions, 1);
         assert!(learner.record_completed_edge(
             300_000, Some(600_000), 1_500_000, 0.92, 0.88, Some(900_000), Some(1_200_000), &[],
         ).is_err());
         assert!(learner.record_completed_edge(
-            1_600_000, None, 1_500_000, 0.5, 0.5, None, None, &[],
+            1_600_000, None, Some(1_700_000), 1_500_000, 0.5, 0.5, None, None, &[],
         ).is_err());
         let document = mongodb::bson::to_document(&learner).unwrap();
         let restored: AdaptiveRelationshipState = mongodb::bson::from_document(document).unwrap();
