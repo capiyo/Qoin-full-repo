@@ -148,6 +148,8 @@ fn floor_quantity_to_step(value: Decimal, step: Decimal) -> Option<Decimal> {
     (value.checked_div(step)?.floor()).checked_mul(step)
 }
 
+// The scanner risk boundary keeps every independently sourced input explicit.
+#[allow(clippy::too_many_arguments)]
 async fn verify_scanner_order_risk(
     adapter: &dyn crate::broker_contract::BrokerAdapter,
     owner_uid: &str,
@@ -275,7 +277,6 @@ async fn verify_scanner_order_risk(
 
 /// Fail-closed economics gate. Missing cost inputs or an unverified risk
 /// decision can never be interpreted as a zero cost or an approval.
-
 fn scanner_instrument_matches_scope(
     scope: &str,
     selected_instruments: &std::collections::HashSet<String>,
@@ -331,6 +332,8 @@ pub(crate) fn scanner_decision_record_filter(decision_id: &str) -> Document {
     doc! { "decision_id": decision_id }
 }
 
+// Persist the full broker audit tuple together so attempt history stays causal.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn record_state_paced_execution(
     state: &AppState,
     owner_uid: &str,
@@ -527,6 +530,9 @@ async fn scanner_kill_switch_is_clear(state: &AppState, owner_uid: &str) -> Resu
     }
 }
 
+// The owner-scoped dispatcher receives the lease, account and decision context
+// explicitly so no hidden global execution state can be substituted.
+#[allow(clippy::too_many_arguments)]
 async fn dispatch_state_paced_decisions_for_owner(
     state: &AppState,
     controls: &Collection<Document>,
@@ -543,7 +549,7 @@ async fn dispatch_state_paced_decisions_for_owner(
     // State-paced decisions are shared immutable market-engine records.
     // Account ownership belongs to each execution_attempt, not the decision.
     // This lets every owner evaluate the exact same decision_id/vector.
-    let mut cursor = match decisions_collection.find(doc! {
+    let cursor = match decisions_collection.find(doc! {
         "decision": { "$in": ["BUY", "SELL", "CLOSE"] },
         "strategy_key": "qoin-vector-baseline",
         "model_version": crate::state_paced::DEFAULT_MODEL_VERSION,
@@ -570,7 +576,7 @@ async fn dispatch_state_paced_decisions_for_owner(
     }
     if owner_accounts.is_empty() {
         for decision in &decisions {
-            if let Some(decision_id) = decision.get_str("decision_id").ok() {
+            if let Ok(decision_id) = decision.get_str("decision_id") {
                 record_scanner_opportunity_status(state, controls, owner_uid, decision_id,
                     "skipped_no_account", "no active, selected, owner-mapped live broker account").await;
             }
@@ -594,7 +600,7 @@ async fn dispatch_state_paced_decisions_for_owner(
             if !lease_owned {
                 tracing::warn!(owner_uid=%owner_uid, generation, "scanner lease lost; state-paced dispatch loop halted");
                 for pending in &decisions {
-                    if let Some(pending_id) = pending.get_str("decision_id").ok() {
+                    if let Ok(pending_id) = pending.get_str("decision_id") {
                         record_scanner_opportunity_status(state, controls, owner_uid, pending_id,
                             "skipped_lease_lost", "scanner lease lost or generation changed before submit").await;
                     }
@@ -883,7 +889,20 @@ async fn dispatch_state_paced_decisions_for_owner(
                     Default::default()
                 }
             };
-            let payload: serde_json::Value = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+            let payload: serde_json::Value = serde_json::from_slice(&body)
+                .unwrap_or(serde_json::Value::Null);
+            let status_label = payload.get("status").and_then(serde_json::Value::as_str)
+                .unwrap_or(if status.is_success() { "submitted" } else { "rejected" });
+            let error_message = payload.get("error").and_then(serde_json::Value::as_str);
+            record_state_paced_execution(
+                state, owner_uid, &decision_id, &broker_id, &account_id,
+                status_label, error_message, Some(&client_order_id),
+                dispatched_at_ms, &payload,
+            ).await;
+            record_scanner_opportunity_status(
+                state, controls, owner_uid, &decision_id, status_label,
+                error_message.unwrap_or_default(),
+            ).await;
 
         }
     }
@@ -912,7 +931,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
         let signal_history: Collection<Document> = state.database.collection("market_signal_history");
         loop {
             let now_ms = chrono::Utc::now().timestamp_millis();
-            let mut requested = match controls.find(
+            let requested = match controls.find(
                 doc! { "desired_state": "running" },
                 Some(FindOptions::builder().limit(500).build()),
             ).await {
@@ -1078,7 +1097,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                 // an explicit portfolio-risk approval. Missing inputs remain unpromoted.
                 // Shared market snapshots are not user risk approvals. Require owner-scoped evidence
                 // before promotion so one user cannot inherit another user’s validation.
-                let mut candidates = match signal_snapshots.find(doc! {
+                let candidates = match signal_snapshots.find(doc! {
                     "decision": { "$in": ["BUY", "SELL"] },
                     "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
                     "data_quality": { "$gte": 0.8 },
@@ -1126,7 +1145,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
-                let mut owner_accounts = match state.broker_accounts.find(
+                let owner_accounts = match state.broker_accounts.find(
                     account_filter,
                     Some(FindOptions::builder().limit(50).build()),
                 ).await {
@@ -1206,7 +1225,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     if broker.is_empty()||account.is_empty(){None}else{Some((broker,account))}
                 }).collect::<HashSet<_>>();
                 let mut account_quote_instrument_ids=HashMap::<(String,String,String),String>::new();
-                let mut account_quote_cursor=match account_quotes.find(doc!{
+                let account_quote_cursor=match account_quotes.find(doc!{
                     "owner_uid":&owner_uid,
                     "engine_symbol":{"$exists":true},
                     "observed_at_ms":{"$gte":now_ms.saturating_sub(30_000_i64),"$lte":now_ms+5_000_i64}
@@ -1243,7 +1262,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         .collect::<HashSet<_>>();
                     if !discovered_symbols.is_empty() {
                         let symbols: Vec<String> = discovered_symbols.iter().cloned().collect();
-                        let mut discovered_cursor = match signal_snapshots.find(doc! {
+                        let discovered_cursor = match signal_snapshots.find(doc! {
                             "native_symbol": { "$in": &symbols },
                             "decision": { "$in": ["BUY", "SELL"] },
                             "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
@@ -1654,7 +1673,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             let historical_evidence = match load_historical_strategy_evidence(
                                 &signal_history,
                                 &state.events,
-                                &candidate.get_str("venue_id").unwrap_or_default(),
+                                candidate.get_str("venue_id").unwrap_or_default(),
                                 &native_symbol,
                                 strategy_version,
                                 decision,
@@ -2126,9 +2145,9 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     // this exact owner/account has fresh, complete risk-and-cost
                     // evidence. The shared live-order handler owns wallet, funding,
                     // release, kill-switch, ledger, preflight and reconciliation gates.
-                    let Some(signal_object_id) = candidate.get_object_id("source_signal_id").ok() else {
+                    if candidate.get_object_id("source_signal_id").is_err() {
                         continue;
-                    };
+                    }
                     // Market-signal opportunities remain research-only. Live dispatch
                     // is sourced exclusively from current state-paced decision records.
                     // Do not rewrite the shared market snapshot with owner-specific
