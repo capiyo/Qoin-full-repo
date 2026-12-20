@@ -1,4 +1,5 @@
 //! Window-at-a-time state-paced backtesting.
+//! Edge lifecycle transitions and calibration outcomes advance only in event order.
 //! This runner shares the live Welford/Chan accumulators and never buffers a
 //! second ReplayState history. Historical fixtures are synthetic until B-001
 //! is resolved; LiveStream is the common event-source boundary.
