@@ -155,7 +155,7 @@ impl ExnessBrokerAdapter {
     }
 
     async fn snapshot_positions(
-        &self, client: &ExnessApiClient, owner_uid: &str,
+        &self, client: &ExnessApiClient, owner_uid: &str, account_id: &str,
     ) -> Result<(Value, Vec<BrokerPositionSnapshot>), ContractError> {
         let snapshot = client.get_snapshot().await.map_err(ContractError::Broker)?;
         let payload = Self::data(&snapshot);
