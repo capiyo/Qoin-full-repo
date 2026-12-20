@@ -232,7 +232,6 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     };
     let mut config = state.state_paced_config.clone();
     config.window_ms = BAR_INTERVAL_MS;
-    config.learning_only_ms = WARMUP_MS;
     config.max_feed_gap_ms = 60 * 60 * 1_000;
     let mut result = match crate::state_paced_backtest::run_state_paced_backtest(
         &mut source, &config, &state.signal_config, DEFAULT_MODEL_VERSION,
