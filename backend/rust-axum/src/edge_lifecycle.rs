@@ -310,6 +310,8 @@ fn edge_identity(instrument: &str, venue: &str, schema: &str, relationship: &str
     digest_hex(Sha256::digest(value.as_bytes()))
 }
 
+// Compatibility wrapper retained for callers that do not supply calibration.
+#[allow(dead_code)]
 pub fn advance_edge(
     previous: Option<EdgeLifecycleState>,
     snapshot: &AdaptiveWindowSnapshot,
