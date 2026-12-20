@@ -141,7 +141,7 @@ pub(crate) struct WalkForwardExecutionResult{
  pub folds:Vec<WalkForwardFoldResult>,pub aggregate_metrics:serde_json::Value,
  pub holdout_start_ms:i64,pub holdout_end_ms:i64,pub carry_state:bool,
  pub live_promotion_allowed:bool,
- #[serde(default)] pub learner_checkpoint:Vec<u8>,
+ #[serde(default)] pub learner_checkpoint:Option<Vec<u8>>,
  #[serde(default)] pub holdout_metrics:Option<serde_json::Value>,
 }
 pub(crate) fn execute_walk_forward<F>(plan:&WalkForwardPlan,evaluate:F)
@@ -179,7 +179,7 @@ where F:FnMut(&WalkForwardFold,&mut Vec<u8>)->Result<serde_json::Value,String>,
  let aggregate=serde_json::json!({"fold_count":results.len(),"state_policy":if plan.carry_state{"carry"}else{"fresh"},"mean_metrics":means});
  Ok(WalkForwardExecutionResult{folds:results,aggregate_metrics:aggregate,
   holdout_start_ms:plan.holdout_start_ms,holdout_end_ms:plan.holdout_end_ms,
-  carry_state:plan.carry_state,live_promotion_allowed:false,learner_checkpoint:checkpoint,holdout_metrics:None})
+  carry_state:plan.carry_state,live_promotion_allowed:false,learner_checkpoint:Some(checkpoint),holdout_metrics:None})
 }
 pub(crate) async fn persist_walk_forward_result(
  collection:&Collection<Document>,owner_uid:&str,run_id:&str,result:&WalkForwardExecutionResult,
