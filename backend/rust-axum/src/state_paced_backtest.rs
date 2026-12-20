@@ -3157,4 +3157,3 @@ mod decision_size_annotation_tests {
         assert_eq!(decision.decision_size, Some(2.5));
     }
 }
-
