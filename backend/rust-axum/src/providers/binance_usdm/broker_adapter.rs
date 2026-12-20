@@ -803,7 +803,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             if stop_price <= Decimal::ZERO {
                 return Err(ContractError::InvalidOrder("Binance USD-M protective stop price must be positive".into()));
             }
-            let tick_aligned = (stop_price / spec.tick_size).floor() * spec.price_tick;
+            let tick_aligned = (stop_price / spec.tick_size).floor() * spec.tick_size;
             if tick_aligned != stop_price {
                 return Err(ContractError::InvalidOrder("Binance USD-M protective stop price does not match the symbol tick size".into()));
             }
