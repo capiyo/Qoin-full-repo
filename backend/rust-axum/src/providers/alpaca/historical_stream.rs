@@ -221,7 +221,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         warmup_restart_after_gap_ms: Some(WARMUP_MS),
     };
     let captured_events = crate::state_paced_backtest::new_captured_event_buffer();
-    let first_stream = match AlpacaHistoricalStream::new(symbol, warmup_start_ms, request.to_ms) {
+    let first_stream = match AlpacaHistoricalStream::new(symbol.clone(), warmup_start_ms, request.to_ms) {
         Ok(stream) => stream,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
