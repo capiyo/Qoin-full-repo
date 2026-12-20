@@ -997,8 +997,7 @@ pub(crate) fn adaptive_profile_window(
     {
         return Err(
             "adaptive live window identity or event-time boundary is inconsistent".to_owned(),
-        );
-    }
+        );    }
 
     let schema = adaptive_schema_for_profile(profile, instrument_id, venue_id, &event.symbol)?;
     let adaptive_snapshot = adaptive_snapshot_from_market_snapshot(snapshot.clone())?;
@@ -1047,7 +1046,8 @@ fn decision_from_boundary(
     mut edge_lifecycle: Option<&mut crate::edge_lifecycle::EdgeLifecycleState>,
 ) -> Result<StatePacedBacktestDecision, String> {
     let (buy_pressure, sell_pressure) = ring_directional_pressure(ring);
-    let (buy_probability, sell_probability) = uncalibrated_pressure_share(buy_pressure, sell_pressure);
+    let (buy_probability, sell_probability) =
+        uncalibrated_pressure_share(buy_pressure, sell_pressure);
     let profile_required = adaptive_schema.is_some();
     let market_mechanics = match (market_profile, instrument_id) {
         (Some(profile), Some(instrument_id)) => {
@@ -1081,36 +1081,77 @@ fn decision_from_boundary(
                     })?;
             let previous_edge = edge_lifecycle.as_deref().cloned();
             let mut next_edge = crate::edge_lifecycle::advance_edge_with_calibration(
-                previous_edge.clone(), &snapshot, &decision, adaptive_config.minimum_coverage,
+                previous_edge.clone(),
+                &snapshot,
+                &decision,
+                adaptive_config.minimum_coverage,
                 &relationships.temporal_calibration,
-            ).map_err(|error| format!("adaptive backtest edge lifecycle failed: {error}"))?;
-            if let Some(previous) = previous_edge.as_ref().filter(|previous|
+            )
+            .map_err(|error| format!("adaptive backtest edge lifecycle failed: {error}"))?;
+            if let Some(previous) = previous_edge.as_ref().filter(|previous| {
                 next_edge.superseded_transition.is_some()
-                    || (matches!(next_edge.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
-                        && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED"))) {
-                let timely = previous.decision_eligible_at_ms.is_some_and(|eligible|
-                    previous.first_deterioration_at_ms.is_none_or(|deteriorated| eligible <= deteriorated));
-                let scale_outcomes = previous.scales.iter().map(|scale| (
-                    scale.name.clone(),
-                    timely && scale.maturity >= 0.5 && scale.confidence >= 0.35,
-                )).collect::<Vec<_>>();
-                relationships.record_completed_edge(
-                    previous.first_detectable_at_ms, previous.first_mature_at_ms,
-                    event.ts_ms, previous.maximum_strength,
-                    if next_edge.superseded_transition.is_some() { 1.0 } else { next_edge.decay_progression },
-                    previous.decision_eligible_at_ms,
-                    previous.first_deterioration_at_ms,
-                    &scale_outcomes,
-).map_err(|error| format!("causal backtest temporal calibration rejected edge outcome: {error}"))?;
+                    || (matches!(
+                        next_edge.lifecycle_status.as_str(),
+                        "EXPIRED" | "INVALIDATED"
+                    ) && !matches!(
+                        previous.lifecycle_status.as_str(),
+                        "EXPIRED" | "INVALIDATED"
+                    ))
+            }) {
+                let timely = previous.decision_eligible_at_ms.is_some_and(|eligible| {
+                    previous
+                        .first_deterioration_at_ms
+                        .is_none_or(|deteriorated| eligible <= deteriorated)
+                });
+                let scale_outcomes = previous
+                    .scales
+                    .iter()
+                    .map(|scale| {
+                        (
+                            scale.name.clone(),
+                            timely && scale.maturity >= 0.5 && scale.confidence >= 0.35,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                relationships
+                    .record_completed_edge(
+                        previous.first_detectable_at_ms,
+                        previous.first_mature_at_ms,
+                        event.ts_ms,
+                        previous.maximum_strength,
+                        if next_edge.superseded_transition.is_some() {
+                            1.0
+                        } else {
+                            next_edge.decay_progression
+                        },
+                        previous.decision_eligible_at_ms,
+                        previous.first_deterioration_at_ms,
+                        &scale_outcomes,
+                    )
+                    .map_err(|error| {
+                        format!(
+                            "causal backtest temporal calibration rejected edge outcome: {error}"
+                        )
+                    })?;
                 for scale in &mut next_edge.scales {
-                    scale.completed_outcomes = relationships.temporal_calibration
-                        .scale_completed_outcomes.get(&scale.name).copied().unwrap_or(0);
-                    scale.successful_outcomes = relationships.temporal_calibration
-                        .scale_timely_outcomes.get(&scale.name).copied().unwrap_or(0);
+                    scale.completed_outcomes = relationships
+                        .temporal_calibration
+                        .scale_completed_outcomes
+                        .get(&scale.name)
+                        .copied()
+                        .unwrap_or(0);
+                    scale.successful_outcomes = relationships
+                        .temporal_calibration
+                        .scale_timely_outcomes
+                        .get(&scale.name)
+                        .copied()
+                        .unwrap_or(0);
                 }
             }
             let edge_eligible = next_edge.execution_eligible(event.ts_ms);
-            if let Some(slot) = edge_lifecycle.as_deref_mut() { *slot = next_edge.clone(); }
+            if let Some(slot) = edge_lifecycle.as_deref_mut() {
+                *slot = next_edge.clone();
+            }
             // Decision first, observation second: a window can never train its own signal.
             // Empty windows remain neutral but do not advance the learner's history.
             if !snapshot.variables.is_empty() {
@@ -1128,7 +1169,8 @@ fn decision_from_boundary(
             if !edge_eligible {
                 decision_value["action"] = serde_json::Value::String("neutral".into());
                 decision_value["reason"] = serde_json::Value::String(
-                    "edge lifecycle has not independently established decision eligibility".into());
+                    "edge lifecycle has not independently established decision eligibility".into(),
+                );
             }
             Some(decision_value)
         }
@@ -1167,20 +1209,32 @@ fn decision_from_boundary(
             market_mechanics,
             vector_state: persisted_engine_vector(
                 adaptive_mechanics.as_ref().or(Some(&adaptive)),
-                if adaptive_mechanics.is_some() { "feature_values" } else { "features" },
+                if adaptive_mechanics.is_some() {
+                    "feature_values"
+                } else {
+                    "features"
+                },
             ),
-            interaction_state: adaptive_mechanics.as_ref().map(|value| serde_json::json!({
-                "attention": value.get("attention"),
-                "learned_relationships": value.get("learned_relationships"),
-                "attended_features": value.get("attended_features"),
-                "directional_contributions": value.get("directional_contributions"),
-            })),
-            learned_live_contribution: adaptive_mechanics.as_ref().map(|value| serde_json::json!({
-                "learned_weighted_features": value.get("learned_weighted_features"),
-                "live_weighted_features": value.get("live_weighted_features"),
-                "directional_contributions": value.get("directional_contributions"),
-            })),
-            warmup_complete: adaptive_mechanics.as_ref().and_then(|value| value.get("warmup_complete").and_then(serde_json::Value::as_bool)),
+            interaction_state: adaptive_mechanics.as_ref().map(|value| {
+                serde_json::json!({
+                    "attention": value.get("attention"),
+                    "learned_relationships": value.get("learned_relationships"),
+                    "attended_features": value.get("attended_features"),
+                    "directional_contributions": value.get("directional_contributions"),
+                })
+            }),
+            learned_live_contribution: adaptive_mechanics.as_ref().map(|value| {
+                serde_json::json!({
+                    "learned_weighted_features": value.get("learned_weighted_features"),
+                    "live_weighted_features": value.get("live_weighted_features"),
+                    "directional_contributions": value.get("directional_contributions"),
+                })
+            }),
+            warmup_complete: adaptive_mechanics.as_ref().and_then(|value| {
+                value
+                    .get("warmup_complete")
+                    .and_then(serde_json::Value::as_bool)
+            }),
             buy_pressure,
             sell_pressure,
             buy_probability,
@@ -1320,14 +1374,16 @@ fn decision_from_boundary(
         entry_trace: Some(trace),
         vector_trace: Some(vector_trace),
         market_mechanics,
-        vector_state: persisted_engine_vector(Some(&vector_trace), "features"),
+        vector_state: persisted_engine_vector(&vector_trace, "features"),
         interaction_state: Some(serde_json::json!({
-            "attention": vector_trace.get("attention"),
-            "attend": vector_trace.get("attend"),
-            "pulse": vector_trace.get("pulse"),
+            "attention": value.get("attention"),
+            "attend": value.get("attend"),
+            "pulse": value.get("pulse"),
             "interaction_contribution": vector_trace.get("interaction_contribution"),
         })),
-        learned_live_contribution: Some(serde_json::to_value(&trace).map_err(|error| error.to_string())?),
+        learned_live_contribution: Some(
+            serde_json::to_value(&trace).map_err(|error| error.to_string())?,
+        ),
         warmup_complete: Some(warmup_complete),
         buy_pressure,
         sell_pressure,
@@ -1341,25 +1397,30 @@ fn decision_from_boundary(
 
 /// Convert engine-emitted unsigned directional pressure into a bounded
 /// pressure-share score. This is deliberately not a calibrated probability.
-fn uncalibrated_pressure_share(
-    buy: Option<u64>,
-    sell: Option<u64>,
-) -> (Option<f64>, Option<f64>) {
-    let (Some(buy), Some(sell)) = (buy, sell) else { return (None, None) };
+fn uncalibrated_pressure_share(buy: Option<u64>, sell: Option<u64>) -> (Option<f64>, Option<f64>) {
+    let (Some(buy), Some(sell)) = (buy, sell) else {
+        return (None, None);
+    };
     let total = u128::from(buy) + u128::from(sell);
-    if total == 0 { return (Some(0.5), Some(0.5)); }
+    if total == 0 {
+        return (Some(0.5), Some(0.5));
+    }
     let buy_share = buy as f64 / total as f64;
     (Some(buy_share), Some(1.0 - buy_share))
 }
 
 fn ring_directional_pressure(ring: &WindowRing<7>) -> (Option<u64>, Option<u64>) {
-    if ring.windows.is_empty() { return (None, None); }
+    if ring.windows.is_empty() {
+        return (None, None);
+    }
     let (buy, sell) = ring.windows.iter().filter(|window| window.valid).fold(
         (0u64, 0u64),
-        |(buy, sell), window| (
-            buy.saturating_add(window.buy_pressure),
-            sell.saturating_add(window.sell_pressure),
-        ),
+        |(buy, sell), window| {
+            (
+                buy.saturating_add(window.buy_pressure),
+                sell.saturating_add(window.sell_pressure),
+            )
+        },
     );
     (Some(buy), Some(sell))
 }
@@ -1372,13 +1433,20 @@ fn persisted_engine_vector(
 ) -> Option<serde_json::Value> {
     let output = engine_output?;
     let names = output.get("feature_names")?.as_array()?;
-    let values = output.get(values_key)
+    let values = output
+        .get(values_key)
         .or_else(|| output.get("feature_values"))
         .or_else(|| output.get("features"))
         .and_then(serde_json::Value::as_array);
-    let availability = output.get("availability").and_then(serde_json::Value::as_array);
-    let attended = output.get("attended_features").and_then(serde_json::Value::as_array);
-    let contributions = output.get("directional_contributions").and_then(serde_json::Value::as_array);
+    let availability = output
+        .get("availability")
+        .and_then(serde_json::Value::as_array);
+    let attended = output
+        .get("attended_features")
+        .and_then(serde_json::Value::as_array);
+    let contributions = output
+        .get("directional_contributions")
+        .and_then(serde_json::Value::as_array);
     let variables = names.iter().enumerate().map(|(index, name)| {
         serde_json::json!({
             "index": index,
@@ -1409,7 +1477,10 @@ mod engine_output_record_tests {
         assert_eq!(buy, Some(0.75));
         assert_eq!(sell, Some(0.25));
 
-        assert_eq!(uncalibrated_pressure_share(Some(0), Some(0)), (Some(0.5), Some(0.5)));
+        assert_eq!(
+            uncalibrated_pressure_share(Some(0), Some(0)),
+            (Some(0.5), Some(0.5))
+        );
     }
 
     #[test]
@@ -1444,7 +1515,10 @@ mod engine_output_record_tests {
         };
         let counts = ring_directional_pressure(&ring);
         assert_eq!(counts, (Some(5), Some(3)));
-        assert_eq!(uncalibrated_pressure_share(counts.0, counts.1), (Some(0.625), Some(0.375)));
+        assert_eq!(
+            uncalibrated_pressure_share(counts.0, counts.1),
+            (Some(0.625), Some(0.375))
+        );
     }
 
     #[test]
@@ -1497,8 +1571,16 @@ pub(crate) fn dataset_digest_scope(
     })
 }
 
-fn should_restart_warmup_after_gap(previous_event_ts_ms:Option<i64>,current_event_ts_ms:i64,threshold_ms:Option<i64>)->bool{
- threshold_ms.is_some_and(|threshold|threshold>0&&previous_event_ts_ms.is_some_and(|previous|current_event_ts_ms.saturating_sub(previous)>threshold))
+fn should_restart_warmup_after_gap(
+    previous_event_ts_ms: Option<i64>,
+    current_event_ts_ms: i64,
+    threshold_ms: Option<i64>,
+) -> bool {
+    threshold_ms.is_some_and(|threshold| {
+        threshold > 0
+            && previous_event_ts_ms
+                .is_some_and(|previous| current_event_ts_ms.saturating_sub(previous) > threshold)
+    })
 }
 
 pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
@@ -1607,7 +1689,11 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             return Err("window source emitted a duplicate or late event".to_owned());
         }
 
-        if should_restart_warmup_after_gap(last_event_ts_ms, event.ts_ms, metadata.warmup_restart_after_gap_ms) {
+        if should_restart_warmup_after_gap(
+            last_event_ts_ms,
+            event.ts_ms,
+            metadata.warmup_restart_after_gap_ms,
+        ) {
             ring.windows.clear();
             current_window_start_ms = None;
             accumulator = None;
@@ -1615,14 +1701,17 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             state = SymbolState::default();
             state.venue = metadata.venue.clone();
             state.symbol = metadata.symbol.clone();
-            let prior_temporal_calibration = adaptive_relationships.as_ref()
+            let prior_temporal_calibration = adaptive_relationships
+                .as_ref()
                 .map(|learner| learner.temporal_calibration.clone());
-            adaptive_relationships = adaptive_schema.as_ref()
+            adaptive_relationships = adaptive_schema
+                .as_ref()
                 .map(AdaptiveRelationshipState::new)
                 .transpose()
                 .map_err(|error| format!("adaptive learner restart failed: {error}"))?;
             if let (Some(learner), Some(calibration)) =
-                (adaptive_relationships.as_mut(), prior_temporal_calibration) {
+                (adaptive_relationships.as_mut(), prior_temporal_calibration)
+            {
                 learner.temporal_calibration = calibration;
             }
             warmup_restarts += 1;
@@ -1907,8 +1996,7 @@ fn is_executable_observation(event: &MarketEvent) -> bool {
 pub(crate) fn deterministic_backtest_run_id(
     dataset_hash: &str,
     model_version: &str,
-    config: &serde_json::Value,
-) -> String {
+    config: &serde_json::Value,) -> String {
     let mut digest = Sha256::new();
     digest.update(b"qoin-state-paced-backtest-v1\0");
     digest.update(dataset_hash.as_bytes());
@@ -2574,7 +2662,8 @@ mod tests {
             "edge lifecycle has not independently established decision eligibility"
         );
         assert_eq!(
-            result.decisions[0].adaptive_mechanics.as_ref().unwrap()["edge_lifecycle"]["lifecycle_status"],
+            result.decisions[0].adaptive_mechanics.as_ref().unwrap()["edge_lifecycle"]
+                ["lifecycle_status"],
             "DETECTED"
         );
         assert_eq!(
@@ -2752,46 +2841,81 @@ mod tests {
 }
 
 #[cfg(test)]
-mod warmup_gap_restart_tests{
- use super::should_restart_warmup_after_gap;
- #[test]fn overnight_and_weekend_sized_gaps_restart_the_learning_window(){
-  let threshold=60*60*1_000;
-  assert!(should_restart_warmup_after_gap(Some(1_000),17*60*60*1_000,Some(threshold)));
-  assert!(should_restart_warmup_after_gap(Some(1_000),72*60*60*1_000,Some(threshold)));
- }
- #[test]fn small_gaps_missing_threshold_and_nonpositive_threshold_do_not_restart(){
-  assert!(!should_restart_warmup_after_gap(None,10_000,Some(1_000)));
-  assert!(!should_restart_warmup_after_gap(Some(1_000),2_000,None));
-  assert!(!should_restart_warmup_after_gap(Some(1_000),2_000,Some(1_000)));
-  assert!(!should_restart_warmup_after_gap(Some(1_000),2_000,Some(0)));
- }
+mod warmup_gap_restart_tests {
+    use super::should_restart_warmup_after_gap;
+    #[test]
+    fn overnight_and_weekend_sized_gaps_restart_the_learning_window() {
+        let threshold = 60 * 60 * 1_000;
+        assert!(should_restart_warmup_after_gap(
+            Some(1_000),
+            17 * 60 * 60 * 1_000,
+            Some(threshold)
+        ));
+        assert!(should_restart_warmup_after_gap(
+            Some(1_000),
+            72 * 60 * 60 * 1_000,
+            Some(threshold)
+        ));
+    }
+    #[test]
+    fn small_gaps_missing_threshold_and_nonpositive_threshold_do_not_restart() {
+        assert!(!should_restart_warmup_after_gap(None, 10_000, Some(1_000)));
+        assert!(!should_restart_warmup_after_gap(Some(1_000), 2_000, None));
+        assert!(!should_restart_warmup_after_gap(
+            Some(1_000),
+            2_000,
+            Some(1_000)
+        ));
+        assert!(!should_restart_warmup_after_gap(
+            Some(1_000),
+            2_000,
+            Some(0)
+        ));
+    }
 }
 
 /// Persist replay decisions in bounded chunks alongside fills. Negative chunk
 /// indexes keep the existing fill-chunk keyspace disjoint.
 pub(crate) async fn persist_backtest_decisions_once(
- collection:&Collection<Document>,owner_uid:&str,run_id:&str,
- decisions:&[StatePacedBacktestDecision],
-)->Result<usize,String>{
- if owner_uid.trim().is_empty()||run_id.trim().is_empty(){return Err("backtest decision persistence requires owner and run ID".into())}
- const CHUNK_SIZE:usize=250;
- for (index,chunk) in decisions.chunks(CHUNK_SIZE).enumerate(){
-  let chunk_index=-i64::try_from(index).map_err(|_|"decision chunk index overflow".to_owned())?-1;
-  let values=mongodb::bson::to_bson(chunk).map_err(|e|format!("decision chunk serialization failed: {e}"))?;
-  let first=chunk.first().map(|d|d.decision_at_ms).unwrap_or_default();
-  let last=chunk.last().map(|d|d.decision_at_ms).unwrap_or_default();
-  let filter=doc!{"owner_uid":owner_uid,"run_id":run_id,"record_type":"decision_chunk","chunk_index":chunk_index};
-  let insert=doc!{"owner_uid":owner_uid,"run_id":run_id,"record_type":"decision_chunk","chunk_index":chunk_index,
-   "decision_count":chunk.len() as i64,"from_ts_ms":first,"to_ts_ms":last,"decisions":values.clone()};
-  collection.update_one(filter.clone(),doc!{"$setOnInsert":insert},
-   Some(UpdateOptions::builder().upsert(true).build())).await
-   .map_err(|e|format!("backtest decision chunk persistence failed: {e}"))?;
-  let stored=collection.find_one(filter,None).await
-   .map_err(|e|format!("backtest decision verification failed: {e}"))?
-   .ok_or_else(||"backtest decision chunk disappeared after persistence".to_owned())?;
-  if stored.get("decisions")!=Some(&values){return Err(format!("decision chunk {chunk_index} conflicts with a prior replay"))}
- }
- Ok(decisions.len())
+    collection: &Collection<Document>,
+    owner_uid: &str,
+    run_id: &str,
+    decisions: &[StatePacedBacktestDecision],
+) -> Result<usize, String> {
+    if owner_uid.trim().is_empty() || run_id.trim().is_empty() {
+        return Err("backtest decision persistence requires owner and run ID".into());
+    }
+    const CHUNK_SIZE: usize = 250;
+    for (index, chunk) in decisions.chunks(CHUNK_SIZE).enumerate() {
+        let chunk_index =
+            -i64::try_from(index).map_err(|_| "decision chunk index overflow".to_owned())? - 1;
+        let values = mongodb::bson::to_bson(chunk)
+            .map_err(|e| format!("decision chunk serialization failed: {e}"))?;
+        let first = chunk.first().map(|d| d.decision_at_ms).unwrap_or_default();
+        let last = chunk.last().map(|d| d.decision_at_ms).unwrap_or_default();
+        let filter = doc! {"owner_uid":owner_uid,"run_id":run_id,"record_type":"decision_chunk","chunk_index":chunk_index};
+        let insert = doc! {"owner_uid":owner_uid,"run_id":run_id,"record_type":"decision_chunk","chunk_index":chunk_index,
+        "decision_count":chunk.len() as i64,"from_ts_ms":first,"to_ts_ms":last,"decisions":values.clone()};
+        collection
+            .update_one(
+                filter.clone(),
+                doc! {"$setOnInsert":insert},
+                Some(UpdateOptions::builder().upsert(true).build()),
+            )
+            .await
+            .map_err(|e| format!("backtest decision chunk persistence failed: {e}"))?;
+        let stored = collection
+            .find_one(filter, None)
+            .await
+            .map_err(|e| format!("backtest decision verification failed: {e}"))?
+            .ok_or_else(|| "backtest decision chunk disappeared after persistence".to_owned())?;
+        if stored.get("decisions") != Some(&values) {
+            return Err(format!(
+                "decision chunk {chunk_index} conflicts with a prior replay"
+            ));
+        }
+    }
+    Ok(decisions.len())
 }
 
 /// Attach the realized direction of the immediately following completed window.
@@ -2801,24 +2925,44 @@ pub(crate) fn annotate_realized_next_window_direction(
     events: &[MarketEvent],
     window_ms: i64,
 ) -> Result<(), String> {
-    if window_ms <= 0 { return Err("next-window label duration must be positive".into()); }
+    if window_ms <= 0 {
+        return Err("next-window label duration must be positive".into());
+    }
     for decision in decisions {
         let start = decision.window_end_ms;
-        let end = start.checked_add(window_ms).ok_or("next-window label boundary overflow")?;
+        let end = start
+            .checked_add(window_ms)
+            .ok_or("next-window label boundary overflow")?;
         let mut first: Option<(i64, f64)> = None;
         let mut last: Option<(i64, f64)> = None;
         for event in events.iter().filter(|event| {
-            event.event_type == "trade" && event.ts_ms >= start && event.ts_ms < end
+            event.event_type == "trade"
+                && event.ts_ms >= start
+                && event.ts_ms < end
                 && event.price.map_or(false, |p| p.is_finite() && p > 0.0)
                 && event.size.map_or(false, |q| q.is_finite() && q > 0.0)
         }) {
             let price = event.price.unwrap_or_default();
-            if first.map_or(true, |(ts, _)| event.ts_ms < ts) { first = Some((event.ts_ms, price)); }
-            if last.map_or(true, |(ts, _)| event.ts_ms > ts) { last = Some((event.ts_ms, price)); }
+            if first.map_or(true, |(ts, _)| event.ts_ms < ts) {
+                first = Some((event.ts_ms, price));
+            }
+            if last.map_or(true, |(ts, _)| event.ts_ms > ts) {
+                last = Some((event.ts_ms, price));
+            }
         }
         decision.realized_next_window_direction = match (first, last) {
-            (Some((first_ts, first_price)), Some((last_ts, last_price))) if last_ts > first_ts =>
-                Some((if last_price > first_price { "up" } else if last_price < first_price { "down" } else { "flat" }).to_owned()),
+            (Some((first_ts, first_price)), Some((last_ts, last_price))) if last_ts > first_ts => {
+                Some(
+                    (if last_price > first_price {
+                        "up"
+                    } else if last_price < first_price {
+                        "down"
+                    } else {
+                        "flat"
+                    })
+                    .to_owned(),
+                )
+            }
             _ => None,
         };
     }
@@ -2829,90 +2973,185 @@ pub(crate) fn annotate_realized_next_window_direction(
 mod next_window_label_tests {
     use super::*;
 
-    fn event(id:&str,ts:i64,price:f64)->MarketEvent{
-        MarketEvent{event_id:id.into(),venue:"test".into(),symbol:"EURUSD".into(),
-            event_type:"trade".into(),ts_ms:ts,price:Some(price),size:Some(1.0),side:Some("buy".into()),
-            bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,open_interest:None,liquidation_side:None}
+    fn event(id: &str, ts: i64, price: f64) -> MarketEvent {
+        MarketEvent {
+            event_id: id.into(),
+            venue: "test".into(),
+            symbol: "EURUSD".into(),
+            event_type: "trade".into(),
+            ts_ms: ts,
+            price: Some(price),
+            size: Some(1.0),
+            side: Some("buy".into()),
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        }
     }
-    fn decision()->StatePacedBacktestDecision{
+    fn decision() -> StatePacedBacktestDecision {
         serde_json::from_value(serde_json::json!({
             "decision_at_ms":1000,"decision_event_id":"decision-event",
-            "window_start_ms":0,"window_end_ms":300000,"valid_windows":20,"action":"buy",
-            "score":0.5,"reason":null,"entry_trace":null,"vector_trace":null,
+            "window_start_ms":0,"window_end_ms":300000,"valid_windows":20,"action":"buy",            "score":0.5,"reason":null,"entry_trace":null,"vector_trace":null,
             "market_mechanics":null,"adaptive_mechanics":null,"vector_state":null,
             "interaction_state":null,"learned_live_contribution":null,"warmup_complete":true,
             "buy_probability":null,"sell_probability":null,"decision_size":null,
             "realized_next_window_direction":null
-        })).unwrap()
+        }))
+        .unwrap()
     }
     #[test]
-    fn labels_only_the_immediately_following_completed_window(){
-        let mut decisions=vec![decision()];
-        let events=vec![event("current",299_999,100.0),event("next-open",300_001,101.0),
-            event("next-close",599_999,102.0),event("later",600_001,90.0)];
-        annotate_realized_next_window_direction(&mut decisions,&events,300_000).unwrap();
-        assert_eq!(decisions[0].realized_next_window_direction.as_deref(),Some("up"));
+    fn labels_only_the_immediately_following_completed_window() {
+        let mut decisions = vec![decision()];
+        let events = vec![
+            event("current", 299_999, 100.0),
+            event("next-open", 300_001, 101.0),
+            event("next-close", 599_999, 102.0),
+            event("later", 600_001, 90.0),
+        ];
+        annotate_realized_next_window_direction(&mut decisions, &events, 300_000).unwrap();
+        assert_eq!(
+            decisions[0].realized_next_window_direction.as_deref(),
+            Some("up")
+        );
     }
     #[test]
-    fn does_not_invent_direction_when_next_window_has_one_trade_or_no_trades(){
-        let mut decisions=vec![decision()];
-        annotate_realized_next_window_direction(&mut decisions,&[event("only",300_001,101.0)],300_000).unwrap();
-        assert_eq!(decisions[0].realized_next_window_direction,None);
-        annotate_realized_next_window_direction(&mut decisions,&[],300_000).unwrap();
-        assert_eq!(decisions[0].realized_next_window_direction,None);
+    fn does_not_invent_direction_when_next_window_has_one_trade_or_no_trades() {
+        let mut decisions = vec![decision()];
+        annotate_realized_next_window_direction(
+            &mut decisions,
+            &[event("only", 300_001, 101.0)],
+            300_000,
+        )
+        .unwrap();
+        assert_eq!(decisions[0].realized_next_window_direction, None);
+        annotate_realized_next_window_direction(&mut decisions, &[], 300_000).unwrap();
+        assert_eq!(decisions[0].realized_next_window_direction, None);
     }
 }
 
-pub(crate) fn slice_events_for_fold(events:&[MarketEvent],from_ms:i64,to_ms:i64)->Result<Vec<MarketEvent>,String>{
- if from_ms<=0||to_ms<=from_ms{return Err("fold event range must be positive and non-empty".into())}
- if events.windows(2).any(|pair|(pair[1].ts_ms,pair[1].event_id.as_str())<=(pair[0].ts_ms,pair[0].event_id.as_str())){
-  return Err("fold source events must be strictly ordered by timestamp and event ID".into())
- }
- Ok(events.iter().filter(|event|event.ts_ms>=from_ms&&event.ts_ms<to_ms).cloned().collect())
+pub(crate) fn slice_events_for_fold(
+    events: &[MarketEvent],
+    from_ms: i64,
+    to_ms: i64,
+) -> Result<Vec<MarketEvent>, String> {
+    if from_ms <= 0 || to_ms <= from_ms {
+        return Err("fold event range must be positive and non-empty".into());
+    }
+    if events.windows(2).any(|pair| {
+        (pair[1].ts_ms, pair[1].event_id.as_str()) <= (pair[0].ts_ms, pair[0].event_id.as_str())
+    }) {
+        return Err("fold source events must be strictly ordered by timestamp and event ID".into());
+    }
+    Ok(events
+        .iter()
+        .filter(|event| event.ts_ms >= from_ms && event.ts_ms < to_ms)
+        .cloned()
+        .collect())
 }
 #[cfg(test)]
-mod fold_event_slice_tests{
- use super::*;
- fn event(id:&str,ts:i64)->MarketEvent{MarketEvent{event_id:id.into(),venue:"test".into(),symbol:"EURUSD".into(),event_type:"trade".into(),ts_ms:ts,price:Some(1.0),size:Some(1.0),side:Some("buy".into()),bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,open_interest:None,liquidation_side:None}}
- #[test]fn fold_slice_is_half_open_and_excludes_future_events(){let events=vec![event("a",100),event("b",200),event("c",300),event("d",400)];let slice=slice_events_for_fold(&events,200,400).unwrap();assert_eq!(slice.iter().map(|e|e.event_id.as_str()).collect::<Vec<_>>(),vec!["b","c"]);assert!(slice.iter().all(|e|e.ts_ms<400));}
- #[test]fn fold_slice_rejects_invalid_ranges_and_unordered_input(){assert!(slice_events_for_fold(&[event("a",200),event("b",100)],100,300).is_err());assert!(slice_events_for_fold(&[],300,300).is_err());}
+mod fold_event_slice_tests {
+    use super::*;
+    fn event(id: &str, ts: i64) -> MarketEvent {
+        MarketEvent {
+            event_id: id.into(),
+            venue: "test".into(),
+            symbol: "EURUSD".into(),
+            event_type: "trade".into(),
+            ts_ms: ts,
+            price: Some(1.0),
+            size: Some(1.0),
+            side: Some("buy".into()),
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        }
+    }
+    #[test]
+    fn fold_slice_is_half_open_and_excludes_future_events() {
+        let events = vec![
+            event("a", 100),
+            event("b", 200),
+            event("c", 300),
+            event("d", 400),
+        ];
+        let slice = slice_events_for_fold(&events, 200, 400).unwrap();
+        assert_eq!(
+            slice
+                .iter()
+                .map(|e| e.event_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["b", "c"]
+        );
+        assert!(slice.iter().all(|e| e.ts_ms < 400));
+    }
+    #[test]
+    fn fold_slice_rejects_invalid_ranges_and_unordered_input() {
+        assert!(slice_events_for_fold(&[event("a", 200), event("b", 100)], 100, 300).is_err());
+        assert!(slice_events_for_fold(&[], 300, 300).is_err());
+    }
 }
 
 /// Attach the position size already selected by the execution engine to its
 /// originating decision. No sizing calculation is performed here.
 pub(crate) fn annotate_execution_decision_sizes(
- decisions:&mut [StatePacedBacktestDecision],
- fills:&[crate::backtest::ReplayFill],
-){
- for decision in decisions{
-  decision.decision_size=fills.iter()
-   .filter(|fill|fill.decision_event_id==decision.decision_event_id)
-   .map(|fill|fill.target_quantity)
-   .filter(|quantity|quantity.is_finite()&&*quantity>0.0)
-   .max_by(f64::total_cmp);
- }
+    decisions: &mut [StatePacedBacktestDecision],
+    fills: &[crate::backtest::ReplayFill],
+) {
+    for decision in decisions {
+        decision.decision_size = fills
+            .iter()
+            .filter(|fill| fill.decision_event_id == decision.decision_event_id)
+            .map(|fill| fill.target_quantity)
+            .filter(|quantity| quantity.is_finite() && *quantity > 0.0)
+            .max_by(f64::total_cmp);
+    }
 }
 
 #[cfg(test)]
 mod decision_size_annotation_tests {
- use super::{annotate_execution_decision_sizes,StatePacedBacktestDecision};
- use crate::backtest::{ReplayFill,ReplayOrderStatus};
- #[test]
- fn decision_size_comes_from_matching_execution_target_not_signal_score(){
-  let mut decision:StatePacedBacktestDecision=serde_json::from_value(serde_json::json!({
+    use super::{annotate_execution_decision_sizes, StatePacedBacktestDecision};
+    use crate::backtest::{ReplayFill, ReplayOrderStatus};
+    #[test]
+    fn decision_size_comes_from_matching_execution_target_not_signal_score() {
+        let mut decision:StatePacedBacktestDecision=serde_json::from_value(serde_json::json!({
    "decision_at_ms":1000,"decision_event_id":"decision-event","window_start_ms":1,"window_end_ms":2,
    "valid_windows":20,"action":"buy","score":0.97,"reason":null,"entry_trace":null,"vector_trace":null,
    "market_mechanics":null,"adaptive_mechanics":null,"vector_state":null,"interaction_state":null,
    "learned_live_contribution":null,"warmup_complete":true,"buy_probability":null,"sell_probability":null,
    "decision_size":null,"realized_next_window_direction":null
   })).unwrap();
-  let fill=ReplayFill{order_id:"order-1".into(),status:ReplayOrderStatus::PartiallyFilled,
-   ts_ms:2000,event_id:"fill-event".into(),action:"BUY".into(),price:100.0,quantity:0.4,fee:0.1,
-   slippage_cost:0.0,realized_pnl:0.0,equity_after:999.9,reason:"partial".into(),
-   decision_ts_ms:1000,decision_event_id:"decision-event".into(),submitted_ts_ms:1100,
-   submitted_event_id:"submit-event".into(),target_quantity:2.5,filled_quantity:0.4,
-   remaining_quantity:2.1,market_impact_bps:0.0,market_impact_cost:0.0};
-  annotate_execution_decision_sizes(std::slice::from_mut(&mut decision),&[fill]);
-  assert_eq!(decision.decision_size,Some(2.5));
- }
+        let fill = ReplayFill {
+            order_id: "order-1".into(),
+            status: ReplayOrderStatus::PartiallyFilled,
+            ts_ms: 2000,
+            event_id: "fill-event".into(),
+            action: "BUY".into(),
+            price: 100.0,
+            quantity: 0.4,
+            fee: 0.1,
+            slippage_cost: 0.0,
+            realized_pnl: 0.0,
+            equity_after: 999.9,
+            reason: "partial".into(),
+            decision_ts_ms: 1000,
+            decision_event_id: "decision-event".into(),
+            submitted_ts_ms: 1100,
+            submitted_event_id: "submit-event".into(),
+            target_quantity: 2.5,
+            filled_quantity: 0.4,
+            remaining_quantity: 2.1,
+            market_impact_bps: 0.0,
+            market_impact_cost: 0.0,
+        };
+        annotate_execution_decision_sizes(std::slice::from_mut(&mut decision), &[fill]);
+        assert_eq!(decision.decision_size, Some(2.5));
+    }
 }
