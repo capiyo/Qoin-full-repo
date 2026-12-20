@@ -133,7 +133,7 @@ The following direct-to-master fixes were made from actual GitHub Actions compil
 
 CI evidence: web build, React Native, Drogon gateway, Python reference tests and vector quality have passed on recent revisions. Rust formatting passed on the latest checked Rust workspace revision. Rust compilation exposed additional test-fixture errors after the first fixes; those are corrected through `915a85e8ebd016e5a9eec58938e5079128fa9261`. The verification workflows for that latest revision were queued when this ledger update was written; no Rust workspace or full integration pass is claimed yet.
 
-Still outstanding: time-to-peak calibration, verified realized-trade outcome feedback, market-class hierarchical pooling, authoritative market-session calendars, and full final CI completion.
+Still outstanding: verified realized-trade outcome feedback, market-class hierarchical pooling, authoritative market-session calendars, and full final CI completion.
 
 
 ### Causal time-to-peak calibration (20 December 2026)
