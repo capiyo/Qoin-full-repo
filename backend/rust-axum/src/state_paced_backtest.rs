@@ -1375,11 +1375,11 @@ fn decision_from_boundary(
         entry_trace: Some(trace),
         vector_trace: Some(vector_trace),
         market_mechanics,
-        vector_state: persisted_engine_vector(&vector_trace, "features"),
+        vector_state: persisted_engine_vector(Some(&vector_trace), "features"),
         interaction_state: Some(serde_json::json!({
-            "attention": value.get("attention"),
-            "attend": value.get("attend"),
-            "pulse": value.get("pulse"),
+            "attention": vector_trace.get("attention"),
+            "attend": vector_trace.get("attend"),
+            "pulse": vector_trace.get("pulse"),
             "interaction_contribution": vector_trace.get("interaction_contribution"),
         })),
         learned_live_contribution: Some(
