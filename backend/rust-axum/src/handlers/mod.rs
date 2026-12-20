@@ -4633,6 +4633,7 @@ pub(crate) async fn ingest(
                                                             if let Err(error) = learner.record_completed_edge(
                                                                 previous.first_detectable_at_ms,
                                                                 previous.first_mature_at_ms,
+                                                                previous.peak_strength_at_ms,
                                                                 event.ts_ms,
                                                                 previous.maximum_strength,
                                                                 if edge_state.superseded_transition.is_some() { 1.0 } else { edge_state.decay_progression },
