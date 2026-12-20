@@ -1118,6 +1118,7 @@ fn decision_from_boundary(
                     .record_completed_edge(
                         previous.first_detectable_at_ms,
                         previous.first_mature_at_ms,
+                        previous.peak_strength_at_ms,
                         event.ts_ms,
                         previous.maximum_strength,
                         if next_edge.superseded_transition.is_some() {
