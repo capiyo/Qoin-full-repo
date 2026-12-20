@@ -2193,6 +2193,7 @@ mod tests {
             last_fill_price: Decimal::new(11000, 2),
             fee_amount: None,
             fee_currency: None,
+            realized_pnl: None,
             event_time_ms: time,
         };
         let first = report("deal-1", 1_100, "0.04", "0");
