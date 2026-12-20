@@ -221,15 +221,15 @@ pub fn discover_adaptive_schema(
         {
             return Err(AdaptiveMechanicsError::InvalidCapability(capability.key.clone()));
         }
-        if supported.contains(capability.key.trim()) {
-            if selected.insert(capability.key.clone(), AdaptiveVariableDefinition {
+        if supported.contains(capability.key.trim())
+            && selected.insert(capability.key.clone(), AdaptiveVariableDefinition {
                 key: capability.key.clone(),
                 label: capability.label.clone(),
                 source: capability.source.clone(),
                 prior_directional_weight: capability.prior_directional_weight,
-            }).is_some() {
-                return Err(AdaptiveMechanicsError::InvalidCapability(capability.key.clone()));
-            }
+            }).is_some()
+        {
+            return Err(AdaptiveMechanicsError::InvalidCapability(capability.key.clone()));
         }
     }
     if selected.len() > MAX_ADAPTIVE_VARIABLES {
@@ -348,10 +348,10 @@ impl AdaptiveRelationshipState {
         let n = values.len();
         // Pair-specific bivariate Welford updates. This remains statistically
         // correct when each provider feature has a different missing-data pattern.
-        for i in 0..n {
-            let Some(x) = values[i] else { continue };
-            for j in i..n {
-                let Some(y) = values[j] else { continue };
+        for (i, left) in values.iter().enumerate() {
+            let Some(x) = *left else { continue };
+            for (j, right) in values.iter().enumerate().skip(i) {
+                let Some(y) = *right else { continue };
                 let idx = i * n + j;
                 let reverse = j * n + i;
                 let count = self.pair_counts[idx].saturating_add(1);
@@ -377,6 +377,9 @@ impl AdaptiveRelationshipState {
 
     /// Incorporate a terminal edge only when its outcome becomes observable.
     /// This updates temporal horizon calibration, never directional or risk thresholds.
+    // Keep the distinct causal timestamps and scale outcomes explicit so
+    // callers cannot accidentally conflate detection, maturity, peak and availability.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_completed_edge(
         &mut self,
         first_detectable_at_ms: i64,
@@ -628,12 +631,15 @@ fn estimate_adaptive_temporal(
     let n = schema.variables.len();
     let mut total = 0.0;
     let mut pairs = 0_u64;
-    for i in 0..n { for j in (i + 1)..n {
-        let index = i * n + j;
-        if relationships.pair_counts.get(index).copied().unwrap_or(0) >= 2 {
-            total += correlations[i][j].abs(); pairs += 1;
+    for (i, row) in correlations.iter().enumerate() {
+        for (j, correlation) in row.iter().enumerate().skip(i + 1) {
+            let index = i * n + j;
+            if relationships.pair_counts.get(index).copied().unwrap_or(0) >= 2 {
+                total += correlation.abs();
+                pairs += 1;
+            }
         }
-    }}
+    }
     let stability = if pairs == 0 { 0.5 } else { (total / pairs as f64).clamp(0.0, 1.0) };
     let freshness = snapshot.spread_age_ms.map(|age|
         (1.0 - age.max(0) as f64 / config.maximum_spread_age_ms as f64).clamp(0.0, 1.0)
@@ -699,8 +705,8 @@ fn estimate_adaptive_temporal(
     let dominant = if observation <= 2 && confidence >= 0.65 { "short" }
         else if learning >= 7 || uncertainty >= 0.65 { "long" } else { "developing" };
     let scales = vec![
-        AdaptiveTemporalScale { name: "short".into(), learning_horizon_windows: learning.min(3).max(1),
-            observation_horizon_windows: observation.min(2).max(1), decision_horizon_windows: decision.min(2).max(1),
+        AdaptiveTemporalScale { name: "short".into(), learning_horizon_windows: learning.clamp(1, 3),
+            observation_horizon_windows: observation.clamp(1, 2), decision_horizon_windows: decision.clamp(1, 2),
             edge_validity_horizon_windows: validity.min(3) },
         AdaptiveTemporalScale { name: "developing".into(), learning_horizon_windows: learning,
             observation_horizon_windows: observation, decision_horizon_windows: decision,
