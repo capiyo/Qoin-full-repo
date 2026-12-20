@@ -82,3 +82,8 @@ The existing web and React Native Mechanics screens now display edge identity/ge
 ## Safety
 
 Temporal eligibility is an additional readiness condition, not execution authorization. No real-money orders are submitted by this implementation. Existing risk gates and execution protections remain authoritative.
+
+
+## Time-to-peak calibration (20 December 2026)
+
+Completed edges now persist the event timestamp at which their maximum observed strength was first reached. The chronological terminal-outcome learner updates a confidence-counted mean time-to-peak in observation windows only when that peak timestamp is within the edge's detectable-to-completion interval. Historical records without this optional field remain readable. Live and state-paced backtest paths pass the same timestamp into the shared calibration function. The authenticated temporal-history response and both Mechanics clients expose the learned mean and its observation count; clients show a pending state when no eligible peak observations exist. This remains lifecycle-timing evidence, not profitability feedback.
