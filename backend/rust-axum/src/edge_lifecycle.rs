@@ -96,6 +96,8 @@ pub struct EdgeLifecycleState {
     pub invalidated_at_ms: Option<i64>,
     pub strength: f64,
     pub maximum_strength: f64,
+    #[serde(default)]
+    pub peak_strength_at_ms: Option<i64>,
     pub maturity: f64,
     pub decay_progression: f64,
     pub estimated_remaining_validity_windows: u64,
@@ -132,6 +134,7 @@ impl EdgeLifecycleState {
             first_mature_at_ms: None, validated_at_ms: None, decision_eligible_at_ms: None,
             first_deterioration_at_ms: None, expired_at_ms: None, invalidated_at_ms: None,
             strength: decision.score.abs(), maximum_strength: decision.score.abs(),
+            peak_strength_at_ms: Some(snapshot.event_time_cutoff_ms),
             maturity: 0.0, decay_progression: 0.0,
             estimated_remaining_validity_windows: decision.temporal.edge_validity_horizon_windows,
             last_event_time_ms: snapshot.event_time_cutoff_ms,
@@ -198,7 +201,10 @@ impl EdgeLifecycleState {
             scale.observe(decision.score.clamp(-1.0, 1.0), stability, snapshot.event_time_cutoff_ms, horizon);
         }
         self.strength = strength;
-        self.maximum_strength = self.maximum_strength.max(strength);
+        if strength > self.maximum_strength {
+            self.maximum_strength = strength;
+            self.peak_strength_at_ms = Some(snapshot.event_time_cutoff_ms);
+        }
         self.maturity = decision.temporal.opportunity_maturity.clamp(0.0, 1.0);
         self.estimated_remaining_validity_windows = decision.temporal.edge_validity_horizon_windows;
         self.dominant_scale = self.scales.iter()
