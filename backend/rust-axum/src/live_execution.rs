@@ -19,7 +19,7 @@ use crate::broker_allocation_policy::{
     AggregateRiskRequest,
 };
 use crate::broker_contract::{
-    BrokerAccountSnapshot, BrokerAdapter, BrokerQuote, InstrumentSpec, PortfolioRiskPolicy,
+    BrokerAccountSnapshot, BrokerQuote, InstrumentSpec, PortfolioRiskPolicy,
 };
 use crate::{handlers, models::{AppState, BrokerOrderSubmission}};
 
@@ -321,7 +321,7 @@ async fn load_owner_portfolio_snapshot(
     now_ms: i64,
     max_age_ms: i64,
 ) -> Result<AggregatePortfolioSnapshot, String> {
-    let mut cursor = state.broker_accounts.find(
+    let cursor = state.broker_accounts.find(
         doc! {
             "owner_uid": owner_uid,
             "account_type": "live",
@@ -1594,7 +1594,7 @@ async fn live_dispatch_kill_switch_clear(state: &AppState, owner_uid: &str) -> R
     let controls = state.database.collection::<Document>("owner_trading_controls");
     let owner = controls.find_one(doc! { "owner_uid": owner_uid }, None).await
         .map_err(|error| format!("owner kill-switch lookup failed: {error}"))?;
-    if owner.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(true) == false {
+    if !owner.as_ref().and_then(|value| value.get_bool("enabled").ok()).unwrap_or(true) {
         return Err("owner trading kill switch is engaged".into());
     }
     Ok(())
@@ -2148,8 +2148,6 @@ mod tests {
 
     #[test]
     fn portfolio_risk_lock_heartbeat_runs_well_inside_the_lease_window() {
-        assert!(PORTFOLIO_RISK_LOCK_LEASE_MS > 0);
-        assert!(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS > 0);
         assert!(i64::try_from(PORTFOLIO_RISK_LOCK_HEARTBEAT_SECONDS)
             .unwrap()
             .saturating_mul(2_000) < PORTFOLIO_RISK_LOCK_LEASE_MS);
@@ -2224,8 +2222,8 @@ mod tests {
             broker_id: "test-broker".into(),
             account_id: "account-1".into(),
             instrument_id: "EURUSD".into(),
-            bid: Decimal::new(1_099_9, 4),
-            ask: Decimal::new(1_100_1, 4),
+            bid: Decimal::new(10_999, 4),
+            ask: Decimal::new(11_001, 4),
             observed_at_ms: now_ms - 400,
         };
         let order = crate::broker_contract::NormalizedOrder {
