@@ -87,3 +87,24 @@ Temporal eligibility is an additional readiness condition, not execution authori
 ## Time-to-peak calibration (20 December 2026)
 
 Completed edges now persist the event timestamp at which their maximum observed strength was first reached. The chronological terminal-outcome learner updates a confidence-counted mean time-to-peak in observation windows only when that peak timestamp is within the edge's detectable-to-completion interval. Historical records without this optional field remain readable. Live and state-paced backtest paths pass the same timestamp into the shared calibration function. The authenticated temporal-history response and both Mechanics clients expose the learned mean and its observation count; clients show a pending state when no eligible peak observations exist. This remains lifecycle-timing evidence, not profitability feedback.
+
+
+## Evidence-only maturity timing and checkpoint integrity (20 December 2026)
+
+Calibration schema v2 now separates completed-edge count from the number of edges that actually reached maturity. The mean maturity time is updated only from a valid first-maturity timestamp; edges that expire or are invalidated before maturity do not masquerade as slow-maturing observations. Time-to-peak is independently confidence-counted from a valid peak timestamp. Terminal timestamps are checked against the edge's detectable and completion interval before any calibration update. Existing v1 checkpoints migrate with safe defaults and retain their legacy maturity mean as explicitly identified prior evidence.
+
+Checkpoint restoration now rejects non-finite or out-of-range temporal means, impossible calibration counts, invalid scale outcome counters, pair counts beyond the observation count, and invalid diagonal accumulators. Legacy records with missing maturity sample counts remain readable.
+
+The web and mobile Mechanics panels display the matured-edge sample count alongside the learned maturity mean. The temporal-history API returns the new count through the persisted calibration document.
+
+## Live dispatch lifecycle enforcement
+
+The shared live dispatch path now reads the latest market signal snapshot for the selected venue and symbol before broker preflight. If that snapshot is adaptive Mechanics, dispatch requires a persisted edge_execution_eligible flag, a DECISION_ELIGIBLE lifecycle, a non-empty edge identity and generation, matching canonical instrument, venue and direction, a fresh event timestamp, and no expiry or invalidation. The opening order's approval record stores the originating edge ID, generation, direction and eligibility timestamp for later reconciliation.
+
+Reduce-only close orders bypass the entry-edge gate so an expired entry edge cannot prevent risk-reducing exits. Existing authorization, scanner lease, kill switch, quote freshness, portfolio risk, sizing, broker validation, protective-order and reconciliation checks remain unchanged.
+
+Validated opportunity promotion now persists the compact adaptive edge lifecycle fields required by scanner filtering. The scanner rejects adaptive candidates without a persisted eligible edge, including missing lifecycle identity, direction or generation.
+
+## Verification status
+
+The most recent completed full Rust test execution before the latest checkpoint and live-dispatch changes reported 626 passed, 14 failed and 6 ignored. The adaptive relationship test was corrected to isolate relationship coupling from the independent learned/live feature blend, and the state-paced fixture was corrected to expect all 14 completed windows. The remaining failures included broker execution, inverse-contract, broker catalogue, portfolio-risk, account-routing and execution-lifecycle tests; these are not being masked by changing risk assertions. Latest verification for the subsequent fixes is pending and no full-suite pass is claimed.

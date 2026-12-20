@@ -166,3 +166,13 @@ Still outstanding: verified realized-trade outcome feedback, market-class hierar
 - `2af5547ad7d883e8cdf1987d216e3b8664b66470`, `f482bc178986a2df28e6ff7d4c1a48c574934831`: correct Rust compilation errors found in prior CI logs (optional checkpoint assertions and route-visible request DTOs).
 
 Validation note: the previous Rust workspace and integration runs failed before these latest fixes. New workflows for the current master revision must complete before claiming Rust verification. The remaining architectural gaps (verified realized-trade outcomes, market-class hierarchical calibration, authoritative session calendars and full Mongo/API lifecycle integration) remain open.
+
+
+### Temporal lifecycle and dispatch hardening (20 December 2026)
+
+- Calibration schema v2 distinguishes the count of matured edges from all completed edges. Edges that never matured no longer distort mean time-to-maturity; invalid maturity, peak, decision-eligibility or deterioration timestamps are rejected.
+- Time-to-peak remains a separate confidence-counted statistic. Checkpoint recovery validates calibration bounds, sample counts, per-scale outcome counts and pairwise accumulator integrity while retaining v1 compatibility.
+- Live opening-order dispatch now checks the latest persisted adaptive Mechanics snapshot before broker preflight. An adaptive entry requires a fresh, matching, non-terminal DECISION_ELIGIBLE edge. The approval ledger records the edge identity/generation and eligibility timestamp. Reduce-only exits are intentionally exempt so risk-reducing closes remain possible.
+- Adaptive opportunity promotion persists the compact lifecycle evidence consumed by the scanner; missing or terminal lifecycle state fails closed.
+
+The most recent completed Rust test execution before these subsequent fixes reported 626 passed, 14 failed and 6 ignored. Latest verification for the new changes is pending; no full Rust or MongoDB integration pass is claimed. Remaining temporal work: authoritative session calendars, safe market-class cross-instrument pooling, verified broker/PnL outcome attribution to the originating edge, and complete restart/idempotency/API/live-backtest parity verification.
