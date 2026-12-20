@@ -1857,6 +1857,7 @@ mod coinm_inverse_tests {
             window_start_ms: ts_ms - 1_000, window_end_ms: ts_ms, valid_windows: 8,
             action: action.into(), score: Some(0.8), reason: Some("inverse accounting fixture".into()),
             entry_trace: None, vector_trace: None, market_mechanics: None, adaptive_mechanics: None,
+            ..Default::default()
         }
     }
 
@@ -3166,6 +3167,7 @@ mod state_paced_decision_tests {
             vector_trace: None,
             market_mechanics: None,
             adaptive_mechanics: None,
+            ..Default::default()
         }
     }
 
@@ -3428,7 +3430,7 @@ mod standard_risk_adjusted_metric_tests {
         ];
         let metrics=replay_statistics(&curve,&[],100.0);
         let drift=0.10+(100.0/110.0-1.0)+0.21;
-        let downside=(100.0/110.0-1.0).powi(2);
+        let downside=(100.0_f64/110.0-1.0).powi(2);
         let expected=drift/downside.sqrt();
         assert!((metrics.sortino_ratio.unwrap()-expected).abs()<1e-9);
     }
