@@ -1963,7 +1963,7 @@ pub(crate) async fn dispatch_state_paced_order(
     let audit_status = if response_status.is_success() { "submitted" }
         else if audit_payload.get("reconciliation_required").and_then(serde_json::Value::as_bool) == Some(true) { "reconciliation_required" }
         else { "rejected" };
-    let audit_reason = audit_payload.get("error").and_then(serde_json::Value::as_str);
+    let audit_reason = audit_payload.get("error").and_then(serde_json::Value::as_str).map(str::to_owned);
     let audit_state = state.clone();
     let audit_owner_uid = owner_uid.clone();
     let audit_decision_id = submission.decision_id.clone();
@@ -1974,7 +1974,7 @@ pub(crate) async fn dispatch_state_paced_order(
     tokio::spawn(async move {
         crate::scanner_worker::record_state_paced_execution(
             &audit_state, &audit_owner_uid, &audit_decision_id, &audit_broker_id,
-            &audit_account_id, audit_status, audit_reason,
+            &audit_account_id, audit_status, audit_reason.as_deref(),
             Some(&audit_client_order_id), chrono::Utc::now().timestamp_millis(), &audit_payload_for_task,
         ).await;
     });
