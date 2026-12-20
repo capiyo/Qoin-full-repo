@@ -281,7 +281,7 @@ impl Default for TemporalCalibrationState {
         Self { version: "qoin-temporal-calibration-v2".into(), completed_edges: 0,
             mean_maturity_windows: 0.0, maturity_timing_observations: 0,
             mean_time_to_peak_windows: 0.0, peak_timing_observations: 0,
-            mean_peak_strength: 0.0, mean_decay_at_completion: 0.0,
+            mean_lifetime_windows: 0.0, mean_peak_strength: 0.0, mean_decay_at_completion: 0.0,
             timely_decisions: 0, late_decisions: 0, unpromoted_expired_edges: 0,
             scale_completed_outcomes: std::collections::BTreeMap::new(),
             scale_timely_outcomes: std::collections::BTreeMap::new(),
