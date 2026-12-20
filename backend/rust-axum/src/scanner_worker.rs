@@ -477,9 +477,24 @@ fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
     if candidate.get_str("strategy_version").ok() != Some("adaptive-mechanics-v1") {
         return true;
     }
-    candidate.get_document("adaptive_mechanics")
-        .and_then(|mechanics| mechanics.get_bool("edge_execution_eligible"))
-        .unwrap_or(false)
+    let Some(mechanics) = candidate.get_document("adaptive_mechanics").ok() else {
+        return false;
+    };
+    if mechanics.get_bool("edge_execution_eligible").ok() != Some(true) {
+        return false;
+    }
+    let Some(edge) = mechanics.get_document("edge_lifecycle").ok() else {
+        return false;
+    };
+    let edge_id = edge.get_str("edge_id").unwrap_or_default();
+    let eligible_at_ms = edge.get_i64("decision_eligible_at_ms")
+        .or_else(|_| edge.get_i32("decision_eligible_at_ms").map(i64::from))
+        .unwrap_or_default();
+    edge_id.len() > 0
+        && edge.get_str("lifecycle_status").ok() == Some("DECISION_ELIGIBLE")
+        && eligible_at_ms > 0
+        && edge.get("expired_at_ms").is_none_or(|value| value.is_null())
+        && edge.get("invalidated_at_ms").is_none_or(|value| value.is_null())
 }
 
 fn scanner_decision_is_supported(decision: &str) -> bool {
@@ -2015,7 +2030,13 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     if signal_ts_ms < promotion_fresh_cutoff_ms || signal_ts_ms > promotion_now_ms + 5_000_i64 {
                         continue;
                     }
-                    let opportunity = doc! {
+                    let adaptive_edge_eligible = candidate.get_document("adaptive_mechanics").ok()
+                        .and_then(|mechanics| mechanics.get_bool("edge_execution_eligible").ok())
+                        .unwrap_or(false);
+                    let adaptive_edge_lifecycle = candidate.get_document("adaptive_mechanics").ok()
+                        .and_then(|mechanics| mechanics.get_document("edge_lifecycle").ok())
+                        .cloned();
+                    let mut opportunity = doc! {
                         "owner_uid": &owner_uid,
                         // Preserve immutable source/evidence identities so Archive can
                         // trace every promoted row back to its shared signal and this
@@ -2049,6 +2070,14 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "validated_at_ms": promotion_now_ms,
                         "expires_at_ms": signal_ts_ms + 120_000_i64
                     };
+                    if strategy_version == "adaptive-mechanics-v1" {
+                        opportunity.insert("adaptive_mechanics", doc! {
+                            "edge_execution_eligible": adaptive_edge_eligible,
+                            "edge_lifecycle": adaptive_edge_lifecycle
+                                .map(mongodb::bson::Bson::Document)
+                                .unwrap_or(mongodb::bson::Bson::Null),
+                        });
+                    }
                     let opportunity_filter = doc! {
                         "owner_uid": &owner_uid,
                         "instrument_id": &instrument_id,
@@ -2451,10 +2480,29 @@ mod scanner_live_dispatch_gate_tests {
             "strategy_version": "adaptive-mechanics-v1",
             "adaptive_mechanics": { "edge_execution_eligible": false }
         }));
-        assert!(scanner_edge_lifecycle_allows(&doc! {
+        assert!(!scanner_edge_lifecycle_allows(&doc! {
             "strategy_version": "adaptive-mechanics-v1",
             "adaptive_mechanics": { "edge_execution_eligible": true }
         }));
+        let eligible_edge = doc! {
+            "strategy_version": "adaptive-mechanics-v1",
+            "adaptive_mechanics": {
+                "edge_execution_eligible": true,
+                "edge_lifecycle": {
+                    "edge_id": "edge-1",
+                    "lifecycle_status": "DECISION_ELIGIBLE",
+                    "decision_eligible_at_ms": 10_000_i64,
+                    "expired_at_ms": mongodb::bson::Bson::Null,
+                    "invalidated_at_ms": mongodb::bson::Bson::Null,
+                }
+            }
+        };
+        assert!(scanner_edge_lifecycle_allows(&eligible_edge));
+        let mut expired = eligible_edge.clone();
+        expired.get_document_mut("adaptive_mechanics").unwrap()
+            .get_document_mut("edge_lifecycle").unwrap()
+            .insert("expired_at_ms", 11_000_i64);
+        assert!(!scanner_edge_lifecycle_allows(&expired));
     }
 
     #[test]
