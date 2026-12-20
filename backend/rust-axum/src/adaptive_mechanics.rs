@@ -261,6 +261,8 @@ pub struct TemporalCalibrationState {
     pub completed_edges: u64,
     pub mean_maturity_windows: f64,
     #[serde(default)]
+    pub maturity_timing_observations: u64,
+    #[serde(default)]
     pub mean_time_to_peak_windows: f64,
     #[serde(default)]
     pub peak_timing_observations: u64,
@@ -277,7 +279,8 @@ pub struct TemporalCalibrationState {
 impl Default for TemporalCalibrationState {
     fn default() -> Self {
         Self { version: "qoin-temporal-calibration-v1".into(), completed_edges: 0,
-            mean_maturity_windows: 0.0, mean_time_to_peak_windows: 0.0, peak_timing_observations: 0, mean_lifetime_windows: 0.0,
+            mean_maturity_windows: 0.0, maturity_timing_observations: 0,
+            mean_time_to_peak_windows: 0.0, peak_timing_observations: 0,
             mean_peak_strength: 0.0, mean_decay_at_completion: 0.0,
             timely_decisions: 0, late_decisions: 0, unpromoted_expired_edges: 0,
             scale_completed_outcomes: std::collections::BTreeMap::new(),
@@ -386,7 +389,20 @@ impl AdaptiveRelationshipState {
         first_deterioration_at_ms: Option<i64>,
         scale_outcomes: &[(String, bool)],
     ) -> Result<(), &'static str> {
+        let timestamps_valid = first_mature_at_ms.is_none_or(|time| {
+                time >= first_detectable_at_ms && time <= completed_at_ms
+            })
+            && peak_strength_at_ms.is_none_or(|time| {
+                time >= first_detectable_at_ms && time <= completed_at_ms
+            })
+            && decision_eligible_at_ms.is_none_or(|time| {
+                time >= first_detectable_at_ms && time <= completed_at_ms
+            })
+            && first_deterioration_at_ms.is_none_or(|time| {
+                time >= first_detectable_at_ms && time <= completed_at_ms
+            });
         if first_detectable_at_ms <= 0 || completed_at_ms <= first_detectable_at_ms
+            || !timestamps_valid
             || !peak_strength.is_finite() || !(0.0..=1.0).contains(&peak_strength)
             || !decay_progression.is_finite() || !(0.0..=1.0).contains(&decay_progression)
             || self.temporal_calibration.last_outcome_available_at_ms
@@ -395,13 +411,18 @@ impl AdaptiveRelationshipState {
             return Err("temporal edge outcome is invalid, duplicated, or not yet chronologically available");
         }
         let calibration = &mut self.temporal_calibration;
-        let maturity_windows = first_mature_at_ms
-            .filter(|time| *time >= first_detectable_at_ms && *time <= completed_at_ms)
-            .map(|time| (time - first_detectable_at_ms) as f64 / ADAPTIVE_WINDOW_DURATION_MS as f64)
-            .unwrap_or_else(|| (completed_at_ms - first_detectable_at_ms) as f64 / ADAPTIVE_WINDOW_DURATION_MS as f64);
         let lifetime_windows = (completed_at_ms - first_detectable_at_ms) as f64
             / ADAPTIVE_WINDOW_DURATION_MS as f64;
-        if let Some(peak_at_ms) = peak_strength_at_ms.filter(|time| *time >= first_detectable_at_ms && *time <= completed_at_ms) {
+        if let Some(mature_at_ms) = first_mature_at_ms {
+            let maturity_windows = (mature_at_ms - first_detectable_at_ms) as f64
+                / ADAPTIVE_WINDOW_DURATION_MS as f64;
+            calibration.maturity_timing_observations =
+                calibration.maturity_timing_observations.saturating_add(1);
+            let maturity_alpha = 1.0 / calibration.maturity_timing_observations as f64;
+            calibration.mean_maturity_windows += maturity_alpha
+                * (maturity_windows - calibration.mean_maturity_windows);
+        }
+        if let Some(peak_at_ms) = peak_strength_at_ms {
             let peak_windows = (peak_at_ms - first_detectable_at_ms) as f64 / ADAPTIVE_WINDOW_DURATION_MS as f64;
             calibration.peak_timing_observations = calibration.peak_timing_observations.saturating_add(1);
             let peak_alpha = 1.0 / calibration.peak_timing_observations as f64;
@@ -409,7 +430,6 @@ impl AdaptiveRelationshipState {
         }
         let count = calibration.completed_edges.saturating_add(1) as f64;
         let alpha = 1.0 / count;
-        calibration.mean_maturity_windows += alpha * (maturity_windows - calibration.mean_maturity_windows);
         calibration.mean_lifetime_windows += alpha * (lifetime_windows - calibration.mean_lifetime_windows);
         calibration.mean_peak_strength += alpha * (peak_strength - calibration.mean_peak_strength);
         calibration.mean_decay_at_completion += alpha * (decay_progression - calibration.mean_decay_at_completion);
@@ -463,6 +483,7 @@ impl AdaptiveRelationshipState {
             && calibration.version.len() <= 128
             && calibration.mean_maturity_windows.is_finite()
             && calibration.mean_maturity_windows >= 0.0
+            && calibration.maturity_timing_observations <= calibration.completed_edges
             && calibration.mean_time_to_peak_windows.is_finite()
             && calibration.mean_time_to_peak_windows >= 0.0
             && calibration.mean_lifetime_windows.is_finite()
@@ -613,17 +634,31 @@ fn estimate_adaptive_temporal(
     let uncertainty = 1.0 - confidence;
     let decay = (1.0 - stability) * (1.0 - score.abs().clamp(0.0, 1.0));
     let calibration = &relationships.temporal_calibration;
-    let calibration_confidence = calibration.completed_edges as f64
-        / (calibration.completed_edges as f64 + 2.0);
-    let learned_maturity = if calibration.completed_edges > 0 {
-        maturity * (1.0 - calibration_confidence)
-            + (1.0 / (calibration.mean_maturity_windows + 1.0)).clamp(0.0, 1.0) * calibration_confidence
+    // Older v1 checkpoints accumulated maturity time for every completed edge.
+    // Preserve that evidence when migrating, while new checkpoints count only
+    // edges that actually reached maturity.
+    let maturity_samples = if calibration.maturity_timing_observations == 0
+        && calibration.mean_maturity_windows > 0.0
+    {
+        calibration.completed_edges
+    } else {
+        calibration.maturity_timing_observations
+    };
+    let maturity_calibration_confidence = maturity_samples as f64
+        / (maturity_samples as f64 + 2.0);
+    let learned_maturity = if maturity_samples > 0 {
+        maturity * (1.0 - maturity_calibration_confidence)
+            + (1.0 / (calibration.mean_maturity_windows + 1.0)).clamp(0.0, 1.0)
+                * maturity_calibration_confidence
     } else { maturity };
     let learning_base = 2 + (uncertainty * 8.0).ceil() as u64;
-    let learning = if calibration.completed_edges > 0 {
-        ((learning_base as f64 * (1.0 - calibration_confidence))
-            + (calibration.mean_maturity_windows.max(1.0) * calibration_confidence)).round().max(1.0) as u64
+    let learning = if maturity_samples > 0 {
+        ((learning_base as f64 * (1.0 - maturity_calibration_confidence))
+            + (calibration.mean_maturity_windows.max(1.0) * maturity_calibration_confidence))
+            .round().max(1.0) as u64
     } else { learning_base };
+    let lifetime_calibration_confidence = calibration.completed_edges as f64
+        / (calibration.completed_edges as f64 + 2.0);
     let observation = 1 + ((1.0 - stability) * 6.0).ceil() as u64;
     let timing_samples = calibration.timely_decisions
         .saturating_add(calibration.late_decisions)
@@ -638,8 +673,9 @@ fn estimate_adaptive_temporal(
         1 + (stability * learned_maturity * 8.0).ceil() as u64
     } else { 0 };
     let validity = if calibration.completed_edges > 0 && validity_base > 0 {
-        ((validity_base as f64 * (1.0 - calibration_confidence))
-            + (calibration.mean_lifetime_windows.max(1.0) * calibration_confidence)).round().max(1.0) as u64
+        ((validity_base as f64 * (1.0 - lifetime_calibration_confidence))
+            + (calibration.mean_lifetime_windows.max(1.0) * lifetime_calibration_confidence))
+            .round().max(1.0) as u64
     } else { validity_base };
     let eligible = relationships.observations >= 2 && coverage >= config.minimum_coverage
         && freshness > 0.0 && confidence >= 0.35 && score.abs() >= config.signal_threshold;
