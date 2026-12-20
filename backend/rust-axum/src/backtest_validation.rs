@@ -140,7 +140,6 @@ pub(crate) struct WalkForwardFoldResult{
 pub(crate) struct WalkForwardExecutionResult{
  pub folds:Vec<WalkForwardFoldResult>,pub aggregate_metrics:serde_json::Value,
  pub holdout_start_ms:i64,pub holdout_end_ms:i64,pub carry_state:bool,
- #[serde(default)]pub learner_checkpoint:Option<Vec<u8>>,
  pub live_promotion_allowed:bool,
  #[serde(default)] pub learner_checkpoint:Vec<u8>,
  #[serde(default)] pub holdout_metrics:Option<serde_json::Value>,
@@ -240,7 +239,7 @@ mod walk_forward_execution_tests {
 pub(crate) struct WalkForwardRequest{
  #[serde(default)]pub run_id:Option<String>,
  pub provider:String,pub request:serde_json::Value,pub config:WalkForwardConfig,
- #[serde(default)]pub session_id:Option<String>,#[serde(default)]pub run_id:Option<String>,
+ #[serde(default)]pub session_id:Option<String>,
 }
 async fn run_provider_payload(
  state:crate::models::AppState,headers:axum::http::HeaderMap,provider:&str,
