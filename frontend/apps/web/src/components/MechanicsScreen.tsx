@@ -823,7 +823,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
       {temporalCalibration ? <div className="qoin-adaptive-temporal-confidence">
         <span>Calibration {temporalCalibration.version}</span>
         <span>Completed edges {temporalCalibration.completed_edges}</span>
-        <span>Observed maturity {temporalCalibration.mean_maturity_windows.toFixed(2)} windows</span>
+        <span>Observed maturity {temporalCalibration.mean_maturity_windows.toFixed(2)} windows · {temporalCalibration.maturity_timing_observations ?? 0} matured edges</span>
         <span>Observed time to peak {temporalCalibration.peak_timing_observations ? temporalCalibration.mean_time_to_peak_windows.toFixed(2) + " windows" : "awaiting peak observations"}</span>
         <span>Observed lifetime {temporalCalibration.mean_lifetime_windows.toFixed(2)} windows</span>
         <span>Mean peak strength {(temporalCalibration.mean_peak_strength * 100).toFixed(1)}%</span>
