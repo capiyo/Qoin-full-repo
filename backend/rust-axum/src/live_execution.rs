@@ -2278,6 +2278,31 @@ mod tests {
             &opportunity, "GBPUSD", "exness",
             crate::broker_contract::OrderSide::Buy, 11_000, 2_000,
         ).is_err());
+        let mut expired = opportunity.clone();
+        expired.get_document_mut("adaptive_mechanics").unwrap()
+            .get_document_mut("edge_lifecycle").unwrap()
+            .insert("expired_at_ms", 10_900_i64);
+        assert!(adaptive_opportunity_execution_link(
+            &expired, "EURUSD", "exness",
+            crate::broker_contract::OrderSide::Buy, 11_000, 2_000,
+        ).is_err());
+
+        let mut stale = opportunity.clone();
+        stale.get_document_mut("adaptive_mechanics").unwrap()
+            .get_document_mut("edge_lifecycle").unwrap()
+            .insert("last_event_time_ms", 5_000_i64);
+        assert!(adaptive_opportunity_execution_link(
+            &stale, "EURUSD", "exness",
+            crate::broker_contract::OrderSide::Buy, 11_000, 2_000,
+        ).is_err());
+
+        let mut wait = opportunity.clone();
+        wait.insert("decision", "WAIT");
+        assert!(adaptive_opportunity_execution_link(
+            &wait, "EURUSD", "exness",
+            crate::broker_contract::OrderSide::Buy, 11_000, 2_000,
+        ).is_err());
+
         opportunity.get_document_mut("adaptive_mechanics").unwrap()
             .insert("edge_execution_eligible", false);
         assert!(adaptive_opportunity_execution_link(
