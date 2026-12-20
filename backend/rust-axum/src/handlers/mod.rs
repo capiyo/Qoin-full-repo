@@ -4795,7 +4795,7 @@ pub(crate) async fn ingest(
                                                                                     "invalidated_at_ms": mongodb::bson::to_bson(&edge_state.invalidated_at_ms).unwrap_or(mongodb::bson::Bson::Null),
                                                                                     "outcome": mongodb::bson::Bson::Null,
                                                                                     "outcome_available_at_ms": mongodb::bson::Bson::Null,
-                                                                                    "calibration_version": "qoin-temporal-calibration-v1",
+                                                                                    "calibration_version": "qoin-temporal-calibration-v2",
                                                                                 }},
                                                                                 Some(UpdateOptions::builder().upsert(true).build()),
                                                                             ).await;
@@ -4817,7 +4817,7 @@ pub(crate) async fn ingest(
                                                                             let mut outcome_fields = doc! {
                                                                                 "outcome": outcome,
                                                                                 "outcome_available_at_ms": event.ts_ms,
-                                                                                "calibration_version": "qoin-temporal-calibration-v1",
+                                                                                "calibration_version": "qoin-temporal-calibration-v2",
                                                                             };
                                                                             if edge_state.superseded_transition.is_some() {
                                                                                 outcome_fields.insert("lifecycle_status", "INVALIDATED");
