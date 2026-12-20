@@ -1,10 +1,10 @@
-use crate::backtest::ReplayPendingOrder;
 //! Provider-neutral entry point for historical execution simulation.
 //!
 //! The current implementation delegates to the established replay engine so
 //! provider adapters share one execution boundary and preserve its causal fill
 //! ordering. Provider-specific contract, margin, and session models are not yet
 //! represented by this boundary; callers must continue to record their assumptions.
+use crate::backtest::ReplayPendingOrder;
 pub(crate) use crate::backtest::{ReplayEvent, ReplayResult};
 
 pub(crate) fn replay_with_state_paced_decisions(
