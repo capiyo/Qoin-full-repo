@@ -501,8 +501,8 @@ fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
         && direction == signal_direction
         && edge.get_str("lifecycle_status").ok() == Some("DECISION_ELIGIBLE")
         && eligible_at_ms > 0
-        && edge.get("expired_at_ms").is_none_or(|value| value.is_null())
-        && edge.get("invalidated_at_ms").is_none_or(|value| value.is_null())
+        && edge.get("expired_at_ms").is_none_or(|value| matches!(value, mongodb::bson::Bson::Null))
+        && edge.get("invalidated_at_ms").is_none_or(|value| matches!(value, mongodb::bson::Bson::Null))
 }
 
 fn scanner_decision_is_supported(decision: &str) -> bool {
