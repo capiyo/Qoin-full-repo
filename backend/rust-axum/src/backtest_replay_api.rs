@@ -123,21 +123,6 @@ pub(crate) async fn summary(State(state):State<AppState>,headers:HeaderMap,Path(
 }
 
 #[cfg(test)]
-mod replay_query_tests{
- use super::{cursor_value,valid_range,ReplayQuery};
- #[test]fn compound_cursor_rejects_malformed_and_accepts_timestamp_identity(){
-  assert!(cursor_value(Some("not-a-cursor")).is_err());
-  assert_eq!(cursor_value(Some("123|event-1")).unwrap(),Some((123,"event-1".into())));
-  assert!(cursor_value(Some("0|event-1")).is_err());
- }
- #[test]fn replay_ranges_are_nonnegative_and_nonreversed(){
-  assert!(valid_range(&ReplayQuery{from_ms:Some(100),to_ms:Some(200),cursor:None,limit:None}));
-  assert!(!valid_range(&ReplayQuery{from_ms:Some(200),to_ms:Some(100),cursor:None,limit:None}));
-  assert!(!valid_range(&ReplayQuery{from_ms:Some(0),to_ms:None,cursor:None,limit:None}));
- }
-}
-
-#[cfg(test)]
 mod replay_query_tests {
  use super::{cursor_value,valid_range,ReplayQuery};
  #[test]
