@@ -291,6 +291,7 @@ pub(super) async fn temporal_history(
             "lifecycle_status": document.get_str("lifecycle_status").ok(),
             "strength": document.get_f64("strength").ok(),
             "maximum_strength": document.get_f64("maximum_strength").ok(),
+            "peak_strength_at_ms": document.get_i64("peak_strength_at_ms").ok(),
             "maturity": document.get_f64("maturity").ok(),
             "decay_progression": document.get_f64("decay_progression").ok(),
             "estimated_remaining_validity_windows": document.get_i64("estimated_remaining_validity_windows").ok(),
