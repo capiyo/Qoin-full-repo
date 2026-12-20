@@ -2247,6 +2247,7 @@ mod tests {
     fn adaptive_opportunity_requires_current_persisted_matching_edge_eligibility() {
         let mut opportunity = doc! {
             "strategy_version": "adaptive-mechanics-v1",
+            "decision": "BUY",
             "adaptive_mechanics": {
                 "edge_execution_eligible": true,
                 "edge_lifecycle": {
