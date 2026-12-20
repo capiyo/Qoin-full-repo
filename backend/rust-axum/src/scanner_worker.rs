@@ -375,6 +375,36 @@ pub(crate) async fn record_state_paced_execution(
     let fill_time_bson = option_i64(fill_time_ms);
     let acknowledged_at_bson = option_i64(acknowledged_at_ms);
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let adaptive_edge = if let Some(client_order_id) = client_order_id {
+        let approvals = state.database.collection::<Document>("portfolio_risk_approvals");
+        match approvals.find_one(doc! {
+            "owner_uid": owner_uid,
+            "client_order_id": client_order_id,
+        }, None).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::warn!(error=%error, owner_uid=%owner_uid,
+                    client_order_id=%client_order_id,
+                    "adaptive edge approval link unavailable while recording execution attempt");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let adaptive_edge_id = option_string(adaptive_edge.as_ref()
+        .and_then(|approval| approval.get_str("adaptive_edge_id").ok())
+        .map(str::to_owned));
+    let adaptive_edge_generation = option_i64(adaptive_edge.as_ref()
+        .and_then(|approval| approval.get_i64("adaptive_edge_generation").ok()));
+    let adaptive_edge_direction = option_string(adaptive_edge.as_ref()
+        .and_then(|approval| approval.get_str("adaptive_edge_direction").ok())
+        .map(str::to_owned));
+    let adaptive_edge_venue_id = option_string(adaptive_edge.as_ref()
+        .and_then(|approval| approval.get_str("adaptive_edge_venue_id").ok())
+        .map(str::to_owned));
+    let adaptive_edge_eligible_at_ms = option_i64(adaptive_edge.as_ref()
+        .and_then(|approval| approval.get_i64("adaptive_edge_eligible_at_ms").ok()));
     let attempt = doc! {
         "owner_uid": owner_uid,
         "broker_id": broker_id,
@@ -391,6 +421,11 @@ pub(crate) async fn record_state_paced_execution(
         "fill_time_ms": fill_time_bson.clone(),
         "dispatched_at_ms": dispatched_at_ms,
         "acknowledged_at_ms": acknowledged_at_bson.clone(),
+        "adaptive_edge_id": adaptive_edge_id.clone(),
+        "adaptive_edge_generation": adaptive_edge_generation.clone(),
+        "adaptive_edge_direction": adaptive_edge_direction.clone(),
+        "adaptive_edge_venue_id": adaptive_edge_venue_id.clone(),
+        "adaptive_edge_eligible_at_ms": adaptive_edge_eligible_at_ms.clone(),
         "updated_at_ms": now_ms
     };
     let mut set_fields = doc! {
@@ -406,6 +441,11 @@ pub(crate) async fn record_state_paced_execution(
         "execution_fill_time_ms": fill_time_bson,
         "execution_dispatched_at_ms": dispatched_at_ms,
         "execution_acknowledged_at_ms": acknowledged_at_bson,
+        "execution_adaptive_edge_id": adaptive_edge_id,
+        "execution_adaptive_edge_generation": adaptive_edge_generation,
+        "execution_adaptive_edge_direction": adaptive_edge_direction,
+        "execution_adaptive_edge_venue_id": adaptive_edge_venue_id,
+        "execution_adaptive_edge_eligible_at_ms": adaptive_edge_eligible_at_ms,
         "execution_updated_at_ms": now_ms
     };
     // Per-owner recency is separate from the shared record's global latest
