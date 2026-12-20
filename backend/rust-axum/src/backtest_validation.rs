@@ -218,7 +218,7 @@ mod walk_forward_execution_tests {
   },|completed,total|progress.push((completed,total))).unwrap();
   assert_eq!(progress.len(),plan.folds.len());
   assert_eq!(progress.last().copied(),Some((plan.folds.len(),plan.folds.len())));
-  assert_eq!(result.learner_checkpoint.len(),1,"fresh-state folds must clear prior checkpoint bytes");
+  assert_eq!(result.learner_checkpoint.as_ref().map(Vec::len).unwrap_or_default(),1,"fresh-state folds must clear prior checkpoint bytes");
   assert_eq!(result.aggregate_metrics["mean_metrics"]["return_pct"],2.0);
   assert!(!result.live_promotion_allowed);
   assert_eq!(result.holdout_metrics,None);
@@ -230,7 +230,7 @@ mod walk_forward_execution_tests {
   let result=execute_walk_forward(&plan,|fold,checkpoint|{
    checkpoint.push(fold.index as u8);Ok(serde_json::json!({"fold":fold.index as f64}))
   }).unwrap();
-  assert_eq!(result.learner_checkpoint.len(),plan.folds.len());
+  assert_eq!(result.learner_checkpoint.as_ref().map(Vec::len).unwrap_or_default(),plan.folds.len());
   assert!(!result.live_promotion_allowed);
  }
 }
