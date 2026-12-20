@@ -1685,7 +1685,6 @@ pub(crate) async fn dispatch_state_paced_order(
         doc! {
             "venue_id": venue,
             "native_symbol": symbol,
-            "strategy_version": "adaptive-mechanics-v1",
         },
         Some(mongodb::options::FindOneOptions::builder()
             .sort(doc! { "event_ts_ms": -1_i32 })
