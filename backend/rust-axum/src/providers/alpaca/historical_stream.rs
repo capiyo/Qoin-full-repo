@@ -10,7 +10,7 @@ use super::calendar;
 
 use crate::{
     models::{AppState, MarketEvent},
-    state_paced::BacktestDataMode,
+    state_paced::{BacktestDataMode, DEFAULT_MODEL_VERSION},
     state_paced_backtest::{HistoricalStream, StreamingHistoricalWindowSource, WindowSourceMetadata},
 };
 
