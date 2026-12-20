@@ -1029,6 +1029,9 @@ fn market_profile_decision(
         .and_then(|decision| serde_json::to_value(decision).ok())
 }
 
+// This boundary deliberately receives each causal input separately; bundling them
+// would obscure the event/availability-time distinction used for replay parity.
+#[allow(clippy::too_many_arguments)]
 fn decision_from_boundary(
     event: &MarketEvent,
     observation: ForceObservation,
@@ -1151,7 +1154,7 @@ fn decision_from_boundary(
                 }
             }
             let edge_eligible = next_edge.execution_eligible(event.ts_ms);
-            if let Some(slot) = edge_lifecycle.as_deref_mut() {
+            if let Some(slot) = edge_lifecycle {
                 *slot = next_edge.clone();
             }
             // Decision first, observation second: a window can never train its own signal.
@@ -1210,7 +1213,7 @@ fn decision_from_boundary(
             vector_trace: Some(adaptive.clone()),
             market_mechanics,
             vector_state: persisted_engine_vector(
-                adaptive_mechanics.as_ref().or(Some(&adaptive)),
+                adaptive_mechanics.as_ref().or(Some(adaptive)),
                 if adaptive_mechanics.is_some() {
                     "feature_values"
                 } else {
@@ -1650,9 +1653,11 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     };
     let scope = dataset_digest_scope(&metadata, config, engine, model_version);
     let mut dataset_digest = DatasetDigest::new(&scope);
-    let mut state = SymbolState::default();
-    state.venue = metadata.venue.clone();
-    state.symbol = metadata.symbol.clone();
+    let mut state = SymbolState {
+        venue: metadata.venue.clone(),
+        symbol: metadata.symbol.clone(),
+        ..SymbolState::default()
+    };
     let mut ring = WindowRing::<7> {
         capacity: config.ring_capacity,
         windows: VecDeque::with_capacity(config.ring_capacity),
@@ -2629,7 +2634,7 @@ mod tests {
                     format!(
                         "state_paced_rolling:{}:{}:{}",
                         schema.venue_id,
-                        schema.instrument_id.split(':').last().unwrap_or_default(),
+                        schema.instrument_id.rsplit(':').next().unwrap_or_default(),
                         variable.key,
                     ),
                 );
@@ -2792,9 +2797,11 @@ mod tests {
             open_interest: None,
             liquidation_side: None,
         };
-        let mut state = SymbolState::default();
-        state.venue = "exness".to_owned();
-        state.symbol = "EURUSD".to_owned();
+        let mut state = SymbolState {
+            venue: "exness".to_owned(),
+            symbol: "EURUSD".to_owned(),
+            ..SymbolState::default()
+        };
         state.trade_count = 2;
         state.last_trade_ts_ms = Some(10_000);
         state.last_signed_trade_ts_ms = Some(10_000);
@@ -2945,14 +2952,14 @@ pub(crate) fn annotate_realized_next_window_direction(
             event.event_type == "trade"
                 && event.ts_ms >= start
                 && event.ts_ms < end
-                && event.price.map_or(false, |p| p.is_finite() && p > 0.0)
-                && event.size.map_or(false, |q| q.is_finite() && q > 0.0)
+                && event.price.is_some_and(|p| p.is_finite() && p > 0.0)
+                && event.size.is_some_and(|q| q.is_finite() && q > 0.0)
         }) {
             let price = event.price.unwrap_or_default();
-            if first.map_or(true, |(ts, _)| event.ts_ms < ts) {
+            if first.is_none_or(|(ts, _)| event.ts_ms < ts) {
                 first = Some((event.ts_ms, price));
             }
-            if last.map_or(true, |(ts, _)| event.ts_ms > ts) {
+            if last.is_none_or(|(ts, _)| event.ts_ms > ts) {
                 last = Some((event.ts_ms, price));
             }
         }
