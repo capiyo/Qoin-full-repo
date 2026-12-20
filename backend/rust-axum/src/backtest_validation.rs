@@ -320,7 +320,7 @@ pub(crate) async fn run_walk_forward(
  }
  let plan=match WalkForwardPlan::build(&input.config){Ok(v)=>v,Err(e)=>return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":e}))).into_response()};
  let run_id=input.run_id.as_deref().map(str::trim).filter(|value|!value.is_empty()).map(str::to_owned)
-  .unwrap_or_else(||format!("walk-forward-{}",uuid::Uuid::new_v4()));
+  .unwrap_or_else(||format!("walk-forward-{:032x}", rand::random::<u128>()));
  if run_id.len()>160||!run_id.bytes().all(|byte|byte.is_ascii_alphanumeric()||b"-_".contains(&byte)){
   return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"invalid walk-forward run ID"}))).into_response()
  }
@@ -466,7 +466,7 @@ pub(crate) async fn run_fee_sensitivity_sweep(
   return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"fee basis-point trials must be finite, non-negative and within the 256-trial cap"}))).into_response()
  }
  let run_id=input.run_id.as_deref().map(str::trim).filter(|value|!value.is_empty()).map(str::to_owned)
-  .unwrap_or_else(||format!("fee-sweep-{}",uuid::Uuid::new_v4()));
+  .unwrap_or_else(||format!("fee-sweep-{:032x}", rand::random::<u128>()));
  if run_id.len()>160||!run_id.bytes().all(|byte|byte.is_ascii_alphanumeric()||b"-_".contains(&byte)){
   return(axum::http::StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"error":"invalid fee sweep run ID"}))).into_response()
  }
