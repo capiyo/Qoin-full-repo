@@ -1,3 +1,4 @@
+use crate::backtest::ReplayPendingOrder;
 //! Provider-neutral entry point for historical execution simulation.
 //!
 //! The current implementation delegates to the established replay engine so
