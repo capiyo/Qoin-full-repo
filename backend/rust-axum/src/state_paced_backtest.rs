@@ -2528,6 +2528,7 @@ mod tests {
             data_mode: BacktestDataMode::Proxy,
             range_start_ms: Some(from_ms),
             range_end_ms: Some(to_ms),
+            warmup_restart_after_gap_ms: None,
         };
         let stream = FixtureHistoricalStream {
             events: events.into(),
