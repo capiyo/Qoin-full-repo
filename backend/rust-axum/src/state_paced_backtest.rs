@@ -657,7 +657,7 @@ fn validate_source_event(
     Ok(())
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub(crate) struct StatePacedBacktestDecision {
     pub decision_at_ms: i64,
     pub decision_event_id: String,
@@ -2505,6 +2505,7 @@ mod tests {
             data_mode: BacktestDataMode::Proxy,
             range_start_ms: Some(from_ms),
             range_end_ms: Some(to_ms),
+            warmup_restart_after_gap_ms: None,
         };
         let stream = FixtureHistoricalStream {
             events: events.clone().into(),
@@ -2564,6 +2565,7 @@ mod tests {
             data_mode: BacktestDataMode::Synthetic,
             range_start_ms: None,
             range_end_ms: None,
+            warmup_restart_after_gap_ms: None,
         };
         let stream = FixtureLiveStream {
             events: events.into(),
