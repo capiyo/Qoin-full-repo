@@ -1047,7 +1047,7 @@ fn decision_from_boundary(
     adaptive_schema: Option<&crate::adaptive_mechanics::AdaptiveVariableSchema>,
     mut adaptive_relationships: Option<&mut AdaptiveRelationshipState>,
     adaptive_config: &AdaptiveMechanicsConfig,
-    mut edge_lifecycle: Option<&mut crate::edge_lifecycle::EdgeLifecycleState>,
+    edge_lifecycle: Option<&mut crate::edge_lifecycle::EdgeLifecycleState>,
 ) -> Result<StatePacedBacktestDecision, String> {
     let (buy_pressure, sell_pressure) = ring_directional_pressure(ring);
     let (buy_probability, sell_probability) =
