@@ -472,11 +472,11 @@ impl AdaptiveRelationshipState {
             && calibration.mean_decay_at_completion.is_finite()
             && (0.0..=1.0).contains(&calibration.mean_decay_at_completion)
             && calibration.peak_timing_observations <= calibration.completed_edges
-            && (calibration_counts == calibration.completed_edges
-                || calibration.completed_edges == 0 && calibration_counts == 0)
+            && calibration_counts <= calibration.completed_edges
             && calibration.last_outcome_available_at_ms.is_none_or(|value| value > 0)
             && calibration.scale_completed_outcomes.iter().all(|(name, completed)| {
                 !name.trim().is_empty()
+                    && *completed <= calibration.completed_edges
                     && calibration.scale_timely_outcomes.get(name).copied().unwrap_or(0) <= *completed
             })
             && calibration.scale_timely_outcomes.iter().all(|(name, timely)| {
