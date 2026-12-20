@@ -187,8 +187,8 @@ fn adaptive_opportunity_execution_link(
         || last_event_time_ms < eligible_at_ms
         || last_event_time_ms > now_ms
         || now_ms.saturating_sub(last_event_time_ms) > max_age_ms
-        || edge.get("expired_at_ms").is_some_and(|value| !value.is_null())
-        || edge.get("invalidated_at_ms").is_some_and(|value| !value.is_null())
+        || edge.get("expired_at_ms").is_some_and(|value| !matches!(value, mongodb::bson::Bson::Null))
+        || edge.get("invalidated_at_ms").is_some_and(|value| !matches!(value, mongodb::bson::Bson::Null))
         || generation <= 0
     {
         return Err("adaptive edge lifecycle is stale, terminal, mismatched or not decision-eligible");
