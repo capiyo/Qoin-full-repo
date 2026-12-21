@@ -344,6 +344,30 @@ mod tests {
     }
 
     #[test]
+    fn phases_advance_on_evidence_counts_not_elapsed_minutes() {
+        let mut cycle = OperatingCycle::default();
+        cycle.start();
+        assert_eq!(cycle.snapshot().phase, "observation");
+        for _ in 0..cycle.config.minimum_observations {
+            cycle.record_observation();
+        }
+        let evaluation = cycle.snapshot();
+        assert_eq!(evaluation.phase, "weight_evaluation");
+        assert_eq!(evaluation.observations_remaining, 0);
+        assert_eq!(evaluation.signal_evaluations_remaining, 8);
+        assert_eq!(evaluation.phase_seconds_remaining, 0);
+
+        let empty = BTreeMap::new();
+        for _ in 0..cycle.config.minimum_signal_evaluations {
+            cycle.record_signal_evaluation(0.2, 0.1, "wait", &empty, &[], &[], &empty, &empty);
+        }
+        let paper = cycle.snapshot();
+        assert_eq!(paper.phase, "paper_session");
+        assert_eq!(paper.signal_evaluations_remaining, 0);
+        assert!(paper.phase_seconds_remaining > 0);
+    }
+
+    #[test]
     fn active_cycle_cannot_be_reconfigured() {
         let mut cycle = OperatingCycle::default();
         cycle.start();
