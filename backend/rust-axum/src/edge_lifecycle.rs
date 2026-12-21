@@ -174,10 +174,15 @@ impl EdgeLifecycleState {
             return Err("edge lifecycle schema identity changed");
         }
         let elapsed_ms = snapshot.event_time_cutoff_ms - self.last_event_time_ms;
+        let prior_scale_confidence = self.scales.iter().map(|scale| scale.confidence).collect::<Vec<_>>();
         self.missed_observation_windows = (elapsed_ms / ADAPTIVE_WINDOW_DURATION_MS)
             .saturating_sub(1).max(0) as u64;
+        let gap_discount = if self.missed_observation_windows > 0 {
+            1.0 / (1.0 + self.missed_observation_windows as f64)
+        } else {
+            1.0
+        };
         self.data_availability_status = if self.missed_observation_windows > 0 {
-            let gap_discount = 1.0 / (1.0 + self.missed_observation_windows as f64);
             for scale in &mut self.scales {
                 scale.gap_confidence_multiplier =
                     (scale.gap_confidence_multiplier * gap_discount).clamp(0.0, 1.0);
@@ -206,12 +211,20 @@ impl EdgeLifecycleState {
             return Ok(());
         }
         let stability = decision.temporal.relationship_stability.clamp(0.0, 1.0);
-        for scale in &mut self.scales {
+        for (index, scale) in self.scales.iter_mut().enumerate() {
             let horizon = decision.temporal.scales.iter()
                 .find(|estimate| estimate.name == scale.name)
                 .map(|estimate| estimate.observation_horizon_windows)
                 .unwrap_or(decision.temporal.observation_horizon_windows);
             scale.observe(decision.score.clamp(-1.0, 1.0), stability, snapshot.event_time_cutoff_ms, horizon);
+            if self.missed_observation_windows > 0 {
+                // New evidence may improve the base estimate, but it cannot
+                // erase the confidence penalty caused by the intervening gap.
+                scale.confidence = scale.confidence.min(
+                    (prior_scale_confidence[index] * gap_discount).clamp(0.0, 1.0),
+                );
+                scale.uncertainty = 1.0 - scale.confidence;
+            }
         }
         self.strength = strength;
         if strength > self.maximum_strength {
