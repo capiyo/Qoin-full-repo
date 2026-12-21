@@ -54,7 +54,6 @@ pub const MAX_ADAPTIVE_VARIABLES: usize = 53;
 pub const MAX_RELATIONSHIP_SAMPLES: usize = 64;
 pub const MAX_SHADOW_LABEL_BUFFER: usize = 2_048;
 pub const MAX_CONSUMED_OUTCOME_IDS: usize = 100_000;
-pub const DEFAULT_RESUME_GAP_MS: i64 = 6 * 60 * 60 * 1_000;
 pub const DEFAULT_LABEL_HORIZON_MS: i64 = 5 * 60 * 1_000;
 pub const MIN_OUTCOME_BATCH: usize = 16;
 pub const MAX_LEARNING_RATE: f64 = 0.01;
@@ -68,7 +67,6 @@ pub const QUALIFIED_FEATURES: [MarketFeature; 53] = MarketFeature::ALL;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveConfig {
-    pub resume_gap_ms: i64,
     pub snapshot_interval_ms: i64,
     pub warmup_once_per_instrument: bool,
     #[serde(with = "serde_u64")]
@@ -95,7 +93,6 @@ pub struct AdaptiveConfig {
 impl Default for AdaptiveConfig {
     fn default() -> Self {
         Self {
-            resume_gap_ms: DEFAULT_RESUME_GAP_MS,
             snapshot_interval_ms: 60_000,
             warmup_once_per_instrument: true,
             minimum_stable_observations: 30,
@@ -145,8 +142,7 @@ impl AdaptiveConfig {
     }
 
     pub fn validate(&self) -> Result<(), AdaptiveError> {
-        if self.resume_gap_ms <= 0
-            || self.snapshot_interval_ms <= 0 || self.label_horizon_ms <= 0
+        if self.snapshot_interval_ms <= 0 || self.label_horizon_ms <= 0
             || self.min_outcome_batch < 2 || self.min_outcome_batch > MAX_SHADOW_LABEL_BUFFER
             || self.minimum_stable_observations < 2
             || !self.stability_tolerance.is_finite() || self.stability_tolerance <= 0.0 || self.stability_tolerance > 2.0
@@ -1055,9 +1051,11 @@ impl AdaptiveModelState {
         Ok(fresh)
     }
 
-    pub fn can_resume(&self, now_ms: i64, config: &AdaptiveConfig) -> bool {
+    /// A valid checkpoint remains resumable across arbitrarily long feed gaps.
+    /// Event-time monotonicity and schema identity, not elapsed wall time,
+    /// determine whether prior learned state can be carried forward.
+    pub fn can_resume(&self, now_ms: i64) -> bool {
         self.validate().is_ok() && now_ms >= self.last_available_at_ms
-            && now_ms.saturating_sub(self.last_available_at_ms) <= config.resume_gap_ms
     }
 }
 
@@ -1373,18 +1371,16 @@ mod tests {
     }
 
     #[test]
-    fn resume_gap_and_deterministic_snapshot_checksum_are_stable() {
+    fn resume_preserves_state_across_long_data_gaps_and_checksum_is_stable() {
         let config = AdaptiveConfig::default();
         let v = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.3)]);
         let state = AdaptiveModelState::new(&v, &config).unwrap();
-        assert!(state.can_resume(1_001, &config));
+        assert!(state.can_resume(1_001));
         let mut runtime_gates = config.clone();
         runtime_gates.enable_learned_influence = true;
         runtime_gates.validation_passed = true;
         runtime_gates.risk_checks_passed = true;
-        runtime_gates.resume_gap_ms += 60_000;
-        assert!(state.can_resume(1_001, &runtime_gates));
-        assert!(!state.can_resume(1_000 + config.resume_gap_ms + 1, &config));
+        assert!(state.can_resume(1_000 + 30 * 24 * 60 * 60 * 1_000));
         let a = snapshot_checksum(1, 1_000, state.config_fingerprint, &state.shadow_weights);
         let b = snapshot_checksum(1, 1_000, state.config_fingerprint, &state.shadow_weights);
         assert_eq!(a, b);
