@@ -16,7 +16,6 @@ pub const DEFAULT_WINDOW_MS: i64 = 5 * 60 * 1_000;
 pub const DEFAULT_RING_CAPACITY: usize = 12;
 pub const DEFAULT_MIN_OBSERVATIONS: u64 = 30;
 pub const DEFAULT_MIN_VALID_WINDOWS: usize = 8;
-pub const DEFAULT_CHECKPOINT_TTL_SECONDS: u64 = 24 * 60 * 60;
 pub const DEFAULT_BACKTEST_RETENTION: usize = 100;
 pub const DEFAULT_MODEL_VERSION: &str = "qoin-state-paced-v1";
 
@@ -361,7 +360,6 @@ pub struct SessionCheckpoint<const D: usize> {
     pub session_id: String,
     pub state: SessionState<D>,
     pub updated_at_ms: i64,
-    pub expires_at: mongodb::bson::DateTime,
     #[serde(default)]
     pub checkpoint_revision: i64,
 }
@@ -420,7 +418,6 @@ pub struct StatePacedConfig {
     pub decay_half_life_windows: f64,
     pub learned_weight: f64,
     pub live_weight: f64,
-    pub checkpoint_ttl_seconds: u64,
     pub backtest_retention: usize,
     pub max_active_sessions: usize,
     /// Position management is disabled until every risk parameter is explicitly configured.
@@ -437,7 +434,6 @@ impl Default for StatePacedConfig {
             decay_half_life_windows: 6.0,
             learned_weight: 0.20,
             live_weight: 0.80,
-            checkpoint_ttl_seconds: DEFAULT_CHECKPOINT_TTL_SECONDS,
             backtest_retention: DEFAULT_BACKTEST_RETENTION,
             max_active_sessions: 256,
             position_risk: None,
@@ -512,12 +508,6 @@ impl StatePacedConfig {
         // influence settings and must never inherit its environment variables.
         config.learned_weight = float("QOIN_STATE_PACED_LEARNED_WEIGHT", config.learned_weight)?;
         config.live_weight = float("QOIN_STATE_PACED_LIVE_WEIGHT", config.live_weight)?;
-        config.checkpoint_ttl_seconds = integer(
-            "QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS",
-            config.checkpoint_ttl_seconds as i64,
-        )?
-        .try_into()
-        .map_err(|_| "QOIN_STATE_PACED_CHECKPOINT_TTL_SECONDS must be positive".to_owned())?;
         config.backtest_retention = integer(
             "QOIN_STATE_PACED_BACKTEST_RETENTION",
             config.backtest_retention as i64,
@@ -581,7 +571,6 @@ impl StatePacedConfig {
             && self.learned_weight >= 0.0
             && self.live_weight >= 0.0
             && (self.learned_weight + self.live_weight - 1.0).abs() <= 1e-9
-            && self.checkpoint_ttl_seconds > 0
             && self.backtest_retention > 0
             && self.backtest_retention <= 10_000
             && self.max_active_sessions > 0
@@ -2133,9 +2122,9 @@ pub async fn persist_dynamic_position_state(
     }
 }
 
-/// Load and validate every unexpired active-session checkpoint before the
-/// server begins accepting new events. Corrupt checkpoints fail closed rather
-/// than silently discarding resumable state.
+/// Load and validate active-session checkpoints before the server begins
+/// accepting new events. Recovery is based on schema, chronology and state
+/// integrity; elapsed wall time does not expire learned session state.
 pub async fn load_active_session_checkpoints(
     collection: &Collection<Document>,
     decisions: &Collection<Document>,
@@ -2146,15 +2135,13 @@ pub async fn load_active_session_checkpoints(
     if max_active_sessions == 0 {
         return Err("max_active_sessions must be positive".to_owned());
     }
-    let now = mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis());
     let limit = i64::try_from(max_active_sessions)
         .map_err(|_| "max_active_sessions exceeds the supported range".to_owned())?
         .saturating_add(1);
-    // The expiry predicate uses the checkpoint TTL index; the cursor itself
-    // is capped at max_active_sessions + 1 before materializing any state.
+    // Bound recovery memory without filtering durable state by wall-clock age.
     let options = FindOptions::builder().limit(limit).build();
     let mut cursor = collection
-        .find(doc! { "expires_at": { "$gt": now } }, options)
+        .find(doc! {}, options)
         .await
         .map_err(|error| format!("open session checkpoint recovery cursor failed: {error}"))?;
     // Materialize at most max_active_sessions + 1 compact checkpoints first.
@@ -2723,7 +2710,6 @@ mod tests {
             session_id: "session-1".to_owned(),
             state,
             updated_at_ms: DEFAULT_WINDOW_MS + 2,
-            expires_at: mongodb::bson::DateTime::from_millis(86_400_000),
             checkpoint_revision: 4,
         };
         let encoded = mongodb::bson::to_document(&checkpoint).unwrap();
