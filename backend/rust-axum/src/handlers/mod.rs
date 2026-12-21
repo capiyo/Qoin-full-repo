@@ -5094,6 +5094,12 @@ pub(crate) async fn ingest(
                                                         signal_document.insert("adaptive_mechanics", market_mechanics_decision.as_ref()
                                                             .and_then(|value| mongodb::bson::to_bson(value).ok())
                                                             .unwrap_or(mongodb::bson::Bson::Null));
+                                                        signal_document.insert(
+                                                            "evidence_readiness",
+                                                            mongodb::bson::to_bson(&evidence_readiness_from_adaptive_decision(
+                                                                market_mechanics_decision.as_ref(),
+                                                            )).unwrap_or(mongodb::bson::Bson::Null),
+                                                        );
                                                         if let Some(adaptive) = market_mechanics_decision.as_ref() {
                                                             for field in [
                                                                 "score", "feature_names", "feature_values", "availability",
