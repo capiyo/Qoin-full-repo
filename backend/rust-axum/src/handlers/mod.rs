@@ -4951,6 +4951,12 @@ pub(crate) async fn ingest(
                                                                         let mut checkpoint_update = update;
                                                                         if let Ok(fields) = checkpoint_update.get_document_mut("$set") {
                                                                             fields.insert("checkpoint_revision", checkpoint_revision.saturating_add(1));
+                                                                        } else {
+                                                                            return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                                                                                "error":"adaptive learner checkpoint update is invalid",
+                                                                                "event_persisted":false,
+                                                                                "decision_generated":false
+                                                                            })));
                                                                         }
                                                                         let checkpoint_write = adaptive_states.update_one(
                                                                             write_filter,
