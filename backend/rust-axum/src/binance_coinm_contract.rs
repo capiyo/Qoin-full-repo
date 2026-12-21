@@ -119,7 +119,9 @@ mod tests {
     #[test]
     fn inverse_pnl_is_not_linear_quote_currency_pnl() {
         let pnl = inverse_realized_pnl(InverseSide::Long, d("100"), d("20000"), d("40000"), terms()).unwrap();
-        assert_eq!(pnl, d("0.025"));
+        // 100 contracts × $100 face value × (1/20,000 − 1/40,000)
+        // settles to 0.25 BTC, not quote-currency linear P&L.
+        assert_eq!(pnl, d("0.25"));
         assert_ne!(pnl, d("200000"));
     }
 
