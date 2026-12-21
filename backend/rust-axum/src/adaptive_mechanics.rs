@@ -1482,18 +1482,31 @@ mod tests {
         let mut latest = snapshot.clone();
         // The configured Fisher-z uncertainty ceiling requires more than
         // the minimum observation count; readiness follows evidence quality.
-        for _ in 0..24 {
+        for observation_index in 0..24 {
+            let sample = (observation_index as f64 - 12.0) / 12.0;
+            for item in &mut latest.variables {
+                let multiplier = match item.key.as_str() {
+                    "order_flow" => 1.0,
+                    "rate_spread" => 0.6,
+                    "session_momentum" => 0.3,
+                    _ => 0.0,
+                };
+                item.value = Some(sample * multiplier);
+                item.quality = 1.0;
+                item.event_time_ms = latest.event_time_cutoff_ms;
+                item.available_at_ms = latest.event_time_cutoff_ms;
+            }
             learner.observe_window(&schema, &latest).unwrap();
             latest.window_start_ms += ADAPTIVE_WINDOW_DURATION_MS;
             latest.event_time_cutoff_ms += ADAPTIVE_WINDOW_DURATION_MS;
-            for item in &mut latest.variables {
-                item.event_time_ms += ADAPTIVE_WINDOW_DURATION_MS;
-                item.available_at_ms += ADAPTIVE_WINDOW_DURATION_MS;
-            }
         }
         let decision = evaluate_adaptive_snapshot(&schema, &learner, &latest, &AdaptiveMechanicsConfig::default()).unwrap();
         assert!(decision.warmup_complete);
-        assert!(decision.evidence_readiness.ready);
+        assert!(
+            decision.evidence_readiness.ready,
+            "evidence readiness reasons: {:?}",
+            decision.evidence_readiness.reasons
+        );
         assert!(decision.temporal.learning_horizon_windows > 0);
         assert!(decision.temporal.observation_horizon_windows > 0);
         assert!(decision.temporal.decision_horizon_windows > 0);
