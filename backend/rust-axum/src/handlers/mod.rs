@@ -4938,9 +4938,17 @@ pub(crate) async fn ingest(
                                                                                 ]);
                                                                             }
                                                                         }
+                                                                        let next_checkpoint_revision = match checkpoint_revision.checked_add(1) {
+                                                                            Some(value) => value,
+                                                                            None => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                "error":"adaptive checkpoint revision overflow",
+                                                                                "event_persisted":false,
+                                                                                "decision_generated":false
+                                                                            }))),
+                                                                        };
                                                                         let mut checkpoint_update = update;
                                                                         if let Ok(fields) = checkpoint_update.get_document_mut("$set") {
-                                                                            fields.insert("checkpoint_revision", checkpoint_revision.saturating_add(1));
+                                                                            fields.insert("checkpoint_revision", next_checkpoint_revision);
                                                                         } else {
                                                                             return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
                                                                                 "error":"adaptive learner checkpoint update is invalid",
