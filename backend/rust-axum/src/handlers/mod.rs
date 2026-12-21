@@ -8886,7 +8886,6 @@ pub(crate) async fn spawn_exness_stream(
                 let Err(error) = result;
                 tracing::error!(account_id=%stream_account_id,error=%error,
                         "Exness account stream connection task failed");
-                }
             }
         });
     }
