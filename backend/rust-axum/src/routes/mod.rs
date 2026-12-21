@@ -1332,6 +1332,18 @@ pub(crate) async fn run(){
             .build(),
         None,
     ).await.expect("expire immutable signal history after Archive opportunity lifetime");
+    let adaptive_runtime_states: Collection<Document> = db.collection("adaptive_mechanics_runtime_states");
+    adaptive_runtime_states.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! {
+                "instrument_id": 1_i32,
+                "venue_id": 1_i32,
+                "schema_fingerprint": 1_i32,
+            })
+            .options(IndexOptions::builder().unique(true).build())
+            .build(),
+        None,
+    ).await.expect("one adaptive runtime checkpoint per instrument, venue and schema");
     let adaptive_edge_events: Collection<Document> = db.collection("adaptive_edge_lifecycle_events");
     adaptive_edge_events.create_index(
         mongodb::IndexModel::builder()
