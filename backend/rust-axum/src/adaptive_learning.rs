@@ -5,7 +5,7 @@
 
 use super::*;
 use qoin_market_space::MarketVector;
-use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveDecision, AdaptiveError, AdaptiveModelState};
+use qoin_set_theoretic_attention::{adaptive::ADAPTIVE_SCHEMA_VERSION, AdaptiveConfig, AdaptiveDecision, AdaptiveError, AdaptiveModelState};
 
 fn adaptive_replay_sort() -> Document {
     doc! {
@@ -43,10 +43,6 @@ fn env_bool(name: &str, default: bool) -> Result<bool, String> {
 fn adaptive_config() -> Result<AdaptiveConfig, String> {
     let mut config = AdaptiveConfig::default();
     config.snapshot_interval_ms = env_i64("QOIN_ADAPTIVE_SNAPSHOT_INTERVAL_MS", config.snapshot_interval_ms)?;
-    config.warmup_once_per_instrument = env_bool(
-        "QOIN_ADAPTIVE_WARMUP_ONCE_PER_INSTRUMENT",
-        config.warmup_once_per_instrument,
-    )?;
     config.minimum_stable_observations = env_i64(
         "QOIN_ADAPTIVE_MIN_STABLE_OBSERVATIONS",
         config.minimum_stable_observations as i64,
@@ -75,24 +71,25 @@ async fn latest_resumable_state(
         "record_type": "adaptive_model_snapshot",
         "venue": &vector.venue,
         "symbol": &vector.symbol,
+        "schema_version": i32::from(ADAPTIVE_SCHEMA_VERSION),
     };
     let options = FindOptions::builder()
         .sort(doc! { "last_event_time_ms": -1, "last_available_at_ms": -1 })
-        .limit(32)
+        .limit(1)
         .build();
     let mut cursor = ledger.find(filter, Some(options)).await.map_err(|error| error.to_string())?;
-    while let Some(mut document) = cursor.try_next().await.map_err(|error| error.to_string())? {
-        for key in ["_id", "record_type", "event_id", "recorded_at_ms", "stored_at"] {
-            document.remove(key);
-        }
-        let Ok(state) = mongodb::bson::from_document::<AdaptiveModelState>(document) else {
-            continue;
-        };
-        if state.can_resume(vector.available_at_ms) {
-            return Ok(Some(state));
-        }
+    let Some(mut document) = cursor.try_next().await.map_err(|error| error.to_string())? else {
+        return Ok(None);
+    };
+    for key in ["_id", "record_type", "event_id", "recorded_at_ms", "stored_at"] {
+        document.remove(key);
     }
-    Ok(None)
+    let state = mongodb::bson::from_document::<AdaptiveModelState>(document)
+        .map_err(|error| format!("stored adaptive checkpoint is corrupt: {error}"))?;
+    if !state.can_resume(vector.available_at_ms) {
+        return Err("stored adaptive checkpoint cannot be resumed at this event time; refusing to cold-reset learned state".to_owned());
+    }
+    Ok(Some(state))
 }
 
 async fn attach_matured_labels(
@@ -209,11 +206,12 @@ pub(super) fn update_adaptive_state_memory(
     live_score: f64,
 ) -> Result<AdaptiveDecision, String> {
     let runtime_config = adaptive_config()?;
-    let (mut state, mut config) = if let Some(existing) = cached_state.take()
-        .filter(|state| state.can_resume(vector.available_at_ms)) {
+    let (mut state, mut config) = if let Some(existing) = cached_state.take() {
+        if !existing.can_resume(vector.available_at_ms) {
+            return Err("cached adaptive checkpoint cannot be resumed; refusing to cold-reset learned state".to_owned());
+        }
         let mut config = existing.config.clone();
         config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
-        config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
         config.enable_learned_influence = runtime_config.enable_learned_influence;
         config.validation_passed = runtime_config.validation_passed;
         config.risk_checks_passed = runtime_config.risk_checks_passed;
@@ -283,46 +281,32 @@ pub(super) async fn update_adaptive_state(
         .get(&cache_key).cloned();
 
     let mut did_resume = false;
-    let (mut state, mut config) = if let Some(cached_state) = cached
-        .filter(|state| state.can_resume(vector.available_at_ms))
-    {
+    let (mut state, mut config) = if let Some(cached_state) = cached {
+        if !cached_state.can_resume(vector.available_at_ms) {
+            return Err("cached adaptive checkpoint cannot be resumed; refusing to cold-reset learned state".to_owned());
+        }
         let mut stored_config = cached_state.config.clone();
         stored_config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
-        stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
         stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
         stored_config.validation_passed = runtime_config.validation_passed;
         stored_config.risk_checks_passed = runtime_config.risk_checks_passed;
         did_resume = true;
         (cached_state, stored_config)
-    } else if runtime_config.warmup_once_per_instrument {
-        if let Some(resumed_state) = latest_resumable_state(ledger, vector).await? {
-            let mut stored_config = resumed_state.config.clone();
-                stored_config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
-            stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
-            stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
-            stored_config.validation_passed = runtime_config.validation_passed;
-            stored_config.risk_checks_passed = runtime_config.risk_checks_passed;
-            let mut resumed_state = resumed_state;
-            let recovered = replay_vectors_after_snapshot(
-                vectors, events, &mut resumed_state, &vector.vector_id, &stored_config,
-            ).await?;
-            if recovered {
-                did_resume = true;
-                (resumed_state, stored_config)
-            } else {
-                tracing::warn!(venue=%vector.venue,symbol=%vector.symbol,
-                    "adaptive snapshot anchor or intervening vector history unavailable; starting a fresh evidence state");
-                (
-                    AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
-                    runtime_config.clone(),
-                )
-            }
-        } else {
-            (
-                AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
-                runtime_config.clone(),
-            )
+    } else if let Some(resumed_state) = latest_resumable_state(ledger, vector).await? {
+        let mut stored_config = resumed_state.config.clone();
+        stored_config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
+        stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
+        stored_config.validation_passed = runtime_config.validation_passed;
+        stored_config.risk_checks_passed = runtime_config.risk_checks_passed;
+        let mut resumed_state = resumed_state;
+        let recovered = replay_vectors_after_snapshot(
+            vectors, events, &mut resumed_state, &vector.vector_id, &stored_config,
+        ).await?;
+        if !recovered {
+            return Err("adaptive checkpoint history is incomplete; refusing to cold-reset learned state".to_owned());
         }
+        did_resume = true;
+        (resumed_state, stored_config)
     } else {
         (
             AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
