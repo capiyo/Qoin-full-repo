@@ -47,14 +47,13 @@ mod serde_u64 {
     }
 }
 
-pub const ADAPTIVE_SCHEMA_VERSION: u16 = 3;
+pub const ADAPTIVE_SCHEMA_VERSION: u16 = 4;
 pub const LIVE_WEIGHT: f64 = 0.80;
 pub const LEARNED_WEIGHT: f64 = 0.20;
 pub const MAX_ADAPTIVE_VARIABLES: usize = 53;
 pub const MAX_RELATIONSHIP_SAMPLES: usize = 64;
 pub const MAX_SHADOW_LABEL_BUFFER: usize = 2_048;
 pub const MAX_CONSUMED_OUTCOME_IDS: usize = 100_000;
-pub const DEFAULT_WARMUP_MS: i64 = 60 * 60 * 1_000;
 pub const DEFAULT_RESUME_GAP_MS: i64 = 6 * 60 * 60 * 1_000;
 pub const DEFAULT_LABEL_HORIZON_MS: i64 = 5 * 60 * 1_000;
 pub const MIN_OUTCOME_BATCH: usize = 16;
@@ -69,7 +68,6 @@ pub const QUALIFIED_FEATURES: [MarketFeature; 53] = MarketFeature::ALL;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveConfig {
-    pub warmup_ms: i64,
     pub resume_gap_ms: i64,
     pub snapshot_interval_ms: i64,
     pub warmup_once_per_instrument: bool,
@@ -97,7 +95,6 @@ pub struct AdaptiveConfig {
 impl Default for AdaptiveConfig {
     fn default() -> Self {
         Self {
-            warmup_ms: DEFAULT_WARMUP_MS,
             resume_gap_ms: DEFAULT_RESUME_GAP_MS,
             snapshot_interval_ms: 60_000,
             warmup_once_per_instrument: true,
@@ -127,8 +124,8 @@ impl AdaptiveConfig {
     pub fn model_fingerprint(&self) -> u64 {
         let mut hash = 0xcbf29ce484222325_u64;
         let mut feed = |byte: u8| { hash ^= u64::from(byte); hash = hash.wrapping_mul(0x100000001b3); };
-        for byte in self.warmup_ms.to_le_bytes()
-            .into_iter().chain(self.label_horizon_ms.to_le_bytes())
+        for byte in self.label_horizon_ms.to_le_bytes()
+            .into_iter()
             .chain(self.minimum_stable_observations.to_le_bytes())
             .chain(self.stability_tolerance.to_bits().to_le_bytes())
             .chain((self.min_outcome_batch as u64).to_le_bytes())
@@ -148,10 +145,10 @@ impl AdaptiveConfig {
     }
 
     pub fn validate(&self) -> Result<(), AdaptiveError> {
-        if self.warmup_ms < DEFAULT_WARMUP_MS || self.resume_gap_ms <= 0
+        if self.resume_gap_ms <= 0
             || self.snapshot_interval_ms <= 0 || self.label_horizon_ms <= 0
             || self.min_outcome_batch < 2 || self.min_outcome_batch > MAX_SHADOW_LABEL_BUFFER
-            || self.minimum_stable_observations == 0
+            || self.minimum_stable_observations < 2
             || !self.stability_tolerance.is_finite() || self.stability_tolerance <= 0.0 || self.stability_tolerance > 2.0
             || self.excluded_features.iter().any(|feature| !QUALIFIED_FEATURES.contains(feature))
             || {
@@ -207,15 +204,16 @@ impl WarmupState {
 
     fn advance(&mut self, ts_ms: i64, config: &AdaptiveConfig) {
         self.last_observed_at_ms = ts_ms;
-        let elapsed = ts_ms.saturating_sub(self.started_at_ms);
-        self.phase = if elapsed < 15 * 60 * 1_000 {
+        let stable = self.stable_observation_count;
+        let minimum = config.minimum_stable_observations;
+        let refinement_start = (minimum / 2).max(2);
+        self.phase = if stable == 0 {
             WarmupPhase::CollectOnly
-        } else if elapsed < 30 * 60 * 1_000 {
+        } else if stable < 2 {
             WarmupPhase::EstablishRelationships
-        } else if elapsed < 45 * 60 * 1_000 {
+        } else if stable < refinement_start {
             WarmupPhase::LearnInteractionsShadow
-        } else if elapsed < config.warmup_ms
-            || self.stable_observation_count < config.minimum_stable_observations {
+        } else if stable < minimum {
             WarmupPhase::RefineAndCheckStability
         } else if config.validation_passed && config.risk_checks_passed {
             WarmupPhase::Ready
@@ -614,12 +612,10 @@ impl AdaptiveModelState {
         }
 
         let volatility = values.get(&MarketFeature::RealizedVolatility).copied();
-        let elapsed_warmup_ms = vector.event_time_cutoff_ms.saturating_sub(self.warmup.started_at_ms);
-        // The first 15 minutes collect only. Contemporaneous relationships are
-        // established from minute 15; lead/lag and context-conditioned learning
-        // begin only after minute 30.
-        let relationships_enabled = elapsed_warmup_ms >= 15 * 60 * 1_000;
-        let lagged_context_enabled = elapsed_warmup_ms >= 30 * 60 * 1_000;
+        // Contemporaneous relationships are collected from the first completed
+        // frame. Lagged/context learning begins after one prior stable observation.
+        let relationships_enabled = true;
+        let lagged_context_enabled = self.stable_frame_count >= 1;
         let mut frame_stable = true;
         let mut frame_has_relationship = false;
         let volume_context = vector.value(MarketFeature::VolumeDelta)
@@ -990,17 +986,12 @@ impl AdaptiveModelState {
             (learned_numerator / total_weight).clamp(-1.0, 1.0)
         } else { 0.0 };
         let candidate = (config.live_weight * live_score + config.learned_weight * learned_score).clamp(-1.0, 1.0);
-        let elapsed = self.last_event_time_ms.saturating_sub(self.warmup.started_at_ms);
-        let warmup_complete = elapsed >= config.warmup_ms;
-        let stability_passed = self.warmup.stable_observation_count >= config.minimum_stable_observations;
-        let trading_enabled = !self.variables.is_empty() && warmup_complete && stability_passed
+        let warmup_complete =
+            self.warmup.stable_observation_count >= config.minimum_stable_observations;
+        let trading_enabled = !self.variables.is_empty() && warmup_complete
             && config.validation_passed && config.risk_checks_passed;
         let mut warmup = self.warmup.clone();
-        if warmup_complete {
-            warmup.phase = if !stability_passed { WarmupPhase::RefineAndCheckStability }
-                else if trading_enabled { WarmupPhase::Ready }
-                else { WarmupPhase::AwaitingValidation };
-        }
+        warmup.advance(self.last_event_time_ms, config);
         warmup.trading_enabled = trading_enabled;
         let enabled = config.enable_learned_influence && trading_enabled;
         let effective = if enabled { candidate } else { live_score.clamp(-1.0, 1.0) };
@@ -1031,7 +1022,7 @@ impl AdaptiveModelState {
     /// A persisted state is resumable only when schema, chronology and configured
     /// gap are valid. The caller must re-warm on any error.
     /// Preserve offline-fitted coefficients while rebuilding relationship
-    /// history and the warm-up clock from a fresh first test frame.
+    /// history and evidence counters from a fresh first test frame.
     pub fn informed_prior(
         prior: &Self,
         first_test_vector: &MarketVector,
@@ -1096,7 +1087,7 @@ mod tests {
         assert_eq!(state.variables.len(), MarketFeature::ALL.len());
         assert_eq!(state.previous_values.len(), MarketFeature::ALL.len());
 
-        // Relationship tracking begins after the documented 15-minute collection phase.
+        // Relationship tracking begins with the first completed observation.
         let next = vector(16 * 60_000, &all_features);
         state.observe(&next, &config).unwrap();
 
@@ -1145,7 +1136,6 @@ mod tests {
             last_contemporaneous_product: 0.25, samples: Vec::new(),
             last_event_time_ms: 1_000, last_available_at_ms: 1_000,
         });
-        state.last_event_time_ms = state.warmup.started_at_ms + config.warmup_ms;
         state.warmup.stable_observation_count = config.minimum_stable_observations;
         let decision = state.decision(0.0, &config).unwrap();
         assert!(decision.trading_enabled);
@@ -1252,7 +1242,7 @@ mod tests {
     }
 
     #[test]
-    fn warmup_collects_before_relationships_and_delays_lagged_learning() {
+    fn relationships_start_immediately_and_lagged_context_uses_prior_observations() {
         let config = AdaptiveConfig::default();
         let first = vector(1_000, &[
             (MarketFeature::OrderFlowImbalance, 0.5),
@@ -1272,9 +1262,6 @@ mod tests {
         ]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
         state.observe(&collecting, &config).unwrap();
-        assert!(state.relationships.is_empty());
-
-        state.observe(&establishing, &config).unwrap();
         let cell = state.relationships.iter().find(|cell|
             cell.source == MarketFeature::OrderFlowImbalance
                 && cell.target == MarketFeature::RealizedVolatility
@@ -1283,7 +1270,7 @@ mod tests {
         assert_eq!(cell.source_leads_target_product_mean, 0.0);
         assert!(cell.high_volatility_product_mean.is_none());
 
-        state.observe(&learning, &config).unwrap();
+        state.observe(&establishing, &config).unwrap();
         let cell = state.relationships.iter().find(|cell|
             cell.source == MarketFeature::OrderFlowImbalance
                 && cell.target == MarketFeature::RealizedVolatility
@@ -1291,6 +1278,13 @@ mod tests {
         assert_eq!(cell.observations, 2);
         assert!(cell.source_leads_target_product_mean > 0.0);
         assert!(cell.high_volatility_product_mean.is_some());
+
+        state.observe(&learning, &config).unwrap();
+        let cell = state.relationships.iter().find(|cell|
+            cell.source == MarketFeature::OrderFlowImbalance
+                && cell.target == MarketFeature::RealizedVolatility
+        ).unwrap();
+        assert_eq!(cell.observations, 3);
     }
 
     #[test]
@@ -1352,30 +1346,27 @@ mod tests {
     }
 
     #[test]
-    fn warmup_configuration_cannot_bypass_the_four_stages() {
+    fn adaptive_evidence_requires_independent_stable_observations() {
         let mut config = AdaptiveConfig::default();
-        config.warmup_ms = DEFAULT_WARMUP_MS - 1;
+        config.minimum_stable_observations = 1;
         assert_eq!(config.validate(), Err(AdaptiveError::InvalidConfig));
-
-        config.warmup_ms = DEFAULT_WARMUP_MS;
-        assert!(config.validate().is_ok());
-        config.warmup_ms = DEFAULT_WARMUP_MS + 15 * 60 * 1_000;
+        config.minimum_stable_observations = 2;
         assert!(config.validate().is_ok());
     }
 
     #[test]
-    fn warmup_blocks_trading_until_sixty_minutes_and_validation() {
+    fn learned_influence_requires_stable_observation_count_and_validation() {
         let mut config = AdaptiveConfig::default();
         config.validation_passed = true;
         config.risk_checks_passed = true;
-        config.minimum_stable_observations = 1;
+        config.minimum_stable_observations = 2;
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
-        let before = vector(1_000 + config.warmup_ms - 1, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
-        state.observe(&before, &config).unwrap();
+        let one = vector(2_000, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
+        state.observe(&one, &config).unwrap();
         assert!(!state.warmup.trading_enabled);
-        let after = vector(1_001 + config.warmup_ms, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
-        state.observe(&after, &config).unwrap();
+        let two = vector(3_000, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
+        state.observe(&two, &config).unwrap();
         assert!(state.warmup.trading_enabled);
         config.validation_passed = false;
         assert!(!state.decision(0.1, &config).unwrap().trading_enabled);
