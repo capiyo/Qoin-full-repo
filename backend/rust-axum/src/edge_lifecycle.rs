@@ -283,6 +283,42 @@ impl EdgeLifecycleState {
         Ok(())
     }
 
+    pub fn validate_checkpoint(
+        &self,
+        instrument_id: &str,
+        venue_id: &str,
+        schema_fingerprint: &str,
+    ) -> Result<(), &'static str> {
+        let unit_values = [
+            self.strength, self.maximum_strength, self.maturity, self.decay_progression,
+        ];
+        if self.instrument_id != instrument_id || self.venue_id != venue_id
+            || self.schema_fingerprint != schema_fingerprint
+            || self.edge_id.trim().is_empty() || self.generation == 0
+            || self.relationship_fingerprint.trim().is_empty()
+            || self.last_event_time_ms <= 0
+            || unit_values.iter().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value))
+            || self.scales.len() != SCALE_NAMES.len()
+            || self.scales.iter().any(|scale| {
+                !SCALE_NAMES.contains(&scale.name.as_str())
+                    || !scale.strength_mean.is_finite() || !(-1.0..=1.0).contains(&scale.strength_mean)
+                    || !scale.strength_m2.is_finite() || scale.strength_m2 < 0.0
+                    || !scale.relationship_stability.is_finite() || !(0.0..=1.0).contains(&scale.relationship_stability)
+                    || !scale.convergence.is_finite() || !(0.0..=1.0).contains(&scale.convergence)
+                    || !scale.maturity.is_finite() || !(0.0..=1.0).contains(&scale.maturity)
+                    || !scale.decay_pressure.is_finite() || !(0.0..=1.0).contains(&scale.decay_pressure)
+                    || !scale.confidence.is_finite() || !(0.0..=1.0).contains(&scale.confidence)
+                    || !scale.uncertainty.is_finite() || !(0.0..=1.0).contains(&scale.uncertainty)
+                    || !scale.gap_confidence_multiplier.is_finite()
+                    || !(0.0..=1.0).contains(&scale.gap_confidence_multiplier)
+            })
+            || self.transitions.len() > 96
+        {
+            return Err("persisted edge lifecycle checkpoint failed identity or state validation");
+        }
+        Ok(())
+    }
+
     pub fn execution_eligible(&self, at_ms: i64) -> bool {
         self.lifecycle_status == "DECISION_ELIGIBLE"
             && self.expired_at_ms.is_none() && self.invalidated_at_ms.is_none()
