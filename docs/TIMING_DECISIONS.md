@@ -305,3 +305,21 @@ Rust workspace formatting and `Check Rust workspace` passed. Clippy still fails 
 Qoin vector engine quality passed. Axum-Drogon MongoDB integration passed. The live workspace web build, Mechanics regression checks, React Native typecheck and Drogon gateway build passed. Broker integration's frontend build and provider stream contract tests passed; its Rust suite failed on the same 13 execution/broker tests. The React Native native Android workflow still fails the existing SDK 51 Gradle baseline grep for `gradle-8.6-all.zip`, while its typecheck and bundle steps pass.
 
 Qoin container build run 50877891576 and production smoke run 50877892071 were still in progress when this record was committed. Neither is claimed as passed.
+
+## Remaining one-hour constants reviewed before Step 6 (master 3a4995a2e580db79ca73379b732999b3945da44a)
+
+| Constant / location | Classification | Decision |
+|---|---|---|
+| `DEFAULT_CHECKPOINT_TTL_SECONDS = 24 * 60 * 60` in `backend/rust-axum/src/state_paced.rs:19` | **Storage setting** | The active-session checkpoint loader filters `expires_at > now` at line 2157. This discards resumable learned session state after a day and conflicts with Step 4 continuity. Remove expiry-based checkpoint exclusion; retain valid checkpoints until explicit terminal/session-retention policy removes them. Removal is not yet implemented. |
+| COIN-M `max_feed_gap_ms = 60 * 60 * 1_000` in `backend/rust-axum/src/providers/binance_coinm/historical_stream.rs:541` | **Feed setting** | A provider/event-stream quality boundary, not a learning/readiness duration. Keep as a named, documented feed-quality setting; it must not expire or reset learned state. |
+| `ALPACA_CONTEXT_LOOKBACK_MS = 60 * 60 * 1_000` in `backend/rust-axum/src/providers/alpaca/historical_stream.rs:19`, used at line 201 | **Storage setting / provider retrieval context** | Controls pre-range history fetched for indicator/context initialization. It is not a learning gate and does not expire persisted state. Keep explicitly scoped to provider context; do not reuse it as a feed-gap threshold or readiness timer. Alpaca separately sets `max_feed_gap_ms` to one hour at line 234, which is a feed-quality boundary. |
+
+### Latest master Actions inspected before Step 6
+
+Master head at inspection: `3a4995a2e580db79ca73379b732999b3945da44a`. Latest workflow runs (2026-12-21T19:17:56Z):
+- React Native run `50878776377`: failed at `Expo SDK 51 generated Android build` / `Verify generated SDK 51 Gradle baseline`. Mobile typecheck and bundle export succeeded.
+- Live workspace run `50878776367`: failed at `Lint Rust workspace`. Exact compiler diagnostic captured: `error: variants ReconciliationRejected, CancelRequested, Cancelled, and FailureConfirmed are never constructed` at `backend/rust-axum/src/execution_lifecycle.rs:185`.
+- Engine run `50878776376`: failed Rust tests: `test result: FAILED. 648 passed; 13 failed; 6 ignored; 0 measured; 0 filtered out`. Failures: six `backtest_execution::provider_execution_tests` cases (inverse contract notional/PnL, long-only partial-entry reversal, stop-out rounding, shared USD-M/COIN-M simulator); `binance_coinm_contract::tests::inverse_pnl_is_not_linear_quote_currency_pnl`; `broker_catalogue::tests::directory_exposes_multi_market_scope_without_false_readiness`; two `broker_contract` cases (margin shortfall and stale quote/protection); `broker_mock::tests::two_neutral_accounts_on_different_mock_providers_receive_their_own_orders`; `execution_lifecycle::tests::late_execution_after_rejection_preserves_terminal_remainder_status`; and `forex_routing::tests::unhealthy_or_mismatched_accounts_are_rejected`. Exact representative diagnostics: `called Result::unwrap() on an Err value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"`; `assertion 'left == right' failed; left: 0.250000; right: 0.025`; `assertion 'left == right' failed; left: 22; right: 32`; and `error: test failed, to rerun pass --bin qoin-flow-engine`.
+- `Verify retired terminal references are absent` run `50878776402` passed.
+
+No local build, test, lint, format or typecheck was run. CI failures remain unresolved; Step 6 is not complete.
