@@ -3093,7 +3093,10 @@ mod next_window_label_tests {
             reasons: Vec::new(),
         };
         let encoded = serde_json::to_value(&value).unwrap();
-        assert_eq!(encoded["evidence_readiness"]["independent_observations"], 24);
+        assert_eq!(
+            encoded["evidence_readiness"]["independent_observations"],
+            24
+        );
         assert_eq!(encoded["evidence_readiness"]["ready"], true);
         let restored: StatePacedBacktestDecision = serde_json::from_value(encoded).unwrap();
         assert_eq!(restored.evidence_readiness, value.evidence_readiness);
