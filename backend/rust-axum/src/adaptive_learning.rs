@@ -42,7 +42,6 @@ fn env_bool(name: &str, default: bool) -> Result<bool, String> {
 
 fn adaptive_config() -> Result<AdaptiveConfig, String> {
     let mut config = AdaptiveConfig::default();
-    config.warmup_ms = env_i64("QOIN_ADAPTIVE_WARMUP_MS", config.warmup_ms)?;
     config.resume_gap_ms = env_i64("QOIN_ADAPTIVE_RESUME_GAP_MS", config.resume_gap_ms)?;
     config.snapshot_interval_ms = env_i64("QOIN_ADAPTIVE_SNAPSHOT_INTERVAL_MS", config.snapshot_interval_ms)?;
     config.warmup_once_per_instrument = env_bool(
@@ -317,7 +316,7 @@ pub(super) async fn update_adaptive_state(
                 (resumed_state, stored_config)
             } else {
                 tracing::warn!(venue=%vector.venue,symbol=%vector.symbol,
-                    "adaptive snapshot anchor or intervening vector history unavailable; starting a fresh warm-up");
+                    "adaptive snapshot anchor or intervening vector history unavailable; starting a fresh evidence state");
                 (
                     AdaptiveModelState::new(vector, &runtime_config).map_err(|error| error.to_string())?,
                     runtime_config.clone(),
