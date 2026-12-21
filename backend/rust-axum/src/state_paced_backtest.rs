@@ -661,7 +661,6 @@ fn validate_source_event(
     Ok(())
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 fn evidence_readiness_from_adaptive(
     adaptive_mechanics: Option<&serde_json::Value>,
 ) -> EvidenceReadiness {
@@ -671,6 +670,7 @@ fn evidence_readiness_from_adaptive(
         .unwrap_or_default()
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub(crate) struct StatePacedBacktestDecision {
     pub decision_at_ms: i64,
     pub decision_event_id: String,
