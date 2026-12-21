@@ -1077,7 +1077,6 @@ pub fn evaluate_adaptive_snapshot(
         ("neutral", "spread is missing, stale, or outside the configured limit")
     } else if !temporal.decision_eligible {
         ("neutral", "adaptive temporal evidence is not sufficiently mature")
-    }
     } else if score >= config.signal_threshold {
         ("buy", "adaptive vector score exceeds the positive decision threshold")
     } else if score <= -config.signal_threshold {
