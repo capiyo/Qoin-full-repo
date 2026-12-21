@@ -20,7 +20,6 @@ use tokio_tungstenite::connect_async;
 use zeroize::Zeroize;
 
 use crate::broker_env::BrokerCredentials;
-pub(crate) use crate::providers::exness::config::{exness_candle_limits,extract_currency_code,extract_decimal_value,extract_text_value,extract_u32_value};
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 static EXNESS_TICK_CACHE: OnceLock<RwLock<HashMap<(String, String, String), ExnessTick>>> = OnceLock::new();
@@ -747,7 +746,7 @@ impl ExnessApiClient {
             "id": format!("qoin-transactions-{}", timestamp_ms()?),
             "subscribe": {"event":"transactions"}
         });
-        if let Err(error) = socket.send(Message::Text(subscription.to_string().into())).await {
+        if let Err(error) = socket.send(Message::Text(subscription.to_string())).await {
             let message = format!("Exness transaction subscription failed: {error}");
             let _ = ready.send(Err(message.clone())); return Err(message);
         }
@@ -1879,7 +1878,7 @@ pub(crate) async fn connect_binance_spot_credentials(
     if let Err(error) = crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
     }
-    let mut payload = match crate::broker_credentials::decrypt_exness_credentials(&request.sealed_credentials) {
+    let payload = match crate::broker_credentials::decrypt_exness_credentials(&request.sealed_credentials) {
         Ok(value) => value,
         Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"encrypted Binance credentials could not be opened"}))),
     };

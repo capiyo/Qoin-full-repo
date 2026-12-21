@@ -358,7 +358,7 @@ pub(crate) async fn run_walk_forward(
      match persisted_fold_metrics(&state,&owner,&payload,fold.evaluate_start_ms,fold.evaluate_end_ms).await{Ok(value)=>fold_metrics.push(value),Err(error)=>return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":error}))).into_response()}
      fold_payloads.push(payload)
     },
-    Err(error)=>return((axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error}))).into_response()),
+    Err(error)=>return (axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":error}))).into_response(),
    }
    let _=state.backtest_jobs.update_one(doc!{"owner_uid":&owner,"run_id":&run_id,"kind":"walk_forward"},doc!{"$set":{"status":"running","progress.completed_folds":(index+1) as i64,"progress.total_folds":plan.folds.len() as i64,"progress.phase":"in_sample"}},None).await;
    if let Some(session_id)=input.session_id.as_deref(){
@@ -373,7 +373,6 @@ pub(crate) async fn run_walk_forward(
   Ok(v)=>v,Err(error)=>return(axum::http::StatusCode::BAD_GATEWAY,axum::Json(serde_json::json!({"error":"hold-out replay failed","details":error}))).into_response()
  };
  let holdout=match persisted_fold_metrics(&state,&owner,&holdout_payload,plan.holdout_start_ms,plan.holdout_end_ms).await{Ok(value)=>value,Err(error)=>return(axum::http::StatusCode::SERVICE_UNAVAILABLE,axum::Json(serde_json::json!({"error":error}))).into_response()};
- let mut completed=0usize;
  let result=match execute_walk_forward(&plan,|fold,checkpoint|{
   let payload=fold_payloads.get(fold.index).ok_or("provider replay fold result is missing")?;
   if !plan.carry_state||fold.index+1==plan.folds.len(){

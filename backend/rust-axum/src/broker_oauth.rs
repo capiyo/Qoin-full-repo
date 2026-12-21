@@ -33,7 +33,7 @@ struct Provider {
 }
 type Registry=HashMap<String,Provider>;
 #[derive(Deserialize)] pub(crate) struct StartQuery { pub broker_id:String }
-#[derive(Deserialize)] pub(crate) struct CallbackQuery { pub code:Option<String>, pub state:Option<String>, pub error:Option<String>, pub error_description:Option<String> }
+#[derive(Deserialize)] pub(crate) struct CallbackQuery { pub code:Option<String>, pub state:Option<String>, pub error:Option<String>, #[serde(rename="error_description")] _error_description:Option<String> }
 #[derive(Serialize)] pub(crate) struct StartResponse { authorization_url:String, state_expires_at_ms:i64, broker_id:String }
 fn now_ms()->i64{DateTime::now().timestamp_millis()}
 fn default_token_method()->String{"post".into()}
@@ -76,7 +76,8 @@ pub(crate) async fn start(State(s):State<AppState>,headers:HeaderMap,Query(q):Qu
  states.create_index(mongodb::IndexModel::builder().keys(doc!{"expires_at":1}).options(mongodb::options::IndexOptions::builder().expire_after(std::time::Duration::from_secs(0)).build()).build(),None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  states.insert_one(doc!{"state_hash":hash(&state),"owner_uid":owner_uid,"broker_id":&q.broker_id,"code_verifier":verifier,"expires_at_ms":expires,"expires_at":DateTime::from_millis(expires),"created_at":DateTime::now()},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let mut url=url::Url::parse(&p.authorization_url).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- {let mut pairs=url.query_pairs_mut();pairs.append_pair("response_type","code").append_pair("client_id",&p.client_id).append_pair("redirect_uri",&p.redirect_uri).append_pair("state",&state);if p.pkce{pairs.append_pair("code_challenge",&challenge).append_pair("code_challenge_method","S256");}if !p.scopes.is_empty(){pairs.append_pair("scope",&p.scopes.join(" "));}for (key,value) in &p.authorization_params{pairs.append_pair(key,value);}}
+ {let mut pairs=url.query_pairs_mut();pairs.append_pair("response_type","code").append_pair("client_id",&p.client_id).append_pair("redirect_uri",&p.redirect_uri).append_pair("state",&state);if p.pkce{pairs.append_pair("code_challenge",&challenge).append_pair("code_challenge_method","S256");}
+ if !p.scopes.is_empty(){pairs.append_pair("scope",&p.scopes.join(" "));}for (key,value) in &p.authorization_params{pairs.append_pair(key,value);}}
  Ok(Json(StartResponse{authorization_url:url.to_string(),state_expires_at_ms:expires,broker_id:q.broker_id}))
 }
 pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQuery>)->Result<Redirect,StatusCode>{
@@ -130,9 +131,6 @@ pub(crate) async fn callback(State(s):State<AppState>,Query(q):Query<CallbackQue
  if return_url.scheme()!="https"||return_url.host_str().is_none(){return Err(StatusCode::SERVICE_UNAVAILABLE);}
  return_url.query_pairs_mut().append_pair("broker_oauth","connected").append_pair("broker_id",&broker).append_pair("refresh_token_available",if refresh_available{"true"}else{"false"});
  Ok(Redirect::to(return_url.as_str()))
-}
-async fn pending_refresh_available(c:&mongodb::Collection<Document>,owner:&str,broker:&str)->bool{
- let _=(c,owner,broker); false
 }
 pub(crate) async fn list(State(s):State<AppState>,headers:HeaderMap)->Result<Json<serde_json::Value>,StatusCode>{
  let (owner_uid,_)=owner(&s,&headers).await?;let c=s.database.collection::<Document>("broker_oauth_connections");
@@ -188,7 +186,7 @@ pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner
  let linked=database.collection::<Document>("broker_accounts").find_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":account_id,"oauth_authorized":true},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if linked.is_none(){return Err(StatusCode::UNAUTHORIZED);}
  let providers=registry()?;let p=providers.get("ctrader").ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
- use futures_util::{SinkExt,StreamExt};
+ use futures_util::SinkExt;
  use tokio_tungstenite::{connect_async,tungstenite::Message};
  let host=if p.ctrader_environment=="demo" {"demo.ctraderapi.com"} else {"live.ctraderapi.com"};
  let (mut socket,_)=tokio::time::timeout(std::time::Duration::from_secs(10),connect_async(format!("wss://{}:5036",host))).await.map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
@@ -234,7 +232,7 @@ async fn discover_ig_accounts(s:&AppState,owner_uid:&str)->Result<Json<serde_jso
  Ok(Json(serde_json::json!({"items":items})))
 }
 async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access_token:&str)->Result<Json<serde_json::Value>,StatusCode>{
- use futures_util::{SinkExt,StreamExt};
+ use futures_util::SinkExt;
  use tokio_tungstenite::{connect_async,tungstenite::Message};
  let host=if p.ctrader_environment=="demo" {"demo.ctraderapi.com"} else {"live.ctraderapi.com"};
  let endpoint=format!("wss://{}:5036",host);
@@ -270,7 +268,8 @@ where S:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin {
  loop {
    let message=tokio::time::timeout(std::time::Duration::from_secs(10),socket.next()).await.map_err(|_|StatusCode::GATEWAY_TIMEOUT)?.ok_or(StatusCode::BAD_GATEWAY)?.map_err(|_|StatusCode::BAD_GATEWAY)?;
    match message {
-     Message::Text(text)=>{let value:serde_json::Value=serde_json::from_str(&text).map_err(|_|StatusCode::BAD_GATEWAY)?;let kind=value.get("payloadType").and_then(serde_json::Value::as_u64).ok_or(StatusCode::BAD_GATEWAY)?;if kind==2142{return Err(StatusCode::BAD_GATEWAY);}if kind==expected{return Ok(value.get("payload").cloned().unwrap_or(serde_json::Value::Null));}},
+     Message::Text(text)=>{let value:serde_json::Value=serde_json::from_str(&text).map_err(|_|StatusCode::BAD_GATEWAY)?;let kind=value.get("payloadType").and_then(serde_json::Value::as_u64).ok_or(StatusCode::BAD_GATEWAY)?;if kind==2142{return Err(StatusCode::BAD_GATEWAY);}
+     if kind==expected{return Ok(value.get("payload").cloned().unwrap_or(serde_json::Value::Null));}},
      Message::Ping(data)=>{socket.send(Message::Pong(data)).await.map_err(|_|StatusCode::BAD_GATEWAY)?;},
      Message::Close(_)=>return Err(StatusCode::BAD_GATEWAY),
      _=>{}
@@ -612,7 +611,7 @@ pub(crate) async fn access_token_for(database:&mongodb::Database,http_client:&re
  if key.len()!=32||nonce.len()!=12{return Err(StatusCode::SERVICE_UNAVAILABLE);}
  let cipher=Aes256Gcm::new_from_slice(&key).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let plaintext=cipher.decrypt(Nonce::from_slice(&nonce),ciphertext.as_ref()).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
- let mut tokens:serde_json::Value=serde_json::from_slice(&plaintext).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let tokens:serde_json::Value=serde_json::from_slice(&plaintext).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  let current=tokens.get("access_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
  if expires>now_ms()+60_000{return Ok(current);}
  let refresh=tokens.get("refresh_token").and_then(|v|v.as_str()).filter(|v|!v.is_empty()).ok_or(StatusCode::UNAUTHORIZED)?.to_owned();
