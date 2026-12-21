@@ -224,7 +224,7 @@ pub fn durable_records(
         "source_event_key": &event_id,
         "source_event_hash_sha256": source_hash,
         "event_time_ms": event.ts_ms,
-        "ingested_at": ingested_at.clone(),
+        "ingested_at": ingested_at,
         "source_event": event_document,
         "set_memberships": memberships,
         "counting_measure": 1_i64,
@@ -296,7 +296,7 @@ pub fn durable_records(
             "target_event_time_ms": target.ts_ms,
             "lag_ms": lag_ms,
             "window_ms": RELATION_WINDOW_MS,
-            "ingested_at": ingested_at.clone(),
+            "ingested_at": ingested_at,
             "interpretation": "Observed temporal ordering only; this relation does not establish causation.",
             "immutability": "append_only_supersede_to_correct"
         });

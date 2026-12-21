@@ -486,7 +486,7 @@ impl BinanceUsdmBrokerAdapter {
     }
 
     fn symbol(value: &str) -> Result<String, ContractError> {
-        let symbol = value.trim().to_ascii_uppercase().replace('/', "").replace('-', "").replace('_', "");
+        let symbol = value.trim().to_ascii_uppercase().replace(['/', '-', '_'], "");
         if symbol.is_empty() || symbol.len() > 32
             || !symbol.bytes().all(|byte| byte.is_ascii_alphanumeric())
         {

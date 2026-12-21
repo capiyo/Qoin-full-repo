@@ -21,7 +21,7 @@ pub(crate) fn exness_candle_limits(limits: &Value) -> Option<(u32, u64)> {
         let window_seconds = rate.get("window_seconds")?.as_f64()?;
         if limit == 0 || !window_seconds.is_finite() || window_seconds <= 0.0 { return None; }
         let milliseconds = (window_seconds * 1_000.0 / limit as f64).ceil();
-        (milliseconds.is_finite() && milliseconds >= 1.0 && milliseconds <= 60_000.0)
+        (milliseconds.is_finite() && (1.0..=60_000.0).contains(&milliseconds))
             .then_some(milliseconds as u64)
     };
     let method_interval = interval_for(method.get("rate_limit")?)?;

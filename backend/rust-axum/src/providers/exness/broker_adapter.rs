@@ -372,7 +372,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             &conditions, &["tick_size", "price_step", "minimum_price_increment", "point_size"]
         ).or_else(|| crate::providers::exness::config::extract_u32_value(
             &conditions, &["point_digits", "pointDigits"]
-        ).filter(|digits| *digits <= 12).map(|digits| Decimal::new(1, digits as u32)))
+        ).filter(|digits| *digits <= 12).map(|digits| Decimal::new(1, digits)))
             .ok_or_else(|| ContractError::Broker("Exness instrument tick size is unavailable".into()))?;
         let quantity_step = crate::providers::exness::config::extract_decimal_value(
             &conditions, &["volume_step", "quantity_step", "volume_increment"]
