@@ -593,7 +593,7 @@ mod provider_execution_tests {
     #[test]
     fn binance_usdm_shared_simulator_known_fill_fee_and_stop_out() {
         assert_provider_fill_fee_and_stop_out(
-            provider_spec("binance_usdm", "BTCUSDT", AssetClass::Derivative, QuantityUnit::Contracts,
+            provider_spec("binance_usdm", "BTCUSDT", AssetClass::Crypto, QuantityUnit::Contracts,
                 Some("BTC"), "USDT", "USDT", Decimal::ONE,
                 Decimal::ONE, Decimal::ONE),
             ExecutionContractModel::Linear, "USDT", Decimal::from(10), Decimal::new(5, 1),
