@@ -20,7 +20,6 @@ use tokio_tungstenite::connect_async;
 use tower_http::trace::TraceLayer;
 
 mod asset_universe;
-#[allow(dead_code)]
 // Staged subsystems remain intentionally unmounted until their ordered integration steps.
 #[allow(dead_code)]
 mod adaptive_learning;

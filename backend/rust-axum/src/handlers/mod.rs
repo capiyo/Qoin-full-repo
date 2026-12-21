@@ -802,6 +802,9 @@ pub(crate) async fn set_trading_enabled(
 }
 
 
+#[allow(dead_code)]
+
+
 fn global_live_dispatch_enabled(release_approved: bool, operator_enabled: bool, configured_adapter_count: usize) -> bool {
     release_approved && operator_enabled && configured_adapter_count > 0
 }
@@ -819,6 +822,8 @@ mod broker_readiness_gate_tests {
         assert!(!global_live_dispatch_enabled(false, false, 0));
     }
 }
+
+#[allow(dead_code)]
 
 pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query): Query<BrokerReadinessQuery>) -> impl IntoResponse {
     let catalogue = broker_catalogue::catalogue();
@@ -915,6 +920,8 @@ pub(crate) async fn ensure_user_record(users: &Collection<Document>, owner_uid: 
     if user.get_str("status").unwrap_or("active") != "active" { return Err(StatusCode::FORBIDDEN); }
     Ok(())
 }
+
+#[allow(dead_code)]
 
 pub(crate) fn public_broker_connection(document: &Document) -> serde_json::Value {
     serde_json::json!({
@@ -2233,6 +2240,8 @@ pub(crate) async fn get_live_orders(
     }
     (StatusCode::OK, Json(serde_json::json!({"items":items,"limit":100})))
 }
+
+#[allow(dead_code)]
 
 pub(crate) async fn submit_live_order(
     State(s): State<AppState>,
@@ -3801,6 +3810,7 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
 /// Append the immutable V2 observation and temporal-relation records associated
 /// with an event. The bounded neighbour query is supported by the raw-event
 /// symbol/time index; deterministic record IDs make this safe to retry.
+#[allow(dead_code)]
 pub(crate) async fn persist_set_ledger_records(
     events: &Collection<Document>,
     ledger: &Collection<Document>,
@@ -5977,6 +5987,10 @@ pub(crate) async fn get_vector(State(s):State<AppState>,Query(q):Query<SymbolQue
 
 
 
+#[allow(dead_code)]
+
+
+
 pub(crate) async fn fetch_binance_aggregate_trade_page(
     client: &reqwest::Client,
     params: &[(String, String)],
@@ -6018,6 +6032,8 @@ pub(crate) async fn fetch_binance_aggregate_trade_page(
     Err("Binance aggregate-trade retry budget exhausted".into())
 }
 
+#[allow(dead_code)]
+
 pub(crate) async fn release_market_backfill_lease(
     collection: &Collection<Document>,
     job_id: &str,
@@ -6044,12 +6060,16 @@ pub(crate) async fn release_market_backfill_lease(
     }
 }
 
+#[allow(dead_code)]
+
 pub(crate) fn market_backfill_public_document(mut document: Document) -> serde_json::Value {
     document.remove("_id");
     document.remove("lease_owner");
     document.remove("lease_expires_at_ms");
     mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default()
 }
+
+#[allow(dead_code)]
 
 pub(crate) async fn get_market_backfill_job(
     State(s): State<AppState>,
@@ -6195,6 +6215,8 @@ pub(crate) async fn get_market_provider_health(
     )
 }
 
+#[allow(dead_code)]
+
 pub(crate) async fn backfill_binance_derivatives(
     State(_state): State<AppState>,
     _headers: HeaderMap,
@@ -6208,6 +6230,8 @@ pub(crate) async fn backfill_binance_derivatives(
     )
 }
 
+#[allow(dead_code)]
+
 pub(crate) async fn backfill_binance_usdm_aggregate_trades(
     State(_state): State<AppState>,
     _headers: HeaderMap,
@@ -6220,6 +6244,8 @@ pub(crate) async fn backfill_binance_usdm_aggregate_trades(
         })),
     )
 }
+
+#[allow(dead_code)]
 
 pub(crate) async fn create_dataset_manifest(State(s):State<AppState>, headers:HeaderMap, Json(request):Json<DatasetManifestRequest>) -> impl IntoResponse {
     if !ledger_maintenance_token_authorized(&headers) {
@@ -6352,6 +6378,9 @@ pub(crate) async fn list_dataset_manifests(State(s):State<AppState>,Query(query)
     }
     (StatusCode::OK,Json(serde_json::json!({"items":items,"count":items.len(),"limit":limit})))
 }
+
+
+#[allow(dead_code)]
 
 
 pub(crate) async fn get_market_data_candles(
@@ -6567,6 +6596,8 @@ pub(crate) async fn run_mongo_state_paced_backtest(
     )
 }
 
+#[allow(dead_code)]
+
 pub(crate) async fn run_backtest(
     State(_state): State<AppState>,
     _headers: HeaderMap,
@@ -6583,6 +6614,8 @@ pub(crate) async fn run_backtest(
         })),
     )
 }
+
+#[allow(dead_code)]
 
 pub(crate) async fn import_exness_historical_ticks(
     State(_state): State<AppState>,
@@ -6608,6 +6641,8 @@ pub(crate) async fn evaluate_portfolio_research(
         }))),
     }
 }
+
+#[allow(dead_code)]
 
 pub(crate) async fn persist_research_experiment(
     State(s): State<AppState>,
@@ -6705,6 +6740,8 @@ pub(crate) async fn persist_research_experiment(
     }
 }
 
+#[allow(dead_code)]
+
 pub(crate) async fn persist_user_research_experiment(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -6799,6 +6836,8 @@ pub(crate) async fn persist_user_research_experiment(
     }
 }
 
+#[allow(dead_code)]
+
 pub(crate) async fn list_research_experiments(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -6842,6 +6881,8 @@ pub(crate) async fn list_research_experiments(
     let count = items.len();
     (StatusCode::OK, Json(serde_json::json!({"items":items,"count":count})))
 }
+
+#[allow(dead_code)]
 
 pub(crate) async fn run_walk_forward_backtest(
     State(_state): State<AppState>,
@@ -7167,6 +7208,7 @@ pub(crate) async fn spawn_finnhub_stream(axum_addr: String, token: String, symbo
         backoff = (backoff * 2).min(60);
     }
 }
+#[allow(dead_code)]
 pub(crate) async fn get_events(State(s):State<AppState>,Query(q):Query<HistoryQuery>)->impl IntoResponse {
     let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
     let limit=q.limit.unwrap_or(100).clamp(1,1000);
@@ -7193,6 +7235,7 @@ pub(crate) async fn get_events(State(s):State<AppState>,Query(q):Query<HistoryQu
 /// Append a proposed correction without mutating raw source or historical ledger
 /// records. Promotion is deliberately separate: V1 and the active V2 projection
 /// continue to use canonical source evidence until a reviewed migration exists.
+#[allow(dead_code)]
 pub(crate) async fn propose_set_ledger_correction(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -7290,6 +7333,10 @@ pub(crate) async fn propose_set_ledger_correction(
 
 
 
+#[allow(dead_code)]
+
+
+
 pub(crate) async fn list_set_ledger_corrections(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -7335,6 +7382,9 @@ pub(crate) async fn list_set_ledger_corrections(
         "status_filter":status,"symbol":q.symbol
     })))
 }
+
+
+#[allow(dead_code)]
 
 
 pub(crate) async fn backfill_set_ledger(
@@ -7459,6 +7509,9 @@ pub(crate) async fn backfill_set_ledger(
         "resume_note":"Repeat with next_cursor fields until has_more is false. Re-running a page is safe because ledger record IDs are deterministic."
     })))
 }
+
+
+#[allow(dead_code)]
 
 
 pub(crate) async fn audit_set_ledger(
@@ -7639,6 +7692,7 @@ pub(crate) async fn audit_set_ledger(
 
 /// Rebuild the finite-set projection exclusively from durable observation records.
 /// Hash checks make missing, malformed, or altered source evidence visible.
+#[allow(dead_code)]
 pub(crate) async fn reconstruct_set_ledger(State(s):State<AppState>,Query(q):Query<HistoryQuery>)->impl IntoResponse {
     let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
     if symbol.trim().is_empty() || symbol.len()>96 {
@@ -7726,6 +7780,7 @@ pub(crate) async fn reconstruct_set_ledger(State(s):State<AppState>,Query(q):Que
     }
     (StatusCode::OK,Json(response))
 }
+#[allow(dead_code)]
 pub(crate) async fn get_set_ledger(State(s):State<AppState>,Query(q):Query<HistoryQuery>)->impl IntoResponse {
     let symbol=q.symbol.unwrap_or_else(||"BTCUSDT".into());
     if symbol.trim().is_empty() {
