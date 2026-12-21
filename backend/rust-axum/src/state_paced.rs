@@ -15,7 +15,6 @@ pub const DEFAULT_WINDOW_MS: i64 = 5 * 60 * 1_000;
 pub const DEFAULT_RING_CAPACITY: usize = 12;
 pub const DEFAULT_MIN_OBSERVATIONS: u64 = 30;
 pub const DEFAULT_MIN_VALID_WINDOWS: usize = 8;
-pub const DEFAULT_LEARNING_ONLY_MS: i64 = 0;
 pub const DEFAULT_CHECKPOINT_TTL_SECONDS: u64 = 24 * 60 * 60;
 pub const DEFAULT_BACKTEST_RETENTION: usize = 100;
 pub const DEFAULT_MODEL_VERSION: &str = "qoin-state-paced-v1";
@@ -145,7 +144,6 @@ pub struct SessionState<const D: usize> {
     pub adaptive_state: Option<qoin_set_theoretic_attention::AdaptiveModelState>,
     pub ring: WindowRing<D>,
     pub in_progress: AccumulatorCheckpoint<D>,
-    pub learning_only_until_ms: i64,
     pub last_committed_window_end_ms: Option<i64>,
     pub last_decision_id: Option<String>,
     #[serde(default)]
@@ -414,7 +412,6 @@ pub struct StatePacedConfig {
     pub min_valid_windows: usize,
     pub max_feed_gap_ms: i64,
     pub decay_half_life_windows: f64,
-    pub learning_only_ms: i64,
     pub learned_weight: f64,
     pub live_weight: f64,
     pub checkpoint_ttl_seconds: u64,
@@ -432,7 +429,6 @@ impl Default for StatePacedConfig {
             min_valid_windows: DEFAULT_MIN_VALID_WINDOWS,
             max_feed_gap_ms: 30_000,
             decay_half_life_windows: 6.0,
-            learning_only_ms: DEFAULT_LEARNING_ONLY_MS,
             learned_weight: 0.20,
             live_weight: 0.80,
             checkpoint_ttl_seconds: DEFAULT_CHECKPOINT_TTL_SECONDS,
@@ -506,9 +502,6 @@ impl StatePacedConfig {
             "QOIN_STATE_PACED_DECAY_HALF_LIFE_WINDOWS",
             config.decay_half_life_windows,
         )?;
-        // Legacy compatibility field only. Adaptive readiness is computed from
-        // completed causal observations, never a configured wall-clock delay.
-        config.learning_only_ms = 0;
         // State-paced V1 weights are independent of the adaptive V2 learner's
         // influence settings and must never inherit its environment variables.
         config.learned_weight = float("QOIN_STATE_PACED_LEARNED_WEIGHT", config.learned_weight)?;
@@ -577,7 +570,6 @@ impl StatePacedConfig {
             && self.max_feed_gap_ms >= 0
             && self.decay_half_life_windows.is_finite()
             && self.decay_half_life_windows > 0.0
-            && self.learning_only_ms >= 0
             && self.learned_weight.is_finite()
             && self.live_weight.is_finite()
             && self.learned_weight >= 0.0
@@ -2659,7 +2651,6 @@ mod tests {
             adaptive_state: None,
             ring,
             in_progress: partial.checkpoint(),
-            learning_only_until_ms: DEFAULT_LEARNING_ONLY_MS,
             last_committed_window_end_ms: Some(DEFAULT_WINDOW_MS),
             last_decision_id: Some("decision-1".to_owned()),
             last_checkpoint_at_ms: DEFAULT_WINDOW_MS + 2,
