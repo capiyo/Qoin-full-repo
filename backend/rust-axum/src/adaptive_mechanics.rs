@@ -1160,7 +1160,7 @@ mod tests {
             window_start_ms: start,
             event_time_cutoff_ms: cutoff,
             variables: schema.variables.iter().map(|definition| {
-                let value = values.iter().find(|(key, _)| *key == definition.key)
+                let value = values.iter().find(|(key, _)| *key == definition.key.as_str())
                     .map(|(_, value)| *value).unwrap_or(0.0);
                 AdaptiveVariableObservation {
                     key: definition.key.clone(),
