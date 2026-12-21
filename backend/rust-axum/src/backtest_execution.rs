@@ -669,7 +669,10 @@ mod provider_execution_tests {
     fn stop_out_liquidation_uses_adverse_tick_rounded_price() {
         let mut model=assumptions(Decimal::ZERO);
         model.slippage_bps=Decimal::from(10);
-        let result=simulate_provider_execution(&instrument(),model,Decimal::from(100),
+        // The position is 100x levered so the adverse mark breaches
+        // maintenance margin and exercises the forced-liquidation path.
+        model.leverage=Decimal::from(100);
+        let result=simulate_provider_execution(&instrument(),model,Decimal::ONE,
             &[ExecutionIntent{decision_id:"stopped-long".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE}],
             &[ExecutionWindow{ts_ms:2_000,open:Decimal::from(100),close:Decimal::from(49),volume:Decimal::from(10),session_open:true}]).unwrap();
         assert!(result.stopped_out);
