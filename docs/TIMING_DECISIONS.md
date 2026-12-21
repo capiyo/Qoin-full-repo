@@ -241,4 +241,47 @@ Source proof:
 - backend/rust-axum/src/backtest_sessions.rs: full-prefix session recovery and same-schema learner/edge continuity validation.
 - backend/rust-axum/src/state_paced_backtest.rs: persisted backtest learning snapshot includes edge lifecycle state.
 
-The Step 4 GitHub Actions run for commit f740527f673f063f4acab4d6175f6bb7da38d6de was still queued/in progress when this note was written. No CI pass is claimed.
+Step 4 CI results and unresolved repository-wide checks are recorded below. No full-green CI claim is made.
+## Step 4 — GitHub Actions evidence and remaining failures
+
+Checked master head: 9c3679936a85cd75965e21ef8c92c8a45a80042f.
+
+Successful checks on that head:
+- Qoin Axum-Drogon MongoDB integration, run 50873426039: success. Axum and Drogon built, and the gateway/MongoDB strategy-persistence/event-flow verification passed.
+- Qoin container build, run 50873426025: success. Axum and Drogon images built and the private service stack smoke test passed.
+- Qoin Drogon gateway, run 50873426023: success.
+- Verify retired terminal references are absent, run 50873426009: success.
+- Qoin live workspace web, React Native typecheck and Drogon gateway jobs passed. Web build and Mechanics network/flow/chart regression checks passed.
+
+Timing-specific Rust tests passed in Qoin engine checks, run 50873426134, job 157025965104:
+- test adaptive_mechanics::tests::adaptive_readiness_uses_completed_evidence_not_a_wall_clock_warmup ... ok
+- test edge_lifecycle::tests::data_gap_preserves_edge_evidence_and_discounts_confidence ... ok
+- test backtest_sessions::checkpoint_result_tests::resumed_full_prefix_replay_preserves_same_schema_evidence ... ok
+- test backtest_sessions::checkpoint_result_tests::resumed_full_prefix_replay_preserves_edge_identity_and_gap_discount ... ok
+- test backtest_sessions::checkpoint_result_tests::resumed_full_prefix_replay_allows_a_new_generation_after_terminal_edge ... ok
+- test backtest_sessions::checkpoint_result_tests::resumed_full_prefix_replay_rejects_discarded_edge_state ... ok
+
+The same engine test run is not green: exact summary line was `test result: FAILED. 643 passed; 13 failed; 6 ignored; 0 measured; 0 filtered out; finished in 1.07s`. The 13 failing tests are outside this timing change and cover execution/broker contracts that must not be weakened:
+- backtest_execution::provider_execution_tests::binance_coinm_shared_simulator_known_fill_fee_and_coin_margin_stop_out
+- backtest_execution::provider_execution_tests::binance_usdm_shared_simulator_known_fill_fee_and_stop_out
+- backtest_execution::provider_execution_tests::inverse_contract_notional_is_face_value_divided_by_price_in_settlement_coin
+- backtest_execution::provider_execution_tests::inverse_contract_round_trip_realizes_pnl_in_settlement_currency
+- backtest_execution::provider_execution_tests::long_only_profile_cannot_reverse_position_after_a_partial_entry
+- backtest_execution::provider_execution_tests::stop_out_liquidation_uses_adverse_tick_rounded_price
+- binance_coinm_contract::tests::inverse_pnl_is_not_linear_quote_currency_pnl
+- broker_catalogue::tests::directory_exposes_multi_market_scope_without_false_readiness
+- broker_contract::tests::broker_calculated_margin_shortfall_blocks_the_whole_selected_set
+- broker_contract::tests::portfolio_risk_rejects_stale_quotes_and_unsupported_requested_protection
+- broker_mock::tests::two_neutral_accounts_on_different_mock_providers_receive_their_own_orders
+- execution_lifecycle::tests::late_execution_after_rejection_preserves_terminal_remainder_status
+- forex_routing::tests::unhealthy_or_mismatched_accounts_are_rejected
+
+Representative exact failures include `invalid execution instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms`, `assertion failed: result.stopped_out`, inverse PnL `left: 0.250000` versus `right: 0.025`, `Unsupported("mock opening orders require an attached protective stop")`, `InvalidTransition`, and `assertion failed: !account_snapshot_eligible(&disabled, "test-fx", "account-1")`. No risk gate, broker validation, sizing, exposure, protection, authorization, kill-switch or reconciliation behavior was changed to make these tests pass.
+
+Rust lint remains a repository-wide blocker. In Qoin live workspace checks, run 50873426102, job 157025973402, `Check Rust workspace` succeeded, `Lint Rust workspace` failed and `Test Rust workspace` was skipped. The exact terminal lines were `error: could not compile qoin-flow-engine (bin "qoin-flow-engine" test) due to 252 previous errors` and `##[error]Process completed with exit code 101.` Clippy promotes existing warnings to errors across the Rust workspace; representative diagnostics point to adaptive_learning.rs:10:4 (unused legacy helper), state_paced.rs:143:5 (private interface on rolling_state), and handlers/mod.rs:9766:9 (field assignment after Default initialization). No lint suppression was added.
+
+Qoin React Native, run 50873425993, job 157025964933: shared-core typecheck, React Native typecheck, Android bundle and lockfile verification succeeded. The separate native Android job failed at `Verify generated SDK 51 Gradle baseline` on the first command `grep -q 'gradle-8.6-all.zip' gradle/wrapper/gradle-wrapper.properties`; the exact terminal line was `##[error]Process completed with exit code 1.` `Compile native Android debug APK` was skipped. This is recorded as an existing SDK-baseline mismatch; no unrelated Android version change was made.
+
+The Axum-Drogon integration initially exposed the retired `/internal/backtest/walk-forward` route as HTTP 415 rather than the expected 404. The legacy Rust routes and Drogon proxies were removed in commits f2aee8bf333b8a38e737e0572da5a2e090e671a1 and 9c3679936a85cd75965e21ef8c92c8a45a80042f. The provider-neutral `/internal/backtest/run` route remains; the integration workflow then passed.
+
+Qoin production smoke verification, run 50873425997, was still in progress when this record was committed. It is not counted as passed.
