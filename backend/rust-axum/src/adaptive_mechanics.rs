@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_ADAPTIVE_VARIABLES: usize = 128;
 pub const ADAPTIVE_WINDOW_DURATION_MS: i64 = 5 * 60 * 1_000;
+/// Bounded history of derived relationship estimates; a count cap, not a time window.
+pub const MAX_RECENT_RELATIONSHIP_SNAPSHOTS: usize = 16;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InstrumentFeatureMetadata {
@@ -106,6 +108,53 @@ impl Default for AdaptiveTemporalEstimate {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum EvidenceReadinessReason {
+    InsufficientObservations,
+    RelationshipUncertaintyTooHigh,
+    UnstableRelationship,
+    InsufficientFeatureCoverage,
+    StaleData,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PairwiseRelationshipEvidence {
+    pub left_variable: String,
+    pub right_variable: String,
+    pub observations: u64,
+    pub correlation: f64,
+    pub uncertainty: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EvidenceReadiness {
+    pub independent_observations: u64,
+    pub pairwise_relationships: Vec<PairwiseRelationshipEvidence>,
+    pub maximum_pairwise_uncertainty: f64,
+    pub relationship_stability: f64,
+    pub stability_observations: u64,
+    pub feature_coverage: f64,
+    pub data_fresh: bool,
+    pub ready: bool,
+    pub reasons: Vec<EvidenceReadinessReason>,
+}
+impl Default for EvidenceReadiness {
+    fn default() -> Self {
+        Self {
+            independent_observations: 0,
+            pairwise_relationships: Vec::new(),
+            maximum_pairwise_uncertainty: 1.0,
+            relationship_stability: 0.0,
+            stability_observations: 0,
+            feature_coverage: 0.0,
+            data_fresh: false,
+            ready: false,
+            reasons: vec![EvidenceReadinessReason::InsufficientObservations],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveMechanicsDecision {
     pub instrument_id: String,
     pub venue_id: String,
@@ -130,6 +179,8 @@ pub struct AdaptiveMechanicsDecision {
     #[serde(default)]
     pub warmup_complete: bool,
     #[serde(default)]
+    pub evidence_readiness: EvidenceReadiness,
+    #[serde(default)]
     pub temporal: AdaptiveTemporalEstimate,
 }
 
@@ -148,6 +199,14 @@ pub struct AdaptiveMechanicsConfig {
     pub live_weight: f64,
     /// Legacy compatibility field; adaptive readiness is evidence-driven.
     pub learning_only_ms: i64,
+    /// Maximum 95% Fisher-z confidence half-width for each pairwise correlation.
+    pub maximum_relationship_uncertainty: f64,
+    /// Minimum convergence across recent completed relationship snapshots.
+    pub minimum_relationship_stability: f64,
+    /// Minimum count of independent completed observations required for readiness.
+    pub minimum_independent_observations: u64,
+    /// Minimum count of recent completed snapshots used to assess stability.
+    pub minimum_stability_observations: usize,
 }
 
 impl Default for AdaptiveMechanicsConfig {
@@ -162,6 +221,10 @@ impl Default for AdaptiveMechanicsConfig {
             learned_weight: 0.20,
             live_weight: 0.80,
             learning_only_ms: 0,
+            maximum_relationship_uncertainty: 0.5,
+            minimum_relationship_stability: 0.7,
+            minimum_independent_observations: 8,
+            minimum_stability_observations: 4,
         }
     }
 }
@@ -290,6 +353,13 @@ impl Default for TemporalCalibrationState {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RecentRelationshipSnapshot {
+    pub event_time_cutoff_ms: i64,
+    pub correlations: Vec<f64>,
+    pub pair_counts: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveRelationshipState {
     pub schema_fingerprint: String,
     pub variable_keys: Vec<String>,
@@ -300,6 +370,9 @@ pub struct AdaptiveRelationshipState {
     /// Row-major pairwise co-moment matrix; only jointly observed pairs advance.
     pub co_moment: Vec<f64>,
     pub pair_counts: Vec<u64>,
+    /// Derived pairwise relationship estimates from recent completed, non-overlapping windows.
+    #[serde(default)]
+    pub recent_relationships: Vec<RecentRelationshipSnapshot>,
     pub first_window_start_ms: Option<i64>,
     pub last_window_end_ms: Option<i64>,
     /// Causal instrument-local calibration from terminal edge observations.
@@ -319,6 +392,7 @@ impl AdaptiveRelationshipState {
             pair_means_right: vec![0.0; n * n],
             co_moment: vec![0.0; n * n],
             pair_counts: vec![0; n * n],
+            recent_relationships: Vec::new(),
             first_window_start_ms: None,
             last_window_end_ms: None,
             temporal_calibration: TemporalCalibrationState::default(),
@@ -338,7 +412,9 @@ impl AdaptiveRelationshipState {
         {
             return Err(AdaptiveMechanicsError::InvalidSnapshot);
         }
-        if self.last_window_end_ms.is_some_and(|last| snapshot.event_time_cutoff_ms <= last) {
+        if self.last_window_end_ms.is_some_and(|last| {
+            snapshot.event_time_cutoff_ms <= last || snapshot.window_start_ms < last
+        }) {
             return Err(AdaptiveMechanicsError::OutOfOrderWindow);
         }
         let values = ordered_values(schema, snapshot);
@@ -372,6 +448,15 @@ impl AdaptiveRelationshipState {
         self.observations = self.observations.saturating_add(1);
         self.first_window_start_ms.get_or_insert(snapshot.window_start_ms);
         self.last_window_end_ms = Some(snapshot.event_time_cutoff_ms);
+        let correlations = self.correlation_matrix().into_iter().flatten().collect();
+        self.recent_relationships.push(RecentRelationshipSnapshot {
+            event_time_cutoff_ms: snapshot.event_time_cutoff_ms,
+            correlations,
+            pair_counts: self.pair_counts.clone(),
+        });
+        if self.recent_relationships.len() > MAX_RECENT_RELATIONSHIP_SNAPSHOTS {
+            self.recent_relationships.remove(0);
+        }
         Ok(())
     }
 
@@ -521,6 +606,20 @@ impl AdaptiveRelationshipState {
         if state.schema_fingerprint != schema.schema_fingerprint || state.variable_keys != keys
             || state.pair_means_left.len() != n*n || state.pair_means_right.len() != n*n
             || state.co_moment.len() != n*n || state.pair_counts.len() != n*n
+            || state.recent_relationships.len() > MAX_RECENT_RELATIONSHIP_SNAPSHOTS
+            || state.recent_relationships.iter().any(|recent| {
+                recent.event_time_cutoff_ms <= 0
+                    || recent.correlations.len() != n*n
+                    || recent.pair_counts.len() != n*n
+                    || recent.correlations.iter().any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
+                    || recent.pair_counts.iter().any(|count| *count > state.observations)
+            })
+            || state.recent_relationships.windows(2).any(|pair| {
+                pair[1].event_time_cutoff_ms <= pair[0].event_time_cutoff_ms
+            })
+            || state.recent_relationships.last().is_some_and(|recent| {
+                state.last_window_end_ms != Some(recent.event_time_cutoff_ms)
+            })
             || state.pair_means_left.iter().chain(&state.pair_means_right).chain(&state.co_moment)
                 .any(|value| !value.is_finite())
             || state.pair_means_left.iter().chain(&state.pair_means_right)
@@ -621,6 +720,144 @@ fn softmax(values: &[f64]) -> Vec<f64> {
     let sum = exps.iter().sum::<f64>();
     if !sum.is_finite() || sum <= 0.0 { return vec![1.0 / values.len() as f64; values.len()]; }
     exps.into_iter().map(|value| value / sum).collect()
+}
+
+
+fn pairwise_uncertainty(
+    relationships: &AdaptiveRelationshipState,
+    left: usize,
+    right: usize,
+) -> f64 {
+    let n = relationships.variable_keys.len();
+    let index = left * n + right;
+    let count = relationships.pair_counts.get(index).copied().unwrap_or(0);
+    if count <= 3 {
+        return 1.0;
+    }
+    let left_count = relationships.pair_counts.get(left * n + left).copied().unwrap_or(0);
+    let right_count = relationships.pair_counts.get(right * n + right).copied().unwrap_or(0);
+    if left_count <= 1 || right_count <= 1 {
+        return 1.0;
+    }
+    let covariance = relationships.co_moment.get(index).copied().unwrap_or(0.0)
+        / (count - 1) as f64;
+    let left_variance = relationships.co_moment.get(left * n + left).copied().unwrap_or(0.0)
+        / (left_count - 1) as f64;
+    let right_variance = relationships.co_moment.get(right * n + right).copied().unwrap_or(0.0)
+        / (right_count - 1) as f64;
+    let denominator = (left_variance.max(0.0) * right_variance.max(0.0)).sqrt();
+    if !denominator.is_finite() || denominator <= f64::EPSILON || !covariance.is_finite() {
+        return 1.0;
+    }
+    // Fisher-z standard error with a two-sided 95% confidence half-width,
+    // mapped back to correlation space. This is statistical uncertainty,
+    // not a time or elapsed-duration threshold.
+    (1.96 / ((count - 3) as f64).sqrt()).tanh().clamp(0.0, 1.0)
+}
+
+fn recent_relationship_stability(
+    relationships: &AdaptiveRelationshipState,
+    minimum_observations: usize,
+) -> (f64, u64) {
+    let available = relationships.recent_relationships.len();
+    let required = minimum_observations.min(MAX_RECENT_RELATIONSHIP_SNAPSHOTS);
+    if available < required || required < 2 {
+        return (0.0, available as u64);
+    }
+    let recent = &relationships.recent_relationships[available - required..];
+    let n = relationships.variable_keys.len();
+    let mut total_change = 0.0;
+    let mut comparisons = 0_u64;
+    for adjacent in recent.windows(2) {
+        for left in 0..n {
+            for right in (left + 1)..n {
+                let index = left * n + right;
+                if adjacent[0].pair_counts[index] < 2 || adjacent[1].pair_counts[index] < 2 {
+                    continue;
+                }
+                total_change += (adjacent[1].correlations[index] - adjacent[0].correlations[index]).abs() / 2.0;
+                comparisons = comparisons.saturating_add(1);
+            }
+        }
+    }
+    let stability = if comparisons == 0 {
+        0.0
+    } else {
+        (1.0 - total_change / comparisons as f64).clamp(0.0, 1.0)
+    };
+    (stability, available as u64)
+}
+
+pub fn compute_evidence_readiness(
+    schema: &AdaptiveVariableSchema,
+    relationships: &AdaptiveRelationshipState,
+    snapshot: &AdaptiveWindowSnapshot,
+    coverage: f64,
+    config: &AdaptiveMechanicsConfig,
+) -> EvidenceReadiness {
+    let correlations = relationships.correlation_matrix();
+    let n = schema.variables.len();
+    let mut pairwise_relationships = Vec::new();
+    let mut maximum_pairwise_uncertainty: f64 = 0.0;
+    for left in 0..n {
+        for right in (left + 1)..n {
+            let index = left * n + right;
+            let observations = relationships.pair_counts.get(index).copied().unwrap_or(0);
+            let uncertainty = pairwise_uncertainty(relationships, left, right);
+            maximum_pairwise_uncertainty = maximum_pairwise_uncertainty.max(uncertainty);
+            pairwise_relationships.push(PairwiseRelationshipEvidence {
+                left_variable: schema.variables[left].key.clone(),
+                right_variable: schema.variables[right].key.clone(),
+                observations,
+                correlation: correlations.get(left).and_then(|row| row.get(right)).copied().unwrap_or(0.0),
+                uncertainty,
+            });
+        }
+    }
+    if pairwise_relationships.is_empty() {
+        maximum_pairwise_uncertainty = 1.0;
+    }
+    let (relationship_stability, stability_observations) =
+        recent_relationship_stability(relationships, config.minimum_stability_observations);
+    let data_fresh = snapshot.spread_age_ms
+        .is_some_and(|age| age <= config.maximum_spread_age_ms)
+        && snapshot.variables.iter()
+            .filter(|item| item.value.is_some() && item.quality > 0.0)
+            .all(|item| snapshot.event_time_cutoff_ms.saturating_sub(item.event_time_ms)
+                <= config.maximum_spread_age_ms);
+    let insufficient_pair_observations = pairwise_relationships.is_empty()
+        || pairwise_relationships.iter().any(|pair| pair.observations < config.minimum_independent_observations);
+    let mut reasons = Vec::new();
+    if relationships.observations < config.minimum_independent_observations
+        || insufficient_pair_observations
+    {
+        reasons.push(EvidenceReadinessReason::InsufficientObservations);
+    }
+    if maximum_pairwise_uncertainty > config.maximum_relationship_uncertainty {
+        reasons.push(EvidenceReadinessReason::RelationshipUncertaintyTooHigh);
+    }
+    if stability_observations < config.minimum_stability_observations as u64
+        || relationship_stability < config.minimum_relationship_stability
+    {
+        reasons.push(EvidenceReadinessReason::UnstableRelationship);
+    }
+    if coverage < config.minimum_coverage {
+        reasons.push(EvidenceReadinessReason::InsufficientFeatureCoverage);
+    }
+    if !data_fresh {
+        reasons.push(EvidenceReadinessReason::StaleData);
+    }
+    EvidenceReadiness {
+        independent_observations: relationships.observations,
+        pairwise_relationships,
+        maximum_pairwise_uncertainty,
+        relationship_stability,
+        stability_observations,
+        feature_coverage: coverage,
+        data_fresh,
+        ready: reasons.is_empty(),
+        reasons,
+    }
 }
 
 fn estimate_adaptive_temporal(
@@ -750,6 +987,12 @@ pub fn evaluate_adaptive_snapshot(
         || config.live_weight < 0.0
         || (config.learned_weight + config.live_weight - 1.0).abs() > 1e-9
         || config.learning_only_ms < 0
+        || !config.maximum_relationship_uncertainty.is_finite()
+        || !(0.0..=1.0).contains(&config.maximum_relationship_uncertainty)
+        || !config.minimum_relationship_stability.is_finite()
+        || !(0.0..=1.0).contains(&config.minimum_relationship_stability)
+        || config.minimum_independent_observations == 0
+        || !(2..=MAX_RECENT_RELATIONSHIP_SNAPSHOTS).contains(&config.minimum_stability_observations)
     {
         return Err(AdaptiveMechanicsError::InvalidSnapshot);
     }
@@ -817,7 +1060,10 @@ pub fn evaluate_adaptive_snapshot(
     let score = directional_contributions.iter().sum::<f64>().clamp(-1.0, 1.0);
     let spread_ok = snapshot.spread_bps.is_some_and(|value| value <= config.maximum_spread_bps)
         && snapshot.spread_age_ms.is_some_and(|age| age <= config.maximum_spread_age_ms);
-    // Readiness is based on completed relationship evidence, not elapsed wall-clock time.
+    // Both live Mechanics and provider-backed backtests call this pure function
+    // before the current completed window is learned, preserving causal parity.
+    let evidence_readiness = compute_evidence_readiness(schema, relationships, snapshot, coverage, config);
+    // Temporal calibration remains a separate descriptive horizon estimate.
     let temporal = estimate_adaptive_temporal(schema, relationships, snapshot, coverage, score, config);
     let warmup_complete = relationships.observations >= 2;
     let (action, reason) = if n == 0 {
@@ -858,6 +1104,7 @@ pub fn evaluate_adaptive_snapshot(
         action: action.to_owned(),
         reason: reason.to_owned(),
         warmup_complete,
+        evidence_readiness,
         temporal,
     })
 }
