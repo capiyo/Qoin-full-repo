@@ -2794,6 +2794,7 @@ mod tests {
                 "attention": [[0.5, 0.5], [0.4, 0.6]],
                 "decision_vector": [0.7, 0.0]
             })),
+            evidence_readiness: EvidenceReadiness::default(),
             risk_results: serde_json::json!({"passed": false}),
             order_id: None,
             position_id: None,
