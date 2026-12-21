@@ -66,6 +66,9 @@ pub(crate) async fn start(
             "error":"The total of saved learning phase durations must be between 1 and 720 minutes."
         })));
     }
+    // These elapsed checkpoints only schedule cumulative historical-prefix replay
+    // and progress/report snapshots. They never grant readiness or execution eligibility;
+    // every replayed decision is gated by the shared evidence-readiness evaluator.
     let phase_durations_ms = phase_durations_minutes.iter().map(|minutes| minutes * 60 * 1_000).collect::<Vec<_>>();
     let duration_ms = duration_minutes * 60 * 1_000;
     let checkpoint_count = phase_durations_ms.len() as i64;
