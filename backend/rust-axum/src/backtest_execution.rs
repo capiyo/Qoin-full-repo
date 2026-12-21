@@ -706,7 +706,7 @@ mod provider_execution_tests {
     #[test]
     fn inverse_contract_notional_is_face_value_divided_by_price_in_settlement_coin() {
         let spec=InstrumentSpec{instrument_id:"BTCUSD_PERP".into(),broker_id:"binance_coinm".into(),venue_id:"binance_coinm".into(),
-         broker_symbol:"BTCUSD_PERP".into(),asset_class:AssetClass::Derivative,base_currency:Some("BTC".into()),
+         broker_symbol:"BTCUSD_PERP".into(),asset_class:AssetClass::Crypto,base_currency:Some("BTC".into()),
          quote_currency:"USD".into(),settlement_currency:"BTC".into(),quantity_unit:QuantityUnit::Contracts,
          contract_multiplier:Decimal::from(100),tick_size:Decimal::ONE,quantity_step:Decimal::ONE,
          minimum_quantity:Decimal::ONE,minimum_notional:None,price_currency_to_account_rate:Decimal::ONE,conversion_rate_observed_at_ms:1};
