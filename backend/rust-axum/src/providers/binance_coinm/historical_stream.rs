@@ -553,7 +553,6 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         data_mode: BacktestDataMode::TradeLevel,
         range_start_ms: Some(request.from_ms),
         range_end_ms: Some(request.to_ms),
-        warmup_restart_after_gap_ms: None,
     };
     let captured_events = crate::state_paced_backtest::new_captured_event_buffer();
     let first_stream = match BinanceCoinMHistoricalStream::new(
