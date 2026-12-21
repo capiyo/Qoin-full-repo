@@ -465,6 +465,8 @@ mod tests {
         assert_eq!(replacement.supersedes_edge_id.as_deref(), Some(previous.edge_id.as_str()));
         assert_eq!(replacement.maturity, 0.0);
         assert!(replacement.scales.iter().all(|scale| scale.observations == 0));
+        assert!(replacement.validate_checkpoint("EURUSD", "venue", "new-schema").is_ok());
+        assert!(replacement.validate_checkpoint("EURUSD", "venue", "schema").is_err());
     }
 
     #[test]
