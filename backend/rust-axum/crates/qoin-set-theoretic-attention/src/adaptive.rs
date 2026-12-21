@@ -1455,10 +1455,12 @@ mod tests {
 
     #[test]
     fn learned_relationship_weights_are_batch_trained_and_composed() {
-        let mut config = AdaptiveConfig::default();
-        config.offline_training_mode = true;
-        config.min_outcome_batch = 2;
-        config.drift_guard = 1.0;
+        let config = AdaptiveConfig {
+            offline_training_mode: true,
+            min_outcome_batch: 2,
+            drift_guard: 1.0,
+            ..AdaptiveConfig::default()
+        };
         let first = vector(1_000, &[
             (MarketFeature::OrderFlowImbalance, 0.5),
             (MarketFeature::RealizedVolatility, 0.2),
@@ -1546,10 +1548,12 @@ mod tests {
 
     #[test]
     fn one_future_trade_cannot_update_multiple_batches() {
-        let mut config = AdaptiveConfig::default();
-        config.offline_training_mode = true;
-        config.min_outcome_batch = 2;
-        config.drift_guard = 1.0;
+        let config = AdaptiveConfig {
+            offline_training_mode: true,
+            min_outcome_batch: 2,
+            drift_guard: 1.0,
+            ..AdaptiveConfig::default()
+        };
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
         state.record_decision("one", 1_000, 100.0, &config).unwrap();
