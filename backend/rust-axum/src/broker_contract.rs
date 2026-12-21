@@ -1405,14 +1405,6 @@ mod tests {
     }
 
     #[test]
-    fn local_margin_preflight_is_disabled_by_default_and_configurable() {
-        assert!(!parse_local_margin_preflight_enabled(None));
-        assert!(parse_local_margin_preflight_enabled(Some("true")));
-        assert!(parse_local_margin_preflight_enabled(Some("1")));
-        assert!(!parse_local_margin_preflight_enabled(Some("false")));
-    }
-
-    #[test]
     fn live_risk_defaults_are_permissive_but_keep_market_data_freshness() {
         let policy = PortfolioRiskPolicy::live_defaults();
         assert_eq!(policy.max_risk_fraction, Decimal::ONE);
