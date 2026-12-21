@@ -337,7 +337,7 @@ mod tests {
             Some(now_ms() - (cycle.config.session_minutes as i64 * 60_000) - 1);
         assert_eq!(cycle.snapshot().phase, "completed");
         let mut next = CycleConfig::default();
-        next.observation_minutes = 10;
+        next.minimum_observations = 10;
         cycle.configure(next).unwrap();
         assert_eq!(cycle.snapshot().phase, "idle");
         assert!(!cycle.snapshot().active);
