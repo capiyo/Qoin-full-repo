@@ -372,6 +372,69 @@ fn validate_replayed_checkpoint_continuity(
     {
         return Err("replayed learner checkpoint discarded prior same-schema evidence".to_owned());
     }
+
+    // Edge lifecycle is part of the learned state, not disposable presentation
+    // metadata. A same-schema replay must retain the active edge generation or
+    // explicitly supersede it with a later generation.
+    let previous_edge = previous.get("edge_lifecycle").filter(|value| !value.is_null());
+    let current_edge = current.get("edge_lifecycle").filter(|value| !value.is_null());
+    match (previous_edge, current_edge) {
+        (Some(_), None) => {
+            return Err("replayed learner checkpoint discarded prior edge lifecycle state".to_owned());
+        }
+        (Some(before), Some(after)) => {
+            let previous_id = before.get("edge_id").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| "previous edge checkpoint has no identity".to_owned())?;
+            let current_id = after.get("edge_id").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| "replayed edge checkpoint has no identity".to_owned())?;
+            let previous_generation = before.get("generation").and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| "previous edge checkpoint has no generation".to_owned())?;
+            let current_generation = after.get("generation").and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| "replayed edge checkpoint has no generation".to_owned())?;
+            let previous_event = before.get("last_event_time_ms").and_then(serde_json::Value::as_i64)
+                .ok_or_else(|| "previous edge checkpoint has no event time".to_owned())?;
+            let current_event = after.get("last_event_time_ms").and_then(serde_json::Value::as_i64)
+                .ok_or_else(|| "replayed edge checkpoint has no event time".to_owned())?;
+            if current_event < previous_event {
+                return Err("replayed edge checkpoint moved backwards in event time".to_owned());
+            }
+            if previous_id == current_id {
+                if previous_generation != current_generation {
+                    return Err("replayed edge checkpoint changed generation without changing identity".to_owned());
+                }
+                let previous_scales = before.get("scales").and_then(serde_json::Value::as_array)
+                    .ok_or_else(|| "previous edge checkpoint has no scale learners".to_owned())?;
+                let current_scales = after.get("scales").and_then(serde_json::Value::as_array)
+                    .ok_or_else(|| "replayed edge checkpoint has no scale learners".to_owned())?;
+                if previous_scales.len() != current_scales.len() {
+                    return Err("replayed edge checkpoint changed scale learner dimensions".to_owned());
+                }
+                for old_scale in previous_scales {
+                    let name = old_scale.get("name").and_then(serde_json::Value::as_str)
+                        .ok_or_else(|| "previous edge scale has no name".to_owned())?;
+                    let new_scale = current_scales.iter().find(|scale|
+                        scale.get("name").and_then(serde_json::Value::as_str) == Some(name))
+                        .ok_or_else(|| "replayed edge checkpoint lost a scale learner".to_owned())?;
+                    let old_observations = old_scale.get("observations").and_then(serde_json::Value::as_u64)
+                        .ok_or_else(|| "previous edge scale has no observation count".to_owned())?;
+                    let new_observations = new_scale.get("observations").and_then(serde_json::Value::as_u64)
+                        .ok_or_else(|| "replayed edge scale has no observation count".to_owned())?;
+                    let old_gap_discount = old_scale.get("gap_confidence_multiplier").and_then(serde_json::Value::as_f64)
+                        .unwrap_or(1.0);
+                    let new_gap_discount = new_scale.get("gap_confidence_multiplier").and_then(serde_json::Value::as_f64)
+                        .unwrap_or(1.0);
+                    if new_observations < old_observations || new_gap_discount > old_gap_discount {
+                        return Err("replayed edge checkpoint discarded scale evidence or restored gap confidence".to_owned());
+                    }
+                }
+            } else if current_generation <= previous_generation
+                || after.get("supersedes_edge_id").and_then(serde_json::Value::as_str) != Some(previous_id)
+            {
+                return Err("replayed edge checkpoint replaced an edge without a later superseding generation".to_owned());
+            }
+        }
+        (None, _) => {}
+    }
     Ok(true)
 }
 
@@ -1067,7 +1130,8 @@ mod checkpoint_result_tests {
                 "pair_means_right":[0.2],
                 "co_moment":[1.0],
                 "learned_relationship_weights":[[1.0]],
-                "latest_attention_weights":[[1.0]]
+                "latest_attention_weights":[[1.0]],
+                "edge_lifecycle":null
             },
             "execution":{
                 "mode":"simulated_only",
@@ -1090,6 +1154,42 @@ mod checkpoint_result_tests {
         current["pair_counts"] = json!([12]);
         assert_eq!(validate_replayed_checkpoint_continuity(&previous, &current), Ok(true));
         current["observations"] = json!(7);
+        assert!(validate_replayed_checkpoint_continuity(&previous, &current).is_err());
+    }
+
+    #[test]
+    fn resumed_full_prefix_replay_preserves_edge_identity_and_gap_discount() {
+        let previous = json!({
+            "schema_fingerprint":"fixture-schema",
+            "variable_keys":["flow"],
+            "observations":8,
+            "pair_counts":[8],
+            "edge_lifecycle":{
+                "edge_id":"edge-1","generation":1,"last_event_time_ms":300000,
+                "scales":[{"name":"short","observations":4,"gap_confidence_multiplier":0.5}]
+            }
+        });
+        let mut current = previous.clone();
+        current["observations"] = json!(12);
+        current["pair_counts"] = json!([12]);
+        current["edge_lifecycle"]["last_event_time_ms"] = json!(900000);
+        current["edge_lifecycle"]["scales"][0]["observations"] = json!(6);
+        assert_eq!(validate_replayed_checkpoint_continuity(&previous, &current), Ok(true));
+        current["edge_lifecycle"]["scales"][0]["gap_confidence_multiplier"] = json!(1.0);
+        assert!(validate_replayed_checkpoint_continuity(&previous, &current).is_err());
+    }
+
+    #[test]
+    fn resumed_full_prefix_replay_rejects_discarded_edge_state() {
+        let mut previous = valid_result()["adaptive_learning_snapshot"].clone();
+        previous["edge_lifecycle"] = json!({
+            "edge_id":"edge-1","generation":1,"last_event_time_ms":300000,
+            "scales":[{"name":"short","observations":4,"gap_confidence_multiplier":1.0}]
+        });
+        let mut current = previous.clone();
+        current["observations"] = json!(12);
+        current["pair_counts"] = json!([12]);
+        current["edge_lifecycle"] = serde_json::Value::Null;
         assert!(validate_replayed_checkpoint_continuity(&previous, &current).is_err());
     }
 
