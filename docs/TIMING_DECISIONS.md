@@ -166,3 +166,40 @@ The current branch head before this ledger commit is `54db42dfe7ce8d8bcda1a3eec5
 - `Qoin engine checks`: in progress compiling/running Rust tests.
 - Broker integration, Axum–Drogon integration, container build, live workspace checks: in progress or queued.
 No pass is claimed for any in-progress workflow. Re-fetch master and inspect the new run results after this ledger commit before proceeding.
+
+## Step 2 CI correction — edge decision fixture
+
+The first compile on commit `54db42dfe7ce8d8bcda1a3eec5d83c4af11f4b92` found one integration fixture not updated for the new decision field:
+
+```text
+error[E0063]: missing field `evidence_readiness` in initializer of `AdaptiveMechanicsDecision`
+--> backend/rust-axum/src/edge_lifecycle.rs:381:24
+```
+
+Fixed in code commit `65db233904b2579f699fc395206127b3ac747a4e` by initializing the fixture's readiness value with `EvidenceReadiness::default()`. The compile/integration workflows for this corrected HEAD were queued or in progress at the next inspection; verification is not yet claimed.
+
+The same Rust workspace run on `54db42d` then failed Clippy with a repository-wide lint backlog unrelated to the new readiness implementation. The job reported:
+
+```text
+error: could not compile `qoin-flow-engine` (bin "qoin-flow-engine") due to 366 previous errors
+error: could not compile `qoin-flow-engine` (bin "qoin-flow-engine" test) due to 28 previous errors
+##[error]Process completed with exit code 101.
+```
+
+Examples in that log include:
+```text
+backend/rust-axum/src/handlers/mod.rs:5150:29: needless_borrow
+backend/rust-axum/src/handlers/mod.rs:6803:48: collapsible_str_replace
+backend/rust-axum/src/handlers/mod.rs:6866:57: collapsible_str_replace
+backend/rust-axum/src/handlers/mod.rs:7642:100: unnecessary_cast
+backend/rust-axum/src/handlers/mod.rs:8109:25: unnecessary_lazy_evaluations
+backend/rust-axum/src/handlers/mod.rs:8646:38: manual_clamp
+backend/rust-axum/src/handlers/mod.rs:8672:38: manual_div_ceil
+backend/rust-axum/src/routes/mod.rs:296:52: useless_conversion
+backend/rust-axum/src/routes/mod.rs:595:1: too_many_arguments
+backend/rust-axum/src/routes/mod.rs:835:12: bool_comparison
+```
+
+No Clippy diagnostics referenced `adaptive_mechanics.rs`; the sole hard compile error caused by the new field was the edge fixture above and is fixed. The broad pre-existing Clippy debt is not being silenced or mass-edited as an unrelated change. The exact remaining action is to address the existing repository-wide lint backlog or establish an owner-approved lint baseline separately; do not add blanket `allow` attributes or weaken CI.
+
+For corrected HEAD `65db233904b2579f699fc395206127b3ac747a4e`, the last observed Actions state was: vector-engine quality passed; retired-terminal-reference verification passed; React Native Android baseline failed again while mobile typecheck and canonical lockfile jobs passed; Rust workspace, engine, Broker integration, Axum–Drogon integration, container build and live workspace checks were still in progress. The React Native failure's generated version values remain absent from the log, so no safe dependency or workflow correction is established.
