@@ -14,6 +14,26 @@ fn evidence_readiness_from_adaptive_decision(
         .unwrap_or_default()
 }
 
+fn ensure_evidence_readiness_payload(payload: &mut serde_json::Value) {
+    let Some(object) = payload.as_object_mut() else { return };
+    let readiness = object.get("evidence_readiness")
+        .filter(|value| !value.is_null())
+        .cloned()
+        .or_else(|| object.get("vector_trace")
+            .and_then(|trace| trace.get("evidence_readiness"))
+            .filter(|value| !value.is_null())
+            .cloned())
+        .or_else(|| object.get("vector_trace")
+            .and_then(|trace| trace.get("adaptive_mechanics"))
+            .and_then(|adaptive| adaptive.get("evidence_readiness"))
+            .filter(|value| !value.is_null())
+            .cloned())
+        .unwrap_or_else(|| serde_json::to_value(
+            crate::adaptive_mechanics::EvidenceReadiness::default()
+        ).unwrap_or(serde_json::Value::Null));
+    object.insert("evidence_readiness".into(), readiness);
+}
+
 
 
 
@@ -1028,6 +1048,7 @@ fn state_paced_decision_payload(
     document.remove("_id");
     let mut payload = mongodb::bson::from_document::<serde_json::Value>(document)
         .map_err(|error| format!("state-paced decision decoding failed: {error}"))?;
+    ensure_evidence_readiness_payload(&mut payload);
     let object = payload.as_object_mut()
         .ok_or_else(|| "state-paced decision payload is not an object".to_owned())?;
 
@@ -7863,7 +7884,9 @@ pub(crate) async fn get_vector_history(State(s):State<AppState>,Query(q):Query<H
         return match s.state_paced_decisions.find_one(filter,Some(options)).await {
             Ok(Some(mut document))=>{
                 document.remove("_id");
-                (StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default()))
+                let mut value = mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default();
+                ensure_evidence_readiness_payload(&mut value);
+                (StatusCode::OK,Json(value))
             }
             Ok(None)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({
                 "error":"no state-paced decision exists at or before this timestamp",
@@ -7891,7 +7914,9 @@ pub(crate) async fn get_vector_history(State(s):State<AppState>,Query(q):Query<H
         match cursor.try_next().await {
             Ok(Some(mut document))=>{
                 document.remove("_id");
-                items.push(mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default());
+                let mut value = mongodb::bson::from_document::<serde_json::Value>(document).unwrap_or_default();
+                ensure_evidence_readiness_payload(&mut value);
+                items.push(value);
             }
             Ok(None)=>break,
             Err(error)=>{
