@@ -336,6 +336,45 @@ async fn run_provider(
     Ok(value)
 }
 
+/// Verify that full-prefix replay used to recover a backtest session preserves
+/// all prior learner evidence when the schema identity is unchanged. A changed
+/// fingerprint is an explicit cold-start boundary, never a blended checkpoint.
+fn validate_replayed_checkpoint_continuity(
+    previous: &serde_json::Value,
+    current: &serde_json::Value,
+) -> Result<bool, String> {
+    let previous_fingerprint = previous.get("schema_fingerprint")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "previous learner checkpoint has no schema fingerprint".to_owned())?;
+    let current_fingerprint = current.get("schema_fingerprint")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "replayed learner checkpoint has no schema fingerprint".to_owned())?;
+    if previous_fingerprint != current_fingerprint {
+        return Ok(false);
+    }
+    let previous_keys = previous.get("variable_keys").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "previous learner checkpoint has no variable keys".to_owned())?;
+    let current_keys = current.get("variable_keys").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "replayed learner checkpoint has no variable keys".to_owned())?;
+    let previous_observations = previous.get("observations").and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| "previous learner checkpoint has no observation count".to_owned())?;
+    let current_observations = current.get("observations").and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| "replayed learner checkpoint has no observation count".to_owned())?;
+    let previous_counts = previous.get("pair_counts").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "previous learner checkpoint has no pair counts".to_owned())?;
+    let current_counts = current.get("pair_counts").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "replayed learner checkpoint has no pair counts".to_owned())?;
+    if previous_keys != current_keys || current_observations < previous_observations
+        || previous_counts.len() != current_counts.len()
+        || previous_counts.iter().zip(current_counts).any(|(before, after)| {
+            before.as_u64().zip(after.as_u64()).is_none_or(|(before, after)| after < before)
+        })
+    {
+        return Err("replayed learner checkpoint discarded prior same-schema evidence".to_owned());
+    }
+    Ok(true)
+}
+
 /// Compare each independently persisted learner phase with the previous
 /// successful phase. Relationship matrices are never averaged or overwritten:
 /// every phase remains available for audit and walk-forward validation.
@@ -714,6 +753,31 @@ async fn run_session(
                     ).await;
                     return;
                 };
+                if let Some(previous_snapshot) = checkpoints.iter().rev()
+                    .filter(|item| item.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
+                    .find_map(|item| item.get("learning_snapshot").filter(|value| value.is_object()))
+                {
+                    match validate_replayed_checkpoint_continuity(previous_snapshot, snapshot) {
+                        Ok(true) => {}
+                        Ok(false) => tracing::warn!(session_id=%session_id, checkpoint,
+                            "backtest replay schema changed; starting a new schema-scoped learner"),
+                        Err(error) => {
+                            tracing::error!(error=%error, session_id=%session_id, checkpoint,
+                                "backtest replay failed to recover prior learner evidence");
+                            let _ = state.backtest_sessions.update_one(
+                                filter.clone(),
+                                doc! { "$set": {
+                                    "status":"failed",
+                                    "error":&error,
+                                    "active_owner_uid":mongodb::bson::Bson::Null,
+                                    "worker_lease_expires_at_ms":0_i64,
+                                    "updated_at_ms":completed_at
+                                } }, None
+                            ).await;
+                            return;
+                        }
+                    }
+                }
                 let phase_collection = state.database.collection::<Document>("backtest_phase_weights");
                 if let Err(error) = persist_phase_weight_snapshot_once(
                     &phase_collection, &owner_uid, &session_id, checkpoint, run_id, snapshot,
@@ -984,7 +1048,7 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
-    use super::{build_final_session_context, compare_phase_weight_snapshots, historical_provider_supported, phase_elapsed_ms, validate_checkpoint_result};
+    use super::{build_final_session_context, compare_phase_weight_snapshots, historical_provider_supported, phase_elapsed_ms, validate_checkpoint_result, validate_replayed_checkpoint_continuity};
     use serde_json::json;
 
     fn valid_result() -> serde_json::Value {
@@ -1016,6 +1080,27 @@ mod checkpoint_result_tests {
                 "max_drawdown_pct":0.5
             }
         })
+    }
+
+    #[test]
+    fn resumed_full_prefix_replay_preserves_same_schema_evidence() {
+        let previous = valid_result()["adaptive_learning_snapshot"].clone();
+        let mut current = previous.clone();
+        current["observations"] = json!(12);
+        current["pair_counts"] = json!([12]);
+        assert_eq!(validate_replayed_checkpoint_continuity(&previous, &current), Ok(true));
+        current["observations"] = json!(7);
+        assert!(validate_replayed_checkpoint_continuity(&previous, &current).is_err());
+    }
+
+    #[test]
+    fn changed_schema_fingerprint_is_an_explicit_backtest_cold_start() {
+        let previous = valid_result()["adaptive_learning_snapshot"].clone();
+        let mut current = previous.clone();
+        current["schema_fingerprint"] = json!("new-schema");
+        current["observations"] = json!(1);
+        current["pair_counts"] = json!([1]);
+        assert_eq!(validate_replayed_checkpoint_continuity(&previous, &current), Ok(false));
     }
 
     #[test]
