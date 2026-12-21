@@ -1470,24 +1470,17 @@ mod tests {
         assert!(!initial.temporal.decision_eligible);
         assert_eq!(initial.temporal.lifecycle_status, "DETECTED");
 
-        learner.observe_window(&schema, &snapshot).unwrap();
-        let mut second = snapshot.clone();
-        second.window_start_ms += ADAPTIVE_WINDOW_DURATION_MS;
-        second.event_time_cutoff_ms += ADAPTIVE_WINDOW_DURATION_MS;
-        for item in &mut second.variables {
-            item.event_time_ms += ADAPTIVE_WINDOW_DURATION_MS;
-            item.available_at_ms += ADAPTIVE_WINDOW_DURATION_MS;
+        let mut latest = snapshot.clone();
+        for _ in 0..8 {
+            learner.observe_window(&schema, &latest).unwrap();
+            latest.window_start_ms += ADAPTIVE_WINDOW_DURATION_MS;
+            latest.event_time_cutoff_ms += ADAPTIVE_WINDOW_DURATION_MS;
+            for item in &mut latest.variables {
+                item.event_time_ms += ADAPTIVE_WINDOW_DURATION_MS;
+                item.available_at_ms += ADAPTIVE_WINDOW_DURATION_MS;
+            }
         }
-        learner.observe_window(&schema, &second).unwrap();
-
-        let mut third = second.clone();
-        third.window_start_ms += ADAPTIVE_WINDOW_DURATION_MS;
-        third.event_time_cutoff_ms += ADAPTIVE_WINDOW_DURATION_MS;
-        for item in &mut third.variables {
-            item.event_time_ms += ADAPTIVE_WINDOW_DURATION_MS;
-            item.available_at_ms += ADAPTIVE_WINDOW_DURATION_MS;
-        }
-        let decision = evaluate_adaptive_snapshot(&schema, &learner, &third, &AdaptiveMechanicsConfig::default()).unwrap();
+        let decision = evaluate_adaptive_snapshot(&schema, &learner, &latest, &AdaptiveMechanicsConfig::default()).unwrap();
         assert!(decision.warmup_complete);
         assert!(decision.temporal.learning_horizon_windows > 0);
         assert!(decision.temporal.observation_horizon_windows > 0);
