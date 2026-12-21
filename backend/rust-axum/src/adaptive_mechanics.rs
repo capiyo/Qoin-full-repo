@@ -749,10 +749,14 @@ fn pairwise_uncertainty(
     if !denominator.is_finite() || denominator <= f64::EPSILON || !covariance.is_finite() {
         return 1.0;
     }
-    // Fisher-z standard error with a two-sided 95% confidence half-width,
-    // mapped back to correlation space. This is statistical uncertainty,
-    // not a time or elapsed-duration threshold.
-    (1.96 / ((count - 3) as f64).sqrt()).tanh().clamp(0.0, 1.0)
+    // Fisher-z 95% confidence interval mapped back to correlation space.
+    // This is statistical uncertainty, not a time or elapsed-duration threshold.
+    let correlation = (covariance / denominator).clamp(-0.999_999, 0.999_999);
+    let z = correlation.atanh();
+    let half_width = 1.96 / ((count - 3) as f64).sqrt();
+    let lower = (z - half_width).tanh();
+    let upper = (z + half_width).tanh();
+    (correlation - lower).abs().max((upper - correlation).abs()).clamp(0.0, 1.0)
 }
 
 fn recent_relationship_stability(
