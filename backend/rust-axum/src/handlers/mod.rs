@@ -4558,23 +4558,6 @@ pub(crate) async fn ingest(
                                             }
                                             let adaptive_states: Collection<Document> =
                                                 s.database.collection("adaptive_mechanics_runtime_states");
-                                            let runtime_state_index = mongodb::IndexModel::builder()
-                                                .keys(doc! {
-                                                    "instrument_id": 1_i32,
-                                                    "venue_id": 1_i32,
-                                                    "schema_fingerprint": 1_i32,
-                                                })
-                                                .options(mongodb::options::IndexOptions::builder().unique(true).build())
-                                                .build();
-                                            if let Err(error) = adaptive_states.create_index(runtime_state_index, None).await {
-                                                tracing::error!(error=%error, instrument_id=%definition.instrument_id,
-                                                    "adaptive runtime checkpoint identity index unavailable");
-                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                                    "error":"adaptive runtime checkpoint identity unavailable",
-                                                    "event_persisted":false,
-                                                    "decision_generated":false
-                                                })));
-                                            }
                                             let state_filter = doc! {
                                                 "instrument_id": &definition.instrument_id,
                                                 "venue_id": &definition.venue_id,
