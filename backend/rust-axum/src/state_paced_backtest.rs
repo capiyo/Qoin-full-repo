@@ -3178,4 +3178,3 @@ mod next_window_label_tests {
         assert_eq!(decisions[0].realized_next_window_direction, None);
     }
 }
-
