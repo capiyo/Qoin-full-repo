@@ -383,7 +383,7 @@ mod tests {
             availability:vec![true],coverage:1.0,attention:vec![vec![1.0]],learned_relationships:vec![vec![0.8]],
             attended_features:vec![score],directional_contributions:vec![score],learned_weighted_features:vec![Some(score)],
             live_weighted_features:vec![Some(score)],score,action:if score>=0.0{"buy"}else{"sell"}.into(),
-            reason:"fixture".into(),warmup_complete:true,temporal:AdaptiveTemporalEstimate{
+            reason:"fixture".into(),warmup_complete:true,evidence_readiness:crate::adaptive_mechanics::EvidenceReadiness::default(),temporal:AdaptiveTemporalEstimate{
                 relationship_stability:0.9,opportunity_maturity:0.7,edge_validity_horizon_windows:4,
                 temporal_confidence:0.8,decision_eligible:true,..AdaptiveTemporalEstimate::default()}};
         (snapshot,decision)
