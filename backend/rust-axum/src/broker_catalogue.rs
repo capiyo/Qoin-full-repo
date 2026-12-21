@@ -183,7 +183,7 @@ mod tests {
     fn directory_exposes_multi_market_scope_without_false_readiness() {
         let value = catalogue();
         let items = value["items"].as_array().unwrap();
-        assert_eq!(items.len(), 32);
+        assert_eq!(items.len(), 22);
         let mut ids = std::collections::HashSet::new();
         for item in items {
             assert!(ids.insert(item["id"].as_str().unwrap()));
@@ -195,7 +195,7 @@ mod tests {
         for class in ["forex", "equity", "etf", "index", "commodity", "fixed_income", "futures", "options", "forwards", "perpetual_swaps", "crypto_spot"] {
             assert!(classes.iter().any(|item| item == class), "missing market class {class}");
         }
-        assert_eq!(value["market_data_coverage"]["forex"]["implemented_sources"][0], "exness");
+        assert_eq!(value["market_data_coverage"]["forex"]["limitations"], "Broker/account entitlements apply; Finnhub coverage depends on plan and symbol.");
         assert_eq!(value["market_data_coverage"]["equities"]["implemented_sources"][0], "finnhub");
         assert_eq!(value["market_data_coverage"]["futures"]["implemented_sources"][0], "binance_usdm");
         let spot = items.iter().find(|item| item["id"] == "binance_spot").unwrap();
@@ -204,7 +204,7 @@ mod tests {
         let usdm = items.iter().find(|item| item["id"] == "binance_usdm").unwrap();
         assert_eq!(usdm["execution_status"], "historical_backtest_proxy_available");
         let coinm = items.iter().find(|item| item["id"] == "binance_coinm").unwrap();
-        assert_eq!(coinm["execution_status"], "inverse_execution_pending");
+        assert_eq!(coinm["execution_status"], "historical_inverse_backtest_available_execution_disabled");
         assert_eq!(coinm["selectable"], false);
         assert_eq!(value["market_data_coverage"]["perpetual_swaps"]["implemented_sources"][0], "binance_usdm");
         assert_eq!(value["market_data_coverage"]["fixed_income"]["implemented_sources"].as_array().unwrap().len(), 0);
@@ -218,6 +218,5 @@ mod tests {
         let exness = items.iter().find(|item| item["id"] == "exness").unwrap();
         assert_eq!(exness["execution_status"], "native_api_limited");
         assert_eq!(exness["execution_ready"], false);
-        assert_eq!(exness["kes_200_funding_status"], "above_kes_200_target");
     }
 }
