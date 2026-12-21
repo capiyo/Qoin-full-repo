@@ -3079,6 +3079,27 @@ mod next_window_label_tests {
         .unwrap()
     }
     #[test]
+    fn persisted_backtest_decisions_round_trip_evidence_readiness() {
+        let mut value = decision();
+        value.evidence_readiness = EvidenceReadiness {
+            independent_observations: 24,
+            pairwise_relationships: Vec::new(),
+            maximum_pairwise_uncertainty: 0.42,
+            relationship_stability: 0.91,
+            stability_observations: 8,
+            feature_coverage: 1.0,
+            data_fresh: true,
+            ready: true,
+            reasons: Vec::new(),
+        };
+        let encoded = serde_json::to_value(&value).unwrap();
+        assert_eq!(encoded["evidence_readiness"]["independent_observations"], 24);
+        assert_eq!(encoded["evidence_readiness"]["ready"], true);
+        let restored: StatePacedBacktestDecision = serde_json::from_value(encoded).unwrap();
+        assert_eq!(restored.evidence_readiness, value.evidence_readiness);
+    }
+
+    #[test]
     fn labels_only_the_immediately_following_completed_window() {
         let mut decisions = vec![decision()];
         let events = vec![
