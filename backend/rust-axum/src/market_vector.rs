@@ -271,7 +271,7 @@ mod tests {
             bid: None, ask: None, bid_size: None, ask_size: None,
             funding_rate: None, open_interest: None, liquidation_side: None,
         };
-        let state = SymbolState {
+        let mut state = SymbolState {
             venue: venue.into(),
             symbol: event.symbol.clone(),
             last_event_ts_ms: Some(timestamp),
