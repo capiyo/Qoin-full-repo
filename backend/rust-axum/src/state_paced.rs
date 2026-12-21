@@ -1418,10 +1418,15 @@ pub async fn save_session_checkpoint(
         .and_then(|document| document.get_i64("checkpoint_revision").ok()
             .or_else(|| document.get_i32("checkpoint_revision").ok().map(i64::from)))
         .unwrap_or(0);
+    if revision < 0 {
+        return Err("session checkpoint revision is negative".to_owned());
+    }
     let has_revision = existing.as_ref()
         .is_some_and(|document| document.contains_key("checkpoint_revision"));
     let mut write_filter = filter;
-    if !is_new {
+    if is_new {
+        write_filter.insert("checkpoint_revision", doc! { "$exists": false });
+    } else {
         if has_revision {
             write_filter.insert("checkpoint_revision", revision);
         } else {
