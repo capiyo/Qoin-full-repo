@@ -2703,14 +2703,16 @@ mod tests {
             state,
             updated_at_ms: DEFAULT_WINDOW_MS + 2,
             expires_at: mongodb::bson::DateTime::from_millis(86_400_000),
-            checkpoint_revision: 0,
+            checkpoint_revision: 4,
         };
         let encoded = mongodb::bson::to_document(&checkpoint).unwrap();
         let restored: SessionCheckpoint<7> = mongodb::bson::from_document(encoded).unwrap();
+        assert_eq!(restored.checkpoint_revision, 4);
         assert_eq!(restored.state.last_checkpoint_at_ms, DEFAULT_WINDOW_MS + 2);
         assert_eq!(restored.state.ring.windows.len(), 1);
 
         let mut legacy_encoded = mongodb::bson::to_document(&checkpoint).unwrap();
+        legacy_encoded.remove("checkpoint_revision");
         legacy_encoded
             .get_document_mut("state")
             .unwrap()
@@ -2718,6 +2720,7 @@ mod tests {
         let legacy_restored: SessionCheckpoint<7> =
             mongodb::bson::from_document(legacy_encoded).unwrap();
         assert_eq!(legacy_restored.state.last_checkpoint_at_ms, 0);
+        assert_eq!(legacy_restored.checkpoint_revision, 0);
         assert_eq!(restored.state.in_progress.n, 2);
         assert_eq!(
             restored.state.last_committed_window_end_ms,
