@@ -617,7 +617,7 @@ mod provider_execution_tests {
     #[test]
     fn binance_coinm_shared_simulator_known_fill_fee_and_coin_margin_stop_out() {
         assert_provider_fill_fee_and_stop_out(
-            provider_spec("binance_coinm", "BTCUSD_PERP", AssetClass::Derivative, QuantityUnit::Contracts,
+            provider_spec("binance_coinm", "BTCUSD_PERP", AssetClass::Crypto, QuantityUnit::Contracts,
                 Some("BTC"), "USD", "BTC", Decimal::from(100),
                 Decimal::ONE, Decimal::ONE),
             ExecutionContractModel::Inverse, "BTC", Decimal::from(10), Decimal::new(5, 1),
