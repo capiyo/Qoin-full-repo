@@ -469,7 +469,10 @@ mod tests {
 
     #[test]
     fn late_execution_after_rejection_preserves_terminal_remainder_status() {
-        let mut order = accepted();
+        // A broker rejection is valid only before acceptance. Start from the
+        // pending-submit state, then verify a late venue execution is still
+        // reconciled without reopening the rejected remainder.
+        let mut order = OrderLifecycle::new("qoin-rejected-001".into(), d("10")).unwrap();
         order.apply(BrokerEvent::Rejected { reason_code: "remainder_rejected".into() }).unwrap();
         assert!(order.apply(BrokerEvent::PartialFill {
             execution_id: "late-rejected-fill".into(),
