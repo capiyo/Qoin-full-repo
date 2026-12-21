@@ -1275,7 +1275,8 @@ mod tests {
         ).unwrap();
         assert_eq!(cell.observations, 2);
         assert!(cell.source_leads_target_product_mean > 0.0);
-        assert!(cell.high_volatility_product_mean.is_some());
+        assert!(cell.low_volatility_product_mean.is_some());
+        assert!(cell.high_volatility_product_mean.is_none());
 
         state.observe(&learning, &config).unwrap();
         let cell = state.relationships.iter().find(|cell|
@@ -1283,6 +1284,7 @@ mod tests {
                 && cell.target == MarketFeature::RealizedVolatility
         ).unwrap();
         assert_eq!(cell.observations, 3);
+        assert!(cell.high_volatility_product_mean.is_some());
     }
 
     #[test]
