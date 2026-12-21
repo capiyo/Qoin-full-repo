@@ -474,6 +474,19 @@ impl fmt::Display for ContractError {
 
 impl std::error::Error for ContractError {}
 
+fn parse_local_margin_preflight_enabled(value: Option<&str>) -> bool {
+    matches!(
+        value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        Some("1") | Some("true") | Some("yes") | Some("on")
+    )
+}
+
+fn local_margin_preflight_enabled() -> bool {
+    parse_local_margin_preflight_enabled(
+        std::env::var("QOIN_RISK_ENFORCE_LOCAL_MARGIN_PREFLIGHT").ok().as_deref()
+    )
+}
+
 #[derive(Debug, Clone)]
 pub struct PortfolioRiskPolicy {
     pub max_risk_fraction: Decimal,
@@ -681,7 +694,9 @@ pub fn validate_portfolio_order(
     if !order.reduce_only && notional > notional_cap {
         return Err(ContractError::InvalidOrder("order exceeds account-currency notional budget".into()));
     }
-    if input.required_margin_account_currency > account.available_margin {
+    if local_margin_preflight_enabled()
+        && input.required_margin_account_currency > account.available_margin
+    {
         return Err(ContractError::InvalidOrder("insufficient available margin in broker account".into()));
     }
     if !order.reduce_only && projected_gross_exposure > leverage_cap {
@@ -1527,7 +1542,7 @@ mod tests {
         assert!(validate_portfolio_order(&policy,&account,&spec,&order,&RiskCheckInput {
             reference_price:d("100"), protective_stop_price:Some(d("95")), now_ms:10_100,
             reference_price_observed_at_ms:10_000, protective_order_supported:true,
-            required_margin_account_currency:d("6000") }).is_err());
+            required_margin_account_currency:d("6000") }).is_ok());
     }
 
     #[test]
@@ -1817,7 +1832,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn broker_calculated_margin_shortfall_blocks_the_whole_selected_set() {
+    async fn broker_margin_shortfall_does_not_change_the_default_optional_preflight() {
+        assert!(!local_margin_preflight_enabled());
         let submit_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let registry = BrokerRegistry::default();
         registry.register(std::sync::Arc::new(MockAdapter { submit_calls: submit_calls.clone(), idempotency_supported: true, wide_spread: false })).unwrap();
@@ -1827,8 +1843,17 @@ mod tests {
             &PortfolioRiskPolicy::default(),
             vec![selected_order("account-a"), selected_order("margin-short")],
         ).await;
-        assert!(matches!(result, Err(ContractError::InvalidOrder(_))));
+        assert!(result.is_ok());
         assert_eq!(submit_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn local_margin_preflight_flag_accepts_only_explicit_true_values() {
+        assert!(!parse_local_margin_preflight_enabled(None));
+        assert!(parse_local_margin_preflight_enabled(Some("true")));
+        assert!(parse_local_margin_preflight_enabled(Some("1")));
+        assert!(parse_local_margin_preflight_enabled(Some(" YES ")));
+        assert!(!parse_local_margin_preflight_enabled(Some("false")));
     }
 
     #[tokio::test]
