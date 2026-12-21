@@ -282,12 +282,12 @@ fn replay_mechanics_3d(decision: &ReplayDecision) -> Vec<Particle3DOutput> {
     let Some(vector) = vector else { return Vec::new(); };
     let golden = std::f32::consts::PI * (3.0 - 5.0_f32.sqrt());
     let mut particles = Vec::with_capacity(7);
-    for index in 0..7 {
+    for (index, attended_value) in attended.iter().take(7).enumerate() {
         let y = 1.0 - (index as f32 / 6.0) * 2.0;
         let ring = (1.0 - y * y).max(0.0).sqrt();
         let angle = golden * index as f32 + 0.42;
         let base = [angle.cos() * ring * 2.45, y * 2.45, angle.sin() * ring * 2.45];
-        let influence = number(&attended[index]).clamp(-1.0, 1.0);
+        let influence = number(attended_value).clamp(-1.0, 1.0);
         particles.push(Particle3DInput {
             id: index as u32 + 1,
             x: base[0] * (1.0 + influence.abs() * 0.16),
@@ -1245,9 +1245,9 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
                     // When the provider supplies only a top-of-book quote, use a
                     // bounded per-observation participation cadence rather than
                     // inventing unlimited displayed depth.
-                    let available_liquidity = observed_liquidity.unwrap_or_else(|| {
+                    let available_liquidity = observed_liquidity.unwrap_or(
                         if quote_only { target_quantity } else { 0.0 }
-                    });
+                    );
                     let liquidity_cap = if quote_only {
                         target_quantity * max_participation_rate
                     } else {

@@ -858,7 +858,6 @@ pub async fn preflight_selected_orders(
     }
 
     let checks = resolved.into_iter().map(|(broker_id, adapter, order, input)| {
-        let policy = policy;
         async move {
             if !adapter.broker_id().eq_ignore_ascii_case(&broker_id) {
                 return Err(ContractError::Broker(

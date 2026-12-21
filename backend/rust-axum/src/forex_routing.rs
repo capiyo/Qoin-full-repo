@@ -24,7 +24,7 @@ pub(super) struct ForexRouteQuery {
 fn normalize_pair(raw: &str) -> Result<(String, String, String), StatusCode> {
     let normalized = raw.trim().to_ascii_uppercase();
     let pair = normalized.strip_prefix("FX:").unwrap_or(&normalized);
-    let compact = pair.replace('/', "").replace('_', "");
+    let compact = pair.replace(['/', '_'], "");
     if compact.len() != 6 || !compact.bytes().all(|b| b.is_ascii_uppercase())
         || compact[0..3] == compact[3..6] {
         return Err(StatusCode::BAD_REQUEST);

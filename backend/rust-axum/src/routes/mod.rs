@@ -293,7 +293,7 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
     let broker = broker_id.to_owned();
     let account = account_id.to_owned();
     let attempted_quote_count = quote_symbols.len();
-    let quote_results = futures_util::stream::iter(quote_symbols.into_iter())
+    let quote_results = futures_util::stream::iter(quote_symbols)
         .map(|symbol| {
             let adapter = adapter.clone();
             let quotes = quotes.clone();
@@ -832,7 +832,7 @@ pub(crate) fn validate_opportunity_economics(document: &Document) -> Option<Oppo
         "pending_order_inventory_verified",
         "cost_inputs_verified",
     ] {
-        if document.get_bool(key).ok()? != true {
+        if !document.get_bool(key).ok()? {
             return None;
         }
     }

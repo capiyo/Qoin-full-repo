@@ -353,11 +353,10 @@ pub(crate) fn replay_with_decimal_provider_execution(
             size.to_string().parse::<Decimal>().map_err(|_|"decision size cannot be represented as Decimal")?
         } else {
             let notional=initial_equity.checked_mul(assumptions.leverage).ok_or("position sizing notional overflow")?;
-            let native=match assumptions.contract_model {
+            match assumptions.contract_model {
                 ExecutionContractModel::Inverse => notional.checked_mul(price).and_then(|v|v.checked_div(instrument.contract_multiplier)),
                 _ => notional.checked_div(price.checked_mul(instrument.contract_multiplier).ok_or("position sizing denominator overflow")?),
-            }.ok_or("position sizing quantity overflow")?;
-            native
+            }.ok_or("position sizing quantity overflow")?
         };
         if quantity<=Decimal::ZERO { continue; }
         intents.push(ExecutionIntent{decision_id:decision.decision_event_id.clone(),
@@ -469,7 +468,7 @@ pub(crate) fn replay_with_decimal_provider_execution(
         profit_factor:if gross_losses>0.0{Some(gross_wins/gross_losses)}else{None},
         expectancy_per_exit_order:if !realized.is_empty(){Some(realized.iter().sum::<f64>()/realized.len() as f64)}else{None},
         turnover_quote:to_f64(simulation.turnover_account),
-        average_exposure_pct:if curve.len()>0{Some(curve.iter().map(|point|point.exposure_pct).sum::<f64>()/curve.len() as f64)}else{None},
+        average_exposure_pct:if !curve.is_empty(){Some(curve.iter().map(|point|point.exposure_pct).sum::<f64>()/curve.len() as f64)}else{None},
         equity_curve:curve,frames:Vec::new(),fees_paid:to_f64(simulation.fees_paid),
         slippage_paid:to_f64(simulation.slippage_paid),net_funding_cashflow:0.0,funding_settlements:0,
         funding_settlements_skipped_missing_mark:0,fee_bps:to_f64(assumptions.taker_fee_bps),
