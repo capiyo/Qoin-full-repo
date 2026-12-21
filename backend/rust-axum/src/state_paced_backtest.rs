@@ -145,8 +145,6 @@ pub(crate) struct WindowSourceMetadata {
     pub data_mode: BacktestDataMode,
     pub range_start_ms: Option<i64>,
     pub range_end_ms: Option<i64>,
-    /// Reset rolling state and learner after a source-specific discontinuity.
-    #[serde(default)]
 }
 
 #[async_trait]
