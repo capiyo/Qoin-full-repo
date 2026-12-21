@@ -794,11 +794,10 @@ pub(crate) async fn stk_callback(State(s): State<AppState>, Query(auth): Query<C
                 Ok(result)=>result,Err(_)=>return StatusCode::INTERNAL_SERVER_ERROR
             };
         if updated.matched_count>0 && apply_deposit(&s,&uid,&id,amount).await.is_err(){return StatusCode::INTERNAL_SERVER_ERROR;}
-    } else if current_status=="pending" || current_status=="initiating" {
-        if tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
+    } else if (current_status=="pending" || current_status=="initiating")
+        && tx.update_one(doc!{"_id":&id,"status":{"$in":["pending","initiating"]}},
             doc!{"$set":{"status":"failed","result_code":result_code,"result_description":callback["ResultDesc"].as_str().unwrap_or(""),"manual_reconciliation_required":false,"completed_at":DateTime::now()}},None).await.is_err() {
-                return StatusCode::INTERNAL_SERVER_ERROR;
-            }
+        return StatusCode::INTERNAL_SERVER_ERROR;
     }
     StatusCode::OK
 }

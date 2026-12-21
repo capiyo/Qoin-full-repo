@@ -36,41 +36,6 @@ fn ctrader_stream_tasks_live(stream_finished: bool, consumer_finished: bool) -> 
     !stream_finished && !consumer_finished
 }
 
-#[cfg(test)]
-mod account_stream_tests {
-    use super::{reconcile_ctrader_account_subscriptions, ctrader_stream_tasks_live};
-    use std::collections::HashMap;
-
-    #[test]
-    fn ctrader_subscriptions_update_and_expire_per_account_without_cross_talk() {
-        let mut desired = HashMap::new();
-        let first = reconcile_ctrader_account_subscriptions(&mut desired, "account-a", vec![11,12], 1_000);
-        assert_eq!(first.len(), 1);
-        let second = reconcile_ctrader_account_subscriptions(&mut desired, "account-b", vec![21], 2_000);
-        assert_eq!(second.len(), 2);
-        let updated = reconcile_ctrader_account_subscriptions(&mut desired, "account-a", vec![13], 3_000);
-        let by_account = updated.into_iter()
-            .map(|(account, symbols, updated_at_ms)| (account, (symbols, updated_at_ms)))
-            .collect::<HashMap<_, _>>();
-        assert_eq!(by_account["account-a"].0, vec![13]);
-        assert_eq!(by_account["account-b"].0, vec![21]);
-        let refreshed = reconcile_ctrader_account_subscriptions(&mut desired, "account-b", vec![21], 123_001);
-        let by_account = refreshed.into_iter()
-            .map(|(account, symbols, updated_at_ms)| (account, (symbols, updated_at_ms)))
-            .collect::<HashMap<_, _>>();
-        assert_eq!(by_account.len(), 1);
-        assert!(by_account.contains_key("account-b"));
-    }
-
-    #[test]
-    fn ctrader_restarts_when_either_stream_or_consumer_task_has_stopped() {
-        assert!(ctrader_stream_tasks_live(false, false));
-        assert!(!ctrader_stream_tasks_live(true, false));
-        assert!(!ctrader_stream_tasks_live(false, true));
-        assert!(!ctrader_stream_tasks_live(true, true));
-    }
-}
-
 pub struct CTraderBrokerAdapter {
     database: mongodb::Database,
     http_client: reqwest::Client,
@@ -527,5 +492,40 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     }
     async fn cancel_order(&self,_owner_uid:&str,_account_id:&str,_broker_order_id:&str)->Result<BrokerOrderReceipt,ContractError>{
         Err(ContractError::Unsupported("cTrader order cancellation is not yet implemented".into()))
+    }
+}
+
+#[cfg(test)]
+mod account_stream_tests {
+    use super::{reconcile_ctrader_account_subscriptions, ctrader_stream_tasks_live};
+    use std::collections::HashMap;
+
+    #[test]
+    fn ctrader_subscriptions_update_and_expire_per_account_without_cross_talk() {
+        let mut desired = HashMap::new();
+        let first = reconcile_ctrader_account_subscriptions(&mut desired, "account-a", vec![11,12], 1_000);
+        assert_eq!(first.len(), 1);
+        let second = reconcile_ctrader_account_subscriptions(&mut desired, "account-b", vec![21], 2_000);
+        assert_eq!(second.len(), 2);
+        let updated = reconcile_ctrader_account_subscriptions(&mut desired, "account-a", vec![13], 3_000);
+        let by_account = updated.into_iter()
+            .map(|(account, symbols, updated_at_ms)| (account, (symbols, updated_at_ms)))
+            .collect::<HashMap<_, _>>();
+        assert_eq!(by_account["account-a"].0, vec![13]);
+        assert_eq!(by_account["account-b"].0, vec![21]);
+        let refreshed = reconcile_ctrader_account_subscriptions(&mut desired, "account-b", vec![21], 123_001);
+        let by_account = refreshed.into_iter()
+            .map(|(account, symbols, updated_at_ms)| (account, (symbols, updated_at_ms)))
+            .collect::<HashMap<_, _>>();
+        assert_eq!(by_account.len(), 1);
+        assert!(by_account.contains_key("account-b"));
+    }
+
+    #[test]
+    fn ctrader_restarts_when_either_stream_or_consumer_task_has_stopped() {
+        assert!(ctrader_stream_tasks_live(false, false));
+        assert!(!ctrader_stream_tasks_live(true, false));
+        assert!(!ctrader_stream_tasks_live(false, true));
+        assert!(!ctrader_stream_tasks_live(true, true));
     }
 }

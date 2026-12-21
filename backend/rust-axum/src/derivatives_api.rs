@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use crate::{handlers::authenticated_owner_uid, models::AppState};
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Deserialize)]
 #[serde(tag = "instrument_type", rename_all = "snake_case")]
 pub(super) enum DerivativesRequest {

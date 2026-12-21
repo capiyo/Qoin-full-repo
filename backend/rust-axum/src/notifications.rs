@@ -32,7 +32,7 @@ pub(super) async fn list(State(s):State<AppState>,h:HeaderMap)->Result<Json<Valu
 pub(super) async fn unread_summary(State(s):State<AppState>,h:HeaderMap)->Result<Json<Value>,StatusCode>{let uid=current_user(&s,&h).await?;let count=s.notifications.count_documents(doc!{"user_id":&uid,"is_read":false},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;Ok(Json(json!({"notifications":count,"comments":0})))}
 pub(super) async fn mark_read(State(s):State<AppState>,h:HeaderMap,Json(p):Json<MarkRead>)->Result<Json<Value>,StatusCode>{
  let uid=current_user(&s,&h).await?;let mut filter=doc!{"user_id":&uid,"is_read":false};
- if let Some(ids)=p.notification_ids{let parsed:Result<Vec<_>,_>=ids.iter().map(|id|mongodb::bson::oid::ObjectId::parse_str(id)).collect();filter.insert("_id",doc!{"$in":parsed.map_err(|_|StatusCode::BAD_REQUEST)?});}
+ if let Some(ids)=p.notification_ids{let parsed:Result<Vec<_>,_>=ids.iter().map(mongodb::bson::oid::ObjectId::parse_str).collect();filter.insert("_id",doc!{"$in":parsed.map_err(|_|StatusCode::BAD_REQUEST)?});}
  let result=s.notifications.update_many(filter,doc!{"$set":{"is_read":true,"read_at":DateTime::now()}},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  Ok(Json(json!({"success":true,"modified_count":result.modified_count})))
 }

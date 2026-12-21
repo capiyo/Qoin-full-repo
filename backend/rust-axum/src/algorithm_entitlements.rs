@@ -150,7 +150,7 @@ mod tests {
         let mut grant = active_grant();
         grant.status = GrantStatus::Pending;
         assert!(!authorize_algorithm("user-001", "qoin-vector-baseline",
-            &["crypto".into()], &[grant.clone()], 5_000).allowed);
+            &["crypto".into()], std::slice::from_ref(&grant), 5_000).allowed);
         grant.status = GrantStatus::Active;
         grant.verified_at_ms = None;
         assert!(!authorize_algorithm("user-001", "qoin-vector-baseline",
