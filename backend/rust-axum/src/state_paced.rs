@@ -1,5 +1,6 @@
 //! Durable contracts for the state-paced engine.
 //! Compact summaries and financial decisions only; no raw market-data rows.
+use crate::adaptive_mechanics::EvidenceReadiness;
 use mongodb::{
     bson::{doc, Document},
     options::{FindOptions, UpdateOptions},
@@ -196,6 +197,9 @@ pub struct DecisionRecord<const D: usize> {
     /// Older decision records deserialize with no trace.
     #[serde(default)]
     pub vector_trace: Option<serde_json::Value>,
+    /// Evidence quality and typed readiness reason available at this decision time.
+    #[serde(default)]
+    pub evidence_readiness: EvidenceReadiness,
     pub risk_results: serde_json::Value,
     pub order_id: Option<String>,
     pub position_id: Option<String>,
