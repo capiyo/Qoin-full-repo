@@ -4111,6 +4111,63 @@ pub(crate) async fn ingest(
         }
     }
     let is_new_session = existing_session.is_none();
+    let existing_session = if existing_session.is_some() {
+        existing_session
+    } else {
+        match crate::state_paced::load_session_checkpoint(&s.session_checkpoints, &session_id).await {
+            Ok(Some(checkpoint)) => {
+                let recovered = checkpoint.state;
+                if checkpoint.session_id != session_id
+                    || recovered.session_id != session_id
+                    || recovered.venue != event.venue
+                    || recovered.symbol != event.symbol
+                {
+                    tracing::error!(session_id=%session_id,
+                        "persisted state-paced checkpoint identity mismatch; refusing cold reset");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"persisted session checkpoint identity mismatch",
+                        "event_persisted":false,
+                        "decision_generated":false
+                    })));
+                }
+                if let Err(error) = recovered.validate() {
+                    tracing::error!(error, session_id=%session_id,
+                        "persisted state-paced checkpoint failed validation; refusing cold reset");
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                        "error":"persisted session checkpoint is invalid",
+                        "event_persisted":false,
+                        "decision_generated":false
+                    })));
+                }
+                if checkpoint.expires_at.timestamp_millis() <= now_ms {
+                    if let Err(error) = crate::state_paced::delete_session_checkpoint(
+                        &s.session_checkpoints, &session_id,
+                    ).await {
+                        tracing::error!(error=%error, session_id=%session_id,
+                            "expired state-paced checkpoint cleanup failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"expired session checkpoint cleanup unavailable",
+                            "event_persisted":false,
+                            "decision_generated":false
+                        })));
+                    }
+                    None
+                } else {
+                    Some(recovered)
+                }
+            }
+            Ok(None) => None,
+            Err(error) => {
+                tracing::error!(error=%error, session_id=%session_id,
+                    "persisted state-paced session recovery unavailable");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"persisted session recovery unavailable",
+                    "event_persisted":false,
+                    "decision_generated":false
+                })));
+            }
+        }
+    };
     let mut session = existing_session.unwrap_or_else(|| {
         let window_start_ms = event.ts_ms.div_euclid(config.window_ms) * config.window_ms;
         let window_end_ms = window_start_ms.saturating_add(config.window_ms);
