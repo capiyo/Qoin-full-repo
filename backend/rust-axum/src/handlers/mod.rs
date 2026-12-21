@@ -4939,7 +4939,9 @@ pub(crate) async fn ingest(
                                                                             }
                                                                         }
                                                                         let mut write_filter = state_filter.clone();
-                                                                        if !is_new_checkpoint {
+                                                                        if is_new_checkpoint {
+                                                                            write_filter.insert("checkpoint_revision", doc! { "$exists": false });
+                                                                        } else {
                                                                             if has_checkpoint_revision {
                                                                                 write_filter.insert("checkpoint_revision", checkpoint_revision);
                                                                             } else {
