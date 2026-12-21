@@ -4501,6 +4501,23 @@ pub(crate) async fn ingest(
                                             }
                                             let adaptive_states: Collection<Document> =
                                                 s.database.collection("adaptive_mechanics_runtime_states");
+                                            let runtime_state_index = mongodb::IndexModel::builder()
+                                                .keys(doc! {
+                                                    "instrument_id": 1_i32,
+                                                    "venue_id": 1_i32,
+                                                    "schema_fingerprint": 1_i32,
+                                                })
+                                                .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                                                .build();
+                                            if let Err(error) = adaptive_states.create_index(runtime_state_index, None).await {
+                                                tracing::error!(error=%error, instrument_id=%definition.instrument_id,
+                                                    "adaptive runtime checkpoint identity index unavailable");
+                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                    "error":"adaptive runtime checkpoint identity unavailable",
+                                                    "event_persisted":false,
+                                                    "decision_generated":false
+                                                })));
+                                            }
                                             let state_filter = doc! {
                                                 "instrument_id": &definition.instrument_id,
                                                 "venue_id": &definition.venue_id,
@@ -4521,6 +4538,13 @@ pub(crate) async fn ingest(
                                                     })));
                                                 }
                                             };
+                                            let is_new_checkpoint = stored.is_none();
+                                            let checkpoint_revision = stored.as_ref()
+                                                .and_then(|document| document.get_i64("checkpoint_revision").ok()
+                                                    .or_else(|| document.get_i32("checkpoint_revision").ok().map(i64::from)))
+                                                .unwrap_or(0);
+                                            let has_checkpoint_revision = stored.as_ref()
+                                                .is_some_and(|document| document.contains_key("checkpoint_revision"));
                                             let previous_edge = match stored.as_ref()
                                                 .and_then(|document| document.get_document("edge_lifecycle").ok()) {
                                                 Some(edge_document) => match mongodb::bson::from_document::<crate::edge_lifecycle::EdgeLifecycleState>(edge_document.clone()) {
@@ -4763,6 +4787,15 @@ pub(crate) async fn ingest(
                                                                             }
                                                                         }
                                                                         let edge_observations: Collection<Document> = s.database.collection("adaptive_edge_observations");
+                                                                        let observation_index = mongodb::IndexModel::builder()
+                                                                            .keys(doc! { "edge_id": 1_i32, "event_time_ms": 1_i32 })
+                                                                            .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                                                                            .build();
+                                                                        if let Err(error) = edge_observations.create_index(observation_index, None).await {
+                                                                            tracing::error!(error=%error, edge_id=%edge_state.edge_id,
+                                                                                "edge observation idempotency index unavailable");
+                                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                                        }
                                                                         let observation_persisted = edge_observations.update_one(
                                                                                 doc! { "edge_id": &edge_state.edge_id, "event_time_ms": edge_state.last_event_time_ms },
                                                                                 doc! { "$setOnInsert": {
@@ -4831,18 +4864,46 @@ pub(crate) async fn ingest(
                                                                                 market_mechanics_action = Some("WAIT".to_owned());
                                                                             }
                                                                         }
-                                                                        if let Err(error) = adaptive_states.update_one(
-                                                                            state_filter,
-                                                                            update,
-                                                                            Some(UpdateOptions::builder().upsert(true).build()),
-                                                                        ).await {
-                                                                            tracing::error!(error=%error,
-                                                                                instrument_id=%definition.instrument_id,
-                                                                                "adaptive live learner checkpoint persistence failed");
+                                                                        let mut write_filter = state_filter.clone();
+                                                                        if !is_new_checkpoint {
+                                                                            if has_checkpoint_revision {
+                                                                                write_filter.insert("checkpoint_revision", checkpoint_revision);
+                                                                            } else {
+                                                                                write_filter.insert("$or", vec![
+                                                                                    doc! { "checkpoint_revision": { "$exists": false } },
+                                                                                    doc! { "checkpoint_revision": 0_i64 },
+                                                                                ]);
+                                                                            }
+                                                                        }
+                                                                        let mut checkpoint_update = update;
+                                                                        checkpoint_update.get_document_mut("$set")
+                                                                            .map(|fields| fields.insert("checkpoint_revision", checkpoint_revision.saturating_add(1)))
+                                                                            .ok();
+                                                                        let checkpoint_write = adaptive_states.update_one(
+                                                                            write_filter,
+                                                                            checkpoint_update,
+                                                                            Some(UpdateOptions::builder().upsert(is_new_checkpoint).build()),
+                                                                        ).await;
+                                                                        let checkpoint_saved = match checkpoint_write {
+                                                                            Ok(result) if is_new_checkpoint || result.matched_count == 1 => true,
+                                                                            Ok(_) => {
+                                                                                tracing::warn!(instrument_id=%definition.instrument_id,
+                                                                                    expected_revision=checkpoint_revision,
+                                                                                    "adaptive checkpoint changed concurrently; refusing stale overwrite");
+                                                                                false
+                                                                            }
+                                                                            Err(error) => {
+                                                                                tracing::error!(error=%error,
+                                                                                    instrument_id=%definition.instrument_id,
+                                                                                    "adaptive live learner checkpoint persistence failed");
+                                                                                false
+                                                                            }
+                                                                        };
+                                                                        if !checkpoint_saved {
                                                                             market_mechanics_action = Some("WAIT".to_owned());
                                                                             market_mechanics_decision = Some(serde_json::json!({
                                                                                 "action":"neutral",
-                                                                                "reason":"adaptive learner checkpoint could not be persisted",
+                                                                                "reason":"adaptive learner checkpoint could not be persisted safely",
                                                                                 "schema_fingerprint":schema.schema_fingerprint
                                                                             }));
                                                                         }
