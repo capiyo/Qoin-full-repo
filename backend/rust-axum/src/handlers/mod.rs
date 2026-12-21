@@ -5669,7 +5669,10 @@ pub(crate) async fn ingest(
     // A per-tick hard-risk exit overrides any model entry decision generated
     // at the same boundary. It is a decision-only close; no broker order is
     // created or handed off.
-    if let Some((closed_position, exit_record)) = hard_risk_exit.clone().or(model_exit) {
+    if let Some((closed_position, mut exit_record)) = hard_risk_exit.clone().or(model_exit) {
+        let exit_evidence_readiness =
+            evidence_readiness_from_adaptive_decision(market_mechanics_decision.as_ref());
+        exit_record.evidence_readiness = exit_evidence_readiness.clone();
         let is_hard_risk = closed_position.exit_reason
             == Some(crate::state_paced::ExitReason::HardRisk);
         decision_json = serde_json::json!({
@@ -5677,7 +5680,7 @@ pub(crate) async fn ingest(
             "action":"close",
             "reason":if is_hard_risk { "hard_risk_exit" } else { "learned_state_exit" },
             "exit_reason":closed_position.exit_reason,
-            "evidence_readiness":evidence_readiness_from_adaptive_decision(market_mechanics_decision.as_ref()),
+            "evidence_readiness":exit_evidence_readiness,
             "position_id":closed_position.position_id,
             "execution_mode":"decision_only",
             "broker_order_submitted":false
