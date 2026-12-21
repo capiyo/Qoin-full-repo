@@ -427,10 +427,18 @@ fn validate_replayed_checkpoint_continuity(
                         return Err("replayed edge checkpoint discarded scale evidence or restored gap confidence".to_owned());
                     }
                 }
-            } else if current_generation <= previous_generation
-                || after.get("supersedes_edge_id").and_then(serde_json::Value::as_str) != Some(previous_id)
-            {
-                return Err("replayed edge checkpoint replaced an edge without a later superseding generation".to_owned());
+            } else {
+                let previous_terminal = matches!(
+                    before.get("lifecycle_status").and_then(serde_json::Value::as_str),
+                    Some("EXPIRED" | "INVALIDATED")
+                );
+                let explicitly_supersedes = after.get("supersedes_edge_id")
+                    .and_then(serde_json::Value::as_str) == Some(previous_id);
+                if current_generation <= previous_generation
+                    || (!previous_terminal && !explicitly_supersedes)
+                {
+                    return Err("replayed edge checkpoint replaced an edge without a later superseding generation".to_owned());
+                }
             }
         }
         (None, _) => {}
@@ -1177,6 +1185,28 @@ mod checkpoint_result_tests {
         assert_eq!(validate_replayed_checkpoint_continuity(&previous, &current), Ok(true));
         current["edge_lifecycle"]["scales"][0]["gap_confidence_multiplier"] = json!(1.0);
         assert!(validate_replayed_checkpoint_continuity(&previous, &current).is_err());
+    }
+
+    #[test]
+    fn resumed_full_prefix_replay_allows_a_new_generation_after_terminal_edge() {
+        let previous = json!({
+            "schema_fingerprint":"fixture-schema","variable_keys":["flow"],
+            "observations":8,"pair_counts":[8],
+            "edge_lifecycle":{
+                "edge_id":"edge-1","generation":1,"last_event_time_ms":300000,
+                "lifecycle_status":"EXPIRED",
+                "scales":[{"name":"short","observations":4,"gap_confidence_multiplier":0.5}]
+            }
+        });
+        let mut current = previous.clone();
+        current["observations"] = json!(12);
+        current["pair_counts"] = json!([12]);
+        current["edge_lifecycle"]["edge_id"] = json!("edge-2");
+        current["edge_lifecycle"]["generation"] = json!(2);
+        current["edge_lifecycle"]["last_event_time_ms"] = json!(900000);
+        current["edge_lifecycle"]["lifecycle_status"] = json!("DETECTED");
+        current["edge_lifecycle"]["supersedes_edge_id"] = serde_json::Value::Null;
+        assert_eq!(validate_replayed_checkpoint_continuity(&previous, &current), Ok(true));
     }
 
     #[test]
