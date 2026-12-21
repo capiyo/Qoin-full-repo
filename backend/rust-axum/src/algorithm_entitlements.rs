@@ -191,7 +191,7 @@ mod tests {
     fn empty_identity_or_invalid_clock_is_denied() {
         let grant = active_grant();
         assert!(!authorize_algorithm("", "qoin-vector-baseline",
-            &["crypto".into()], &[grant.clone()], 5_000).allowed);
+            &["crypto".into()], std::slice::from_ref(&grant), 5_000).allowed);
         assert!(!authorize_algorithm("user-001", "qoin-vector-baseline",
             &["crypto".into()], &[grant], 0).allowed);
     }

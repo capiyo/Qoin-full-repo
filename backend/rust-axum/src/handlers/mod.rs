@@ -1385,7 +1385,7 @@ mod decision_execution_attempt_view_tests {
     #[test]
     fn live_mechanics_sorts_by_the_authenticated_owners_execution_timestamp() {
         let sort = super::owner_execution_recency_sort("owner-a");
-        assert_eq!(sort.get_i32(&format!("owner_execution_updated_at_ms.{}", super::owner_execution_key("owner-a"))).unwrap(), -1);
+        assert_eq!(sort.get_i32(format!("owner_execution_updated_at_ms.{}", super::owner_execution_key("owner-a"))).unwrap(), -1);
         assert_eq!(sort.get_i32("window_end_ms").unwrap(), -1);
     }
 
