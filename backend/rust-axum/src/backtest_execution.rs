@@ -202,9 +202,18 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
   let mut available=window.volume.checked_mul(assumptions.max_participation).ok_or("participation capacity overflow")?;
   for item in pending.iter_mut().filter(|item|item.remaining>Decimal::ZERO&&item.intent.decision_ts_ms.checked_add(assumptions.latency_ms).is_some_and(|eligible|eligible<window.ts_ms)){
    if available<=Decimal::ZERO{break}
+   if !assumptions.allow_short && item.intent.side==OrderSide::Sell && position<=Decimal::ZERO {
+    if assumptions.remainder_policy==RemainderPolicy::Cancel {
+     cancelled+=item.remaining;item.remaining=Decimal::ZERO;
+    }
+    continue;
+   }
    let raw=item.remaining.min(available);
    let mut quantity=(raw/instrument.quantity_step).floor()*instrument.quantity_step;
    if instrument.asset_class==AssetClass::Equity&&instrument.quantity_unit==QuantityUnit::Shares&&!assumptions.allow_fractional_equity_shares{quantity=quantity.floor()}
+   if !assumptions.allow_short && item.intent.side==OrderSide::Sell {
+    quantity=(quantity.min(position)/instrument.quantity_step).floor()*instrument.quantity_step;
+   }
    if quantity<instrument.minimum_quantity{continue}
    let cost=assumptions.spread_bps/Decimal::from(20_000)+assumptions.slippage_bps/Decimal::from(10_000);
    let factor=match item.intent.side{OrderSide::Buy=>Decimal::ONE+cost,OrderSide::Sell=>Decimal::ONE-cost};
