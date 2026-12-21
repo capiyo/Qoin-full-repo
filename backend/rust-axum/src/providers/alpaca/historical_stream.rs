@@ -218,7 +218,6 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         venue: "alpaca".into(), instrument_id: Some(canonical.instrument_id.clone()),
         market_profile: Some(market_profile), data_mode: BacktestDataMode::Proxy,
         range_start_ms: Some(warmup_start_ms), range_end_ms: Some(request.to_ms),
-        warmup_restart_after_gap_ms: Some(WARMUP_MS),
     };
     let captured_events = crate::state_paced_backtest::new_captured_event_buffer();
     let first_stream = match AlpacaHistoricalStream::new(symbol.clone(), warmup_start_ms, request.to_ms) {
