@@ -143,6 +143,7 @@ impl EdgeStrategy {
         Ok(())
     }
 
+#[allow(clippy::too_many_arguments)]
     pub fn decide(
         &self,
         symbol: &str,

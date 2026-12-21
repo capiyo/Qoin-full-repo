@@ -446,6 +446,7 @@ pub fn replay_with_latency(events: Vec<ReplayEvent>, strategy: &EdgeStrategy, in
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub fn replay_with_execution(events: Vec<ReplayEvent>, strategy: &EdgeStrategy, initial_capital: f64,
               fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64) -> Result<ReplayResult, String> {
@@ -463,6 +464,7 @@ pub fn replay_with_execution(events: Vec<ReplayEvent>, strategy: &EdgeStrategy, 
 /// Run the identical execution simulator with the authoritative seven-force
 /// engine used by live event ingestion. This keeps research replay and live
 /// signal calculations on one versioned decision implementation.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig, strategy_version: &str,
               initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64) -> Result<ReplayResult, String> {
@@ -470,6 +472,7 @@ pub fn replay_with_vector_engine(events: Vec<ReplayEvent>, config: &EngineConfig
         latency_ms, max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn replay_vector_engine_controlled(events: Vec<ReplayEvent>, config: &EngineConfig, strategy_version: &str,
               initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64,
@@ -523,6 +526,7 @@ fn replay_vector_engine_controlled(events: Vec<ReplayEvent>, config: &EngineConf
 
 /// Run a non-optimizing benchmark through the exact same event ordering,
 /// fill model, capital accounting, fees, slippage, latency and impact simulator.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_baseline(
     events: Vec<ReplayEvent>, baseline: &str, initial_capital: f64, fee_bps: f64,
     slippage_bps: f64, latency_ms: i64, max_participation_rate: f64, market_impact_bps: f64,
@@ -628,6 +632,7 @@ fn adaptive_replay_vector(state: &ReplayState, event: &ReplayEvent) -> Option<Ma
 
 /// Research-only adaptive V2 replay. The shared execution simulator still
 /// applies fees, latency, liquidity caps, partial fills, funding and impact.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_with_adaptive_v2(
     events: Vec<ReplayEvent>,
     engine_config: &EngineConfig,
@@ -649,6 +654,7 @@ pub fn replay_with_adaptive_v2(
 
 /// Continue from a chronologically earlier adaptive state, or reset only the
 /// relationship warm-up while retaining its learned coefficients (informed prior).
+#[allow(clippy::too_many_arguments)]
 pub fn replay_with_adaptive_v2_from_state(
     events: Vec<ReplayEvent>,
     engine_config: &EngineConfig,
@@ -781,6 +787,7 @@ pub fn replay_with_adaptive_v2_from_state(
 }
 
 /// Simple one-variable order-flow baseline for adaptive walk-forward comparisons.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_with_order_flow_baseline(
     events: Vec<ReplayEvent>,
     initial_capital: f64,
@@ -811,6 +818,7 @@ pub fn replay_with_order_flow_baseline(
 
 /// Missing-aware two-feature linear baseline: equal signed contributions
 /// from trade-flow imbalance and fresh Binance top-of-book imbalance.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_with_linear_baseline(
     events: Vec<ReplayEvent>,
     initial_capital: f64,
@@ -961,6 +969,7 @@ fn measure_ledger_v2_decision(state:&ReplayState,event:&ReplayEvent)->Result<Rep
 }
 
 /// Dispatch a versioned registered algorithm into the event-by-event execution simulator.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_with_algorithm(
     events: Vec<ReplayEvent>, algorithm_id: &str, config: &EngineConfig, strategy_version: &str,
     initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
@@ -970,6 +979,7 @@ pub fn replay_with_algorithm(
         fee_bps, slippage_bps, latency_ms, max_participation_rate, market_impact_bps, &mut |_, _| Ok(()))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn replay_with_algorithm_controlled(
     events: Vec<ReplayEvent>, algorithm_id: &str, config: &EngineConfig, strategy_version: &str,
     initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
@@ -994,6 +1004,7 @@ pub fn replay_with_algorithm_controlled(
 /// deliberately does not call either legacy strategy or the event-by-event vector
 /// decider. Non-boundary observations only advance the execution clock and may fill
 /// an already-pending order; they cannot create a new order.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn replay_with_state_paced_decisions(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -1011,6 +1022,7 @@ pub(crate) fn replay_with_state_paced_decisions(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn replay_with_state_paced_decisions_with_policy(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -1029,6 +1041,7 @@ pub(crate) fn replay_with_state_paced_decisions_with_policy(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn replay_with_state_paced_decisions_with_policy_and_step(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -1110,6 +1123,7 @@ pub(crate) fn replay_with_state_paced_decisions_with_policy_and_step(
     Ok(result)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn replay_with_decider<F>(events: Vec<ReplayEvent>, strategy_key: String, strategy_version: String,
               decide: F, initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64,
@@ -1129,6 +1143,7 @@ fn round_replay_quantity(quantity: f64, step: Option<f64>) -> f64 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn replay_with_decider_policy<F>(mut events: Vec<ReplayEvent>, strategy_key: String, strategy_version: String,
               mut decide: F, initial_capital: f64, fee_bps: f64, slippage_bps: f64, latency_ms: i64,
               max_participation_rate: f64, market_impact_bps: f64, allow_short: bool,
@@ -1700,6 +1715,7 @@ where F: FnMut(&str, &ReplayState, &ReplayEvent) -> Result<ReplayDecision, Strin
 /// coordinate system. The resulting cash, fees, slippage and funding are all
 /// denominated in the settlement coin; returned prices/quantities are mapped
 /// back to native price and contract units.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -2632,6 +2648,7 @@ mod adaptive_walk_forward_harness {
         })
     }
 
+#[allow(clippy::too_many_arguments)]
     fn run_adaptive_with_state(
         events: Vec<ReplayEvent>,
         mut config: AdaptiveConfig,
@@ -2652,6 +2669,7 @@ mod adaptive_walk_forward_harness {
         )
     }
 
+#[allow(clippy::too_many_arguments)]
     fn run_adaptive(
         events: Vec<ReplayEvent>,
         config: AdaptiveConfig,

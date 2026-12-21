@@ -262,6 +262,7 @@ pub(super) fn update_adaptive_state_memory(
     Ok(decision)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn update_adaptive_state(
     cache: &Arc<RwLock<HashMap<String, AdaptiveModelState>>>,
     events: &Collection<Document>,

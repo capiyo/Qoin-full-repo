@@ -1545,6 +1545,7 @@ pub fn deterministic_position_exit_decision_id(position_id: &str, reason: ExitRe
 /// decision has passed its learned-state trigger. This does not submit an order
 /// or imply a fill; the caller must also have a configured daily-loss source
 /// before persisting an open position.
+#[allow(clippy::too_many_arguments)]
 pub fn position_from_entry(
     session_id: &str,
     venue: &str,
@@ -1616,6 +1617,7 @@ pub fn position_from_entry(
 /// Adaptive entry constructor. The risk/settlement record remains wire-compatible
 /// with V1, but its state vector contains only observed adaptive features and
 /// does not fabricate a seven-element feature snapshot.
+#[allow(clippy::too_many_arguments)]
 pub fn position_from_adaptive_entry(
     session_id: &str,
     venue: &str,

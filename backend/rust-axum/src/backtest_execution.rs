@@ -7,6 +7,7 @@
 use crate::backtest::ReplayPendingOrder;
 pub(crate) use crate::backtest::{ReplayEvent, ReplayResult};
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn replay_with_state_paced_decisions(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -24,6 +25,7 @@ pub(crate) fn replay_with_state_paced_decisions(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn replay_with_state_paced_decisions_with_policy(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -42,6 +44,7 @@ pub(crate) fn replay_with_state_paced_decisions_with_policy(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -305,6 +308,7 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
 
 /// Execute state-paced decisions exclusively through the shared Decimal
 /// provider model and adapt its result to the established replay response schema.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn replay_with_decimal_provider_execution(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -525,6 +529,7 @@ mod provider_execution_tests {
         }
     }
 
+#[allow(clippy::too_many_arguments)]
     fn provider_spec(
         broker: &str, symbol: &str, asset_class: AssetClass, quantity_unit: QuantityUnit,
         base: Option<&str>, quote: &str, settlement: &str, multiplier: Decimal,
@@ -540,6 +545,7 @@ mod provider_execution_tests {
         }
     }
 
+#[allow(clippy::too_many_arguments)]
     fn assert_provider_fill_fee_and_stop_out(
         spec: InstrumentSpec, model: ExecutionContractModel, account: &str,
         leverage: Decimal, maintenance: Decimal, initial: Decimal, quantity: Decimal,
