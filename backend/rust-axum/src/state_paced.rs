@@ -3170,7 +3170,7 @@ mod tests {
 
     #[test]
     fn position_risk_configuration_has_no_inferred_defaults() {
-        let mut config = StatePacedConfig::default();
+        let config = StatePacedConfig::default();
         assert!(config.position_risk.is_none());
         assert!(config.validate());
         let risk = PositionRiskConfig {
