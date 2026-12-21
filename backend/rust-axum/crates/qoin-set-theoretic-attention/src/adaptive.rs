@@ -120,7 +120,7 @@ impl Default for AdaptiveConfig {
 impl AdaptiveConfig {
     /// Stable fingerprint of model-affecting settings. Runtime promotion and
     /// validation gates are intentionally excluded so they can change without
-    /// discarding a valid per-instrument warm-up.
+    /// discarding a valid per-instrument evidence state.
     pub fn model_fingerprint(&self) -> u64 {
         let mut hash = 0xcbf29ce484222325_u64;
         let mut feed = |byte: u8| { hash ^= u64::from(byte); hash = hash.wrapping_mul(0x100000001b3); };
@@ -1020,7 +1020,7 @@ impl AdaptiveModelState {
     }
 
     /// A persisted state is resumable only when schema, chronology and configured
-    /// gap are valid. The caller must re-warm on any error.
+    /// gap are valid. The caller must start a new evidence state on any error.
     /// Preserve offline-fitted coefficients while rebuilding relationship
     /// history and evidence counters from a fresh first test frame.
     pub fn informed_prior(
