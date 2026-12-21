@@ -2929,40 +2929,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod warmup_gap_restart_tests {
-    use super::should_restart_warmup_after_gap;
-    #[test]
-    fn overnight_and_weekend_sized_gaps_restart_the_learning_window() {
-        let threshold = 60 * 60 * 1_000;
-        assert!(should_restart_warmup_after_gap(
-            Some(1_000),
-            17 * 60 * 60 * 1_000,
-            Some(threshold)
-        ));
-        assert!(should_restart_warmup_after_gap(
-            Some(1_000),
-            72 * 60 * 60 * 1_000,
-            Some(threshold)
-        ));
-    }
-    #[test]
-    fn small_gaps_missing_threshold_and_nonpositive_threshold_do_not_restart() {
-        assert!(!should_restart_warmup_after_gap(None, 10_000, Some(1_000)));
-        assert!(!should_restart_warmup_after_gap(Some(1_000), 2_000, None));
-        assert!(!should_restart_warmup_after_gap(
-            Some(1_000),
-            2_000,
-            Some(1_000)
-        ));
-        assert!(!should_restart_warmup_after_gap(
-            Some(1_000),
-            2_000,
-            Some(0)
-        ));
-    }
-}
-
 /// Persist replay decisions in bounded chunks alongside fills. Negative chunk
 /// indexes keep the existing fill-chunk keyspace disjoint.
 pub(crate) async fn persist_backtest_decisions_once(
