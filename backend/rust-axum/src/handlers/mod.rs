@@ -2027,7 +2027,7 @@ mod broker_execution_mongodb_integration_tests {
         ).await.is_err(), "same execution identity with changed economics must fail");
 
         persist_broker_execution_reports(
-            &database, "owner-a", &receipt, &[final_fill.clone()], "1.0".parse().unwrap()
+            &database, "owner-a", &receipt, std::slice::from_ref(&final_fill), "1.0".parse().unwrap()
         ).await.expect("persist final fill");
 
         // The same provider execution ID in a different owner/account namespace
@@ -2448,7 +2448,7 @@ pub(crate) async fn submit_live_order_for_owner(
                 .unwrap_or(false);
             let reconciliation_required = existing.as_ref()
                 .and_then(|record|record.get_bool("reconciliation_required").ok())
-                .unwrap_or_else(|| match existing_status {
+                .unwrap_or(match existing_status {
                     "preflight_pending" | "risk_approved" | "rejected_preflight"
                     | "accepted" | "rejected" | "failed" | "partially_filled"
                     | "filled" | "cancelled" | "cancel_pending" | "confirmed" => false,
@@ -2751,6 +2751,7 @@ pub(crate) async fn submit_live_order_for_owner(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn broker_position_confirms_protective_stop(
     positions: &[broker_contract::BrokerPositionSnapshot],
     broker_id: &str,
@@ -3042,21 +3043,25 @@ pub(crate) fn spawn_broker_execution_recovery_worker(state: AppState) {
                         value.status == crate::execution_lifecycle::OrderStatus::Filled
                     ) || terminal_partial_fill;
                     let requested_stop = submission.preflight.protective_stop_price;
-                    let protection_confirmed = if terminal_without_fills || requested_stop.is_none() {
+                    let protection_confirmed = if terminal_without_fills {
                         false
-                    } else if filled_quantity > rust_decimal::Decimal::ZERO {
-                        let positions = adapter.open_positions(&owner_uid, &account_id).await
-                            .map_err(|error| format!("broker position inventory unavailable for protective-stop confirmation: {error}"))?;
-                        broker_position_confirms_protective_stop(
-                            &positions,
-                            &broker_id,
-                            &account_id,
-                            &submission.order.instrument_id,
-                            submission.order.side,
-                            filled_quantity,
-                            requested_stop.expect("checked protective stop"),
-                            now,
-                        )
+                    } else if let Some(requested_stop) = requested_stop {
+                        if filled_quantity > rust_decimal::Decimal::ZERO {
+                            let positions = adapter.open_positions(&owner_uid, &account_id).await
+                                .map_err(|error| format!("broker position inventory unavailable for protective-stop confirmation: {error}"))?;
+                            broker_position_confirms_protective_stop(
+                                &positions,
+                                &broker_id,
+                                &account_id,
+                                &submission.order.instrument_id,
+                                submission.order.side,
+                                filled_quantity,
+                                requested_stop,
+                                now,
+                            )
+                        } else {
+                            false
+                        }
                     } else {
                         false
                     };
@@ -6949,7 +6954,7 @@ pub(crate) fn parse_kraken_trade_message(payload: &serde_json::Value) -> Vec<Mar
         let observation=MarketEvent{
             event_id:format!("kraken_trade:{trade_id}"),
             venue:"kraken_spot".into(),
-            symbol:format!("{}_KRAKEN",product.replace('/',"").replace('-',"").to_ascii_uppercase()),
+            symbol:format!("{}_KRAKEN",product.replace(['/', '-'], "").to_ascii_uppercase()),
             event_type:"trade".into(),ts_ms:timestamp,price:Some(price),size:Some(size),
             side:Some(side.into()),bid:None,ask:None,bid_size:None,ask_size:None,
             funding_rate:None,open_interest:None,liquidation_side:None,
@@ -7012,7 +7017,7 @@ pub(crate) fn parse_coinbase_trade_message(payload: &serde_json::Value) -> Vec<M
             ) else { continue; };
             let Some(timestamp) = chrono::DateTime::parse_from_rfc3339(time).ok()
                 .map(|value| value.timestamp_millis()) else { continue; };
-            let symbol = format!("{}_COINBASE", product.replace('-', "").replace('/', "").to_ascii_uppercase());
+            let symbol = format!("{}_COINBASE", product.replace(['-', '/'], "").to_ascii_uppercase());
             let side = match side.to_ascii_uppercase().as_str() {
                 "BUY" => "buy",
                 "SELL" => "sell",
@@ -7788,7 +7793,7 @@ pub(crate) async fn get_set_ledger(State(s):State<AppState>,Query(q):Query<Histo
         Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable relation coverage count failed");
             return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"durable relation coverage count unavailable","symbol":symbol}))); }
     };
-    let record_options=FindOptions::builder().sort(doc!{"event_time_ms":-1,"record_type":1}).limit(limit as i64).build();
+    let record_options=FindOptions::builder().sort(doc!{"event_time_ms":-1,"record_type":1}).limit(limit).build();
     let mut record_cursor=match s.set_ledger_records.find(source_filter.clone(),Some(record_options)).await {
         Ok(cursor)=>cursor,
         Err(error)=>{tracing::error!(error=%error,symbol=%symbol,"durable ledger records query failed");
@@ -8233,7 +8238,7 @@ fn canonical_definition_from_registry_item(
                 let contract_type = text("contract_type")?;
                 let base = text("base_currency")?.to_ascii_uppercase();
                 let underlying = text("underlying").map(str::to_owned)
-                    .unwrap_or_else(|| format!("{base}{quote_currency}"));
+                    .unwrap_or(format!("{base}{quote_currency}"));
                 if contract_type == "CRYPTO_OPTIONS" || text("option_right").is_some() {
                     let right = match text("option_right")? {
                         "CALL" => OptionRight::Call, "PUT" => OptionRight::Put, _ => return None,
@@ -8794,7 +8799,7 @@ pub(crate) async fn spawn_exness_stream(
                     let max_connections = websocket.and_then(|value| value.get("global_account_limits"))
                         .and_then(|value| value.get("max_active_connections"))
                         .and_then(serde_json::Value::as_u64)
-                        .map(|value| value.max(1).min(10) as usize).unwrap_or(1);
+                        .map(|value| value.clamp(1, 10) as usize).unwrap_or(1);
                     let connection_rate = websocket.and_then(|value| value.get("connection_rate"));
                     let connection_wait = connection_rate.and_then(|value| {
                         let limit = value.get("limit")?.as_f64()?;
@@ -8820,9 +8825,9 @@ pub(crate) async fn spawn_exness_stream(
                     (1, 1)
                 }
             };
-            let needed_connections = (instruments.len() + 99) / 100;
+            let needed_connections = instruments.len().div_ceil(100);
             let connection_count = max_connections.min(needed_connections).max(1);
-            let chunk_size = (instruments.len() + connection_count - 1) / connection_count;
+            let chunk_size = instruments.len().div_ceil(connection_count);
             if chunk_size > 100 {
                 tracing::error!(account_id=%stream_account_id,instruments=instruments.len(),max_connections,
                     "Exness instrument set exceeds the safe per-connection subscription size; stream not started");
@@ -9768,9 +9773,11 @@ mod state_paced_decision_view_tests {
 
     #[test]
     fn broker_book_midpoints_update_price_and_volatility_without_fabricating_trades() {
-        let mut state = SymbolState::default();
-        state.symbol = "EURUSD".into();
-        state.venue = "exness".into();
+        let mut state = SymbolState {
+            symbol: "EURUSD".into(),
+            venue: "exness".into(),
+            ..SymbolState::default()
+        };
         let first = MarketEvent {
             event_id:"quote-1".into(), venue:"exness".into(), symbol:"EURUSD".into(),
             event_type:"book".into(), ts_ms:1_000, price:Some(1.1000), size:None, side:None,
@@ -10318,7 +10325,7 @@ pub(crate) async fn start_scanner(
     }) else {
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Configure brokers, instruments and learning phases in Settings before starting the scanner."})));
     };
-    if saved_preferences.get_bool("scanner_enabled").unwrap_or(false) != true {
+    if !saved_preferences.get_bool("scanner_enabled").unwrap_or(false) {
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Scanner is disabled in Trading Settings. Enable it before starting."})));
     }
     let selected_brokers = saved_preferences.get_array("selected_broker_ids").cloned().unwrap_or_default();
