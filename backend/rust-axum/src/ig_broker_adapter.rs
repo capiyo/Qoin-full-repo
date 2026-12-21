@@ -124,9 +124,11 @@ impl IgBrokerAdapter {
         serializer.finish()
     }
 
+    type StreamUpdateParts = (String, Option<Decimal>, Option<Decimal>, Option<i64>);
+
     fn parse_stream_update_parts(
         line:&str,epics:&[String],
-    )->Option<(String,Option<Decimal>,Option<Decimal>,Option<i64>)>{
+    )->Option<StreamUpdateParts>{
         let mut parts=line.splitn(4,',');
         if parts.next()?!="U"||parts.next()?!="1"{return None;}
         let item_index=parts.next()?.parse::<usize>().ok()?;
@@ -227,7 +229,7 @@ impl IgBrokerAdapter {
                     ("LS_user", account_id.clone()),
                     ("LS_password", format!("CST-{cst}|XST-{xst}")),
                 ]);
-                socket.send(Message::Text(format!("create_session\r\n{create}\r\n").into())).await
+                socket.send(Message::Text(format!("create_session\r\n{create}\r\n"))).await
                     .map_err(|_| "Lightstreamer session creation send failed")?;
                 let mut session_id = None;
                 for _ in 0..20 {
@@ -256,7 +258,7 @@ impl IgBrokerAdapter {
                     ("LS_data_adapter", "Pricing".into()), ("LS_mode", "MERGE".into()),
                     ("LS_snapshot", "true".into()),
                 ]);
-                socket.send(Message::Text(format!("control\r\n{subscribe}\r\n").into())).await
+                socket.send(Message::Text(format!("control\r\n{subscribe}\r\n"))).await
                     .map_err(|_| "Lightstreamer subscription send failed")?;
                 retry = Duration::from_secs(1);
                 loop {

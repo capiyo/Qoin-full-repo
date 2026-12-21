@@ -154,9 +154,7 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
             let registered = configured_set.contains(&id.to_ascii_lowercase());
             item["adapter_registered"] = json!(registered);
             if registered {
-                item["execution_status"] = json!(match id.as_str() {
-                    _ => "execution_adapter_registered",
-                });
+                item["execution_status"] = json!("execution_adapter_registered");
             }
         }
     }

@@ -33,7 +33,7 @@ pub(crate) struct UserBrokerCredentials {
     pub(crate) payments_api_host: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 struct UserBrokerCredentialsWire {
     api_key: String,
@@ -45,22 +45,6 @@ struct UserBrokerCredentialsWire {
     private_signing_key: String,
     trader_gateway: String,
     payments_api_host: String,
-}
-
-impl Default for UserBrokerCredentialsWire {
-    fn default() -> Self {
-        Self {
-            api_key: String::new(),
-            api_secret: String::new(),
-            api_token: String::new(),
-            passphrase: String::new(),
-            account_id: String::new(),
-            environment: String::new(),
-            private_signing_key: String::new(),
-            trader_gateway: String::new(),
-            payments_api_host: String::new(),
-        }
-    }
 }
 
 impl<'de> Deserialize<'de> for UserBrokerCredentials {
