@@ -1465,6 +1465,7 @@ mod tests {
     #[test]
     fn adaptive_readiness_uses_completed_evidence_not_a_wall_clock_warmup() {
         let (schema, mut snapshot) = fixture();
+        snapshot.spread_age_ms = Some(0);
         for observation in &mut snapshot.variables {
             observation.value = Some(match observation.key.as_str() {
                 "order_flow" => 0.8,
@@ -1501,7 +1502,11 @@ mod tests {
             latest.event_time_cutoff_ms += ADAPTIVE_WINDOW_DURATION_MS;
         }
         let decision = evaluate_adaptive_snapshot(&schema, &learner, &latest, &AdaptiveMechanicsConfig::default()).unwrap();
-        assert!(decision.warmup_complete);
+        assert!(
+            decision.warmup_complete,
+            "evidence readiness reasons: {:?}",
+            decision.evidence_readiness.reasons
+        );
         assert!(
             decision.evidence_readiness.ready,
             "evidence readiness reasons: {:?}",
