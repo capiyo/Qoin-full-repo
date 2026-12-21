@@ -2353,6 +2353,10 @@ pub(crate) async fn get_instrument_conditions(
 #[cfg(test)]
 mod exness_stream_currency_tests {
     use super::*;
+    use crate::providers::exness::config::{
+        exness_candle_limits, extract_currency_code, extract_decimal_value,
+        extract_text_value, extract_u32_value,
+    };
 
     #[test]
     fn extracts_account_currency_from_nested_account_payload() {

@@ -377,6 +377,7 @@ impl PaperSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use qoin_vector_engine::{Decision, DecisionDiagnostics};
     fn config() -> PaperAccountConfig {
         PaperAccountConfig { symbol: "BTCUSDT".into(), venue: "venue-a".into(), quote_currency: "USDT".into(),
             initial_cash: 20_000.0, notional_per_trade: 2_000.0, contract_multiplier: 1.0, quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10.0, slippage_bps: 5.0 }
