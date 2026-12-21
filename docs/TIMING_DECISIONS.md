@@ -143,3 +143,26 @@ grep -q 'kotlin = "1.9.23"' "$RN_VERSIONS"
 The log does not report the actual generated values or identify which grep fails. The Android native build is skipped after the baseline step. This remains a CI blocker; changing or removing the assertions without seeing the generated values would weaken verification. The mobile typecheck and lockfile jobs passed on the observed runs.
 
 For commit `301e321a55d13b433951e6339e1b88a1b0669984`, the latest Actions observation at the time of this update was: React Native Android baseline failed; mobile typecheck was still in progress; Qoin engine checks were still in progress; Qoin live workspace checks were still in progress. The subsequent current-master run must be checked again before moving to Step 2.
+
+## Step 2 — deterministic evidence readiness implementation
+
+Implemented in `backend/rust-axum/src/adaptive_mechanics.rs` (code commits `b157974593553bb2eb3909d52af3bd48a6e920d9`, `bbfdd4fe96b5e6a4426a072e2f6a6496702c7fa6`, `a811f27950759820c3c5a4e02fe1cead16e5fe6c`, `54db42dfe7ce8d8bcda1a3eec5d83c4af11f4b92`; CI formatting correction `9f56596bcedc26115f054fc3837ae596711c298f`):
+
+- `EvidenceReadiness` returns the count of completed non-overlapping observations, every pairwise correlation estimate and its 95% Fisher-z confidence half-width, maximum pairwise uncertainty, convergence stability across recent completed relationship snapshots, feature coverage, data freshness, ready flag, and typed reasons.
+- Typed reasons: `insufficient_observations`, `relationship_uncertainty_too_high`, `unstable_relationship`, `insufficient_feature_coverage`, and `stale_data`.
+- Config defaults: maximum relationship uncertainty `0.5`, minimum relationship stability `0.7`, minimum independent completed observations `8`, and minimum stability snapshots `4`. These are statistical/evidence counts, not elapsed learning durations.
+- Recent relationship matrices and pair counts are persisted as derived state only, bounded by 16 completed snapshots. Overlapping completed windows are rejected so the observation count cannot be inflated with overlapping samples.
+- Data freshness uses the existing configured `maximum_spread_age_ms` and event/availability timestamps; no new fixed readiness duration was introduced.
+- The shared `evaluate_adaptive_snapshot` computes readiness before learning the current snapshot. The authenticated live `observe` handler calls this evaluator at `adaptive_mechanics_api.rs:391-398`; provider-backed backtest calls the same evaluator at `state_paced_backtest.rs:1090-1105`. Both therefore use the same deterministic computation and causal ordering.
+- Six source tests cover ready state and each typed not-ready reason. No local build, test, lint, formatting or typecheck command was run.
+
+### CI state observed for Step 2
+
+The current branch head before this ledger commit is `54db42dfe7ce8d8bcda1a3eec5d83c4af11f4b92`. Latest Actions for that exact commit:
+- `Qoin vector engine quality`: passed.
+- `Verify retired terminal references are absent`: passed.
+- `Qoin React Native`: failed at `Verify generated SDK 51 Gradle baseline`; mobile typecheck and canonical lockfile jobs passed. Exact output is recorded above; the generated Gradle values are not printed, so this unrelated failure cannot safely be corrected without first adding diagnostics.
+- `Qoin Rust workspace`: in progress; state-paced formatting correction is present in `9f56596`; Clippy was running at last inspection.
+- `Qoin engine checks`: in progress compiling/running Rust tests.
+- Broker integration, Axum–Drogon integration, container build, live workspace checks: in progress or queued.
+No pass is claimed for any in-progress workflow. Re-fetch master and inspect the new run results after this ledger commit before proceeding.
