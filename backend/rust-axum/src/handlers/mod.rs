@@ -3857,6 +3857,7 @@ async fn persist_state_paced_checkpoint(
         state: session.clone(),
         updated_at_ms: now_ms,
         expires_at: mongodb::bson::DateTime::from_millis(now_ms.saturating_add(ttl_ms)),
+        checkpoint_revision: 0,
     };
     if let Err(error) =
         crate::state_paced::save_session_checkpoint(&state.session_checkpoints, &checkpoint).await
