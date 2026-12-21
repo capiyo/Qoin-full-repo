@@ -8,7 +8,7 @@ use crate::broker_contract::{
 };
 use async_trait::async_trait;
 use mongodb::bson::doc;
-use rust_decimal::{prelude::FromPrimitive, Decimal};
+use rust_decimal::Decimal;
 use std::{collections::HashMap, str::FromStr, sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::{connect_async, tungstenite::Message};

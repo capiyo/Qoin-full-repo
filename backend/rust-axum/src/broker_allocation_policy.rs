@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 use crate::broker_allocation::{
-    allocate_equal_notional, AllocationError, AllocationTarget, EqualAllocation,
+    allocate_equal_notional, AllocationTarget, EqualAllocation,
     MAX_FANOUT_ACCOUNTS,
 };
 

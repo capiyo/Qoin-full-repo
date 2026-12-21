@@ -1245,7 +1245,6 @@ pub(crate) async fn run(){
     db.run_command(doc!{"ping":1},None).await.expect("MongoDB ping");
     let events:Collection<Document>=db.collection("market_events");
     let dataset_manifests:Collection<Document>=db.collection("market_dataset_manifests");
-    let research_experiments:Collection<Document>=db.collection("research_experiments");
     let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
     let backtest_jobs:Collection<Document>=db.collection("backtest_jobs");
     let backtest_sessions:Collection<Document>=db.collection("backtest_sessions");

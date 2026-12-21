@@ -8,7 +8,7 @@ use crate::broker_contract::{
     BrokerPositionSnapshot, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide, QuantityUnit,
 };
 use async_trait::async_trait;
-use rust_decimal::{prelude::FromPrimitive, Decimal};
+use rust_decimal::Decimal;
 use std::{collections::HashMap, sync::Arc};
 
 type CTraderQuoteCache = Arc<tokio::sync::RwLock<HashMap<(String,String,String),BrokerQuote>>>;

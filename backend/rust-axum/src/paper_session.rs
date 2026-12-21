@@ -3,7 +3,7 @@
 //! has an isolated quote-currency ledger; capital is never silently shared
 //! across instruments or currencies.
 use crate::MarketEvent;
-use qoin_vector_engine::{Decision, DecisionDiagnostics, RejectReason, Signal};
+use qoin_vector_engine::{RejectReason, Signal};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
