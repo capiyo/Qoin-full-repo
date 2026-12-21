@@ -4131,7 +4131,6 @@ pub(crate) async fn ingest(
                 windows: VecDeque::with_capacity(config.ring_capacity),
             },
             in_progress: accumulator.checkpoint(),
-            learning_only_until_ms: event.ts_ms.saturating_add(config.learning_only_ms),
             last_committed_window_end_ms: None,
             last_decision_id: None,
             last_checkpoint_at_ms: 0,
@@ -4591,7 +4590,6 @@ pub(crate) async fn ingest(
                                                 match crate::adaptive_mechanics::evaluate_adaptive_snapshot(
                                                     &schema, &learner, &adaptive_snapshot,
                                                     &crate::adaptive_mechanics::AdaptiveMechanicsConfig {
-                                                        learning_only_ms: config.learning_only_ms,
                                                         learned_weight: config.learned_weight,
                                                         live_weight: config.live_weight,
                                                         ..crate::adaptive_mechanics::AdaptiveMechanicsConfig::default()
