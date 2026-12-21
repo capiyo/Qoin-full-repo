@@ -323,3 +323,52 @@ Master head at inspection: `3a4995a2e580db79ca73379b732999b3945da44a`. Latest wo
 - `Verify retired terminal references are absent` run `50878776402` passed.
 
 No local build, test, lint, format or typecheck was run. CI failures remain unresolved; Step 6 is not complete.
+
+
+## CI failure inventory — master HEAD `ac76ea94721db6241ed6ac8ddda68bc497de3a5d`
+
+Read-only inspection of the latest completed failing jobs on the master lineage (2026-12-21). The newest runs for `ac76ea9` were still in progress at this inspection, except React Native; their results are not represented as completed.
+
+### Rust engine tests — run `50881471400`, job `157053896224`
+
+The engine job failed with `test result: FAILED. 648 passed; 13 failed; 6 ignored; 0 measured; 0 filtered out`. Exact failing test names and captured failure lines:
+
+| Test | Exact failure |
+|---|---|
+| `backtest_execution::provider_execution_tests::binance_coinm_shared_simulator_known_fill_fee_and_coin_margin_stop_out` | `backtest_execution.rs:561:11: called Result::unwrap() on an Err value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"` |
+| `backtest_execution::provider_execution_tests::binance_usdm_shared_simulator_known_fill_fee_and_stop_out` | `backtest_execution.rs:561:11: called Result::unwrap() on an Err value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"` |
+| `backtest_execution::provider_execution_tests::inverse_contract_notional_is_face_value_divided_by_price_in_settlement_coin` | `backtest_execution.rs:716:141: called Result::unwrap() on an Err value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"` |
+| `backtest_execution::provider_execution_tests::inverse_contract_round_trip_realizes_pnl_in_settlement_currency` | `backtest_execution.rs:745:16: called Result::unwrap() on an Err value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"` |
+| `backtest_execution::provider_execution_tests::long_only_profile_cannot_reverse_position_after_a_partial_entry` | `backtest_execution.rs:782:9: assertion left == right failed; left: -1; right: 0` |
+| `backtest_execution::provider_execution_tests::stop_out_liquidation_uses_adverse_tick_rounded_price` | `backtest_execution.rs:666:9: assertion failed: result.stopped_out` |
+| `binance_coinm_contract::tests::inverse_pnl_is_not_linear_quote_currency_pnl` | `binance_coinm_contract.rs:122:9: assertion left == right failed; left: 0.250000; right: 0.025` |
+| `broker_catalogue::tests::directory_exposes_multi_market_scope_without_false_readiness` | `broker_catalogue.rs:186:9: assertion left == right failed; left: 22; right: 32` |
+| `broker_contract::tests::broker_calculated_margin_shortfall_blocks_the_whole_selected_set` | `broker_contract.rs:1853:9: assertion failed: matches!(result, Err(ContractError::InvalidOrder(_)))` |
+| `broker_contract::tests::portfolio_risk_rejects_stale_quotes_and_unsupported_requested_protection` | `broker_contract.rs:1550:9: assertion failed: validate_portfolio_order(... RiskCheckInput { reference_price: 100, protective_stop_price: Some(95), now_ms: 10100, reference_price_observed_at_ms: 10000, protective_order_supported: true, required_margin_account_currency: 6000 }).is_err()` |
+| `broker_mock::tests::two_neutral_accounts_on_different_mock_providers_receive_their_own_orders` | `broker_mock.rs:396:95: Unsupported("mock opening orders require an attached protective stop")` |
+| `execution_lifecycle::tests::late_execution_after_rejection_preserves_terminal_remainder_status` | `execution_lifecycle.rs:473:89: called Result::unwrap() on an Err value: InvalidTransition` |
+| `forex_routing::tests::unhealthy_or_mismatched_accounts_are_rejected` | `forex_routing.rs:290:9: assertion failed: !account_snapshot_eligible(&disabled, "test-fx", "account-1")` |
+
+The exact terminal line was `error: test failed, to rerun pass --bin qoin-flow-engine` (exit 101). These are execution, inverse-contract accounting, broker catalogue, margin/protection, mock protective-order, execution-lifecycle and account-eligibility contracts. None is classified as an obsolete timing test; no test is to be deleted, ignored or weakened. Fix the live risk, protective-order and reconciliation/lifecycle cases before the remaining simulator/accounting cases.
+
+### Rust workspace Clippy — run `50881471355`, job `157053896093`
+
+The job failed with `error: could not compile qoin-flow-engine (bin "qoin-flow-engine" test) due to 253 previous errors` and `##[error]Process completed with exit code 101.` The captured diagnostics include:
+- `clippy::field_reassign_with_default`: 12 errors compiling `qoin-set-theoretic-attention` tests and 1 compiling `qoin-vector-engine` tests; each diagnostic says `error: field assignment outside of initializer for an instance created with Default::default()`.
+- `clippy::unused_parens` at `backend/rust-axum/src/backtest_validation.rs:361:23`: `error: unnecessary parentheses around return value`; Clippy's suggested expression removes only the redundant outer parentheses.
+- Dead-code diagnostics promoted to errors for unconstructed provider adapter structs generated by `provider_adapter` (including `BinanceSpotAdapter`, `CoinbaseAdvancedTradeAdapter`, `KrakenSpotAdapter`, `BybitAdapter`, `OkxAdapter`, `BitgetAdapter`, `GateIoAdapter`, `KucoinAdapter`, `DeribitAdapter`, `HyperliquidAdapter`, `OandaAdapter`, `FxcmAdapter`, `CapitalComAdapter`, `DerivAdapter`, `XtbAdapter`, `ForexComAdapter`, `CmcMarketsAdapter`) and `PROVIDER_ADAPTER_IDS`.
+- `dead_code` for `backtest_jobs.rs:316` `finish_job`, and an unread `broker_oauth.rs:36` `CallbackQuery.error_description` field.
+- `clippy::useless_conversion` at `backend/rust-axum/src/exness_api.rs:750:55`: `help: consider removing .into(): subscription.to_string()`.
+- The run also emits a `let_underscore_future` diagnostic at `backend/rust-axum/src/handlers/mod.rs:8891:20`; inspect its full diagnostic and call site before changing behavior.
+
+These are code/lint issues, not a reason to add crate-wide lint allowances. Preserve runtime behavior while fixing the underlying unused/dead paths, initialization style and redundant expressions. The reported 253 is the compiler's total previous-error count, not a count of unique lint categories.
+
+### React Native Android Gradle baseline — run `50881669124`, job `157054582881`
+
+The `Expo SDK 51 generated Android build` job failed in `Verify generated SDK 51 Gradle baseline`. The log shows the first command:
+`grep -q 'gradle-8.6-all.zip' gradle/wrapper/gradle-wrapper.properties`
+followed by `##[error]Process completed with exit code 1.` Because the shell uses fail-fast behavior, the later AGP and Kotlin greps were not reached. The native compile step was therefore skipped. The same workflow's shared-core typecheck, mobile typecheck, Android bundle export and lockfile verification completed successfully. This is a deterministic generated-project/verifier mismatch, not a Gradle download or Android SDK installation error. The workflow asserts Gradle 8.6, AGP 8.2.1 and Kotlin 1.9.23 against a prebuild generated from Expo 51.0.39 / React Native 0.74.5. The available path-specific commit history did not yet establish whether the verifier predates the timing work; do not label it pre-existing until the workflow history is checked. Fix the repository's incorrect assertion or generated-project configuration based on the actual SDK 51 outputs; do not weaken the build step.
+
+### Checkpoint expiry follow-up
+
+The one-day checkpoint-expiry issue has since been addressed in code commits `b5c40370d5530c94be5e24b9eb95cfdd10006da8` and `7cf81ed1b4892001eb53f5a144deceeb324135c9`: the state-paced checkpoint TTL constant/configuration and expiry filtering were removed, and the handler's elapsed-age pruning was removed. The earlier classification row above is historical; it must not be read as saying the fix remains unimplemented. The corresponding Actions for these code commits were not all complete at this inspection, so no CI pass is claimed for the removal.
