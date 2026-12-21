@@ -609,10 +609,10 @@ mod provider_execution_tests {
         assert_provider_fill_fee_and_stop_out(
             provider_spec("binance_usdm", "BTCUSDT", AssetClass::Crypto, QuantityUnit::Contracts,
                 Some("BTC"), "USDT", "USDT", Decimal::ONE,
-                Decimal::ONE, Decimal::ONE),
+                Decimal::new(1, 2), Decimal::ONE),
             ExecutionContractModel::Linear, "USDT", Decimal::from(10), Decimal::new(5, 1),
             Decimal::from(100), Decimal::from(10), Decimal::from(100), Decimal::new(1, 2),
-            Decimal::new(1, 2),
+            Decimal::ONE,
         );
     }
 
