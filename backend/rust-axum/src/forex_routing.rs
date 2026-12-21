@@ -46,6 +46,7 @@ fn account_snapshot_eligible(
 ) -> bool {
     account.broker_id.eq_ignore_ascii_case(broker_id)
         && account.account_id == account_id
+        && account.trading_enabled
         && account.validate().is_ok()
 }
 
