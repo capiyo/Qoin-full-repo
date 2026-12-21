@@ -1143,6 +1143,131 @@ mod tests {
         (schema, snapshot)
     }
 
+    fn readiness_window(schema: &AdaptiveVariableSchema, index: usize) -> AdaptiveWindowSnapshot {
+        let start = 1 + index as i64 * ADAPTIVE_WINDOW_DURATION_MS;
+        let cutoff = start + ADAPTIVE_WINDOW_DURATION_MS;
+        let phase = index as f64;
+        let base = (phase * 0.37).sin();
+        let independent = (phase * 0.17).cos();
+        let values = [
+            ("order_flow", base),
+            ("rate_spread", base * 0.7 + independent * 0.05),
+            ("session_momentum", base * 0.4 + independent * 0.08),
+        ];
+        AdaptiveWindowSnapshot {
+            instrument_id: schema.instrument_id.clone(),
+            venue_id: schema.venue_id.clone(),
+            window_start_ms: start,
+            event_time_cutoff_ms: cutoff,
+            variables: schema.variables.iter().map(|definition| {
+                let value = values.iter().find(|(key, _)| *key == definition.key)
+                    .map(|(_, value)| *value).unwrap_or(0.0);
+                AdaptiveVariableObservation {
+                    key: definition.key.clone(),
+                    value: Some(value),
+                    quality: 1.0,
+                    source: definition.source.clone(),
+                    event_time_ms: cutoff - 1_000,
+                    available_at_ms: cutoff - 500,
+                }
+            }).collect(),
+            spread_bps: Some(1.0),
+            spread_age_ms: Some(100),
+        }
+    }
+
+    fn readiness_learner(
+        schema: &AdaptiveVariableSchema,
+        count: usize,
+    ) -> AdaptiveRelationshipState {
+        let mut learner = AdaptiveRelationshipState::new(schema).unwrap();
+        for index in 0..count {
+            learner.observe_window(schema, &readiness_window(schema, index)).unwrap();
+        }
+        learner
+    }
+
+    #[test]
+    fn evidence_readiness_becomes_ready_from_stable_independent_relationship_evidence() {
+        let (schema, _) = fixture();
+        let learner = readiness_learner(&schema, 24);
+        let snapshot = readiness_window(&schema, 24);
+        let readiness = compute_evidence_readiness(
+            &schema, &learner, &snapshot, 1.0, &AdaptiveMechanicsConfig::default(),
+        );
+        assert!(readiness.ready, "unexpected readiness reasons: {:?}", readiness.reasons);
+        assert!(readiness.independent_observations >= 8);
+        assert_eq!(readiness.pairwise_relationships.len(), 3);
+        assert!(readiness.maximum_pairwise_uncertainty <= 0.5);
+        assert!(readiness.relationship_stability >= 0.7);
+        assert!(readiness.data_fresh);
+    }
+
+    #[test]
+    fn evidence_readiness_reports_insufficient_observations() {
+        let (schema, _) = fixture();
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let readiness = compute_evidence_readiness(
+            &schema, &learner, &readiness_window(&schema, 0), 1.0,
+            &AdaptiveMechanicsConfig::default(),
+        );
+        assert!(readiness.reasons.contains(&EvidenceReadinessReason::InsufficientObservations));
+    }
+
+    #[test]
+    fn evidence_readiness_reports_pairwise_uncertainty_above_configured_ceiling() {
+        let (schema, _) = fixture();
+        let learner = readiness_learner(&schema, 4);
+        let mut config = AdaptiveMechanicsConfig::default();
+        config.minimum_independent_observations = 2;
+        config.minimum_stability_observations = 2;
+        config.minimum_relationship_stability = 0.0;
+        config.maximum_relationship_uncertainty = 0.0;
+        let readiness = compute_evidence_readiness(
+            &schema, &learner, &readiness_window(&schema, 4), 1.0, &config,
+        );
+        assert!(readiness.reasons.contains(&EvidenceReadinessReason::RelationshipUncertaintyTooHigh));
+    }
+
+    #[test]
+    fn evidence_readiness_reports_unstable_recent_relationships() {
+        let (schema, _) = fixture();
+        let mut learner = readiness_learner(&schema, 6);
+        let last = learner.recent_relationships.last_mut().unwrap();
+        last.correlations[1] = -1.0;
+        let mut config = AdaptiveMechanicsConfig::default();
+        config.minimum_independent_observations = 2;
+        config.maximum_relationship_uncertainty = 1.0;
+        config.minimum_relationship_stability = 1.0;
+        let readiness = compute_evidence_readiness(
+            &schema, &learner, &readiness_window(&schema, 6), 1.0, &config,
+        );
+        assert!(readiness.reasons.contains(&EvidenceReadinessReason::UnstableRelationship));
+    }
+
+    #[test]
+    fn evidence_readiness_reports_insufficient_feature_coverage() {
+        let (schema, _) = fixture();
+        let learner = readiness_learner(&schema, 24);
+        let readiness = compute_evidence_readiness(
+            &schema, &learner, &readiness_window(&schema, 24), 0.1,
+            &AdaptiveMechanicsConfig::default(),
+        );
+        assert!(readiness.reasons.contains(&EvidenceReadinessReason::InsufficientFeatureCoverage));
+    }
+
+    #[test]
+    fn evidence_readiness_reports_stale_source_data() {
+        let (schema, _) = fixture();
+        let learner = readiness_learner(&schema, 24);
+        let mut snapshot = readiness_window(&schema, 24);
+        snapshot.spread_age_ms = Some(AdaptiveMechanicsConfig::default().maximum_spread_age_ms + 1);
+        let readiness = compute_evidence_readiness(
+            &schema, &learner, &snapshot, 1.0, &AdaptiveMechanicsConfig::default(),
+        );
+        assert!(readiness.reasons.contains(&EvidenceReadinessReason::StaleData));
+    }
+
     #[test]
     fn zero_discovered_variables_produce_an_explicit_neutral_decision() {
         let metadata = InstrumentFeatureMetadata {
