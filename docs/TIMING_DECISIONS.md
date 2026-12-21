@@ -25,10 +25,12 @@ Classification:
 | `backend/rust-axum/src/state_paced_backtest.rs:150,409,438,1587-1600,1707-1733` | `warmup_restart_after_gap_ms` can clear the rolling ring and accumulator, reset `SymbolState`, and reinitialize the relationship learner after an elapsed gap. Temporal calibration alone is copied across this reset. | **REMOVE / REPLACE WITH EVIDENCE READINESS / STEP 4.** Preserve learner and edge state across gaps; classify the gap and adjust confidence rather than erasing observations. |
 | `backend/rust-axum/src/state_paced_backtest.rs:1264-1301,1322,1400` | Legacy/synthetic state-paced decisions compare event time against `started_at_ms + learning_only_ms`; the legacy branch also blocks on `min_valid_windows`. Provider-backed adaptive decisions take the earlier adaptive Mechanics path. | **REMOVE elapsed-time gate.** Keep synthetic fixtures non-executable. The `min_valid_windows` check is an independent evidence-count condition, not a duration; it may remain only where the legacy synthetic/non-provider contract requires it and must not stand in for provider evidence readiness. |
 | `backend/rust-axum/src/backtest_sessions.rs:4-6,19,35-72,126-156` | Autonomous session defaults to a 60-minute duration; saved `phase_durations_minutes` define phase lengths, their sum defines the session span, and the first phase defines the initial checkpoint interval. | **REPLACE PHASE GATING WITH EVIDENCE READINESS.** Preserve a caller-selected historical dataset range and bounded session resource limit, but phase transitions/checkpoints must not decide readiness. If retained for progress/reporting, explicitly label them reporting checkpoints only and compute readiness from evidence. |
-| `docs/STATE_OF_REPO.md:45` | Alpaca historical retrieval describes a one-hour pre-range “warmup”. | **KEEP AS PROVIDER CONTEXT FETCH ONLY if confirmed by the Alpaca request implementation; otherwise REMOVE.** The pre-range is historical provider context for indicator calculation, not permission/readiness to trade. Document that distinction and verify the provider adapter. |
+| `docs/STATE_OF_REPO.md:45` | Alpaca historical retrieval describes a one-hour pre-range “warmup”. | **KEEP the one-hour pre-range as provider context fetch only; REMOVE the use of the same one-hour constant as `warmup_restart_after_gap_ms`.** Lines 201-224 fetch the extra pre-range before the requested backtest range, while line 221 also wires the same constant into a gap-triggered learner reset. Keep the pre-range only as a provider/indicator context boundary; the gap reset is an elapsed-time learning gate and must be removed in favor of state retention and gap classification. |
 | `docs/STATE_PACED_UNIFIED_BACKTESTING.md:16` | Describes state-paced backtest as using the same “warm-up” as live. | **REMOVE / REPLACE WITH EVIDENCE READINESS** in documentation after code parity is implemented. |
 
 ## Time-based rules that are not learning/readiness gates
+
+| `backend/rust-axum/src/providers/alpaca/historical_stream.rs:19,201-224` | `WARMUP_MS` is 60 minutes; it is used both to fetch one hour of pre-range context and as `warmup_restart_after_gap_ms`, which causes the shared backtest runner to erase learner state after a gap of that size. | **KEEP the pre-range as provider context only; REMOVE the gap-reset use.** The pre-range is a data retrieval boundary; the same constant must not reset learning. `max_feed_gap_ms = 60 minutes` at line 235 is a provider bar-quality boundary and remains a data-quality rule, not readiness. |
 
 These are intentionally not removed as part of replacing warm-up. Their safety or causal purpose is distinct; preserve them unless a later step explicitly proves a safe evidence-based replacement.
 
@@ -61,3 +63,19 @@ These are intentionally not removed as part of replacing warm-up. Their safety o
 The repository already has an evidence-derived adaptive Mechanics path and an edge lifecycle that expires from observed decay, but the legacy adaptive learner still contains the fixed 60-minute warm-up and fixed 15/30/45-minute stages. The provider-backed state-paced backtest has a separate elapsed-gap reset option. Autonomous backtest sessions still interpret saved phase durations as phase boundaries. These are the primary replacements required before the later persistence, outcome, analytics, baseline, shadow-mode, scanner and UI steps can be considered complete.
 
 This inventory is an implementation decision record, not proof that the gates have been removed. Step 1 may be checked only after a current-master source search confirms that the listed search terms and related timing configuration have been exhaustively classified across the live/backtest/session/scanner/config/documentation scope.
+
+## GitHub Actions evidence after the initial ledger push
+
+The initial ledger commit `6313526533161c28684893587a16e469f2e82220` triggered master workflows. The React Native workflow run `50858326129` completed with a failed Android native build job `156973166928`; mobile typecheck and canonical lockfile jobs passed. The failed step is `Verify generated SDK 51 Gradle baseline`. Its log shows the generated prebuild completed, then the three baseline grep checks ran and the step exited with code 1:
+
+```text
+Run grep -q 'gradle-8.6-all.zip' gradle/wrapper/gradle-wrapper.properties
+RN_VERSIONS="$(node -e "const path=require('path'); process.stdout.write(path.resolve(require.resolve('react-native/package.json'), '../gradle/libs.versions.toml'))")"
+grep -q 'agp = "8.2.1"' "$RN_VERSIONS"
+grep -q 'kotlin = "1.9.23"' "$RN_VERSIONS"
+##[error]Process completed with exit code 1.
+```
+
+The log does not identify which individual grep failed or print the generated values. No Android build was run because the verification step failed. This failure is outside the temporal implementation scope; it is recorded rather than “fixed” by weakening or deleting the version checks. Exact next diagnostic action: make the verification step print the generated Gradle wrapper distribution and the resolved React Native `libs.versions.toml` AGP/Kotlin values before asserting the SDK 51 baseline, then correct the actual source of the version mismatch. Do not change Expo/RN dependencies or baseline expectations without those values.
+
+The master Actions run list also showed the Qoin engine checks and Qoin live workspace checks still in progress at the time of inspection. No result is claimed for either. The second documentation commit did not itself have a workflow run returned by the commit-specific Actions query.
