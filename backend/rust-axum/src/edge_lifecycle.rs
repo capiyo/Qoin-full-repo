@@ -177,7 +177,7 @@ impl EdgeLifecycleState {
         self.missed_observation_windows = (elapsed_ms / ADAPTIVE_WINDOW_DURATION_MS)
             .saturating_sub(1).max(0) as u64;
         self.data_availability_status = if self.missed_observation_windows > 0 {
-            let gap_discount = 1.0 / (1.0 + self.missed_observation_windows as f64).sqrt();
+            let gap_discount = 1.0 / (1.0 + self.missed_observation_windows as f64);
             for scale in &mut self.scales {
                 scale.gap_confidence_multiplier =
                     (scale.gap_confidence_multiplier * gap_discount).clamp(0.0, 1.0);
