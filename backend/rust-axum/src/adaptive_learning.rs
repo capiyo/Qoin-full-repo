@@ -438,8 +438,11 @@ mod bson_checkpoint_tests {
         vector
             .set_value(MarketFeature::OrderFlowImbalance, Some(0.4), 1.0)
             .expect("valid adaptive feature");
-        let state = AdaptiveModelState::new(&vector, &AdaptiveConfig::default())
+        let mut state = AdaptiveModelState::new(&vector, &AdaptiveConfig::default())
             .expect("valid adaptive state");
+        // Exercise BSON's full-width unsigned representation independently
+        // of the deterministic fingerprint's particular high bit.
+        state.config_fingerprint = u64::MAX;
         assert!(state.config_fingerprint > i64::MAX as u64);
 
         let document = mongodb::bson::to_document(&state)
