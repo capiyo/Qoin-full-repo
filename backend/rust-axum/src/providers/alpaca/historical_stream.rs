@@ -16,7 +16,7 @@ use crate::{
 
 const ALPACA_DATA_URL: &str = "https://data.alpaca.markets/v2/stocks";
 const BAR_INTERVAL_MS: i64 = 5 * 60 * 1_000;
-const WARMUP_MS: i64 = 60 * 60 * 1_000;
+const ALPACA_CONTEXT_LOOKBACK_MS: i64 = 60 * 60 * 1_000;
 const CLOSED_BAR_GUARD_MS: i64 = BAR_INTERVAL_MS;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
@@ -198,7 +198,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
     if !calendar::contains_trading_session(request.from_ms, request.to_ms) {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"requested range contains no NYSE regular trading session within the supported 2015–2035 calendar"})));
     }
-    let warmup_start_ms = request.from_ms.saturating_sub(WARMUP_MS).max(1);
+    let context_start_ms = request.from_ms.saturating_sub(ALPACA_CONTEXT_LOOKBACK_MS).max(1);
     let canonical = match crate::state_paced_backtest::resolve_canonical_market_instrument(
         &state.market_instrument_definitions, "alpaca", &symbol,
     ).await {
@@ -217,10 +217,10 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         provider: "alpaca_stock_bars".into(), dataset_id: Some("alpaca_adjustment_split_v1".into()), symbol: symbol.clone(),
         venue: "alpaca".into(), instrument_id: Some(canonical.instrument_id.clone()),
         market_profile: Some(market_profile), data_mode: BacktestDataMode::Proxy,
-        range_start_ms: Some(warmup_start_ms), range_end_ms: Some(request.to_ms),
+        range_start_ms: Some(context_start_ms), range_end_ms: Some(request.to_ms),
     };
     let captured_events = crate::state_paced_backtest::new_captured_event_buffer();
-    let first_stream = match AlpacaHistoricalStream::new(symbol.clone(), warmup_start_ms, request.to_ms) {
+    let first_stream = match AlpacaHistoricalStream::new(symbol.clone(), context_start_ms, request.to_ms) {
         Ok(stream) => stream,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))),
     };
@@ -264,7 +264,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         run_config.insert("adjustment_mode".into(), serde_json::json!("split"));
         run_config.insert("session_calendar".into(), serde_json::json!("NYSE America/New_York 2015-2035"));
         run_config.insert("regular_session_only".into(), serde_json::json!(true));
-        run_config.insert("warmup_start_ms".into(), serde_json::json!(warmup_start_ms));
+        run_config.insert("context_start_ms".into(), serde_json::json!(context_start_ms));
         run_config.insert("requested_start_ms".into(), serde_json::json!(request.from_ms));
         run_config.insert("requested_end_ms".into(), serde_json::json!(request.to_ms));
         run_config.insert("live_orders_submitted".into(), serde_json::json!(false));
