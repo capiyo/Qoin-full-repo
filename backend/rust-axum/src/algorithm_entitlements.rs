@@ -162,7 +162,7 @@ mod tests {
         let mut grant = active_grant();
         grant.expires_at_ms = Some(5_000);
         assert!(!authorize_algorithm("user-001", "qoin-vector-baseline",
-            &["crypto".into()], &[grant.clone()], 5_000).allowed);
+            &["crypto".into()], std::slice::from_ref(&grant), 5_000).allowed);
         grant.expires_at_ms = None;
         grant.effective_at_ms = 6_000;
         assert!(!authorize_algorithm("user-001", "qoin-vector-baseline",

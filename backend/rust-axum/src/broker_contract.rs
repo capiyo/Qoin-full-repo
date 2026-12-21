@@ -1011,7 +1011,6 @@ impl BrokerRegistry {
             .ok_or_else(|| ContractError::Unsupported(format!("selected broker {key} is not configured on this deployment")))
     }
 
-#[allow(clippy::too_many_arguments)]
     pub fn configured_brokers(&self) -> Result<Vec<String>, ContractError> {
         let mut ids = self.adapters.read()
             .map_err(|_| ContractError::Broker("broker registry lock is poisoned".into()))?
@@ -1023,6 +1022,7 @@ impl BrokerRegistry {
 
 /// Every broker implements the same account/order surface. Credentials and
 /// broker-specific payload translation remain inside the concrete adapter.
+#[allow(clippy::too_many_arguments)]
 #[async_trait]
 pub trait BrokerAdapter: Send + Sync {
     fn broker_id(&self) -> &'static str;

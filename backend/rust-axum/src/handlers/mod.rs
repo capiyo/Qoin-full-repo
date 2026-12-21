@@ -803,7 +803,6 @@ pub(crate) async fn set_trading_enabled(
 
 
 #[allow(dead_code)]
-
 fn global_live_dispatch_enabled(release_approved: bool, operator_enabled: bool, configured_adapter_count: usize) -> bool {
     release_approved && operator_enabled && configured_adapter_count > 0
 }
@@ -5984,8 +5983,6 @@ pub(crate) async fn get_vector(State(s):State<AppState>,Query(q):Query<SymbolQue
 
 
 #[allow(dead_code)]
-
-
 pub(crate) async fn fetch_binance_aggregate_trade_page(
     client: &reqwest::Client,
     params: &[(String, String)],
@@ -6370,7 +6367,6 @@ pub(crate) async fn list_dataset_manifests(State(s):State<AppState>,Query(query)
 
 
 #[allow(dead_code)]
-
 pub(crate) async fn get_market_data_candles(
     State(s): State<AppState>,
     Query(q): Query<MarketDataCandlesQuery>,
@@ -7316,8 +7312,6 @@ pub(crate) async fn propose_set_ledger_correction(
 
 
 #[allow(dead_code)]
-
-
 pub(crate) async fn list_set_ledger_corrections(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -7366,7 +7360,6 @@ pub(crate) async fn list_set_ledger_corrections(
 
 
 #[allow(dead_code)]
-
 pub(crate) async fn backfill_set_ledger(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -7492,7 +7485,6 @@ pub(crate) async fn backfill_set_ledger(
 
 
 #[allow(dead_code)]
-
 pub(crate) async fn audit_set_ledger(
     State(s): State<AppState>,
     headers: HeaderMap,
