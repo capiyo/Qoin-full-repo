@@ -4784,7 +4784,11 @@ pub(crate) async fn ingest(
                                                                             .build();
                                                                         if let Err(error) = edge_events.create_index(edge_event_index, None).await {
                                                                             tracing::error!(error=%error, "edge lifecycle event index unavailable");
-                                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                "error":"edge lifecycle event idempotency index unavailable",
+                                                                                "event_persisted":false,
+                                                                                "decision_generated":false
+                                                                            })));
                                                                         } else {
                                                                             if let (Some(previous_edge_id), Some(transition)) =
                                                                                 (edge_state.supersedes_edge_id.as_ref(), edge_state.superseded_transition.as_ref()) {
@@ -4851,7 +4855,11 @@ pub(crate) async fn ingest(
                                                                         if let Err(error) = edge_observations.create_index(observation_index, None).await {
                                                                             tracing::error!(error=%error, edge_id=%edge_state.edge_id,
                                                                                 "edge observation idempotency index unavailable");
-                                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                "error":"edge observation idempotency index unavailable",
+                                                                                "event_persisted":false,
+                                                                                "decision_generated":false
+                                                                            })));
                                                                         }
                                                                         let observation_persisted = edge_observations.update_one(
                                                                                 doc! { "edge_id": &edge_state.edge_id, "event_time_ms": edge_state.last_event_time_ms },
