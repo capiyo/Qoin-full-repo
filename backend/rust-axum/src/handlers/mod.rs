@@ -5671,7 +5671,7 @@ pub(crate) async fn ingest(
             "action":"close",
             "reason":if is_hard_risk { "hard_risk_exit" } else { "learned_state_exit" },
             "exit_reason":closed_position.exit_reason,
-            "evidence_readiness":decision_evidence_readiness,
+            "evidence_readiness":evidence_readiness_from_adaptive_decision(market_mechanics_decision.as_ref()),
             "position_id":closed_position.position_id,
             "execution_mode":"decision_only",
             "broker_order_submitted":false
@@ -5753,7 +5753,9 @@ pub(crate) async fn ingest(
                         trigger_angle: None,
                         entry_trace: None,
                         vector_trace: market_mechanics_decision.clone(),
-                        evidence_readiness: decision_evidence_readiness.clone(),
+                        evidence_readiness: evidence_readiness_from_adaptive_decision(
+                            market_mechanics_decision.as_ref(),
+                        ),
                         risk_results: serde_json::json!({
                             "status":"hard_risk_exit",
                             "exit_reason":reason,
