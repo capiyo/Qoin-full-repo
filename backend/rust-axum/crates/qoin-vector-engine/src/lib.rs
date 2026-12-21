@@ -755,7 +755,10 @@ mod tests {
 
     #[test]
     fn invalid_top_k_is_rejected() {
-        let config = EngineConfig { top_k: 0, ..EngineConfig::default() };
+        let config = EngineConfig {
+            top_k: 0,
+            ..EngineConfig::default()
+        };
         assert_eq!(
             decide(sample(), &config, false).unwrap_err(),
             EngineError::InvalidConfig
