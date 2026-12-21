@@ -285,3 +285,23 @@ Qoin React Native, run 50873425993, job 157025964933: shared-core typecheck, Rea
 The Axum-Drogon integration initially exposed the retired `/internal/backtest/walk-forward` route as HTTP 415 rather than the expected 404. The legacy Rust routes and Drogon proxies were removed in commits f2aee8bf333b8a38e737e0572da5a2e090e671a1 and 9c3679936a85cd75965e21ef8c92c8a45a80042f. The provider-neutral `/internal/backtest/run` route remains; the integration workflow then passed.
 
 Qoin production smoke verification, run 50873425997, was still in progress when this record was committed. It is not counted as passed.
+## Step 5 — decision evidence persistence and replay
+
+Every live `DecisionRecord` and backtest `StatePacedBacktestDecision` now carries the typed `EvidenceReadiness` result captured at that decision time: independent observations, pairwise relationship uncertainty, relationship stability, stability observation count, feature coverage, freshness, ready flag and typed not-ready reasons. The value is serialized with the decision rather than recalculated later.
+
+Live normal decisions, model exits and hard-risk exits receive the current readiness result. Market-signal history snapshots also store it at top level. Live decision replay normalizes legacy records: it prefers the saved top-level value, then a saved vector-trace value, and otherwise returns an explicit not-ready default. Backtest decision construction extracts the readiness result from the adaptive Mechanics result for action and hold paths; the list and single-decision replay endpoints return the typed decision, including the new field. Serde defaults preserve compatibility with older Mongo documents and older backtest decision payloads.
+
+Step 5 test evidence from Qoin engine checks, run 50877891694, job 157041510264:
+- `handlers::evidence_readiness_replay_tests::live_replay_prefers_the_readiness_saved_with_the_decision ... ok`
+- `handlers::evidence_readiness_replay_tests::legacy_live_replay_records_receive_explicit_not_ready_evidence ... ok`
+- `state_paced::evidence_readiness_record_tests::legacy_decision_record_defaults_to_explicit_not_ready_evidence ... ok`
+- `state_paced::evidence_readiness_record_tests::live_decision_record_persists_evidence_readiness ... ok`
+- `state_paced_backtest::next_window_label_tests::persisted_backtest_decisions_round_trip_evidence_readiness ... ok`
+
+The engine test summary on this head was `test result: FAILED. 648 passed; 13 failed; 6 ignored; 0 measured; 0 filtered out; finished in 1.05s`. The 13 failures are the same execution/broker contract failures listed in the Step 4 CI record; none of the new evidence-persistence or replay tests failed. They remain recorded rather than changing risk gates or broker behavior.
+
+Rust workspace formatting and `Check Rust workspace` passed. Clippy still fails with the repository-wide `error: could not compile qoin-flow-engine (bin "qoin-flow-engine" test) due to 252 previous errors`; the Rust workspace test step is skipped after lint failure. The separate Qoin live workspace run has the same lint failure and skipped Rust tests. No Clippy suppression was added.
+
+Qoin vector engine quality passed. Axum-Drogon MongoDB integration passed. The live workspace web build, Mechanics regression checks, React Native typecheck and Drogon gateway build passed. Broker integration's frontend build and provider stream contract tests passed; its Rust suite failed on the same 13 execution/broker tests. The React Native native Android workflow still fails the existing SDK 51 Gradle baseline grep for `gradle-8.6-all.zip`, while its typecheck and bundle steps pass.
+
+Qoin container build run 50877891576 and production smoke run 50877892071 were still in progress when this record was committed. Neither is claimed as passed.
