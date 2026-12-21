@@ -89,3 +89,57 @@ grep -q 'kotlin = "1.9.23"' "$RN_VERSIONS"
 The log does not identify which individual grep failed or print the generated values. No Android build was run because the verification step failed. This failure is outside the temporal implementation scope; it is recorded rather than “fixed” by weakening or deleting the version checks. Exact next diagnostic action: make the verification step print the generated Gradle wrapper distribution and the resolved React Native `libs.versions.toml` AGP/Kotlin values before asserting the SDK 51 baseline, then correct the actual source of the version mismatch. Do not change Expo/RN dependencies or baseline expectations without those values.
 
 The master Actions run list also showed the Qoin engine checks and Qoin live workspace checks still in progress at the time of inspection. No result is claimed for either. The second documentation commit did not itself have a workflow run returned by the commit-specific Actions query.
+
+## Additional master CI failure evidence (21 December 2026)
+
+The Qoin engine check run `50858663737` on commit `06a76a3055cad0075f510f23d974015958f3b3dd` completed with 631 passed, 13 failed and 6 ignored. These are existing execution/broker/contract/risk tests, not failures in the timing inventory. They are recorded exactly rather than weakening safety assertions or changing thresholds:
+
+```text
+called `Result::unwrap()` on an `Err` value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"
+assertion `left == right` failed
+  left: -1
+ right: 0
+assertion failed: result.stopped_out
+assertion `left == right` failed
+  left: 0.250000
+ right: 0.025
+assertion failed: matches!(result, Err(ContractError::InvalidOrder(_)))
+assertion `left == right` failed
+  left: 22
+ right: 32
+assertion failed: validate_portfolio_order(...).is_err()
+equity mock submit: Unsupported("mock opening orders require an attached protective stop")
+called `Result::unwrap()` on an `Err` value: InvalidTransition
+assertion failed: !account_snapshot_eligible(&disabled, "test-fx", "account-1")
+test result: FAILED. 631 passed; 13 failed; 6 ignored; 0 measured; 0 filtered out; finished in 1.06s
+error: test failed, to rerun pass `--bin qoin-flow-engine`
+##[error]Process completed with exit code 101.
+```
+
+Failing test names from the same log:
+- `backtest_execution::provider_execution_tests::binance_coinm_shared_simulator_known_fill_fee_and_coin_margin_stop_out`
+- `backtest_execution::provider_execution_tests::binance_usdm_shared_simulator_known_fill_fee_and_stop_out`
+- `backtest_execution::provider_execution_tests::inverse_contract_notional_is_face_value_divided_by_price_in_settlement_coin`
+- `backtest_execution::provider_execution_tests::inverse_contract_round_trip_realizes_pnl_in_settlement_currency`
+- `backtest_execution::provider_execution_tests::long_only_profile_cannot_reverse_position_after_a_partial_entry`
+- `backtest_execution::provider_execution_tests::stop_out_liquidation_uses_adverse_tick_rounded_price`
+- `binance_coinm_contract::tests::inverse_pnl_is_not_linear_quote_currency_pnl`
+- `broker_catalogue::tests::directory_exposes_multi_market_scope_without_false_readiness`
+- `broker_contract::tests::broker_calculated_margin_shortfall_blocks_the_whole_selected_set`
+- `broker_contract::tests::portfolio_risk_rejects_stale_quotes_and_unsupported_requested_protection`
+- `broker_mock::tests::two_neutral_accounts_on_different_mock_providers_receive_their_own_orders`
+- `execution_lifecycle::tests::late_execution_after_rejection_preserves_terminal_remainder_status`
+- `forex_routing::tests::unhealthy_or_mismatched_accounts_are_rejected`
+
+The React Native workflow repeatedly fails its `Verify generated SDK 51 Gradle baseline` step on commits `6313526533161c28684893587a16e469f2e82220`, `06a76a3055cad0075f510f23d974015958f3b3dd`, and `301e321a55d13b433951e6339e1b88a1b0669984`. The relevant log lines are:
+
+```text
+Run grep -q 'gradle-8.6-all.zip' gradle/wrapper/gradle-wrapper.properties
+grep -q 'agp = "8.2.1"' "$RN_VERSIONS"
+grep -q 'kotlin = "1.9.23"' "$RN_VERSIONS"
+##[error]Process completed with exit code 1.
+```
+
+The log does not report the actual generated values or identify which grep fails. The Android native build is skipped after the baseline step. This remains a CI blocker; changing or removing the assertions without seeing the generated values would weaken verification. The mobile typecheck and lockfile jobs passed on the observed runs.
+
+For commit `301e321a55d13b433951e6339e1b88a1b0669984`, the latest Actions observation at the time of this update was: React Native Android baseline failed; mobile typecheck was still in progress; Qoin engine checks were still in progress; Qoin live workspace checks were still in progress. The subsequent current-master run must be checked again before moving to Step 2.
