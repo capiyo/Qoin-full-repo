@@ -573,6 +573,7 @@ mod tests {
             for scale in scales {
                 if let mongodb::bson::Bson::Document(scale) = scale {
                     scale.remove("effective_horizon_windows");
+                    scale.remove("gap_confidence_multiplier");
                 }
             }
         }
@@ -581,6 +582,7 @@ mod tests {
         assert!(!restored.conflicting_scales);
         assert!(restored.supersedes_edge_id.is_none());
         assert!(restored.scales.iter().all(|scale| scale.effective_horizon_windows == 0));
+        assert!(restored.scales.iter().all(|scale| scale.gap_confidence_multiplier == 1.0));
     }
 
 }
