@@ -372,3 +372,52 @@ followed by `##[error]Process completed with exit code 1.` Because the shell use
 ### Checkpoint expiry follow-up
 
 The one-day checkpoint-expiry issue has since been addressed in code commits `b5c40370d5530c94be5e24b9eb95cfdd10006da8` and `7cf81ed1b4892001eb53f5a144deceeb324135c9`: the state-paced checkpoint TTL constant/configuration and expiry filtering were removed, and the handler's elapsed-age pruning was removed. The earlier classification row above is historical; it must not be read as saying the fix remains unimplemented. The corresponding Actions for these code commits were not all complete at this inspection, so no CI pass is claimed for the removal.
+
+
+## CI regression investigation — master, 21 December 2026
+
+Latest completed master runs inspected (read-only):
+- Engine run `50881544516`, head `c53bd7e398ffdad74e91ea143bf7c00be29b9ece`, job `rust-engine` (`157054149772`) failed. Exact test summary: `test result: FAILED. 648 passed; 13 failed; 6 ignored; 0 measured; 0 filtered out; finished in 1.07s`; terminal: `error: test failed, to rerun pass `--bin qoin-flow-engine``; `##[error]Process completed with exit code 101.`
+- Engine run `50881669175`, head `ac76ea94721db6241ed6ac8ddda68bc497de3a5d`, was still in progress at inspection; it is not counted as a completed result.
+- Live workspace run `50881669183`, head `ac76ea94721db6241ed6ac8ddda68bc497de3a5d`, was still in progress at inspection.
+- React Native run `50881669124`, head `ac76ea94721db6241ed6ac8ddda68bc497de3a5d`, failed job `Expo SDK 51 generated Android build` (`157054582881`). Exact failure: `grep -q 'gradle-8.6-all.zip' gradle/wrapper/gradle-wrapper.properties`; `##[error]Process completed with exit code 1.` The same job reports `✔ Finished prebuild` immediately before the check. The lockfile and mobile typecheck jobs succeeded.
+
+### Exact 13 engine test failures and failure lines
+
+From run `50881544516`, job `157054149772`:
+
+1. `backtest_execution::provider_execution_tests::binance_coinm_shared_simulator_known_fill_fee_and_coin_margin_stop_out` — `called Result::unwrap() on an Err value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"` (`backtest_execution.rs:561:11`).
+2. `backtest_execution::provider_execution_tests::binance_usdm_shared_simulator_known_fill_fee_and_stop_out` — same explicit derivative execution-spec validation error (`backtest_execution.rs:561:11`).
+3. `backtest_execution::provider_execution_tests::inverse_contract_notional_is_face_value_divided_by_price_in_settlement_coin` — same validation error (`backtest_execution.rs:716:141`).
+4. `backtest_execution::provider_execution_tests::inverse_contract_round_trip_realizes_pnl_in_settlement_currency` — same validation error (`backtest_execution.rs:745:16`).
+5. `backtest_execution::provider_execution_tests::long_only_profile_cannot_reverse_position_after_a_partial_entry` — assertion failed, `left: -1`, `right: 0` (`backtest_execution.rs:782:9`).
+6. `backtest_execution::provider_execution_tests::stop_out_liquidation_uses_adverse_tick_rounded_price` — `assertion failed: result.stopped_out` (`backtest_execution.rs:666:9`).
+7. `binance_coinm_contract::tests::inverse_pnl_is_not_linear_quote_currency_pnl` — assertion failed, `left: 0.250000`, `right: 0.025` (`binance_coinm_contract.rs:122:9`).
+8. `broker_catalogue::tests::directory_exposes_multi_market_scope_without_false_readiness` — assertion failed, `left: 22`, `right: 32` (`broker_catalogue.rs:186:9`).
+9. `broker_contract::tests::broker_calculated_margin_shortfall_blocks_the_whole_selected_set` — `assertion failed: matches!(result, Err(ContractError::InvalidOrder(_)))` (`broker_contract.rs:1853:9`).
+10. `broker_contract::tests::portfolio_risk_rejects_stale_quotes_and_unsupported_requested_protection` — `assertion failed: validate_portfolio_order(...).is_err()` with `now_ms: 10_100`, quote observed at `10_000`, protective order supported `true`, required margin `6000` (`broker_contract.rs:1550:9`).
+11. `broker_mock::tests::two_neutral_accounts_on_different_mock_providers_receive_their_own_orders` — `Unsupported("mock opening orders require an attached protective stop")` (`broker_mock.rs:396:95`).
+12. `execution_lifecycle::tests::late_execution_after_rejection_preserves_terminal_remainder_status` — `called Result::unwrap() on an Err value: InvalidTransition` (`execution_lifecycle.rs:473:89`).
+13. `forex_routing::tests::unhealthy_or_mismatched_accounts_are_rejected` — `assertion failed: !account_snapshot_eligible(&disabled, "test-fx", "account-1")` (`forex_routing.rs:290:9`).
+
+These are not timing tests. None is classified as obsolete without examining the corresponding implementation and fixture. Safety-path failures (broker margin, stale-quote/protection, mock protective-stop contract, lifecycle late fill, Forex account eligibility) take priority over the backtest-only failures. The four derivative-spec failures are assessed against the current explicit execution-instrument contract before changing fixtures or code.
+
+### Clippy / Rust workspace failure record
+
+The completed Rust workspace run `50881471355`, head `7cf81ed1b4892001eb53f5a144deceeb324135c9`, failed its `test` job. The log's Rust compiler invocation reported Clippy-denied diagnostics including:
+- `error: could not compile `qoin-set-theoretic-attention` (lib test) due to 12 previous errors`
+- `error: field assignment outside of initializer for an instance created with Default::default()` at `backend/rust-axum/crates/qoin-vector-engine/src/lib.rs:759:9`
+- `error: unnecessary parentheses around return value` at `backend/rust-axum/src/backtest_validation.rs:361:23`
+- `error: struct `ResearchInference` is never constructed` (dead-code lint promoted to error)
+- `error: function `pending_refresh_available` is never used` (dead-code lint promoted to error)
+- `error: could not compile `qoin-flow-engine` (bin "qoin-flow-engine") due to 377 previous errors`
+- `error: could not compile `qoin-flow-engine` (bin "qoin-flow-engine" test) due to 253 previous errors`
+- `##[error]Process completed with exit code 101.`
+
+The engine run `50881544516` also failed after the 13-test summary above. The next Rust workspace log must be inspected for the complete Clippy diagnostics before editing; no lint suppression or behavior change is acceptable.
+
+### Android Gradle baseline failure — history assessment pending
+
+Run `50881669124` proves the repository's own SDK 51 baseline assertion fails after a successful Expo prebuild; it is not an Android SDK installation/network error. The failing check requires generated `gradle/wrapper/gradle-wrapper.properties` to contain `gradle-8.6-all.zip`. The Android baseline was also failing in earlier master CI before this latest run. Confirm the introducing workflow/config commit and dependency lock history before deciding whether the mismatch predates timing work. Do not change the generated Gradle version merely to satisfy a stale assertion; align the assertion with the actual Expo SDK 51 / React Native dependency contract if the history confirms the assertion is stale.
+
+No local builds, tests, lint, formatting, or typechecks were run. No CI pass is claimed from these failed or in-progress runs.
