@@ -140,7 +140,7 @@ pub struct SessionState<const D: usize> {
     pub venue: String,
     pub symbol: String,
     pub started_at_ms: i64,
-    pub rolling_state: crate::SymbolState,
+    pub(crate) rolling_state: crate::SymbolState,
     pub adaptive_state: Option<qoin_set_theoretic_attention::AdaptiveModelState>,
     pub ring: WindowRing<D>,
     pub in_progress: AccumulatorCheckpoint<D>,

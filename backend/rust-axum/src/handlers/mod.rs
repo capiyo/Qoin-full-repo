@@ -966,7 +966,6 @@ pub(crate) async fn get_algorithm_selections(State(s): State<AppState>, headers:
         Ok(cursor) => cursor,
         Err(error) => { tracing::error!(error=%error, "algorithm selection lookup failed"); return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"algorithm selections unavailable"}))); }
     };
-    let signal_snapshots: Collection<Document> = s.database.collection("market_signal_snapshots");
     let mut items = Vec::new();
     loop {
         match cursor.try_next().await {
@@ -4115,7 +4114,6 @@ pub(crate) async fn ingest(
         Ok(sessions) => sessions.get(&session_id).cloned(),
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
     };
-    let now_ms = chrono::Utc::now().timestamp_millis();
     let is_new_session = existing_session.is_none();
     let existing_session = if existing_session.is_some() {
         existing_session
@@ -4415,7 +4413,7 @@ pub(crate) async fn ingest(
     let mut market_vector_value: Option<serde_json::Value> = None;
     let mut market_vector_persisted = false;
     let mut adaptive_v2 = serde_json::json!({"status":"not_evaluated","mode":"checkpoint_memory"});
-    let mut combined_state = Vec::new();
+    let mut combined_state: Vec<f64>;
     // The market-profile kernel is the live directional veto. A missing or
     // unregistered canonical instrument must never fall back to the generic
     // seven-force BUY/SELL path.
@@ -4699,12 +4697,6 @@ pub(crate) async fn ingest(
                                                             Err(error) => {
                                                                 tracing::warn!(error, instrument_id=%definition.instrument_id,
                                                                     "adaptive edge lifecycle rejected observation");
-                                                                market_mechanics_action = Some("WAIT".to_owned());
-                                                                market_mechanics_decision = Some(serde_json::json!({
-                                                                    "action":"neutral",
-                                                                    "reason":"edge lifecycle state could not be advanced safely",
-                                                                    "schema_fingerprint":schema.schema_fingerprint
-                                                                }));
                                                                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                                                                     "error":"edge lifecycle state could not be advanced safely",
                                                                     "event_persisted":false,
@@ -8888,8 +8880,8 @@ pub(crate) async fn spawn_exness_stream(
                 });
             }
             while let Some(result) = chunk_tasks.join_next().await {
-                if let Err(error) = result {
-                    tracing::error!(account_id=%stream_account_id,error=%error,
+                let Err(error) = result;
+                tracing::error!(account_id=%stream_account_id,error=%error,
                         "Exness account stream connection task failed");
                 }
             }
