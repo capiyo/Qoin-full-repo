@@ -4588,7 +4588,21 @@ pub(crate) async fn ingest(
                                             let previous_edge = match stored.as_ref()
                                                 .and_then(|document| document.get_document("edge_lifecycle").ok()) {
                                                 Some(edge_document) => match mongodb::bson::from_document::<crate::edge_lifecycle::EdgeLifecycleState>(edge_document.clone()) {
-                                                    Ok(edge) => Some(edge),
+                                                    Ok(edge) => {
+                                                        if let Err(error) = edge.validate_checkpoint(
+                                                            &definition.instrument_id, &definition.venue_id,
+                                                            &schema.schema_fingerprint,
+                                                        ) {
+                                                            tracing::error!(error, instrument_id=%definition.instrument_id,
+                                                                "persisted edge lifecycle checkpoint failed identity validation");
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"persisted edge lifecycle checkpoint is invalid",
+                                                                "event_persisted":false,
+                                                                "decision_generated":false
+                                                            })));
+                                                        }
+                                                        Some(edge)
+                                                    },
                                                     Err(error) => {
                                                         tracing::error!(error=%error, instrument_id=%definition.instrument_id,
                                                             "persisted edge lifecycle checkpoint is invalid; refusing to reset edge identity");
@@ -4616,7 +4630,7 @@ pub(crate) async fn ingest(
                                                             })));
                                                         }
                                                     };
-                                                    match mongodb::bson::from_document::<
+                                                    let value = match mongodb::bson::from_document::<
                                                         crate::adaptive_mechanics::AdaptiveRelationshipState
                                                     >(learner_document) {
                                                         Ok(value) => value,
@@ -4630,7 +4644,18 @@ pub(crate) async fn ingest(
                                                                 "decision_generated":false
                                                             })));
                                                         }
+                                                    };
+                                                    if let Err(error) = value.validate_for_schema(&schema) {
+                                                        tracing::error!(error=%error,
+                                                            instrument_id=%definition.instrument_id,
+                                                            "persisted adaptive learner checkpoint does not match the active schema");
+                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                            "error":"persisted adaptive learner checkpoint is invalid",
+                                                            "event_persisted":false,
+                                                            "decision_generated":false
+                                                        })));
                                                     }
+                                                    value
                                                 }
                                                 None => crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema)
                                                     .expect("validated adaptive schema"),
