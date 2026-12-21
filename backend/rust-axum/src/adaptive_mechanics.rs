@@ -1480,7 +1480,9 @@ mod tests {
         assert_eq!(initial.temporal.lifecycle_status, "DETECTED");
 
         let mut latest = snapshot.clone();
-        for _ in 0..8 {
+        // The configured Fisher-z uncertainty ceiling requires more than
+        // the minimum observation count; readiness follows evidence quality.
+        for _ in 0..24 {
             learner.observe_window(&schema, &latest).unwrap();
             latest.window_start_ms += ADAPTIVE_WINDOW_DURATION_MS;
             latest.event_time_cutoff_ms += ADAPTIVE_WINDOW_DURATION_MS;
@@ -1491,6 +1493,7 @@ mod tests {
         }
         let decision = evaluate_adaptive_snapshot(&schema, &learner, &latest, &AdaptiveMechanicsConfig::default()).unwrap();
         assert!(decision.warmup_complete);
+        assert!(decision.evidence_readiness.ready);
         assert!(decision.temporal.learning_horizon_windows > 0);
         assert!(decision.temporal.observation_horizon_windows > 0);
         assert!(decision.temporal.decision_horizon_windows > 0);
