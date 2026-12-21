@@ -13,6 +13,7 @@ use std::{collections::HashMap, str::FromStr, sync::{Arc, atomic::{AtomicI64, Or
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
+type StreamUpdateParts = (String, Option<Decimal>, Option<Decimal>, Option<i64>);
 type IgQuoteCache = Arc<tokio::sync::RwLock<HashMap<(String,String,String),BrokerQuote>>>;
 
 fn ig_subscription_changed(current: &[String], desired: &[String]) -> bool {
@@ -123,8 +124,6 @@ impl IgBrokerAdapter {
         for (key, value) in pairs { serializer.append_pair(key, value); }
         serializer.finish()
     }
-
-    type StreamUpdateParts = (String, Option<Decimal>, Option<Decimal>, Option<i64>);
 
     fn parse_stream_update_parts(
         line:&str,epics:&[String],
