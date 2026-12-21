@@ -421,3 +421,78 @@ The engine run `50881544516` also failed after the 13-test summary above. The ne
 Run `50881669124` proves the repository's own SDK 51 baseline assertion fails after a successful Expo prebuild; it is not an Android SDK installation/network error. The failing check requires generated `gradle/wrapper/gradle-wrapper.properties` to contain `gradle-8.6-all.zip`. The Android baseline was also failing in earlier master CI before this latest run. Confirm the introducing workflow/config commit and dependency lock history before deciding whether the mismatch predates timing work. Do not change the generated Gradle version merely to satisfy a stale assertion; align the assertion with the actual Expo SDK 51 / React Native dependency contract if the history confirms the assertion is stale.
 
 No local builds, tests, lint, formatting, or typechecks were run. No CI pass is claimed from these failed or in-progress runs.
+
+
+## CI stabilization and test-by-test decisions — master, 21 December 2026
+
+### Latest completed engine run inspected
+
+Run `50883087069`, engine job `rust-engine`, completed with:
+`test result: FAILED. 653 passed; 7 failed; 6 ignored; 0 measured; 0 filtered out; finished in 1.04s`
+and `error: test failed, to rerun pass `--bin qoin-flow-engine`` / exit code 101.
+
+Exact failures in that run:
+
+| Test | Exact failure line | Classification / correction committed after this run |
+|---|---|---|
+| `backtest_execution::provider_execution_tests::binance_usdm_shared_simulator_known_fill_fee_and_stop_out` | `backtest_execution.rs:561:11: called Result::unwrap() on an Err value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"` | Stale fixture: USD-M perpetual is a crypto instrument with a separate linear contract model, not a dated option. Changed fixture to `AssetClass::Crypto` in `e0d6ea737bafb47bb8af3ca94d5972dc687ae5aa`. |
+| `backtest_execution::provider_execution_tests::inverse_contract_notional_is_face_value_divided_by_price_in_settlement_coin` | `backtest_execution.rs:716:141: called Result::unwrap() on an Err value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"` | Stale fixture: inverse perpetual is crypto plus the inverse contract model. Changed fixture to `AssetClass::Crypto` in `5ccd315c10600b576e94231873693de89ad3a786`. |
+| `backtest_execution::provider_execution_tests::inverse_contract_round_trip_realizes_pnl_in_settlement_currency` | `backtest_execution.rs:745:16: called Result::unwrap() on an Err value: "invalid execution instrument: invalid instrument: derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them"` | Stale fixture; changed to `AssetClass::Crypto` in `91b168c2035c0ca794fd29359e3cd3cc85c90459`. |
+| `backtest_execution::provider_execution_tests::long_only_profile_cannot_reverse_position_after_a_partial_entry` | `backtest_execution.rs:782:9: assertion left == right failed; left: -1; right: 0` | Code bug: simulator ignored `allow_short=false` for direct execution intents. Sell fills are now capped at the current long position; a sell while flat cannot open a short. Commit `ee5b2661822b771933629189c62751fb7a343566`. |
+| `backtest_execution::provider_execution_tests::stop_out_liquidation_uses_adverse_tick_rounded_price` | `backtest_execution.rs:666:9: assertion failed: result.stopped_out` | Stale fixture: 1x exposure funded by equal equity cannot cross a 5% maintenance threshold under the chosen price path. Updated test to use 100x leverage and one unit of equity so the path actually crosses maintenance margin; commit `aebf401a4f0941084bf31f65b5e236c1820c7302`. |
+| `binance_coinm_contract::tests::inverse_pnl_is_not_linear_quote_currency_pnl` | `binance_coinm_contract.rs:122:9: assertion left == right failed; left: 0.250000; right: 0.025` | Incorrect expected arithmetic: 100 contracts × $100 face × (1/20,000 − 1/40,000) = 0.25 BTC. Corrected the expected value, not the formula, in `d92e10fbcc537952ab9b007dfb30d81d643b3d78`. |
+| `broker_catalogue::tests::directory_exposes_multi_market_scope_without_false_readiness` | `broker_catalogue.rs:190:13: assertion left == right failed; left: Bool(false); right: true` | Stale catalogue test: the current 22-provider directory correctly marks both COIN-M and Exness non-selectable and no longer exposes the old Forex `implemented_sources` / KES funding fields. Updated count, coverage, execution status and both selection exclusions in `2f960d81604cee4204614a77d5daacd0d32e0808` and `2aeae3a53132d015baf889410b0186d97d0b85a7`. |
+
+The earlier engine runs on the same lineage had 13 failures, then 8 after the first account/lifecycle/mock fixes, then 7 in run `50883087069`. The COIN-M shared-simulator test had already passed in `50883087069` after commit `8240b97fc2320e46fa85c7c13975783bc51a3d42`. The remaining fixes listed above were pushed after run `50883087069`; they have not yet been verified by a completed engine run.
+
+### Live-path and risk-gate decisions
+
+- `forex_routing::tests::unhealthy_or_mismatched_accounts_are_rejected`: the production predicate omitted `trading_enabled`. Added that existing account eligibility condition in `06522192d9d6fd4a93bf3b17e6b5c83f30b18987`.
+- `execution_lifecycle::tests::late_execution_after_rejection_preserves_terminal_remainder_status`: the test initialized an already accepted order before applying an initial-submit rejection. Corrected the fixture to reject from the pending-submit state in `52d5586e93bfe5fe3eac5226672f90ec265e12ba`; the late broker execution behavior remains unchanged.
+- `broker_mock::tests::two_neutral_accounts_on_different_mock_providers_receive_their_own_orders`: the mock correctly rejects opening orders without protective stops. Added valid protective stops to the two test orders in `fc5312a1d5c778bfffaa34c78fb3f4c03becc01f`.
+- The margin preflight is intentionally optional under `QOIN_RISK_ENFORCE_LOCAL_MARGIN_PREFLIGHT`. Commit `888d9223542bec0dca730ee01ccfca7f714d5982` temporarily made it unconditional, which would have changed an existing risk-gate policy. That change was corrected in `bb4c3af0029afc0865effd713b0b0248a2fff5fc`: the original opt-in gate and parser were restored; the tests now assert the default optional behavior and explicitly exercise accepted flag values. The margin-only assertion in `portfolio_risk_rejects_stale_quotes_and_unsupported_requested_protection` now verifies that an otherwise valid order is not rejected solely by the disabled optional margin preflight; its separate stale-quote and unsupported-protection assertions remain rejection tests. No risk gate was intentionally changed.
+
+### React Native Android baseline — history and corrected versions
+
+The failure predates timing work: `.github/workflows/qoin-mobile.yml` is present in the tree at the parent `6313526533161c28684893587a16e469f2e82220` of the first timing commit `06a76a3055cad0075f510f23d974015958f3b3dd`.
+
+Latest completed Android baseline failure inspected: run `50883061119`, job `Expo SDK 51 generated Android build`. The log executed:
+- `grep -q 'gradle-8.8-all.zip' gradle/wrapper/gradle-wrapper.properties`
+- `grep -q 'agp = "8.2.1"' "$RN_VERSIONS"`
+- `grep -q 'kotlin = "1.9.23"' "$RN_VERSIONS"`
+then reported `##[error]Process completed with exit code 1.` The failing assertion was the last one: the React Native 0.74.5 version catalog pins Kotlin `1.9.22`, while the Expo SDK 51 root Android template sets the Android Kotlin plugin to `1.9.23`. The workflow incorrectly conflated those two version sources.
+
+Correct source references:
+- Expo SDK 51 template wrapper: https://github.com/expo/expo/blob/sdk-51/templates/expo-template-bare-minimum/android/gradle/wrapper/gradle-wrapper.properties (Gradle 8.8).
+- Expo SDK 51 template Android build: https://github.com/expo/expo/blob/sdk-51/templates/expo-template-bare-minimum/android/build.gradle (Kotlin plugin 1.9.23).
+- React Native 0.74.5 catalog: https://github.com/react/react-native/blob/v0.74.5/packages/react-native/gradle/libs.versions.toml (AGP 8.2.1, catalog Kotlin 1.9.22).
+
+Workflow corrections were committed in `918502add65453c4c13fedda7603a3a8a840dc5d` (Gradle 8.8) and `dd9ae4ef51f8333da9bd53b0fc008e8a7918f638` (check catalog Kotlin 1.9.22 and separately check Expo root build.gradle Kotlin 1.9.23). No completed Actions result has yet verified these corrections.
+
+### Clippy and formatting failures
+
+The latest completed Rust workspace/Clippy log available at this stop is run `50881669183`, job `157054757074`. It emitted 419 individual error diagnostics across the linted targets; terminal errors included `error: could not compile qoin-flow-engine (bin "qoin-flow-engine") due to 376 previous errors` and `error: could not compile qoin-flow-engine (bin "qoin-flow-engine" test) due to 252 previous errors`. The diagnostics included:
+- `error: field assignment outside of initializer for an instance created with Default::default()` (12 adaptive learner test configurations and one vector-engine test configuration).
+- `error: unnecessary parentheses around return value` at `backend/rust-axum/src/backtest_validation.rs:361:23`.
+- `error: struct ResearchInference is never constructed`.
+- `error: function pending_refresh_available is never used`.
+- `error: let_underscore_future` in the Exness account worker at `handlers/mod.rs:8891`.
+- `warning: irrefutable if let pattern` at the same Exness task join loop (promoted by `-D warnings`).
+- `warning: unused import: StreamExt` at `broker_oauth.rs:191` and `broker_oauth.rs:237`.
+- `warning: unused import: AllocationError` at `broker_allocation_policy.rs`.
+- `warning: unused imports Decision and DecisionDiagnostics` at `paper_session.rs` (used by tests, so imports were moved into the test module).
+- `clippy::useless_conversion` at `exness_api.rs:750:55`.
+
+Non-behavioral fixes have since been pushed:
+- `87f7e1df37bdef9888403edc880c2c7faaaa6502` and `2976c3b38dba2b4ca212a92cf5704b4e13b3e63a`: direct struct initialization in adaptive tests.
+- `01e41c8f423e3ab7c81896da48aa9d1b9c7f7ad5`: redundant expression/unused import fixes, unused OAuth stub removal, and OAuth field cleanup.
+- `c2642eba8fede188e68e5377ed626358c69e0f87`: remaining unused broker/route imports and variables.
+- `ecf0fa0b22525ce87c38435e070b6b8b4000bd15`: live-handler lint cleanup.
+- `e96bf7d4dd58bb3361287557fe793f4d41fb2eae`: explicit test-only imports after production-only imports were removed.
+- `b7b0b1d3817196a0c174b7defbb91267cc6f5da3`: manual formatting of the vector-engine test config.
+
+The completed Qoin vector engine quality runs `50884191311` (job `157063353165`) and `50884405384` (job `157064105110`) failed only when their auto-format steps attempted to push a generated formatting commit while master had advanced. Exact terminal lines include `! [rejected] HEAD -> master (fetch first)` and `error: failed to push some refs to 'https://github.com/capiyo/Qoin-full-repo'`. This is a concurrent non-fast-forward race, not a Rust test failure. The manual formatting commit has been made; the next quality run must confirm no generated diff remains.
+
+### Current verification status
+
+At the latest inspection, master head was `ecf0fa0b22525ce87c38435e070b6b8b4000bd15`. Its Rust workspace, engine, React Native, vector quality, live workspace, integration, container and smoke workflows were queued or pending. No green conclusion is claimed. Step 6 remains blocked until the latest master Actions are green or every remaining unfixable failure is recorded with exact log evidence.

@@ -30,3 +30,14 @@ Work is performed directly on `master`, in the exact order below. Each numbered 
 - Keep Rust Axum, C++ Drogon, React, React Native, seven-variable geometry, QKV and QoinVector.
 - The five-minute provider window is a processing boundary, not a learning-duration gate.
 - Every step must be complete, pushed, and followed by a separate ledger commit with source/CI proof before the next step begins.
+
+
+## CI stabilization stop point before Step 6
+
+Master HEAD inspected: `f384341f430db7800d8a1e4e4b517c7621a47198`. Step 6 remains the first unchecked timing step. No Step 6 feature work has started because the latest completed master CI is not green.
+
+The one-day state-paced checkpoint expiry was already removed in the gap-closing commits `b5c40370d5530c94be5e24b9eb95cfdd10006da8` and `7cf81ed1b4892001eb53f5a144deceeb324135c9`. Its regression tests still need to be reviewed/updated after CI stabilization; do not repeat the implementation or mark Step 4/Step 6 complete on source inspection alone.
+
+The latest completed engine run inspected during this continuation is `50883087069` (653 passed, 7 failed, 6 ignored); its exact test names and failure lines, and the fixes committed after that run, are in `docs/TIMING_DECISIONS.md`. The latest completed Android run is `50883061119`; the SDK 51 version-check mismatch and the follow-up correction are recorded there. The latest completed Qoin vector engine quality failure is run `50884405384`; the auto-format commit was rejected because master advanced concurrently. The current head's Rust workspace, engine, React Native and other Actions runs were queued/pending at this stop point. No CI pass is claimed.
+
+CI-only commits and test corrections since the previous timing record are listed in `docs/TIMING_DECISIONS.md`. Continue by reading the latest completed master Actions and their logs, fixing any remaining test/lint failures, and only then begin Step 6. Do not run local builds or tests.
