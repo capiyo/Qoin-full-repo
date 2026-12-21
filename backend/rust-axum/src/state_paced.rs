@@ -1465,9 +1465,12 @@ pub async fn load_session_checkpoint(
         return Ok(None);
     };
     document.remove("_id");
-    mongodb::bson::from_document(document)
-        .map(Some)
-        .map_err(|error| format!("stored session checkpoint is invalid: {error}"))
+    let checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
+        .map_err(|error| format!("stored session checkpoint is invalid: {error}"))?;
+    if checkpoint.checkpoint_revision < 0 {
+        return Err("stored session checkpoint revision is negative".to_owned());
+    }
+    Ok(Some(checkpoint))
 }
 
 /// Explicit normal-session cleanup; TTL is only a crash-safety backstop.
@@ -2145,6 +2148,9 @@ pub async fn load_active_session_checkpoints(
         document.remove("_id");
         let mut checkpoint: SessionCheckpoint<7> = mongodb::bson::from_document(document)
             .map_err(|error| format!("decode session checkpoint failed: {error}"))?;
+        if checkpoint.checkpoint_revision < 0 {
+            return Err("session checkpoint revision is negative".to_owned());
+        }
         // The checkpoint envelope is authoritative for the last durable write,
         // including checkpoints created before last_checkpoint_at_ms existed.
         checkpoint.state.last_checkpoint_at_ms = checkpoint.updated_at_ms;
