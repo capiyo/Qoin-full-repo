@@ -206,7 +206,7 @@ pub(super) fn update_adaptive_state_memory(
     live_score: f64,
 ) -> Result<AdaptiveDecision, String> {
     let runtime_config = adaptive_config()?;
-    let (mut state, mut config) = if let Some(existing) = cached_state.take() {
+    let (mut state, config) = if let Some(existing) = cached_state.take() {
         if !existing.can_resume(vector.available_at_ms) {
             return Err("cached adaptive checkpoint cannot be resumed; refusing to cold-reset learned state".to_owned());
         }
@@ -281,7 +281,7 @@ pub(super) async fn update_adaptive_state(
         .get(&cache_key).cloned();
 
     let mut did_resume = false;
-    let (mut state, mut config) = if let Some(cached_state) = cached {
+    let (mut state, config) = if let Some(cached_state) = cached {
         if !cached_state.can_resume(vector.available_at_ms) {
             return Err("cached adaptive checkpoint cannot be resumed; refusing to cold-reset learned state".to_owned());
         }
