@@ -561,6 +561,14 @@ impl AdaptiveRelationshipState {
         serde_json::to_vec(self)
     }
 
+    /// Validate a restored MongoDB or session checkpoint against the discovered
+    /// schema using the same dimensional and statistical invariants as byte restore.
+    pub fn validate_for_schema(&self, schema: &AdaptiveVariableSchema) -> Result<(), String> {
+        let bytes = self.serialize_checkpoint()
+            .map_err(|error| format!("adaptive learner checkpoint encode failed: {error}"))?;
+        Self::restore_checkpoint(schema, &bytes).map(|_| ())
+    }
+
     /// Restore a checkpoint only when its schema identity and all pairwise
     /// accumulator dimensions match the currently discovered instrument schema.
     pub fn restore_checkpoint(
