@@ -4087,8 +4087,8 @@ pub(crate) async fn ingest(
         Ok(sessions) => sessions.get(&session_id).cloned(),
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
     };
+    let now_ms = chrono::Utc::now().timestamp_millis();
     if existing_session.is_none() {
-        let now_ms = chrono::Utc::now().timestamp_millis();
         let ttl_ms = i64::try_from(config.checkpoint_ttl_seconds)
             .unwrap_or(i64::MAX).saturating_mul(1_000);
         let stale_before_ms = now_ms.saturating_sub(ttl_ms);
