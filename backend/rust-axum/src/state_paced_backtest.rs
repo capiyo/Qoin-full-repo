@@ -20,7 +20,8 @@ use crate::{
     adaptive_mechanics::{
         discover_adaptive_schema, evaluate_adaptive_snapshot, AdaptiveMechanicsConfig,
         AdaptiveRelationshipState, AdaptiveVariableObservation, AdaptiveWindowSnapshot,
-        InstrumentFeatureMetadata, ProviderVariableCapability, ADAPTIVE_WINDOW_DURATION_MS,
+        EvidenceReadiness, InstrumentFeatureMetadata, ProviderVariableCapability,
+        ADAPTIVE_WINDOW_DURATION_MS,
     },
     handlers::{apply, event_follows_state},
     market_data_quality::DatasetDigest,
@@ -661,6 +662,15 @@ fn validate_source_event(
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+fn evidence_readiness_from_adaptive(
+    adaptive_mechanics: Option<&serde_json::Value>,
+) -> EvidenceReadiness {
+    adaptive_mechanics
+        .and_then(|value| value.get("evidence_readiness"))
+        .and_then(|value| serde_json::from_value::<EvidenceReadiness>(value.clone()).ok())
+        .unwrap_or_default()
+}
+
 pub(crate) struct StatePacedBacktestDecision {
     pub decision_at_ms: i64,
     pub decision_event_id: String,
@@ -680,6 +690,9 @@ pub(crate) struct StatePacedBacktestDecision {
     /// Adaptive market-sized Mechanics/Vector output used as the authoritative provider-backed signal.
     #[serde(default)]
     pub adaptive_mechanics: Option<serde_json::Value>,
+    /// Evidence quality and typed readiness reason available at this decision time.
+    #[serde(default)]
+    pub evidence_readiness: EvidenceReadiness,
     /// Complete engine-emitted adaptive vector state (up to the discovered 20 dimensions).
     #[serde(default)]
     pub vector_state: Option<serde_json::Value>,
@@ -1215,6 +1228,7 @@ fn decision_from_boundary(
             entry_trace: None,
             vector_trace: Some(adaptive.clone()),
             market_mechanics,
+            evidence_readiness: evidence_readiness_from_adaptive(adaptive_mechanics.as_ref()),
             vector_state: persisted_engine_vector(
                 adaptive_mechanics.as_ref().or(Some(adaptive)),
                 if adaptive_mechanics.is_some() {
@@ -1271,6 +1285,7 @@ fn decision_from_boundary(
             entry_trace: None,
             vector_trace: None,
             market_mechanics,
+            evidence_readiness: evidence_readiness_from_adaptive(adaptive_mechanics.as_ref()),
             vector_state: None,
             interaction_state: None,
             learned_live_contribution: None,
@@ -1306,6 +1321,7 @@ fn decision_from_boundary(
             entry_trace: None,
             vector_trace: None,
             market_mechanics,
+            evidence_readiness: evidence_readiness_from_adaptive(adaptive_mechanics.as_ref()),
             vector_state: None,
             interaction_state: None,
             learned_live_contribution: None,
@@ -1377,6 +1393,7 @@ fn decision_from_boundary(
         entry_trace: Some(trace.clone()),
         vector_trace: Some(vector_trace.clone()),
         market_mechanics,
+        evidence_readiness: evidence_readiness_from_adaptive(adaptive_mechanics.as_ref()),
         vector_state: persisted_engine_vector(Some(&vector_trace), "features"),
         interaction_state: Some(serde_json::json!({
             "attention": vector_trace.get("attention"),
