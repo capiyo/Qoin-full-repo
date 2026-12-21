@@ -1104,10 +1104,12 @@ mod tests {
 
     #[test]
     fn every_feeder_relationship_can_contribute_to_the_validated_composed_decision() {
-        let mut config = AdaptiveConfig::default();
-        config.enable_learned_influence = true;
-        config.validation_passed = true;
-        config.risk_checks_passed = true;
+        let config = AdaptiveConfig {
+            enable_learned_influence: true,
+            validation_passed: true,
+            risk_checks_passed: true,
+            ..AdaptiveConfig::default()
+        };
         let values = MarketFeature::ALL.iter()
             .enumerate()
             .map(|(index, feature)| (*feature, 0.1 + (index as f64 * 0.01)))
@@ -1299,11 +1301,10 @@ mod tests {
 
     #[test]
     fn single_trade_learning_batches_are_rejected() {
-        let mut config = AdaptiveConfig::default();
-        config.min_outcome_batch = 1;
-        assert_eq!(config.validate(), Err(AdaptiveError::InvalidConfig));
-        config.min_outcome_batch = 2;
-        assert!(config.validate().is_ok());
+        let invalid = AdaptiveConfig { min_outcome_batch: 1, ..AdaptiveConfig::default() };
+        assert_eq!(invalid.validate(), Err(AdaptiveError::InvalidConfig));
+        let valid = AdaptiveConfig { min_outcome_batch: 2, ..AdaptiveConfig::default() };
+        assert!(valid.validate().is_ok());
     }
 
     #[test]
@@ -1343,19 +1344,20 @@ mod tests {
 
     #[test]
     fn adaptive_evidence_requires_independent_stable_observations() {
-        let mut config = AdaptiveConfig::default();
-        config.minimum_stable_observations = 1;
-        assert_eq!(config.validate(), Err(AdaptiveError::InvalidConfig));
-        config.minimum_stable_observations = 2;
-        assert!(config.validate().is_ok());
+        let invalid = AdaptiveConfig { minimum_stable_observations: 1, ..AdaptiveConfig::default() };
+        assert_eq!(invalid.validate(), Err(AdaptiveError::InvalidConfig));
+        let valid = AdaptiveConfig { minimum_stable_observations: 2, ..AdaptiveConfig::default() };
+        assert!(valid.validate().is_ok());
     }
 
     #[test]
     fn learned_influence_requires_stable_observation_count_and_validation() {
-        let mut config = AdaptiveConfig::default();
-        config.validation_passed = true;
-        config.risk_checks_passed = true;
-        config.minimum_stable_observations = 2;
+        let mut config = AdaptiveConfig {
+            validation_passed: true,
+            risk_checks_passed: true,
+            minimum_stable_observations: 2,
+            ..AdaptiveConfig::default()
+        };
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
         let one = vector(2_000, &[(MarketFeature::OrderFlowImbalance, 0.2)]);
@@ -1429,10 +1431,12 @@ mod tests {
 
     #[test]
     fn shadow_weights_update_only_after_a_complete_delayed_batch() {
-        let mut config = AdaptiveConfig::default();
-        config.offline_training_mode = true;
-        config.min_outcome_batch = 2;
-        config.drift_guard = 1.0;
+        let config = AdaptiveConfig {
+            offline_training_mode: true,
+            min_outcome_batch: 2,
+            drift_guard: 1.0,
+            ..AdaptiveConfig::default()
+        };
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
         state.record_decision("one", 1_000, 100.0, &config).unwrap();
@@ -1503,8 +1507,7 @@ mod tests {
 
     #[test]
     fn online_shadow_mode_records_labels_without_fitting_weights() {
-        let mut config = AdaptiveConfig::default();
-        config.min_outcome_batch = 2;
+        let config = AdaptiveConfig { min_outcome_batch: 2, ..AdaptiveConfig::default() };
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
         state.record_decision("one", 1_000, 100.0, &config).unwrap();
@@ -1522,9 +1525,11 @@ mod tests {
 
     #[test]
     fn one_future_trade_cannot_count_as_multiple_batch_labels() {
-        let mut config = AdaptiveConfig::default();
-        config.min_outcome_batch = 2;
-        config.offline_training_mode = true;
+        let config = AdaptiveConfig {
+            min_outcome_batch: 2,
+            offline_training_mode: true,
+            ..AdaptiveConfig::default()
+        };
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
         state.record_decision("one", 1_000, 100.0, &config).unwrap();
@@ -1578,10 +1583,12 @@ mod tests {
 
     #[test]
     fn drift_guard_restores_the_last_good_snapshot() {
-        let mut config = AdaptiveConfig::default();
-        config.offline_training_mode = true;
-        config.min_outcome_batch = 2;
-        config.drift_guard = 0.00001;
+        let config = AdaptiveConfig {
+            offline_training_mode: true,
+            min_outcome_batch: 2,
+            drift_guard: 0.00001,
+            ..AdaptiveConfig::default()
+        };
         let first = vector(1_000, &[(MarketFeature::OrderFlowImbalance, 0.5)]);
         let mut state = AdaptiveModelState::new(&first, &config).unwrap();
         state.record_decision("one", 1_000, 100.0, &config).unwrap();
@@ -1646,8 +1653,7 @@ mod tests {
 
     #[test]
     fn invalid_snapshot_interval_is_rejected() {
-        let mut config = AdaptiveConfig::default();
-        config.snapshot_interval_ms = 0;
+        let config = AdaptiveConfig { snapshot_interval_ms: 0, ..AdaptiveConfig::default() };
         assert_eq!(config.validate(), Err(AdaptiveError::InvalidConfig));
     }
 
@@ -1701,9 +1707,11 @@ mod tests {
 
     #[test]
     fn interaction_and_variable_ablations_are_explicit() {
-        let mut config = AdaptiveConfig::default();
-        config.enable_interactions = false;
-        config.excluded_features = vec![MarketFeature::RealizedVolatility];
+        let config = AdaptiveConfig {
+            enable_interactions: false,
+            excluded_features: vec![MarketFeature::RealizedVolatility],
+            ..AdaptiveConfig::default()
+        };
         let first = vector(1_000, &[
             (MarketFeature::OrderFlowImbalance, 0.3),
             (MarketFeature::RealizedVolatility, 0.4),
