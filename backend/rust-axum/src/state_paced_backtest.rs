@@ -147,7 +147,6 @@ pub(crate) struct WindowSourceMetadata {
     pub range_end_ms: Option<i64>,
     /// Reset rolling state and learner after a source-specific discontinuity.
     #[serde(default)]
-    pub warmup_restart_after_gap_ms: Option<i64>,
 }
 
 #[async_trait]
@@ -406,7 +405,6 @@ impl HistoricalWindowSource {
                 data_mode,
                 range_start_ms: None,
                 range_end_ms: None,
-                warmup_restart_after_gap_ms: None,
             };
             validate_source_event(event, &metadata)?;
             let key = (event.ts_ms, event.event_id.clone());
@@ -1261,7 +1259,8 @@ fn decision_from_boundary(
     // regression tests, but they are not provider observations. Never turn
     // synthetic seven-force compatibility data into an executable backtest
     // entry or use it to claim market-feature coverage.
-    let warmup_complete = event.ts_ms >= started_at_ms.saturating_add(config.learning_only_ms);
+    // Synthetic compatibility fixtures have no warm-up delay and are never executable.
+    let warmup_complete = true;
     if !profile_required {
         return Ok(StatePacedBacktestDecision {
             decision_at_ms: event.ts_ms,
@@ -1574,25 +1573,11 @@ pub(crate) fn dataset_digest_scope(
         "min_observations": config.min_observations,
         "min_valid_windows": config.min_valid_windows,
         "max_feed_gap_ms": config.max_feed_gap_ms,
-        "warmup_restart_after_gap_ms": metadata.warmup_restart_after_gap_ms,
         "decay_half_life_windows": config.decay_half_life_windows,
-        "learning_only_ms": config.learning_only_ms,
         "learned_weight": config.learned_weight,
         "live_weight": config.live_weight,
         "model_version": model_version,
         "engine_config": engine,
-    })
-}
-
-fn should_restart_warmup_after_gap(
-    previous_event_ts_ms: Option<i64>,
-    current_event_ts_ms: i64,
-    threshold_ms: Option<i64>,
-) -> bool {
-    threshold_ms.is_some_and(|threshold| {
-        threshold > 0
-            && previous_event_ts_ms
-                .is_some_and(|previous| current_event_ts_ms.saturating_sub(previous) > threshold)
     })
 }
 
@@ -1654,7 +1639,6 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         .map_err(|error| format!("adaptive learner initialization failed: {error}"))?;
     let mut adaptive_edge_lifecycle: Option<crate::edge_lifecycle::EdgeLifecycleState> = None;
     let adaptive_config = AdaptiveMechanicsConfig {
-        learning_only_ms: 0, // provider-backed adaptive readiness is evidence-driven
         learned_weight: config.learned_weight,
         live_weight: config.live_weight,
         ..AdaptiveMechanicsConfig::default()
@@ -1678,7 +1662,6 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
     let mut started_at_ms: Option<i64> = None;
     let mut last_order_key: Option<(i64, String)> = None;
     let mut last_event_ts_ms = None;
-    let mut warmup_restarts = 0usize;
     let mut events_processed = 0usize;
     let mut windows_processed = 0usize;
     let mut event_type_counts = std::collections::BTreeMap::<String, usize>::new();
@@ -1704,33 +1687,6 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             return Err("window source emitted a duplicate or late event".to_owned());
         }
 
-        if should_restart_warmup_after_gap(
-            last_event_ts_ms,
-            event.ts_ms,
-            metadata.warmup_restart_after_gap_ms,
-        ) {
-            ring.windows.clear();
-            current_window_start_ms = None;
-            accumulator = None;
-            started_at_ms = Some(event.ts_ms);
-            state = SymbolState::default();
-            state.venue = metadata.venue.clone();
-            state.symbol = metadata.symbol.clone();
-            let prior_temporal_calibration = adaptive_relationships
-                .as_ref()
-                .map(|learner| learner.temporal_calibration.clone());
-            adaptive_relationships = adaptive_schema
-                .as_ref()
-                .map(AdaptiveRelationshipState::new)
-                .transpose()
-                .map_err(|error| format!("adaptive learner restart failed: {error}"))?;
-            if let (Some(learner), Some(calibration)) =
-                (adaptive_relationships.as_mut(), prior_temporal_calibration)
-            {
-                learner.temporal_calibration = calibration;
-            }
-            warmup_restarts += 1;
-        }
         if started_at_ms.is_none() {
             started_at_ms = Some(event.ts_ms);
         }
@@ -1912,7 +1868,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         "executable_observations": executable_observations,
         "data_quality_warnings": data_quality_warnings,
         "windows_processed": windows_processed,
-        "warmup_restarts": warmup_restarts,
+        "warmup_restarts": 0,
         "valid_windows": valid_windows,
         "decision_count": decisions.len(),
         "buy_count": buy_count,
@@ -1930,7 +1886,6 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
             "learning_observations": adaptive_relationships.as_ref().map(|state| state.observations).unwrap_or_default(),
             "learned_weight": adaptive_config.learned_weight,
             "live_weight": adaptive_config.live_weight,
-            "learning_only_ms": adaptive_config.learning_only_ms,
         })),
     });
     let run = BacktestRun {
