@@ -3282,7 +3282,10 @@ mod evidence_readiness_record_tests {
     fn live_decision_record_persists_evidence_readiness() {
         let record: DecisionRecord<7> = serde_json::from_value(record_value()).unwrap();
         let encoded = serde_json::to_value(&record).unwrap();
-        assert_eq!(encoded["evidence_readiness"]["independent_observations"], 24);
+        assert_eq!(
+            encoded["evidence_readiness"]["independent_observations"],
+            24
+        );
         assert_eq!(encoded["evidence_readiness"]["ready"], true);
     }
 
