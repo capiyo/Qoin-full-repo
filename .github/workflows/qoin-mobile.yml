@@ -115,7 +115,7 @@ jobs:
       - name: Verify generated SDK 51 Gradle baseline
         working-directory: frontend/apps/mobile/android
         run: |
-          grep -q 'gradle-8.6-all.zip' gradle/wrapper/gradle-wrapper.properties
+          grep -q 'gradle-8.8-all.zip' gradle/wrapper/gradle-wrapper.properties
           RN_VERSIONS="$(node -e "const path=require('path'); process.stdout.write(path.resolve(require.resolve('react-native/package.json'), '../gradle/libs.versions.toml'))")"
           grep -q 'agp = "8.2.1"' "$RN_VERSIONS"
           grep -q 'kotlin = "1.9.23"' "$RN_VERSIONS"
