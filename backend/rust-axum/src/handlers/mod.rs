@@ -4857,19 +4857,6 @@ pub(crate) async fn ingest(
                                                                             }
                                                                         }
                                                                         let edge_observations: Collection<Document> = s.database.collection("adaptive_edge_observations");
-                                                                        let observation_index = mongodb::IndexModel::builder()
-                                                                            .keys(doc! { "edge_id": 1_i32, "event_time_ms": 1_i32 })
-                                                                            .options(mongodb::options::IndexOptions::builder().unique(true).build())
-                                                                            .build();
-                                                                        if let Err(error) = edge_observations.create_index(observation_index, None).await {
-                                                                            tracing::error!(error=%error, edge_id=%edge_state.edge_id,
-                                                                                "edge observation idempotency index unavailable");
-                                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                                                                "error":"edge observation idempotency index unavailable",
-                                                                                "event_persisted":false,
-                                                                                "decision_generated":false
-                                                                            })));
-                                                                        }
                                                                         let observation_persisted = edge_observations.update_one(
                                                                                 doc! { "edge_id": &edge_state.edge_id, "event_time_ms": edge_state.last_event_time_ms },
                                                                                 doc! { "$setOnInsert": {
