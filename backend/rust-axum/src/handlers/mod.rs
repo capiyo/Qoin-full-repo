@@ -4374,7 +4374,6 @@ pub(crate) async fn ingest(
         let window_end_ms = session.last_committed_window_end_ms.unwrap_or(target_window_start);
         let window_start_ms = window_end_ms.saturating_sub(config.window_ms);
         let valid_windows = session.ring.valid_window_count();
-        let warmup_complete = event.ts_ms >= session.learning_only_until_ms;
         combined_state = session.ring.combined_mean(config.decay_half_life_windows).unwrap_or_default();
 
         // The live seven-force observation remains separate from the decayed
@@ -5101,13 +5100,11 @@ pub(crate) async fn ingest(
             }
         }
 
-        // Provider-backed adaptive decisions own their schema coverage,
-        // chronological warm-up and relationship-learning gates. The legacy
-        // seven-dimensional diagnostic ring must not block those decisions.
+        // Provider-backed adaptive decisions own schema coverage,
+        // relationship uncertainty and evidence-readiness gates. The legacy
+        // seven-dimensional diagnostic ring remains a count-based state check.
         let hold_reason = if market_mechanics_decision.is_some() {
             None
-        } else if !warmup_complete {
-            Some("learning_only")
         } else if valid_windows < config.min_valid_windows || combined_state.len() != 7 {
             Some("insufficient_state")
         } else {
