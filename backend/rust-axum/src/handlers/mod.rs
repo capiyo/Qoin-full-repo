@@ -8623,8 +8623,6 @@ pub(crate) async fn submit_market_instrument_definition(
 
 /// Exness account-scoped tick ingestion. Each account resolves its own access point,
 /// discovers its available instruments, and reconnects with bounded backoff.
-
-
 fn exness_condition_decimal(
     conditions: &serde_json::Value,
     keys: &[&str],
