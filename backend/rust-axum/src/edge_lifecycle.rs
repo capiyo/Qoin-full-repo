@@ -417,6 +417,21 @@ mod tests {
     }
 
     #[test]
+    fn schema_fingerprint_change_starts_a_new_edge_generation() {
+        let (first, decision) = fixture(300_000, 0.8);
+        let previous = advance_edge(None, &first, &decision, 0.5).unwrap();
+        let (next, mut changed_schema) = fixture(600_000, 0.8);
+        changed_schema.schema_fingerprint = "new-schema".into();
+        let replacement = advance_edge(Some(previous.clone()), &next, &changed_schema, 0.5).unwrap();
+        assert!(replacement.generation > previous.generation);
+        assert_ne!(replacement.edge_id, previous.edge_id);
+        assert_eq!(replacement.schema_fingerprint, "new-schema");
+        assert_eq!(replacement.supersedes_edge_id.as_deref(), Some(previous.edge_id.as_str()));
+        assert_eq!(replacement.maturity, 0.0);
+        assert!(replacement.scales.iter().all(|scale| scale.observations == 0));
+    }
+
+    #[test]
     fn direction_reversal_invalidates_and_new_generation_does_not_inherit_maturity() {
         let (first, decision) = fixture(300_000,0.8);
         let state = advance_edge(None,&first,&decision,0.5).unwrap();
