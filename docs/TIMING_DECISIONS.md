@@ -224,3 +224,21 @@ A fresh source scan of the live/backtest/session/scanner/learner/provider scope 
 ### CI state after Step 3 code commits
 
 Current HEAD at ledger time: `b3b159751baa98abe2150a975bdbb4db9f9d5428`. The latest runs for this exact HEAD were all queued or pending: Rust workspace `50863128943`, engine `50863128954`, Axum–Drogon integration `50863129100`, React Native `50863128966`, container build `50863129046`, Broker integration `50863128998`, live workspace `50863129147`, production smoke `50863128957`, retired-reference grep `50863128960`. No result is claimed for queued runs. Re-fetch master and inspect these runs before treating Step 3 CI verification as complete.
+## Step 4 — persisted learner and edge continuity
+
+The live Mechanics handler restores AdaptiveRelationshipState and EdgeLifecycleState from adaptive_mechanics_runtime_states, keyed by instrument, venue and schema fingerprint. Both restored objects are validated against the active schema; malformed or unavailable state fails closed rather than silently creating a replacement. Checkpoint writes use checkpoint_revision compare-and-swap, while lifecycle transitions and edge observations use unique event identities and insert-once writes. A previously unseen schema fingerprint uses a separate checkpoint and starts a new schema-scoped learner; prior schema state is not blended into it.
+
+A data gap does not clear relationship sufficient statistics. The edge lifecycle records missed observation windows as unclassified when no market calendar is available and discounts each temporal scale's confidence through its persisted gap_confidence_multiplier. Step 12 will add market-class calendars; until then, the explicit status remains unclassified rather than guessing whether the market was inactive or the provider interrupted.
+
+The legacy V2 adaptive learner recovery path now queries checkpoints by venue, symbol and adaptive schema version, resumes the newest valid checkpoint, and replays only vectors after its anchor. Missing replay history or an invalid checkpoint returns an error; it no longer silently creates a fresh learner. The six-hour resume-gap rule was removed, so elapsed time alone cannot discard the checkpoint.
+
+Autonomous backtest-session recovery resumes from its last durable session checkpoint and replays the historical prefix from the original requested start in event-time order. This reconstructs the same learner deterministically rather than resetting its learning state. Each phase persists an insert-once learning snapshot; the snapshot now includes the terminal edge lifecycle checkpoint as well as relationship sufficient statistics. Same-schema recovery verifies nondecreasing relationship observations/pair counts, edge event time, edge identity/generation and per-scale observations, and refuses to restore a higher gap-confidence multiplier. A changed schema fingerprint is an explicit cold-start boundary. This backtest path uses deterministic prefix replay plus continuity validation; it does not yet hydrate the provider runner directly from the stored phase snapshot.
+
+Source proof:
+- backend/rust-axum/src/handlers/mod.rs: schema-scoped live restore, learner/edge validation, revision compare-and-swap, insert-once lifecycle events and observations.
+- backend/rust-axum/src/edge_lifecycle.rs: unclassified-gap confidence discount and checkpoint identity validation.
+- backend/rust-axum/src/adaptive_learning.rs: schema-versioned V2 checkpoint recovery and refusal to cold-reset on missing history.
+- backend/rust-axum/src/backtest_sessions.rs: full-prefix session recovery and same-schema learner/edge continuity validation.
+- backend/rust-axum/src/state_paced_backtest.rs: persisted backtest learning snapshot includes edge lifecycle state.
+
+The Step 4 GitHub Actions run for commit f740527f673f063f4acab4d6175f6bb7da38d6de was still queued/in progress when this note was written. No CI pass is claimed.
