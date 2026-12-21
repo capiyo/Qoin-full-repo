@@ -319,20 +319,17 @@ mod tests {
 
     #[test]
     fn rejects_unsafe_policy_configuration() {
-        let mut policy = RiskPolicy::default();
-        policy.max_risk_fraction = 1.5;
+        let policy = RiskPolicy { max_risk_fraction: 1.5, ..RiskPolicy::default() };
         assert_eq!(
             validate_order(TradingMode::Paper, &policy, &LiveApproval::default(), &intent()),
             Err(Rejection::InvalidPolicy)
         );
-        policy = RiskPolicy::default();
-        policy.max_market_data_age_ms = -1;
+        let policy = RiskPolicy { max_market_data_age_ms: -1, ..RiskPolicy::default() };
         assert_eq!(
             validate_order(TradingMode::Paper, &policy, &LiveApproval::default(), &intent()),
             Err(Rejection::InvalidPolicy)
         );
-        policy = RiskPolicy::default();
-        policy.max_positions = 0;
+        let policy = RiskPolicy { max_positions: 0, ..RiskPolicy::default() };
         assert_eq!(
             validate_order(TradingMode::Paper, &policy, &LiveApproval::default(), &intent()),
             Err(Rejection::InvalidPolicy)

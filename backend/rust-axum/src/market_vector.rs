@@ -244,11 +244,13 @@ mod tests {
     use qoin_vector_engine::{decide, EngineConfig, ForceObservation};
 
     fn state(venue: &str, symbol: &str, last_ts: i64, multiplier: f64) -> SymbolState {
-        let mut value = SymbolState::default();
-        value.venue = venue.into();
-        value.symbol = symbol.into();
-        value.last_price_ts_ms = Some(last_ts);
-        value.state_quality = 1.0;
+        let mut value = SymbolState {
+            venue: venue.into(),
+            symbol: symbol.into(),
+            last_price_ts_ms: Some(last_ts),
+            state_quality: 1.0,
+            ..SymbolState::default()
+        };
         for minute in 1..24 {
             let base = minute as f64 * 0.0002;
             value.recent_return_observations.push_back((minute * 60_000 + 1_000, base * multiplier + 0.00001));
@@ -269,15 +271,17 @@ mod tests {
             bid: None, ask: None, bid_size: None, ask_size: None,
             funding_rate: None, open_interest: None, liquidation_side: None,
         };
-        let mut state = SymbolState::default();
-        state.venue = venue.into();
-        state.symbol = event.symbol.clone();
-        state.last_event_ts_ms = Some(timestamp);
-        state.last_trade_ts_ms = Some(timestamp);
-        state.last_book_ts_ms = Some(timestamp - 1_000);
-        state.liquidity_available = venue == "binance_usdm";
-        state.last_price = Some(100.0);
-        state.last_price_ts_ms = Some(timestamp);
+        let state = SymbolState {
+            venue: venue.into(),
+            symbol: event.symbol.clone(),
+            last_event_ts_ms: Some(timestamp),
+            last_trade_ts_ms: Some(timestamp),
+            last_book_ts_ms: Some(timestamp - 1_000),
+            liquidity_available: venue == "binance_usdm",
+            last_price: Some(100.0),
+            last_price_ts_ms: Some(timestamp),
+            ..SymbolState::default()
+        };
         state.liquidity_imbalance = 0.6;
         state.state_quality = 1.0;
         let signal = decide(ForceObservation {

@@ -1221,11 +1221,13 @@ mod tests {
     fn evidence_readiness_reports_pairwise_uncertainty_above_configured_ceiling() {
         let (schema, _) = fixture();
         let learner = readiness_learner(&schema, 4);
-        let mut config = AdaptiveMechanicsConfig::default();
-        config.minimum_independent_observations = 2;
-        config.minimum_stability_observations = 2;
-        config.minimum_relationship_stability = 0.0;
-        config.maximum_relationship_uncertainty = 0.0;
+        let config = AdaptiveMechanicsConfig {
+            minimum_independent_observations: 2,
+            minimum_stability_observations: 2,
+            minimum_relationship_stability: 0.0,
+            maximum_relationship_uncertainty: 0.0,
+            ..AdaptiveMechanicsConfig::default()
+        };
         let readiness = compute_evidence_readiness(
             &schema, &learner, &readiness_window(&schema, 4), 1.0, &config,
         );
@@ -1238,10 +1240,12 @@ mod tests {
         let mut learner = readiness_learner(&schema, 6);
         let last = learner.recent_relationships.last_mut().unwrap();
         last.correlations[1] = -1.0;
-        let mut config = AdaptiveMechanicsConfig::default();
-        config.minimum_independent_observations = 2;
-        config.maximum_relationship_uncertainty = 1.0;
-        config.minimum_relationship_stability = 1.0;
+        let config = AdaptiveMechanicsConfig {
+            minimum_independent_observations: 2,
+            maximum_relationship_uncertainty: 1.0,
+            minimum_relationship_stability: 1.0,
+            ..AdaptiveMechanicsConfig::default()
+        };
         let readiness = compute_evidence_readiness(
             &schema, &learner, &readiness_window(&schema, 6), 1.0, &config,
         );

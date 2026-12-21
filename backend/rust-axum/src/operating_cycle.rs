@@ -322,8 +322,7 @@ mod tests {
     #[test]
     fn live_mode_is_rejected() {
         let mut cycle = OperatingCycle::default();
-        let mut config = CycleConfig::default();
-        config.mode = "live".into();
+        let config = CycleConfig { mode: "live".into(), ..CycleConfig::default() };
         assert!(cycle.configure(config).is_err());
     }
 
@@ -336,8 +335,7 @@ mod tests {
         cycle.paper_session_started_at_ms =
             Some(now_ms() - (cycle.config.session_minutes as i64 * 60_000) - 1);
         assert_eq!(cycle.snapshot().phase, "completed");
-        let mut next = CycleConfig::default();
-        next.minimum_observations = 10;
+        let next = CycleConfig { minimum_observations: 10, ..CycleConfig::default() };
         cycle.configure(next).unwrap();
         assert_eq!(cycle.snapshot().phase, "idle");
         assert!(!cycle.snapshot().active);

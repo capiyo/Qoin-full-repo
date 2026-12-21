@@ -2753,11 +2753,13 @@ mod adaptive_walk_forward_harness {
             for learning_rate in LEARNING_RATE_CANDIDATES {
                 for min_batch in MIN_BATCH_CANDIDATES {
                     for horizon in LABEL_HORIZON_CANDIDATES {
-                        let mut config = AdaptiveConfig::default();
-                        config.enable_learned_influence = true;
-                        config.learning_rate = learning_rate;
-                        config.min_outcome_batch = min_batch;
-                        config.label_horizon_ms = horizon;
+                        let config = AdaptiveConfig {
+                            enable_learned_influence: true,
+                            learning_rate,
+                            min_outcome_batch: min_batch,
+                            label_horizon_ms: horizon,
+                            ..AdaptiveConfig::default()
+                        };
                         let training_result = run_adaptive(training.clone(), config.clone(), &engine,
                             fees, slippage, latency, participation, impact)
                             .expect("historical training replay");

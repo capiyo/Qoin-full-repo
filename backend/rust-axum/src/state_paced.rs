@@ -3119,9 +3119,11 @@ mod tests {
     #[test]
     fn weighted_entry_uses_twenty_eighty_scores_and_learned_angular_trigger() {
         let engine = EngineConfig::default();
-        let mut config = StatePacedConfig::default();
-        config.learned_weight = 0.20;
-        config.live_weight = 0.80;
+        let config = StatePacedConfig {
+            learned_weight: 0.20,
+            live_weight: 0.80,
+            ..StatePacedConfig::default()
+        };
         let positive = qoin_vector_engine::decide(
             qoin_vector_engine::ForceObservation {
                 ofi: 2.0,
