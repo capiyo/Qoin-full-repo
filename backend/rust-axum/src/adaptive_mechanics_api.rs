@@ -407,16 +407,15 @@ pub(super) async fn observe(
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     }
 
-    // Variable lifecycle is driven by measured coverage and prior completed
-    // windows, never by a requested trade direction.
+    // Lifecycle status mirrors the same evidence result returned to live and backtest callers.
     let lifecycle_status = if schema.variables.is_empty() {
         "discovered"
     } else if decision.coverage < config.minimum_coverage {
         "degraded"
-    } else if relationships.observations >= 2 {
+    } else if decision.evidence_readiness.ready {
         "active"
     } else {
-        "validating"
+        "not_ready"
     };
     let schemas = state.database.collection::<Document>("adaptive_mechanics_schemas");
     let lifecycle_filter = doc! {
