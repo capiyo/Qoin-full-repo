@@ -3876,9 +3876,6 @@ async fn persist_state_paced_checkpoint(
     state: &AppState,
     session: &mut crate::state_paced::V1SessionState,
 ) -> Result<(), String> {
-    let ttl_ms = i64::try_from(state.state_paced_config.checkpoint_ttl_seconds)
-        .map_err(|_| "checkpoint TTL exceeds supported range".to_owned())?
-        .saturating_mul(1_000);
     let now_ms = chrono::Utc::now().timestamp_millis();
     let previous_checkpoint_at_ms = session.last_checkpoint_at_ms;
     session.last_checkpoint_at_ms = now_ms;
@@ -3886,7 +3883,6 @@ async fn persist_state_paced_checkpoint(
         session_id: session.session_id.clone(),
         state: session.clone(),
         updated_at_ms: now_ms,
-        expires_at: mongodb::bson::DateTime::from_millis(now_ms.saturating_add(ttl_ms)),
         checkpoint_revision: 0,
     };
     if let Err(error) =
@@ -4120,29 +4116,6 @@ pub(crate) async fn ingest(
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
-    if existing_session.is_none() {
-        let ttl_ms = i64::try_from(config.checkpoint_ttl_seconds)
-            .unwrap_or(i64::MAX).saturating_mul(1_000);
-        let stale_before_ms = now_ms.saturating_sub(ttl_ms);
-        let stale_sessions = match s.state_paced_sessions.read() {
-            Ok(sessions) => sessions.iter()
-                .filter_map(|(id, state)| {
-                    let last_seen = state.rolling_state.last_event_ts_ms.unwrap_or(state.started_at_ms);
-                    (last_seen <= stale_before_ms).then(|| (
-                        id.clone(), venue_state_key(&state.venue, &state.symbol),
-                    ))
-                }).collect::<Vec<_>>(),
-            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"session state lock poisoned"}))),
-        };
-        if !stale_sessions.is_empty() {
-            if let Ok(mut sessions) = s.state_paced_sessions.write() {
-                for (id, _) in &stale_sessions { sessions.remove(id); }
-            }
-            if let Ok(mut memory) = s.memory.write() {
-                for (_, key) in &stale_sessions { memory.remove(key); }
-            }
-        }
-    }
     let is_new_session = existing_session.is_none();
     let existing_session = if existing_session.is_some() {
         existing_session
@@ -4172,22 +4145,9 @@ pub(crate) async fn ingest(
                         "decision_generated":false
                     })));
                 }
-                if checkpoint.expires_at.timestamp_millis() <= now_ms {
-                    if let Err(error) = crate::state_paced::delete_session_checkpoint(
-                        &s.session_checkpoints, &session_id,
-                    ).await {
-                        tracing::error!(error=%error, session_id=%session_id,
-                            "expired state-paced checkpoint cleanup failed");
-                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                            "error":"expired session checkpoint cleanup unavailable",
-                            "event_persisted":false,
-                            "decision_generated":false
-                        })));
-                    }
-                    None
-                } else {
-                    Some(recovered)
-                }
+                // Durable learner state is resumed whenever its schema, chronology
+                // and integrity validate. Wall-clock age is not an expiry signal.
+                Some(recovered)
             }
             Ok(None) => None,
             Err(error) => {
