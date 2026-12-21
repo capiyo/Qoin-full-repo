@@ -1310,6 +1310,7 @@ mod tests {
         let bytes = learner.serialize_checkpoint().unwrap();
         let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &bytes).unwrap();
         assert_eq!(restored, learner);
+        assert!(restored.validate_for_schema(&schema).is_ok());
 
         let other_metadata = InstrumentFeatureMetadata {
             instrument_id: "GBPUSD".into(), venue_id: "provider-a".into(), market_type: "forex".into(),
