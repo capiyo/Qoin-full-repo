@@ -4579,6 +4579,17 @@ pub(crate) async fn ingest(
                                                     })));
                                                 }
                                             };
+                                            if stored.as_ref().is_some_and(|document|
+                                                document.get_document("edge_lifecycle").is_err()
+                                            ) {
+                                                tracing::error!(instrument_id=%definition.instrument_id,
+                                                    "persisted adaptive checkpoint is missing its edge lifecycle state");
+                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                    "error":"persisted edge lifecycle checkpoint is missing",
+                                                    "event_persisted":false,
+                                                    "decision_generated":false
+                                                })));
+                                            }
                                             let is_new_checkpoint = stored.is_none();
                                             let checkpoint_revision = stored.as_ref()
                                                 .and_then(|document| document.get_i64("checkpoint_revision").ok()
