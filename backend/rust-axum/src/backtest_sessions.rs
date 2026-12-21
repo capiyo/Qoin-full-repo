@@ -1,5 +1,5 @@
 use crate::*;
-use axum::{body::to_bytes, response::Response};
+use axum::body::to_bytes;
 
 const DEFAULT_DURATION_MINUTES: i64 = 60;
 const MIN_DURATION_MINUTES: i64 = 1;
