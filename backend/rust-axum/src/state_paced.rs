@@ -1411,43 +1411,58 @@ pub async fn save_session_checkpoint(
     checkpoint: &SessionCheckpoint<7>,
 ) -> Result<(), String> {
     let filter = doc! { "session_id": &checkpoint.session_id };
-    let existing = collection.find_one(filter.clone(), None).await
+    let existing = collection
+        .find_one(filter.clone(), None)
+        .await
         .map_err(|error| format!("session checkpoint revision read failed: {error}"))?;
     let is_new = existing.is_none();
-    let revision = existing.as_ref()
-        .and_then(|document| document.get_i64("checkpoint_revision").ok()
-            .or_else(|| document.get_i32("checkpoint_revision").ok().map(i64::from)))
+    let revision = existing
+        .as_ref()
+        .and_then(|document| {
+            document
+                .get_i64("checkpoint_revision")
+                .ok()
+                .or_else(|| document.get_i32("checkpoint_revision").ok().map(i64::from))
+        })
         .unwrap_or(0);
     if revision < 0 {
         return Err("session checkpoint revision is negative".to_owned());
     }
-    let has_revision = existing.as_ref()
+    let has_revision = existing
+        .as_ref()
         .is_some_and(|document| document.contains_key("checkpoint_revision"));
     let mut write_filter = filter;
     if is_new {
         write_filter.insert("checkpoint_revision", doc! { "$exists": false });
+    } else if has_revision {
+        write_filter.insert("checkpoint_revision", revision);
     } else {
-        if has_revision {
-            write_filter.insert("checkpoint_revision", revision);
-        } else {
-            write_filter.insert("$or", vec![
+        write_filter.insert(
+            "$or",
+            vec![
                 doc! { "checkpoint_revision": { "$exists": false } },
                 doc! { "checkpoint_revision": 0_i64 },
-            ]);
-        }
+            ],
+        );
     }
-    let next_revision = revision.checked_add(1)
+    let next_revision = revision
+        .checked_add(1)
         .ok_or_else(|| "session checkpoint revision overflow".to_owned())?;
     let mut document = mongodb::bson::to_document(checkpoint).map_err(|error| error.to_string())?;
     document.remove("_id");
     document.insert("checkpoint_revision", next_revision);
-    let result = collection.update_one(
-        write_filter,
-        doc! { "$set": document },
-        UpdateOptions::builder().upsert(is_new).build(),
-    ).await.map_err(|error| format!("session checkpoint upsert failed: {error}"))?;
+    let result = collection
+        .update_one(
+            write_filter,
+            doc! { "$set": document },
+            UpdateOptions::builder().upsert(is_new).build(),
+        )
+        .await
+        .map_err(|error| format!("session checkpoint upsert failed: {error}"))?;
     if !is_new && result.matched_count != 1 {
-        return Err("session checkpoint changed concurrently; stale state was not written".to_owned());
+        return Err(
+            "session checkpoint changed concurrently; stale state was not written".to_owned(),
+        );
     }
     if is_new && result.upserted_id.is_none() {
         return Err("session checkpoint insert was not confirmed".to_owned());
