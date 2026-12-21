@@ -340,6 +340,7 @@ async fn reconcile_pending_stk(s: &AppState) -> Result<(), StatusCode> {
 
 const MAX_B2C_STATUS_QUERY_ATTEMPTS: i64 = 30;
 
+#[allow(clippy::too_many_arguments)]
 fn b2c_status_query_payload(
     initiator: &str,
     credential: &str,

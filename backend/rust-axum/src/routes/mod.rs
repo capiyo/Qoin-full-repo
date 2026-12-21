@@ -592,6 +592,7 @@ fn calibrate_historical_strategy_edge(
     Some((lower_bound, adverse_stop_distance))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn load_historical_strategy_evidence(
     signal_history: &Collection<Document>,
     market_events: &Collection<Document>,

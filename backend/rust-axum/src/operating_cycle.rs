@@ -186,6 +186,7 @@ impl OperatingCycle {
         }
     }
 
+#[allow(clippy::too_many_arguments)]
     pub fn record_signal_evaluation(
         &mut self,
         score: f64,
