@@ -1696,7 +1696,7 @@ mod tests {
         let encoded = serde_json::to_vec(&state).unwrap();
         let restored: AdaptiveModelState = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(state, restored);
-        assert!(restored.can_resume(1_001, &config));
+        assert!(restored.can_resume(1_001));
         assert_eq!(restored.last_vector_id, first.vector_id);
         assert_eq!(restored.config.model_fingerprint(), restored.config_fingerprint);
     }
