@@ -4174,9 +4174,11 @@ pub(crate) async fn ingest(
         let window_end_ms = window_start_ms.saturating_add(config.window_ms);
         let accumulator = crate::state_paced::MomentAccumulator::<7>::new(window_start_ms, window_end_ms)
             .expect("validated state-paced window configuration");
-        let mut rolling_state = SymbolState::default();
-        rolling_state.venue = event.venue.clone();
-        rolling_state.symbol = event.symbol.clone();
+        let rolling_state = SymbolState {
+            venue: event.venue.clone(),
+            symbol: event.symbol.clone(),
+            ..SymbolState::default()
+        };
         crate::state_paced::SessionState {
             session_id: session_id.clone(),
             venue: event.venue.clone(),
