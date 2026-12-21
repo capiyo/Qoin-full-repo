@@ -1269,11 +1269,7 @@ fn decision_from_boundary(
             valid_windows: ring.valid_window_count(),
             action: "wait".to_owned(),
             score: None,
-            reason: Some(if warmup_complete {
-                "synthetic_fixture_non_executable".to_owned()
-            } else {
-                "learning_only".to_owned()
-            }),
+            reason: Some("synthetic_fixture_non_executable".to_owned()),
             entry_trace: None,
             vector_trace: None,
             market_mechanics,
@@ -1294,9 +1290,7 @@ fn decision_from_boundary(
     let combined_state = ring
         .combined_mean(config.decay_half_life_windows)
         .unwrap_or_default();
-    let hold_reason = if !warmup_complete {
-        Some("learning_only")
-    } else if valid_windows < config.min_valid_windows || combined_state.len() != 7 {
+    let hold_reason = if valid_windows < config.min_valid_windows || combined_state.len() != 7 {
         Some("insufficient_state")
     } else {
         None
