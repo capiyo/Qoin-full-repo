@@ -3237,3 +3237,64 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod evidence_readiness_record_tests {
+    use super::{DecisionRecord, EvidenceReadiness};
+    use crate::adaptive_mechanics::EvidenceReadinessReason;
+
+    fn record_value() -> serde_json::Value {
+        serde_json::json!({
+            "decision_id":"decision-1",
+            "session_id":"session-1",
+            "venue":"venue-1",
+            "symbol":"EURUSD",
+            "window_start_ms":0,
+            "window_end_ms":300000,
+            "model_version":"qoin-state-paced-v1",
+            "strategy_key":"qoin-vector-baseline",
+            "windows_used":[],
+            "combined_state":[],
+            "decision":"WAIT",
+            "size":0.0,
+            "trigger_angle":null,
+            "entry_trace":null,
+            "vector_trace":null,
+            "evidence_readiness":{
+                "independent_observations":24,
+                "pairwise_relationships":[],
+                "maximum_pairwise_uncertainty":0.42,
+                "relationship_stability":0.91,
+                "stability_observations":8,
+                "feature_coverage":1.0,
+                "data_fresh":true,
+                "ready":true,
+                "reasons":[]
+            },
+            "risk_results":{},
+            "order_id":null,
+            "position_id":null,
+            "created_at_ms":300000
+        })
+    }
+
+    #[test]
+    fn live_decision_record_persists_evidence_readiness() {
+        let record: DecisionRecord<7> = serde_json::from_value(record_value()).unwrap();
+        let encoded = serde_json::to_value(&record).unwrap();
+        assert_eq!(encoded["evidence_readiness"]["independent_observations"], 24);
+        assert_eq!(encoded["evidence_readiness"]["ready"], true);
+    }
+
+    #[test]
+    fn legacy_decision_record_defaults_to_explicit_not_ready_evidence() {
+        let mut value = record_value();
+        value.as_object_mut().unwrap().remove("evidence_readiness");
+        let record: DecisionRecord<7> = serde_json::from_value(value).unwrap();
+        assert_eq!(record.evidence_readiness, EvidenceReadiness::default());
+        assert_eq!(
+            record.evidence_readiness.reasons.first(),
+            Some(&EvidenceReadinessReason::InsufficientObservations)
+        );
+    }
+}
