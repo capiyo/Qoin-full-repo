@@ -376,9 +376,8 @@ pub(super) async fn observe(
             .clone();
         let restored: AdaptiveRelationshipState = mongodb::bson::from_document(state_document)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        if restored.schema_fingerprint != schema.schema_fingerprint {
-            return Err(StatusCode::CONFLICT);
-        }
+        restored.validate_for_schema(&schema)
+            .map_err(|_| StatusCode::CONFLICT)?;
         let revision = document.get_i64("checkpoint_revision")
             .or_else(|_| document.get_i32("checkpoint_revision").map(i64::from))
             .map_err(|_| StatusCode::CONFLICT)?;
