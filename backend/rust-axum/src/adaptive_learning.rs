@@ -399,7 +399,6 @@ mod tests {
 
 #[cfg(test)]
 mod bson_checkpoint_tests {
-    use super::*;
     use qoin_market_space::{MarketFeature, MarketVector};
     use qoin_set_theoretic_attention::{AdaptiveConfig, AdaptiveModelState};
 

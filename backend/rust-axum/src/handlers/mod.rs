@@ -4418,7 +4418,7 @@ pub(crate) async fn ingest(
     let mut market_vector_value: Option<serde_json::Value> = None;
     let mut market_vector_persisted = false;
     let mut adaptive_v2 = serde_json::json!({"status":"not_evaluated","mode":"checkpoint_memory"});
-    let mut combined_state: Vec<f64>;
+    let combined_state: Vec<f64>;
     // The market-profile kernel is the live directional veto. A missing or
     // unregistered canonical instrument must never fall back to the generic
     // seven-force BUY/SELL path.

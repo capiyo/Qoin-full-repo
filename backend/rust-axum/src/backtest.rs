@@ -2536,7 +2536,6 @@ mod vector_engine_replay_tests {
 #[cfg(test)]
 mod adaptive_walk_forward_harness {
     use super::*;
-    use qoin_market_space::MarketFeature;
     use qoin_set_theoretic_attention::AdaptiveConfig;
     use qoin_vector_engine::EngineConfig;
     use std::collections::{BTreeMap, HashSet};

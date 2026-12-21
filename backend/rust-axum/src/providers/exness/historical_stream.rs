@@ -651,7 +651,6 @@ pub(crate) async fn run_exness_state_paced_backtest(
 
 #[cfg(test)]
 mod decimal_adapter_regression_tests {
-    use super::*;
     use crate::backtest_execution::{
         simulate_provider_execution, ExecutionAssumptions, ExecutionContractModel,
         ExecutionIntent, ExecutionWindow, RemainderPolicy,
