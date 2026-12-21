@@ -7,6 +7,8 @@ use crate::adaptive_mechanics::{AdaptiveMechanicsDecision, AdaptiveWindowSnapsho
 
 const SCALE_NAMES: [&str; 3] = ["short", "developing", "long"];
 
+fn default_gap_confidence_multiplier() -> f64 { 1.0 }
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TemporalScaleLearner {
     pub name: String,
@@ -20,6 +22,9 @@ pub struct TemporalScaleLearner {
     pub maturity: f64,
     pub decay_pressure: f64,
     pub confidence: f64,
+    /// Confidence discount retained across unclassified provider gaps.
+    #[serde(default = "default_gap_confidence_multiplier")]
+    pub gap_confidence_multiplier: f64,
     pub uncertainty: f64,
     pub completed_outcomes: u64,
     pub successful_outcomes: u64,
@@ -30,7 +35,8 @@ impl TemporalScaleLearner {
     fn new(name: &str, calibration: &TemporalCalibrationState) -> Self {
         Self { name: name.to_owned(), observations: 0, effective_horizon_windows: 0, strength_mean: 0.0,
             strength_m2: 0.0, relationship_stability: 0.0, convergence: 0.0,
-            maturity: 0.0, decay_pressure: 1.0, confidence: 0.0, uncertainty: 1.0,
+            maturity: 0.0, decay_pressure: 1.0, confidence: 0.0,
+            gap_confidence_multiplier: 1.0, uncertainty: 1.0,
             completed_outcomes: calibration.scale_completed_outcomes.get(name).copied().unwrap_or(0),
             successful_outcomes: calibration.scale_timely_outcomes.get(name).copied().unwrap_or(0),
             last_event_time_ms: None }
@@ -53,7 +59,7 @@ impl TemporalScaleLearner {
         self.observations = self.observations.saturating_add(1);
         let sample_confidence = self.observations as f64 / (self.observations as f64 + horizon as f64);
         self.confidence = (sample_confidence * self.relationship_stability
-            * (0.5 + 0.5 * self.convergence)).clamp(0.0, 1.0);
+            * (0.5 + 0.5 * self.convergence) * self.gap_confidence_multiplier).clamp(0.0, 1.0);
         self.uncertainty = 1.0 - self.confidence;
         self.last_event_time_ms = Some(event_time_ms);
     }
@@ -171,6 +177,13 @@ impl EdgeLifecycleState {
         self.missed_observation_windows = (elapsed_ms / ADAPTIVE_WINDOW_DURATION_MS)
             .saturating_sub(1).max(0) as u64;
         self.data_availability_status = if self.missed_observation_windows > 0 {
+            let gap_discount = 1.0 / (1.0 + self.missed_observation_windows as f64).sqrt();
+            for scale in &mut self.scales {
+                scale.gap_confidence_multiplier =
+                    (scale.gap_confidence_multiplier * gap_discount).clamp(0.0, 1.0);
+                scale.confidence = (scale.confidence * gap_discount).clamp(0.0, 1.0);
+                scale.uncertainty = 1.0 - scale.confidence;
+            }
             "UNCLASSIFIED_NO_EVENT_GAP".into()
         } else if decision.coverage < minimum_coverage {
             "INSUFFICIENT_FEATURE_COVERAGE".into()
@@ -234,6 +247,8 @@ impl EdgeLifecycleState {
             "EXPIRED"
         } else if decision.temporal.decision_eligible
             && matches!(decision.action.as_str(), "buy" | "sell")
+            && scale_confidence >= 0.35
+            && decision.temporal.temporal_confidence >= 0.35
             && self.lifecycle_status == "VALIDATED" {
             self.decision_eligible_at_ms.get_or_insert(snapshot.event_time_cutoff_ms);
             "DECISION_ELIGIBLE"
@@ -413,6 +428,25 @@ mod tests {
         assert_eq!(replacement.maturity,0.0);
         assert_eq!(replacement.supersedes_edge_id.as_deref(),Some(state.edge_id.as_str()));
         assert_eq!(replacement.superseded_transition.as_ref().map(|transition|transition.to.as_str()),Some("INVALIDATED"));
+    }
+
+    #[test]
+    fn data_gap_preserves_edge_evidence_and_discounts_confidence() {
+        let (first, decision) = fixture(300_000, 0.8);
+        let state = advance_edge(None, &first, &decision, 0.5).unwrap();
+        let (next, decision) = fixture(600_000, 0.8);
+        let mut state = advance_edge(Some(state), &next, &decision, 0.5).unwrap();
+        let observations_before = state.scales.iter().map(|scale| scale.observations).collect::<Vec<_>>();
+        let confidence_before = state.scales.iter().map(|scale| scale.confidence).collect::<Vec<_>>();
+        let (after_gap, decision) = fixture(1_200_000, 0.8);
+        state = advance_edge(Some(state), &after_gap, &decision, 0.5).unwrap();
+        assert_eq!(state.data_availability_status, "UNCLASSIFIED_NO_EVENT_GAP");
+        assert_eq!(state.missed_observation_windows, 1);
+        for (index, scale) in state.scales.iter().enumerate() {
+            assert_eq!(scale.observations, observations_before[index] + 1);
+            assert!(scale.gap_confidence_multiplier < 1.0);
+            assert!(scale.confidence < confidence_before[index]);
+        }
     }
 
     #[test]
