@@ -5,6 +5,15 @@ use rust_decimal::Decimal;
 
 pub(crate) fn venue_state_key(venue:&str,symbol:&str)->String { format!("{}|{}",venue.trim().to_ascii_lowercase(),symbol.trim().to_ascii_uppercase()) }
 
+fn evidence_readiness_from_adaptive_decision(
+    decision: Option<&serde_json::Value>,
+) -> crate::adaptive_mechanics::EvidenceReadiness {
+    decision
+        .and_then(|value| value.get("evidence_readiness"))
+        .and_then(|value| serde_json::from_value::<crate::adaptive_mechanics::EvidenceReadiness>(value.clone()).ok())
+        .unwrap_or_default()
+}
+
 
 
 
@@ -3950,6 +3959,7 @@ async fn evaluate_open_position_hard_risk_tick(
         trigger_angle: None,
         entry_trace: None,
         vector_trace: None,
+        evidence_readiness: crate::adaptive_mechanics::EvidenceReadiness::default(),
         risk_results: serde_json::json!({
             "status":"hard_risk_exit",
             "exit_reason":reason,
@@ -4037,6 +4047,7 @@ async fn evaluate_open_position_model_exit(
         size: position.size,
         trigger_angle: None,
         entry_trace: None,
+        evidence_readiness: crate::adaptive_mechanics::EvidenceReadiness::default(),
         vector_trace: serde_json::to_value(learned_signal).ok().and_then(|mut value| {
             crate::state_paced::normalize_bson_json_numbers(&mut value).ok()?;
             Some(value)
@@ -5090,6 +5101,7 @@ pub(crate) async fn ingest(
                                                                 "attended_features", "directional_contributions",
                                                                 "reason", "schema_fingerprint", "temporal",
                                                                 "edge_lifecycle", "edge_execution_eligible",
+                                                                "evidence_readiness",
                                                             ] {
                                                                 if let Some(value) = adaptive.get(field) {
                                                                     if let Ok(value) = mongodb::bson::to_bson(value) {
@@ -5557,6 +5569,10 @@ pub(crate) async fn ingest(
             }
         }
 
+        let decision_evidence_readiness =
+            evidence_readiness_from_adaptive_decision(market_mechanics_decision.as_ref());
+        decision_json["evidence_readiness"] = serde_json::to_value(&decision_evidence_readiness)
+            .unwrap_or(serde_json::Value::Null);
         let decision_id = crate::state_paced::deterministic_decision_id(
             &session.session_id, &session.symbol, window_end_ms,
             crate::state_paced::DEFAULT_MODEL_VERSION,
@@ -5588,6 +5604,7 @@ pub(crate) async fn ingest(
                 crate::state_paced::normalize_bson_json_numbers(&mut value).ok()?;
                 Some(value)
             }),
+            evidence_readiness: decision_evidence_readiness.clone(),
             risk_results: serde_json::json!({
                 "status":"not_authorized",
                 "execution_authorized":false,
@@ -5654,6 +5671,7 @@ pub(crate) async fn ingest(
             "action":"close",
             "reason":if is_hard_risk { "hard_risk_exit" } else { "learned_state_exit" },
             "exit_reason":closed_position.exit_reason,
+            "evidence_readiness":decision_evidence_readiness,
             "position_id":closed_position.position_id,
             "execution_mode":"decision_only",
             "broker_order_submitted":false
@@ -5735,6 +5753,7 @@ pub(crate) async fn ingest(
                         trigger_angle: None,
                         entry_trace: None,
                         vector_trace: market_mechanics_decision.clone(),
+                        evidence_readiness: decision_evidence_readiness.clone(),
                         risk_results: serde_json::json!({
                             "status":"hard_risk_exit",
                             "exit_reason":reason,
