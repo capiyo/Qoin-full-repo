@@ -4,7 +4,7 @@ Work is performed directly on `master`, in the exact order below. Each numbered 
 
 | Step | Checklist title | Status | Code commit | Ledger commit | Proof output |
 |---:|---|---|---|---|---|
-| 1 | Find and list every rigid timing gate. | [ ] | — | — | — |
+| 1 | Find and list every rigid timing gate. | [x] | 06a76a3055cad0075f510f23d974015958f3b3dd; 0f4bb6393ffb0d6df87c508ea5137ec43768c2eb; 301e321a55d13b433951e6339e1b88a1b0669984; 72b4af80aded642a6523ebd119967d7dfe943cf8 | pending | `docs/TIMING_DECISIONS.md` inventories the fixed 60-minute legacy learner warm-up and 15/30/45-minute stages; six-hour gap reset; Alpaca 60-minute context fetch plus gap-reset coupling; state-paced legacy learning-only field; 30-observation/eight-window count gates; five-minute processing/label boundaries; 60-second checkpoint cadence; 24-hour checkpoint TTL; 15-second owner-evidence TTL; 120-second freshness; 30-second scanner lease; 90-second backtest-worker lease; saved backtest phase checkpoints and 60-minute default; and the 5/60/480-minute paper-cycle phases. Each is marked remove, replace with evidence readiness, or keep with its operational/causal/reporting reason. Related provider streams and both Mechanics screens were inspected. Master Actions: Python reference tests passed; workflow verification `Verify retired terminal references are absent` passed; React Native Android baseline and Rust engine checks are failing on earlier commits or in progress on the latest checked revision; exact failures are recorded in `TIMING_DECISIONS.md`. No local build/test/lint/typecheck was run. |
 | 2 | Evidence readiness. | [ ] | — | — | — |
 | 3 | Replace the rigid gates. | [ ] | — | — | — |
 | 4 | Carry learned state across restarts, gaps and days. | [ ] | — | — | — |
