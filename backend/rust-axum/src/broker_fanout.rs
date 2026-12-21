@@ -361,7 +361,7 @@ fn validate_cost_for_child(cost: &BrokerCost, child: &crate::broker_allocation::
         .checked_add(cost.estimated_slippage_portfolio)
         .and_then(|value| value.checked_add(cost.estimated_conversion_cost_portfolio))
         .ok_or(FanoutError::Arithmetic)?;
-    if cost.broker_id.trim().to_ascii_lowercase() != child.broker_id.trim().to_ascii_lowercase()
+    if !cost.broker_id.trim().eq_ignore_ascii_case(child.broker_id.trim())
         || cost.account_id.trim() != child.account_id.trim()
         || cost.allocated_notional_portfolio != child.allocated_notional_portfolio
         || cost.estimated_fee_portfolio < Decimal::ZERO
@@ -428,7 +428,7 @@ pub fn build_fanout_intents(
                 ));
             }
             if allocation.children.len() != 1
-                || allocation.children[0].broker_id.trim().to_ascii_lowercase() != broker_id.trim().to_ascii_lowercase()
+                || !allocation.children[0].broker_id.trim().eq_ignore_ascii_case(broker_id.trim())
                 || allocation.children[0].account_id.trim() != account_id.trim()
             {
                 return Err(FanoutError::InvalidPlan("single-account plan must contain exactly the selected account".into()));
@@ -995,12 +995,12 @@ impl FanoutLifecycle {
                 || (child.status == ChildOrderStatus::PartiallyFilled
                     && (child.filled_quantity <= Decimal::ZERO || child.filled_quantity >= child.requested_quantity))
                 || (matches!(child.status, ChildOrderStatus::Accepted | ChildOrderStatus::PartiallyFilled | ChildOrderStatus::Filled | ChildOrderStatus::CancelPending | ChildOrderStatus::Cancelled)
-                    && child.broker_order_id.as_ref().map_or(true, |id| id.trim().is_empty()))
+                    && child.broker_order_id.as_ref().is_none_or(|id| id.trim().is_empty()))
                 || (matches!(child.status, ChildOrderStatus::Unknown | ChildOrderStatus::Rejected | ChildOrderStatus::Failed)
-                    && child.last_reason.as_ref().map_or(true, |reason| reason.trim().is_empty()))
+                    && child.last_reason.as_ref().is_none_or(|reason| reason.trim().is_empty()))
                 || (child.filled_quantity == Decimal::ZERO && child.average_fill_price.is_some())
                 || (child.filled_quantity > Decimal::ZERO
-                    && child.average_fill_price.map_or(true, |price| price <= Decimal::ZERO))
+                    && child.average_fill_price.is_none_or(|price| price <= Decimal::ZERO))
                 || (matches!(child.status, ChildOrderStatus::Prepared | ChildOrderStatus::Submitting | ChildOrderStatus::Accepted | ChildOrderStatus::Unknown | ChildOrderStatus::Rejected | ChildOrderStatus::Failed)
                     && child.filled_quantity > Decimal::ZERO)
                 || (child.status == ChildOrderStatus::Cancelled

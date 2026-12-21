@@ -12,7 +12,7 @@ pub fn classify(
     event_ts_ms: Option<i64>,
     max_ingest_age_ms: i64,
 ) -> &'static str {
-    if max_ingest_age_ms < 100 || max_ingest_age_ms > MAX_INGEST_AGE_MS || now_ms <= 0 {
+    if !(100..=MAX_INGEST_AGE_MS).contains(&max_ingest_age_ms) || now_ms <= 0 {
         return "invalid_clock_or_threshold";
     }
     let (Some(received_at_ms), Some(event_ts_ms)) = (received_at_ms, event_ts_ms) else {

@@ -22,9 +22,12 @@ use zeroize::Zeroize;
 use crate::broker_env::BrokerCredentials;
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-static EXNESS_TICK_CACHE: OnceLock<RwLock<HashMap<(String, String, String), ExnessTick>>> = OnceLock::new();
-static EXNESS_TICK_STREAMS: OnceLock<Mutex<HashMap<String, ExnessTickStreamState>>> = OnceLock::new();
-static EXNESS_TRANSACTION_STREAMS: OnceLock<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>> = OnceLock::new();
+type ExnessTickCache = RwLock<HashMap<(String, String, String), ExnessTick>>;
+type ExnessTickStreams = Mutex<HashMap<String, ExnessTickStreamState>>;
+type ExnessTransactionStreams = Mutex<HashMap<String, tokio::task::JoinHandle<()>>>;
+static EXNESS_TICK_CACHE: OnceLock<ExnessTickCache> = OnceLock::new();
+static EXNESS_TICK_STREAMS: OnceLock<ExnessTickStreams> = OnceLock::new();
+static EXNESS_TRANSACTION_STREAMS: OnceLock<ExnessTransactionStreams> = OnceLock::new();
 
 #[derive(Serialize)]
 struct SignedPayload<'a> {
@@ -125,7 +128,7 @@ fn parse_signing_key(raw: &str) -> Result<SigningKey, String> {
         return Err("Exness private key must be the 128-character hex key from Key Management or an unencrypted PKCS#8 PEM Ed25519 key".into());
     }
     let mut bytes = [0u8; 64];
-    for (index, chunk) in compact.as_bytes().chunks_exact(2).enumerate() {
+    for (index, chunk) in compact.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         let pair = std::str::from_utf8(chunk).map_err(|_| "invalid Exness private key encoding")?;
         bytes[index] = u8::from_str_radix(pair, 16).map_err(|_| "invalid Exness private key encoding")?;
     }
@@ -321,7 +324,7 @@ impl ExnessApiClient {
         }
         let received_at_ms = timestamp_ms()?;
         let age_ms = received_at_ms.saturating_sub(tick.observed_at_ms);
-        if age_ms < -5_000 || age_ms > 30_000 {
+        if !(-5_000..=30_000).contains(&age_ms) {
             tracing::warn!(account_id=%self.account_id, instrument=%tick.instrument, age_ms,
                 "Rejected Exness tick outside accepted provider timestamp window");
             return Ok(());
@@ -1157,7 +1160,7 @@ impl ExnessApiClient {
             "id": format!("qoin-ticks-{}", timestamp_ms()?),
             "subscribe": {"event":"ticks","instruments":instruments}
         });
-        socket.send(Message::Text(subscription.to_string().into())).await
+        socket.send(Message::Text(subscription.to_string())).await
             .map_err(|error| format!("Exness tick subscription failed: {error}"))?;
         while let Some(message) = socket.next().await {
             match message.map_err(|error| format!("Exness tick stream failed: {error}"))? {
@@ -1429,7 +1432,7 @@ pub(crate) async fn disconnect_broker_credentials(
     if let Some(account_id)=request.account_id.as_deref(){filter.insert("account_id",account_id);}
     let now=mongodb::bson::DateTime::now();
     let connections=state.database.collection::<mongodb::bson::Document>("broker_connections");
-    let revoked=match connections.update_many(filter.clone(),doc!{"$set":{"status":"revoked","updated_at":now.clone()}},None).await {
+    let revoked=match connections.update_many(filter.clone(),doc!{"$set":{"status":"revoked","updated_at":now}},None).await {
         Ok(result)=>result.modified_count,Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker credentials could not be revoked"}))),
     };
     let mappings=match state.broker_accounts.update_many(filter,doc!{"$set":{"status":"revoked","trading_enabled":false,"updated_at":now}},None).await {
@@ -1599,7 +1602,7 @@ async fn connect_alpaca_credentials(
         "credential_fingerprint":&fingerprint, "environment":&environment,
         "status":"active", "credential_version":1,
         "encryption_algorithm":"RSA-OAEP-256+A256GCM", "sealed_envelope":envelope,
-        "validated_at":now.clone(), "updated_at":now.clone()
+        "validated_at":now, "updated_at":now
     };
     if connections.update_one(
         doc!{"owner_uid":&owner_uid,"broker_id":"alpaca","account_id":&account_id},
@@ -1734,7 +1737,7 @@ async fn connect_binance_usdm_credentials(
         "credential_fingerprint":&fingerprint, "environment":payload.environment.to_ascii_lowercase(),
         "status":"active", "credential_version":1,
         "encryption_algorithm":"RSA-OAEP-256+A256GCM", "sealed_envelope":envelope,
-        "validated_at":now.clone(), "updated_at":now.clone()
+        "validated_at":now, "updated_at":now
     };
     if connections.update_one(
         doc!{"owner_uid":&owner_uid,"broker_id":"binance_usdm","account_id":&account_id},
@@ -1965,7 +1968,7 @@ pub(crate) async fn connect_binance_spot_credentials(
         "owner_uid":&owner_uid, "broker_id":"binance_spot", "account_id":&account_id,
         "credential_fingerprint":&fingerprint,
         "status":"active", "credential_version":1, "encryption_algorithm":"RSA-OAEP-256+A256GCM",
-        "sealed_envelope":envelope, "validated_at":now.clone(), "updated_at":now
+        "sealed_envelope":envelope, "validated_at":now, "updated_at":now
     };
     if connections.update_one(
         doc!{"owner_uid":&owner_uid,"broker_id":"binance_spot","account_id":&account_id},
