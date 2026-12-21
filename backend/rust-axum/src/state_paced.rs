@@ -1436,9 +1436,11 @@ pub async fn save_session_checkpoint(
             ]);
         }
     }
+    let next_revision = revision.checked_add(1)
+        .ok_or_else(|| "session checkpoint revision overflow".to_owned())?;
     let mut document = mongodb::bson::to_document(checkpoint).map_err(|error| error.to_string())?;
     document.remove("_id");
-    document.insert("checkpoint_revision", revision.saturating_add(1));
+    document.insert("checkpoint_revision", next_revision);
     let result = collection.update_one(
         write_filter,
         doc! { "$set": document },
