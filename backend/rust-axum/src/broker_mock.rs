@@ -377,7 +377,7 @@ mod tests {
             order_type: crate::broker_contract::OrderType::Market,
             quantity: Decimal::ONE,
             limit_price: None,
-            stop_price: None,
+            stop_price: Some(Decimal::from(180)),
             time_in_force: None,
             reduce_only: false,
         };
@@ -389,12 +389,12 @@ mod tests {
             order_type: crate::broker_contract::OrderType::Market,
             quantity: Decimal::from(1_000),
             limit_price: None,
-            stop_price: None,
+            stop_price: Some(Decimal::new(110, 2)),
             time_in_force: None,
             reduce_only: false,
         };
-        let equity_receipt = equity.submit_order("owner-a", equity_order.clone(), None).await.expect("equity mock submit");
-        let forex_receipt = forex.submit_order("owner-a", forex_order.clone(), None).await.expect("forex mock submit");
+        let equity_receipt = equity.submit_order("owner-a", equity_order.clone(), Some(Decimal::from(180))).await.expect("equity mock submit");
+        let forex_receipt = forex.submit_order("owner-a", forex_order.clone(), Some(Decimal::new(110, 2))).await.expect("forex mock submit");
         assert_eq!(equity_receipt.broker_id, "interactive_brokers_mock");
         assert_eq!(equity_receipt.account_id, "equity-account");
         assert_eq!(equity_receipt.client_order_id, equity_order.client_order_id);
