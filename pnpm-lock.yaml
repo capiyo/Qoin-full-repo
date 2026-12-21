@@ -121,6 +121,9 @@ importers:
       '@babel/core':
         specifier: ^7.25.2
         version: 7.29.20
+      '@react-native/gradle-plugin':
+        specifier: 0.74.87
+        version: 0.74.87
       '@types/react':
         specifier: ~18.2.79
         version: 18.2.79
