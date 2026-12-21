@@ -197,8 +197,6 @@ pub struct AdaptiveMechanicsConfig {
     pub learned_weight: f64,
     /// Weight assigned to the current live window.
     pub live_weight: f64,
-    /// Legacy compatibility field; adaptive readiness is evidence-driven.
-    pub learning_only_ms: i64,
     /// Maximum 95% Fisher-z confidence half-width for each pairwise correlation.
     pub maximum_relationship_uncertainty: f64,
     /// Minimum convergence across recent completed relationship snapshots.
@@ -220,7 +218,6 @@ impl Default for AdaptiveMechanicsConfig {
             relationship_learning_rate: 0.05,
             learned_weight: 0.20,
             live_weight: 0.80,
-            learning_only_ms: 0,
             maximum_relationship_uncertainty: 0.5,
             minimum_relationship_stability: 0.7,
             minimum_independent_observations: 8,
@@ -990,7 +987,6 @@ pub fn evaluate_adaptive_snapshot(
         || config.learned_weight < 0.0
         || config.live_weight < 0.0
         || (config.learned_weight + config.live_weight - 1.0).abs() > 1e-9
-        || config.learning_only_ms < 0
         || !config.maximum_relationship_uncertainty.is_finite()
         || !(0.0..=1.0).contains(&config.maximum_relationship_uncertainty)
         || !config.minimum_relationship_stability.is_finite()
@@ -1069,19 +1065,19 @@ pub fn evaluate_adaptive_snapshot(
     let evidence_readiness = compute_evidence_readiness(schema, relationships, snapshot, coverage, config);
     // Temporal calibration remains a separate descriptive horizon estimate.
     let temporal = estimate_adaptive_temporal(schema, relationships, snapshot, coverage, score, config);
-    let warmup_complete = relationships.observations >= 2;
+    // Backward-compatible output alias; the gate is now the complete evidence result.
+    let warmup_complete = evidence_readiness.ready;
     let (action, reason) = if n == 0 {
         ("neutral", "insufficient provider-supported variable coverage")
-    } else if !warmup_complete {
-        ("neutral", "learning-only warm-up interval has not completed")
+    } else if !evidence_readiness.ready {
+        ("neutral", "adaptive evidence readiness criteria are not met")
     } else if coverage < config.minimum_coverage {
         ("neutral", "insufficient provider-supported variable coverage")
     } else if !spread_ok {
         ("neutral", "spread is missing, stale, or outside the configured limit")
     } else if !temporal.decision_eligible {
         ("neutral", "adaptive temporal evidence is not sufficiently mature")
-    } else if relationships.observations < 2 {
-        ("neutral", "relationship learner has insufficient prior completed windows")
+    }
     } else if score >= config.signal_threshold {
         ("buy", "adaptive vector score exceeds the positive decision threshold")
     } else if score <= -config.signal_threshold {
