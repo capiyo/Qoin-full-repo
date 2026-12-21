@@ -1917,6 +1917,9 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                         .and_then(|mechanics| mechanics.get("attention"))
                         .cloned()
                 }),
+                // Persist the terminal edge checkpoint beside relationship sufficient
+                // statistics so a recovered session can verify both learners.
+                "edge_lifecycle": adaptive_edge_lifecycle,
             })
         });
     Ok(StatePacedBacktestResult {
