@@ -1501,6 +1501,10 @@ mod tests {
             latest.window_start_ms += ADAPTIVE_WINDOW_DURATION_MS;
             latest.event_time_cutoff_ms += ADAPTIVE_WINDOW_DURATION_MS;
         }
+        for item in &mut latest.variables {
+            item.event_time_ms = latest.event_time_cutoff_ms;
+            item.available_at_ms = latest.event_time_cutoff_ms;
+        }
         let decision = evaluate_adaptive_snapshot(&schema, &learner, &latest, &AdaptiveMechanicsConfig::default()).unwrap();
         assert!(
             decision.warmup_complete,
