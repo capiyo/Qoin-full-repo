@@ -4924,9 +4924,9 @@ pub(crate) async fn ingest(
                                                                             }
                                                                         }
                                                                         let mut checkpoint_update = update;
-                                                                        checkpoint_update.get_document_mut("$set")
-                                                                            .map(|fields| fields.insert("checkpoint_revision", checkpoint_revision.saturating_add(1)))
-                                                                            .ok();
+                                                                        if let Ok(fields) = checkpoint_update.get_document_mut("$set") {
+                                                                            fields.insert("checkpoint_revision", checkpoint_revision.saturating_add(1));
+                                                                        }
                                                                         let checkpoint_write = adaptive_states.update_one(
                                                                             write_filter,
                                                                             checkpoint_update,
