@@ -68,7 +68,6 @@ pub const QUALIFIED_FEATURES: [MarketFeature; 53] = MarketFeature::ALL;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveConfig {
     pub snapshot_interval_ms: i64,
-    pub warmup_once_per_instrument: bool,
     #[serde(with = "serde_u64")]
     pub minimum_stable_observations: u64,
     pub stability_tolerance: f64,
@@ -94,7 +93,6 @@ impl Default for AdaptiveConfig {
     fn default() -> Self {
         Self {
             snapshot_interval_ms: 60_000,
-            warmup_once_per_instrument: true,
             minimum_stable_observations: 30,
             stability_tolerance: 0.05,
             enable_interactions: true,
