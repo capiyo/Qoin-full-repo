@@ -1658,7 +1658,7 @@ mod tests {
     }
 
     #[test]
-    fn informed_prior_keeps_offline_weights_but_resets_warmup_and_relationships() {
+    fn informed_prior_keeps_offline_weights_but_resets_evidence_state_and_relationships() {
         let config = AdaptiveConfig::default();
         let first = vector(1_000, &[
             (MarketFeature::OrderFlowImbalance, 0.4),
