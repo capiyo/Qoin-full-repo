@@ -10855,3 +10855,44 @@ mod broker_execution_pnl_audit_tests {
         assert_ne!(without_pnl, with_pnl);
     }
 }
+
+#[cfg(test)]
+mod evidence_readiness_replay_tests {
+    use super::ensure_evidence_readiness_payload;
+
+    #[test]
+    fn legacy_live_replay_records_receive_explicit_not_ready_evidence() {
+        let mut payload = serde_json::json!({
+            "decision":"WAIT",
+            "vector_trace":null
+        });
+        ensure_evidence_readiness_payload(&mut payload);
+        assert_eq!(payload["evidence_readiness"]["ready"], false);
+        assert_eq!(payload["evidence_readiness"]["independent_observations"], 0);
+        assert_eq!(
+            payload["evidence_readiness"]["reasons"][0],
+            "insufficient_observations"
+        );
+    }
+
+    #[test]
+    fn live_replay_prefers_the_readiness_saved_with_the_decision() {
+        let mut payload = serde_json::json!({
+            "decision":"BUY",
+            "evidence_readiness":{
+                "independent_observations":24,
+                "maximum_pairwise_uncertainty":0.42,
+                "relationship_stability":0.91,
+                "stability_observations":8,
+                "feature_coverage":1.0,
+                "data_fresh":true,
+                "ready":true,
+                "pairwise_relationships":[],
+                "reasons":[]
+            }
+        });
+        ensure_evidence_readiness_payload(&mut payload);
+        assert_eq!(payload["evidence_readiness"]["ready"], true);
+        assert_eq!(payload["evidence_readiness"]["independent_observations"], 24);
+    }
+}
