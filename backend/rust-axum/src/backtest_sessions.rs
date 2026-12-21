@@ -682,6 +682,7 @@ impl Drop for SessionLeaseHeartbeat {
     fn drop(&mut self) { self.0.abort(); }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_session(
     state: AppState, headers: HeaderMap, owner_uid: String, session_id: String,
     provider: String, request: serde_json::Value, from_ms: i64, to_ms: i64,

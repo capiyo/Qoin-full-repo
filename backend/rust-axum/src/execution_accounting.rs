@@ -316,6 +316,7 @@ pub struct PositionCloseSettlement {
 /// snapshot and the broker's complete, ordered execution reports. Non-account
 /// currency fees require an explicit conversion rate; the caller is responsible for freshness.
 /// This helper is for linear quantity/price instruments (contract multiplier 1).
+#[allow(clippy::too_many_arguments)]
 pub fn settle_position_close(
     position: &crate::broker_contract::BrokerPositionSnapshot,
     account_currency: &str,

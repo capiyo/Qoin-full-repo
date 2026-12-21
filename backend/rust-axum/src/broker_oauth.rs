@@ -507,6 +507,7 @@ pub(crate) async fn ctrader_quote_stream(
 }
 
 /// One read-only cTrader request, optionally followed by its first native event.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn ctrader_market_data_request(
  database:&mongodb::Database,
  http_client:&reqwest::Client,

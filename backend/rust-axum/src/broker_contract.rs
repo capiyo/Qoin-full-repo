@@ -1011,6 +1011,7 @@ impl BrokerRegistry {
             .ok_or_else(|| ContractError::Unsupported(format!("selected broker {key} is not configured on this deployment")))
     }
 
+#[allow(clippy::too_many_arguments)]
     pub fn configured_brokers(&self) -> Result<Vec<String>, ContractError> {
         let mut ids = self.adapters.read()
             .map_err(|_| ContractError::Broker("broker registry lock is poisoned".into()))?

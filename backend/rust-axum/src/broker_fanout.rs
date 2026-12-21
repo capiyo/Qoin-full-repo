@@ -223,6 +223,7 @@ fn stable_id(prefix: &str, parts: &[&str]) -> String {
 }
 
 
+#[allow(clippy::too_many_arguments)]
 fn request_fingerprint(
     owner_scope: &str,
     idempotency_key: &str,

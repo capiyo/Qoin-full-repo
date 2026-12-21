@@ -19,6 +19,7 @@ pub(crate) struct ExnessHistoricalCandleStream {
 }
 
 impl ExnessHistoricalCandleStream {
+#[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         client: ExnessApiClient,
         instrument: String,
