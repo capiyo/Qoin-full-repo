@@ -11,8 +11,8 @@ use crate::paper_session::PaperAccountConfig;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CycleConfig {
-    pub observation_minutes: u64,
-    pub weight_evaluation_minutes: u64,
+    pub minimum_observations: u64,
+    pub minimum_signal_evaluations: u64,
     pub session_minutes: u64,
     pub mode: String,
     #[serde(default)]
@@ -22,8 +22,8 @@ pub struct CycleConfig {
 impl Default for CycleConfig {
     fn default() -> Self {
         Self {
-            observation_minutes: 5,
-            weight_evaluation_minutes: 60,
+            minimum_observations: 30,
+            minimum_signal_evaluations: 8,
             session_minutes: 480,
             mode: "paper".to_owned(),
             paper_accounts: Vec::new(),
@@ -33,11 +33,11 @@ impl Default for CycleConfig {
 
 impl CycleConfig {
     pub fn validate(&self) -> Result<(), String> {
-        if self.observation_minutes == 0 || self.observation_minutes > 120 {
-            return Err("observation_minutes must be between 1 and 120".into());
+        if self.minimum_observations == 0 || self.minimum_observations > 1_000_000 {
+            return Err("minimum_observations must be between 1 and 1000000".into());
         }
-        if self.weight_evaluation_minutes == 0 || self.weight_evaluation_minutes > 720 {
-            return Err("weight_evaluation_minutes must be between 1 and 720".into());
+        if self.minimum_signal_evaluations == 0 || self.minimum_signal_evaluations > 1_000_000 {
+            return Err("minimum_signal_evaluations must be between 1 and 1000000".into());
         }
         if self.session_minutes == 0 || self.session_minutes > 1440 {
             return Err("session_minutes must be between 1 and 1440".into());
@@ -64,6 +64,11 @@ pub struct CycleSnapshot {
     pub active: bool,
     pub started_at_ms: Option<i64>,
     pub elapsed_seconds: u64,
+    /// Remaining independent observations before evaluation begins.
+    pub observations_remaining: u64,
+    /// Remaining signal evaluations before the paper session begins.
+    pub signal_evaluations_remaining: u64,
+    /// Non-zero only during the bounded paper-session phase.
     pub phase_seconds_remaining: u64,
     pub observations: u64,
     pub signal_evaluations: u64,
@@ -86,6 +91,8 @@ pub struct CycleSnapshot {
 pub struct OperatingCycle {
     config: CycleConfig,
     started_at_ms: Option<i64>,
+    #[serde(default)]
+    paper_session_started_at_ms: Option<i64>,
     active: bool,
     observations: u64,
     signal_evaluations: u64,
@@ -108,6 +115,7 @@ impl Default for OperatingCycle {
         Self {
             config: CycleConfig::default(),
             started_at_ms: None,
+            paper_session_started_at_ms: None,
             active: false,
             observations: 0,
             signal_evaluations: 0,
@@ -138,12 +146,14 @@ impl OperatingCycle {
         // Reconfiguration starts a fresh idle lifecycle instead of reusing the
         // previous start timestamp against the new phase durations.
         self.started_at_ms = None;
+        self.paper_session_started_at_ms = None;
         self.active = false;
         Ok(self.snapshot())
     }
 
     pub fn start(&mut self) -> CycleSnapshot {
         self.started_at_ms = Some(now_ms());
+        self.paper_session_started_at_ms = None;
         self.active = true;
         self.observations = 0;
         self.signal_evaluations = 0;
@@ -188,6 +198,11 @@ impl OperatingCycle {
     ) {
         if self.active && self.snapshot().phase == "weight_evaluation" && score.is_finite() && alignment.is_finite() {
             self.signal_evaluations = self.signal_evaluations.saturating_add(1);
+            if self.signal_evaluations >= self.config.minimum_signal_evaluations
+                && self.paper_session_started_at_ms.is_none()
+            {
+                self.paper_session_started_at_ms = Some(now_ms());
+            }
             self.absolute_score_sum += score.abs();
             self.alignment_sum += alignment;
             for (name, value) in features {
@@ -232,28 +247,37 @@ impl OperatingCycle {
         let elapsed_seconds = self.started_at_ms
             .map(|started| ((now - started).max(0) / 1000) as u64)
             .unwrap_or(0);
-        let observation_seconds = self.config.observation_minutes * 60;
-        let validation_seconds = self.config.weight_evaluation_minutes * 60;
         let session_seconds = self.config.session_minutes * 60;
+        let paper_elapsed_seconds = self.paper_session_started_at_ms
+            .map(|started| ((now - started).max(0) / 1000) as u64)
+            .unwrap_or(0);
         let (phase, phase_seconds_remaining) = if self.started_at_ms.is_none() {
             ("idle", 0)
         } else if !self.active {
             ("stopped", 0)
-        } else if elapsed_seconds < observation_seconds {
-            ("observation", observation_seconds - elapsed_seconds)
-        } else if elapsed_seconds < observation_seconds + validation_seconds {
-            ("weight_evaluation", observation_seconds + validation_seconds - elapsed_seconds)
-        } else if elapsed_seconds < observation_seconds + validation_seconds + session_seconds {
-            ("paper_session", observation_seconds + validation_seconds + session_seconds - elapsed_seconds)
+        } else if self.observations < self.config.minimum_observations {
+            ("observation", 0)
+        } else if self.signal_evaluations < self.config.minimum_signal_evaluations {
+            ("weight_evaluation", 0)
+        } else if paper_elapsed_seconds < session_seconds {
+            ("paper_session", session_seconds - paper_elapsed_seconds)
         } else {
             ("completed", 0)
         };
+        let observations_remaining = if phase == "observation" {
+            self.config.minimum_observations.saturating_sub(self.observations)
+        } else { 0 };
+        let signal_evaluations_remaining = if phase == "weight_evaluation" {
+            self.config.minimum_signal_evaluations.saturating_sub(self.signal_evaluations)
+        } else { 0 };
         CycleSnapshot {
             config: self.config.clone(),
             phase,
             active: self.active && phase != "completed",
             started_at_ms: self.started_at_ms,
             elapsed_seconds,
+            observations_remaining,
+            signal_evaluations_remaining,
             phase_seconds_remaining,
             observations: self.observations,
             signal_evaluations: self.signal_evaluations,
@@ -276,7 +300,7 @@ impl OperatingCycle {
             wait_signals: self.wait_signals,
             live_execution_enabled: false,
             weight_policy: "baseline_locked_during_session; validation_is_observational_not_online_training",
-            note: "The five-minute window is an initial observation period, not a substitute for historical lookback. The one-hour phase aggregates directional score, signed alignment, per-feature mean activations, attention-matrix means and decision counts; it does not silently retune coefficients. The session phase runs isolated quote-currency paper ledgers using observed bid/ask fills with configured fees and slippage. No broker orders are sent and live execution remains disabled.",
+            note: "Observation and weight-evaluation phases advance only after their configured evidence counts are met. The bounded paper-session duration begins after those counts; it is not a learning or trading-readiness timer. The session phase runs isolated quote-currency paper ledgers using observed bid/ask fills with configured fees and slippage. No broker orders are sent and live execution remains disabled.",
         }
     }
 }
@@ -289,8 +313,8 @@ mod tests {
     fn defaults_match_requested_cycle_and_keep_live_disabled() {
         let cycle = OperatingCycle::default();
         let snapshot = cycle.snapshot();
-        assert_eq!(snapshot.config.observation_minutes, 5);
-        assert_eq!(snapshot.config.weight_evaluation_minutes, 60);
+        assert_eq!(snapshot.config.minimum_observations, 30);
+        assert_eq!(snapshot.config.minimum_signal_evaluations, 8);
         assert_eq!(snapshot.config.mode, "paper");
         assert!(!snapshot.live_execution_enabled);
     }
@@ -307,9 +331,10 @@ mod tests {
     fn completed_cycle_can_be_reconfigured_into_a_fresh_idle_cycle() {
         let mut cycle = OperatingCycle::default();
         cycle.start();
-        let total_minutes = cycle.config.observation_minutes
-            + cycle.config.weight_evaluation_minutes + cycle.config.session_minutes;
-        cycle.started_at_ms = Some(now_ms() - (total_minutes as i64 * 60_000) - 1);
+        cycle.observations = cycle.config.minimum_observations;
+        cycle.signal_evaluations = cycle.config.minimum_signal_evaluations;
+        cycle.paper_session_started_at_ms =
+            Some(now_ms() - (cycle.config.session_minutes as i64 * 60_000) - 1);
         assert_eq!(cycle.snapshot().phase, "completed");
         let mut next = CycleConfig::default();
         next.observation_minutes = 10;
@@ -330,8 +355,7 @@ mod tests {
         let mut cycle = OperatingCycle::default();
         cycle.start();
         let features = BTreeMap::from([("order_flow_imbalance".to_owned(), 0.8), ("funding_pressure".to_owned(), 0.2)]);
-        cycle.record_observation();
-        cycle.started_at_ms = Some(now_ms() - (cycle.config.observation_minutes as i64 * 60_000));
+        cycle.observations = cycle.config.minimum_observations;
         let weights = BTreeMap::from([("order_flow_imbalance".to_owned(), 0.7), ("funding_pressure".to_owned(), -0.1)]);
         let bearish = BTreeMap::from([("order_flow_imbalance".to_owned(), -0.7), ("funding_pressure".to_owned(), -0.1)]);
         cycle.record_signal_evaluation(0.6, -0.4, "buy", &features, &[vec![0.25, 0.75]], &[0.5, 0.2], &weights, &bearish);
