@@ -607,7 +607,7 @@ mod provider_execution_tests {
                 Decimal::ONE, Decimal::ONE),
             ExecutionContractModel::Linear, "USDT", Decimal::from(10), Decimal::new(5, 1),
             Decimal::from(100), Decimal::from(10), Decimal::from(100), Decimal::new(1, 2),
-            Decimal::ONE,
+            Decimal::new(1, 2),
         );
     }
 
@@ -672,7 +672,7 @@ mod provider_execution_tests {
         // The position is 100x levered so the adverse mark breaches
         // maintenance margin and exercises the forced-liquidation path.
         model.leverage=Decimal::from(100);
-        let result=simulate_provider_execution(&instrument(),model,Decimal::ONE,
+        let result=simulate_provider_execution(&instrument(),model,Decimal::from(2),
             &[ExecutionIntent{decision_id:"stopped-long".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE}],
             &[ExecutionWindow{ts_ms:2_000,open:Decimal::from(100),close:Decimal::from(49),volume:Decimal::from(10),session_open:true}]).unwrap();
         assert!(result.stopped_out);
