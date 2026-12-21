@@ -6,7 +6,7 @@ use std::{sync::Arc, time::{Duration, Instant}};
 use tokio::sync::RwLock;
 
 #[derive(Debug, Deserialize)]
-struct LegacyClaims { sub: String, email: String, exp: usize, iat: usize }
+struct LegacyClaims { sub: String, email: String, #[serde(rename = "exp")] _exp: usize, iat: usize }
 
 #[derive(Clone)]
 pub struct QoinIdentityVerifier { secret: String }
@@ -42,7 +42,7 @@ pub struct VerifiedIdentity {
 #[derive(Debug, Deserialize)]
 struct FirebaseClaims {
     sub:String,
-    exp:usize,
+    #[serde(rename = "exp")] _exp:usize,
     iat:usize,
     #[serde(default)] email:Option<String>,
     #[serde(default)] name:Option<String>,

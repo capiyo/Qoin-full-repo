@@ -525,6 +525,7 @@ pub(crate) async fn ctrader_market_data_request(
 
 /// Native cTrader mutation request. Unlike the market-data helper, this
 /// requires the OAuth grant to carry SCOPE_TRADE before any payload is sent.
+#[allow(dead_code)] // Kept for the later live cTrader execution integration.
 pub(crate) async fn ctrader_trade_request(
  database:&mongodb::Database,
  http_client:&reqwest::Client,

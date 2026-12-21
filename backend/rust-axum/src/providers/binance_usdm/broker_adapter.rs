@@ -40,6 +40,7 @@ pub struct BinanceUsdmBrokerAdapter {
 }
 
 impl BinanceUsdmBrokerAdapter {
+    #[allow(dead_code)] // Adapter construction is retained until provider registration is completed.
     pub fn new(
         database: mongodb::Database,
         credentials: Arc<BrokerEnvironment>,

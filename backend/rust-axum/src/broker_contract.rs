@@ -803,6 +803,7 @@ fn validate_capabilities(order: &NormalizedOrder, capabilities: &BrokerCapabilit
     Ok(())
 }
 
+#[allow(dead_code)] // Retained for the ordered broker-fanout integration step.
 #[derive(Debug, Clone)]
 pub struct SelectedBrokerOrder {
     pub broker_id: String,
@@ -822,6 +823,7 @@ pub struct PreparedBrokerOrder {
 /// any order. A fan-out coordinator must complete this entire preflight for
 /// all selected accounts, then persist parent and child intents, before it
 /// begins any child submission.
+#[allow(dead_code)] // Retained for the ordered broker-fanout integration step.
 pub async fn preflight_selected_orders(
     registry: &BrokerRegistry,
     owner_uid: &str,
@@ -965,6 +967,7 @@ pub async fn submit_prepared_order(
 }
 
 /// Convenience wrapper for callers that do not persist an intermediate approval.
+#[allow(dead_code)] // Retained for the ordered broker-fanout integration step.
 pub async fn submit_risk_checked(
     adapter: &dyn BrokerAdapter,
     owner_uid: &str,

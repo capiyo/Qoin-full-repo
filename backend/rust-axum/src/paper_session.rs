@@ -314,9 +314,12 @@ impl PaperSession {
         Ok(Self { cycle_id: Some(cycle_id), active: true, accounts })
     }
     pub fn stop(&mut self) { self.active = false; }
+    #[allow(dead_code)]
     pub fn resume(&mut self) { self.active = true; }
     pub fn is_active(&self) -> bool { self.active }
+    #[allow(dead_code)]
     pub fn cycle_id(&self) -> Option<&str> { self.cycle_id.as_deref() }
+    #[allow(dead_code)]
     pub fn has_unsettled_state(&self) -> bool {
         self.accounts.values().any(|account| account.position.is_some() || account.pending.is_some())
     }

@@ -177,6 +177,7 @@ impl OperatingCycle {
         self.snapshot()
     }
 
+    #[allow(dead_code)]
     pub fn is_active(&self) -> bool { self.snapshot().active }
 
     pub fn record_observation(&mut self) {

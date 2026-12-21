@@ -15,6 +15,7 @@ pub(crate) struct BinanceSpotHistoricalStream {
     symbol: String,
     from_ms: i64,
     to_ms: i64,
+    #[allow(dead_code)]
     open_interest_from_ms: Option<i64>,
     next_from_id: Option<u64>,
     previous_ts_ms: Option<i64>,
