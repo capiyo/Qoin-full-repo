@@ -42,7 +42,6 @@ fn env_bool(name: &str, default: bool) -> Result<bool, String> {
 
 fn adaptive_config() -> Result<AdaptiveConfig, String> {
     let mut config = AdaptiveConfig::default();
-    config.resume_gap_ms = env_i64("QOIN_ADAPTIVE_RESUME_GAP_MS", config.resume_gap_ms)?;
     config.snapshot_interval_ms = env_i64("QOIN_ADAPTIVE_SNAPSHOT_INTERVAL_MS", config.snapshot_interval_ms)?;
     config.warmup_once_per_instrument = env_bool(
         "QOIN_ADAPTIVE_WARMUP_ONCE_PER_INSTRUMENT",
@@ -71,7 +70,6 @@ fn adaptive_config() -> Result<AdaptiveConfig, String> {
 async fn latest_resumable_state(
     ledger: &Collection<Document>,
     vector: &MarketVector,
-    config: &AdaptiveConfig,
 ) -> Result<Option<AdaptiveModelState>, String> {
     let filter = doc! {
         "record_type": "adaptive_model_snapshot",
@@ -90,7 +88,7 @@ async fn latest_resumable_state(
         let Ok(state) = mongodb::bson::from_document::<AdaptiveModelState>(document) else {
             continue;
         };
-        if state.can_resume(vector.available_at_ms, config) {
+        if state.can_resume(vector.available_at_ms) {
             return Ok(Some(state));
         }
     }
@@ -212,9 +210,8 @@ pub(super) fn update_adaptive_state_memory(
 ) -> Result<AdaptiveDecision, String> {
     let runtime_config = adaptive_config()?;
     let (mut state, mut config) = if let Some(existing) = cached_state.take()
-        .filter(|state| state.can_resume(vector.available_at_ms, &runtime_config)) {
+        .filter(|state| state.can_resume(vector.available_at_ms)) {
         let mut config = existing.config.clone();
-        config.resume_gap_ms = runtime_config.resume_gap_ms;
         config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
         config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
         config.enable_learned_influence = runtime_config.enable_learned_influence;
@@ -287,10 +284,9 @@ pub(super) async fn update_adaptive_state(
 
     let mut did_resume = false;
     let (mut state, mut config) = if let Some(cached_state) = cached
-        .filter(|state| state.can_resume(vector.available_at_ms, &runtime_config))
+        .filter(|state| state.can_resume(vector.available_at_ms))
     {
         let mut stored_config = cached_state.config.clone();
-        stored_config.resume_gap_ms = runtime_config.resume_gap_ms;
         stored_config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
         stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
         stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
@@ -299,10 +295,9 @@ pub(super) async fn update_adaptive_state(
         did_resume = true;
         (cached_state, stored_config)
     } else if runtime_config.warmup_once_per_instrument {
-        if let Some(resumed_state) = latest_resumable_state(ledger, vector, &runtime_config).await? {
+        if let Some(resumed_state) = latest_resumable_state(ledger, vector).await? {
             let mut stored_config = resumed_state.config.clone();
-            stored_config.resume_gap_ms = runtime_config.resume_gap_ms;
-            stored_config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
+                stored_config.snapshot_interval_ms = runtime_config.snapshot_interval_ms;
             stored_config.warmup_once_per_instrument = runtime_config.warmup_once_per_instrument;
             stored_config.enable_learned_influence = runtime_config.enable_learned_influence;
             stored_config.validation_passed = runtime_config.validation_passed;
