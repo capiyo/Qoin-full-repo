@@ -11,7 +11,21 @@ The canonical definition records the derivative class (future, option, forward o
 
 Linear contracts use quantity × multiplier × price for exposure. Inverse contracts use quantity × face value ÷ price in settlement currency. Backtest execution models must agree with the canonical linear/inverse contract semantics. Perpetual funding events are applied to open positions at the event mark; missing marks are counted and never guessed. Positive funding rates debit longs and credit shorts.
 
-Binance USD-M adapter normalizes perpetual contracts as derivatives, and resolves adjusted funding intervals from the provider's funding metadata. The public registry resolves USD-M and COIN-M funding cadence from the corresponding provider endpoints; it does not list perpetuals as execution-ready when that metadata is unavailable. COIN-M canonical contracts carry inverse face value. Binance Options catalogue entries use provider-reported contract unit, price tick and quantity step; incomplete symbol metadata is omitted rather than assigned fabricated increments. Options are represented canonically, but this does not claim a live Binance Options order adapter exists.
+Binance USD-M adapter normalizes perpetual contracts as derivatives, and resolves adjusted funding intervals from the provider's funding metadata. The public registry resolves USD-M and COIN-M funding cadence from the corresponding provider endpoints; it does not list perpetuals as execution-ready when that metadata is unavailable. COIN-M canonical contracts carry inverse face value. Binance Options catalogue entries use provider-reported contract unit, price tick and quantity step; incomplete symbol metadata is omitted rather than assigned fabricated increments. Options are represented canonically, but this does not claim a live Binance Options order adapter exists. The generic futures simulator explicitly rejects options until provider-native option-premium, underlying-price and expiry/settlement event streams are available; it also rejects dated-futures replay that crosses expiry without authoritative settlement events. Spot crypto cannot be relabelled as a linear or inverse derivative merely by choosing a simulator model.
+
+## Explicit execution coverage
+
+| Instrument path | Canonical metadata | Backtest execution | Live broker execution |
+|---|---|---|---|
+| Exness spot FX | Provider instrument specification | Shared FX simulator | Owner-scoped adapter for documented supported order/position operations |
+| Alpaca equities | Provider tradable-asset specification | Shared equity simulator | Owner-scoped adapter for documented supported long-only equity operations |
+| Binance USD-M perpetuals | Canonical linear perpetual terms and provider funding cadence | Linear contract simulator with provider funding events and marks | Registered adapter; each order still requires owner/account verification, authoritative idempotency lookup, risk approval and release gates |
+| Binance COIN-M inverse perpetuals | Canonical inverse terms and provider face value/funding cadence | Inverse notional, P&L, margin and funding in settlement coin | No registered live COIN-M broker adapter is claimed |
+| Dated futures/forwards | Canonical expiry and settlement terms where provider metadata is available | Replay is rejected if the data crosses expiry without provider-native settlement events | No general dated-derivative live adapter is claimed |
+| Options | Canonical strike/right/exercise/expiry/settlement terms where provider metadata is available | Rejected until option-premium, underlying and expiry-payoff streams are supplied | No live options order adapter is claimed |
+| Spot crypto | Spot instrument metadata | Shared spot simulator only | No general spot live-execution coverage is implied by derivative adapters |
+
+Funding and withdrawals remain manual-required until a provider-specific rail has documented API semantics, owner-scoped authorization, idempotent submission, authoritative status and settlement reconciliation. An intent record is not a transfer, a pending receipt is not settlement, and neither can post a wallet debit or credit.
 
 ## Execution boundary
 
