@@ -203,6 +203,8 @@ pub(crate) async fn methods(
             crate::broker_contract::ContractError::InvalidAccount(_) => StatusCode::FORBIDDEN,
             _ => StatusCode::BAD_GATEWAY,
         })?;
+    crate::broker_contract::validate_financial_methods(&methods)
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
     Ok(Json(serde_json::json!({
         "broker_id": broker_id,
         "account_id": account_id,
