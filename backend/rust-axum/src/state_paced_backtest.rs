@@ -2885,6 +2885,11 @@ mod tests {
             result.run.aggregate_metrics["adaptive_engine"]["variable_count"],
             2
         );
+        assert!(
+            result.run.aggregate_metrics["adaptive_engine"]["directional_outcomes_matured"]
+                .as_u64().unwrap_or_default() > 0,
+            "provider-backed backtest should mature forward-return labels after readiness",
+        );
         assert_eq!(
             result.run.aggregate_metrics["adaptive_engine"]["learned_weight"],
             0.2
