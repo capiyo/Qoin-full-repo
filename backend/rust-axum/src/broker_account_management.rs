@@ -483,6 +483,26 @@ fn purpose_requires_trading_enabled(purpose: &str) -> bool {
     purpose == "live_trading"
 }
 
+/// Changing a protected account scope increments the scanner generation even
+/// when the scanner is already stopping or appears idle. Any in-flight worker
+/// holding the previous generation loses authority at its next pre-dispatch
+/// or pre-submit lease check.
+fn scanner_account_scope_fence_update(now_ms: i64) -> mongodb::bson::Document {
+    doc! {
+        "$set": {
+            "desired_state": "stopped",
+            "status": "stop_requested",
+            "scanner_worker": "stop_requested",
+            "execution_enabled": false,
+            "execution_mode": "disabled",
+            "active_opportunities": 0,
+            "updated_at_ms": now_ms,
+            "last_error": "Live trading or market-data account selection changed; restart scanner to acquire the new verified scope."
+        },
+        "$inc": { "generation": 1_i64 }
+    }
+}
+
 fn validate_purpose_account_refs(accounts: &[PurposeAccountRef]) -> Result<(), &'static str> {
     if accounts.len() > 50 {
         return Err("A purpose may select at most 50 broker accounts.");
@@ -608,17 +628,8 @@ pub(crate) async fn put_purpose_account_selection(
         // active scanner generation. Stop first so no worker continues with stale scope.
         let controls = state.database.collection::<mongodb::bson::Document>("scanner_controls");
         if let Err(error) = controls.update_one(
-            doc!{"owner_uid":&owner_uid,"desired_state":"running"},
-            doc!{"$set":{
-                "desired_state":"stopped",
-                "status":"stop_requested",
-                "scanner_worker":"stop_requested",
-                "execution_enabled":false,
-                "execution_mode":"disabled",
-                "active_opportunities":0,
-                "updated_at_ms":now_ms,
-                "last_error":"Live trading or market-data account selection changed; restart scanner to acquire the new verified scope."
-            }},
+            doc!{"owner_uid":&owner_uid},
+            scanner_account_scope_fence_update(now_ms),
             None,
         ).await {
             tracing::error!(error=%error, owner_uid=%owner_uid, "scanner could not be fenced before live account selection change");
@@ -657,7 +668,21 @@ pub(crate) async fn put_purpose_account_selection(
 
 #[cfg(test)]
 mod purpose_account_selection_tests {
-    use super::{valid_account_selection_purpose, validate_purpose_account_refs, PurposeAccountRef};
+    use super::{scanner_account_scope_fence_update, valid_account_selection_purpose, validate_purpose_account_refs, PurposeAccountRef};
+
+    #[test]
+    fn account_scope_change_always_increments_generation_and_disables_dispatch() {
+        let update = scanner_account_scope_fence_update(1234);
+        assert_eq!(
+            update.get_document("$inc").unwrap().get_i64("generation").unwrap(),
+            1
+        );
+        let set = update.get_document("$set").unwrap();
+        assert_eq!(set.get_str("desired_state").unwrap(), "stopped");
+        assert_eq!(set.get_bool("execution_enabled").unwrap(), false);
+        assert_eq!(set.get_str("execution_mode").unwrap(), "disabled");
+        assert_eq!(set.get_i64("updated_at_ms").unwrap(), 1234);
+    }
 
     #[test]
     fn purpose_names_are_explicit_and_independent() {
