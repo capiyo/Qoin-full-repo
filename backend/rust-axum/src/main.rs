@@ -41,14 +41,16 @@ mod backtest_replay_api;
 
 mod backtest_sessions;
 mod research_statistics;
+#[cfg(test)]
 mod set_ledger;
 #[cfg(test)]
 mod order_safety;
 mod execution_lifecycle;
+#[cfg(test)]
 mod execution_accounting;
 mod broker_contract;
 mod providers;
-mod broker_adapter_skeleton;
+
 mod binance_spot_broker_adapter;
 mod binance_futures_rest;
 #[cfg(test)]
@@ -63,20 +65,21 @@ mod ig_broker_adapter;
 mod ctrader_broker_adapter;
 mod broker_env_api;
 mod exness_api;
+#[cfg(test)]
 mod broker_allocation;
 mod broker_allocation_policy;
-#[cfg(test)]
-mod broker_fanout;
+
 mod market_data_quality;
+#[cfg(test)]
 mod market_data_backfill;
 #[cfg(test)]
 mod binance_coinm_contract;
 #[cfg(test)]
 mod binance_usdm_contract;
+#[cfg(test)]
 mod market_data_health;
 
-#[cfg(test)]
-mod v2_evaluation;
+
 mod paper_session;
 mod operating_cycle;
 mod notifications;
