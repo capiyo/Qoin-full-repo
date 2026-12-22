@@ -2796,6 +2796,17 @@ mod tests {
         assert_eq!(forex.variables.len(), 2);
         assert_eq!(stocks.variables.len(), 1);
         assert_eq!(derivatives.variables.len(), 3);
+        assert!(!derivatives.variables.iter().any(|item| matches!(
+            item.key.as_str(),
+            "liquidation_pressure" | "options_implied_volatility" | "put_call_pressure" | "futures_basis_carry"
+        )));
+        let unimplemented_provider = adaptive_schema_for_profile(
+            qoin_vector_engine::MarketProfile::Derivatives,
+            "future:ES",
+            "cme",
+            "ES",
+        ).unwrap();
+        assert!(unimplemented_provider.variables.is_empty());
         assert_ne!(
             forex
                 .variables
