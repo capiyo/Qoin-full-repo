@@ -89,9 +89,9 @@ pub fn register_adaptive_capabilities(
     {
         return Err("provider capability registration contains duplicate or invalid market types or feature keys".to_owned());
     }
-    // Capability discovery must describe variables the current shared live /
-    // replay snapshot builder can actually extract. Unknown keys are rejected
-    // here instead of being advertised and failing later during a decision.
+    // Capability discovery must at least reference a versioned engine factor
+    // definition. This does not claim that every factor has a live feeder:
+    // unavailable observations remain missing until an adapter supplies them.
     let executable_features = qoin_vector_engine::all_market_variables()
         .into_iter()
         .map(|definition| definition.key)
@@ -100,7 +100,7 @@ pub fn register_adaptive_capabilities(
         .find(|key| !executable_features.contains(key.as_str()))
     {
         return Err(format!(
-            "provider capability {unknown} has no registered engine definition or shared snapshot extractor"
+            "provider capability {unknown} has no registered engine factor definition"
         ));
     }
     let mut registry = adaptive_capability_registry().write()
