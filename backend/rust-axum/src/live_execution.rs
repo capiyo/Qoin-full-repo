@@ -1743,6 +1743,60 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     let account_id = submission.order.account_id.trim();
+    // Re-check the user's current purpose-specific selection at the final
+    // dispatch boundary. A stale scanner lease must not preserve an account
+    // that the user has since deselected in Trading Settings.
+    let selection_key = format!("{broker_id}:{account_id}");
+    let preferences = state.database.collection::<Document>("trading_preferences");
+    let saved_preferences = match preferences.find_one(doc! {"owner_uid": &owner_uid}, None).await {
+        Ok(Some(value)) => value,
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"live trading has no persisted account selection",
+            "dispatch_started":false
+        }))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "live account selection could not be revalidated");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"live account selection could not be revalidated",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    let selected_in_preferences = saved_preferences.get_array("selected_account_ids").ok()
+        .is_some_and(|values| values.iter().any(|value| value.as_str() == Some(selection_key.as_str())));
+    if !selected_in_preferences {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"broker account is no longer selected for live trading",
+            "dispatch_started":false
+        }))).into_response();
+    }
+    let controls = state.database.collection::<Document>("scanner_controls");
+    let lease_owner = submission.scanner_lease_owner.as_deref().unwrap_or_default();
+    let lease_generation = submission.scanner_lease_generation.unwrap_or_default();
+    let current_control = match controls.find_one(doc! {
+        "owner_uid": &owner_uid,
+        "generation": lease_generation,
+        "lease_owner": lease_owner,
+        "desired_state": "running",
+        "execution_enabled": true,
+        "execution_mode": "live",
+        "selected_account_ids": &selection_key
+    }, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "scanner account selection lease could not be revalidated");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"scanner account selection lease could not be revalidated",
+                "dispatch_started":false
+            }))).into_response();
+        }
+    };
+    if current_control.is_none() {
+        return (StatusCode::LOCKED, Json(serde_json::json!({
+            "error":"scanner lease or selected live account changed before dispatch",
+            "dispatch_started":false
+        }))).into_response();
+    }
     // Only explicitly live accounts may cross the live-money dispatch boundary.
     // Testnet, paper and demo environments remain separate simulation environments.
     let mapped_account_filter = doc! {

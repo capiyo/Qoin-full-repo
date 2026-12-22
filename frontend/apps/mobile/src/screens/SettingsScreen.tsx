@@ -19,7 +19,7 @@ export function SettingsScreen() {
   const [accounts, setAccounts] = useState<Array<{
     account_id: string; broker_id: string; account_name: string; account_type: string;
     base_currency: string; status: string; trading_enabled: boolean;
-    account_verified?: boolean; environment?: string;
+    account_verified?: boolean; provider_account_healthy?: boolean; environment?: string;
   }>>([]);
   const [discoveryStatus, setDiscoveryStatus] = useState("");
   const [discoveryBusy, setDiscoveryBusy] = useState(false);
@@ -33,7 +33,8 @@ export function SettingsScreen() {
       .then(([saved, brokerResult]) => {
         if (!active) return;
         const eligible = brokerResult.items.filter(account =>
-          account.status === "active" && account.trading_enabled && account.account_verified === true);
+          account.account_type === "live" && account.status === "active" && account.trading_enabled
+          && account.account_verified === true && account.provider_account_healthy === true);
         const eligibleKeys = new Set(eligible.map(account => account.broker_id + ":" + account.account_id));
         const selected = saved.selected_account_ids === undefined ? undefined
           : saved.selected_account_ids.map(id => {
@@ -41,7 +42,9 @@ export function SettingsScreen() {
               const matches = eligible.filter(account => account.account_id === id);
               return matches.length === 1 ? matches[0].broker_id + ":" + matches[0].account_id : "";
             }).filter(Boolean);
-        const selectedAccounts = selected ?? eligible.map(account => account.broker_id + ":" + account.account_id);
+        // Never silently opt every linked account into live execution.
+        // Users must explicitly select each exact live subaccount.
+        const selectedAccounts = selected ?? [];
         setAccounts(brokerResult.items);
         setPreferences({
           ...saved,
@@ -50,7 +53,7 @@ export function SettingsScreen() {
           ])),
           selected_account_ids: selectedAccounts,
         });
-        setStatus("Choose the exact connected accounts the scanner may use.");
+        setStatus("No live account is selected by default. Choose each exact, verified and healthy live subaccount.");
       })
       .catch(error => {
         if (active) setStatus(error instanceof Error ? error.message : "Trading settings could not be loaded.");
@@ -97,7 +100,8 @@ export function SettingsScreen() {
   }
 
   const eligibleAccounts = useMemo(
-    () => accounts.filter(account => account.status === "active" && account.trading_enabled && account.account_verified === true),
+    () => accounts.filter(account => account.account_type === "live" && account.status === "active"
+      && account.trading_enabled && account.account_verified === true && account.provider_account_healthy === true),
     [accounts],
   );
   const brokerIds = useMemo(
@@ -201,12 +205,14 @@ export function SettingsScreen() {
         </Pressable>
         {discoveryStatus ? <Text style={styles.hint}>{discoveryStatus}</Text> : null}
         <Text style={styles.sectionTitle}>Linked accounts requiring verification</Text>
-        {accounts.filter(account => account.account_verified !== true).map(account => (
+        {accounts.filter(account => account.account_verified !== true || account.provider_account_healthy !== true || account.account_type !== "live").map(account => (
           <View key={"verify:" + account.broker_id + ":" + account.account_id} style={styles.row}>
             <View style={styles.accountText}>
               <Text style={styles.label}>{account.account_name || account.account_id}</Text>
               <Text style={styles.hint}>{account.broker_id.toUpperCase()} · {account.account_type} · {account.account_id}</Text>
-              <Text style={styles.hint}>Not eligible for scanner selection until provider verification succeeds.</Text>
+              <Text style={styles.hint}>{account.account_type !== "live" ? "Demo, paper and test accounts cannot be selected for live trading."
+                : account.account_verified !== true ? "Not eligible until provider verification succeeds."
+                : "Provider account health is not currently verified; live trading remains locked."}</Text>
             </View>
             <Pressable accessibilityRole="button" disabled={discoveryBusy}
               onPress={() => void verifyAccount(account.broker_id, account.account_id)}>

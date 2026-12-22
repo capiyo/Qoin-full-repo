@@ -9323,7 +9323,7 @@ fn validate_trading_preferences(input: &TradingPreferencesInput) -> Result<(), &
             let Some((broker_id, account_id)) = id.split_once(':') else { return true; };
             broker_id.is_empty() || broker_id.len() > 64
                 || !broker_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-                || account_id.trim().is_empty() || account_id.len() > 128
+                || account_id.trim().is_empty() || account_id.len() > 256
                 || account_id.chars().any(char::is_control)
                 || !unique.insert(id)
         })
@@ -9524,6 +9524,15 @@ mod trading_preferences_validation_tests {
         let mut input = valid();
         input.selected_account_ids = Some(vec!["oanda:account-123".into()]);
         assert!(validate_trading_preferences(&input).is_ok());
+    }
+
+    #[test]
+    fn accepts_provider_account_ids_up_to_the_discovery_contract_limit() {
+        let mut input = valid();
+        input.selected_account_ids = Some(vec![format!("oanda:{}", "a".repeat(200))]);
+        assert!(validate_trading_preferences(&input).is_ok());
+        input.selected_account_ids = Some(vec![format!("oanda:{}", "a".repeat(257))]);
+        assert!(validate_trading_preferences(&input).is_err());
     }
 
     #[test]

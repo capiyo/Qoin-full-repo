@@ -201,7 +201,7 @@ Existing relevant modules include:
 - routes/mod.rs and backend/cpp-drogon/main.cc: Axum routes and gateway proxies.
 
 Known incomplete integration at this checkpoint:
-1. Account verification and account/instrument capability discovery now exist. Purpose-specific account selection and revalidation still need completion across API, scanner and all clients.
+1. Live scanner selection now requires an explicit exact broker:account pair. Saving and dispatch both revalidate owner mapping, live environment, verification, provider health and trading permission. Purpose-specific funding/withdrawal selection and a separate non-broker backtest simulation profile still need end-to-end client integration.
 2. Generic credential handling still contains legacy Exness-named compatibility paths; provider-specific behavior must be isolated without breaking stored credentials.
 3. Funding intents are manual-required; there is no verified generic wallet-to-broker settlement rail. Do not mark automatic funding ready until a supported provider/payment integration is implemented and reconciled.
 4. A manual-required withdrawal-intent lifecycle now exists, but automatic provider withdrawal, settlement verification and exactly-once wallet credit are not implemented.
