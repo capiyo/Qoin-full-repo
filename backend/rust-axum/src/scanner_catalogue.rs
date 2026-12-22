@@ -119,7 +119,8 @@ pub(crate) async fn acquire_quote_permit(
     let permit=gate.semaphore.clone().acquire_owned().await.map_err(|error|error.to_string())?;
     let interval_ms=match gate_id{
         "binance_spot"|"binance_usdm"|"binance_coinm"=>250_i64,
-        "alpaca_stocks"|"oanda_forex"=>200_i64,
+        "alpaca_stocks"=>600_i64,
+        "oanda_forex"=>200_i64,
         _=>500_i64,
     };
     let wait_ms={
