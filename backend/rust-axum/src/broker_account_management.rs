@@ -200,6 +200,22 @@ mod tests {
     }
 
     #[test]
+    fn discovered_instrument_symbols_are_normalized_deduplicated_and_bounded() {
+        let symbols = super::normalize_discovered_instrument_symbols(vec![
+            " eurusd ".into(),
+            "EURUSD".into(),
+            "btcusdt".into(),
+            "".into(),
+            "bad\\nsymbol".into(),
+            "x".repeat(129),
+        ]);
+        assert_eq!(symbols, vec!["EURUSD", "BTCUSDT"]);
+
+        let oversized = (0..1_001).map(|index| format!("SYMBOL{index}")).collect();
+        assert_eq!(super::normalize_discovered_instrument_symbols(oversized).len(), 1_000);
+    }
+
+    #[test]
     fn account_verification_requires_a_fresh_non_future_provider_snapshot() {
         assert!(snapshot_is_current_and_matches("provider", "account", 9_999, 10_000));
         assert!(!snapshot_is_current_and_matches("provider", "account", 4_999, 10_000));
@@ -704,6 +720,7 @@ mod purpose_account_selection_filter_tests {
 }
 
 
+#[rustfmt::skip]
 fn normalize_discovered_instrument_symbols(symbols: Vec<String>) -> Vec<String> {
     let mut seen = HashSet::new();
     symbols.into_iter()
@@ -715,6 +732,7 @@ fn normalize_discovered_instrument_symbols(symbols: Vec<String>) -> Vec<String> 
 }
 
 /// Provider-neutral, owner-scoped instrument discovery for a verified linked account.
+#[rustfmt::skip]
 pub(crate) async fn discover_instruments(
     State(state): State<AppState>,
     Path((raw_broker_id, raw_account_id)): Path<(String, String)>,
