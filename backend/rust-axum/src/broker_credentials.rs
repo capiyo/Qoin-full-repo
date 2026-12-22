@@ -401,6 +401,22 @@ mod tests {
     }
 
     #[test]
+    fn oanda_personal_token_requires_supported_environment_and_secret() {
+        let practice = serde_json::from_str::<UserBrokerCredentials>(
+            r#"{"api_token":"oanda-secret-token","environment":"practice"}"#
+        ).unwrap();
+        assert!(validate_provider_payload("oanda", &practice).is_ok());
+        let missing = serde_json::from_str::<UserBrokerCredentials>(
+            r#"{"environment":"live"}"#
+        ).unwrap();
+        assert!(validate_provider_payload("oanda", &missing).is_err());
+        let invalid = serde_json::from_str::<UserBrokerCredentials>(
+            r#"{"api_token":"token","environment":"production"}"#
+        ).unwrap();
+        assert!(validate_provider_payload("oanda", &invalid).is_err());
+    }
+
+    #[test]
     fn provider_neutral_payload_rejects_unknown_fields() {
         assert!(serde_json::from_str::<UserBrokerCredentials>(
             r#"{"api_key":"key","unrecognized":"secret"}"#
