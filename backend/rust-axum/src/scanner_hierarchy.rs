@@ -48,6 +48,12 @@ fn max_market_event_age_ms() -> i64 {
     env::var("QOIN_GLOBAL_SCANNER_MAX_EVENT_AGE_MS").ok()
         .and_then(|v| v.parse::<i64>().ok()).unwrap_or(30_000).clamp(1_000, 3_600_000)
 }
+fn market_event_freshness(event_ts_ms:i64,price:Option<f64>,now_ms:i64,max_age_ms:i64)->(bool,i64,bool){
+    let age=if event_ts_ms>0 {now_ms.saturating_sub(event_ts_ms)} else {i64::MAX};
+    let valid_price=price.is_some_and(|value|value.is_finite() && value>0.0);
+    let timestamp_plausible=event_ts_ms>0 && event_ts_ms<=now_ms.saturating_add(5_000);
+    (timestamp_plausible && age>=0 && age<=max_age_ms && valid_price,age,valid_price)
+}
 
 async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     let scanners = db.collection::<Document>("global_market_scanners");
@@ -185,11 +191,11 @@ async fn scan_child(db:&Database, child:&Document, owner:&str, generation:i64)
     let signal_ts=signal.as_ref().and_then(|v|v.get_i64("event_ts_ms").ok()).unwrap_or_default();
     let decision=signal.as_ref().and_then(|v|v.get_str("decision").ok()).unwrap_or("NEUTRAL");
     let current=chrono::Utc::now().timestamp_millis();
-    let event_age_ms=if event_ts>0 {current.saturating_sub(event_ts).max(0)} else {i64::MAX};
     let event_price=event.as_ref().and_then(|v|v.get_f64("price").ok())
-        .or_else(||event.as_ref().and_then(|v|v.get_i64("price").ok()).map(|v|v as f64));
-    let event_price_valid=event_price.is_some_and(|price|price.is_finite() && price>0.0);
-    let market_data_fresh=event_ts>0 && event_age_ms<=max_market_event_age_ms() && event_price_valid;
+        .or_else(||event.as_ref().and_then(|v|v.get_i64("price").ok()).map(|v|v as f64))
+        .or_else(||event.as_ref().and_then(|v|v.get_i32("price").ok()).map(|v|v as f64));
+    let (market_data_fresh,event_age_ms,event_price_valid)=
+        market_event_freshness(event_ts,event_price,current,max_market_event_age_ms());
     let scan_status=if market_data_fresh {"fresh_market_data_observed"}
         else if event_ts>0 {"stale_or_invalid_market_data"} else {"awaiting_market_data"};
     let r=db.collection::<Document>("global_market_scanners").update_one(
@@ -325,5 +331,14 @@ mod tests {
     }
     #[test] fn concurrency_is_bounded_and_never_zero() {
         assert!((1..=512).contains(&global_concurrency()));
+    }
+    #[test] fn scanner_coverage_rejects_stale_future_and_invalid_prices() {
+        let now=1_000_000_i64;
+        assert_eq!(market_event_freshness(now-1_000,Some(12.5),now,30_000).0,true);
+        assert_eq!(market_event_freshness(now-31_000,Some(12.5),now,30_000).0,false);
+        assert_eq!(market_event_freshness(now+10_000,Some(12.5),now,30_000).0,false);
+        assert_eq!(market_event_freshness(now,Some(f64::NAN),now,30_000).0,false);
+        assert_eq!(market_event_freshness(now,Some(0.0),now,30_000).0,false);
+        assert_eq!(market_event_freshness(0,Some(12.5),now,30_000).0,false);
     }
 }
