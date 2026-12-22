@@ -984,8 +984,10 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
     let worker_concurrency = env::var("QOIN_SCANNER_WORKER_CONCURRENCY")
         .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(10).clamp(1, 32);
     tracing::info!(worker_concurrency, "starting independent owner-scoped scanner worker pool");
+    let registry_ready = Arc::new(tokio::sync::Mutex::new(false));
     for worker_slot in 0..worker_concurrency {
         let state = state.clone();
+        let registry_ready = registry_ready.clone();
         let worker_id = format!(
             "{}:{}:{}:{}",
             worker_host, worker_pid, worker_started_nonce, worker_slot,
@@ -1028,14 +1030,18 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
             // scanner unable to attach canonical identities to otherwise valid feeds.
             // The registry builder is cached, while each catalogue upsert is bounded-
             // concurrent in sync_registry_definitions. Registration never enables orders.
-            if worker_slot == 0 && !requests.is_empty() {
-                let registry_payload = build_instrument_registry().await;
-                let (registered, skipped) = sync_registry_definitions(&state, &registry_payload).await;
-                tracing::info!(
-                    registered,
-                    skipped,
-                    "scanner synchronized provider catalogue into canonical instrument registry"
-                );
+            if !requests.is_empty() {
+                let mut ready = registry_ready.lock().await;
+                if !*ready {
+                    let registry_payload = build_instrument_registry().await;
+                    let (registered, skipped) = sync_registry_definitions(&state, &registry_payload).await;
+                    tracing::info!(
+                        registered,
+                        skipped,
+                        "scanner synchronized provider catalogue into canonical instrument registry"
+                    );
+                    *ready = true;
+                }
             }
 
             let fresh_cutoff_ms = now_ms - 120_000_i64;
