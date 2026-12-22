@@ -1,0 +1,240 @@
+//! Durable, owner-scoped controls for the existing live scanner worker.
+//!
+//! The scanner worker already owns market ingestion, adaptive decisions, risk checks,
+//! broker-neutral dispatch and its MongoDB lease. This API exposes that durable worker
+//! lifecycle to mobile/web clients without tying execution to a client connection.
+use axum::{extract::State, http::{HeaderMap, StatusCode}, Json};
+use mongodb::{bson::{doc, Document}, options::IndexOptions};
+use serde::Deserialize;
+use std::collections::HashSet;
+use crate::{AppState, qoin_auth};
+
+const MAX_BROKERS: usize = 16;
+const MAX_INSTRUMENTS: usize = 200;
+const MAX_ACCOUNTS: usize = 50;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct StartSessionRequest {
+    selected_broker_ids: Vec<String>,
+    selected_instruments: Vec<String>,
+    selected_account_ids: Vec<String>,
+    scanner_instrument_scope: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct SessionCommand {
+    command: String,
+}
+
+async fn owner(state: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
+    let token = headers.get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let (uid, _) = qoin_auth::verify_session(&state.auth_secret, token)?;
+    state.users.find_one(doc! { "_id": &uid, "status": "active" }, None).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    Ok(uid)
+}
+
+fn normalized_unique(values: &[String], maximum: usize, uppercase: bool) -> Result<Vec<String>, StatusCode> {
+    if values.is_empty() || values.len() > maximum { return Err(StatusCode::BAD_REQUEST); }
+    let mut seen = HashSet::new();
+    let mut output = Vec::with_capacity(values.len());
+    for value in values {
+        let item = if uppercase { value.trim().to_ascii_uppercase() } else { value.trim().to_ascii_lowercase() };
+        if item.is_empty() || item.len() > 128 || item.chars().any(char::is_control) || !seen.insert(item.clone()) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        output.push(item);
+    }
+    Ok(output)
+}
+
+pub(crate) async fn initialize(state: &AppState) -> Result<(), StatusCode> {
+    let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+    controls.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! { "owner_uid": 1 })
+            .options(IndexOptions::builder().unique(true).name("uniq_scanner_control_owner".to_owned()).build())
+            .build(), None
+    ).await.map_err(|error| {
+        tracing::error!(error=%error, "scanner control owner index initialization failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    controls.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! { "desired_state": 1, "lease_expires_at_ms": 1 })
+            .options(IndexOptions::builder().name("scanner_worker_claim_queue".to_owned()).build())
+            .build(), None
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(())
+}
+
+pub(crate) async fn list(
+    State(state): State<AppState>, headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let uid = owner(&state, &headers).await?;
+    let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+    let record = controls.find_one(doc! { "owner_uid": &uid }, None).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let Some(mut session) = record else {
+        return Ok(Json(serde_json::json!({ "items": [], "server_authoritative": true })));
+    };
+    // Never return internal lease ownership identifiers or provider credentials.
+    session.remove("lease_owner");
+    session.remove("worker_instance");
+    session.remove("credentials");
+    session.remove("api_key");
+    session.remove("secret");
+    Ok(Json(serde_json::json!({ "items": [session], "server_authoritative": true })))
+}
+
+pub(crate) async fn start(
+    State(state): State<AppState>, headers: HeaderMap, Json(input): Json<StartSessionRequest>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let uid = owner(&state, &headers).await?;
+    let brokers = normalized_unique(&input.selected_broker_ids, MAX_BROKERS, false)?;
+    let instruments = normalized_unique(&input.selected_instruments, MAX_INSTRUMENTS, true)?;
+    let accounts = normalized_unique(&input.selected_account_ids, MAX_ACCOUNTS, false)?;
+    let scope = input.scanner_instrument_scope.as_deref().unwrap_or("selected_only");
+    if !matches!(scope, "selected_only" | "discover_more") { return Err(StatusCode::BAD_REQUEST); }
+
+    // Validate every selected account against this authenticated owner before
+    // changing the durable desired state. Never trust a client-supplied owner ID.
+    let account_filter = doc! {
+        "owner_uid": &uid,
+        "broker_id": { "$in": brokers.clone() },
+        "account_id": { "$in": accounts.clone() },
+        "account_type": "live",
+        "status": "active",
+        "account_verified": true,
+        "provider_account_healthy": true,
+        "trading_enabled": true
+    };
+    let found = state.broker_accounts.count_documents(account_filter, None).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if found != accounts.len() as u64 { return Err(StatusCode::FORBIDDEN); }
+
+    let now = chrono::Utc::now().timestamp_millis();
+    let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+    let existing = controls.find_one(doc! { "owner_uid": &uid }, None).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if existing.as_ref().and_then(|d| d.get_str("desired_state").ok()) == Some("running") {
+        return Err(StatusCode::CONFLICT);
+    }
+
+    let result = controls.find_one_and_update(
+        doc! { "owner_uid": &uid },
+        doc! {
+            "$set": {
+                "owner_uid": &uid,
+                "selected_broker_ids": &brokers,
+                "selected_instruments": &instruments,
+                "selected_account_ids": &accounts,
+                "scanner_instrument_scope": scope,
+                "desired_state": "running",
+                "execution_enabled": true,
+                "execution_mode": "live",
+                "status": "starting",
+                "last_error": mongodb::bson::Bson::Null,
+                "requested_at_ms": now,
+                "updated_at_ms": now
+            },
+            "$inc": { "generation": 1_i64 },
+            "$setOnInsert": { "created_at_ms": now }
+        },
+        Some(mongodb::options::FindOneAndUpdateOptions::builder()
+            .upsert(true)
+            .return_document(mongodb::options::ReturnDocument::After)
+            .build()),
+    ).await.map_err(|error| {
+        tracing::error!(error=%error, owner_uid=%uid, "durable scanner session start failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+
+    Ok(Json(serde_json::json!({
+        "session": {
+            "owner_uid": uid,
+            "generation": result.get_i64("generation").unwrap_or_default(),
+            "status": "starting",
+            "desired_state": "running",
+            "requested_at_ms": now,
+            "selected_broker_ids": brokers,
+            "selected_instruments": instruments,
+            "selected_account_ids": accounts,
+            "scanner_instrument_scope": scope
+        },
+        "accepted": true,
+        "message": "The durable session request is stored. The backend scanner worker must acquire its lease and report scanning before the session is considered active."
+    })))
+}
+
+pub(crate) async fn command(
+    State(state): State<AppState>, headers: HeaderMap, Json(input): Json<SessionCommand>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let uid = owner(&state, &headers).await?;
+    let command = input.command.trim().to_ascii_lowercase();
+    if !matches!(command.as_str(), "pause" | "resume" | "stop" | "emergency_stop") {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+    let existing = controls.find_one(doc! { "owner_uid": &uid }, None).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let now = chrono::Utc::now().timestamp_millis();
+    let (desired, enabled, status) = match command.as_str() {
+        "pause" => ("paused", false, "pausing"),
+        "resume" => ("running", true, "starting"),
+        "stop" => ("stopped", false, "stopping"),
+        "emergency_stop" => ("stopped", false, "emergency_stopped"),
+        _ => unreachable!(),
+    };
+    if command == "resume" {
+        for field in ["selected_broker_ids", "selected_instruments", "selected_account_ids"] {
+            if existing.get_array(field).map(|v| v.is_empty()).unwrap_or(true) {
+                return Err(StatusCode::CONFLICT);
+            }
+        }
+    }
+    let updated = controls.find_one_and_update(
+        doc! { "owner_uid": &uid },
+        doc! {
+            "$set": {
+                "desired_state": desired,
+                "execution_enabled": enabled,
+                "status": status,
+                "updated_at_ms": now,
+                "last_command": &command,
+                "last_command_at_ms": now
+            },
+            "$inc": { "generation": 1_i64 }
+        },
+        Some(mongodb::options::FindOneAndUpdateOptions::builder()
+            .return_document(mongodb::options::ReturnDocument::After).build()),
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(Json(serde_json::json!({
+        "accepted": true,
+        "session": {
+            "generation": updated.get_i64("generation").unwrap_or_default(),
+            "status": status,
+            "desired_state": desired,
+            "updated_at_ms": now
+        }
+    })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalized_unique;
+
+    #[test]
+    fn selection_normalization_rejects_empty_duplicate_and_control_values() {
+        assert!(normalized_unique(&[], 10, false).is_err());
+        assert!(normalized_unique(&["EURUSD".into(), "eurusd".into()], 10, false).is_err());
+        assert!(normalized_unique(&["EURUSD\n".into()], 10, true).is_err());
+        assert_eq!(normalized_unique(&[" eurusd ".into()], 10, true).unwrap(), vec!["EURUSD"]);
+    }
+}
