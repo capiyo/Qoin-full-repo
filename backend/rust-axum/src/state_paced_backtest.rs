@@ -1189,7 +1189,7 @@ fn decision_from_boundary(
             {
                 if let Some(reference_price) = reference_price {
                     let label_horizon_ms = ADAPTIVE_WINDOW_DURATION_MS
-                        .saturating_mul(decision.temporal.decision_horizon_windows.max(1) as i64);
+                        .saturating_mul(decision.temporal.decision_horizon_windows.clamp(1, 288) as i64);
                     relationships.record_directional_decision(
                         schema, &snapshot, &decision, reference_price, label_horizon_ms,
                     ).map_err(|error| format!("adaptive backtest decision sample failed: {error}"))?;
