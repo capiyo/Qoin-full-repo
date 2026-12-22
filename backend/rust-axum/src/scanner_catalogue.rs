@@ -433,6 +433,20 @@ async fn persist_canonical_instrument(
 )->Result<(),String>{
     definition.validate().map_err(|error|format!("canonical provider instrument is invalid: {error}"))?;
     let mut fields=mongodb::bson::to_document(&definition).map_err(|e|e.to_string())?;
+    let market_class=match definition.market_class {
+        crate::market_instrument::MarketClass::Forex=>"forex",
+        crate::market_instrument::MarketClass::Equity=>"equity",
+        crate::market_instrument::MarketClass::Etf=>"etf",
+        crate::market_instrument::MarketClass::Index=>"index",
+        crate::market_instrument::MarketClass::Commodity=>"commodity",
+        crate::market_instrument::MarketClass::FixedIncome=>"fixed_income",
+        crate::market_instrument::MarketClass::CryptoSpot=>"crypto_spot",
+        crate::market_instrument::MarketClass::Future=>"future",
+        crate::market_instrument::MarketClass::Option=>"option",
+        crate::market_instrument::MarketClass::Forward=>"forward",
+        crate::market_instrument::MarketClass::PerpetualSwap=>"perpetual_swap",
+    };
+    fields.insert("asset_class",market_class);
     fields.insert("provider_id",provider);
     fields.insert("broker_id",provider);
     fields.insert("display_name",name);
