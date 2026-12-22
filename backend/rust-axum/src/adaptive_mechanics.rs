@@ -394,6 +394,10 @@ pub struct RecentRelationshipSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PendingDirectionalOutcome {
     pub decision_id: String,
+    /// Stable edge identity from the lifecycle decision that produced this label.
+    /// Optional only for checkpoints written before edge-linked labels existed.
+    #[serde(default)]
+    pub edge_id: Option<String>,
     pub decision_ts_ms: i64,
     pub label_due_at_ms: i64,
     pub reference_price: f64,
@@ -526,6 +530,7 @@ impl AdaptiveRelationshipState {
         schema: &AdaptiveVariableSchema,
         snapshot: &AdaptiveWindowSnapshot,
         decision: &AdaptiveMechanicsDecision,
+        edge_id: &str,
         reference_price: f64,
         horizon_ms: i64,
     ) -> Result<(), &'static str> {
@@ -540,6 +545,7 @@ impl AdaptiveRelationshipState {
             || decision.feature_names != expected_keys
             || decision.attended_features.len() != schema.variables.len()
             || decision.attended_features.iter().any(|value| !value.is_finite() || value.abs() > 3.0)
+            || edge_id.trim().is_empty()
             || self.last_window_end_ms.is_some_and(|last| snapshot.event_time_cutoff_ms <= last)
             || self.pending_directional_outcomes.last().is_some_and(|sample|
                 snapshot.event_time_cutoff_ms <= sample.decision_ts_ms)
@@ -575,6 +581,7 @@ impl AdaptiveRelationshipState {
         let decision_id = format!("{}:{}", self.schema_fingerprint, snapshot.event_time_cutoff_ms);
         self.pending_directional_outcomes.push(PendingDirectionalOutcome {
             decision_id,
+            edge_id: Some(edge_id.to_owned()),
             decision_ts_ms: snapshot.event_time_cutoff_ms,
             label_due_at_ms: snapshot.event_time_cutoff_ms.saturating_add(horizon_ms),
             reference_price,
@@ -616,6 +623,7 @@ impl AdaptiveRelationshipState {
         if self.pending_directional_outcomes.len() > 512
             || self.pending_directional_outcomes.iter().any(|sample| {
                 sample.decision_id.trim().is_empty()
+                    || sample.edge_id.as_ref().is_some_and(|edge_id| edge_id.trim().is_empty())
                     || sample.decision_ts_ms <= 0
                     || sample.label_due_at_ms <= sample.decision_ts_ms
                     || !sample.reference_price.is_finite()
@@ -1955,7 +1963,7 @@ mod tests {
             &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
         learner.record_directional_decision(
-            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+            &schema, &snapshot, &decision, "edge-test", 100.0, ADAPTIVE_WINDOW_DURATION_MS,
         ).unwrap();
         assert_eq!(learner.mature_directional_outcomes(
             &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS - 1, 101.0,
@@ -1980,7 +1988,7 @@ mod tests {
             &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
         learner.record_directional_decision(
-            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+            &schema, &snapshot, &decision, "edge-test", 100.0, ADAPTIVE_WINDOW_DURATION_MS,
         ).unwrap();
 
         let pending = learner.pending_directional_outcomes[0].clone();
@@ -2009,7 +2017,7 @@ mod tests {
             &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
         learner.record_directional_decision(
-            &schema, &snapshot, &decision, 1.0e-308, ADAPTIVE_WINDOW_DURATION_MS,
+            &schema, &snapshot, &decision, "edge-test", 1.0e-308, ADAPTIVE_WINDOW_DURATION_MS,
         ).unwrap();
         let before_weights = learner.directional_weights.clone();
         let before_queue = learner.pending_directional_outcomes.clone();
@@ -2028,10 +2036,11 @@ mod tests {
             &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
         learner.record_directional_decision(
-            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+            &schema, &snapshot, &decision, "edge-test", 100.0, ADAPTIVE_WINDOW_DURATION_MS,
         ).unwrap();
         learner.pending_directional_outcomes.push(PendingDirectionalOutcome {
             decision_id: "corrupt".into(),
+            edge_id: Some("edge-test".into()),
             decision_ts_ms: snapshot.event_time_cutoff_ms + 1,
             label_due_at_ms: snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS + 1,
             reference_price: f64::NAN,
@@ -2055,10 +2064,10 @@ mod tests {
             &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
         learner.record_directional_decision(
-            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+            &schema, &snapshot, &decision, "edge-test", 100.0, ADAPTIVE_WINDOW_DURATION_MS,
         ).unwrap();
         assert!(learner.record_directional_decision(
-            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+            &schema, &snapshot, &decision, "edge-test", 100.0, ADAPTIVE_WINDOW_DURATION_MS,
         ).is_err());
         assert_eq!(
             learner.mature_directional_outcomes(&schema, snapshot.event_time_cutoff_ms - 1, 101.0).unwrap(),
@@ -2074,7 +2083,7 @@ mod tests {
             &old_schema, &old_state, &snapshot, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
         old_state.record_directional_decision(
-            &old_schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+            &old_schema, &snapshot, &decision, "edge-test", 100.0, ADAPTIVE_WINDOW_DURATION_MS,
         ).unwrap();
         old_state.observe_window(&old_schema, &snapshot).unwrap();
 
