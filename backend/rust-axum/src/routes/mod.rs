@@ -1602,11 +1602,18 @@ pub(crate) async fn run(){
     ).await.expect("instrument weight state recovery must complete before market ingestion");
     tracing::info!(restored_weight_states, rejected_weight_states,
         "instrument weight book restored from MongoDB before provider workers start");
-    let startup_catalogue = build_instrument_registry().await;
-    let (registered_catalogue_instruments, skipped_catalogue_instruments) =
-        sync_registry_definitions(&state, &startup_catalogue).await;
-    tracing::info!(registered_catalogue_instruments, skipped_catalogue_instruments,
-        "provider catalogues synchronized during backend startup");
+    // Provider catalogues are optional external dependencies (Finnhub/Binance).
+    // Do not block binding the Axum listener on provider latency, rate limits, or
+    // regional HTTP restrictions. The registry endpoint can refresh the same cache
+    // on demand; this background warm-up only accelerates the first request.
+    let catalogue_state = state.clone();
+    tokio::spawn(async move {
+        let startup_catalogue = build_instrument_registry().await;
+        let (registered_catalogue_instruments, skipped_catalogue_instruments) =
+            sync_registry_definitions(&catalogue_state, &startup_catalogue).await;
+        tracing::info!(registered_catalogue_instruments, skipped_catalogue_instruments,
+            "provider catalogues synchronized in background after API startup");
+    });
     crate::backtest_sessions::spawn_recovery_worker(state.clone());
     crate::scanner_worker::spawn_scanner_worker(state.clone());
     handlers::spawn_broker_execution_recovery_worker(state.clone());
