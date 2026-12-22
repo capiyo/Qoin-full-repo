@@ -405,8 +405,8 @@ pub(super) async fn observe(
             .clone();
         let restored: AdaptiveRelationshipState = mongodb::bson::from_document(state_document)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let restored = match restored.validate_for_schema(&schema) {
-            Ok(()) => restored,
+        let restored = match restored.normalized_for_schema(&schema) {
+            Ok(normalized) => normalized,
             Err(_) => {
                 let previous_schema_document = document.get_document("schema")
                     .map_err(|_| StatusCode::CONFLICT)?
