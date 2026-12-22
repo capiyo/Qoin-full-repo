@@ -9,6 +9,7 @@ use mongodb::{
     Database,
 };
 use std::{env, time::Duration};
+use sha2::Digest;
 
 const ROOT_ID: &str = "qoin-global-market-scanner-v1";
 const CONFIG_VERSION: &str = "global-market-scan-v1";
