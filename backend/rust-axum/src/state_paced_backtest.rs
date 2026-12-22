@@ -939,7 +939,7 @@ pub(crate) fn evaluate_market_profile_state(
     )
 }
 
-fn adaptive_schema_for_profile(
+pub(crate) fn adaptive_schema_for_profile(
     profile: qoin_vector_engine::MarketProfile,
     instrument_id: &str,
     venue_id: &str,
