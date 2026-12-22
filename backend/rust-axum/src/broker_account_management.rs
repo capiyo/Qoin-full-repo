@@ -656,6 +656,20 @@ mod purpose_account_selection_tests {
     }
 }
 
+fn purpose_account_selection_filter(
+    owner_uid: &str,
+    purpose: &str,
+    broker_id: &str,
+    account_id: &str,
+) -> mongodb::bson::Document {
+    doc!{
+        "owner_uid":owner_uid,
+        "purpose":purpose,
+        "configured":true,
+        "accounts":{"$elemMatch":{"broker_id":broker_id,"account_id":account_id}}
+    }
+}
+
 /// Check the durable owner-scoped selection for a single financial/trading purpose.
 /// This is intentionally a fresh MongoDB read at operation time, not a UI/cache check.
 pub(crate) async fn account_is_selected_for_purpose(
@@ -666,10 +680,25 @@ pub(crate) async fn account_is_selected_for_purpose(
     account_id: &str,
 ) -> Result<bool, mongodb::error::Error> {
     let selections = database.collection::<mongodb::bson::Document>("broker_account_purpose_selections");
-    Ok(selections.find_one(doc!{
-        "owner_uid":owner_uid,
-        "purpose":purpose,
-        "configured":true,
-        "accounts":{"$elemMatch":{"broker_id":broker_id,"account_id":account_id}}
-    }, None).await?.is_some())
+    Ok(selections.find_one(
+        purpose_account_selection_filter(owner_uid, purpose, broker_id, account_id), None
+    ).await?.is_some())
+}
+
+#[cfg(test)]
+mod purpose_account_selection_filter_tests {
+    use super::purpose_account_selection_filter;
+
+    #[test]
+    fn purpose_selection_filter_is_owner_purpose_and_exact_subaccount_scoped() {
+        let filter = purpose_account_selection_filter("owner-a", "funding", "alpaca", "acct-1");
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+        assert_eq!(filter.get_str("purpose").unwrap(), "funding");
+        assert!(filter.get_bool("configured").unwrap());
+        let account = filter.get_document("accounts").unwrap()
+            .get_document("$elemMatch").unwrap();
+        assert_eq!(account.get_str("broker_id").unwrap(), "alpaca");
+        assert_eq!(account.get_str("account_id").unwrap(), "acct-1");
+        assert_ne!(filter.get_str("purpose").unwrap(), "withdrawal");
+    }
 }
