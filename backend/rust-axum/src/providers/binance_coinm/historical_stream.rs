@@ -18,6 +18,7 @@ struct BinanceCoinMContractSpec {
     margin_asset: String,
     tick_size: rust_decimal::Decimal,
     quantity_step: rust_decimal::Decimal,
+    funding_interval_ms: i64,
 }
 
 async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoinMContractSpec, String> {
@@ -65,6 +66,32 @@ async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoinMContractS
             "Binance COIN-M margin asset {margin_asset} does not match contract base asset {base_asset}; inverse settlement mapping is not verified"
         ));
     }
+    let funding_response = client.get("https://dapi.binance.com/dapi/v1/fundingInfo")
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send().await.map_err(|error| format!("Binance COIN-M funding metadata request failed: {error}"))?;
+    let funding_status = funding_response.status();
+    let funding_bytes = funding_response.bytes().await
+        .map_err(|error| format!("Binance COIN-M funding metadata response failed: {error}"))?;
+    if funding_bytes.len() > 2_000_000 {
+        return Err("Binance COIN-M funding metadata exceeded the 2 MiB response limit".into());
+    }
+    if !funding_status.is_success() {
+        return Err(format!("Binance COIN-M funding metadata returned HTTP {}", funding_status.as_u16()));
+    }
+    let funding_payload: Value = serde_json::from_slice(&funding_bytes)
+        .map_err(|_| "Binance COIN-M funding metadata was not valid JSON")?;
+    let adjusted = funding_payload.as_array()
+        .and_then(|rows| rows.iter().find(|entry| entry.get("symbol").and_then(Value::as_str) == Some(symbol)));
+    let funding_hours = match adjusted {
+        Some(entry) => entry.get("fundingIntervalHours").and_then(Value::as_i64)
+            .or_else(|| entry.get("fundingIntervalHours").and_then(Value::as_str).and_then(|value| value.parse::<i64>().ok()))
+            .filter(|hours| *hours > 0)
+            .ok_or_else(|| "Binance COIN-M adjusted funding interval is invalid".to_owned())?,
+        None if funding_payload.is_array() => 8,
+        None => return Err("Binance COIN-M funding metadata was not an array".into()),
+    };
+    let funding_interval_ms = funding_hours.checked_mul(3_600_000)
+        .ok_or_else(|| "Binance COIN-M funding interval overflow".to_owned())?;
     let filters = row.get("filters").and_then(Value::as_array)
         .ok_or_else(|| "Binance COIN-M contract metadata omitted filters".to_owned())?;
     let filter_decimal = |filter_type: &str, field: &str| -> Result<rust_decimal::Decimal, String> {
@@ -80,7 +107,7 @@ async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoinMContractS
         return Err("Binance COIN-M contract size, tick size and quantity step must be positive".into());
     }
     Ok(BinanceCoinMContractSpec {
-        contract_size_quote, base_asset, quote_asset, margin_asset, tick_size, quantity_step,
+        contract_size_quote, base_asset, quote_asset, margin_asset, tick_size, quantity_step, funding_interval_ms,
     })
 }
 
@@ -516,7 +543,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         margin_currency: Some(spec.margin_asset.clone()),
         inverse: true,
         contract_value: Some(spec.contract_size_quote),
-        funding_interval_ms: Some(28_800_000),
+        funding_interval_ms: Some(spec.funding_interval_ms),
         last_trade_ts_ms: None,
         delivery_ts_ms: None,
     };
@@ -530,6 +557,9 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         || canonical.quote_currency != spec.quote_asset
         || canonical.settlement_currency != spec.margin_asset
         || canonical.contract_multiplier != spec.contract_size_quote
+        || canonical.funding_interval_ms != Some(spec.funding_interval_ms)
+        || !canonical.inverse
+        || canonical.contract_value != Some(spec.contract_size_quote)
         || canonical.tick_size != spec.tick_size
         || canonical.quantity_step != spec.quantity_step {
         return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
