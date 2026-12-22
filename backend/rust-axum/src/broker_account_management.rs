@@ -178,3 +178,126 @@ mod tests {
         assert!(!snapshot_is_current_and_matches("provider", "", 10_000, 10_000));
     }
 }
+
+
+/// Resolve capabilities for one already-verified owner/account/instrument tuple.
+/// Capability snapshots are evidence, not permission: dispatch rechecks the live
+/// account, provider permissions, risk gates and release controls independently.
+pub(crate) async fn capabilities(
+    State(state): State<AppState>,
+    Path((raw_broker_id, raw_account_id)): Path<(String, String)>,
+    Query(query): Query<CapabilityQuery>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))).into_response(),
+    };
+    let broker_id = raw_broker_id.trim().to_ascii_lowercase();
+    let account_id = raw_account_id.trim();
+    let instrument_id = query.instrument_id.trim();
+    if broker_id.is_empty() || broker_id.len() > 64
+        || !broker_id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+        || account_id.is_empty() || account_id.len() > 256
+        || account_id.chars().any(char::is_control)
+        || instrument_id.is_empty() || instrument_id.len() > 128
+        || instrument_id.chars().any(char::is_control)
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"valid broker, account and instrument identifiers are required"}))).into_response();
+    }
+
+    let mapping = match state.broker_accounts.find_one(doc! {
+        "owner_uid": &owner_uid,
+        "broker_id": &broker_id,
+        "account_id": account_id,
+        "status": "active",
+        "account_verified": true,
+        "provider_account_healthy": true
+    }, None).await {
+        Ok(Some(value)) => value,
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"a verified, healthy account owned by this user is required"}))).into_response(),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id, account_id,
+                "broker account capability ownership lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account state is unavailable"}))).into_response();
+        }
+    };
+    let registered = match state.broker_registry.resolve(&broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => return (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({
+            "error":"provider adapter is not configured",
+            "detail":error.to_string()
+        }))).into_response(),
+    };
+    if let Err(error) = registered.authorize_account(
+        &owner_uid, account_id, &state.broker_environment, &state.database
+    ).await {
+        tracing::warn!(broker_id=%broker_id, account_id, error=%error,
+            "provider denied capability lookup for owner account");
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"provider account authorization failed"}))).into_response();
+    }
+    let adapter = match registered.account_scoped_adapter(&owner_uid, account_id, &state.database).await {
+        Ok(Some(value)) => value,
+        Ok(None) => registered,
+        Err(error) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"owner-scoped provider credentials are unavailable",
+            "detail":error.to_string()
+        }))).into_response(),
+    };
+    let capabilities = match adapter.capabilities(&owner_uid, account_id, instrument_id).await {
+        Ok(value) => value,
+        Err(crate::broker_contract::ContractError::Unsupported(message)) => {
+            return (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({
+                "error":"provider does not expose verified capabilities for this instrument",
+                "detail":message
+            }))).into_response();
+        }
+        Err(error) => {
+            tracing::warn!(broker_id=%broker_id, account_id, instrument_id, error=%error,
+                "provider capability lookup failed");
+            return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"provider capability lookup failed"}))).into_response();
+        }
+    };
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let snapshot = match serde_json::to_document(&capabilities) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"provider capabilities could not be normalized"}))).into_response(),
+    };
+    let snapshots = state.database.collection::<mongodb::bson::Document>("broker_capability_snapshots");
+    if let Err(error) = snapshots.update_one(
+        doc! {
+            "owner_uid": &owner_uid,
+            "broker_id": &broker_id,
+            "account_id": account_id,
+            "instrument_id": instrument_id
+        },
+        doc! {"$set": {
+            "owner_uid": &owner_uid,
+            "broker_id": &broker_id,
+            "account_id": account_id,
+            "instrument_id": instrument_id,
+            "account_environment": mapping.get_str("environment").unwrap_or("unknown"),
+            "capabilities": snapshot,
+            "observed_at_ms": now_ms,
+            "updated_at": DateTime::now()
+        }},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await {
+        tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id, account_id,
+            instrument_id, "broker capability snapshot persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"provider capabilities could not be saved"}))).into_response();
+    }
+    (StatusCode::OK, Json(serde_json::json!({
+        "broker_id":broker_id,
+        "account_id":account_id,
+        "instrument_id":instrument_id,
+        "capabilities":capabilities,
+        "observed_at_ms":now_ms,
+        "message":"Capabilities describe provider support for this account and instrument. Live execution still requires independent authorization, risk, funding and release checks."
+    }))).into_response()
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct CapabilityQuery {
+    instrument_id: String,
+}
