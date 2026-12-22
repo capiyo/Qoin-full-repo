@@ -122,7 +122,7 @@ pub fn credential_descriptors() -> Vec<ProviderCredentialDescriptor> {
 /// code in this repository, not marketing claims or account availability.
 pub static PROVIDERS: &[ProviderDescriptor] = &[
     ProviderDescriptor { id: "binance_spot", display_name: "Binance Spot", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Aggregate trades"), historical_requires_account: false, live: false },
-    ProviderDescriptor { id: "binance_usdm", display_name: "Binance USD-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: true, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Trade-level aggregate trades"), historical_requires_account: false, live: true },
+    ProviderDescriptor { id: "binance_usdm", display_name: "Binance USD-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Trade-level aggregate trades"), historical_requires_account: false, live: true },
     ProviderDescriptor { id: "binance_coinm", display_name: "Binance COIN-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Inverse-contract aggregate trades with base-asset settlement"), historical_requires_account: false, live: false },
     ProviderDescriptor { id: "coinbase_advanced_trade", display_name: "Coinbase Advanced Trade", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "kraken_spot", display_name: "Kraken Spot", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
@@ -142,8 +142,8 @@ pub static PROVIDERS: &[ProviderDescriptor] = &[
     ProviderDescriptor { id: "ctrader", display_name: "cTrader Open API", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "forex_com", display_name: "FOREX.com", asset_classes: FOREX, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "cmc_markets", display_name: "CMC Markets", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
-    ProviderDescriptor { id: "exness", display_name: "Exness", asset_classes: FOREX, requires_account: true, live_ready: true, historical: true, historical_max_events: Some(250_000), historical_data_mode: Some("Provider candle history"), historical_requires_account: true, live: true },
-    ProviderDescriptor { id: "alpaca", display_name: "Alpaca", asset_classes: EQUITIES, requires_account: true, live_ready: true, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Five-minute OHLCV bars (proxy observations)"), historical_requires_account: false, live: true },
+    ProviderDescriptor { id: "exness", display_name: "Exness", asset_classes: FOREX, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(250_000), historical_data_mode: Some("Provider candle history"), historical_requires_account: true, live: true },
+    ProviderDescriptor { id: "alpaca", display_name: "Alpaca", asset_classes: EQUITIES, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Five-minute OHLCV bars (proxy observations)"), historical_requires_account: false, live: true },
 ];
 
 
@@ -343,19 +343,14 @@ mod tests {
     }
 
     #[test]
-    fn verified_live_adapters_match_their_supported_execution_scopes() {
-        let usdm = descriptor("BINANCE_USDM").unwrap();
-        assert!(usdm.live);
-        assert!(usdm.live_ready);
-        let exness = descriptor("exness").unwrap();
-        assert!(exness.live);
-        assert!(exness.live_ready);
-        let alpaca = descriptor("alpaca").unwrap();
-        assert!(alpaca.live);
-        assert!(alpaca.live_ready);
-        assert!(PROVIDERS.iter().filter(|provider| !matches!(provider.id, "binance_usdm" | "exness" | "alpaca"))
-            .all(|provider| !provider.live && !provider.live_ready));
-        assert_eq!(descriptor("alpaca").map(|provider| (provider.live, provider.live_ready)), Some((true, true)));
+    fn runtime_live_adapters_are_not_mistaken_for_conformance_approval() {
+        for id in ["binance_usdm", "exness", "alpaca"] {
+            let provider = descriptor(id).unwrap();
+            assert!(provider.live, "{id} retains its implemented live adapter registration");
+            assert!(!provider.live_ready, "{id} must not bypass persistent conformance evidence");
+        }
+        assert!(PROVIDERS.iter().all(|provider| !provider.live_ready),
+            "static descriptors cannot certify account-scoped live execution conformance");
     }
 
     #[test]
@@ -405,9 +400,9 @@ mod provider_readiness_tests {
     use super::PROVIDERS;
 
     #[test]
-    fn live_ready_descriptors_also_advertise_live_execution() {
+    fn no_static_provider_descriptor_claims_verified_live_readiness() {
         assert!(!PROVIDERS.is_empty());
-        assert!(PROVIDERS.iter().all(|provider| !provider.live_ready || provider.live));
+        assert!(PROVIDERS.iter().all(|provider| !provider.live_ready));
     }
 
     #[test]
