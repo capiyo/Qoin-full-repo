@@ -11,6 +11,7 @@ import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
 import BrokerCredentialConnect from "./components/BrokerCredentialConnect";
+import BrokerOAuthConnect from "./components/BrokerOAuthConnect";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -2079,10 +2080,15 @@ export default function App() {
               <strong>{BROKER_DIRECTORY_PREVIEW.find(item => item.id === expandedHeaderBrokerId)?.name || expandedHeaderBrokerId} · Connect</strong>
               <button type="button" className="broker-select" onClick={() => setExpandedHeaderBrokerId(null)}>Close</button>
             </div>
-            <BrokerCredentialConnect compact initialProviderId={expandedHeaderBrokerId} onConnected={() => {
-              setExpandedHeaderBrokerId(null);
-              void getQoinBrokerAccounts().then(result => setHeaderBrokerAccounts(result.items)).catch(() => undefined);
-            }} />
+            {["ig","pepperstone","ic_markets","ctrader"].includes(expandedHeaderBrokerId)
+              ? <BrokerOAuthConnect compact initialBrokerId={expandedHeaderBrokerId} onConnected={() => {
+                  setExpandedHeaderBrokerId(null);
+                  void getQoinBrokerAccounts().then(result => setHeaderBrokerAccounts(result.items)).catch(() => undefined);
+                }} />
+              : <BrokerCredentialConnect compact initialProviderId={expandedHeaderBrokerId} onConnected={() => {
+                  setExpandedHeaderBrokerId(null);
+                  void getQoinBrokerAccounts().then(result => setHeaderBrokerAccounts(result.items)).catch(() => undefined);
+                }} />}
           </div> : null}
         </nav>
           <label className="qoin-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
