@@ -1656,6 +1656,7 @@ pub(crate) async fn run(){
         .route("/internal/me/algorithm-decision",get(get_algorithm_decision))
         .route("/internal/me/algorithm-decision/executions",get(get_decision_execution_attempts))
         .route("/internal/broker-accounts",get(get_broker_accounts))
+        .route("/internal/broker-accounts/discover",get(crate::broker_account_management::discover))
         .route("/internal/broker-accounts/:broker_id/:account_id/verify",post(crate::broker_account_management::verify))
         .route("/internal/broker-accounts/:broker_id/:account_id/capabilities",get(crate::broker_account_management::capabilities))
         .route("/internal/trading/readiness",get(broker_env_api::get_broker_readiness))
