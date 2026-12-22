@@ -98,6 +98,51 @@ pub(crate) async fn initialize(state: &AppState) -> Result<(), StatusCode> {
     Ok(())
 }
 
+pub(crate) fn spawn_status_reconciler(state: AppState) {
+    tokio::spawn(async move {
+        let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+        loop {
+            let now = chrono::Utc::now().timestamp_millis();
+            let cursor = controls.find(
+                doc! {
+                    "desired_state": { "$in": ["paused", "stopped"] },
+                    "status": { "$in": ["pausing", "stopping"] },
+                    "lease_expires_at_ms": { "$lte": now }
+                },
+                Some(mongodb::options::FindOptions::builder().limit(200).build()),
+            ).await;
+            match cursor {
+                Ok(mut cursor) => {
+                    use futures_util::TryStreamExt;
+                    while let Ok(Some(item)) = cursor.try_next().await {
+                        let Some(owner_uid) = item.get_str("owner_uid").ok() else { continue; };
+                        let generation = item.get_i64("generation").unwrap_or_default();
+                        let desired = item.get_str("desired_state").unwrap_or("stopped");
+                        let final_status = if desired == "paused" { "paused" } else { "stopped" };
+                        let _ = controls.update_one(
+                            doc! {
+                                "owner_uid": owner_uid,
+                                "generation": generation,
+                                "desired_state": desired,
+                                "lease_expires_at_ms": { "$lte": now }
+                            },
+                            doc! { "$set": {
+                                "status": final_status,
+                                "lease_owner": mongodb::bson::Bson::Null,
+                                "worker_instance": mongodb::bson::Bson::Null,
+                                "updated_at_ms": now
+                            }},
+                            None,
+                        ).await;
+                    }
+                }
+                Err(error) => tracing::warn!(error=%error, "trading session status reconciliation query failed"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+    });
+}
+
 pub(crate) async fn list(
     State(state): State<AppState>, headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
