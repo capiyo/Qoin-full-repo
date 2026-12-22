@@ -25,6 +25,10 @@ struct BinanceSymbol {
     #[serde(default)]
     delivery_date: Option<i64>,
     #[serde(default)]
+    margin_asset: Option<String>,
+    #[serde(default)]
+    funding_interval_hours: Option<i64>,
+    #[serde(default)]
     filters: Vec<BinanceFilter>,
 }
 #[derive(Debug, Deserialize)]
@@ -190,10 +194,45 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
     for item in catalogue.symbols.into_iter().filter(|s| s.status == "TRADING") {
         if item.symbol.trim().is_empty() || item.base_asset.trim().is_empty() || item.quote_asset.trim().is_empty() { continue; }
         let derivative = provider != "binance_spot";
-        let market_class = if derivative { "derivative" } else { "crypto_spot" };
+        let perpetual = provider == "binance_usdm" && item.contract_type.as_deref() == Some("PERPETUAL");
+        let market_class = if perpetual { "perpetual_swap" } else if derivative { "derivative" } else { "crypto_spot" };
         let instrument_id = format!("{}:{}", provider, item.symbol);
         let tick = parse_increment(&item.filters, "PRICE_FILTER", true).unwrap_or(0.0);
         let step = parse_increment(&item.filters, "LOT_SIZE", false).unwrap_or(0.0);
+        if perpetual {
+            if let (Some(tick_size),Some(quantity_step))=(
+                item.filters.iter().find(|filter|filter.filter_type=="PRICE_FILTER")
+                    .and_then(|filter|decimal_increment(filter.tick_size.as_deref())),
+                item.filters.iter().find(|filter|filter.filter_type=="LOT_SIZE")
+                    .and_then(|filter|decimal_increment(filter.step_size.as_deref()))
+            ) {
+                let margin=item.margin_asset.as_deref().unwrap_or(&item.quote_asset);
+                let funding_hours=item.funding_interval_hours.unwrap_or(8).clamp(1,24);
+                let definition=crate::market_instrument::InstrumentDefinition {
+                    instrument_id:instrument_id.clone(),
+                    market_class:crate::market_instrument::MarketClass::PerpetualSwap,
+                    venue_id:provider.to_owned(),native_symbol:item.symbol.clone(),
+                    underlying_instrument_id:Some(format!("underlying:{}",item.base_asset)),
+                    base_currency:Some(item.base_asset.clone()),quote_currency:item.quote_asset.clone(),
+                    settlement_currency:margin.to_owned(),contract_multiplier:Decimal::ONE,
+                    tick_size,quantity_step,expiry_ts_ms:None,strike_price:None,option_right:None,
+                    settlement_type:Some(crate::market_instrument::SettlementType::Cash),
+                    exercise_style:None,margin_currency:Some(margin.to_owned()),inverse:false,
+                    contract_value:None,funding_interval_ms:Some(funding_hours*60*60*1_000),
+                    last_trade_ts_ms:None,delivery_ts_ms:None,
+                };
+                let extra=doc!{
+                    "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
+                    "delivery_date_ms":item.delivery_date,"catalogue_generation":generation,
+                    "catalogue_seen_at_ms":now,"catalogue_status":"TRADING",
+                    "funding_interval_source":if item.funding_interval_hours.is_some() {"provider_metadata"} else {"Binance USD-M default"}
+                };
+                persist_canonical_instrument(db,provider,"provider_native_exchange_info",&item.symbol,
+                    definition,now,extra).await?;
+                count+=1;
+                continue;
+            }
+        }
         let result = collection.update_one(
             doc!{"provider_id":provider,"instrument_id":&instrument_id},
             doc!{"$set":{
