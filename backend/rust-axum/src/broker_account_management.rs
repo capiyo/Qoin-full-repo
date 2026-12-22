@@ -475,6 +475,14 @@ fn valid_account_selection_purpose(purpose: &str) -> bool {
     )
 }
 
+fn purpose_requires_live_account(purpose: &str) -> bool {
+    matches!(purpose, "live_trading" | "funding" | "withdrawal")
+}
+
+fn purpose_requires_trading_enabled(purpose: &str) -> bool {
+    purpose == "live_trading"
+}
+
 fn validate_purpose_account_refs(accounts: &[PurposeAccountRef]) -> Result<(), &'static str> {
     if accounts.len() > 50 {
         return Err("A purpose may select at most 50 broker accounts.");
@@ -567,10 +575,10 @@ pub(crate) async fn put_purpose_account_selection(
             "account_verified":true,
             "provider_account_healthy":true
         };
-        if matches!(purpose.as_str(), "live_trading" | "funding" | "withdrawal") {
+        if purpose_requires_live_account(&purpose) {
             filter.insert("account_type", "live");
         }
-        if purpose == "live_trading" {
+        if purpose_requires_trading_enabled(&purpose) {
             filter.insert("trading_enabled", true);
         }
         let account = match state.broker_accounts.find_one(filter, None).await {
@@ -661,6 +669,20 @@ mod purpose_account_selection_tests {
         }
         for purpose in ["backtest", "trading", "default", "reporting", "market", "exness", ""] {
             assert!(!valid_account_selection_purpose(purpose));
+        }
+    }
+
+    #[test]
+    fn account_type_and_trading_permissions_are_purpose_specific() {
+        for purpose in ["live_trading", "funding", "withdrawal"] {
+            assert!(super::purpose_requires_live_account(purpose));
+        }
+        for purpose in ["market_data", "backtest_data", "portfolio_reporting"] {
+            assert!(!super::purpose_requires_live_account(purpose));
+        }
+        assert!(super::purpose_requires_trading_enabled("live_trading"));
+        for purpose in ["market_data", "backtest_data", "funding", "withdrawal", "portfolio_reporting"] {
+            assert!(!super::purpose_requires_trading_enabled(purpose));
         }
     }
 
