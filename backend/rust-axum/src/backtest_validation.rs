@@ -499,6 +499,45 @@ pub(crate) async fn run_fee_sensitivity_sweep(
 }
 
 #[cfg(test)]
+fn fold_payload_metrics(
+    payload: &serde_json::Value,
+    start_ms: i64,
+    end_ms: i64,
+) -> serde_json::Value {
+    let in_range = |value: &serde_json::Value, key: &str| {
+        value.get(key).and_then(serde_json::Value::as_i64)
+            .is_some_and(|timestamp| timestamp >= start_ms && timestamp < end_ms)
+    };
+    let decisions = payload.get("decisions").and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice).unwrap_or_default();
+    let decisions = decisions.iter().filter(|decision| in_range(decision, "decision_at_ms"))
+        .collect::<Vec<_>>();
+    let buy_decisions = decisions.iter().filter(|decision| {
+        decision.get("action").and_then(serde_json::Value::as_str)
+            .is_some_and(|action| action.eq_ignore_ascii_case("buy"))
+    }).count();
+    let sell_decisions = decisions.iter().filter(|decision| {
+        decision.get("action").and_then(serde_json::Value::as_str)
+            .is_some_and(|action| action.eq_ignore_ascii_case("sell"))
+    }).count();
+    let fills = payload.pointer("/execution/fills")
+        .and_then(serde_json::Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let fills = fills.iter().filter(|fill| in_range(fill, "ts_ms"))
+        .collect::<Vec<_>>();
+    let realized_pnl = fills.iter().filter_map(|fill| {
+        fill.get("realized_pnl").and_then(serde_json::Value::as_f64)
+            .filter(|value| value.is_finite())
+    }).sum::<f64>();
+    serde_json::json!({
+        "decision_count": decisions.len(),
+        "buy_decisions": buy_decisions,
+        "sell_decisions": sell_decisions,
+        "fills_returned_in_range": fills.len(),
+        "realized_pnl_from_returned_fills": realized_pnl,
+    })
+}
+
+#[cfg(test)]
 mod fold_payload_metric_tests{
  use super::fold_payload_metrics;
  #[test]
