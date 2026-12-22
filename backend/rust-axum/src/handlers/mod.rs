@@ -9097,8 +9097,8 @@ pub(crate) async fn start_scanner(
     if selected_pairs.is_empty() || selected_pairs.len() > 50 {
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Live Trading requires between 1 and 50 explicitly selected broker accounts."})));
     }
-    let mut selected_brokers = Vec::new();
-    let mut selected_account_ids = Vec::new();
+    let mut selected_brokers: Vec<String> = Vec::new();
+    let mut selected_account_ids: Vec<String> = Vec::new();
     for pair in selected_pairs {
         let Some(pair) = pair.as_document() else {
             return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved live account selection is malformed; save it again."})));
@@ -9132,10 +9132,10 @@ pub(crate) async fn start_scanner(
                 "account_id":account_id
             })));
         }
-        if !selected_brokers.iter().any(|value: &mongodb::bson::Bson| value.as_str() == Some(&broker_id)) {
-            selected_brokers.push(mongodb::bson::Bson::String(broker_id.clone()));
+        if !selected_brokers.iter().any(|value| value == &broker_id) {
+            selected_brokers.push(broker_id.clone());
         }
-        selected_account_ids.push(mongodb::bson::Bson::String(format!("{broker_id}:{account_id}")));
+        selected_account_ids.push(format!("{broker_id}:{account_id}"));
     }
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
