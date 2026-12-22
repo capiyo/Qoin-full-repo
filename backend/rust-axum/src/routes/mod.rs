@@ -1281,6 +1281,8 @@ pub(crate) async fn run(){
     let client=Client::with_uri_str(&uri).await.expect("connect to MongoDB");
     let db=client.database(&env::var("QOIN_MONGODB_DATABASE").unwrap_or_else(|_|"qoin".into()));
     db.run_command(doc!{"ping":1},None).await.expect("MongoDB ping");
+    // Global market discovery and scanner hierarchy are independent of user sessions.
+    crate::scanner_hierarchy::start(db.clone());
     let events:Collection<Document>=db.collection("market_events");
     let dataset_manifests:Collection<Document>=db.collection("market_dataset_manifests");
     let backtest_jobs:Collection<Document>=db.collection("backtest_jobs");
