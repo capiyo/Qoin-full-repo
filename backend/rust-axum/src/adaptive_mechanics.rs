@@ -1908,8 +1908,8 @@ mod tests {
     }
 
     #[test]
-    fn attention_and_relationships_expand_beyond_the_legacy_seven_dimensions() {
-        let keys = (0..12).map(|index| format!("provider_feature_{index}")).collect::<Vec<_>>();
+    fn attention_and_relationships_support_the_full_128_variable_limit() {
+        let keys = (0..MAX_ADAPTIVE_VARIABLES).map(|index| format!("provider_feature_{index}")).collect::<Vec<_>>();
         let metadata = InstrumentFeatureMetadata {
             instrument_id: "adaptive-twelve".into(),
             venue_id: "verified-provider".into(),
@@ -1924,7 +1924,7 @@ mod tests {
             enabled: true,
         }).collect::<Vec<_>>();
         let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
-        assert_eq!(schema.variables.len(), 12);
+        assert_eq!(schema.variables.len(), MAX_ADAPTIVE_VARIABLES);
 
         let make_window = |window: i64| AdaptiveWindowSnapshot {
             instrument_id: metadata.instrument_id.clone(),
@@ -1935,7 +1935,7 @@ mod tests {
                 let event_time_ms = 100 + window * ADAPTIVE_WINDOW_DURATION_MS;
                 AdaptiveVariableObservation {
                     key: definition.key.clone(),
-                    value: Some(((index as f64 / 12.0) - 0.5).clamp(-1.0, 1.0)),
+                    value: Some(((index as f64 / MAX_ADAPTIVE_VARIABLES as f64) - 0.5).clamp(-1.0, 1.0)),
                     quality: 1.0,
                     source: definition.source.clone(),
                     event_time_ms,
@@ -1955,13 +1955,13 @@ mod tests {
             &schema, &learner, &second, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
 
-        assert_eq!(decision.feature_names.len(), 12);
-        assert_eq!(decision.feature_values.len(), 12);
-        assert_eq!(decision.directional_contributions.len(), 12);
-        assert_eq!(decision.attention.len(), 12);
-        assert!(decision.attention.iter().all(|row| row.len() == 12));
-        assert_eq!(decision.learned_relationships.len(), 12);
-        assert!(decision.learned_relationships.iter().all(|row| row.len() == 12));
+        assert_eq!(decision.feature_names.len(), MAX_ADAPTIVE_VARIABLES);
+        assert_eq!(decision.feature_values.len(), MAX_ADAPTIVE_VARIABLES);
+        assert_eq!(decision.directional_contributions.len(), MAX_ADAPTIVE_VARIABLES);
+        assert_eq!(decision.attention.len(), MAX_ADAPTIVE_VARIABLES);
+        assert!(decision.attention.iter().all(|row| row.len() == MAX_ADAPTIVE_VARIABLES));
+        assert_eq!(decision.learned_relationships.len(), MAX_ADAPTIVE_VARIABLES);
+        assert!(decision.learned_relationships.iter().all(|row| row.len() == MAX_ADAPTIVE_VARIABLES));
     }
 
     #[test]
