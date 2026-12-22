@@ -1188,8 +1188,10 @@ fn decision_from_boundary(
                 && snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
             {
                 if let Some(reference_price) = reference_price {
+                    let label_horizon_ms = ADAPTIVE_WINDOW_DURATION_MS
+                        .saturating_mul(decision.temporal.decision_horizon_windows.max(1) as i64);
                     relationships.record_directional_decision(
-                        schema, &snapshot, &decision, reference_price, ADAPTIVE_WINDOW_DURATION_MS,
+                        schema, &snapshot, &decision, reference_price, label_horizon_ms,
                     ).map_err(|error| format!("adaptive backtest decision sample failed: {error}"))?;
                 }
             }
