@@ -607,3 +607,14 @@ The decision record commit `8ffb72472f8bb9f561b6a699b546c375d68d9833` became the
 - `51001476899` — retired terminal reference check: queued.
 
 Runs for its parent `821f004e6f8801ea8a6ed63eb88236c2f4bcd46d` were also queued or pending at the time of inspection; `51001232184` (live workspace) was cancelled. These documentation-triggered runs have not established a green master state. Re-fetch master and inspect the resulting run head before treating any queued result as verification.
+
+
+## Reinstatement after automated dead-code refactors — 22 December 2026
+
+The user explicitly directed: “Stop deleting modules: no more dead-code removal.” After the Clippy failure on source `ad8cce90de58d1482c9ad5863cee488d9a8fb839`, a sequence of refactor commits moved staged APIs/helpers into test-only compilation or deleted source files. This was reversed without rewriting history.
+
+- `4f2adfb0511927af1c2a3eb0e7825d815cbf3a43` restored the source tree from the last pre-cleanup snapshot `3121377bbc64eb8a636b49abfdfddd691d80aade`, preserving the testnet/short-side risk test and compatibility annotations, and reinstated scoped `#[allow(dead_code)]` markers previously used for staged modules.
+- `b6da79ddbf903a6c4b0aa3089f2bfad34f9f277f` restored `backend/rust-axum/src/broker_adapter_skeleton.rs` and `backend/rust-axum/src/broker_fanout.rs` after deletion commits `5ccccb91c782e78475735c8690399dbc66a63bea`, `92ef3977cb2a268686f6db0e30bacdd5f070eddb`, and `4bb814002129e7339940e4816e5ae1bf0f65b57a`.
+- `2809f99f1c0e5f41a978923f10c95242dd535e20` restored legacy request/query model types removed in `ff4375d30d0ad3bdd3c67f0fe606ef18cf6972b7`, preserving the subsequent test-only allocation import fix `a2516170ddce777cafdcbbc107b497cfa832a31d`.
+
+No tests were deleted or loosened in these restoration commits. No trading thresholds, risk gates, order authorization, sizing, or reconciliation semantics were changed. The earlier compiler log does not show unresolved references to the three retired modules `backtest_jobs.rs`, `market_vector_api.rs`, or `v2_relationships.rs`; they remain retired pending evidence of a current caller. Do not infer that the current Clippy failure is resolved until the new Actions runs finish.

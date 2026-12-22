@@ -34,20 +34,29 @@ Work is performed directly on `master`, in the exact order below. Each numbered 
 
 ## CI stabilization stop point before Step 6
 
-Latest master HEAD before this ledger update: `cc664f34a0acdc5b85d4b99c7185cfd8bda01568`. The current master is **not green** and Step 6 has not started.
+Latest source-fix commit: `2809f99f1c0e5f41a978923f10c95242dd535e20` (master HEAD before this documentation commit). This commit restores the staged timing/execution source snapshot, restores the broker adapter and fan-out scaffold files, restores legacy request/query model types, and reinstates the prior scoped `dead_code` annotations for intentionally staged modules and the durable-ledger handler. It preserves the risk-policy test added in `f26f8fa54c8c4c4f3afe8c19220dcc02013319af` and the compatibility fixes in `4161003dd9dfbd6bfbde008ae571824eb2c37fca`, `71d15962ebe0eb649a42245181be7555aa302614`, and `a2516170ddce777cafdcbbc107b497cfa832a31d`.
 
-The newest completed current-source Rust workspace run inspected is `51000952026` (source HEAD `ad8cce90de58d1482c9ad5863cee488d9a8fb839`, job `157453670984`). Formatting and `Check Rust workspace` passed; `Run Clippy` failed; `Run tests` was skipped. Exact terminal diagnostics:
+The cleanup sequence after `3121377bbc64eb8a636b49abfdfddd691d80aade` moved staged modules/helpers into `cfg(test)` or deleted them as “unused”. The explicit user instruction was to stop dead-code removal. Reinstatement commits:
+- `4f2adfb0511927af1c2a3eb0e7825d815cbf3a43`: restored the source snapshot and scoped staged-module annotations.
+- `b6da79ddbf903a6c4b0aa3089f2bfad34f9f277f`: restored `broker_adapter_skeleton.rs` and `broker_fanout.rs`.
+- `2809f99f1c0e5f41a978923f10c95242dd535e20`: restored removed request/query models while preserving the later test-only allocation import correction.
 
-- `error: could not compile `qoin-flow-engine` (bin "qoin-flow-engine") due to 143 previous errors`
-- `error: could not compile `qoin-flow-engine` (bin "qoin-flow-engine" test) due to 63 previous errors`
-- `##[error]Process completed with exit code 101.`
+Current source inspection confirms both scaffold files are present, the `broker_fanout` and `broker_adapter_skeleton` module declarations are present, and `BacktestQuery` and `BrokerOrderSubmission` are restored. The modules `backtest_jobs.rs`, `market_vector_api.rs`, and `v2_relationships.rs` remain retired because the inspected compiler logs contain no unresolved references to them; do not restore blindly. Restore only when a real current route/caller or required live-path responsibility is demonstrated.
 
-The failures are dead-code diagnostics, not test failures. The most safety-critical unused paths are recorded with exact file/line evidence in `docs/TIMING_DECISIONS.md`: `execution_accounting::{persist_verified_fill,rebuild_position_from_journal}`; `broker_fanout::{persist_fanout_intents,load_fanout_lifecycle,persist_parent_lifecycle_update,persist_child_lifecycle_update,recover_interrupted_submissions}`; adaptive-state restoration; and durable set-ledger persistence. Reconnect the required live, scanner, risk-gate, idempotency and reconciliation call sites. Do not delete these modules, APIs, tests or state, and do not hide the errors with broad lint allowances.
+The last completed current-source Rust workspace run remains `51000952026` on source `ad8cce90de58d1482c9ad5863cee488d9a8fb839`: formatting and workspace check succeeded, Clippy failed with 143 production-target and 63 test-target dead-code errors, and tests were skipped. Exact critical diagnostic locations are in `docs/TIMING_DECISIONS.md`. The AppState `backtest_jobs` initializer error from source `bebe1b89d74096ad037d3ae05cca57c561b6735b` was fixed by `d6118b5a3cc088ffd4d12d99ad12de72304ea049`; it is not a current-source error.
 
-The AppState compile regression on earlier source `bebe1b89d74096ad037d3ae05cca57c561b6735b` is separately recorded: Rust engine run `51000544654`, integration run `51000544765`, and container run `51000544670` all reported `error[E0063]: missing field `backtest_jobs` in initializer of `models::AppState` at `backend/rust-axum/src/routes/mod.rs:1579:15`. Commit `d6118b5a3cc088ffd4d12d99ad12de72304ea049` added the missing initializer field; current source contains it. Do not treat that older error as an unresolved current-head failure.
+Actions for source-fix commit `2809f99f1c0e5f41a978923f10c95242dd535e20` were freshly queried. All are queued or pending, not passes:
+- `51002417640` — Qoin Rust workspace: queued.
+- `51002417639` — Qoin engine checks: queued.
+- `51002417641` — Axum-Drogon MongoDB integration: queued.
+- `51002417624` — Qoin live workspace checks: queued.
+- `51002417688` — Qoin React Native: queued.
+- `51002417703` — Qoin vector engine quality: queued.
+- `51002417580` — Qoin container build: queued.
+- `51002417617` — retired terminal reference check: queued.
+- `51002417615` — broker integration verification: queued.
+- `51002417578` — production smoke verification: pending.
 
-Audit of changes since `f384341f430db7800d8a1e4e4b517c7621a47198` found these retired modules: `backend/rust-axum/src/backtest_jobs.rs` (324 lines), `market_vector_api.rs` (60 lines), and `v2_relationships.rs` (212 lines). `handlers/mod.rs` lost 1,414 lines and gained 40. The module removals are visible in `81f637f24f55039fc3183a94bf498897c475e56b`; the later `18b5313ae4e2940ff42e355be0e5ee37c8a1a6ae` removed the old backtest job fields/control state. The logs do not show unresolved-import errors naming those three removed modules; the concrete backtest_jobs compiler error was the later missing AppState initializer field and has been fixed. Restore only removed functionality proven to have a current route/caller or a required live-path responsibility.
+The 24-hour state-paced checkpoint expiry was already removed in gap-closing commits `b5c40370d5530c94be5e24b9eb95cfdd10006da8` and `7cf81ed1b4892001eb53f5a144deceeb324135c9`. Its regression tests still need review/update after CI stabilization; do not repeat the implementation or mark Step 4/Step 6 complete on source inspection alone.
 
-The decision record and exact log evidence were added in `docs/TIMING_DECISIONS.md` (decision commits `8ffb72472f8bb9f561b6a699b546c375d68d9833` and `cc664f34a0acdc5b85d4b99c7185cfd8bda01568`). The current master head created by the latest decision-doc update has fresh workflow runs queued: `51001476869` (engine), `51001476889` (React Native), `51001477005` (live workspace), and `51001476899` (retired references). These are not passes. Other parent-head workflows were queued/pending or cancelled. The latest completed vector quality and retired-reference runs on older heads (`51000815914` and `51000815939`) succeeded but do not establish current-head green status.
-
-**Step 6 remains the first unchecked step and is blocked.** Do not start its implementation until the current master CI is green or the only remaining failures are explicitly proven unfixable and recorded with exact logs. Re-fetch master and inspect all workflow results after each fix. No local builds, tests, lint, formatting, or typechecks have been run. No CI pass is claimed for the current master head.
+**Step 6 remains the first unchecked step and has not started.** The immediate stop point is waiting for the queued Actions on `2809f99f`. Do not claim Clippy or tests pass until the corresponding Actions conclusions are successful. No local builds, tests, lint, formatting, or typechecks were run. After current-head CI completes, inspect all failed jobs/logs, update the exact diagnostics in `TIMING_DECISIONS.md`, and only then begin Step 6. Each timing step still requires a code commit followed by a separate ledger commit with CI proof.
