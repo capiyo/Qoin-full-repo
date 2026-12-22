@@ -688,6 +688,12 @@ int main() {
         proxyPostJson(req, std::move(cb), "/broker-credentials/" + drogon::utils::urlEncode(brokerId));
     }, {drogon::Post});
 
+    drogon::app().registerHandler("/api/v1/broker-funding/intents", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        if (req->method() == drogon::Get) proxyGet(req, std::move(cb), "/broker-funding/intents");
+        else proxyPostJson(req, std::move(cb), "/broker-funding/intents");
+    }, {drogon::Get, drogon::Post});
+
     drogon::app().registerHandler("/api/v1/broker-withdrawals/intents", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         if (req->method() == drogon::Get) proxyGet(req, std::move(cb), "/broker-withdrawals/intents");
