@@ -448,7 +448,7 @@ async fn discover_alpaca_stocks(db:&Database, client:&reqwest::Client)->Result<u
         if let (Some(tick_size),Some(quantity_step))=(tick,step) {
             let definition=crate::market_instrument::InstrumentDefinition {
                 instrument_id:id.clone(),market_class:crate::market_instrument::MarketClass::Equity,
-                venue_id:venue.clone(),native_symbol:asset.symbol.clone(),
+                venue_id:"alpaca".to_owned(),native_symbol:asset.symbol.clone(),
                 underlying_instrument_id:None,base_currency:None,quote_currency:"USD".to_owned(),
                 settlement_currency:"USD".to_owned(),contract_multiplier:Decimal::ONE,
                 tick_size,quantity_step,expiry_ts_ms:None,strike_price:None,option_right:None,
