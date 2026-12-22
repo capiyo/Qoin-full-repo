@@ -14,6 +14,33 @@ pub mod exness;
 pub mod binance_spot;
 pub mod binance_coinm;
 
+/// Features verified from the canonical event fields emitted by each implemented
+/// historical adapter. A provider is not granted a feature because its market
+/// class could theoretically use it. Unknown providers fail closed.
+pub fn adaptive_feature_keys(provider_id: &str, market_type: &str) -> &'static [&'static str] {
+    match (provider_id, market_type) {
+        ("exness", "forex") => &["liquidity_spread", "realized_volatility"],
+        ("alpaca", "stocks") => &["realized_volatility"],
+        ("binance_usdm", "derivatives") | ("binance_coinm", "derivatives") => &[
+            "open_interest_change",
+            "funding_pressure",
+            "derivative_order_flow",
+        ],
+        // Synthetic fixtures explicitly declare the full profile; they are
+        // never accepted as production provider capabilities.
+        ("synthetic_fixture", _) | ("fixture", _) | ("test-venue", _) => &[
+            "order_flow_imbalance", "liquidity_spread", "realized_volatility",
+            "rate_differential", "macro_divergence", "session_momentum",
+            "currency_risk_pressure", "equity_order_flow", "market_depth_liquidity",
+            "earnings_revisions", "valuation_pressure", "sector_relative_strength",
+            "institutional_short_flow", "open_interest_change", "funding_pressure",
+            "liquidation_pressure", "options_implied_volatility", "put_call_pressure",
+            "futures_basis_carry", "derivative_order_flow",
+        ],
+        _ => &[],
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ProviderDescriptor {
     pub id: &'static str,
