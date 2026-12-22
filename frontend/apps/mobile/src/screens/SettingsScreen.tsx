@@ -165,12 +165,18 @@ export function SettingsScreen() {
 
   function togglePurposeAccount(purpose: QoinBrokerAccountPurpose, account: (typeof accounts)[number], checked: boolean) {
     const key = account.broker_id + ":" + account.account_id;
-    setPurposeSelections(current => ({
-      ...current,
-      [purpose]: checked
-        ? Array.from(new Set([...current[purpose], key]))
-        : current[purpose].filter(value => value !== key),
-    }));
+    const updateSelection = (current: string[]) => checked
+      ? Array.from(new Set([...current, key]))
+      : current.filter(value => value !== key);
+    setPurposeSelections(current => ({ ...current, [purpose]: updateSelection(current[purpose]) }));
+    if (purpose === "live_trading") {
+      setPreferences(current => {
+        if (!current) return current;
+        const selected = updateSelection(current.selected_account_ids ?? []);
+        const brokers = Array.from(new Set(selected.map(value => value.slice(0, value.indexOf(":")))));
+        return { ...current, selected_account_ids: selected, selected_broker_ids: brokers };
+      });
+    }
   }
 
   async function savePurposeSelection(purpose: QoinBrokerAccountPurpose) {
