@@ -173,6 +173,151 @@ async fn heartbeat(db:&Database,id:&str,owner:&str,generation:i64,now:i64)
 /// Pull one provider-native trade and order-book snapshot for a discovered
 /// Binance instrument, then submit both through the canonical live ingestion
 /// handler. This deliberately shares the existing adaptive/state-paced path.
+fn global_ingestion_headers()->Result<axum::http::HeaderMap,String>{
+    let token=env::var("QOIN_LEDGER_MAINTENANCE_TOKEN")
+        .ok().filter(|value|value.len()>=32 && !value.trim().is_empty())
+        .ok_or_else(||"canonical market-ingestion token is not configured".to_owned())?;
+    let value=token.parse::<axum::http::HeaderValue>()
+        .map_err(|_|"market-ingestion token is not a valid HTTP header".to_owned())?;
+    let mut headers=axum::http::HeaderMap::new();
+    headers.insert("x-qoin-ledger-maintenance-token",value);
+    Ok(headers)
+}
+
+fn provider_timestamp_ms(value:Option<&str>)->Option<i64>{
+    chrono::DateTime::parse_from_rfc3339(value?)
+        .ok().map(|timestamp|timestamp.timestamp_millis())
+}
+
+async fn submit_global_market_event(
+    state:&crate::AppState,headers:axum::http::HeaderMap,event:crate::MarketEvent,
+)->Result<bool,String>{
+    let response=crate::handlers::ingest(
+        axum::extract::State(state.clone()),headers,axum::Json(event)
+    ).await.into_response();
+    let status=response.status();
+    let body=axum::body::to_bytes(response.into_body(),64*1024).await
+        .map_err(|error|format!("canonical ingestion response failed: {error}"))?;
+    if !status.is_success(){
+        return Err(format!("canonical ingestion rejected provider event with HTTP {status}"));
+    }
+    let payload:serde_json::Value=serde_json::from_slice(&body)
+        .map_err(|error|format!("canonical ingestion response was invalid: {error}"))?;
+    Ok(payload.get("status").and_then(|value|value.as_str())==Some("accepted"))
+}
+
+async fn ingest_oanda_snapshot(
+    state:&crate::AppState,venue:&str,symbol:&str,
+)->Result<Option<(String,i64,Option<f64>)>,String>{
+    let token=env::var("OANDA_ACCESS_TOKEN").map_err(|_|"OANDA_ACCESS_TOKEN is not configured".to_owned())?;
+    let account=env::var("OANDA_ACCOUNT_ID").map_err(|_|"OANDA_ACCOUNT_ID is not configured".to_owned())?;
+    let base=env::var("OANDA_API_BASE_URL").unwrap_or_else(|_|"https://api-fxtrade.oanda.com".to_owned());
+    let url=format!("{}/v3/accounts/{}/pricing?instruments={}",base.trim_end_matches('/'),account,symbol);
+    let response=state.http_client.get(&url).bearer_auth(token).timeout(Duration::from_secs(8))
+        .send().await.map_err(|error|format!("OANDA pricing request failed: {error}"))?;
+    if !response.status().is_success(){return Err(format!("OANDA pricing HTTP {}",response.status()));}
+    let payload:serde_json::Value=response.json().await.map_err(|error|format!("OANDA pricing response invalid: {error}"))?;
+    let price=payload.get("prices").and_then(|values|values.as_array())
+        .and_then(|values|values.first()).ok_or_else(||"OANDA pricing response has no instrument price".to_owned())?;
+    let timestamp=provider_timestamp_ms(price.get("time").and_then(|value|value.as_str()))
+        .ok_or_else(||"OANDA pricing timestamp is invalid".to_owned())?;
+    let bid_level=price.get("bids").and_then(|values|values.as_array()).and_then(|values|values.first());
+    let ask_level=price.get("asks").and_then(|values|values.as_array()).and_then(|values|values.first());
+    let bid=bid_level.and_then(|value|value.get("price")).and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+    let ask=ask_level.and_then(|value|value.get("price")).and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+    let bid_size=bid_level.and_then(|value|value.get("liquidity")).and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+    let ask_size=ask_level.and_then(|value|value.get("liquidity")).and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+    let (Some(bid),Some(ask))=(bid,ask) else{return Err("OANDA bid/ask unavailable".to_owned());};
+    if timestamp<=0 || bid<=0.0 || ask<bid || !bid.is_finite() || !ask.is_finite()
+        || chrono::Utc::now().timestamp_millis().saturating_sub(timestamp)>max_market_event_age_ms(){
+        return Err("OANDA quote is stale or invalid".to_owned());
+    }
+    let midpoint=bid+(ask-bid)/2.0;
+    let event_id=format!("global_scan_oanda:{symbol}:{timestamp}:{bid}:{ask}");
+    let event=crate::MarketEvent {
+        event_id:event_id.clone(),venue:venue.to_owned(),symbol:symbol.to_owned(),
+        event_type:"book".to_owned(),ts_ms:timestamp,price:Some(midpoint),size:None,side:None,
+        bid:Some(bid),ask:Some(ask),bid_size,ask_size,funding_rate:None,open_interest:None,
+        liquidation_side:None,
+    };
+    if submit_global_market_event(state,global_ingestion_headers()?,event).await? {
+        Ok(Some((event_id,timestamp,Some(midpoint))))
+    } else { Ok(None) }
+}
+
+async fn ingest_alpaca_snapshot(
+    state:&crate::AppState,venue:&str,symbol:&str,
+)->Result<Option<(String,i64,Option<f64>)>,String>{
+    let key=env::var("ALPACA_API_KEY").map_err(|_|"ALPACA_API_KEY is not configured".to_owned())?;
+    let secret=env::var("ALPACA_API_SECRET").map_err(|_|"ALPACA_API_SECRET is not configured".to_owned())?;
+    if symbol.is_empty() || !symbol.bytes().all(|byte|byte.is_ascii_alphanumeric() || byte==b'.' || byte==b'-'){
+        return Err("Alpaca native symbol contains unsupported characters".to_owned());
+    }
+    let base="https://data.alpaca.markets";
+    let trade_url=format!("{base}/v2/stocks/{symbol}/trades/latest?feed=iex");
+    let quote_url=format!("{base}/v2/stocks/{symbol}/quotes/latest?feed=iex");
+    let trade_response=state.http_client.get(&trade_url).header("APCA-API-KEY-ID",&key)
+        .header("APCA-API-SECRET-KEY",&secret).timeout(Duration::from_secs(8)).send().await
+        .map_err(|error|format!("Alpaca trade request failed: {error}"))?;
+    if !trade_response.status().is_success(){return Err(format!("Alpaca trade HTTP {}",trade_response.status()));}
+    let trade_payload:serde_json::Value=trade_response.json().await.map_err(|error|format!("Alpaca trade response invalid: {error}"))?;
+    let trade=trade_payload.get("trade").unwrap_or(&trade_payload);
+    let trade_ts=provider_timestamp_ms(trade.get("t").and_then(|value|value.as_str()));
+    let trade_id=trade.get("i").map(|value|value.to_string()).unwrap_or_default();
+    let trade_price=trade.get("p").and_then(|value|value.as_f64());
+    let trade_size=trade.get("s").and_then(|value|value.as_f64());
+    let trade_side=match trade.get("tks").and_then(|value|value.as_str()){
+        Some("B")=>Some("buy".to_owned()),Some("S")=>Some("sell".to_owned()),_=>None
+    };
+    let mut latest=None;
+    if let (Some(ts),Some(price),Some(size))=(trade_ts,trade_price,trade_size){
+        let now=chrono::Utc::now().timestamp_millis();
+        if ts>0 && ts<=now.saturating_add(5_000) && now.saturating_sub(ts)<=max_market_event_age_ms()
+            && price.is_finite() && price>0.0 && size.is_finite() && size>0.0 {
+            let event_id=format!("global_scan_alpaca_trade:{symbol}:{trade_id}");
+            let event=crate::MarketEvent{
+                event_id:event_id.clone(),venue:venue.to_owned(),symbol:symbol.to_owned(),
+                event_type:"trade".to_owned(),ts_ms:ts,price:Some(price),size:Some(size),side:trade_side,
+                bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,open_interest:None,
+                liquidation_side:None,
+            };
+            if submit_global_market_event(state,global_ingestion_headers()?,event).await?{
+                latest=Some((event_id,ts,Some(price)));
+            }
+        }
+    }
+    let quote_response=state.http_client.get(&quote_url).header("APCA-API-KEY-ID",&key)
+        .header("APCA-API-SECRET-KEY",&secret).timeout(Duration::from_secs(8)).send().await
+        .map_err(|error|format!("Alpaca quote request failed: {error}"))?;
+    if !quote_response.status().is_success(){return Err(format!("Alpaca quote HTTP {}",quote_response.status()));}
+    let quote_payload:serde_json::Value=quote_response.json().await.map_err(|error|format!("Alpaca quote response invalid: {error}"))?;
+    let quote=quote_payload.get("quote").unwrap_or(&quote_payload);
+    let ts=provider_timestamp_ms(quote.get("t").and_then(|value|value.as_str()))
+        .ok_or_else(||"Alpaca quote timestamp is invalid".to_owned())?;
+    let bid=quote.get("bp").and_then(|value|value.as_f64());
+    let ask=quote.get("ap").and_then(|value|value.as_f64());
+    let bid_size=quote.get("bs").and_then(|value|value.as_f64());
+    let ask_size=quote.get("as").and_then(|value|value.as_f64());
+    let (Some(bid),Some(ask))=(bid,ask) else{return Err("Alpaca bid/ask unavailable".to_owned());};
+    let now=chrono::Utc::now().timestamp_millis();
+    if ts<=0 || ts>now.saturating_add(5_000) || now.saturating_sub(ts)>max_market_event_age_ms()
+        || !bid.is_finite() || !ask.is_finite() || bid<=0.0 || ask<bid{
+        return Err("Alpaca quote is stale or invalid".to_owned());
+    }
+    let midpoint=bid+(ask-bid)/2.0;
+    let event_id=format!("global_scan_alpaca_quote:{symbol}:{ts}:{bid}:{ask}");
+    let event=crate::MarketEvent{
+        event_id:event_id.clone(),venue:venue.to_owned(),symbol:symbol.to_owned(),
+        event_type:"book".to_owned(),ts_ms:ts,price:Some(midpoint),size:None,side:None,
+        bid:Some(bid),ask:Some(ask),bid_size,ask_size,funding_rate:None,open_interest:None,
+        liquidation_side:None,
+    };
+    if submit_global_market_event(state,global_ingestion_headers()?,event).await?{
+        latest=Some((event_id,ts,Some(midpoint)));
+    }
+    Ok(latest)
+}
+
 async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document)
     -> Result<Option<(String,i64,Option<f64>)>,String> {
     let provider=child.get_str("provider_id").unwrap_or_default();
@@ -180,6 +325,8 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     if symbol.is_empty() || !symbol.bytes().all(|b|b.is_ascii_alphanumeric() || b=='_' || b=='-') {
         return Ok(None);
     }
+    if provider=="oanda" { return ingest_oanda_snapshot(state,child.get_str("venue_id").unwrap_or(provider),symbol).await; }
+    if provider=="alpaca" { return ingest_alpaca_snapshot(state,child.get_str("venue_id").unwrap_or(provider),symbol).await; }
     let (base,trade_path,book_path)=match provider {
         "binance_spot"=>("https://api.binance.com","/api/v3/trades","/api/v3/ticker/bookTicker"),
         "binance_usdm"=>("https://fapi.binance.com","/fapi/v1/trades","/fapi/v1/ticker/bookTicker"),
