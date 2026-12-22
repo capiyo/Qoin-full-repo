@@ -568,6 +568,33 @@ pub struct BrokerFinancialMethod {
     pub requires_manual_completion: bool,
 }
 
+impl BrokerFinancialMethod {
+    pub fn validate(&self) -> Result<(), ContractError> {
+        if self.method_id.trim().is_empty() || self.method_id.len() > 128
+            || !self.method_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+            || self.display_name.trim().is_empty() || self.display_name.len() > 160
+            || self.currency.len() != 3 || !self.currency.bytes().all(|byte| byte.is_ascii_uppercase())
+            || self.minimum_amount.is_some_and(|amount| amount <= Decimal::ZERO)
+            || self.maximum_amount.is_some_and(|amount| amount <= Decimal::ZERO)
+            || matches!((self.minimum_amount, self.maximum_amount), (Some(minimum), Some(maximum)) if minimum > maximum)
+        {
+            return Err(ContractError::InvalidAccount("provider financial method metadata is invalid".into()));
+        }
+        Ok(())
+    }
+}
+
+pub fn validate_financial_methods(methods: &[BrokerFinancialMethod]) -> Result<(), ContractError> {
+    let mut seen = HashSet::with_capacity(methods.len());
+    for method in methods {
+        method.validate()?;
+        if !seen.insert(method.method_id.to_ascii_lowercase()) {
+            return Err(ContractError::InvalidAccount("provider returned duplicate financial method identifiers".into()));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrokerFinancialReceipt {
     pub broker_id: String,
