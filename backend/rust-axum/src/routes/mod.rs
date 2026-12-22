@@ -1281,8 +1281,7 @@ pub(crate) async fn run(){
     let client=Client::with_uri_str(&uri).await.expect("connect to MongoDB");
     let db=client.database(&env::var("QOIN_MONGODB_DATABASE").unwrap_or_else(|_|"qoin".into()));
     db.run_command(doc!{"ping":1},None).await.expect("MongoDB ping");
-    // Global market discovery and scanner hierarchy are independent of user sessions.
-    crate::scanner_hierarchy::start(db.clone());
+    // Global scanner startup is deferred until the canonical AppState exists; it remains user-independent.
     let events:Collection<Document>=db.collection("market_events");
     let dataset_manifests:Collection<Document>=db.collection("market_dataset_manifests");
     let backtest_jobs:Collection<Document>=db.collection("backtest_jobs");
@@ -1669,6 +1668,8 @@ pub(crate) async fn run(){
         active_cycles: Arc::new(Mutex::new(HashMap::new())),
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
     };
+    // Global market discovery and quote ingestion run independently of user sessions.
+    crate::scanner_hierarchy::start(state.clone());
     let (restored_weight_states, rejected_weight_states) = crate::asset_universe::restore_weight_book(
         &state.instrument_weight_states, &state.weight_book,
     ).await.expect("instrument weight state recovery must complete before market ingestion");
