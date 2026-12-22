@@ -497,3 +497,48 @@ mod provider_readiness_tests {
     }
 }
 
+
+
+#[cfg(test)]
+mod adaptive_capability_registry_tests {
+    use super::{adaptive_feature_keys, register_adaptive_capabilities};
+
+    #[test]
+    fn built_in_adapter_capabilities_are_discovered_case_insensitively() {
+        assert!(adaptive_feature_keys(" EXNESS ", " FOREX ")
+            .iter().any(|key| key == "session_momentum"));
+        assert!(adaptive_feature_keys("binance_usdm", "derivatives")
+            .iter().any(|key| key == "funding_pressure"));
+        assert!(adaptive_feature_keys("oanda", "forex").is_empty());
+        assert!(adaptive_feature_keys("exness", "stocks").is_empty());
+    }
+
+    #[test]
+    fn runtime_adapter_registration_can_publish_and_refresh_capabilities() {
+        register_adaptive_capabilities(
+            "test_dynamic_adapter",
+            &["forex"],
+            &["macro_divergence", "rate_differential"],
+        ).unwrap();
+        let first = adaptive_feature_keys("TEST_DYNAMIC_ADAPTER", "FOREX");
+        assert_eq!(first, vec!["macro_divergence", "rate_differential"]);
+
+        register_adaptive_capabilities(
+            "test_dynamic_adapter",
+            &["stocks"],
+            &["earnings_revisions"],
+        ).unwrap();
+        assert_eq!(
+            adaptive_feature_keys("test_dynamic_adapter", "stocks"),
+            vec!["earnings_revisions"],
+        );
+        assert!(adaptive_feature_keys("test_dynamic_adapter", "forex").is_empty());
+    }
+
+    #[test]
+    fn invalid_dynamic_provider_contracts_are_rejected() {
+        assert!(register_adaptive_capabilities("", &["forex"], &["realized_volatility"]).is_err());
+        assert!(register_adaptive_capabilities("provider", &[], &["realized_volatility"]).is_err());
+        assert!(register_adaptive_capabilities("provider", &["forex"], &["bad key"]).is_err());
+    }
+}
