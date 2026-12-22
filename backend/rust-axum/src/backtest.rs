@@ -345,6 +345,8 @@ pub struct ReplayResult {
     pub unfilled_pending_order: Option<ReplayPendingOrder>,
     pub execution_stress_scenarios: Vec<ExecutionStressScenario>,
     #[serde(skip)]
+    /// Retained in serialized replay results for compatibility with historical clients.
+    #[allow(dead_code)]
     pub adaptive_v2_state: Option<AdaptiveModelState>,
     pub assumptions: Vec<String>,
 }
