@@ -1743,30 +1743,24 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     let account_id = submission.order.account_id.trim();
-    // Re-check the user's current purpose-specific selection at the final
-    // dispatch boundary. A stale scanner lease must not preserve an account
-    // that the user has since deselected in Trading Settings.
+    // Re-check the dedicated live_trading selection at the final dispatch
+    // boundary. Trading preferences and UI caches are not authorization sources.
     let selection_key = format!("{broker_id}:{account_id}");
-    let preferences = state.database.collection::<Document>("trading_preferences");
-    let saved_preferences = match preferences.find_one(doc! {"owner_uid": &owner_uid}, None).await {
-        Ok(Some(value)) => value,
-        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-            "error":"live trading has no persisted account selection",
-            "dispatch_started":false
-        }))).into_response(),
+    let selected_for_live_trading = match crate::broker_account_management::account_is_selected_for_purpose(
+        &state.database, &owner_uid, "live_trading", &broker_id, account_id
+    ).await {
+        Ok(selected) => selected,
         Err(error) => {
-            tracing::error!(error=%error, owner_uid=%owner_uid, "live account selection could not be revalidated");
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id, account_id, "live trading purpose selection could not be revalidated");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"live account selection could not be revalidated",
+                "error":"live trading account selection could not be revalidated",
                 "dispatch_started":false
             }))).into_response();
         }
     };
-    let selected_in_preferences = saved_preferences.get_array("selected_account_ids").ok()
-        .is_some_and(|values| values.iter().any(|value| value.as_str() == Some(selection_key.as_str())));
-    if !selected_in_preferences {
+    if !selected_for_live_trading {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-            "error":"broker account is no longer selected for live trading",
+            "error":"broker account is no longer selected for the live_trading purpose",
             "dispatch_started":false
         }))).into_response();
     }
