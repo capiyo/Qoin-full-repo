@@ -213,6 +213,27 @@ pub(crate) async fn dispatch_backtest_provider(
  let Some(registration)=find_backtest_handler(BACKTEST_HANDLER_REGISTRY,&provider_id)else{
   return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"historical provider has no registered replay handler","provider":provider_id}))).into_response()
  };
+ if descriptor(&provider_id).is_some_and(|item| item.historical_requires_account) {
+  let owner_uid = match crate::handlers::authenticated_owner_uid(&state, &headers).await {
+   Ok(uid) => uid,
+   Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required for this account-scoped historical source"}))).into_response(),
+  };
+  let Some(account_id) = input.get("account_id").and_then(serde_json::Value::as_str).map(str::trim).filter(|value| !value.is_empty()) else {
+   return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"account_id is required for this historical provider"}))).into_response()
+  };
+  match crate::broker_account_management::account_is_selected_for_purpose(
+   &state.database, &owner_uid, "backtest_data", &provider_id, account_id
+  ).await {
+   Ok(true) => {},
+   Ok(false) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+    "error":"Select this verified provider account for the backtest_data purpose before using it."
+   }))).into_response(),
+   Err(error) => {
+    tracing::error!(error=%error, owner_uid=%owner_uid, provider=%provider_id, account_id, "backtest data account selection lookup failed");
+    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest data account selection could not be verified"}))).into_response()
+   }
+  }
+ }
  (registration.handler)(state,headers,input).await
 }
 
