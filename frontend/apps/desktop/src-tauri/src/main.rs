@@ -29,7 +29,13 @@ struct GoogleTokenResponse {
 /// Runs the installed-app OAuth authorization-code flow. The browser is external to
 /// the WebView; PKCE and a one-time state value bind the callback to this invocation.
 #[tauri::command]
-fn google_oauth_sign_in(client_id: String) -> Result<String, String> {
+async fn google_oauth_sign_in(client_id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || google_oauth_sign_in_blocking(client_id))
+        .await
+        .map_err(|error| format!("Google sign-in task failed: {error}"))?
+}
+
+fn google_oauth_sign_in_blocking(client_id: String) -> Result<String, String> {
     if client_id.trim().is_empty() || !client_id.ends_with(".apps.googleusercontent.com") {
         return Err("Configure VITE_GOOGLE_DESKTOP_CLIENT_ID with a Google OAuth Desktop client ID.".into());
     }
