@@ -2080,6 +2080,7 @@ export default function App() {
               <button type="button" className="broker-select" onClick={() => setExpandedHeaderBrokerId(null)}>Close</button>
             </div>
             <BrokerCredentialConnect compact initialProviderId={expandedHeaderBrokerId} onConnected={() => {
+              setExpandedHeaderBrokerId(null);
               void getQoinBrokerAccounts().then(result => setHeaderBrokerAccounts(result.items)).catch(() => undefined);
             }} />
           </div> : null}
