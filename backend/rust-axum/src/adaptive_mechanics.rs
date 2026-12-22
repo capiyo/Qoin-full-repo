@@ -1968,6 +1968,8 @@ mod tests {
         learner.record_directional_decision(
             &schema, &snapshot, &decision, "edge-test", 100.0, ADAPTIVE_WINDOW_DURATION_MS,
         ).unwrap();
+        assert_eq!(learner.pending_directional_outcomes[0].edge_id.as_deref(), Some("edge-test"));
+        assert_eq!(learner.pending_directional_outcomes[0].decision_action, decision.action.to_ascii_lowercase());
         assert_eq!(learner.mature_directional_outcomes(
             &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS - 1, 101.0,
         ).unwrap(), 0);
