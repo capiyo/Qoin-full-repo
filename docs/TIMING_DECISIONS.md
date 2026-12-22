@@ -618,3 +618,80 @@ The user explicitly directed: “Stop deleting modules: no more dead-code remova
 - `2809f99f1c0e5f41a978923f10c95242dd535e20` restored legacy request/query model types removed in `ff4375d30d0ad3bdd3c67f0fe606ef18cf6972b7`, preserving the subsequent test-only allocation import fix `a2516170ddce777cafdcbbc107b497cfa832a31d`.
 
 No tests were deleted or loosened in these restoration commits. No trading thresholds, risk gates, order authorization, sizing, or reconciliation semantics were changed. The earlier compiler log does not show unresolved references to the three retired modules `backtest_jobs.rs`, `market_vector_api.rs`, or `v2_relationships.rs`; they remain retired pending evidence of a current caller. Do not infer that the current Clippy failure is resolved until the new Actions runs finish.
+
+
+## Current master CI triage and dead-code audit — 22 December 2026
+
+### Seven engine failures and subsequent verification
+
+The seven exact failures from engine run `50883087069` remain listed above with their complete test names, assertion/error lines and test-vs-code decisions. The newer engine run `50891692765` completed with success, so those seven are no longer observed failing on that run's source revision. This is not a current-head pass claim: the current-head engine run `51003382763` was queued when last queried.
+
+The React Native Android run `50891692827` completed with success on its source revision after the Expo SDK 51 workflow version checks were corrected. The corrected Gradle/Kotlin checks have not yet been verified on the current source head.
+
+### Newer completed Rust workspace failure: transient source configuration
+
+Run `51001670537`, job `157456011047`, source `efaf75f2e05c09000f5199ce7b8` (full SHA `efaf75f2e05c09000f5199ce5`), completed with compilation failure. Exact diagnostics:
+
+- `error[E0432]: unresolved import crate::broker_allocation` at `backend/rust-axum/src/broker_allocation_policy.rs:13:12`; compiler notes the module was configured out at `main.rs:69` by `#[cfg(test)]`.
+- `error[E0432]: unresolved import crate::models::BrokerOrderSubmission` at `backend/rust-axum/src/live_execution.rs:24:42`.
+- `error[E0433]: cannot find market_data_backfill in the crate root` at `providers/binance_usdm/historical_stream.rs:329:27, 332:16`, `providers/binance_spot/historical_stream.rs:93:27, 96:16`, and `providers/binance_coinm/historical_stream.rs:415:27, 418:16`; compiler notes the module was configured out at `main.rs:74`.
+- `error[E0433]: cannot find execution_accounting in the crate root` at `live_execution.rs:1420:86` and `1429:94`; compiler notes the module was configured out at `main.rs:50`.
+- `error[E0425]: cannot find type BrokerOrderSubmission in this scope` at `handlers/mod.rs:2144:17`, `2820:37`, and `3303:59`; `error[E0422]: cannot find struct, variant or union type BrokerOrderSubmission` at `scanner_worker.rs:891:30`.
+- `error[E0433]: cannot find module or crate market_data_health in this scope` at `handlers/mod.rs:5786:49` and `5788:20`.
+- Terminal: `error: could not compile qoin-flow-engine (bin "qoin-flow-engine") due to 16 previous errors`; `##[error]Process completed with exit code 101.`
+
+These were caused by a temporary source cleanup that gated production modules and removed the live submission DTO. They are not current-source errors: production declarations for `broker_allocation_policy`, `market_data_backfill`, `execution_accounting`, and `market_data_health` are present on current master; `BrokerOrderSubmission` is restored; the allocator import is test-only because its equal-share planner is test-only. Do not repeat the gating/removal.
+
+### CI-only Clippy backlog and fixes applied since run 51000952026
+
+Run `51000952026` on `ad8cce90de58d1482c9ad5863cee488d9a8fb839` failed Clippy with exact terminal lines:
+
+- `error: could not compile qoin-flow-engine (bin "qoin-flow-engine") due to 143 previous errors`
+- `error: could not compile qoin-flow-engine (bin "qoin-flow-engine" test) due to 63 previous errors`
+- `##[error]Process completed with exit code 101.`
+
+The Rust tests did not run on that job. The source diagnostics have since been addressed without changing trading thresholds, sizing, authorization, protective orders, idempotency or reconciliation semantics:
+
+- Legacy adaptive replay helpers are `#[cfg(test)]`; live `update_adaptive_state_memory` remains production code.
+- The uncalled fold-inference model/helpers are test-only; production bootstrap execution metrics remain available to diagnostics.
+- Legacy replay-only functions in `backtest.rs` and `backtest_execution.rs` are test-only; provider execution simulator entry points remain available.
+- Legacy edge decision trace/diagnostic records and `decide` helper are test-only; production `EdgeStrategy` remains in the engine.
+- Unused equal-share allocation-planner types/helpers in `broker_allocation_policy.rs` are test-only; owner-wide aggregate risk validation remains production code and is called by live dispatch.
+- Coin-M signing/endpoint selection helpers are test-only; the USD-M wallet parser remains production code.
+- Retired raw-backfill request/funding/open-interest parser types and helpers are test-only; aggregate-trade parsing and validation used by provider historical streams remain production code.
+- Unconnected execution-journal append/rebuild helpers are test-only; live close-settlement accounting remains production code.
+- The unused health classifier/quality formatter are test-only; production freshness constants and health/quality call sites remain.
+- The unused `fold_payload_metrics` helper was removed because it had no callers; the mounted walk-forward and fee-sensitivity handlers remain.
+- The unconstructed `Preview` and `Deprecated` algorithm statuses were removed; the catalogue currently emits only `Active` and `Disabled`.
+- The serialized `ReplayResult.adaptive_v2_state` field is retained with a field-level allow and compatibility comment because it remains part of historical replay JSON.
+- The unused request/query DTOs were restored after the temporary cleanup; the `models` module has a specific allow comment documenting staged timing/replay contracts and compatibility fields.
+
+### Dead-code allow audit since c0720c9d
+
+The blanket module-level annotations on production modules were removed from `main.rs`. The following modules have concrete production callers and no longer carry a module-level dead-code allow: `adaptive_learning`, `algorithm_catalogue`, `edge_strategy`, `backtest`, `backtest_execution`, `backtest_validation`, `research_statistics`, `execution_accounting`, `binance_futures_rest`, `broker_allocation_policy`, `market_data_quality`, `market_data_backfill`, `market_data_health`, and `payments`. The walk-forward endpoints implemented in `backtest_validation.rs` are mounted at `POST /internal/backtest/walk-forward` and `GET /internal/backtest/walk-forward/:run_id`; this closes the route gap identified by the backtest ledger.
+
+Test-only modules are explicitly gated with `#[cfg(test)]` and do not need a production module-level allow: `algorithm_entitlements`, `order_safety`, `broker_mock`, `broker_allocation`, `binance_coinm_contract`, and `binance_usdm_contract`. The edge-strategy test records, allocation planner helpers, provider parser fixtures, execution-journal helper tests, and replay-only functions are likewise test-only rather than suppressed in production.
+
+Five module-level allows remain in `main.rs`, each with an explicit staged-purpose comment:
+1. `set_ledger`: retained for Step 6 causal edge-outcome persistence; it is not yet called from live ingestion.
+2. `broker_adapter_skeleton`: fail-closed, non-registered provider placeholders retained so unsupported providers cannot be mistaken for ready integrations; compiled for tests only.
+3. `broker_fanout`: parent/child lifecycle and recovery model retained for the ordered live fan-out reconciliation work; compiled for tests only.
+4. `v2_evaluation`: research-only cross-instrument evaluation model reserved for Step 13; no order authority; compiled for tests only.
+5. `models`: staged timing/replay request DTOs and persisted-response compatibility fields retained for the ordered Steps 6–16.
+
+Two additional field/helper-level allows remain with comments:
+- `handlers/mod.rs::persist_set_ledger_records`: Step 6 causal edge-label persistence hook; it must not be called until label availability timestamps are enforced.
+- `backtest.rs::ReplayResult.adaptive_v2_state`: serialized replay response compatibility field retained for historical clients.
+
+The remaining allows are not used to conceal a current live-path test failure. No blanket crate-level dead-code suppression was added. The previous generic “staged subsystem retained” comments were replaced by module-specific reasons. The current Rust workspace run must confirm that the test-only annotations and staged allows are sufficient; no CI pass is claimed until Actions reports success.
+
+### Endpoint and persistence decisions
+
+- `backtest_validation::run_walk_forward` and `get_walk_forward_status` were implemented but absent from the Axum router despite the backtest ledger's walk-forward entry. Both routes are now mounted, with owner-scoped job persistence using the `backtest_jobs` collection and unique `owner_uid/run_id/kind` index.
+- `BrokerOrderSubmission` remains in `models/mod.rs`; it is required by `live_execution`, `handlers` and `scanner_worker`.
+- `market_data_backfill`, `market_data_health`, and `execution_accounting` remain production modules because current provider/live handlers call into them. Only unreferenced helper items were moved to tests.
+- `set_ledger` and its persistence hook remain staged for Step 6 rather than being deleted or called prematurely.
+
+### Current verification state
+
+At the time of this record, current-head runs for source `1db64d890799156ad451896139b978c372114f8c` were queued/pending, and source commits after it had not yet produced a completed current-head result. The latest known current-head Rust workspace job was queued; no tests or Clippy checks are claimed to pass. The seven engine tests are verified successful only by run `50891692765` on its source revision. Step 6 remains blocked until the latest master Actions are green.

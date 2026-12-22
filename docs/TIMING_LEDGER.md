@@ -60,3 +60,16 @@ Actions for source-fix commit `2809f99f1c0e5f41a978923f10c95242dd535e20` were fr
 The 24-hour state-paced checkpoint expiry was already removed in gap-closing commits `b5c40370d5530c94be5e24b9eb95cfdd10006da8` and `7cf81ed1b4892001eb53f5a144deceeb324135c9`. Its regression tests still need review/update after CI stabilization; do not repeat the implementation or mark Step 4/Step 6 complete on source inspection alone.
 
 **Step 6 remains the first unchecked step and has not started.** The immediate stop point is waiting for the queued Actions on `2809f99f`. Do not claim Clippy or tests pass until the corresponding Actions conclusions are successful. No local builds, tests, lint, formatting, or typechecks were run. After current-head CI completes, inspect all failed jobs/logs, update the exact diagnostics in `TIMING_DECISIONS.md`, and only then begin Step 6. Each timing step still requires a code commit followed by a separate ledger commit with CI proof.
+
+
+## Latest CI / source audit stop point — 22 December 2026
+
+Current source HEAD inspected: `ddf7e827937b13650efff462438526fd3efaf3fe`. Steps 1–5 remain checked as previously recorded. Step 6 is still the first unchecked step and has not started. No local build, test, lint, format or typecheck was run.
+
+The seven engine failures from run `50883087069` are already individually recorded in `TIMING_DECISIONS.md`; the newer engine run `50891692765` completed successfully on its own source revision. That does not establish current-head CI green. The Android baseline run `50891692827` also completed successfully on its own source revision.
+
+The latest completed Rust workspace failure inspected is run `51001670537` on transient source `efaf75f2e05c09000f5199ce0b9b2f48830e13e5`. It failed compilation with 16 unresolved-import/type errors after production modules and the broker submission DTO were temporarily gated or removed. The source was restored in `4f2adfb0511927af1c2a3eb0e7825d815cbf3a43`, `b6da79ddbf903a6c4b0aa3089f2bfad34f9f277f`, and `2809f99f1c0e5f41a978923f10c95242dd535e20`. Exact errors and locations are recorded in `TIMING_DECISIONS.md`.
+
+The most recent Clippy failure inspected remains run `51000952026` on source `ad8cce90de58d1482c9ad5863cee488d9a8fb839`: 143 production-target and 63 test-target dead-code diagnostics; the Rust test step was skipped. Since then, item-level test-only annotations were reapplied to unused legacy helpers while preserving their tests, production modules were kept available to their actual callers, and the broad module-level suppressions were removed except for five explicitly justified staged modules. Fresh current-head Actions are queued; no new pass is claimed.
+
+Current-head queued runs observed before this ledger update: Rust workspace `51003382852`, engine checks `51003382763`, Axum-Drogon integration `51003382836`, live workspace `51003382773`, React Native `51003382726`, vector quality `51003382796`, container `51003382930`, broker integration `51003382720`, production smoke `51003382727`, retired references `51003382752`. These runs target source `1db64d890799156ad451896139b978c372114f8c`; later source commits must be checked separately. Step 6 remains blocked until the newest master CI is green or only exact, recorded, unfixable failures remain.
