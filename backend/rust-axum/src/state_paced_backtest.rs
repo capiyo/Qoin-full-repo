@@ -863,7 +863,14 @@ pub(crate) fn build_market_profile_snapshot(
                 // Provenance is feature-specific: a trade-derived flow value
                 // cannot be mistaken for a book, funding, or open-interest feed.
                 source: available.then(|| {
-                    format!("provider_adapter:{}:{}:{}", event.venue, event.symbol, variable.key)
+                    if variable.key == "liquidity_spread" {
+                        format!("provider_adapter:{}:{}:spread_bps", event.venue, event.symbol)
+                    } else {
+                        format!(
+                            "state_paced_rolling:{}:{}:{}",
+                            event.venue, event.symbol, variable.key,
+                        )
+                    }
                 }),
                 event_time_ms: observed_at_ms,
                 available_at_ms,
@@ -929,7 +936,11 @@ fn adaptive_schema_for_profile(
     let capabilities = selected.iter().map(|item| ProviderVariableCapability {
         key: item.key.to_owned(),
         label: item.label.to_owned(),
-        source: format!("provider_adapter:{venue_id}:{symbol}:{}", item.key),
+        source: if item.key == "liquidity_spread" {
+            format!("provider_adapter:{venue_id}:{symbol}:spread_bps")
+        } else {
+            format!("state_paced_rolling:{venue_id}:{symbol}:{}", item.key)
+        },
         prior_directional_weight: item.directional_weight,
         enabled: true,
     }).collect::<Vec<_>>();
@@ -2827,12 +2838,20 @@ mod tests {
             for variable in &schema.variables {
                 assert_eq!(
                     variable.source,
-                    format!(
-                        "provider_adapter:{}:{}:{}",
-                        schema.venue_id,
-                        schema.instrument_id.rsplit(':').next().unwrap_or_default(),
-                        variable.key,
-                    ),
+                    if variable.key == "liquidity_spread" {
+                        format!(
+                            "provider_adapter:{}:{}:spread_bps",
+                            schema.venue_id,
+                            schema.instrument_id.rsplit(':').next().unwrap_or_default(),
+                        )
+                    } else {
+                        format!(
+                            "state_paced_rolling:{}:{}:{}",
+                            schema.venue_id,
+                            schema.instrument_id.rsplit(':').next().unwrap_or_default(),
+                            variable.key,
+                        )
+                    },
                 );
             }
         }
