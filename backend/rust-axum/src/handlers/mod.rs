@@ -4845,7 +4845,12 @@ pub(crate) async fn ingest(
                                                                                 ).await {
                                                                                     tracing::error!(error=%error, edge_id=%previous_edge_id,
                                                                                         "superseded edge invalidation persistence failed");
-                                                                                    market_mechanics_action = Some("WAIT".to_owned());
+                                                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                        "error":"superseded edge invalidation persistence failed",
+                                                                                        "event_persisted":false,
+                                                                                        "decision_generated":false,
+                                                                                        "retryable":true
+                                                                                    })));
                                                                                 }
                                                                             }
                                                                             for transition in &edge_state.transitions {
@@ -4874,7 +4879,12 @@ pub(crate) async fn ingest(
                                                                                 ).await {
                                                                                     tracing::error!(error=%error, edge_id=%edge_state.edge_id,
                                                                                         "edge lifecycle transition persistence failed");
-                                                                                    market_mechanics_action = Some("WAIT".to_owned());
+                                                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                        "error":"edge lifecycle transition persistence failed",
+                                                                                        "event_persisted":false,
+                                                                                        "decision_generated":false,
+                                                                                        "retryable":true
+                                                                                    })));
                                                                                 }
                                                                             }
                                                                         }
@@ -4915,7 +4925,12 @@ pub(crate) async fn ingest(
                                                                         if let Err(error) = observation_persisted {
                                                                             tracing::error!(error=%error, edge_id=%edge_state.edge_id,
                                                                                 "edge lifecycle observation persistence failed");
-                                                                            market_mechanics_action = Some("WAIT".to_owned());
+                                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                "error":"edge lifecycle observation persistence failed",
+                                                                                "event_persisted":false,
+                                                                                "decision_generated":false,
+                                                                                "retryable":true
+                                                                            })));
                                                                         }
                                                                         if let Some(previous) = previous_edge.as_ref().filter(|previous|
                                                             previous.schema_fingerprint == schema.schema_fingerprint
