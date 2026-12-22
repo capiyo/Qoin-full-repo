@@ -383,6 +383,8 @@ pub struct AdaptiveRelationshipState {
     #[serde(default)]
     pub directional_weight_observations: Vec<u64>,
     #[serde(default)]
+    pub directional_outcomes_matured: u64,
+    #[serde(default)]
     pub pending_directional_outcomes: Vec<PendingDirectionalOutcome>,
     #[serde(default)]
     pub last_directional_label_at_ms: Option<i64>,
@@ -412,6 +414,7 @@ impl AdaptiveRelationshipState {
             observations: 0,
             directional_weights: schema.variables.iter().map(|item| item.prior_directional_weight).collect(),
             directional_weight_observations: vec![0; n],
+            directional_outcomes_matured: 0,
             pending_directional_outcomes: Vec::new(),
             last_directional_label_at_ms: None,
             pair_means_left: vec![0.0; n * n],
@@ -583,6 +586,7 @@ impl AdaptiveRelationshipState {
         }
         self.pending_directional_outcomes = remaining;
         if matured > 0 {
+            self.directional_outcomes_matured = self.directional_outcomes_matured.saturating_add(matured);
             self.last_directional_label_at_ms = Some(available_at_ms);
         }
         Ok(matured)
@@ -752,7 +756,7 @@ impl AdaptiveRelationshipState {
             || state.directional_weights.len() != n
             || state.directional_weight_observations.len() != n
             || state.directional_weights.iter().any(|weight| !weight.is_finite() || weight.abs() > 1.0)
-            || state.directional_weight_observations.iter().any(|count| *count > state.observations.saturating_add(calibration.completed_edges).saturating_add(1_000_000))
+            || state.directional_weight_observations.iter().any(|count| *count > state.directional_outcomes_matured)
             || state.pending_directional_outcomes.len() > 512
             || state.pending_directional_outcomes.iter().any(|sample| {
                 sample.decision_id.trim().is_empty() || sample.decision_ts_ms <= 0
