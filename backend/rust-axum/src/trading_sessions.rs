@@ -226,6 +226,11 @@ pub(crate) async fn start(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if found != accounts.len() as u64 { return Err(StatusCode::FORBIDDEN); }
 
+    let owner_controls: mongodb::Collection<Document> = state.database.collection("owner_trading_controls");
+    if owner_controls.find_one(doc! { "owner_uid": &uid, "enabled": false }, None).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.is_some() {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let now = chrono::Utc::now().timestamp_millis();
     let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
     let existing = controls.find_one(doc! { "owner_uid": &uid }, None).await
