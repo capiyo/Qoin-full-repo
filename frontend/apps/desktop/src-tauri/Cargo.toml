@@ -10,6 +10,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+base64 = "0.22"
+open = "5"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+ureq = { version = "2.12", features = ["json"] }
+url = "2"
 qoin-vector-motion = { path = "../../../../backend/rust-axum/crates/qoin-vector-motion" }
 
 [features]
