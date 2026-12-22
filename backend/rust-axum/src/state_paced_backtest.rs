@@ -2866,6 +2866,52 @@ mod tests {
     }
 
     #[test]
+    fn runtime_provider_registration_drives_an_eight_factor_live_schema() {
+        let provider = "dynamic-schema-test-provider";
+        let features = [
+            "order_flow_imbalance",
+            "liquidity_spread",
+            "realized_volatility",
+            "rate_differential",
+            "macro_divergence",
+            "session_momentum",
+            "currency_risk_pressure",
+            "equity_order_flow",
+        ];
+        crate::providers::register_adaptive_capabilities(
+            provider,
+            &["forex"],
+            &features,
+        ).unwrap();
+        let schema = adaptive_schema_for_profile(
+            qoin_vector_engine::MarketProfile::Forex,
+            "fixture:EURUSD",
+            provider,
+            "EURUSD",
+        ).unwrap();
+        assert_eq!(schema.variables.len(), 8);
+
+        let event = synthetic_fixture_events(
+            "EURUSD", provider, ADAPTIVE_WINDOW_DURATION_MS, 1, 2,
+        ).into_iter().next().unwrap();
+        let snapshot = build_market_profile_snapshot(
+            &event, &SymbolState::default(),
+            qoin_vector_engine::MarketProfile::Forex,
+            "fixture:EURUSD", provider,
+        ).unwrap();
+        assert_eq!(snapshot.variables.len(), 8);
+        let decision = evaluate_market_profile_state(
+            &event, &SymbolState::default(),
+            qoin_vector_engine::MarketProfile::Forex,
+            "fixture:EURUSD", provider,
+        ).unwrap();
+        assert_eq!(decision.feature_names.len(), 8);
+        assert_eq!(decision.attention.len(), 8);
+        assert!(decision.attention.iter().all(|row| row.len() == 8));
+        assert_eq!(decision.decision, "WAIT");
+    }
+
+    #[test]
     fn adaptive_schema_dimensions_follow_the_market_and_available_adapter_features() {
         let forex = adaptive_schema_for_profile(
             qoin_vector_engine::MarketProfile::Forex,
