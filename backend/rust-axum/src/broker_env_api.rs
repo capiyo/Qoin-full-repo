@@ -461,8 +461,6 @@ pub(super) async fn get_broker_quote(
                     "state_paced_ingested":false
                 })));
             }
-            let symbol_leaf = instrument_id.rsplit(':').next().unwrap_or(instrument_id)
-                .trim().to_ascii_uppercase();
             let symbol = crate::live_execution::canonical_symbol(instrument_id);
             let bid = match quote.bid.to_string().parse::<f64>() {
                 Ok(value) if value.is_finite() && value > 0.0 => value,
