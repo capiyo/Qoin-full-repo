@@ -2271,7 +2271,7 @@ export type StartQoinTradingSessionInput = {
 };
 
 export async function getQoinTradingSessions(): Promise<QoinTradingSessionsResponse> {
-  return request<QoinTradingSessionsResponse>("/trading/sessions");
+  return request<QoinTradingSessionsResponse>("/trading/sessions", undefined, true);
 }
 
 export async function startQoinTradingSession(
