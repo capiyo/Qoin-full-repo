@@ -14,20 +14,17 @@ pub mod exness;
 pub mod binance_spot;
 pub mod binance_coinm;
 
-/// Features verified from the canonical event fields emitted by each implemented
-/// historical adapter. A provider is not granted a feature because its market
-/// class could theoretically use it. Unknown providers fail closed.
+/// Query the selected provider adapter for the feature contract it can actually
+/// emit. Instrument schemas are built from this response at runtime; the market
+/// profile only supplies labels and research priors.
 pub fn adaptive_feature_keys(provider_id: &str, market_type: &str) -> &'static [&'static str] {
     match (provider_id, market_type) {
-        ("exness", "forex") => &["liquidity_spread", "realized_volatility"],
-        ("alpaca", "stocks") => &["realized_volatility"],
-        ("binance_usdm", "derivatives") | ("binance_coinm", "derivatives") => &[
-            "open_interest_change",
-            "funding_pressure",
-            "derivative_order_flow",
-        ],
-        // Synthetic fixtures explicitly declare the full profile; they are
-        // never accepted as production provider capabilities.
+        ("exness", "forex") => exness::adaptive_feature_keys(),
+        ("alpaca", "stocks") => alpaca::adaptive_feature_keys(),
+        ("binance_usdm", "derivatives") => binance_usdm::adaptive_feature_keys(),
+        ("binance_coinm", "derivatives") => binance_coinm::adaptive_feature_keys(),
+        ("binance_spot", "crypto_spot") => binance_spot::adaptive_feature_keys(),
+        // Synthetic fixtures are explicitly isolated from provider-backed execution.
         ("synthetic_fixture", _) | ("fixture", _) | ("test-venue", _) => &[
             "order_flow_imbalance", "liquidity_spread", "realized_volatility",
             "rate_differential", "macro_divergence", "session_momentum",
