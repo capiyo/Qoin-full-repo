@@ -54,7 +54,7 @@ fn gates() -> &'static HashMap<&'static str, ProviderGate> {
 // every Qoin API replica. Expired leases are reclaimable; completion is fenced by owner.
 async fn acquire_shared_provider_gate(db:&Database,provider:&str,interval_ms:i64)->Result<String,String>{
     let now=chrono::Utc::now().timestamp_millis();
-    let owner=format!("{}:{}:{}",std::process::id(),now,uuid::Uuid::new_v4());
+    let owner=format!("{}:{}:{}",std::process::id(),now,rand::random::<u64>());
     let gates=db.collection::<Document>("global_provider_catalogue_gates");
     let result=gates.find_one_and_update(
         doc!{"_id":provider,"circuit_open_until_ms":{"$lte":now},
