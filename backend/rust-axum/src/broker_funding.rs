@@ -72,9 +72,22 @@ pub(crate) async fn create(
         "broker_id": &request.broker_id,
         "account_id": &request.account_id,
         "oauth_authorized": true,
-        "account_type": "live"
+        "account_type": "live",
+        "status": "active",
+        "trading_enabled": true
     }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::FORBIDDEN)?;
+
+    // Enforce globally unique broker-account ownership before creating a
+    // funding intent. Duplicated or ambiguous mappings must fail closed.
+    let owners = state.broker_accounts.count_documents(doc! {
+        "broker_id": &request.broker_id,
+        "account_id": &request.account_id,
+        "status": "active"
+    }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if owners != 1 {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let intents = state.database.collection::<Document>("broker_funding_transfers");
     if let Some(existing) = intents.find_one(doc! {"owner_uid": &uid, "idempotency_key": key}, None)
