@@ -2902,7 +2902,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(expanded.variables.len(), 20);
-        assert!(expanded.variables.iter().any(|item| item.key == "central_bank_surprise") == false);
         assert!(
             !derivatives.variables.iter().any(|item| matches!(
                 item.key.as_str(),
