@@ -144,7 +144,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       .then((result) => {
         if (!active) return;
         const liveAccounts = result.items.filter((item) =>
-          item.account_type === "live" && item.status === "active"
+          item.account_type === "live" && item.status === "active" && item.account_verified === true
         );
         setAccounts(liveAccounts);
         const firstLive = liveAccounts[0];
