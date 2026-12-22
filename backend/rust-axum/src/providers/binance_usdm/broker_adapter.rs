@@ -1509,5 +1509,11 @@ mod tests {
         assert_eq!(spec.minimum_quantity, Decimal::new(1, 3));
         assert_eq!(spec.minimum_notional, Some(Decimal::from(5)));
         assert_eq!(spec.settlement_currency, "USDT");
+        assert_eq!(spec.asset_class, AssetClass::Derivative);
+        let terms = spec.derivative_definition.as_ref().expect("perpetual contract terms");
+        assert_eq!(terms.market_class, crate::market_instrument::MarketClass::PerpetualSwap);
+        assert_eq!(terms.funding_interval_ms, Some(28_800_000));
+        assert_eq!(terms.margin_currency.as_deref(), Some("USDT"));
+        assert!(!terms.inverse);
     }
 }
