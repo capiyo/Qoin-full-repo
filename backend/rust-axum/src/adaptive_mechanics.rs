@@ -548,6 +548,7 @@ impl AdaptiveRelationshipState {
             || decision.attended_features.len() != schema.variables.len()
             || decision.attended_features.iter().any(|value| !value.is_finite() || value.abs() > 3.0)
             || edge_id.trim().is_empty()
+            || !matches!(decision.action.to_ascii_lowercase().as_str(), "buy" | "sell" | "neutral")
             || self.last_window_end_ms.is_some_and(|last| snapshot.event_time_cutoff_ms <= last)
             || self.pending_directional_outcomes.last().is_some_and(|sample|
                 snapshot.event_time_cutoff_ms <= sample.decision_ts_ms)
@@ -627,6 +628,8 @@ impl AdaptiveRelationshipState {
             || self.pending_directional_outcomes.iter().any(|sample| {
                 sample.decision_id.trim().is_empty()
                     || sample.edge_id.as_ref().is_some_and(|edge_id| edge_id.trim().is_empty())
+                    || (!sample.decision_action.is_empty()
+                        && !matches!(sample.decision_action.as_str(), "buy" | "sell" | "neutral"))
                     || sample.decision_ts_ms <= 0
                     || sample.label_due_at_ms <= sample.decision_ts_ms
                     || !sample.reference_price.is_finite()
@@ -1032,7 +1035,11 @@ impl AdaptiveRelationshipState {
             || state.directional_weight_observations.iter().any(|count| *count > state.directional_outcomes_matured)
             || state.pending_directional_outcomes.len() > 512
             || state.pending_directional_outcomes.iter().any(|sample| {
-                sample.decision_id.trim().is_empty() || sample.decision_ts_ms <= 0
+                sample.decision_id.trim().is_empty()
+                    || sample.edge_id.as_ref().is_some_and(|edge_id| edge_id.trim().is_empty())
+                    || (!sample.decision_action.is_empty()
+                        && !matches!(sample.decision_action.as_str(), "buy" | "sell" | "neutral"))
+                    || sample.decision_ts_ms <= 0
                     || sample.label_due_at_ms <= sample.decision_ts_ms
                     || !sample.reference_price.is_finite() || sample.reference_price <= 0.0
                     || !sample.round_trip_cost_bps.is_finite() || sample.round_trip_cost_bps < 0.0
@@ -2069,6 +2076,9 @@ mod tests {
         let decision = evaluate_adaptive_snapshot(
             &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
         ).unwrap();
+        assert!(learner.record_directional_decision(
+            &schema, &snapshot, &decision, "", 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+        ).is_err());
         learner.record_directional_decision(
             &schema, &snapshot, &decision, "edge-test", 100.0, ADAPTIVE_WINDOW_DURATION_MS,
         ).unwrap();
