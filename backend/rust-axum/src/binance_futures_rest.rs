@@ -4,7 +4,9 @@
 //! This module centralizes per-user credential resolution, timestamped HMAC signing,
 //! and fail-closed response handling. It never falls back to deployment credentials.
 
+#[cfg(test)]
 use hmac::{Hmac, Mac};
+#[cfg(test)]
 use sha2::Sha256;
 use serde_json::Value;
 use mongodb::Database;
