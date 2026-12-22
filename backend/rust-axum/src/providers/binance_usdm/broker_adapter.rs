@@ -1365,6 +1365,7 @@ mod tests {
             (200, String::new(), exchange_info()),
             // The official fundingInfo endpoint returns an array, including for default cadence.
             (200, String::new(), "[]".into()),
+            (200, String::new(), "{}".into()),
             (200, String::new(), r#"{"leverage":1}"#.into()),
             (200, String::new(), r#"{"dualSidePosition":false}"#.into()),
         ]

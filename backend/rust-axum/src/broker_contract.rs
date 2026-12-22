@@ -1863,7 +1863,7 @@ mod tests {
         let order = NormalizedOrder {
             client_order_id: "expired-future-order".into(), account_id: "acct".into(),
             instrument_id: spec.instrument_id.clone(), side: OrderSide::Buy,
-            order_type: OrderType::Market, quantity: Decimal::ONE, limit_price: None,
+            order_type: OrderType::Market, quantity: d("0.01"), limit_price: None,
             stop_price: None, time_in_force: None, reduce_only: false,
         };
         let result = validate_portfolio_order(&PortfolioRiskPolicy::default(), &account, &spec, &order,
