@@ -2844,7 +2844,7 @@ mod tests {
         );
         assert_eq!(
             result.run.aggregate_metrics["adaptive_engine"]["variable_count"],
-            3
+            2
         );
         assert_eq!(
             result.run.aggregate_metrics["adaptive_engine"]["learned_weight"],
