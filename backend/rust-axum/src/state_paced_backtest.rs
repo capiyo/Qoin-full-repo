@@ -962,11 +962,6 @@ fn adaptive_profile_definitions(
         .into_iter()
         .filter(|definition| provider_keys.iter().any(|key| key == definition.key))
         .collect::<Vec<_>>();
-    if definitions.is_empty() {
-        return Err(format!(
-            "provider {venue_id} declares no supported adaptive variables for {market_type}"
-        ));
-    }
     if definitions.len() > crate::adaptive_mechanics::MAX_ADAPTIVE_VARIABLES {
         return Err("provider adaptive variable contract exceeds the engine limit".to_owned());
     }
