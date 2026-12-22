@@ -48,7 +48,7 @@ fn google_oauth_sign_in_blocking(client_id: String, client_secret: String) -> Re
     listener.set_nonblocking(true)
         .map_err(|error| format!("Could not configure the OAuth callback: {error}"))?;
     let port = listener.local_addr().map_err(|error| error.to_string())?.port();
-    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+    let redirect_uri = format!("http://127.0.0.1:{port}");
 
     let mut verifier_bytes = [0u8; 32];
     let mut state_bytes = [0u8; 32];
@@ -162,7 +162,7 @@ fn read_callback_request(mut stream: TcpStream) -> Result<Option<String>, String
             break;
         }
     }
-    if !target.starts_with("/callback?") {
+    if !target.starts_with("/?") && target != "/" {
         return Ok(None);
     }
     Ok(Some(target.to_string()))
