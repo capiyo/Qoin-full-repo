@@ -5,10 +5,11 @@
 //! this module turns every discovered definition into a durable manager/child hierarchy.
 use mongodb::{
     bson::{doc, Document},
-    options::{IndexOptions, UpdateOptions},
+    options::{FindOneAndUpdateOptions, IndexOptions, ReturnDocument, UpdateOptions},
     Database,
 };
 use std::{env, time::Duration};
+use futures_util::TryStreamExt;
 use sha2::Digest;
 
 const ROOT_ID: &str = "qoin-global-market-scanner-v1";
@@ -62,7 +63,7 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
     let now = chrono::Utc::now().timestamp_millis();
     scanners.update_one(doc!{"scanner_id":ROOT_ID}, doc!{"$setOnInsert":{
         "scanner_id":ROOT_ID,"parent_scanner_id":mongodb::bson::Bson::Null,
-        "node_type":"global_supervisor","market_category":"all","lifecycle":"SCANNING",
+        "node_type":"global_supervisor","market_category":"all","lifecycle":"DISCOVERING",
         "desired_state":"running","created_at_ms":now,"config_version":CONFIG_VERSION
     }}, UpdateOptions::builder().upsert(true).build()).await?;
     let managers = [MarketManager::Forex,MarketManager::Stocks,MarketManager::Derivatives,MarketManager::Other];
@@ -110,12 +111,121 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
     Ok((seen,created))
 }
 
+
+async fn claim_child(db: &Database, worker_id: &str, now_ms: i64) -> mongodb::error::Result<Option<Document>> {
+    db.collection::<Document>("global_market_scanners").find_one_and_update(
+        doc! { "node_type":"instrument_scanner", "desired_state":"running",
+            "$or":[
+                {"lifecycle":"QUEUED"},
+                {"lifecycle":"RUNNING","lease_expires_at_ms":{"$lte":now_ms}},
+                {"lifecycle":"LEASED","lease_expires_at_ms":{"$lte":now_ms}}
+            ]},
+        doc! { "$set":{"lifecycle":"RUNNING","lease_owner":worker_id,
+            "lease_expires_at_ms":now_ms+lease_ms(),"heartbeat_at_ms":now_ms,
+            "worker_assignment":worker_id},
+            "$inc":{"generation":1_i64,"restart_count":1_i64}},
+        FindOneAndUpdateOptions::builder().sort(doc!{"priority":-1,"created_at_ms":1})
+            .return_document(ReturnDocument::After).build()
+    ).await
+}
+
+async fn heartbeat(db:&Database,id:&str,owner:&str,generation:i64,now:i64)
+    -> mongodb::error::Result<bool> {
+    let r=db.collection::<Document>("global_market_scanners").update_one(
+        doc!{"scanner_id":id,"lease_owner":owner,"generation":generation,
+            "lifecycle":"RUNNING","lease_expires_at_ms":{"$gt":now}},
+        doc!{"$set":{"heartbeat_at_ms":now,"lease_expires_at_ms":now+lease_ms()}},None
+    ).await?;
+    Ok(r.matched_count==1)
+}
+
+async fn scan_child(db:&Database, child:&Document, owner:&str, generation:i64)
+    -> mongodb::error::Result<bool> {
+    let id=child.get_str("scanner_id").unwrap_or_default();
+    let venue=child.get_str("venue_id").unwrap_or_default();
+    let symbol=child.get_str("native_symbol").unwrap_or_default();
+    let now=chrono::Utc::now().timestamp_millis();
+    if id.is_empty() || venue.is_empty() || symbol.is_empty() { return Ok(false); }
+    if !heartbeat(db,id,owner,generation,now).await? { return Ok(false); }
+    let event=db.collection::<Document>("market_events").find_one(
+        doc!{"venue":venue,"symbol":symbol},
+        Some(mongodb::options::FindOneOptions::builder().sort(doc!{"ts_ms":-1})
+            .projection(doc!{"event_id":1,"ts_ms":1,"event_type":1,"price":1,"bid":1,"ask":1}).build())
+    ).await?;
+    let signal=db.collection::<Document>("market_signal_snapshots").find_one(
+        doc!{"venue_id":venue,"native_symbol":symbol},
+        Some(mongodb::options::FindOneOptions::builder().sort(doc!{"event_ts_ms":-1})
+            .projection(doc!{"decision":1,"event_ts_ms":1,"strategy_version":1,"confidence":1,"signal_id":1}).build())
+    ).await?;
+    let event_id=event.as_ref().and_then(|v|v.get_str("event_id").ok()).unwrap_or_default();
+    let event_ts=event.as_ref().and_then(|v|v.get_i64("ts_ms").ok()).unwrap_or_default();
+    let signal_ts=signal.as_ref().and_then(|v|v.get_i64("event_ts_ms").ok()).unwrap_or_default();
+    let decision=signal.as_ref().and_then(|v|v.get_str("decision").ok()).unwrap_or("NEUTRAL");
+    let current=chrono::Utc::now().timestamp_millis();
+    let r=db.collection::<Document>("global_market_scanners").update_one(
+        doc!{"scanner_id":id,"lease_owner":owner,"generation":generation,
+            "lifecycle":"RUNNING","lease_expires_at_ms":{"$gt":current}},
+        doc!{"$set":{
+            "last_scan_at_ms":current,"last_event_id":event_id,"last_event_ts_ms":event_ts,
+            "latest_signal_ts_ms":signal_ts,"latest_signal_decision":decision,
+            "latest_signal_snapshot":signal.unwrap_or_else(||doc!{}),
+            "last_scan_status":if event_ts>0 {"market_data_observed"} else {"awaiting_market_data"},
+            "lease_expires_at_ms":current+lease_ms()
+        },"$inc":{"scan_count":1_i64}},None
+    ).await?;
+    Ok(r.matched_count==1)
+}
+
+async fn child_worker(db:Database,owner:String) {
+    loop {
+        match claim_child(&db,&owner,chrono::Utc::now().timestamp_millis()).await {
+            Ok(Some(child))=>{
+                let id=child.get_str("scanner_id").unwrap_or_default().to_owned();
+                let generation=child.get_i64("generation").unwrap_or_default();
+                match scan_child(&db,&child,&owner,generation).await {
+                    Ok(true)=>{
+                        let _=db.collection::<Document>("global_market_scanners").update_one(
+                            doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation,"lifecycle":"RUNNING"},
+                            doc!{"$set":{"lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
+                                "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
+                                "last_successful_scan_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+                    }
+                    Ok(false)=>{},
+                    Err(error)=>{
+                        tracing::warn!(%error,scanner_id=%id,"global child scan failed");
+                        let _=db.collection::<Document>("global_market_scanners").update_one(
+                            doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation},
+                            doc!{"$set":{"lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
+                                "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
+                                "last_error":error.to_string(),"last_error_at_ms":chrono::Utc::now().timestamp_millis()},
+                                "$inc":{"failure_count":1_i64}},None).await;
+                    }
+                }
+            }
+            Ok(None)=>tokio::time::sleep(Duration::from_millis(750)).await,
+            Err(error)=>{tracing::warn!(%error,worker_id=%owner,"global scanner claim failed");tokio::time::sleep(Duration::from_secs(2)).await;}
+        }
+    }
+}
+
+async fn run_child_workers(db:Database) {
+    for slot in 0..global_concurrency() {
+        let worker_db=db.clone();
+        let owner=format!("qoin-global-{}-{slot}",std::process::id());
+        tokio::spawn(child_worker(worker_db,owner));
+    }
+}
+
 /// Starts the global supervisor. Discovery is durable and continues with no users or clients.
 pub(crate) fn start(db: Database) {
     tokio::spawn(async move {
-        if let Err(error)=ensure_indexes(&db).await {
-            tracing::error!(%error,"global scanner indexes unavailable; supervisor will retry");
+        loop {
+            match ensure_indexes(&db).await {
+                Ok(())=>break,
+                Err(error)=>{tracing::error!(%error,"global scanner indexes unavailable; retrying");tokio::time::sleep(Duration::from_secs(5)).await;}
+            }
         }
+        run_child_workers(db.clone()).await;
         let interval = env::var("QOIN_GLOBAL_SCANNER_DISCOVERY_INTERVAL_SECS").ok()
             .and_then(|v|v.parse::<u64>().ok()).unwrap_or(60).clamp(5,3600);
         loop {
