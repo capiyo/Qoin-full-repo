@@ -325,7 +325,9 @@ async fn load_owner_portfolio_snapshot(
         doc! {
             "owner_uid": owner_uid,
             "account_type": "live",
-            "status": "active"
+            "status": "active",
+            "account_verified": true,
+            "provider_account_healthy": true
         },
         None,
     ).await.map_err(|error| format!("live broker account inventory unavailable: {error}"))?;
@@ -572,7 +574,7 @@ pub(crate) async fn get_live_positions(
     }
     match state.broker_accounts.find_one(doc! {
         "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-        "account_type":"live","status":"active"
+        "account_type":"live","status":"active","account_verified":true,"provider_account_healthy":true
     },None).await {
         Ok(Some(_)) => {},
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped to this user"}))).into_response(),
