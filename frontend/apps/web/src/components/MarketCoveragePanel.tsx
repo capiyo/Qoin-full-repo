@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getQoinBrokerCatalogue, type QoinBrokerCatalogue, type QoinMarketClass } from "@qoin/core";
+import { getQoinBrokerCatalogue, getQoinGlobalScannerStatus, type QoinBrokerCatalogue, type QoinMarketClass, type QoinGlobalScannerStatus } from "@qoin/core";
 import "./MarketCoveragePanel.css";
 
 const MARKET_LABELS: Record<QoinMarketClass, string> = {
@@ -33,15 +33,24 @@ const COVERAGE_KEY: Record<QoinMarketClass, string> = {
 export default function MarketCoveragePanel() {
   const [catalogue, setCatalogue] = useState<QoinBrokerCatalogue | null>(null);
   const [error, setError] = useState("");
+  const [scanner, setScanner] = useState<QoinGlobalScannerStatus | null>(null);
+  const [scannerError, setScannerError] = useState("");
 
   useEffect(() => {
     let active = true;
+    const refresh = () => {
+      getQoinGlobalScannerStatus()
+        .then(value => { if (active) { setScanner(value); setScannerError(""); } })
+        .catch(reason => { if (active) setScannerError(reason instanceof Error ? reason.message : "Global scanner status unavailable."); });
+    };
     getQoinBrokerCatalogue()
       .then(value => { if (active) setCatalogue(value); })
       .catch(reason => {
         if (active) setError(reason instanceof Error ? reason.message : "Market coverage could not be loaded.");
       });
-    return () => { active = false; };
+    refresh();
+    const timer = window.setInterval(refresh, 15000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
 
   return <section className="qoin-market-coverage" aria-label="Qoin multi-market coverage">
@@ -55,6 +64,20 @@ export default function MarketCoveragePanel() {
     </header>
     {error ? <p className="qoin-market-coverage-message">{error}</p> : null}
     {!catalogue && !error ? <p className="qoin-market-coverage-message">Loading market coverage…</p> : null}
+    <section className="qoin-global-scanner-status" aria-label="Global scanner live status">
+      <div className="qoin-market-coverage-item-top">
+        <strong>Global scanner · provider-independent</strong>
+        <span className={scanner ? "has-adapter" : "no-adapter"}>{scanner?.status ?? "Status unavailable"}</span>
+      </div>
+      {scanner ? <div className="qoin-market-coverage-grid">
+        <article className="qoin-market-coverage-item"><strong>{scanner.instruments_registered.toLocaleString()}</strong><p>Registered instruments</p></article>
+        <article className="qoin-market-coverage-item"><strong>{scanner.running.toLocaleString()} / {scanner.workers_configured.toLocaleString()}</strong><p>Running / configured workers</p></article>
+        <article className="qoin-market-coverage-item"><strong>{scanner.with_any_historical_market_data.toLocaleString()}</strong><p>Instruments with observed market data</p></article>
+        <article className="qoin-market-coverage-item"><strong>{(scanner.coverage_ratio * 100).toFixed(1)}%</strong><p>Observed-data ratio · not provider-universe completeness</p></article>
+      </div> : null}
+      {scannerError ? <p className="qoin-market-coverage-message">{scannerError}</p> : null}
+      {scanner ? <small>Queue {scanner.queued} · failures {scanner.with_failures} · expired leases {scanner.expired_leases} · refreshed {new Date(scanner.observed_at_ms).toLocaleTimeString()}</small> : null}
+    </section>
     {catalogue ? <>
       <div className="qoin-market-coverage-grid">
         {catalogue.market_classes.map(marketClass => {
