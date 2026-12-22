@@ -2747,14 +2747,14 @@ mod tests {
         .unwrap();
         let derivatives = adaptive_schema_for_profile(
             qoin_vector_engine::MarketProfile::Derivatives,
-            "future:ES",
-            "cme",
-            "ES",
+            "future:BTCUSDT",
+            "binance_usdm",
+            "BTCUSDT",
         )
         .unwrap();
-        assert_eq!(forex.variables.len(), 3);
-        assert_eq!(stocks.variables.len(), 3);
-        assert_eq!(derivatives.variables.len(), 4);
+        assert_eq!(forex.variables.len(), 2);
+        assert_eq!(stocks.variables.len(), 1);
+        assert_eq!(derivatives.variables.len(), 3);
         assert_ne!(
             forex
                 .variables
@@ -2772,7 +2772,7 @@ mod tests {
                 assert_eq!(
                     variable.source,
                     format!(
-                        "state_paced_rolling:{}:{}:{}",
+                        "provider_adapter:{}:{}:{}",
                         schema.venue_id,
                         schema.instrument_id.rsplit(':').next().unwrap_or_default(),
                         variable.key,
