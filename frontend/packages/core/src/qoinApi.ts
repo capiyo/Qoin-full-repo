@@ -576,7 +576,9 @@ export type QoinGlobalScannerStatus = {
   service: string; root_id: string; status: string; managers: number; workers_configured: number;
   lease_ms: number; scan_interval_ms: number; instruments_registered: number; queued: number;
   running: number; with_failures: number; expired_leases: number;
-  with_any_historical_market_data: number; coverage_ratio: number; observed_at_ms: number;
+  with_any_historical_market_data: number; with_fresh_market_data: number;
+  with_stale_or_invalid_market_data: number; market_event_freshness_limit_ms: number;
+  coverage_ratio: number; observed_at_ms: number;
 };
 /** Global, account-independent scanner telemetry. Read-only; never starts user execution. */
 export function getQoinGlobalScannerStatus(): Promise<QoinGlobalScannerStatus> {
