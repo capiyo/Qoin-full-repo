@@ -700,6 +700,11 @@ int main() {
         else proxyPostJson(req, std::move(cb), "/broker-withdrawals/intents");
     }, {drogon::Get, drogon::Post});
 
+    drogon::app().registerHandler("/api/v1/broker-accounts/discover", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyGet(req, std::move(cb), "/internal/broker-accounts/discover");
+    }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/broker-accounts", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/broker-accounts");
