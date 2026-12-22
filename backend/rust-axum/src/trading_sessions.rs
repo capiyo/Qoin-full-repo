@@ -17,7 +17,7 @@ const MAX_ACCOUNTS: usize = 50;
 pub(crate) struct StartSessionRequest {
     selected_broker_ids: Vec<String>,
     selected_instruments: Vec<String>,
-    selected_account_ids: Vec<String>,
+    selected_account_ids: Option<Vec<String>>,
     scanner_instrument_scope: Option<String>,
 }
 
@@ -139,9 +139,8 @@ pub(crate) async fn start(
     State(state): State<AppState>, headers: HeaderMap, Json(input): Json<StartSessionRequest>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let uid = owner(&state, &headers).await?;
-    let brokers = normalized_unique(&input.selected_broker_ids, MAX_BROKERS, false)?;
+    let mut brokers = normalized_unique(&input.selected_broker_ids, MAX_BROKERS, false)?;
     let instruments = normalized_unique(&input.selected_instruments, MAX_INSTRUMENTS, true)?;
-    let accounts = normalize_account_keys(&input.selected_account_ids)?;
     let scope = input.scanner_instrument_scope.as_deref().unwrap_or("selected_only");
     if !matches!(scope, "selected_only" | "discover_more") { return Err(StatusCode::BAD_REQUEST); }
 
@@ -178,11 +177,23 @@ pub(crate) async fn start(
         .iter().filter_map(|value| value.as_document())
         .filter_map(|account| Some(format!("{}:{}", account.get_str("broker_id").ok()?, account.get_str("account_id").ok()?)))
         .collect::<Vec<_>>();
-    let mut requested_accounts = accounts.clone();
-    let mut saved_accounts = saved_accounts;
-    requested_accounts.sort();
-    saved_accounts.sort();
-    if requested_accounts != saved_accounts { return Err(StatusCode::CONFLICT); }
+    let accounts = normalize_account_keys(&saved_accounts)?;
+    if let Some(requested) = input.selected_account_ids.as_deref() {
+        if !requested.is_empty() {
+            let mut requested_accounts = normalize_account_keys(requested)?;
+            let mut authoritative_accounts = accounts.clone();
+            requested_accounts.sort();
+            authoritative_accounts.sort();
+            if requested_accounts != authoritative_accounts { return Err(StatusCode::CONFLICT); }
+        }
+    }
+    for key in &accounts {
+        if let Some((broker_id, _)) = key.split_once(':') {
+            if !brokers.iter().any(|selected| selected == broker_id) {
+                brokers.push(broker_id.to_owned());
+            }
+        }
+    }
 
     // Validate every selected account against this authenticated owner before
     // changing the durable desired state. Never trust a client-supplied owner ID.
