@@ -40,7 +40,8 @@ const FOREX_CURRENCY_CODES = new Set([
 
 function classifyInstrument(rawSymbol: string): QoinInstrument["asset_class"] | null {
   const symbol = rawSymbol.trim().toUpperCase();
-  if (/^(BTC|ETH|SOL|XRP|LTC|ADA|DOGE|BCH|DOT|AVAX)/.test(symbol) || /^[A-Z0-9]{5,20}USDT$/.test(symbol)) return "Crypto";
+  if (/^(BTC|ETH|SOL|XRP|LTC|ADA|DOGE|BCH|DOT|AVAX|BNB|LINK|UNI|TRX|TON|MATIC|SHIB)/.test(symbol)
+      || /^[A-Z0-9]{3,20}(USDT|USDC|BUSD|USD)$/.test(symbol)) return "Crypto";
   if (/^(XAU|XAG|USOIL|UKOIL|XNG|XPT|XPD|NATGAS|WTI|BRENT)/.test(symbol)) return "Commodities";
   if (/^(US30|US500|SPX500|NAS100|USTEC|DE30|GER40|UK100|JP225|AUS200|EU50|FR40|HK50|CH20|ES35)/.test(symbol)) return "Indices";
   if (/^[A-Z]{6}$/.test(symbol) &&
