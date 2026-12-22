@@ -1692,6 +1692,7 @@ mod tests {
                     ("feature_0", base),
                     ("feature_1", base * 0.7 + independent * 0.05),
                     ("feature_2", base * 0.4 + independent * 0.08),
+                    ("feature_3", 0.2),
                 ].into_iter().map(|(key, value)| AdaptiveVariableObservation {
                     key: key.into(), value: Some(value), quality: 1.0,
                     source: format!("adapter:{key}"), event_time_ms: cutoff - 1_000,
@@ -1714,7 +1715,7 @@ mod tests {
         ).unwrap();
         assert_eq!(decision.feature_names.len(), 7);
         assert_eq!(decision.coverage, 1.0);
-        assert_eq!(decision.availability.iter().filter(|available| **available).count(), 3);
+        assert_eq!(decision.availability.iter().filter(|available| **available).count(), 4);
     }
 
     #[test]
