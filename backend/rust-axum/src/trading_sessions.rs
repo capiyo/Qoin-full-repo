@@ -59,6 +59,25 @@ fn normalized_unique(values: &[String], maximum: usize, uppercase: bool) -> Resu
     Ok(output)
 }
 
+fn normalize_account_keys(values: &[String]) -> Result<Vec<String>, StatusCode> {
+    if values.is_empty() || values.len() > MAX_ACCOUNTS { return Err(StatusCode::BAD_REQUEST); }
+    let mut seen = HashSet::new();
+    let mut output = Vec::with_capacity(values.len());
+    for value in values {
+        let (broker, account) = value.trim().split_once(':').ok_or(StatusCode::BAD_REQUEST)?;
+        let broker = broker.trim().to_ascii_lowercase();
+        let account = account.trim();
+        if broker.is_empty() || account.is_empty() || broker.len() > 64 || account.len() > 128
+            || account.chars().any(char::is_control) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        let key = format!("{broker}:{account}");
+        if !seen.insert(key.clone()) { return Err(StatusCode::BAD_REQUEST); }
+        output.push(key);
+    }
+    Ok(output)
+}
+
 pub(crate) async fn initialize(state: &AppState) -> Result<(), StatusCode> {
     let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
     controls.create_index(
@@ -104,7 +123,7 @@ pub(crate) async fn start(
     let uid = owner(&state, &headers).await?;
     let brokers = normalized_unique(&input.selected_broker_ids, MAX_BROKERS, false)?;
     let instruments = normalized_unique(&input.selected_instruments, MAX_INSTRUMENTS, true)?;
-    let accounts = normalized_unique(&input.selected_account_ids, MAX_ACCOUNTS, false)?;
+    let accounts = normalize_account_keys(&input.selected_account_ids)?;
     let scope = input.scanner_instrument_scope.as_deref().unwrap_or("selected_only");
     if !matches!(scope, "selected_only" | "discover_more") { return Err(StatusCode::BAD_REQUEST); }
 
@@ -266,5 +285,7 @@ mod tests {
         assert!(normalized_unique(&["EURUSD".into(), "eurusd".into()], 10, false).is_err());
         assert!(normalized_unique(&["EURUSD\n".into()], 10, true).is_err());
         assert_eq!(normalized_unique(&[" eurusd ".into()], 10, true).unwrap(), vec!["EURUSD"]);
+        assert_eq!(super::normalize_account_keys(&["Broker-A:AccountABC".into()]).unwrap(), vec!["broker-a:AccountABC"]);
+        assert!(super::normalize_account_keys(&["broker-a:AccountABC".into(), "BROKER-A:AccountABC".into()]).is_err());
     }
 }
