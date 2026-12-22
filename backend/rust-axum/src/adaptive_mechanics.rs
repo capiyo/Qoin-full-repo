@@ -405,6 +405,10 @@ pub struct PendingDirectionalOutcome {
     pub reference_price: f64,
     pub round_trip_cost_bps: f64,
     pub feature_values: Vec<Option<f64>>,
+    /// Per-coordinate source quality at decision time, aligned to the discovered schema.
+    /// Empty only for legacy checkpoints predating explicit quality provenance.
+    #[serde(default)]
+    pub feature_qualities: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -581,6 +585,12 @@ impl AdaptiveRelationshipState {
         if !round_trip_cost_bps.is_finite() {
             return Err("directional decision transaction-cost estimate overflowed");
         }
+        let feature_qualities = schema.variables.iter().map(|definition| {
+            snapshot.variables.iter().find(|item| item.key == definition.key)
+                .filter(|item| item.value.is_some())
+                .map(|item| item.quality.clamp(0.0, 1.0))
+                .unwrap_or(0.0)
+        }).collect::<Vec<_>>();
         let decision_id = format!("{}:{}", self.schema_fingerprint, snapshot.event_time_cutoff_ms);
         self.pending_directional_outcomes.push(PendingDirectionalOutcome {
             decision_id,
@@ -591,6 +601,7 @@ impl AdaptiveRelationshipState {
             reference_price,
             round_trip_cost_bps,
             feature_values: features,
+            feature_qualities,
         });
         // Bound memory without silently discarding immature labels: reject
         // additional samples while the queue is full.
@@ -638,6 +649,8 @@ impl AdaptiveRelationshipState {
                     || sample.round_trip_cost_bps < 0.0
                     || sample.feature_values.len() != n
                     || sample.feature_values.iter().flatten().any(|value| !value.is_finite() || value.abs() > 3.0)
+                    || (!sample.feature_qualities.is_empty() && sample.feature_qualities.len() != n)
+                    || sample.feature_qualities.iter().any(|quality| !quality.is_finite() || !(0.0..=1.0).contains(quality))
             })
         {
             return Err("pending directional outcome queue is corrupt");
@@ -963,6 +976,13 @@ impl AdaptiveRelationshipState {
                 let feature_values = new_to_old.iter().map(|old_index| {
                     (*old_index).and_then(|index| sample.feature_values[index])
                 }).collect::<Vec<_>>();
+                let feature_qualities = if sample.feature_qualities.is_empty() {
+                    Vec::new()
+                } else {
+                    new_to_old.iter().map(|old_index| {
+                        old_index.map(|index| sample.feature_qualities[index]).unwrap_or(0.0)
+                    }).collect::<Vec<_>>()
+                };
                 if feature_values.iter().all(Option::is_none) {
                     return None;
                 }
@@ -975,6 +995,7 @@ impl AdaptiveRelationshipState {
                     reference_price: sample.reference_price,
                     round_trip_cost_bps: sample.round_trip_cost_bps,
                     feature_values,
+                    feature_qualities,
                 })
             })
             .collect();
@@ -1047,6 +1068,8 @@ impl AdaptiveRelationshipState {
                     || !sample.round_trip_cost_bps.is_finite() || sample.round_trip_cost_bps < 0.0
                     || sample.feature_values.len() != n
                     || sample.feature_values.iter().flatten().any(|value| !value.is_finite() || value.abs() > 3.0)
+                    || (!sample.feature_qualities.is_empty() && sample.feature_qualities.len() != n)
+                    || sample.feature_qualities.iter().any(|quality| !quality.is_finite() || !(0.0..=1.0).contains(quality))
             })
             || state.last_directional_label_at_ms.is_some_and(|value| value <= 0)
             || state.pair_means_left.len() != n*n || state.pair_means_right.len() != n*n
@@ -2061,6 +2084,7 @@ mod tests {
             reference_price: f64::NAN,
             round_trip_cost_bps: 0.0,
             feature_values: vec![Some(1.0); schema.variables.len()],
+            feature_qualities: vec![1.0; schema.variables.len()],
         });
         let before_weights = learner.directional_weights.clone();
         let before_queue = learner.pending_directional_outcomes.clone();
