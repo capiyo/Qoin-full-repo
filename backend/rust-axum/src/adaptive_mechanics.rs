@@ -398,6 +398,8 @@ pub struct PendingDirectionalOutcome {
     /// Optional only for checkpoints written before edge-linked labels existed.
     #[serde(default)]
     pub edge_id: Option<String>,
+    #[serde(default)]
+    pub decision_action: String,
     pub decision_ts_ms: i64,
     pub label_due_at_ms: i64,
     pub reference_price: f64,
@@ -582,6 +584,7 @@ impl AdaptiveRelationshipState {
         self.pending_directional_outcomes.push(PendingDirectionalOutcome {
             decision_id,
             edge_id: Some(edge_id.to_owned()),
+            decision_action: decision.action.to_ascii_lowercase(),
             decision_ts_ms: snapshot.event_time_cutoff_ms,
             label_due_at_ms: snapshot.event_time_cutoff_ms.saturating_add(horizon_ms),
             reference_price,
@@ -2041,6 +2044,7 @@ mod tests {
         learner.pending_directional_outcomes.push(PendingDirectionalOutcome {
             decision_id: "corrupt".into(),
             edge_id: Some("edge-test".into()),
+            decision_action: "buy".into(),
             decision_ts_ms: snapshot.event_time_cutoff_ms + 1,
             label_due_at_ms: snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS + 1,
             reference_price: f64::NAN,
