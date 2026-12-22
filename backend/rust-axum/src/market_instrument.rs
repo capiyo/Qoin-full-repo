@@ -64,7 +64,8 @@ pub struct InstrumentDefinition {
     pub base_currency: Option<String>,
     pub quote_currency: String,
     pub settlement_currency: String,
-    /// Number of underlying units represented by one native quantity unit.
+    /// Linear underlying units per native quantity unit; inverse face value conversion
+    /// is represented separately by contract_value.
     pub contract_multiplier: Decimal,
     pub tick_size: Decimal,
     pub quantity_step: Decimal,
@@ -193,6 +194,9 @@ impl InstrumentDefinition {
 
         match self.market_class {
             MarketClass::Option => {
+                if self.funding_interval_ms.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("funding_interval_ms"));
+                }
                 if self.underlying_instrument_id.is_none() {
                     return Err(InstrumentDefinitionError::MissingDerivativeField("underlying_instrument_id"));
                 }
@@ -219,6 +223,9 @@ impl InstrumentDefinition {
                 }
             }
             MarketClass::Future | MarketClass::Forward => {
+                if self.funding_interval_ms.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("funding_interval_ms"));
+                }
                 if self.exercise_style.is_some() {
                     return Err(InstrumentDefinitionError::UnexpectedDerivativeField("exercise_style"));
                 }
@@ -242,6 +249,9 @@ impl InstrumentDefinition {
                 }
             }
             MarketClass::PerpetualSwap => {
+                if self.exercise_style.is_some() || self.last_trade_ts_ms.is_some() || self.delivery_ts_ms.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("perpetual_expiry_or_exercise_terms"));
+                }
                 if self.funding_interval_ms.is_none_or(|interval| interval <= 0) {
                     return Err(InstrumentDefinitionError::MissingDerivativeField("funding_interval_ms"));
                 }
