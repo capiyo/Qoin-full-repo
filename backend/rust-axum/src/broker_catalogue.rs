@@ -143,6 +143,16 @@ pub fn catalogue() -> Value {
     })
 }
 
+fn annotate_runtime_adapter_status(item: &mut Value, registered: bool) {
+    item["adapter_registered"] = json!(registered);
+    // Registration proves only that a runtime adapter can be resolved. It does
+    // not certify account-scoped execution, native protection, idempotency,
+    // fills, cancellation or reconciliation. Keep it separate from readiness.
+    item["runtime_adapter_status"] = json!(
+        if registered { "registered_unverified" } else { "not_registered" }
+    );
+}
+
 pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
     let configured = state.broker_registry.configured_brokers().unwrap_or_default();
     let mut payload = catalogue();
@@ -152,15 +162,7 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
         for item in items {
             let Some(id) = item.get("id").and_then(Value::as_str).map(str::to_owned) else { continue; };
             let registered = configured_set.contains(&id.to_ascii_lowercase());
-            item["adapter_registered"] = json!(registered);
-            // Registration proves only that a runtime adapter can be resolved.
-            // It does not certify account-scoped execution, native protection,
-            // idempotency, fills, cancellation or reconciliation. Preserve the
-            // provider's declared capability status and expose registration as
-            // a separate dimension so clients cannot mistake it for readiness.
-            item["runtime_adapter_status"] = json!(
-                if registered { "registered_unverified" } else { "not_registered" }
-            );
+            annotate_runtime_adapter_status(item, registered);
         }
     }
     let release_approved = std::env::var("QOIN_LIVE_EXECUTION_APPROVED")
@@ -189,8 +191,7 @@ mod tests {
             "execution_ready":false,
             "adapter_registered":false
         });
-        item["adapter_registered"] = serde_json::json!(true);
-        item["runtime_adapter_status"] = serde_json::json!("registered_unverified");
+        annotate_runtime_adapter_status(&mut item, true);
         assert_eq!(item["execution_status"], "session_v3_adapter_available_execution_pending");
         assert_eq!(item["execution_ready"], false);
         assert_eq!(item["runtime_adapter_status"], "registered_unverified");
