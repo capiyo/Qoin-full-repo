@@ -4574,7 +4574,12 @@ pub(crate) async fn ingest(
                                                 // Mature prior decisions only after a later market price is observable.
                                                 // This occurs before evaluation so the current decision can use past labels,
                                                 // never its own future outcome.
-                                                if let Some(label_price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
+                                                let label_price = event.price.or_else(|| snapshot.last_price.filter(|price| {
+                                                    price.is_finite() && *price > 0.0
+                                                        && snapshot.last_price_ts_ms.is_some_and(|timestamp|
+                                                            timestamp <= event.ts_ms && event.ts_ms.saturating_sub(timestamp) <= 30_000)
+                                                }));
+                                                if let Some(label_price) = label_price {
                                                     if let Err(error) = learner.mature_directional_outcomes(
                                                         &schema, event.ts_ms, label_price,
                                                     ) {
@@ -4666,7 +4671,12 @@ pub(crate) async fn ingest(
                                                         market_mechanics_decision = Some(decision_payload);
                                                         // Save the evaluated feature vector for delayed forward-return supervision.
                                                         // The label becomes usable only after the five-minute horizon is observable.
-                                                        if let Some(reference_price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
+                                                        let reference_price = event.price.or_else(|| snapshot.last_price.filter(|price| {
+                                                            price.is_finite() && *price > 0.0
+                                                                && snapshot.last_price_ts_ms.is_some_and(|timestamp|
+                                                                    timestamp <= event.ts_ms && event.ts_ms.saturating_sub(timestamp) <= 30_000)
+                                                        }));
+                                                        if let Some(reference_price) = reference_price {
                                                             if let Err(error) = learner.record_directional_decision(
                                                                 &schema, &adaptive_snapshot, reference_price,
                                                                 crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS,
@@ -4998,6 +5008,7 @@ pub(crate) async fn ingest(
                                                                 "score", "feature_names", "feature_values", "availability",
                                                                 "coverage", "attention", "learned_relationships",
                                                                 "attended_features", "directional_contributions",
+                                                                "directional_weights", "directional_weight_observations",
                                                                 "reason", "schema_fingerprint", "temporal",
                                                                 "edge_lifecycle", "edge_execution_eligible",
                                                                 "evidence_readiness",
