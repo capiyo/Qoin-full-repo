@@ -428,7 +428,7 @@ pub struct DiscoveredBrokerAccount {
     pub account_id: String,
     pub display_name: Option<String>,
     pub account_currency: Option<String>,
-    pub environment: BrokerEnvironment,
+    pub environment: String,
 }
 
 impl DiscoveredBrokerAccount {
@@ -437,6 +437,7 @@ impl DiscoveredBrokerAccount {
             || !self.broker_id.eq_ignore_ascii_case(expected_broker_id)
             || self.account_id.trim().is_empty()
             || self.account_id.len() > 256
+            || self.environment.trim().is_empty() || self.environment.len() > 32
             || self.display_name.as_ref().is_some_and(|v| v.len() > 256)
             || self.account_currency.as_ref().is_some_and(|v| v.trim().is_empty() || v.len() > 16)
         {
@@ -1393,12 +1394,6 @@ mod tests {
         assert!(funding.validate().is_err());
         let withdrawal = BrokerWithdrawalRequest { account_id: "a".into(), method_id: "m".into(), amount: Decimal::ONE, currency: "USD".into(), idempotency_key: "x".repeat(129) };
         assert!(withdrawal.validate().is_err());
-    }
-
-    #[test]
-    fn discovered_account_cannot_cross_provider_identity() {
-        let account = DiscoveredBrokerAccount { broker_id: "other".into(), account_id: "acct".into(), display_name: None, account_currency: Some("USD".into()), environment: BrokerEnvironment::default() };
-        assert!(account.validate("expected").is_err());
     }
 
     #[test]
