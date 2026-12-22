@@ -1183,10 +1183,15 @@ fn decision_from_boundary(
                     && rolling_state.last_price_ts_ms.is_some_and(|timestamp|
                         timestamp <= event.ts_ms && event.ts_ms.saturating_sub(timestamp) <= 30_000)
             }));
-            if let Some(reference_price) = reference_price {
-                relationships.record_directional_decision(
-                    schema, &snapshot, reference_price, ADAPTIVE_WINDOW_DURATION_MS,
-                ).map_err(|error| format!("adaptive backtest decision sample failed: {error}"))?;
+            if decision.evidence_readiness.ready
+                && snapshot.spread_bps.is_some()
+                && snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
+            {
+                if let Some(reference_price) = reference_price {
+                    relationships.record_directional_decision(
+                        schema, &snapshot, reference_price, ADAPTIVE_WINDOW_DURATION_MS,
+                    ).map_err(|error| format!("adaptive backtest decision sample failed: {error}"))?;
+                }
             }
             // Decision first, observation second: a window can never train its own signal.
             // Empty windows remain neutral but do not advance the learner's history.
