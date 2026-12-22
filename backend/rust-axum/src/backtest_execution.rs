@@ -969,7 +969,7 @@ mod provider_execution_tests {
         let mut spec=instrument();
         spec.instrument_id="BTCUSD_PERP".into();
         spec.broker_symbol="BTCUSD_PERP".into();
-        spec.asset_class=AssetClass::Crypto;
+        spec.asset_class=AssetClass::Derivative;
         spec.base_currency=Some("BTC".into());
         spec.quote_currency="USD".into();
         spec.settlement_currency="BTC".into();
