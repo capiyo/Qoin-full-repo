@@ -272,7 +272,7 @@ async fn ingest_alpaca_snapshot(
     let mut latest=None;
     if let (Some(ts),Some(price),Some(size))=(trade_ts,trade_price,trade_size){
         let now=chrono::Utc::now().timestamp_millis();
-        if ts>0 && ts<=now.saturating_add(5_000) && now.saturating_sub(ts)<=max_market_event_age_ms()
+        if ts>0 && ts<=now && now.saturating_sub(ts)<=max_market_event_age_ms()
             && price.is_finite() && price>0.0 && size.is_finite() && size>0.0 {
             let event_id=format!("global_scan_alpaca_trade:{symbol}:{trade_id}");
             let event=crate::MarketEvent{
@@ -372,7 +372,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         let size=trade.get("qty").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
         let timestamp=trade.get("time").and_then(|value|value.as_i64()).unwrap_or_default();
         let buyer_is_maker=trade.get("isBuyerMaker").and_then(|value|value.as_bool()).unwrap_or(false);
-        if !trade_id.is_empty() && timestamp>0 && timestamp<=now.saturating_add(5_000)
+        if !trade_id.is_empty() && timestamp>0 && timestamp<=now
             && now.saturating_sub(timestamp)<=max_market_event_age_ms()
             && price.is_some_and(|value|value.is_finite() && value>0.0)
             && size.is_some_and(|value|value.is_finite() && value>0.0) {
@@ -401,7 +401,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
                     let timestamp=payload.get("time").and_then(|value|value.as_i64()).unwrap_or_default();
                     let mark=payload.get("markPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
                     let funding=payload.get("lastFundingRate").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
-                    if timestamp>0 && timestamp<=now.saturating_add(5_000)
+                    if timestamp>0 && timestamp<=now
                         && now.saturating_sub(timestamp)<=max_market_event_age_ms()
                         && mark.is_some_and(|value|value.is_finite() && value>0.0) {
                         events.push(crate::MarketEvent{
@@ -422,7 +422,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
                 if let Ok(payload)=response.json::<serde_json::Value>().await {
                     let timestamp=payload.get("time").and_then(|value|value.as_i64()).unwrap_or_default();
                     let interest=payload.get("openInterest").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
-                    if timestamp>0 && timestamp<=now.saturating_add(5_000)
+                    if timestamp>0 && timestamp<=now
                         && now.saturating_sub(timestamp)<=max_market_event_age_ms()
                         && interest.is_some_and(|value|value.is_finite() && value>0.0) {
                         events.push(crate::MarketEvent{
