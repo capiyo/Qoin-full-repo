@@ -6913,7 +6913,11 @@ fn canonical_definition_from_registry_item(
     let quote_currency = text("quote_currency")?.to_ascii_uppercase();
     let settlement_currency = text("settlement_currency").unwrap_or(&quote_currency).to_ascii_uppercase();
     let decimal = |key: &str| text(key).and_then(|value| Decimal::from_str(value).ok()).filter(|value| *value > Decimal::ZERO);
-    let contract_multiplier = decimal("contract_multiplier").unwrap_or(Decimal::ONE);
+    let contract_multiplier = if asset_class == "Derivatives" {
+        decimal("contract_multiplier")?
+    } else {
+        decimal("contract_multiplier").unwrap_or(Decimal::ONE)
+    };
     let (market_class, base_currency, underlying_instrument_id, expiry_ts_ms, strike_price, option_right, settlement_type) =
         match asset_class {
             "FX" => {
@@ -8731,6 +8735,16 @@ mod canonical_registry_mapping_tests {
         })).unwrap();
         assert_eq!(perpetual.market_class, MarketClass::PerpetualSwap);
         assert!(perpetual.validate().is_ok());
+        let mut missing_multiplier = serde_json::json!({
+            "asset_class":"Derivatives","symbol":"BTC/USDT PERP","engine_symbol":"BTCUSDT",
+            "venue_id":"binance_usdm","quote_currency":"USDT","base_currency":"BTC",
+            "settlement_currency":"USDT","margin_currency":"USDT","inverse":false,
+            "funding_interval_ms":28_800_000_i64,"contract_type":"PERPETUAL",
+            "tick_size":"0.1","quantity_step":"0.001"
+        });
+        assert!(canonical_definition_from_registry_item(&missing_multiplier).is_none());
+        missing_multiplier["contract_multiplier"] = serde_json::json!("1");
+        assert!(canonical_definition_from_registry_item(&missing_multiplier).is_some());
 
         let future = canonical_definition_from_registry_item(&serde_json::json!({
             "asset_class":"Derivatives","symbol":"BTC/USDT CURRENT_QUARTER","engine_symbol":"BTCUSDT_20261225",
