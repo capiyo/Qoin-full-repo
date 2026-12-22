@@ -2003,7 +2003,7 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
         .zip(adaptive_relationships.as_ref())
         .map(|(schema, learner)| {
             serde_json::json!({
-                "snapshot_version": 1,
+                "snapshot_version": 2,
                 "instrument_id": schema.instrument_id,
                 "venue_id": schema.venue_id,
                 "market_type": schema.market_type,
@@ -2011,6 +2011,10 @@ pub(crate) async fn run_state_paced_backtest<S: WindowSource>(
                 "variable_keys": learner.variable_keys,
                 "prior_directional_weights": schema.variables.iter()
                     .map(|item| item.prior_directional_weight).collect::<Vec<_>>(),
+                "directional_weights": learner.directional_weights,
+                "directional_weight_observations": learner.directional_weight_observations,
+                "directional_outcomes_matured": learner.directional_outcomes_matured,
+                "pending_directional_outcomes": learner.pending_directional_outcomes,
                 "observations": learner.observations,
                 "first_window_start_ms": learner.first_window_start_ms,
                 "last_window_end_ms": learner.last_window_end_ms,
