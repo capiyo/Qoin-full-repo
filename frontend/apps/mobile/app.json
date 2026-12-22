@@ -14,7 +14,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.futa.clasha"
+      "bundleIdentifier": "com.tech.funzy"
     },
     "android": {
       "package": "com.tech.Funzy",
