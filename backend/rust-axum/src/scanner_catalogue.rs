@@ -45,7 +45,7 @@ struct ProviderGate {
 struct CircuitState { failures: u32, open_until_ms: i64, last_request_ms: i64 }
 fn gates() -> &'static HashMap<&'static str, ProviderGate> {
     static GATES: OnceLock<HashMap<&'static str, ProviderGate>> = OnceLock::new();
-    GATES.get_or_init(|| ["binance_spot", "binance_usdm", "binance_coinm", "alpaca_stocks", "oanda_forex"].into_iter()
+    GATES.get_or_init(|| ["binance_spot", "binance_usdm", "binance_coinm", "binance_options", "alpaca_stocks", "oanda_forex"].into_iter()
         .map(|id| (id, ProviderGate { semaphore: Arc::new(Semaphore::new(1)), state: Arc::new(Mutex::new(CircuitState::default())) }))
         .collect())
 }
@@ -219,6 +219,35 @@ async fn reconcile_provider_generation(db:&Database, provider:&str, source:&str,
     Ok(())
 }
 
+
+/// Binance European options catalogue. The full native option identity and
+/// contract terms are retained; options are not flattened into spot symbols.
+async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<usize,String>{
+    let url="https://eapi.binance.com/eapi/v1/exchangeInfo";
+    let response=client.get(url).timeout(Duration::from_secs(20)).send().await.map_err(|e|e.to_string())?;
+    if !response.status().is_success(){return Err(format!("Binance options HTTP {}",response.status()));}
+    let payload=response.json::<serde_json::Value>().await.map_err(|e|e.to_string())?;
+    let symbols=payload.get("optionSymbols").and_then(|v|v.as_array()).ok_or_else(||"Binance options response missing optionSymbols".to_owned())?;
+    let now=chrono::Utc::now().timestamp_millis();let source="binance_eapi_exchange_info";let provider="binance_options";let mut count=0usize;
+    for item in symbols {
+        let Some(symbol)=item.get("symbol").and_then(|v|v.as_str()).filter(|v|!v.is_empty()) else {continue;};
+        let underlying=item.get("underlying").and_then(|v|v.as_str()).unwrap_or_default();
+        let quote=item.get("quoteAsset").and_then(|v|v.as_str()).unwrap_or("USDT");
+        let expiry=item.get("expiryDate").and_then(|v|v.as_i64()).unwrap_or(0);
+        let strike=item.get("strikePrice").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok()).filter(|v|v.is_finite());
+        let side=item.get("side").and_then(|v|v.as_str()).unwrap_or("UNKNOWN");
+        let id=format!("{}:{}",provider,symbol);
+        let mut extra=doc!{"underlying":underlying,"quote_currency":quote,"expiry_ts_ms":expiry,
+            "option_right":side,"catalogue_status":"TRADING"};
+        if let Some(value)=strike {extra.insert("strike_price",value);}
+        if let Some(value)=item.get("unit").and_then(|v|v.as_f64()).filter(|v|v.is_finite()) {extra.insert("contract_unit",value);}
+        persist_provider_instrument(db,provider,source,&id,symbol,symbol,"options","binance_options",now,extra).await?;
+        count+=1;
+    }
+    reconcile_provider_generation(db,provider,source,now,count).await?;
+    Ok(count)
+}
+
 /// Alpaca's authenticated Assets catalogue. Only tradable US-equity assets are
 /// counted; a missing key pair is reported as unavailable, never as zero coverage.
 async fn discover_alpaca_stocks(db:&Database, client:&reqwest::Client)->Result<usize,String>{
@@ -281,6 +310,7 @@ pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Re
     for provider in ["binance_spot", "binance_usdm", "binance_coinm"] {
         results.push((provider.to_owned(), discover_one(db, provider, &client).await));
     }
+    results.push(("binance_options".to_owned(), discover_binance_options(db,&client).await));
     results.push(("alpaca_stocks".to_owned(), discover_alpaca_stocks(db,&client).await));
     results.push(("oanda_forex".to_owned(), discover_oanda_forex(db,&client).await));
     results
