@@ -139,7 +139,7 @@ pub fn catalogue() -> Value {
         "live_execution_capability": true,
         "execution_enabled": false,
         "items": items,
-        "warning": "Qoin supports full-money live trading as a product capability. Runtime adapter registration, account eligibility, broker funding, risk approval and release controls determine whether a specific live route is available. Paper sessions are optional research tools."
+        "warning": "Qoin exposes live-trading workflows, but runtime adapter registration is not execution approval. No provider is live-eligible until account-scoped persistent conformance evidence, risk, funding and release controls have all passed. Unsupported provider operations remain unavailable. Paper sessions are optional research tools."
     })
 }
 
@@ -176,7 +176,7 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
     payload["live_execution_capability"] = json!(true);
     payload["execution_enabled"] = json!(execution_enabled);
     payload["warning"] = json!(
-        "Qoin supports full-money live trading as a product capability. Runtime adapter registration, account eligibility, broker funding, risk approval and release controls determine whether a specific live route is available. Paper sessions are optional research tools."
+        "Qoin exposes live-trading workflows, but runtime adapter registration is not execution approval. No provider is live-eligible until account-scoped persistent conformance evidence, risk, funding and release controls have all passed. Unsupported provider operations remain unavailable. Paper sessions are optional research tools."
     );
     Json(payload)
 }
