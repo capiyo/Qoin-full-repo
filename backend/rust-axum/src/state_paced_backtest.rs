@@ -2175,6 +2175,7 @@ pub(crate) fn synthetic_fixture_events(
             let ts_ms = window_start + 1_000 + index as i64 * spacing_ms;
             if index % 2 == 0 {
                 let mid = 100.0 + window as f64 * 0.01 + index as f64 * 0.001;
+                let spread = 0.01 + window as f64 * 0.0002 + (index % 6) as f64 * 0.0001;
                 events.push(MarketEvent {
                     event_id: format!("synthetic-book-{window}-{index}"),
                     venue: venue.to_owned(),
@@ -2184,8 +2185,8 @@ pub(crate) fn synthetic_fixture_events(
                     price: None,
                     size: None,
                     side: None,
-                    bid: Some(mid - 0.01),
-                    ask: Some(mid + 0.01),
+                    bid: Some(mid - spread),
+                    ask: Some(mid + spread),
                     bid_size: Some(3.0),
                     ask_size: Some(1.0),
                     funding_rate: None,
