@@ -526,7 +526,7 @@ impl AdaptiveRelationshipState {
             }
         }).collect::<Vec<_>>();
         if features.iter().all(Option::is_none)
-            || features.iter().flatten().any(|value| !value.is_finite() || value.abs() > 2.0)
+            || features.iter().flatten().any(|value| !value.is_finite() || value.abs() > 3.0)
         {
             return Err("directional decision has no valid observed attended features");
         }
@@ -781,7 +781,7 @@ impl AdaptiveRelationshipState {
                     || !sample.reference_price.is_finite() || sample.reference_price <= 0.0
                     || !sample.round_trip_cost_bps.is_finite() || sample.round_trip_cost_bps < 0.0
                     || sample.feature_values.len() != n
-                    || sample.feature_values.iter().flatten().any(|value| !value.is_finite() || value.abs() > 1.0)
+                    || sample.feature_values.iter().flatten().any(|value| !value.is_finite() || value.abs() > 3.0)
             })
             || state.last_directional_label_at_ms.is_some_and(|value| value <= 0)
             || state.pair_means_left.len() != n*n || state.pair_means_right.len() != n*n
