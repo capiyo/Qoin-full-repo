@@ -248,6 +248,35 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
         let instrument_id = format!("{}:{}", provider, item.symbol);
         let tick = parse_increment(&item.filters, "PRICE_FILTER", true).unwrap_or(0.0);
         let step = parse_increment(&item.filters, "LOT_SIZE", false).unwrap_or(0.0);
+        if provider=="binance_spot" {
+            if let (Some(tick_size),Some(quantity_step))=(
+                item.filters.iter().find(|filter|filter.filter_type=="PRICE_FILTER")
+                    .and_then(|filter|decimal_increment(filter.tick_size.as_deref())),
+                item.filters.iter().find(|filter|filter.filter_type=="LOT_SIZE")
+                    .and_then(|filter|decimal_increment(filter.step_size.as_deref()))
+            ) {
+                let definition=crate::market_instrument::InstrumentDefinition {
+                    instrument_id:instrument_id.clone(),
+                    market_class:crate::market_instrument::MarketClass::CryptoSpot,
+                    venue_id:provider.to_owned(),native_symbol:item.symbol.clone(),
+                    underlying_instrument_id:None,base_currency:Some(item.base_asset.clone()),
+                    quote_currency:item.quote_asset.clone(),settlement_currency:item.quote_asset.clone(),
+                    contract_multiplier:Decimal::ONE,tick_size,quantity_step,expiry_ts_ms:None,
+                    strike_price:None,option_right:None,settlement_type:None,exercise_style:None,
+                    margin_currency:None,inverse:false,contract_value:None,funding_interval_ms:None,
+                    last_trade_ts_ms:None,delivery_ts_ms:None,
+                };
+                let extra=doc!{
+                    "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
+                    "catalogue_generation":generation,"catalogue_seen_at_ms":now,
+                    "catalogue_status":"TRADING"
+                };
+                persist_canonical_instrument(db,provider,"provider_native_exchange_info",&item.symbol,
+                    definition,now,extra).await?;
+                count+=1;
+                continue;
+            }
+        }
         if perpetual {
             if let (Some(tick_size),Some(quantity_step))=(
                 item.filters.iter().find(|filter|filter.filter_type=="PRICE_FILTER")
