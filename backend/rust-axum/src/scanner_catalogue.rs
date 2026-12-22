@@ -42,7 +42,7 @@ struct ProviderGate {
     state: Arc<Mutex<CircuitState>>,
 }
 #[derive(Default)]
-struct CircuitState { failures: u32, open_until_ms: i64 }
+struct CircuitState { failures: u32, open_until_ms: i64, last_request_ms: i64 }
 fn gates() -> &'static HashMap<&'static str, ProviderGate> {
     static GATES: OnceLock<HashMap<&'static str, ProviderGate>> = OnceLock::new();
     GATES.get_or_init(|| ["binance_spot", "binance_usdm", "binance_coinm"].into_iter()
@@ -70,6 +70,9 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
         if state.open_until_ms > now { return Err(format!("circuit_open_until_ms={}", state.open_until_ms)); }
     }
     let _permit = gate.semaphore.acquire().await.map_err(|e| e.to_string())?;
+    let min_interval_ms = match provider { "binance_spot" => 1_100_i64, "binance_usdm" => 1_100_i64, "binance_coinm" => 1_100_i64, _ => 5_000_i64 };
+    let wait_ms = { let mut state = gate.state.lock().await; let current = chrono::Utc::now().timestamp_millis(); let wait = min_interval_ms.saturating_sub(current.saturating_sub(state.last_request_ms)); state.last_request_ms = current.saturating_add(wait); wait };
+    if wait_ms > 0 { tokio::time::sleep(Duration::from_millis(wait_ms as u64)).await; }
     let url = endpoint(provider).ok_or_else(|| "provider has no public catalogue adapter".to_owned())?;
     let result = async {
         let response = client.get(url).timeout(Duration::from_secs(15)).send().await.map_err(|e| e.to_string())?;
@@ -94,6 +97,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
         }
     };
     let collection = db.collection::<Document>("market_instrument_definitions");
+    let generation = chrono::Utc::now().timestamp_millis();
     let mut count = 0usize;
     for item in catalogue.symbols.into_iter().filter(|s| s.status == "TRADING") {
         if item.symbol.trim().is_empty() || item.base_asset.trim().is_empty() || item.quote_asset.trim().is_empty() { continue; }
@@ -113,14 +117,15 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                 "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
                 "delivery_date_ms":item.delivery_date,"catalogue_status":"TRADING",
                 "catalogue_source":"provider_native_exchange_info","catalogue_seen_at_ms":now,
-                "catalogue_generation":1_i64
+                "catalogue_generation":generation
             },"$setOnInsert":{"created_at_ms":now}},
             mongodb::options::UpdateOptions::builder().upsert(true).build()
         ).await.map_err(|e| e.to_string())?;
         if result.matched_count > 0 || result.upserted_id.is_some() { count += 1; }
     }
+    collection.update_many(doc!{"provider_id":provider,"catalogue_source":"provider_native_exchange_info","catalogue_seen_at_ms":{"$lt":generation},"catalogue_status":"TRADING"}, doc!{"$set":{"catalogue_status":"DELISTED","delisted_at_ms":generation,"catalogue_generation":generation}}, None).await.map_err(|e| e.to_string())?;
     db.collection::<Document>("global_market_discovery_runs").insert_one(doc!{
-        "provider_id":provider,"completed_at_ms":chrono::Utc::now().timestamp_millis(),
+        "provider_id":provider,"completed_at_ms":chrono::Utc::now().timestamp_millis(), "catalogue_generation":generation,
         "status":"success","instruments_returned":count,"catalogue_endpoint":url
     },None).await.map_err(|e|e.to_string())?;
     Ok(count)
