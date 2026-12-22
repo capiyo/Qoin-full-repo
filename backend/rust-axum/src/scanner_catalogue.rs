@@ -3,7 +3,8 @@
 //! Account-only providers are deliberately not guessed or marked as covered.
 use mongodb::{bson::{doc, Document}, Database};
 use serde::Deserialize;
-use std::{collections::HashMap, sync::{Arc, OnceLock}, time::Duration};
+use rust_decimal::Decimal;
+use std::{collections::HashMap, str::FromStr, sync::{Arc, OnceLock}, time::Duration};
 use tokio::sync::{Mutex, Semaphore};
 
 #[derive(Debug, Deserialize)]
@@ -229,6 +230,8 @@ struct AlpacaAsset {
     exchange: Option<String>,
     tradable: Option<bool>,
     fractionable: Option<bool>,
+    #[serde(default)] min_trade_increment: Option<String>,
+    #[serde(default)] price_increment: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 struct OandaInstrument {
@@ -241,6 +244,31 @@ struct OandaInstrument {
 }
 #[derive(Debug, Deserialize)]
 struct OandaCatalogue { instruments: Vec<OandaInstrument> }
+
+async fn persist_canonical_instrument(
+    db:&Database, provider:&str, source:&str, name:&str,
+    definition:crate::market_instrument::InstrumentDefinition, now:i64, extra:Document,
+)->Result<(),String>{
+    definition.validate().map_err(|error|format!("canonical provider instrument is invalid: {error}"))?;
+    let mut fields=mongodb::bson::to_document(&definition).map_err(|e|e.to_string())?;
+    fields.insert("provider_id",provider);
+    fields.insert("broker_id",provider);
+    fields.insert("display_name",name);
+    fields.insert("catalogue_status","TRADING");
+    fields.insert("catalogue_source",source);
+    fields.insert("catalogue_seen_at_ms",now);
+    for (key,value) in extra { fields.insert(key,value); }
+    db.collection::<Document>("market_instrument_definitions").update_one(
+        doc!{"provider_id":provider,"instrument_id":&definition.instrument_id},
+        doc!{"$set":fields,"$setOnInsert":{"created_at_ms":now}},
+        mongodb::options::UpdateOptions::builder().upsert(true).build()
+    ).await.map_err(|e|e.to_string())?;
+    Ok(())
+}
+
+fn decimal_increment(value:Option<&str>)->Option<Decimal>{
+    value.and_then(|raw|Decimal::from_str(raw).ok()).filter(|number|*number>Decimal::ZERO)
+}
 
 async fn persist_provider_instrument(db:&Database, provider:&str, source:&str, instrument:&str,
     symbol:&str, name:&str, market_class:&str, venue:&str, now:i64, extra:Document)
@@ -330,7 +358,24 @@ async fn discover_alpaca_stocks(db:&Database, client:&reqwest::Client)->Result<u
         let id=format!("alpaca:{}",asset.id);
         let extra=doc!{"provider_asset_id":asset.id,"exchange":&venue,
             "fractionable":asset.fractionable.unwrap_or(false),"catalogue_status":"TRADING"};
-        persist_provider_instrument(db,"alpaca",source,&id,&asset.symbol,&asset.name,"equity",&venue,now,extra).await?;
+        let tick=decimal_increment(asset.price_increment.as_deref());
+        let step=decimal_increment(asset.min_trade_increment.as_deref());
+        if let (Some(tick_size),Some(quantity_step))=(tick,step) {
+            let definition=crate::market_instrument::InstrumentDefinition {
+                instrument_id:id.clone(),market_class:crate::market_instrument::MarketClass::Equity,
+                venue_id:venue.clone(),native_symbol:asset.symbol.clone(),
+                underlying_instrument_id:None,base_currency:None,quote_currency:"USD".to_owned(),
+                settlement_currency:"USD".to_owned(),contract_multiplier:Decimal::ONE,
+                tick_size,quantity_step,expiry_ts_ms:None,strike_price:None,option_right:None,
+                settlement_type:None,exercise_style:None,margin_currency:None,inverse:false,
+                contract_value:None,funding_interval_ms:None,last_trade_ts_ms:None,delivery_ts_ms:None,
+            };
+            persist_canonical_instrument(db,"alpaca",source,&asset.name,definition,now,extra).await?;
+        } else {
+            let mut metadata=extra;
+            metadata.insert("adaptive_mechanics_status","awaiting_provider_price_and_quantity_increments");
+            persist_provider_instrument(db,"alpaca",source,&id,&asset.symbol,&asset.name,"equity",&venue,now,metadata).await?;
+        }
         count+=1;
     }
     reconcile_provider_generation(db,"alpaca",source,now,count).await?;
@@ -359,10 +404,30 @@ async fn discover_oanda_forex(db:&Database, client:&reqwest::Client)->Result<usi
         if item.name.trim().is_empty(){continue;}
         let id=format!("oanda:{}",item.name);
         let mut extra=doc!{"catalogue_status":"TRADING"};
-        if let Some(value)=item.display_name { extra.insert("display_name",value); }
+        if let Some(value)=item.display_name.clone() { extra.insert("display_name",value); }
         if let Some(value)=item.pip_location { extra.insert("pip_location",value); }
         if let Some(value)=item.trade_units_precision { extra.insert("trade_units_precision",value); }
-        persist_provider_instrument(db,"oanda",source,&id,&item.name,&item.name,"forex","oanda",now,extra).await?;
+        let currencies=item.name.split('_').collect::<Vec<_>>();
+        let tick=item.pip_location.filter(|value|(-12..=0).contains(value))
+            .map(|value|Decimal::new(1,value.unsigned_abs()));
+        let step=item.trade_units_precision.filter(|value|(0..=12).contains(value))
+            .map(|value|Decimal::new(1,value as u32));
+        if let ([base,quote],Some(tick_size),Some(quantity_step))=(currencies.as_slice(),tick,step) {
+            let definition=crate::market_instrument::InstrumentDefinition {
+                instrument_id:id.clone(),market_class:crate::market_instrument::MarketClass::Forex,
+                venue_id:"oanda".to_owned(),native_symbol:item.name.clone(),
+                underlying_instrument_id:None,base_currency:Some((*base).to_owned()),
+                quote_currency:(*quote).to_owned(),settlement_currency:(*quote).to_owned(),
+                contract_multiplier:Decimal::ONE,tick_size,quantity_step,expiry_ts_ms:None,
+                strike_price:None,option_right:None,settlement_type:None,exercise_style:None,
+                margin_currency:None,inverse:false,contract_value:None,funding_interval_ms:None,
+                last_trade_ts_ms:None,delivery_ts_ms:None,
+            };
+            persist_canonical_instrument(db,"oanda",source,&item.name,definition,now,extra).await?;
+        } else {
+            extra.insert("adaptive_mechanics_status","provider_precision_metadata_unavailable");
+            persist_provider_instrument(db,"oanda",source,&id,&item.name,&item.name,"forex","oanda",now,extra).await?;
+        }
         count+=1;
     }
     reconcile_provider_generation(db,"oanda",source,now,count).await?;
