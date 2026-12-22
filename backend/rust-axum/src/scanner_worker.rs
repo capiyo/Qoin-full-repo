@@ -1095,7 +1095,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     .unwrap_or("selected_only");
                 if selected_broker_ids.is_empty()
                     || selected_instruments.is_empty()
-                    || selected_account_ids.as_ref().is_some_and(|ids| ids.is_empty())
+                    || selected_account_ids.as_ref().is_none_or(|ids| ids.is_empty())
                     || !matches!(instrument_scope, "selected_only" | "discover_more")
                 {
                     tracing::warn!(owner_uid=%owner_uid, "scanner settings are incomplete or invalid; refusing broad discovery");
