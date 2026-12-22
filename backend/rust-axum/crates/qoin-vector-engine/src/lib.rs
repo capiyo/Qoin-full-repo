@@ -50,6 +50,7 @@ pub use market_profiles::{
     all_market_variables, evaluate_market_snapshot, evaluate_market_snapshot_with_variables,
     profile_variables, MarketMechanicsConfig, MarketMechanicsDecision, MarketMechanicsError,
     MarketMechanicsSnapshot, MarketProfile, VariableDefinition, VariableObservation,
+    MAX_MARKET_MECHANICS_VARIABLES,
 };
 pub use portfolio::{
     calculate_correlation_matrix, calculate_covariance_matrix, calculate_portfolio_metrics,
