@@ -59,6 +59,8 @@ async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
         .options(IndexOptions::builder().name("global_scanner_claim_queue".into()).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"parent_scanner_id":1,"lifecycle":1})
         .name("global_scanner_children".into()).build(), None).await?;
+    scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"node_type":1,"market_data_fresh":1})
+        .name("global_scanner_market_data_freshness".into()).build(),None).await?;
     db.collection::<Document>("global_market_discovery_runs")
         .create_index(mongodb::IndexModel::builder().keys(doc!{"provider_id":1,"completed_at_ms":-1}).build(),None).await?;
     Ok(())
@@ -144,7 +146,7 @@ async fn claim_child(db: &Database, worker_id: &str, now_ms: i64) -> mongodb::er
         doc! { "$set":{"lifecycle":"RUNNING","lease_owner":worker_id,
             "lease_expires_at_ms":now_ms+lease_ms(),"heartbeat_at_ms":now_ms,
             "worker_assignment":worker_id},
-            "$inc":{"generation":1_i64,"restart_count":1_i64}},
+            "$inc":{"generation":1_i64,"lease_claim_count":1_i64}},
         FindOneAndUpdateOptions::builder().sort(doc!{"priority":-1,"created_at_ms":1})
             .return_document(ReturnDocument::After).build()
     ).await
