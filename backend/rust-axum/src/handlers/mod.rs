@@ -2226,7 +2226,7 @@ pub(crate) async fn submit_live_order_for_owner(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker_id is required"})));
     }
     let _owned_account = match s.broker_accounts.find_one(
-        doc!{"owner_uid":&owner_uid,"account_id":&submission.order.account_id,"broker_id":&broker_id,"account_type":"live","status":"active","trading_enabled":true},
+        doc!{"owner_uid":&owner_uid,"account_id":&submission.order.account_id,"broker_id":&broker_id,"account_type":"live","status":"active","account_verified":true,"provider_account_healthy":true,"trading_enabled":true},
         None
     ).await {
         Ok(Some(account)) => account,
