@@ -1085,7 +1085,12 @@ fn decision_from_boundary(
                 .any(|definition| definition.key == observation.key));
             // Backtest owns an isolated learner. Mature only after the historical
             // stream has advanced beyond the sample horizon and an actual price exists.
-            if let Some(label_price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
+            let label_price = event.price.or_else(|| rolling_state.last_price.filter(|price| {
+                price.is_finite() && *price > 0.0
+                    && rolling_state.last_price_ts_ms.is_some_and(|timestamp|
+                        timestamp <= event.ts_ms && event.ts_ms.saturating_sub(timestamp) <= 30_000)
+            }));
+            if let Some(label_price) = label_price {
                 relationships.mature_directional_outcomes(schema, event.ts_ms, label_price)
                     .map_err(|error| format!("adaptive backtest directional label failed: {error}"))?;
             }
@@ -1173,7 +1178,12 @@ fn decision_from_boundary(
             }
             // Queue the exact decision vector for a later forward-return label.
             // The label is not applied until a future historical event reaches its horizon.
-            if let Some(reference_price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
+            let reference_price = event.price.or_else(|| rolling_state.last_price.filter(|price| {
+                price.is_finite() && *price > 0.0
+                    && rolling_state.last_price_ts_ms.is_some_and(|timestamp|
+                        timestamp <= event.ts_ms && event.ts_ms.saturating_sub(timestamp) <= 30_000)
+            }));
+            if let Some(reference_price) = reference_price {
                 relationships.record_directional_decision(
                     schema, &snapshot, reference_price, ADAPTIVE_WINDOW_DURATION_MS,
                 ).map_err(|error| format!("adaptive backtest decision sample failed: {error}"))?;
