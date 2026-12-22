@@ -6613,7 +6613,8 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
     });
 
     if let Some(client) = http.as_ref() {
-        let (stock_result, exchanges_result, usdm_result, coinm_result, options_result) = tokio::join!(
+        let (stock_result, exchanges_result, usdm_result, coinm_result, options_result,
+            usdm_funding_result, coinm_funding_result) = tokio::join!(
             async {
                 if finnhub_key.trim().is_empty() { return Ok(serde_json::Value::Null); }
                 fetch_registry_json(client, "https://finnhub.io/api/v1/stock/symbol",
@@ -6626,7 +6627,9 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
             },
             fetch_registry_json(client, "https://fapi.binance.com/fapi/v1/exchangeInfo", &[], 16 * 1024 * 1024),
             fetch_registry_json(client, "https://dapi.binance.com/dapi/v1/exchangeInfo", &[], 16 * 1024 * 1024),
-            fetch_registry_json(client, "https://eapi.binance.com/eapi/v1/exchangeInfo", &[], 16 * 1024 * 1024)
+            fetch_registry_json(client, "https://eapi.binance.com/eapi/v1/exchangeInfo", &[], 16 * 1024 * 1024),
+            fetch_registry_json(client, "https://fapi.binance.com/fapi/v1/fundingInfo", &[], 2 * 1024 * 1024),
+            fetch_registry_json(client, "https://dapi.binance.com/dapi/v1/fundingInfo", &[], 2 * 1024 * 1024)
         );
 
         if !finnhub_key.trim().is_empty() {
@@ -6724,10 +6727,12 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
             }
         }
 
-        for (venue_id, status_key, result) in [
-            ("binance_usdm", "binance_usdm", usdm_result),
-            ("binance_coinm", "binance_coinm", coinm_result),
+        for (venue_id, status_key, result, funding_result) in [
+            ("binance_usdm", "binance_usdm", usdm_result, usdm_funding_result),
+            ("binance_coinm", "binance_coinm", coinm_result, coinm_funding_result),
         ] {
+            let funding_payload = funding_result.ok();
+            let funding_metadata_available = funding_payload.as_ref().map(|payload| payload.is_array()).unwrap_or(false);
             match result {
                 Ok(payload) => {
                     if let Some(rows) = payload.get("symbols").and_then(|v| v.as_array()) {
@@ -6742,6 +6747,19 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
                             if symbol.is_empty() || base.is_empty() || quote.is_empty() { continue; }
                             let margin = row.get("marginAsset").and_then(|v| v.as_str()).unwrap_or(quote);
                             let expiry_ts_ms = row.get("deliveryDate").and_then(|v| v.as_i64()).filter(|value| *value > 0);
+                            if contract_type == "PERPETUAL" && !funding_metadata_available { continue; }
+                            let funding_hours = if contract_type == "PERPETUAL" {
+                                let adjusted = funding_payload.as_ref().and_then(|payload| payload.as_array())
+                                    .and_then(|rows| rows.iter().find(|entry| entry.get("symbol").and_then(|v| v.as_str()) == Some(symbol)));
+                                match adjusted {
+                                    Some(entry) => entry.get("fundingIntervalHours").and_then(|v| v.as_i64())
+                                        .or_else(|| entry.get("fundingIntervalHours").and_then(|v| v.as_str()).and_then(|value| value.parse::<i64>().ok()))
+                                        .filter(|hours| *hours > 0),
+                                    None => Some(8_i64),
+                                }
+                            } else { None };
+                            if contract_type == "PERPETUAL" && funding_hours.is_none() { continue; }
+                            let funding_interval_ms = funding_hours.and_then(|hours| hours.checked_mul(3_600_000));
                             let filters = row.get("filters").and_then(|v| v.as_array()).cloned().unwrap_or_default();
                             let filter_value = |filter_type: &str, field: &str| filters.iter()
                                 .find(|filter| filter.get("filterType").and_then(|v| v.as_str()) == Some(filter_type))
@@ -6759,14 +6777,17 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
                                 "quote_currency": quote, "base_currency": base, "settlement_currency": margin,
                                 "margin_currency": margin, "inverse": venue_id == "binance_coinm",
                                 "contract_value": if venue_id == "binance_coinm" { Some(contract_size) } else { None },
-                                "funding_interval_ms": if contract_type == "PERPETUAL" { Some(28_800_000_i64) } else { None },
+                                "funding_interval_ms": funding_interval_ms,
                                 "contract_type": contract_type, "contract_multiplier": contract_size,
                                 "tick_size": tick_size, "quantity_step": quantity_step,
                                 "expiry_ts_ms": expiry_ts_ms
                             }));
                             added += 1;
                         }
-                        provider_status[status_key] = serde_json::json!({"status":"ok","count":added});
+                        provider_status[status_key] = serde_json::json!({
+                            "status": if funding_metadata_available {"ok"} else {"partial_funding_metadata_unavailable"},
+                            "count":added
+                        });
                     } else {
                         provider_status[status_key] = serde_json::json!({"status":"invalid_response"});
                     }
