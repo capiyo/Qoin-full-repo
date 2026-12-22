@@ -700,6 +700,32 @@ int main() {
         else proxyPostJson(req, std::move(cb), "/broker-withdrawals/intents");
     }, {drogon::Get, drogon::Post});
 
+    drogon::app().registerHandler("/api/v1/broker-funding/methods/{1}/{2}", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb,
+        const std::string& brokerId, const std::string& accountId) {
+        if (brokerId.empty() || brokerId.size() > 64 || accountId.empty() || accountId.size() > 256) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid broker_id and account_id are required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/broker-funding/methods/" + drogon::utils::urlEncode(brokerId)
+            + "/" + drogon::utils::urlEncode(accountId));
+    }, {drogon::Get});
+
+    drogon::app().registerHandler("/api/v1/broker-withdrawals/methods/{1}/{2}", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb,
+        const std::string& brokerId, const std::string& accountId) {
+        if (brokerId.empty() || brokerId.size() > 64 || accountId.empty() || accountId.size() > 256) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid broker_id and account_id are required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        proxyGet(req, std::move(cb), "/broker-withdrawals/methods/" + drogon::utils::urlEncode(brokerId)
+            + "/" + drogon::utils::urlEncode(accountId));
+    }, {drogon::Get});
+
     drogon::app().registerHandler("/api/v1/broker-accounts/discover", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/broker-accounts/discover");
