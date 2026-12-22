@@ -139,6 +139,7 @@ impl BrokerAdapter for MockProvider {
             minimum_notional: None,
             price_currency_to_account_rate: Decimal::ONE,
             conversion_rate_observed_at_ms: Self::timestamp_ms()?,
+            derivative_definition: None,
         };
         spec.validate()?;
         Ok(spec)
