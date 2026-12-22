@@ -233,6 +233,23 @@ pub(crate) async fn dispatch_backtest_provider(
     return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest data account selection could not be verified"}))).into_response()
    }
   }
+  match state.broker_accounts.find_one( mongodb::bson::doc!{
+   "owner_uid":&owner_uid,
+   "broker_id":&provider_id,
+   "account_id":account_id,
+   "status":"active",
+   "account_verified":true,
+   "provider_account_healthy":true
+  }, None).await {
+   Ok(Some(_)) => {},
+   Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+    "error":"The selected historical data account is no longer active, verified or healthy."
+   }))).into_response(),
+   Err(error) => {
+    tracing::error!(error=%error, owner_uid=%owner_uid, provider=%provider_id, account_id, "backtest data account eligibility lookup failed");
+    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest data account eligibility could not be verified"}))).into_response()
+   }
+  }
  }
  (registration.handler)(state,headers,input).await
 }
