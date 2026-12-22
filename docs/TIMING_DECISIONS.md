@@ -695,3 +695,45 @@ The remaining allows are not used to conceal a current live-path test failure. N
 ### Current verification state
 
 At the time of this record, current-head runs for source `1db64d890799156ad451896139b978c372114f8c` were queued/pending, and source commits after it had not yet produced a completed current-head result. The latest known current-head Rust workspace job was queued; no tests or Clippy checks are claimed to pass. The seven engine tests are verified successful only by run `50891692765` on its source revision. Step 6 remains blocked until the latest master Actions are green.
+
+
+### Full module-level `#[allow(dead_code)]` inventory from main.rs at c0720c9d..2809f99
+
+All 26 module-level suppressions at source `2809f99f1c0e5f41a978923f10c95242dd535e20` were audited individually:
+
+| Module | Classification | Action / reason |
+|---|---|---|
+| `adaptive_learning` | Used | Called by the event/learner update path. Removed module allow; only replay helpers not used in production are test-only. |
+| `algorithm_catalogue` | Used | Mounted catalogue handlers consume the manifests. Removed module allow; unconstructed `Preview`/`Deprecated` statuses removed. |
+| `algorithm_entitlements` | Test-only | Isolated entitlement policy tests; module remains `#[cfg(test)]`. Removed module allow. |
+| `edge_strategy` | Used | Main engine imports `EdgeStrategy` and `STRATEGY_KEY`. Removed module allow; trace/diagnostic-only types are test-only. |
+| `backtest` | Used | Replay result/event types are consumed by diagnostics and replay APIs. Removed module allow; uncalled replay helpers are test-only. |
+| `backtest_execution` | Used | Provider historical-stream execution paths call the shared simulator. Removed module allow; uncalled legacy replay helpers are test-only. |
+| `backtest_validation` | Endpoint should be mounted | Walk-forward and fee-sensitivity functions existed but walk-forward was missing from Axum routing. Mounted POST run and GET status routes; removed module allow and the unused `fold_payload_metrics` helper. |
+| `research_statistics` | Used | Bootstrap execution metrics feed backtest diagnostics. Removed module allow; unused fold-inference model/helpers are test-only. |
+| `set_ledger` | Staged, not a current endpoint | Retained for Step 6 causal edge-outcome persistence; not called from live ingestion before availability timestamps are enforced. Keep the narrowly commented allow. |
+| `order_safety` | Test-only | Policy regression tests only; module remains `#[cfg(test)]`. Removed module allow. Added explicit Testnet/Sell stop-direction coverage. |
+| `execution_accounting` | Used | Live execution close-settlement path calls this module. Removed module allow; unused journal append/rebuild helpers are test-only. |
+| `broker_adapter_skeleton` | Test-only staged placeholder, not a ready endpoint | Fail-closed adapter placeholders remain unregistered; their tests keep unsupported providers explicitly non-ready. Retained a commented allow because most placeholders are intentionally not constructed. |
+| `binance_futures_rest` | Used | USD-M adapter uses the shared wallet normalization path. Removed module allow; unused Coin-M signing/endpoint-selection helpers and HMAC imports are test-only. |
+| `broker_mock` | Test-only | Mock adapter regression suite; module remains `#[cfg(test)]`. Removed module allow. |
+| `broker_allocation` | Test-only | Equal-share allocation primitives are exercised by policy tests, not live dispatch. Module remains `#[cfg(test)]`; removed module allow. |
+| `broker_allocation_policy` | Used | Live dispatch uses aggregate portfolio risk validation. Removed module allow; unused equal-share planning types/functions and their imports are test-only. |
+| `broker_fanout` | Test-only staged lifecycle model, not a mounted endpoint | Retained for ordered multi-account child lifecycle/reconciliation work; compiled only for tests. Its narrowly commented allow remains until the fan-out state machine is integrated. |
+| `market_data_quality` | Used | Provider ingestion uses the quality model. Removed module allow; unused display formatter is test-only. |
+| `market_data_backfill` | Used | USD-M, COIN-M and spot historical streams call aggregate-trade parsing and continuation validation. Removed module allow; unused request/funding/open-interest fixtures and limits are test-only. |
+| `binance_coinm_contract` | Test-only | Inverse contract accounting regression tests; module remains `#[cfg(test)]`. Removed module allow. |
+| `binance_usdm_contract` | Test-only | Linear contract regression tests; module remains `#[cfg(test)]`. Removed module allow. |
+| `market_data_health` | Used | Provider-health endpoint reads production freshness bounds. Removed module allow; unused standalone classifier and clock-skew test constant are test-only. |
+| `v2_evaluation` | Test-only staged evaluator, not an order endpoint | Retained for Step 13 cross-instrument research calibration, with no order authority; compiled only for tests. Its narrowly commented allow remains. |
+| `payments` | Used | Payment/funding routes and callbacks consume this module. Removed module allow. |
+| `models` | Used, with staged DTOs | Live order submission and current APIs use these types; staged timing/replay DTOs and serialized compatibility shapes remain for Steps 6–16. Keep the specifically commented allow. |
+| `routes` | Used | Constructs and mounts the Axum router. Removed module allow. |
+
+The module-level allow count fell from 26 to 5. The five remaining module allows are exactly `set_ledger`, `broker_adapter_skeleton`, `broker_fanout`, `v2_evaluation`, and `models`, each with a module-specific reason in `main.rs`. The separate helper/field allows are `handlers::persist_set_ledger_records` (Step 6 causal-label persistence hook) and `ReplayResult.adaptive_v2_state` (serialized historical response compatibility). No module was removed in this audit.
+
+### Remaining checkpoint TTL index
+
+Current `state_paced.rs` has no `DEFAULT_CHECKPOINT_TTL_SECONDS`, `checkpoint_ttl_seconds`, or checkpoint `expires_at` field/filter. However, current `routes/mod.rs` still creates:
+`session_checkpoints.create_index({ expires_at: 1 }, expireAfterSeconds: 0)`
+with the default index name `expires_at_1`. This can still delete legacy checkpoint documents that retain `expires_at`. This is the remaining Step 6 expiry bug. Remove the TTL index creation and drop the existing index on startup/migration if present; do not delete any learned checkpoint based solely on age. Preserve the unrelated recovery lease expiry logic.
