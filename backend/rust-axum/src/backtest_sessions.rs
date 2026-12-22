@@ -88,6 +88,26 @@ pub(crate) async fn start(
     if from_ms <= 0 || to_ms <= from_ms || to_ms.saturating_sub(from_ms) < 60_000 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid historical range of at least one minute is required"})));
     }
+    // A session is always scoped to exactly one explicitly selected instrument.
+    // Reject missing, blank, array-valued, or ambiguous multi-instrument requests;
+    // never interpret an omitted instrument as "all".
+    let has_symbol = input.request.get("symbol").is_some();
+    let has_instrument = input.request.get("instrument").is_some();
+    if has_symbol == has_instrument {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"exactly one selected instrument is required (symbol or instrument); all-instrument backtests are not supported"
+        })));
+    }
+    let selected_instrument = input.request.get("symbol")
+        .or_else(|| input.request.get("instrument"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= 128);
+    let Some(selected_instrument) = selected_instrument else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"the selected backtest instrument must be a non-empty string"
+        })));
+    };
     // Enforce one active autonomous backtest per owner at the database level.
     // The read below is useful for a friendly response, but alone is racy when
     // two start requests arrive concurrently on different Axum workers.
@@ -125,7 +145,8 @@ pub(crate) async fn start(
     };
     let document = doc! {
         "session_id": &session_id, "owner_uid": &owner_uid, "active_owner_uid": &owner_uid, "provider": &provider,
-        "request": request_bson, "from_ms": from_ms, "to_ms": to_ms,
+        "request": request_bson, "selected_instrument": selected_instrument,
+        "from_ms": from_ms, "to_ms": to_ms,
         "status": "queued", "duration_minutes": duration_minutes,
         "duration_ms": duration_ms, "checkpoint_interval_ms": checkpoint_interval_ms,
         "checkpoint_index": 0_i64, "checkpoint_count": checkpoint_count,
