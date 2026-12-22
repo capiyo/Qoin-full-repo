@@ -1419,6 +1419,57 @@ fn decision_from_boundary(
         });
     }
     let valid_windows = ring.valid_window_count();
+
+    // Provider-backed adaptive replay is authoritative and does not depend on
+    // the legacy seven-slot ring. Return the exact variable-sized evaluator
+    // output before touching any fixed-width compatibility state.
+    if profile_required {
+        let adaptive = adaptive_mechanics.clone();
+        let action = adaptive.as_ref()
+            .and_then(|value| value.get("action").and_then(serde_json::Value::as_str))
+            .filter(|action| matches!(*action, "buy" | "sell"))
+            .unwrap_or("wait")
+            .to_owned();
+        let score = adaptive.as_ref()
+            .and_then(|value| value.get("score").and_then(serde_json::Value::as_f64));
+        let reason = adaptive.as_ref()
+            .and_then(|value| value.get("reason").and_then(serde_json::Value::as_str))
+            .map(str::to_owned)
+            .or_else(|| (action == "wait").then(|| "adaptive_evidence_not_ready".to_owned()));
+        let interaction_state = adaptive.as_ref().map(|value| serde_json::json!({
+            "attention": value.get("attention"),
+            "attended_features": value.get("attended_features"),
+            "directional_contributions": value.get("directional_contributions"),
+            "feature_names": value.get("feature_names"),
+            "schema_fingerprint": value.get("schema_fingerprint"),
+        }));
+        return Ok(StatePacedBacktestDecision {
+            decision_at_ms: event.ts_ms,
+            decision_event_id: event.event_id.clone(),
+            window_start_ms,
+            window_end_ms,
+            valid_windows,
+            action,
+            score,
+            reason,
+            entry_trace: None,
+            vector_trace: adaptive.clone(),
+            market_mechanics,
+            evidence_readiness: evidence_readiness_from_adaptive(adaptive.as_ref()),
+            vector_state: adaptive.clone(),
+            interaction_state,
+            learned_live_contribution: None,
+            warmup_complete: Some(warmup_complete),
+            buy_pressure,
+            sell_pressure,
+            buy_probability,
+            sell_probability,
+            decision_size: None,
+            realized_next_window_direction: None,
+            adaptive_mechanics: adaptive,
+        });
+    }
+
     let combined_state = ring
         .combined_mean(config.decay_half_life_windows)
         .unwrap_or_default();
