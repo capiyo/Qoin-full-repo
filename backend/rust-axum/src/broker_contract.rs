@@ -439,6 +439,30 @@ pub struct BrokerCapabilities {
     pub broker_to_wallet_withdrawals: bool,
 }
 
+impl BrokerCapabilities {
+    /// Return every missing provider capability required by the live scanner.
+    /// These are runtime contract assertions, not independent certification.
+    pub fn live_entry_conformance_gaps(&self, idempotency_guaranteed: bool) -> Vec<&'static str> {
+        let mut gaps = Vec::new();
+        for (available, name) in [
+            (self.market_orders, "market_orders"),
+            (self.native_protective_orders, "native_protective_orders"),
+            (self.cancel_orders, "cancel_orders"),
+            (self.position_inventory, "position_inventory"),
+            (self.close_positions, "close_positions"),
+            (self.execution_history, "execution_history"),
+            (self.order_reconciliation, "order_reconciliation"),
+            (self.position_reconciliation, "position_reconciliation"),
+            (self.account_snapshots, "account_snapshots"),
+            (self.instrument_specifications, "instrument_specifications"),
+        ] {
+            if !available { gaps.push(name); }
+        }
+        if !idempotency_guaranteed { gaps.push("idempotency_guarantee"); }
+        gaps
+    }
+}
+
 /// Provider-published commission schedule for one account/instrument pair.
 /// This is a source input, not a completed order-cost estimate: quantity and
 /// currency normalization are still required before it can enter net-edge math.
@@ -1483,6 +1507,25 @@ mod tests {
     use super::*;
 
     fn d(value: &str) -> Decimal { value.parse().expect("valid test decimal") }
+
+    #[test]
+    fn live_entry_conformance_fails_closed_on_missing_requirements() {
+        let complete = BrokerCapabilities {
+            market_orders: true, native_protective_orders: true, cancel_orders: true,
+            position_inventory: true, close_positions: true, execution_history: true,
+            order_reconciliation: true, position_reconciliation: true,
+            account_snapshots: true, instrument_specifications: true,
+            ..Default::default()
+        };
+        assert!(complete.live_entry_conformance_gaps(true).is_empty());
+        assert_eq!(complete.live_entry_conformance_gaps(false), vec!["idempotency_guarantee"]);
+        let mut missing = complete.clone();
+        missing.execution_history = false;
+        missing.position_reconciliation = false;
+        let gaps = missing.live_entry_conformance_gaps(true);
+        assert!(gaps.contains(&"execution_history"));
+        assert!(gaps.contains(&"position_reconciliation"));
+    }
 
     #[test]
     fn financial_requests_reject_invalid_amounts_and_unbounded_keys() {
