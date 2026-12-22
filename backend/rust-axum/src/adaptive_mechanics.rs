@@ -832,7 +832,7 @@ impl AdaptiveRelationshipState {
                 migrated.directional_weight_observations[new_i] = old_weight_counts[*old_i];
                 for (new_j, old_j) in new_to_old.iter().enumerate() {
                     if let Some(old_j) = old_j {
-                        let old_index = old_i * old_n + old_j;
+                        let old_index = *old_i * old_n + *old_j;
                         let new_index = new_i * new_n + new_j;
                         migrated.pair_means_left[new_index] = self.pair_means_left[old_index];
                         migrated.pair_means_right[new_index] = self.pair_means_right[old_index];
@@ -852,7 +852,7 @@ impl AdaptiveRelationshipState {
                 if let Some(old_i) = old_i {
                     for (new_j, old_j) in new_to_old.iter().enumerate() {
                         if let Some(old_j) = old_j {
-                            let old_index = old_i * old_n + old_j;
+                            let old_index = *old_i * old_n + *old_j;
                             let new_index = new_i * new_n + new_j;
                             projected.correlations[new_index] = recent.correlations[old_index];
                             projected.pair_counts[new_index] = recent.pair_counts[old_index];
@@ -870,7 +870,7 @@ impl AdaptiveRelationshipState {
                 reference_price: sample.reference_price,
                 round_trip_cost_bps: sample.round_trip_cost_bps,
                 feature_values: new_to_old.iter().map(|old_index| {
-                    old_index.and_then(|index| sample.feature_values[index])
+                    (*old_index).and_then(|index| sample.feature_values[index])
                 }).collect(),
             }
         }).collect();
