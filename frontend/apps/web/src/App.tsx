@@ -451,6 +451,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [brokerAccounts,setBrokerAccounts]=useState<QoinBrokerAccount[]>([]);
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
   const [accountId,setAccountId]=useState("");
+  const [backtestDataAccountKeys,setBacktestDataAccountKeys]=useState<string[]>([]);
   const [windowMinutes,setWindowMinutes]=useState(5);
   const [durationMinutes,setDurationMinutes]=useState(60);
   const [exnessTimeframe,setExnessTimeframe]=useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M1");
@@ -496,7 +497,24 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   useEffect(()=>{setWindowMinutes(sourceProvider.includes("exness")?exnessMinimumWindow:5);},[sourceProvider,exnessMinimumWindow]);
   useEffect(()=>{const exnessDays=sourceProvider.includes("exness")?Math.max(30,Math.ceil((exnessMinimumWindow*8+60)/1440)):30;const days=sourceProvider.includes("binance")?1:exnessDays;setFrom(localDateTimeValue(new Date(Date.now()-days*24*60*60_000)));setTo(localDateTimeValue(new Date(Date.now()-5*60_000)));},[sourceProvider,exnessMinimumWindow]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
-  useEffect(()=>{const brokerId=sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
+  useEffect(()=>{
+    if(!qoinUser){setBacktestDataAccountKeys([]);return;}
+    let active=true;
+    const refresh=async()=>{try{
+      const result=await getQoinBrokerAccountPurposeSelections();
+      if(active)setBacktestDataAccountKeys((result.items.find(item=>item.purpose==="backtest_data")?.accounts??[])
+        .map(account=>account.broker_id+":"+account.account_id));
+    }catch{if(active)setBacktestDataAccountKeys([]);}};
+    void refresh();const timer=window.setInterval(()=>void refresh(),15000);
+    return()=>{active=false;window.clearInterval(timer);};
+  },[qoinUser?.uid]);
+  useEffect(()=>{
+    const eligible=brokerAccounts.filter(account=>account.broker_id===sourceProvider
+      && account.status==="active" && account.account_verified===true
+      && account.provider_account_healthy===true
+      && backtestDataAccountKeys.includes(account.broker_id+":"+account.account_id));
+    setAccountId(current=>eligible.some(account=>account.account_id===current)?current:(eligible[0]?.account_id??""));
+  },[sourceProvider,brokerAccounts,backtestDataAccountKeys]);
   const run=async()=>{
     if(!authenticated){onRequireAuth();return;}
     const start=Date.parse(from),end=Date.parse(to);
@@ -535,7 +553,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       }
       const brokerId=sourceProvider;
       const linkedAccount=selectedHistoricalProvider?.requires_account
-        ? brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active")
+        ? brokerAccounts.find(account=>account.broker_id===brokerId&&account.account_id===accountId&&account.status==="active"
+            &&account.account_verified===true&&account.provider_account_healthy===true
+            &&backtestDataAccountKeys.includes(account.broker_id+":"+account.account_id))
         : undefined;
       if(selectedHistoricalProvider?.requires_account&&!linkedAccount){
         setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");
@@ -569,7 +589,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     if(!adapter||!selectedHistoricalProvider?.historical){setWalkForwardError("The selected provider has no registered historical replay adapter.");return}
     const normalizedAssetClass=normalizeHistoricalAssetClass(assetClass,sourceProvider);
     if(!normalizedAssetClass||!historicalProviderSupportsAssetClass(selectedHistoricalProvider,assetClass,contractType)){setWalkForwardError("The provider does not support this instrument's market class.");return}
-    const linkedAccount=selectedHistoricalProvider.requires_account?brokerAccounts.find(account=>account.broker_id===sourceProvider&&account.account_id===accountId&&account.status==="active"):undefined;
+    const linkedAccount=selectedHistoricalProvider.requires_account?brokerAccounts.find(account=>account.broker_id===sourceProvider&&account.account_id===accountId&&account.status==="active"
+      &&account.account_verified===true&&account.provider_account_healthy===true
+      &&backtestDataAccountKeys.includes(account.broker_id+":"+account.account_id)):undefined;
     if(selectedHistoricalProvider.requires_account&&!linkedAccount){setWalkForwardError("Select an active linked provider account first.");return}
     const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
     const input:HistoricalBacktestInput={providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,accountId:linkedAccount?.account_id,fromMs:start,toMs:end,maxEvents:selectedHistoricalProvider.max_events??0,windowMinutes,exnessTimeframe};
@@ -611,7 +633,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     const normalizedAssetClass=normalizeHistoricalAssetClass(assetClass,sourceProvider);
     const adapter=resolveHistoricalBacktestAdapter(sourceProvider);
     if(!normalizedAssetClass||!adapter||!historicalProviderSupportsAssetClass(selectedHistoricalProvider,assetClass,contractType)){setStatus("The selected provider does not support this instrument's asset class.");return;}
-    const linkedAccount=selectedHistoricalProvider.requires_account?brokerAccounts.find(account=>account.broker_id===sourceProvider&&account.account_id===accountId&&account.status==="active"):undefined;
+    const linkedAccount=selectedHistoricalProvider.requires_account?brokerAccounts.find(account=>account.broker_id===sourceProvider&&account.account_id===accountId&&account.status==="active"
+      &&account.account_verified===true&&account.provider_account_healthy===true
+      &&backtestDataAccountKeys.includes(account.broker_id+":"+account.account_id)):undefined;
     if(selectedHistoricalProvider.requires_account&&!linkedAccount){setStatus(brokerAccountsError||"An active linked provider account is required.");return;}
     const thresholds=parseFeeSensitivityValues(feeSweepValues);
     if(!thresholds){setStatus("Enter 1–256 comma-separated fee values between 0 and 1000 basis points.");return;}
@@ -661,7 +685,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
           {historicalProviders.filter(item=>item.historical&&resolveHistoricalBacktestAdapter(item.id)).map(item=><option key={item.id} value={item.id} disabled={!historicalProviderSupportsAssetClass(item,assetClass,contractType)||(item.requires_account&&!brokerAccounts.some(account=>account.broker_id===item.id&&account.status==="active"))}>{item.name}</option>)}
 
       </select></label>
-      {selectedHistoricalProvider?.requires_account?<label>Connected account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose connected account</option>{brokerAccounts.filter(account=>account.broker_id===(sourceProvider)&&account.status==="active").map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
+      {selectedHistoricalProvider?.requires_account?<label>Backtest data account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose selected backtest account</option>{brokerAccounts.filter(account=>account.broker_id===sourceProvider&&account.status==="active"
+        &&account.account_verified===true&&account.provider_account_healthy===true
+        &&backtestDataAccountKeys.includes(account.broker_id+":"+account.account_id)).map(account=><option key={account.account_id} value={account.account_id}>{account.account_name||account.account_id} · {account.account_type}</option>)}</select></label>:null}
       <label>Provider data mode <input readOnly value={selectedHistoricalProvider?.data_mode||"Provider not registered"}/></label>
       <small>Maximum historical events: {selectedHistoricalProvider?.max_events?.toLocaleString()??"Unavailable"}</small>
       {historicalProvidersLoading?<p role="status">Loading historical data providers…</p>:null}
