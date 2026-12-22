@@ -79,6 +79,52 @@ pub(crate) async fn start(
             "error":"unsupported historical stream provider"
         })));
     }
+    if crate::providers::descriptor(&provider).is_some_and(|descriptor| descriptor.historical_requires_account) {
+        let Some(account_id) = input.request.get("account_id").and_then(serde_json::Value::as_str)
+            .map(str::trim).filter(|value| !value.is_empty() && value.len() <= 256)
+        else {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+                "error":"account_id is required for this historical data provider"
+            })));
+        };
+        let selected = match crate::broker_account_management::account_is_selected_for_purpose(
+            &state.database, &owner_uid, "backtest_data", &provider, account_id
+        ).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, provider=%provider, account_id,
+                    "backtest data account selection lookup failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"backtest data account selection could not be verified"
+                })));
+            }
+        };
+        if !selected {
+            return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+                "error":"Select this verified provider account for the backtest_data purpose before starting the session."
+            })));
+        }
+        match state.broker_accounts.find_one(doc!{
+            "owner_uid":&owner_uid,
+            "broker_id":&provider,
+            "account_id":account_id,
+            "status":"active",
+            "account_verified":true,
+            "provider_account_healthy":true
+        }, None).await {
+            Ok(Some(_)) => {},
+            Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+                "error":"The selected historical data account is no longer active, verified or healthy."
+            }))),
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, provider=%provider, account_id,
+                    "backtest data account eligibility lookup failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"backtest data account eligibility could not be verified"
+                })));
+            }
+        }
+    }
     let Some(from_ms) = input.request.get("from_ms").and_then(serde_json::Value::as_i64) else {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.from_ms is required"})));
     };
