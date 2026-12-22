@@ -448,6 +448,7 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             quantity_unit: QuantityUnit::Lots, contract_multiplier, tick_size, quantity_step,
             minimum_quantity, minimum_notional: None, price_currency_to_account_rate: conversion_rate,
             conversion_rate_observed_at_ms: chrono::Utc::now().timestamp_millis(),
+            derivative_definition: None,
         };
         spec.validate().map_err(|error| ContractError::InvalidInstrument(error.to_string()))?;
         Ok(spec)
