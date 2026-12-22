@@ -1668,8 +1668,6 @@ pub(crate) async fn run(){
         active_cycles: Arc::new(Mutex::new(HashMap::new())),
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
     };
-    // Global market discovery and quote ingestion run independently of user sessions.
-    crate::scanner_hierarchy::start(state.clone());
     let (restored_weight_states, rejected_weight_states) = crate::asset_universe::restore_weight_book(
         &state.instrument_weight_states, &state.weight_book,
     ).await.expect("instrument weight state recovery must complete before market ingestion");
@@ -1695,6 +1693,8 @@ pub(crate) async fn run(){
     broker_funding::initialize(&state).await.expect("broker funding indexes must be ready");
     broker_withdrawals::initialize(&state).await.expect("broker withdrawal indexes must be ready");
     payments::spawn_reconciliation_worker(state.clone());
+    // Start account-independent global discovery after canonical engine state and provider workers are ready.
+    crate::scanner_hierarchy::start(state.clone());
     let app=Router::new().route("/health",get(health))
         .route("/internal/trading/sessions", get(crate::trading_sessions::list).post(crate::trading_sessions::start))
         .route("/internal/trading/sessions/command", post(crate::trading_sessions::command))
