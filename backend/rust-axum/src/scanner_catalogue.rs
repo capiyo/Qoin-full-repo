@@ -45,7 +45,7 @@ struct ProviderGate {
 struct CircuitState { failures: u32, open_until_ms: i64, last_request_ms: i64 }
 fn gates() -> &'static HashMap<&'static str, ProviderGate> {
     static GATES: OnceLock<HashMap<&'static str, ProviderGate>> = OnceLock::new();
-    GATES.get_or_init(|| ["binance_spot", "binance_usdm", "binance_coinm"].into_iter()
+    GATES.get_or_init(|| ["binance_spot", "binance_usdm", "binance_coinm", "alpaca_stocks", "oanda_forex"].into_iter()
         .map(|id| (id, ProviderGate { semaphore: Arc::new(Semaphore::new(1)), state: Arc::new(Mutex::new(CircuitState::default())) }))
         .collect())
 }
@@ -166,6 +166,108 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
     Ok(count)
 }
 
+
+#[derive(Debug, Deserialize)]
+struct AlpacaAsset {
+    id: String,
+    symbol: String,
+    name: String,
+    status: String,
+    class: String,
+    exchange: Option<String>,
+    tradable: Option<bool>,
+    fractionable: Option<bool>,
+}
+#[derive(Debug, Deserialize)]
+struct OandaInstrument {
+    name: String,
+    #[serde(rename = "type")]
+    instrument_type: String,
+    display_name: Option<String>,
+    pip_location: Option<i32>,
+    trade_units_precision: Option<i32>,
+}
+#[derive(Debug, Deserialize)]
+struct OandaCatalogue { instruments: Vec<OandaInstrument> }
+
+async fn persist_provider_instrument(db:&Database, provider:&str, source:&str, instrument:&str,
+    symbol:&str, name:&str, market_class:&str, venue:&str, now:i64, extra:Document)
+    -> Result<(),String> {
+    let mut fields=doc!{"provider_id":provider,"broker_id":provider,"instrument_id":instrument,
+        "market_class":market_class,"asset_class":market_class,"venue_id":venue,"venue":venue,
+        "native_symbol":symbol,"symbol":symbol,"display_name":name,"catalogue_status":"TRADING",
+        "catalogue_source":source,"catalogue_seen_at_ms":now};
+    for (key,value) in extra { fields.insert(key,value); }
+    db.collection::<Document>("market_instrument_definitions").update_one(
+        doc!{"provider_id":provider,"instrument_id":instrument},
+        doc!{"$set":fields,"$setOnInsert":{"created_at_ms":now}},
+        mongodb::options::UpdateOptions::builder().upsert(true).build()
+    ).await.map_err(|e|e.to_string())?;
+    Ok(())
+}
+
+async fn reconcile_provider_generation(db:&Database, provider:&str, source:&str, generation:i64, count:usize)
+    -> Result<(),String> {
+    db.collection::<Document>("market_instrument_definitions").update_many(
+        doc!{"provider_id":provider,"catalogue_source":source,"catalogue_seen_at_ms":{"$lt":generation},"catalogue_status":"TRADING"},
+        doc!{"$set":{"catalogue_status":"DELISTED","delisted_at_ms":generation,"catalogue_generation":generation}},None
+    ).await.map_err(|e|e.to_string())?;
+    db.collection::<Document>("global_market_discovery_runs").insert_one(doc!{
+        "provider_id":provider,"catalogue_source":source,"catalogue_generation":generation,
+        "completed_at_ms":chrono::Utc::now().timestamp_millis(),"status":"success","instruments_returned":count
+    },None).await.map_err(|e|e.to_string())?;
+    Ok(())
+}
+
+/// Alpaca's authenticated Assets catalogue. Only tradable US-equity assets are
+/// counted; a missing key pair is reported as unavailable, never as zero coverage.
+async fn discover_alpaca_stocks(db:&Database, client:&reqwest::Client)->Result<usize,String>{
+    let key=std::env::var("ALPACA_API_KEY").map_err(|_|"ALPACA_API_KEY is not configured".to_owned())?;
+    let secret=std::env::var("ALPACA_API_SECRET").map_err(|_|"ALPACA_API_SECRET is not configured".to_owned())?;
+    let base=std::env::var("ALPACA_TRADING_BASE_URL").unwrap_or_else(|_|"https://api.alpaca.markets".to_owned());
+    let url=format!("{}/v2/assets?status=active&asset_class=us_equity",base.trim_end_matches('/'));
+    let response=client.get(&url).header("APCA-API-KEY-ID",key).header("APCA-API-SECRET-KEY",secret)
+        .timeout(Duration::from_secs(20)).send().await.map_err(|e|e.to_string())?;
+    if !response.status().is_success(){return Err(format!("Alpaca HTTP {}",response.status()));}
+    let assets=response.json::<Vec<AlpacaAsset>>().await.map_err(|e|e.to_string())?;
+    let now=chrono::Utc::now().timestamp_millis(); let source="alpaca_assets_v2"; let mut count=0;
+    for asset in assets.into_iter().filter(|a|a.status=="active" && a.tradable.unwrap_or(false) && a.class=="us_equity"){
+        if asset.symbol.is_empty(){continue;}
+        let venue=asset.exchange.clone().unwrap_or_else(||"alpaca".to_owned());
+        let id=format!("alpaca:{}",asset.id);
+        let extra=doc!{"provider_asset_id":asset.id,"exchange":&venue,
+            "fractionable":asset.fractionable.unwrap_or(false),"catalogue_status":"TRADING"};
+        persist_provider_instrument(db,"alpaca",source,&id,&asset.symbol,&asset.name,"equity",&venue,now,extra).await?;
+        count+=1;
+    }
+    reconcile_provider_generation(db,"alpaca",source,now,count).await?;
+    Ok(count)
+}
+
+/// OANDA's account-scoped instrument catalogue. The account is used only to
+/// enumerate public pricing instruments; no trading operation is invoked.
+async fn discover_oanda_forex(db:&Database, client:&reqwest::Client)->Result<usize,String>{
+    let token=std::env::var("OANDA_ACCESS_TOKEN").map_err(|_|"OANDA_ACCESS_TOKEN is not configured".to_owned())?;
+    let account=std::env::var("OANDA_ACCOUNT_ID").map_err(|_|"OANDA_ACCOUNT_ID is not configured".to_owned())?;
+    let base=std::env::var("OANDA_API_BASE_URL").unwrap_or_else(|_|"https://api-fxtrade.oanda.com".to_owned());
+    let url=format!("{}/v3/accounts/{}/instruments",base.trim_end_matches('/'),account);
+    let response=client.get(&url).bearer_auth(token).timeout(Duration::from_secs(20))
+        .send().await.map_err(|e|e.to_string())?;
+    if !response.status().is_success(){return Err(format!("OANDA HTTP {}",response.status()));}
+    let catalogue=response.json::<OandaCatalogue>().await.map_err(|e|e.to_string())?;
+    let now=chrono::Utc::now().timestamp_millis(); let source="oanda_v3_account_instruments"; let mut count=0;
+    for item in catalogue.instruments.into_iter().filter(|i|i.instrument_type=="CURRENCY"){
+        if item.name.trim().is_empty(){continue;}
+        let id=format!("oanda:{}",item.name);
+        let extra=doc!{"display_name":item.display_name,"pip_location":item.pip_location,
+            "trade_units_precision":item.trade_units_precision,"catalogue_status":"TRADING"};
+        persist_provider_instrument(db,"oanda",source,&id,&item.name,&item.name,"forex","oanda",now,extra).await?;
+        count+=1;
+    }
+    reconcile_provider_generation(db,"oanda",source,now,count).await?;
+    Ok(count)
+}
+
 /// Refresh all currently implemented public catalogues. Providers that require
 /// credentials or lack a concrete catalogue adapter remain explicitly unsupported.
 pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Result<usize, String>)> {
@@ -177,6 +279,8 @@ pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Re
     for provider in ["binance_spot", "binance_usdm", "binance_coinm"] {
         results.push((provider.to_owned(), discover_one(db, provider, &client).await));
     }
+    results.push(("alpaca_stocks".to_owned(), discover_alpaca_stocks(db,&client).await));
+    results.push(("oanda_forex".to_owned(), discover_oanda_forex(db,&client).await));
     results
 }
 
