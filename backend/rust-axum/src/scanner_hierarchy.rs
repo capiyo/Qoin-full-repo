@@ -337,99 +337,125 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         "binance_coinm"=>("https://dapi.binance.com","/dapi/v1/trades","/dapi/v1/ticker/bookTicker"),
         _=>return Ok(None),
     };
-    let token=match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
-        Ok(value) if value.len()>=32 && !value.trim().is_empty()=>value,
-        _=>return Err("canonical market-ingestion token is not configured".to_owned()),
-    };
+    let _token_headers=global_ingestion_headers()?;
     let client=&state.http_client;
     let trade_url=format!("{base}{trade_path}?symbol={symbol}&limit=1");
     let book_url=format!("{base}{book_path}?symbol={symbol}");
     let trade_response=client.get(&trade_url).timeout(Duration::from_secs(8)).send().await
-        .map_err(|e|format!("provider trade request failed: {e}"))?;
-    if !trade_response.status().is_success() {
+        .map_err(|error|format!("provider trade request failed: {error}"))?;
+    if !trade_response.status().is_success(){
         return Err(format!("provider trade endpoint returned HTTP {}",trade_response.status()));
     }
     let trades:serde_json::Value=trade_response.json().await
-        .map_err(|e|format!("provider trade response invalid: {e}"))?;
+        .map_err(|error|format!("provider trade response invalid: {error}"))?;
     let book_response=client.get(&book_url).timeout(Duration::from_secs(8)).send().await
-        .map_err(|e|format!("provider book request failed: {e}"))?;
-    if !book_response.status().is_success() {
+        .map_err(|error|format!("provider book request failed: {error}"))?;
+    if !book_response.status().is_success(){
         return Err(format!("provider book endpoint returned HTTP {}",book_response.status()));
     }
     let book:serde_json::Value=book_response.json().await
-        .map_err(|e|format!("provider book response invalid: {e}"))?;
+        .map_err(|error|format!("provider book response invalid: {error}"))?;
     let now=chrono::Utc::now().timestamp_millis();
     let venue=child.get_str("venue_id").unwrap_or(provider).to_owned();
-    let mut headers=axum::http::HeaderMap::new();
-    let value=token.parse::<axum::http::HeaderValue>()
-        .map_err(|_|"market-ingestion token is not a valid HTTP header".to_owned())?;
-    headers.insert("x-qoin-ledger-maintenance-token",value);
+    let mut events=Vec::<crate::MarketEvent>::new();
 
-    let mut latest_ingested:Option<(String,i64,Option<f64>)>=None;
-    let latest_trade=trades.as_array().and_then(|values|values.first());
-    if let Some(trade)=latest_trade {
-        let trade_id=trade.get("id").map(|v|v.to_string()).unwrap_or_default();
-        let price=trade.get("price").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
-        let size=trade.get("qty").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
-        let ts=trade.get("time").and_then(|v|v.as_i64()).unwrap_or_default();
-        let buyer_is_maker=trade.get("isBuyerMaker").and_then(|v|v.as_bool()).unwrap_or(false);
-        if !trade_id.is_empty() && ts>0 && ts<=now.saturating_add(5_000)
-            && now.saturating_sub(ts)<=max_market_event_age_ms()
-            && price.is_some_and(|v|v.is_finite() && v>0.0)
-            && size.is_some_and(|v|v.is_finite() && v>0.0) {
-            let event=crate::MarketEvent {
+    if let Some(trade)=trades.as_array().and_then(|values|values.first()) {
+        let trade_id=trade.get("id").map(|value|value.to_string()).unwrap_or_default();
+        let price=trade.get("price").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+        let size=trade.get("qty").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+        let timestamp=trade.get("time").and_then(|value|value.as_i64()).unwrap_or_default();
+        let buyer_is_maker=trade.get("isBuyerMaker").and_then(|value|value.as_bool()).unwrap_or(false);
+        if !trade_id.is_empty() && timestamp>0 && timestamp<=now.saturating_add(5_000)
+            && now.saturating_sub(timestamp)<=max_market_event_age_ms()
+            && price.is_some_and(|value|value.is_finite() && value>0.0)
+            && size.is_some_and(|value|value.is_finite() && value>0.0) {
+            events.push(crate::MarketEvent{
                 event_id:format!("global_scan_trade:{provider}:{symbol}:{trade_id}"),
                 venue:venue.clone(),symbol:symbol.to_owned(),event_type:"trade".to_owned(),
-                ts_ms:ts,price,size,side:Some(if buyer_is_maker {"sell"} else {"buy"}.to_owned()),
+                ts_ms:timestamp,price,size,side:Some(if buyer_is_maker{"sell"}else{"buy"}.to_owned()),
                 bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,
                 open_interest:None,liquidation_side:None,
-            };
-            let response=crate::handlers::ingest(
-                axum::extract::State(state.clone()),headers.clone(),axum::Json(event)
-            ).await.into_response();
-            let status=response.status();
-            let body=axum::body::to_bytes(response.into_body(),64*1024).await
-                .map_err(|e|format!("canonical trade ingestion response failed: {e}"))?;
-            if status.is_success() {
-                let payload:serde_json::Value=serde_json::from_slice(&body).unwrap_or_default();
-                if payload.get("status").and_then(|v|v.as_str())==Some("accepted") {
-                    latest_ingested=Some((format!("global_scan_trade:{provider}:{symbol}:{trade_id}"),ts,price));
+            });
+        }
+    }
+
+    // USD-M and COIN-M expose provider-native mark/funding and open-interest
+    // snapshots. Keep them as separate typed events so missing dimensions stay missing.
+    if matches!(provider,"binance_usdm"|"binance_coinm") {
+        let (premium_path,interest_path)=if provider=="binance_usdm"{
+            ("/fapi/v1/premiumIndex","/fapi/v1/openInterest")
+        }else{
+            ("/dapi/v1/premiumIndex","/dapi/v1/openInterest")
+        };
+        let premium_url=format!("{base}{premium_path}?symbol={symbol}");
+        if let Ok(response)=client.get(&premium_url).timeout(Duration::from_secs(8)).send().await {
+            if response.status().is_success() {
+                if let Ok(payload)=response.json::<serde_json::Value>().await {
+                    let timestamp=payload.get("time").and_then(|value|value.as_i64()).unwrap_or_default();
+                    let mark=payload.get("markPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+                    let funding=payload.get("lastFundingRate").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+                    if timestamp>0 && timestamp<=now.saturating_add(5_000)
+                        && now.saturating_sub(timestamp)<=max_market_event_age_ms()
+                        && mark.is_some_and(|value|value.is_finite() && value>0.0) {
+                        events.push(crate::MarketEvent{
+                            event_id:format!("global_scan_mark_funding:{provider}:{symbol}:{timestamp}"),
+                            venue:venue.clone(),symbol:symbol.to_owned(),event_type:"mark_price".to_owned(),
+                            ts_ms:timestamp,price:mark,size:None,side:None,bid:None,ask:None,
+                            bid_size:None,ask_size:None,
+                            funding_rate:funding.filter(|value|value.is_finite()),
+                            open_interest:None,liquidation_side:None,
+                        });
+                    }
                 }
-            } else {
-                return Err(format!("canonical trade ingestion rejected event with HTTP {status}"));
+            }
+        }
+        let interest_url=format!("{base}{interest_path}?symbol={symbol}");
+        if let Ok(response)=client.get(&interest_url).timeout(Duration::from_secs(8)).send().await {
+            if response.status().is_success() {
+                if let Ok(payload)=response.json::<serde_json::Value>().await {
+                    let timestamp=payload.get("time").and_then(|value|value.as_i64()).unwrap_or_default();
+                    let interest=payload.get("openInterest").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+                    if timestamp>0 && timestamp<=now.saturating_add(5_000)
+                        && now.saturating_sub(timestamp)<=max_market_event_age_ms()
+                        && interest.is_some_and(|value|value.is_finite() && value>0.0) {
+                        events.push(crate::MarketEvent{
+                            event_id:format!("global_scan_open_interest:{provider}:{symbol}:{timestamp}"),
+                            venue:venue.clone(),symbol:symbol.to_owned(),event_type:"open_interest".to_owned(),
+                            ts_ms:timestamp,price:None,size:None,side:None,bid:None,ask:None,
+                            bid_size:None,ask_size:None,funding_rate:None,open_interest:interest,
+                            liquidation_side:None,
+                        });
+                    }
+                }
             }
         }
     }
 
-    let bid=book.get("bidPrice").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
-    let ask=book.get("askPrice").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
-    let bid_size=book.get("bidQty").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
-    let ask_size=book.get("askQty").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
+    let bid=book.get("bidPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+    let ask=book.get("askPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+    let bid_size=book.get("bidQty").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+    let ask_size=book.get("askQty").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
     if let (Some(bid),Some(ask))=(bid,ask) {
         if bid.is_finite() && ask.is_finite() && bid>0.0 && ask>=bid {
             let midpoint=bid+(ask-bid)/2.0;
-            let event=crate::MarketEvent {
+            events.push(crate::MarketEvent{
                 event_id:format!("global_scan_book:{provider}:{symbol}:{now}"),
                 venue,symbol:symbol.to_owned(),event_type:"book".to_owned(),ts_ms:now,
                 price:Some(midpoint),size:None,side:None,bid:Some(bid),ask:Some(ask),
-                bid_size:bid_size.filter(|v|v.is_finite() && *v>=0.0),
-                ask_size:ask_size.filter(|v|v.is_finite() && *v>=0.0),
+                bid_size:bid_size.filter(|value|value.is_finite() && *value>=0.0),
+                ask_size:ask_size.filter(|value|value.is_finite() && *value>=0.0),
                 funding_rate:None,open_interest:None,liquidation_side:None,
-            };
-            let response=crate::handlers::ingest(
-                axum::extract::State(state.clone()),headers,axum::Json(event)
-            ).await.into_response();
-            let status=response.status();
-            let body=axum::body::to_bytes(response.into_body(),64*1024).await
-                .map_err(|e|format!("canonical book ingestion response failed: {e}"))?;
-            if status.is_success() {
-                let payload:serde_json::Value=serde_json::from_slice(&body).unwrap_or_default();
-                if payload.get("status").and_then(|v|v.as_str())==Some("accepted") {
-                    latest_ingested=Some((format!("global_scan_book:{provider}:{symbol}:{now}"),now,Some(midpoint)));
-                }
-            } else {
-                return Err(format!("canonical book ingestion rejected event with HTTP {status}"));
-            }
+            });
+        }
+    }
+    events.sort_by(|left,right|(left.ts_ms,&left.event_id).cmp(&(right.ts_ms,&right.event_id)));
+    let mut latest_ingested=None;
+    for event in events {
+        let event_id=event.event_id.clone();
+        let timestamp=event.ts_ms;
+        let price=event.price;
+        if submit_global_market_event(state,_token_headers.clone(),event).await? {
+            latest_ingested=Some((event_id,timestamp,price));
         }
     }
     Ok(latest_ingested)
