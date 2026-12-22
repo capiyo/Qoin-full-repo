@@ -934,18 +934,24 @@ impl AdaptiveRelationshipState {
             }
             projected
         }).collect();
-        migrated.pending_directional_outcomes = self.pending_directional_outcomes.iter().map(|sample| {
-            PendingDirectionalOutcome {
-                decision_id: sample.decision_id.clone(),
-                decision_ts_ms: sample.decision_ts_ms,
-                label_due_at_ms: sample.label_due_at_ms,
-                reference_price: sample.reference_price,
-                round_trip_cost_bps: sample.round_trip_cost_bps,
-                feature_values: new_to_old.iter().map(|old_index| {
+        migrated.pending_directional_outcomes = self.pending_directional_outcomes.iter()
+            .filter_map(|sample| {
+                let feature_values = new_to_old.iter().map(|old_index| {
                     (*old_index).and_then(|index| sample.feature_values[index])
-                }).collect(),
-            }
-        }).collect();
+                }).collect::<Vec<_>>();
+                if feature_values.iter().all(Option::is_none) {
+                    return None;
+                }
+                Some(PendingDirectionalOutcome {
+                    decision_id: sample.decision_id.clone(),
+                    decision_ts_ms: sample.decision_ts_ms,
+                    label_due_at_ms: sample.label_due_at_ms,
+                    reference_price: sample.reference_price,
+                    round_trip_cost_bps: sample.round_trip_cost_bps,
+                    feature_values,
+                })
+            })
+            .collect();
         migrated.validate_for_schema(schema)?;
         Ok(migrated)
     }
