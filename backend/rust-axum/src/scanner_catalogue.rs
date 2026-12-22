@@ -67,7 +67,28 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
     let now = chrono::Utc::now().timestamp_millis();
     {
         let state = gate.state.lock().await;
-        if state.open_until_ms > now { return Err(format!("circuit_open_until_ms={}", state.open_until_ms)); }
+        if state.open_until_ms > now { return Err(format!("local_circuit_open_until_ms={}", state.open_until_ms)); }
+    }
+    // Cross-process provider gate. A unique provider document serializes requests
+    // across all Qoin API instances and stores the shared circuit-breaker state.
+    let distributed = db.collection::<Document>("global_provider_catalogue_gates");
+    let gate_id = provider.to_owned();
+    let owner = format!("{}:{}", std::process::id(), now);
+    let interval_ms = 1_100_i64;
+    let lease = distributed.find_one_and_update(
+        doc!{"_id":&gate_id,"circuit_open_until_ms":{"$lte":now},
+            "$or":[{"lease_expires_at_ms":{"$lte":now}},{"lease_owner":owner}]},
+        doc!{"$set":{"lease_owner":&owner,"lease_expires_at_ms":now+30_000_i64,
+            "next_allowed_at_ms":now+interval_ms},"$setOnInsert":{"provider_id":provider,
+            "failure_count":0_i64,"circuit_open_until_ms":0_i64}},
+        mongodb::options::FindOneAndUpdateOptions::builder().upsert(true)
+            .return_document(mongodb::options::ReturnDocument::After).build()
+    ).await;
+    if let Err(error) = lease {
+        if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") {
+            return Err("distributed_provider_gate_busy_or_circuit_open".to_owned());
+        }
+        return Err(format!("distributed_provider_gate_error: {error}"));
     }
     let _permit = gate.semaphore.acquire().await.map_err(|e| e.to_string())?;
     let min_interval_ms = match provider { "binance_spot" => 1_100_i64, "binance_usdm" => 1_100_i64, "binance_coinm" => 1_100_i64, _ => 5_000_i64 };
@@ -84,6 +105,11 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
             let mut state = gate.state.lock().await;
             state.failures = 0;
             state.open_until_ms = 0;
+            let _ = db.collection::<Document>("global_provider_catalogue_gates").update_one(
+                doc!{"_id":provider,"lease_owner":&owner},
+                doc!{"$set":{"failure_count":0_i64,"circuit_open_until_ms":0_i64,
+                    "last_success_at_ms":now,"lease_owner":mongodb::bson::Bson::Null,
+                    "lease_expires_at_ms":0_i64}},None).await;
             value
         }
         Err(error) => {
@@ -93,6 +119,14 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                 state.open_until_ms = now.saturating_add(60_000);
                 state.failures = 0;
             }
+            let gate_doc = db.collection::<Document>("global_provider_catalogue_gates");
+            let persisted = gate_doc.find_one(doc!{"_id":provider,"lease_owner":&owner},None).await.ok().flatten();
+            let failures = persisted.as_ref().and_then(|d|d.get_i64("failure_count").ok()).unwrap_or(0)+1;
+            let open_until = if failures >= 5 { now.saturating_add(60_000) } else { 0 };
+            let _ = gate_doc.update_one(doc!{"_id":provider,"lease_owner":&owner},
+                doc!{"$set":{"failure_count":if failures>=5 {0_i64} else {failures},
+                    "circuit_open_until_ms":open_until,"last_error":&error,
+                    "lease_owner":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
             return Err(error);
         }
     };
