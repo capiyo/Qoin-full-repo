@@ -4,7 +4,7 @@
 //! broker-neutral dispatch and its MongoDB lease. This API exposes that durable worker
 //! lifecycle to mobile/web clients without tying execution to a client connection.
 use axum::{extract::State, http::{HeaderMap, StatusCode}, Json};
-use mongodb::{bson::{doc, Document}, options::IndexOptions};
+use mongodb::bson::{doc, Document};
 use serde::Deserialize;
 use std::collections::HashSet;
 use crate::AppState;
@@ -61,26 +61,6 @@ fn normalize_account_keys(values: &[String]) -> Result<Vec<String>, StatusCode> 
         output.push(key);
     }
     Ok(output)
-}
-
-pub(crate) async fn initialize(state: &AppState) -> Result<(), StatusCode> {
-    let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
-    controls.create_index(
-        mongodb::IndexModel::builder()
-            .keys(doc! { "owner_uid": 1 })
-            .options(IndexOptions::builder().unique(true).name("uniq_scanner_control_owner".to_owned()).build())
-            .build(), None
-    ).await.map_err(|error| {
-        tracing::error!(error=%error, "scanner control owner index initialization failed");
-        StatusCode::SERVICE_UNAVAILABLE
-    })?;
-    controls.create_index(
-        mongodb::IndexModel::builder()
-            .keys(doc! { "desired_state": 1, "lease_expires_at_ms": 1 })
-            .options(IndexOptions::builder().name("scanner_worker_claim_queue".to_owned()).build())
-            .build(), None
-    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(())
 }
 
 pub(crate) fn spawn_status_reconciler(state: AppState) {
