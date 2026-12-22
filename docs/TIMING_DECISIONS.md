@@ -760,3 +760,14 @@ This corrects the stale Step 6 blocker: the migration code and its predicate tes
 Current master also includes rolling price features fed by completed provider bars, session momentum, spread-aware round-trip labels, univariate evidence-readiness support, and scanner generation fencing on live-trading/market-data account-scope changes. These are incremental source changes, not evidence that Step 6 edge-label persistence/replay parity or the full six-purpose architecture is complete. Do not infer end-to-end completion from the presence of a helper, schema field, or unit test.
 
 Current source SHA at the time of this reconciliation: `dc597fc6240ea47baf18fcbb62a922df88f91d54`. CI status must be read from Actions for that exact SHA; this document makes no claim that its workflows have passed.
+
+
+### Implementation reconciliation — 22 December 2026
+
+The current implementation now fails closed if MongoDB cannot persist an edge invalidation, lifecycle transition, or edge observation. These write failures return retryable HTTP 503 rather than continuing to checkpoint a learner after incomplete edge evidence. Completed edge outcome updates still require exactly one matching observation.
+
+Static provider descriptors no longer declare Binance USD-M, Exness, or Alpaca live-ready merely because a runtime adapter exists. Adapter registration remains distinct from conformance approval; all static descriptors currently leave `live_ready=false`. Public broker catalogue wording was corrected to avoid implying that a live-trading workflow makes any provider eligible for live orders. This intentionally blocks live dispatch until persistent account-scoped conformance evidence exists; it does not implement that evidence system by itself.
+
+Web Settings now exposes independent account-purpose selections for market data, backtest data, funding, withdrawals, and portfolio reporting. The existing live-trading settings remain separate, and the save action permits an empty selection so a user can explicitly revoke that purpose. Backend owner-scoped validation and MongoDB persistence remain authoritative.
+
+Verification must be recorded against the exact current master SHA. These source changes alone do not establish successful CI, complete Step 6 directional outcome replay, or provider-backed automatic funding/withdrawal.
