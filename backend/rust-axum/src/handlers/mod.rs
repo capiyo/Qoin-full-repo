@@ -5066,6 +5066,7 @@ pub(crate) async fn ingest(
                                                                 "coverage", "attention", "learned_relationships",
                                                                 "attended_features", "directional_contributions",
                                                                 "directional_weights", "directional_weight_observations",
+                                                                "directional_outcomes_matured",
                                                                 "reason", "schema_fingerprint", "temporal",
                                                                 "edge_lifecycle", "edge_execution_eligible",
                                                                 "evidence_readiness",
