@@ -1480,7 +1480,7 @@ pub(crate) async fn connect_provider_credentials(
     if let Err(error) = crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))).into_response();
     }
-    let payload = match crate::broker_credentials::decrypt_exness_credentials(&request.sealed_credentials) {
+    let payload = match crate::broker_credentials::decrypt_provider_credentials(&request.sealed_credentials) {
         Ok(value) => value,
         Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":"encrypted broker credentials could not be opened"
@@ -1525,7 +1525,7 @@ async fn connect_alpaca_credentials(
     if let Err(error) = crate::broker_credentials::validate_envelope_shape(&sealed_credentials) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
     }
-    let payload = match crate::broker_credentials::decrypt_exness_credentials(&sealed_credentials) {
+    let payload = match crate::broker_credentials::decrypt_provider_credentials(&sealed_credentials) {
         Ok(value) => value,
         Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"encrypted Alpaca credentials could not be opened"}))),
     };
@@ -1651,7 +1651,7 @@ async fn connect_binance_usdm_credentials(
     if let Err(error) = crate::broker_credentials::validate_envelope_shape(&sealed_credentials) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
     }
-    let payload = match crate::broker_credentials::decrypt_exness_credentials(&sealed_credentials) {
+    let payload = match crate::broker_credentials::decrypt_provider_credentials(&sealed_credentials) {
         Ok(value) => value,
         Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"encrypted Binance USD-M credentials could not be opened"}))),
     };
@@ -1791,7 +1791,7 @@ pub(crate) async fn connect_exness_credentials(
     if let Err(error)=crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials){
         return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":error})));
     }
-    let payload=match crate::broker_credentials::decrypt_exness_credentials(&request.sealed_credentials){
+    let payload=match crate::broker_credentials::decrypt_provider_credentials(&request.sealed_credentials){
         Ok(value)=>value,Err(_)=>return(StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"encrypted Exness credentials could not be opened; refresh the form and try again"}))),
     };
     let account_id=payload.account_id.clone();
@@ -1881,7 +1881,7 @@ pub(crate) async fn connect_binance_spot_credentials(
     if let Err(error) = crate::broker_credentials::validate_envelope_shape(&request.sealed_credentials) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
     }
-    let payload = match crate::broker_credentials::decrypt_exness_credentials(&request.sealed_credentials) {
+    let payload = match crate::broker_credentials::decrypt_provider_credentials(&request.sealed_credentials) {
         Ok(value) => value,
         Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"encrypted Binance credentials could not be opened"}))),
     };
