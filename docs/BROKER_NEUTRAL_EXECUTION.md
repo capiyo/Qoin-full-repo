@@ -13,11 +13,11 @@ The live engine is unvalidated research. It has not been shown profitable, and n
 
 | Provider | Product scope | Current adapter status | Can place Qoin live orders now? |
 |---|---|---|---|
-| Binance USD-M | Derivatives | Signed REST adapter exists, but dispatch still reads deployment-level credentials and account allowlists; the adapter does not implement owner-scoped credential resolution. Provider descriptor is disabled until this is corrected and tested. | No |
+| Binance USD-M | Derivatives | Signed REST adapter implements owner-scoped credential loading through `load_user_credentials`, checks the linked account environment, and creates a short-lived adapter bound to that owner's encrypted API key/secret. Deployment credentials remain a legacy fallback when no owner connection exists. Account-scoped behavior still needs conformance coverage across every operation. | No |
 | Exness | Forex | Owner-scoped `BrokerAdapter` is registered. It loads each owner's encrypted Ed25519 credentials, verifies account access, provides live quote streams, account/instrument snapshots, market entries with attached native stop-loss, full/partial closes, position protection amendments, operation reconciliation and deal-history execution reports. Pending-order placement/cancellation are explicitly unsupported. | No |
 | Alpaca | Stocks | Historical bar support exists; a complete live `BrokerAdapter` is absent. | No |
 
-Other adapters or catalogue entries are not part of this provider plan. Exness remains marked live-ready only for its documented supported market execution path; this does not imply pending-order support, automatic funding, or universal instrument coverage. Binance USD-M is deliberately marked not live-ready because its runtime still relies on deployment-level credentials/account allowlists instead of resolving the exact owner's encrypted credentials and account-selected environment. Alpaca remains unavailable until its adapter and conformance coverage are complete.
+Other adapters or catalogue entries are not part of this provider plan. Exness and Binance USD-M have registered live execution adapters for their documented supported paths; this does not imply automatic funding, universal order-type support, or universal instrument coverage. Binance USD-M prefers owner-encrypted credentials and the linked account's environment through its scoped adapter; its deployment credential fallback must not be mistaken for the user credential path. Alpaca remains unavailable until its adapter and conformance coverage are complete.
 
 ## Broker-neutral account management
 
