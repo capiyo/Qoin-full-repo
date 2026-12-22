@@ -2002,6 +2002,9 @@ mod tests {
         ).unwrap();
         assert_eq!(learner.pending_directional_outcomes[0].edge_id.as_deref(), Some("edge-test"));
         assert_eq!(learner.pending_directional_outcomes[0].decision_action, decision.action.to_ascii_lowercase());
+        assert_eq!(learner.pending_directional_outcomes[0].feature_qualities.len(), schema.variables.len());
+        assert!(learner.pending_directional_outcomes[0].feature_qualities.iter()
+            .all(|quality| quality.is_finite() && (0.0..=1.0).contains(quality)));
         assert_eq!(learner.mature_directional_outcomes(
             &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS - 1, 101.0,
         ).unwrap(), 0);
@@ -2157,6 +2160,7 @@ mod tests {
         assert_eq!(migrated.pair_counts.len(), new_schema.variables.len().pow(2));
         assert_eq!(migrated.pending_directional_outcomes.len(), 1);
         assert_eq!(migrated.pending_directional_outcomes[0].feature_values.len(), new_schema.variables.len());
+        assert_eq!(migrated.pending_directional_outcomes[0].feature_qualities.len(), new_schema.variables.len());
         let flow_index = new_schema.variables.iter().position(|item| item.key == "order_flow").unwrap();
         let spread_index = new_schema.variables.iter().position(|item| item.key == "rate_spread").unwrap();
         assert!(migrated.pending_directional_outcomes[0].feature_values[flow_index].is_some());
