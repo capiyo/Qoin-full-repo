@@ -309,6 +309,38 @@ pub(crate) async fn capabilities(
         Ok(value) => value,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"provider capabilities could not be normalized"}))).into_response(),
     };
+    let adapter_bundle_version = env!("CARGO_PKG_VERSION");
+    let contract_version = crate::broker_contract::BROKER_CONTRACT_VERSION;
+    let idempotency_guaranteed = adapter.supports_idempotency_key();
+    let discovery_evidence = state.database.collection::<mongodb::bson::Document>(
+        "broker_capability_discovery_evidence"
+    );
+    let evidence = match discovery_evidence.insert_one(doc! {
+        "owner_uid": &owner_uid,
+        "broker_id": &broker_id,
+        "account_id": account_id,
+        "instrument_id": instrument_id,
+        "account_environment": mapping.get_str("environment").unwrap_or("unknown"),
+        "adapter_id": adapter.broker_id(),
+        "adapter_bundle_version": adapter_bundle_version,
+        "contract_version": contract_version,
+        "discovery_method": "BrokerAdapter::capabilities",
+        "source_provenance": "owner-authorized account-scoped runtime adapter",
+        "evidence_kind": "capability_discovery_not_conformance",
+        "idempotency_guaranteed": idempotency_guaranteed,
+        "capabilities": snapshot.clone(),
+        "observed_at_ms": now_ms,
+        "created_at": DateTime::now()
+    }, None).await {
+        Ok(value) => value.inserted_id,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                account_id, instrument_id, "provider capability discovery evidence persistence failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"provider capability discovery evidence could not be persisted"
+            }))).into_response();
+        }
+    };
     let snapshots = state.database.collection::<mongodb::bson::Document>("broker_capability_snapshots");
     if let Err(error) = snapshots.update_one(
         doc! {
@@ -324,6 +356,11 @@ pub(crate) async fn capabilities(
             "instrument_id": instrument_id,
             "account_environment": mapping.get_str("environment").unwrap_or("unknown"),
             "capabilities": snapshot,
+            "idempotency_guaranteed": idempotency_guaranteed,
+            "adapter_bundle_version": adapter_bundle_version,
+            "contract_version": contract_version,
+            "discovery_evidence_id": evidence,
+            "discovery_method": "BrokerAdapter::capabilities",
             "observed_at_ms": now_ms,
             "updated_at": DateTime::now()
         }},
@@ -338,8 +375,12 @@ pub(crate) async fn capabilities(
         "account_id":account_id,
         "instrument_id":instrument_id,
         "capabilities":capabilities,
+        "idempotency_guaranteed":idempotency_guaranteed,
+        "adapter_bundle_version":adapter_bundle_version,
+        "contract_version":contract_version,
+        "discovery_evidence_id":evidence.to_string(),
         "observed_at_ms":now_ms,
-        "message":"Capabilities describe provider support for this account and instrument. Live execution still requires independent authorization, risk, funding and release checks."
+        "message":"This is an account-scoped capability discovery snapshot, not conformance certification. Live execution still requires independent, current conformance evidence and all authorization, risk, funding and release gates."
     }))).into_response()
 }
 
