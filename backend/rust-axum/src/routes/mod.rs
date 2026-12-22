@@ -1483,10 +1483,27 @@ pub(crate) async fn run(){
         .keys(doc!{"session_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
         .expect("one state-paced checkpoint per active session");
-    session_checkpoints.create_index(mongodb::IndexModel::builder()
-        .keys(doc!{"expires_at":1})
-        .options(IndexOptions::builder().expire_after(Duration::from_secs(0)).build()).build(),None).await
-        .expect("state-paced checkpoint TTL safety net");
+    // Checkpoints are durable learned state, not expiring leases. Remove any
+    // legacy TTL index before continuing startup: MongoDB can delete documents
+    // containing an old expires_at field even though the current schema no
+    // longer writes that field.
+    let mut checkpoint_indexes = session_checkpoints.list_indexes(None).await
+        .expect("list state-paced checkpoint indexes");
+    let mut legacy_checkpoint_ttl_indexes = Vec::new();
+    while let Some(index) = checkpoint_indexes.try_next().await
+        .expect("read state-paced checkpoint index metadata") {
+        let targets_expiry = index.get_document("key").ok()
+            .is_some_and(|keys| keys.contains_key("expires_at"));
+        if targets_expiry && index.contains_key("expireAfterSeconds") {
+            if let Ok(name) = index.get_str("name") {
+                legacy_checkpoint_ttl_indexes.push(name.to_owned());
+            }
+        }
+    }
+    for index_name in legacy_checkpoint_ttl_indexes {
+        session_checkpoints.drop_index(&index_name, None).await
+            .expect("drop legacy checkpoint TTL index before retaining learned state");
+    }
     positions.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"position_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
