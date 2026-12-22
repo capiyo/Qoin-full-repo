@@ -34,6 +34,7 @@ pub struct ReplayEvent {
     pub liquidation_side: Option<String>,
 }
 #[derive(Debug, Clone, Default)]
+#[cfg(test)]
 struct ReplayState {
     last_price: Option<f64>, last_mark_price: Option<f64>, basis_bps: Option<f64>, spread_bps: Option<f64>, last_book_ts_ms: Option<i64>,
     last_event_ts_ms: Option<i64>, last_trade_ts_ms: Option<i64>, last_mark_ts_ms: Option<i64>, liquidity_imbalance: f64, signed_flow: f64, total_trade_size: f64,
@@ -84,6 +85,7 @@ pub struct ReplayEquityPoint {
 }
 
 #[derive(Debug, Clone, Default)]
+#[cfg(test)]
 struct ReplayStatistics {
     annualized_return_pct: Option<f64>,
     annualized_volatility_pct: Option<f64>,
@@ -99,6 +101,7 @@ struct ReplayStatistics {
     average_exposure_pct: Option<f64>,
 }
 
+#[cfg(test)]
 fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_capital: f64) -> ReplayStatistics {
     use std::collections::BTreeMap;
     const YEAR_MS: f64 = 365.25 * 24.0 * 60.0 * 60.0 * 1000.0;
@@ -208,6 +211,7 @@ fn replay_statistics(curve: &[ReplayEquityPoint], fills: &[ReplayFill], initial_
     }
 }
 
+#[cfg(test)]
 fn downsample_equity_curve(curve: &[ReplayEquityPoint], max_points: usize) -> Vec<ReplayEquityPoint> {
     if curve.len() <= max_points || max_points < 2 { return curve.to_vec(); }
     let stride = (curve.len() - 1) as f64 / (max_points - 1) as f64;
@@ -268,6 +272,7 @@ pub struct ReplayFrame {
     pub mechanics_3d: Vec<Particle3DOutput>,
 }
 
+#[cfg(test)]
 fn replay_mechanics_3d(decision: &ReplayDecision) -> Vec<Particle3DOutput> {
     let profile = decision.market_mechanics.as_ref();
     let Some(mechanics) = profile.or(decision.engine_mechanics.as_ref()) else { return Vec::new(); };
