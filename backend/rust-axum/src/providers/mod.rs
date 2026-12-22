@@ -342,5 +342,23 @@ mod tests {
 mod provider_readiness_tests {
     use super::PROVIDERS;
 
+    #[test]
+    fn live_ready_descriptors_also_advertise_live_execution() {
+        assert!(!PROVIDERS.is_empty());
+        assert!(PROVIDERS.iter().all(|provider| !provider.live_ready || provider.live));
+    }
+
+    #[test]
+    fn historical_descriptors_have_bounded_stream_contracts() {
+        assert!(PROVIDERS.iter().all(|provider| {
+            if provider.historical {
+                provider.historical_max_events.is_some_and(|limit| limit > 0)
+                    && provider.historical_data_mode.is_some_and(|mode| !mode.trim().is_empty())
+            } else {
+                provider.historical_max_events.is_none()
+                    && provider.historical_data_mode.is_none()
+            }
+        }));
+    }
 }
 
