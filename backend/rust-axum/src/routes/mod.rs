@@ -1646,6 +1646,8 @@ pub(crate) async fn run(){
         .route("/payments/transactions",get(payments::transactions))
         .route("/broker-funding/intents",post(broker_funding::create).get(broker_funding::list))
         .route("/broker-withdrawals/intents",post(broker_withdrawals::create).get(broker_withdrawals::list))
+        .route("/broker-funding/methods/:broker_id/:account_id",get(broker_funding::methods))
+        .route("/broker-withdrawals/methods/:broker_id/:account_id",get(broker_withdrawals::methods))
         .route("/payments/callback/stk",post(payments::stk_callback))
         .route("/payments/callback/b2c/result",post(payments::b2c_result))
         .route("/payments/callback/b2c/timeout",post(payments::b2c_timeout))
