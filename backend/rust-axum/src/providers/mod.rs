@@ -76,13 +76,18 @@ pub fn register_adaptive_capabilities(
     let normalized_features = feature_keys.iter()
         .map(|value| value.trim().to_ascii_lowercase())
         .collect::<std::collections::BTreeSet<_>>();
-    if normalized_markets.iter().any(|value| value.is_empty() || value.len() > 48)
+    // A set would otherwise silently collapse identifiers that differ only by
+    // case or whitespace. Reject the contract so adapter mistakes are visible
+    // at registration time rather than changing the published feature count.
+    if normalized_markets.len() != market_types.len()
+        || normalized_features.len() != feature_keys.len()
+        || normalized_markets.iter().any(|value| value.is_empty() || value.len() > 48)
         || normalized_features.iter().any(|value| {
             value.is_empty() || value.len() > 96
                 || !value.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
         })
     {
-        return Err("provider capability registration contains an invalid market type or feature key".to_owned());
+        return Err("provider capability registration contains duplicate or invalid market types or feature keys".to_owned());
     }
     let mut registry = adaptive_capability_registry().write()
         .map_err(|_| "provider capability registry is unavailable".to_owned())?;
@@ -553,5 +558,11 @@ mod adaptive_capability_registry_tests {
         assert!(register_adaptive_capabilities("", &["forex"], &["realized_volatility"]).is_err());
         assert!(register_adaptive_capabilities("provider", &[], &["realized_volatility"]).is_err());
         assert!(register_adaptive_capabilities("provider", &["forex"], &["bad key"]).is_err());
+        assert!(register_adaptive_capabilities(
+            "provider", &["forex"], &["realized_volatility", " REALIZED_VOLATILITY "],
+        ).is_err());
+        assert!(register_adaptive_capabilities(
+            "provider", &["forex", " FOREX "], &["realized_volatility"],
+        ).is_err());
     }
 }
