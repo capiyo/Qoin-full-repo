@@ -6808,6 +6808,11 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
                         let symbol = row.get("symbol").and_then(|v| v.as_str()).unwrap_or("");
                         let underlying = row.get("underlying").and_then(|v| v.as_str()).unwrap_or("");
                         let quote = row.get("quoteAsset").and_then(|v| v.as_str()).unwrap_or("USDT");
+                        let settle_asset = payload.get("optionContracts").and_then(|v| v.as_array())
+                            .and_then(|contracts| contracts.iter().find(|contract|
+                                contract.get("underlying").and_then(|v| v.as_str()) == Some(underlying)))
+                            .and_then(|contract| contract.get("settleAsset").and_then(|v| v.as_str()));
+                        let Some(settlement_currency) = settle_asset else { continue; };
                         let side = row.get("side").and_then(|v| v.as_str()).unwrap_or("");
                         let strike = row.get("strikePrice").and_then(|v| v.as_str()).unwrap_or("");
                         let Some(expiry_ts_ms) = row.get("expiryDate").and_then(|v| v.as_i64()) else { continue; };
@@ -6836,7 +6841,7 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
                             "description": format!("{contract_type} {side} option · strike {strike} · expiry {expiry_ts_ms}"),
                             "quote_currency": quote, "underlying": underlying, "expiry_ts_ms": expiry_ts_ms,
                             "strike_price": strike, "option_right": side, "contract_type": contract_type,
-                            "base_currency": base, "settlement_currency": quote, "margin_currency": quote,
+                            "base_currency": base, "settlement_currency": settlement_currency, "margin_currency": settlement_currency,
                             "exercise_style": "EUROPEAN", "inverse": false,
                             "contract_multiplier": contract_multiplier, "tick_size": tick_size,
                             "quantity_step": quantity_step, "minimum_quantity": minimum_quantity
@@ -8736,6 +8741,18 @@ mod canonical_registry_mapping_tests {
         })).unwrap();
         assert_eq!(future.market_class, MarketClass::Future);
         assert!(future.validate().is_ok());
+
+        let inverse_perpetual = canonical_definition_from_registry_item(&serde_json::json!({
+            "asset_class":"Derivatives","symbol":"BTC/USD PERP","engine_symbol":"BTCUSD_PERP",
+            "venue_id":"binance_coinm","quote_currency":"USD","base_currency":"BTC",
+            "settlement_currency":"BTC","margin_currency":"BTC","inverse":true,
+            "contract_type":"PERPETUAL","funding_interval_ms":28_800_000_i64,
+            "contract_value":"100","tick_size":"1","quantity_step":"1","contract_multiplier":"100"
+        })).unwrap();
+        assert_eq!(inverse_perpetual.market_class, MarketClass::PerpetualSwap);
+        assert!(inverse_perpetual.inverse);
+        assert_eq!(inverse_perpetual.contract_value, Some(Decimal::from(100)));
+        assert!(inverse_perpetual.validate().is_ok());
 
         let option = canonical_definition_from_registry_item(&serde_json::json!({
             "asset_class":"Derivatives","symbol":"BTC-USD-CALL","engine_symbol":"BTC-USD-CALL",
