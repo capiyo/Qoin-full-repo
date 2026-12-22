@@ -630,7 +630,7 @@ mod tests {
     #[test] fn classifies_all_required_manager_families() {
         for value in ["forex","FX"] { assert_eq!(MarketManager::from_definition(&doc!{"market_class":value}),MarketManager::Forex); }
         for value in ["equity","stock","etf"] { assert_eq!(MarketManager::from_definition(&doc!{"market_class":value}),MarketManager::Stocks); }
-        for value in ["future","option","derivative"] { assert_eq!(MarketManager::from_definition(&doc!{"market_class":value}),MarketManager::Derivatives); }
+        for value in ["future","option","derivative","perpetual_swap"] { assert_eq!(MarketManager::from_definition(&doc!{"market_class":value}),MarketManager::Derivatives); }
         assert_eq!(MarketManager::from_definition(&doc!{"market_class":"commodity"}),MarketManager::Other);
     }
     #[test] fn concurrency_is_bounded_and_never_zero() {
