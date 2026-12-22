@@ -9,7 +9,7 @@ use zeroize::Zeroize;
 
 use crate::{
     broker_contract::{
-        AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities,
+        AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, DiscoveredBrokerAccount,
         BrokerExecutionReport, BrokerOrderReceipt,
         BrokerPositionSnapshot, BrokerQuote, ContractError, InstrumentSpec,
         NormalizedOrder, OrderSide, OrderType, QuantityUnit,
@@ -287,6 +287,52 @@ impl BrokerAdapter for ExnessBrokerAdapter {
             return Err(ContractError::InvalidAccount("Exness account is not in an active trading state".into()));
         }
         Ok(())
+    }
+
+    /// Enumerate this owner's already-linked Exness accounts and re-verify each
+    /// against the provider. This is linked-account inventory, not native discovery
+    /// of arbitrary accounts outside the credential vault.
+    async fn discover_accounts(
+        &self, owner_uid: &str, database: &Database,
+    ) -> Result<Vec<DiscoveredBrokerAccount>, ContractError> {
+        use futures_util::TryStreamExt;
+        if owner_uid.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("verified owner identity is required for Exness account discovery".into()));
+        }
+        let connections = database.collection::<Document>("broker_connections");
+        let mut cursor = connections.find(doc! {
+            "owner_uid": owner_uid, "broker_id": "exness", "status": "active"
+        }, None).await.map_err(|_| ContractError::Broker(
+            "Exness linked-account discovery query failed".into()
+        ))?;
+        let mut accounts = Vec::new();
+        while let Some(connection) = cursor.try_next().await.map_err(|_| ContractError::Broker(
+            "Exness linked-account discovery cursor failed".into()
+        ))? {
+            let account_id = connection.get_str("account_id").map_err(|_| ContractError::InvalidAccount(
+                "Exness active connection omitted its account identity".into()
+            ))?.to_owned();
+            let environment = connection.get_str("environment").unwrap_or("live").to_owned();
+            let snapshot = self.account_snapshot(owner_uid, &account_id).await?;
+            snapshot.validate()?;
+            if !snapshot.broker_id.eq_ignore_ascii_case("exness") || snapshot.account_id != account_id {
+                return Err(ContractError::InvalidAccount(
+                    "Exness provider snapshot does not match the owner-linked account".into()
+                ));
+            }
+            let account = DiscoveredBrokerAccount {
+                broker_id: "exness".into(),
+                account_id,
+                display_name: connection.get_str("account_name").ok().map(str::to_owned),
+                account_currency: Some(snapshot.account_currency),
+                environment,
+            };
+            account.validate("exness")?;
+            accounts.push(account);
+        }
+        accounts.sort_by(|left, right| left.account_id.cmp(&right.account_id));
+        accounts.dedup_by(|left, right| left.account_id == right.account_id);
+        Ok(accounts)
     }
 
     async fn capabilities(&self, owner_uid: &str, account_id: &str, _instrument_id: &str)
