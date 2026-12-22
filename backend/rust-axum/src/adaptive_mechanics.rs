@@ -748,6 +748,136 @@ impl AdaptiveRelationshipState {
         Self::restore_checkpoint(schema, &bytes).map(|_| ())
     }
 
+    /// Project a valid learner checkpoint onto a newly discovered provider
+    /// schema. Shared variables retain their pair statistics, directional
+    /// coefficients, matured-label counts and pending forward labels; new
+    /// variables start from their declared research priors. Removed variables
+    /// are discarded. Instrument/venue identity is checked by the caller.
+    pub fn migrate_to_schema(
+        &self,
+        schema: &AdaptiveVariableSchema,
+    ) -> Result<Self, String> {
+        let old_n = self.variable_keys.len();
+        if old_n > MAX_ADAPTIVE_VARIABLES
+            || self.pair_means_left.len() != old_n * old_n
+            || self.pair_means_right.len() != old_n * old_n
+            || self.co_moment.len() != old_n * old_n
+            || self.pair_counts.len() != old_n * old_n
+            || self.recent_relationships.len() > MAX_RECENT_RELATIONSHIP_SNAPSHOTS
+            || self.pending_directional_outcomes.len() > 512
+            || self.pair_means_left.iter().chain(&self.pair_means_right)
+                .chain(&self.co_moment).any(|value| !value.is_finite())
+            || self.pair_counts.iter().any(|count| *count > self.observations)
+        {
+            return Err("legacy adaptive checkpoint dimensions or accumulators are invalid".into());
+        }
+        let mut old_indices = BTreeMap::new();
+        for (index, key) in self.variable_keys.iter().enumerate() {
+            if key.trim().is_empty() || old_indices.insert(key.clone(), index).is_some() {
+                return Err("legacy adaptive checkpoint contains duplicate or empty variable keys".into());
+            }
+        }
+        let old_weights = if self.directional_weights.is_empty() {
+            vec![0.0; old_n]
+        } else if self.directional_weights.len() == old_n
+            && self.directional_weights.iter().all(|weight| weight.is_finite() && weight.abs() <= 1.0)
+        {
+            self.directional_weights.clone()
+        } else {
+            return Err("legacy adaptive directional coefficient dimensions are invalid".into());
+        };
+        let old_weight_counts = if self.directional_weight_observations.is_empty() {
+            vec![0; old_n]
+        } else if self.directional_weight_observations.len() == old_n
+            && self.directional_weight_observations.iter().all(|count| *count <= self.directional_outcomes_matured)
+        {
+            self.directional_weight_observations.clone()
+        } else {
+            return Err("legacy adaptive directional label counts are invalid".into());
+        };
+        if self.recent_relationships.iter().any(|recent| {
+            recent.correlations.len() != old_n * old_n
+                || recent.pair_counts.len() != old_n * old_n
+                || recent.correlations.iter().any(|value| !value.is_finite() || !(-1.0..=1.0).contains(value))
+                || recent.pair_counts.iter().any(|count| *count > self.observations)
+        }) || self.pending_directional_outcomes.iter().any(|sample| {
+            sample.feature_values.len() != old_n
+                || sample.decision_ts_ms <= 0
+                || sample.label_due_at_ms <= sample.decision_ts_ms
+                || !sample.reference_price.is_finite() || sample.reference_price <= 0.0
+                || !sample.round_trip_cost_bps.is_finite() || sample.round_trip_cost_bps < 0.0
+                || sample.feature_values.iter().flatten().any(|value| !value.is_finite() || value.abs() > 3.0)
+        }) {
+            return Err("legacy adaptive checkpoint contains invalid relationship or pending outcome state".into());
+        }
+
+        let mut migrated = Self::new(schema)
+            .map_err(|error| format!("new adaptive schema is invalid: {error}"))?;
+        let new_n = schema.variables.len();
+        migrated.observations = self.observations;
+        migrated.first_window_start_ms = self.first_window_start_ms;
+        migrated.last_window_end_ms = self.last_window_end_ms;
+        migrated.temporal_calibration = self.temporal_calibration.clone();
+        migrated.directional_outcomes_matured = self.directional_outcomes_matured;
+        migrated.last_directional_label_at_ms = self.last_directional_label_at_ms;
+
+        let new_to_old = schema.variables.iter().map(|definition| {
+            old_indices.get(&definition.key).copied()
+        }).collect::<Vec<_>>();
+        for (new_i, old_i) in new_to_old.iter().enumerate() {
+            if let Some(old_i) = old_i {
+                if !self.directional_weights.is_empty() {
+                    migrated.directional_weights[new_i] = old_weights[*old_i];
+                }
+                migrated.directional_weight_observations[new_i] = old_weight_counts[*old_i];
+                for (new_j, old_j) in new_to_old.iter().enumerate() {
+                    if let Some(old_j) = old_j {
+                        let old_index = old_i * old_n + old_j;
+                        let new_index = new_i * new_n + new_j;
+                        migrated.pair_means_left[new_index] = self.pair_means_left[old_index];
+                        migrated.pair_means_right[new_index] = self.pair_means_right[old_index];
+                        migrated.co_moment[new_index] = self.co_moment[old_index];
+                        migrated.pair_counts[new_index] = self.pair_counts[old_index];
+                    }
+                }
+            }
+        }
+        migrated.recent_relationships = self.recent_relationships.iter().map(|recent| {
+            let mut projected = RecentRelationshipSnapshot {
+                event_time_cutoff_ms: recent.event_time_cutoff_ms,
+                correlations: vec![0.0; new_n * new_n],
+                pair_counts: vec![0; new_n * new_n],
+            };
+            for (new_i, old_i) in new_to_old.iter().enumerate() {
+                if let Some(old_i) = old_i {
+                    for (new_j, old_j) in new_to_old.iter().enumerate() {
+                        if let Some(old_j) = old_j {
+                            let old_index = old_i * old_n + old_j;
+                            let new_index = new_i * new_n + new_j;
+                            projected.correlations[new_index] = recent.correlations[old_index];
+                            projected.pair_counts[new_index] = recent.pair_counts[old_index];
+                        }
+                    }
+                }
+            }
+            projected
+        }).collect();
+        migrated.pending_directional_outcomes = self.pending_directional_outcomes.iter().map(|sample| {
+            PendingDirectionalOutcome {
+                decision_id: sample.decision_id.clone(),
+                decision_ts_ms: sample.decision_ts_ms,
+                label_due_at_ms: sample.label_due_at_ms,
+                reference_price: sample.reference_price,
+                round_trip_cost_bps: sample.round_trip_cost_bps,
+                feature_values: new_to_old.iter().map(|old_index| {
+                    old_index.and_then(|index| sample.feature_values[index])
+                }).collect(),
+            }
+        }).collect();
+        migrated.validate_for_schema(schema)?;
+        Ok(migrated)
+    }
+
     /// Restore a checkpoint only when its schema identity and all pairwise
     /// accumulator dimensions match the currently discovered instrument schema.
     pub fn restore_checkpoint(
