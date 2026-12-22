@@ -177,7 +177,10 @@ pub(crate) async fn methods(
     let uid = owner(&state, &headers).await?;
     let broker_id = raw_broker_id.trim().to_ascii_lowercase();
     let account_id = raw_account_id.trim();
-    if !valid_id(&broker_id) || !valid_id(account_id) {
+    if broker_id.is_empty() || broker_id.len() > 64
+        || !broker_id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+        || account_id.is_empty() || account_id.len() > 256
+        || account_id.chars().any(char::is_control) {
         return Err(StatusCode::BAD_REQUEST);
     }
     let linked = state.broker_accounts.find_one(doc! {
