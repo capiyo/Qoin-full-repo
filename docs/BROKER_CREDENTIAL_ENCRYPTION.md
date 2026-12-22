@@ -1,6 +1,6 @@
 # Broker credential encryption
 
-> **Implementation status:** Exness per-user credential onboarding has been added to the codebase. It is not operational until the backend private key is configured and CI/deployment verification succeeds.
+ > **Implementation status:** Exness and OANDA use the encrypted per-user credential envelope. IG uses its dedicated session-v3 OAuth-token vault. Pepperstone and IC Markets use the shared cTrader Open API OAuth connector. Deployment and CI verification are still required before calling these flows production-ready.
 
 ## Implemented protocol
 
@@ -57,3 +57,11 @@ The live Exness API client loads the encrypted record only for the matching sign
 - Credential connection creation and revocation require a verified Qoin session.
 - A successful decrypt is not proof of provider authentication; credentials are marked active only after Exness account details and instrument discovery succeed.
 - Disconnect revokes the credential connection and disables its linked broker account records.
+
+## Other supported credential entry points
+
+- **OANDA:** the user supplies their personal API token and chooses Practice or Live. The backend calls the official `GET /v3/accounts` endpoint using the Bearer token, discovers every account authorized by that token, and stores the original browser-sealed envelope per account in MongoDB. Practice is normalized to Qoin's `demo` account type. The token is treated as a password and never returned to the browser.
+- **IG:** the user supplies their IG username, password and API key through the dedicated session-v3 form. The backend authenticates against the selected official Demo or Live API host, discovers accounts, and stores the encrypted OAuth access/refresh grant. The password is not persisted. Use `POST /api/v1/broker-oauth/ig/session`.
+- **Pepperstone and IC Markets:** these are connected through cTrader Open API. Qoin's cTrader application client ID/secret are deployment-owned secrets (`QOIN_CTRADER_CLIENT_ID`, `QOIN_CTRADER_CLIENT_SECRET`); the end user authorizes their cTrader ID through the official consent screen. Configure `QOIN_CTRADER_REDIRECT_URI` to the registered HTTPS callback and optionally `QOIN_CTRADER_ENVIRONMENT` to `live` or `demo`. cTrader's `brokerTitleShort` is retained on discovered accounts to distinguish the broker. Do not ask users for cTrader application secrets.
+
+All newly linked OANDA accounts remain unverified and trading-disabled until the native account verification and broker-adapter gates pass. OAuth consent or successful credential validation alone never enables live orders.
