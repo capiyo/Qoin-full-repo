@@ -4582,23 +4582,42 @@ pub(crate) async fn ingest(
                                                     };
                                                     match value.validate_for_schema(&schema) {
                                                         Ok(()) => value,
-                                                        Err(validation_error) => match value.migrate_to_schema(&schema) {
-                                                            Ok(migrated) => {
-                                                                tracing::info!(instrument_id=%definition.instrument_id,
-                                                                    old_schema=%value.schema_fingerprint,
-                                                                    new_schema=%schema.schema_fingerprint,
-                                                                    "migrated adaptive learner onto the active provider feature schema");
-                                                                migrated
-                                                            }
-                                                            Err(migration_error) => {
-                                                                tracing::error!(validation_error, migration_error,
-                                                                    instrument_id=%definition.instrument_id,
-                                                                    "persisted adaptive learner could not be migrated safely");
-                                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                                                    "error":"persisted adaptive learner checkpoint is invalid",
-                                                                    "event_persisted":false,
-                                                                    "decision_generated":false
-                                                                })));
+                                                        Err(validation_error) => {
+                                                            let previous_schema = match document
+                                                                .get_document("schema")
+                                                                .and_then(|stored_schema| mongodb::bson::from_document::<
+                                                                    crate::adaptive_mechanics::AdaptiveVariableSchema
+                                                                >(stored_schema.clone()).map_err(|_| mongodb::bson::document::ValueAccessError::InvalidType)) {
+                                                                Ok(previous_schema) => previous_schema,
+                                                                Err(error) => {
+                                                                    tracing::error!(error=%error,
+                                                                        instrument_id=%definition.instrument_id,
+                                                                        "legacy adaptive schema metadata is missing or invalid");
+                                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                        "error":"adaptive schema migration metadata is invalid",
+                                                                        "event_persisted":false,
+                                                                        "decision_generated":false
+                                                                    })));
+                                                                }
+                                                            };
+                                                            match value.migrate_to_schema(&previous_schema, &schema) {
+                                                                Ok(migrated) => {
+                                                                    tracing::info!(instrument_id=%definition.instrument_id,
+                                                                        old_schema=%value.schema_fingerprint,
+                                                                        new_schema=%schema.schema_fingerprint,
+                                                                        "migrated adaptive learner onto the active provider feature schema");
+                                                                    migrated
+                                                                }
+                                                                Err(migration_error) => {
+                                                                    tracing::error!(validation_error, migration_error,
+                                                                        instrument_id=%definition.instrument_id,
+                                                                        "persisted adaptive learner could not be migrated safely");
+                                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                        "error":"persisted adaptive learner checkpoint is invalid",
+                                                                        "event_persisted":false,
+                                                                        "decision_generated":false
+                                                                    })));
+                                                                }
                                                             }
                                                         }
                                                     }
