@@ -38,18 +38,17 @@ const FOREX_CURRENCY_CODES = new Set([
   "CNY", "THB", "ILS", "AED", "SAR",
 ]);
 
-function classifyBrokerInstrument(brokerId: string, rawSymbol: string): QoinInstrument["asset_class"] | null {
+function classifyInstrument(rawSymbol: string): QoinInstrument["asset_class"] | null {
   const symbol = rawSymbol.trim().toUpperCase();
-  if (brokerId === "alpaca") return /^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol) ? "Equities" : null;
-  if (brokerId === "binance_usdm") return /^[A-Z0-9]{5,20}$/.test(symbol) ? "Crypto" : null;
-  if (brokerId !== "exness") return null;
-  if (/^(BTC|ETH|SOL|XRP|LTC|ADA|DOGE|BCH|DOT|AVAX)/.test(symbol)) return "Crypto";
+  if (/^(BTC|ETH|SOL|XRP|LTC|ADA|DOGE|BCH|DOT|AVAX)/.test(symbol) || /^[A-Z0-9]{5,20}USDT$/.test(symbol)) return "Crypto";
   if (/^(XAU|XAG|USOIL|UKOIL|XNG|XPT|XPD|NATGAS|WTI|BRENT)/.test(symbol)) return "Commodities";
   if (/^(US30|US500|SPX500|NAS100|USTEC|DE30|GER40|UK100|JP225|AUS200|EU50|FR40|HK50|CH20|ES35)/.test(symbol)) return "Indices";
   if (/^[A-Z]{6}$/.test(symbol) &&
       FOREX_CURRENCY_CODES.has(symbol.slice(0, 3)) &&
       FOREX_CURRENCY_CODES.has(symbol.slice(3, 6))) return "FX";
-  if (/^[A-Z]{1,5}$/.test(symbol)) return "Equities";
+  // Remaining short native tickers are equities, regardless of the provider
+  // that supplied the account-scoped instrument inventory.
+  if (/^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol)) return "Equities";
   return null;
 }
 
@@ -1739,7 +1738,7 @@ export default function App() {
           const providerLabel = inventory.account.broker_id.replaceAll("_", " ").toUpperCase();
           for (const rawInstrument of [...new Set(inventory.instruments)].slice(0, 120)) {
             const normalized = rawInstrument.trim().toUpperCase();
-            const market = classifyBrokerInstrument(inventory.account.broker_id, normalized);
+            const market = classifyInstrument(normalized);
             if (!market) continue;
             const identity = inventory.account.broker_id + ":" + normalized;
             if (seen.has(identity)) continue;
