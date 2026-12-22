@@ -641,6 +641,19 @@ export function getQoinBrokerAccounts(): Promise<{ items: QoinBrokerAccount[] }>
   return authenticatedQoinRequest("/api/v1/broker-accounts");
 }
 
+/** Verifies one owner-linked broker account against a fresh provider-native account snapshot. */
+export function verifyQoinBrokerAccount(brokerId: string, accountId: string): Promise<{
+  verified: boolean; broker_id: string; account_id: string; status: string; trading_enabled: boolean;
+  account_currency: string; balance: string | null; equity: string; available_margin: string;
+  gross_exposure: string; open_positions: number; pending_orders: number; observed_at_ms: number; message: string;
+}> {
+  if (!/^[a-z0-9_-]{1,64}$/.test(brokerId) || !accountId.trim() || accountId.length > 256) {
+    throw new Error("Invalid broker account identity");
+  }
+  return authenticatedQoinRequest("/api/v1/broker-accounts/" + encodeURIComponent(brokerId)
+    + "/" + encodeURIComponent(accountId) + "/verify", { method: "POST", body: JSON.stringify({}) });
+}
+
 export type QoinExnessCredentialInput = {
   api_key: string;
   private_signing_key: string;
