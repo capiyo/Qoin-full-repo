@@ -357,10 +357,30 @@ pub struct RecentRelationshipSnapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PendingDirectionalOutcome {
+    pub decision_id: String,
+    pub decision_ts_ms: i64,
+    pub label_due_at_ms: i64,
+    pub reference_price: f64,
+    pub round_trip_cost_bps: f64,
+    pub feature_values: Vec<Option<f64>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveRelationshipState {
     pub schema_fingerprint: String,
     pub variable_keys: Vec<String>,
     pub observations: u64,
+    /// Outcome-trained coefficients aligned to variable_keys. Initialized from
+    /// research priors and updated only after a forward return is observable.
+    #[serde(default)]
+    pub directional_weights: Vec<f64>,
+    #[serde(default)]
+    pub directional_weight_observations: Vec<u64>,
+    #[serde(default)]
+    pub pending_directional_outcomes: Vec<PendingDirectionalOutcome>,
+    #[serde(default)]
+    pub last_directional_label_at_ms: Option<i64>,
     /// Pair-specific online means, required when coordinates are intermittently missing.
     pub pair_means_left: Vec<f64>,
     pub pair_means_right: Vec<f64>,
@@ -385,6 +405,10 @@ impl AdaptiveRelationshipState {
             schema_fingerprint: schema.schema_fingerprint.clone(),
             variable_keys: schema.variables.iter().map(|item| item.key.clone()).collect(),
             observations: 0,
+            directional_weights: schema.variables.iter().map(|item| item.prior_directional_weight).collect(),
+            directional_weight_observations: vec![0; n],
+            pending_directional_outcomes: Vec::new(),
+            last_directional_label_at_ms: None,
             pair_means_left: vec![0.0; n * n],
             pair_means_right: vec![0.0; n * n],
             co_moment: vec![0.0; n * n],
@@ -455,6 +479,108 @@ impl AdaptiveRelationshipState {
             self.recent_relationships.remove(0);
         }
         Ok(())
+    }
+
+    /// Queue the exact feature vector used by a decision for delayed, forward-only
+    /// outcome supervision. Labels cannot mature before the configured horizon.
+    pub fn record_directional_decision(
+        &mut self,
+        schema: &AdaptiveVariableSchema,
+        snapshot: &AdaptiveWindowSnapshot,
+        reference_price: f64,
+        horizon_ms: i64,
+    ) -> Result<(), &'static str> {
+        validate_snapshot(schema, snapshot).map_err(|_| "directional decision snapshot is invalid")?;
+        if self.schema_fingerprint != schema.schema_fingerprint
+            || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
+            || self.directional_weights.len() != schema.variables.len()
+            || !reference_price.is_finite() || reference_price <= 0.0
+            || horizon_ms < ADAPTIVE_WINDOW_DURATION_MS
+            || horizon_ms > 24 * 60 * 60 * 1_000
+            || self.pending_directional_outcomes.iter().any(|sample| sample.decision_ts_ms == snapshot.event_time_cutoff_ms)
+        {
+            return Err("directional decision identity, price, horizon or duplicate guard is invalid");
+        }
+        let features = ordered_values(schema, snapshot);
+        if features.iter().all(Option::is_none) {
+            return Err("directional decision has no observed features");
+        }
+        let round_trip_cost_bps = snapshot.spread_bps.unwrap_or(0.0).max(0.0) * 2.0;
+        let decision_id = format!("{}:{}:{}", self.schema_fingerprint, snapshot.event_time_cutoff_ms, self.pending_directional_outcomes.len());
+        self.pending_directional_outcomes.push(PendingDirectionalOutcome {
+            decision_id,
+            decision_ts_ms: snapshot.event_time_cutoff_ms,
+            label_due_at_ms: snapshot.event_time_cutoff_ms.saturating_add(horizon_ms),
+            reference_price,
+            round_trip_cost_bps,
+            feature_values: features,
+        });
+        // Bound memory without silently discarding immature labels: reject
+        // additional samples while the queue is full.
+        if self.pending_directional_outcomes.len() > 512 {
+            self.pending_directional_outcomes.pop();
+            return Err("directional outcome queue reached its safety limit");
+        }
+        Ok(())
+    }
+
+    /// Mature every due sample against an actually observed later price. The
+    /// gradient update is per-variable online regression on signed net return;
+    /// no current/future value is used before label_due_at_ms.
+    pub fn mature_directional_outcomes(
+        &mut self,
+        schema: &AdaptiveVariableSchema,
+        available_at_ms: i64,
+        observed_price: f64,
+    ) -> Result<u64, &'static str> {
+        let n = schema.variables.len();
+        if self.schema_fingerprint != schema.schema_fingerprint
+            || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
+            || self.directional_weights.len() != n
+            || self.directional_weight_observations.len() != n
+            || available_at_ms <= 0 || !observed_price.is_finite() || observed_price <= 0.0
+            || self.last_directional_label_at_ms.is_some_and(|last| available_at_ms < last)
+        {
+            return Err("directional outcome label identity, timestamp or price is invalid");
+        }
+        let mut matured = 0_u64;
+        let mut remaining = Vec::with_capacity(self.pending_directional_outcomes.len());
+        for sample in self.pending_directional_outcomes.drain(..) {
+            if available_at_ms < sample.label_due_at_ms {
+                remaining.push(sample);
+                continue;
+            }
+            if sample.feature_values.len() != n || !sample.reference_price.is_finite()
+                || sample.reference_price <= 0.0 || !sample.round_trip_cost_bps.is_finite()
+                || sample.round_trip_cost_bps < 0.0
+            {
+                return Err("pending directional outcome is corrupt");
+            }
+            let gross_bps = (observed_price / sample.reference_price - 1.0) * 10_000.0;
+            let net_bps = gross_bps.abs().max(sample.round_trip_cost_bps) * gross_bps.signum()
+                - sample.round_trip_cost_bps * gross_bps.signum();
+            let target = (net_bps / 20.0).tanh();
+            let prediction = sample.feature_values.iter().enumerate().filter_map(|(index, value)| {
+                value.map(|feature| self.directional_weights[index] * feature)
+            }).sum::<f64>() / (n.max(1) as f64).sqrt();
+            let error = (target - prediction).clamp(-2.0, 2.0);
+            for (index, feature) in sample.feature_values.iter().enumerate() {
+                if let Some(value) = feature.filter(|value| value.is_finite()) {
+                    // Conservative bounded SGD. A coefficient only adapts when
+                    // that feature was actually present in the original sample.
+                    self.directional_weights[index] = (self.directional_weights[index]
+                        + 0.01 * error * value / (n.max(1) as f64).sqrt()).clamp(-1.0, 1.0);
+                    self.directional_weight_observations[index] =
+                        self.directional_weight_observations[index].saturating_add(1);
+                }
+            }
+            matured = matured.saturating_add(1);
+        }
+        self.pending_directional_outcomes = remaining;
+        if matured > 0 {
+            self.last_directional_label_at_ms = Some(available_at_ms);
+        }
+        Ok(matured)
     }
 
     /// Incorporate a terminal edge only when its outcome becomes observable.
@@ -609,6 +735,20 @@ impl AdaptiveRelationshipState {
                     && *timely <= calibration.scale_completed_outcomes.get(name).copied().unwrap_or(0)
             });
         if state.schema_fingerprint != schema.schema_fingerprint || state.variable_keys != keys
+            || state.directional_weights.len() != n
+            || state.directional_weight_observations.len() != n
+            || state.directional_weights.iter().any(|weight| !weight.is_finite() || weight.abs() > 1.0)
+            || state.directional_weight_observations.iter().any(|count| *count > state.observations.saturating_add(calibration.completed_edges).saturating_add(1_000_000))
+            || state.pending_directional_outcomes.len() > 512
+            || state.pending_directional_outcomes.iter().any(|sample| {
+                sample.decision_id.trim().is_empty() || sample.decision_ts_ms <= 0
+                    || sample.label_due_at_ms <= sample.decision_ts_ms
+                    || !sample.reference_price.is_finite() || sample.reference_price <= 0.0
+                    || !sample.round_trip_cost_bps.is_finite() || sample.round_trip_cost_bps < 0.0
+                    || sample.feature_values.len() != n
+                    || sample.feature_values.iter().flatten().any(|value| !value.is_finite() || value.abs() > 1.0)
+            })
+            || state.last_directional_label_at_ms.is_some_and(|value| value <= 0)
             || state.pair_means_left.len() != n*n || state.pair_means_right.len() != n*n
             || state.co_moment.len() != n*n || state.pair_counts.len() != n*n
             || state.recent_relationships.len() > MAX_RECENT_RELATIONSHIP_SNAPSHOTS
@@ -1060,10 +1200,16 @@ pub fn evaluate_adaptive_snapshot(
         }
         attended[i] += row_value;
     }
+    let directional_weights_valid = relationships.directional_weights.len() == n
+        && relationships.directional_weight_observations.len() == n
+        && relationships.directional_weights.iter().all(|weight| weight.is_finite() && weight.abs() <= 1.0);
+    if !directional_weights_valid {
+        return Err(AdaptiveMechanicsError::InvalidSnapshot);
+    }
     let directional_contributions = schema.variables.iter().enumerate().map(|(i, definition)| {
         let quality = snapshot.variables.iter().find(|item| item.key == definition.key)
             .map(|item| item.quality).unwrap_or(0.0);
-        attended[i] * definition.prior_directional_weight * quality
+        attended[i] * relationships.directional_weights[i] * quality
     }).collect::<Vec<_>>();
     let score = directional_contributions.iter().sum::<f64>().clamp(-1.0, 1.0);
     let spread_ok = snapshot.spread_bps.is_some_and(|value| value <= config.maximum_spread_bps)
