@@ -773,7 +773,8 @@ pub(crate) fn build_market_profile_snapshot(
     instrument_id: &str,
     venue_id: &str,
 ) -> Result<qoin_vector_engine::MarketMechanicsSnapshot, qoin_vector_engine::MarketMechanicsError> {
-    let variables = qoin_vector_engine::profile_variables(profile)
+    let definitions = adaptive_profile_definitions(profile, venue_id)?;
+    let variables = definitions
         .iter()
         .map(|variable| {
             // Every feature carries its own source timestamp. A later unrelated
@@ -933,10 +934,42 @@ pub(crate) fn evaluate_market_profile_state(
     venue_id: &str,
 ) -> Result<qoin_vector_engine::MarketMechanicsDecision, qoin_vector_engine::MarketMechanicsError> {
     let snapshot = build_market_profile_snapshot(event, state, profile, instrument_id, venue_id)?;
-    qoin_vector_engine::evaluate_market_snapshot(
+    let definitions = adaptive_profile_definitions(profile, venue_id)
+        .map_err(|_| qoin_vector_engine::MarketMechanicsError::InvalidConfig)?;
+    qoin_vector_engine::evaluate_market_snapshot_with_variables(
         &snapshot,
+        &definitions,
         &qoin_vector_engine::MarketMechanicsConfig::default(),
     )
+}
+
+/// Resolve every factor currently declared by this provider for the selected
+/// market. The profile is an asset-class constraint, not a seven-feature cap.
+/// Adapters remain authoritative: undeclared factors are never added and
+/// declared-but-unavailable observations remain explicitly missing.
+fn adaptive_profile_definitions(
+    profile: qoin_vector_engine::MarketProfile,
+    venue_id: &str,
+) -> Result<Vec<qoin_vector_engine::VariableDefinition>, String> {
+    let market_type = match profile {
+        qoin_vector_engine::MarketProfile::Forex => "forex",
+        qoin_vector_engine::MarketProfile::Stocks => "stocks",
+        qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
+    };
+    let provider_keys = crate::providers::adaptive_feature_keys(venue_id, market_type);
+    let definitions = qoin_vector_engine::all_market_variables()
+        .into_iter()
+        .filter(|definition| provider_keys.iter().any(|key| key == definition.key))
+        .collect::<Vec<_>>();
+    if definitions.is_empty() {
+        return Err(format!(
+            "provider {venue_id} declares no supported adaptive variables for {market_type}"
+        ));
+    }
+    if definitions.len() > crate::adaptive_mechanics::MAX_ADAPTIVE_VARIABLES {
+        return Err("provider adaptive variable contract exceeds the engine limit".to_owned());
+    }
+    Ok(definitions)
 }
 
 pub(crate) fn adaptive_schema_for_profile(
@@ -950,24 +983,20 @@ pub(crate) fn adaptive_schema_for_profile(
         qoin_vector_engine::MarketProfile::Stocks => "stocks",
         qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
     };
-    let definitions = qoin_vector_engine::profile_variables(profile);
-    // Query the implemented provider adapter's declared feature contract at
-    // runtime. Unsupported providers and unimplemented market feeds return no
-    // capabilities; theoretical profile feeders are never treated as data.
-    let provider_keys = crate::providers::adaptive_feature_keys(venue_id, market_type);
-    let selected = definitions
-        .iter()
-        .filter(|item| provider_keys.iter().any(|key| key == item.key))
-        .collect::<Vec<_>>();
+    // Query the complete factor catalogue against the adapter's live
+    // capability contract. This is intentionally not profile_variables(),
+    // whose legacy V1 profiles contain exactly seven coordinates.
+    let selected = adaptive_profile_definitions(profile, venue_id)?;
+    let selected_refs = selected.iter().collect::<Vec<_>>();
     let metadata = InstrumentFeatureMetadata {
         instrument_id: instrument_id.to_owned(),
         venue_id: venue_id.to_owned(),
         market_type: market_type.to_owned(),
-        supported_variable_keys: selected.iter().map(|item| item.key.to_owned()).collect(),
+        supported_variable_keys: selected_refs.iter().map(|item| item.key.to_owned()).collect(),
     };
     // The exact provider, instrument and feature identify the source. The same
     // identity is attached to every observation and checked by the learner.
-    let capabilities = selected
+    let capabilities = selected_refs
         .iter()
         .map(|item| ProviderVariableCapability {
             key: item.key.to_owned(),
