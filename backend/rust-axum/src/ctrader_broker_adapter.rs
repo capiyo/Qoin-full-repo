@@ -309,6 +309,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             tick_size:tick,quantity_step:step,minimum_quantity:minimum,minimum_notional:None,
             price_currency_to_account_rate:Decimal::ONE,
             conversion_rate_observed_at_ms:chrono::Utc::now().timestamp_millis(),
+            derivative_definition: None,
         };
         spec.validate()?;
         Ok(spec)
