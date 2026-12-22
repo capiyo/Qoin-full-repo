@@ -513,9 +513,9 @@ pub(crate) fn apply(state: &mut SymbolState, event: &MarketEvent) {
     if event.event_type == "trade" {
         state.last_trade_ts_ms = Some(event.ts_ms);
     }
-    // A book midpoint is a valid price observation for return/volatility
-    // tracking, but it is not a trade and must not fabricate trade count or flow.
-    if matches!(event.event_type.as_str(), "trade" | "book") {
+    // Trade prices, book midpoints and completed bar closes are valid
+    // return/volatility observations. None of them fabricate trade count or flow.
+    if matches!(event.event_type.as_str(), "trade" | "book" | "bar") {
         if let Some(price) = event.price.filter(|v| *v > 0.0) {
             if let Some(previous) = state.last_price.filter(|p| *p > 0.0) {
                 let log_return = (price / previous).ln();
