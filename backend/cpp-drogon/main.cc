@@ -475,6 +475,24 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyPostJson(req, std::move(cb), "/internal/scanner/stop");
     }, {drogon::Post});
+    // Durable, owner-authenticated live session control. Axum persists the
+    // desired state and scanner worker lease in MongoDB; this proxy never owns
+    // or terminates trading when the client connection closes.
+    drogon::app().registerHandler("/api/v1/trading/sessions", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        if (req->method() == drogon::Get) proxyGet(req, std::move(cb), "/internal/trading/sessions");
+        else if (req->method() == drogon::Post) proxyPostJson(req, std::move(cb), "/internal/trading/sessions");
+        else {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "GET or POST is required"}});
+            error->setStatusCode(drogon::k405MethodNotAllowed);
+            cb(error);
+        }
+    }, {drogon::Get, drogon::Post});
+    drogon::app().registerHandler("/api/v1/trading/sessions/command", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        proxyPostJson(req, std::move(cb), "/internal/trading/sessions/command");
+    }, {drogon::Post});
+
     drogon::app().registerHandler("/api/v1/trading/kill-switch", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/trading/owner-kill-switch");
