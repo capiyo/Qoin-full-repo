@@ -545,7 +545,7 @@ mod provider_execution_tests {
             quote_currency: quote.into(), settlement_currency: settlement.into(),
             quantity_unit, contract_multiplier: multiplier, tick_size: tick,
             quantity_step: step, minimum_quantity: step, minimum_notional: None,
-            price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+            price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,derivative_definition: None,
         }
     }
 
