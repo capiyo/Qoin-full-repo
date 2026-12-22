@@ -4667,6 +4667,9 @@ pub(crate) async fn ingest(
                                                     snapshot.last_price, snapshot.last_price_ts_ms, 30_000,
                                                 );
                                                 if let Some((label_price, label_available_at_ms)) = label_observation {
+                                                    let due_labels = learner.pending_directional_outcomes.iter()
+                                                        .filter(|sample| sample.label_due_at_ms <= label_available_at_ms)
+                                                        .cloned().collect::<Vec<_>>();
                                                     if let Err(error) = learner.mature_directional_outcomes(
                                                         &schema, label_available_at_ms, label_price,
                                                     ) {
@@ -4677,6 +4680,152 @@ pub(crate) async fn ingest(
                                                             "event_persisted":false,
                                                             "decision_generated":false
                                                         })));
+                                                    }
+                                                    if !due_labels.is_empty() {
+                                                        let outcomes: Collection<Document> = s.database.collection("adaptive_directional_outcomes");
+                                                        let index = mongodb::IndexModel::builder()
+                                                            .keys(doc! { "decision_id": 1_i32 })
+                                                            .options(mongodb::options::IndexOptions::builder().unique(true)
+                                                                .name("uq_adaptive_directional_outcome_decision".to_owned()).build())
+                                                            .build();
+                                                        if let Err(error) = outcomes.create_index(index, None).await {
+                                                            tracing::error!(error=%error, "adaptive directional outcome index unavailable");
+                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                "error":"adaptive directional outcome persistence is unavailable",
+                                                                "event_persisted":false,
+                                                                "decision_generated":false,
+                                                                "retryable":true
+                                                            })));
+                                                        }
+                                                        let edge_observations: Collection<Document> = s.database.collection("adaptive_edge_observations");
+                                                        for sample in due_labels {
+                                                            let gross_bps = (label_price / sample.reference_price - 1.0) * 10_000.0;
+                                                            let net_bps = gross_bps - sample.round_trip_cost_bps;
+                                                            if !gross_bps.is_finite() || !net_bps.is_finite() {
+                                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                    "error":"matured directional outcome arithmetic is invalid",
+                                                                    "event_persisted":false,
+                                                                    "decision_generated":false,
+                                                                    "retryable":true
+                                                                })));
+                                                            }
+                                                            let target = (net_bps / 20.0).tanh();
+                                                            let status = if sample.edge_id.is_some() { "matured" } else { "matured_legacy_unlinked" };
+                                                            let price_source = if event.price.is_some() { "canonical_market_event" } else { "bounded_snapshot_fallback" };
+                                                            let outcome = doc! {
+                                                                "decision_id": &sample.decision_id,
+                                                                "edge_id": sample.edge_id.clone(),
+                                                                "instrument_id": &definition.instrument_id,
+                                                                "venue_id": &definition.venue_id,
+                                                                "schema_fingerprint": &schema.schema_fingerprint,
+                                                                "decision_action": &sample.decision_action,
+                                                                "decision_ts_ms": sample.decision_ts_ms,
+                                                                "label_due_at_ms": sample.label_due_at_ms,
+                                                                "outcome_available_at_ms": label_available_at_ms,
+                                                                "price_source": price_source,
+                                                                "reference_price": sample.reference_price,
+                                                                "forward_price": label_price,
+                                                                "gross_forward_return_bps": gross_bps,
+                                                                "round_trip_cost_bps": sample.round_trip_cost_bps,
+                                                                "net_forward_return_bps": net_bps,
+                                                                "learning_target": target,
+                                                                "feature_values": mongodb::bson::to_bson(&sample.feature_values).unwrap_or(mongodb::bson::Bson::Null),
+                                                                "learning_status": status,
+                                                                "persisted_at_ms": chrono::Utc::now().timestamp_millis(),
+                                                            };
+                                                            if let Err(error) = outcomes.update_one(
+                                                                doc! { "decision_id": &sample.decision_id },
+                                                                doc! { "$setOnInsert": outcome },
+                                                                Some(UpdateOptions::builder().upsert(true).build()),
+                                                            ).await {
+                                                                tracing::error!(error=%error, decision_id=%sample.decision_id,
+                                                                    "adaptive directional outcome persistence failed");
+                                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                    "error":"adaptive directional outcome persistence failed",
+                                                                    "event_persisted":false,
+                                                                    "decision_generated":false,
+                                                                    "retryable":true
+                                                                })));
+                                                            }
+                                                            let stored = match outcomes.find_one(doc! { "decision_id": &sample.decision_id }, None).await {
+                                                                Ok(Some(value)) => value,
+                                                                Ok(None) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                    "error":"adaptive directional outcome read-back was missing",
+                                                                    "event_persisted":false,
+                                                                    "decision_generated":false,
+                                                                    "retryable":true
+                                                                }))),
+                                                                Err(error) => {
+                                                                    tracing::error!(error=%error, decision_id=%sample.decision_id,
+                                                                        "adaptive directional outcome read-back failed");
+                                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                        "error":"adaptive directional outcome read-back failed",
+                                                                        "event_persisted":false,
+                                                                        "decision_generated":false,
+                                                                        "retryable":true
+                                                                    })));
+                                                                }
+                                                            };
+                                                            if stored.get_i64("decision_ts_ms").ok() != Some(sample.decision_ts_ms)
+                                                                || stored.get_i64("outcome_available_at_ms").ok() != Some(label_available_at_ms)
+                                                                || stored.get_f64("forward_price").ok() != Some(label_price)
+                                                                || stored.get_f64("net_forward_return_bps").ok() != Some(net_bps)
+                                                                || stored.get_str("decision_action").ok() != Some(sample.decision_action.as_str())
+                                                                || stored.get_str("learning_status").ok() != Some(status) {
+                                                                tracing::error!(decision_id=%sample.decision_id,
+                                                                    "adaptive directional outcome replay conflicts with persisted evidence");
+                                                                return (StatusCode::CONFLICT, Json(serde_json::json!({
+                                                                    "error":"adaptive directional outcome conflicts with persisted evidence",
+                                                                    "event_persisted":false,
+                                                                    "decision_generated":false,
+                                                                    "retryable":false
+                                                                })));
+                                                            }
+                                                            if let Some(edge_id) = sample.edge_id.as_deref() {
+                                                                let edge_update = edge_observations.update_one(
+                                                                    doc! { "edge_id": edge_id, "event_time_ms": sample.decision_ts_ms },
+                                                                    doc! { "$set": {
+                                                                        "directional_decision_id": &sample.decision_id,
+                                                                        "directional_outcome_status": "matured",
+                                                                        "directional_label_due_at_ms": sample.label_due_at_ms,
+                                                                        "directional_outcome_available_at_ms": label_available_at_ms,
+                                                                        "directional_price_source": price_source,
+                                                                        "directional_decision_action": &sample.decision_action,
+                                                                        "directional_reference_price": sample.reference_price,
+                                                                        "directional_forward_price": label_price,
+                                                                        "directional_gross_return_bps": gross_bps,
+                                                                        "directional_round_trip_cost_bps": sample.round_trip_cost_bps,
+                                                                        "directional_net_return_bps": net_bps,
+                                                                        "directional_learning_target": target,
+                                                                        "directional_feature_values": mongodb::bson::to_bson(&sample.feature_values).unwrap_or(mongodb::bson::Bson::Null),
+                                                                    }},
+                                                                    None,
+                                                                ).await;
+                                                                match edge_update {
+                                                                    Ok(result) if require_single_edge_outcome_match(result.matched_count).is_ok() => {}
+                                                                    Ok(result) => {
+                                                                        tracing::error!(matched_count=result.matched_count, edge_id,
+                                                                            "matured directional label did not match exactly one edge observation");
+                                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                            "error":"matured directional label could not be attached to exactly one edge",
+                                                                            "event_persisted":false,
+                                                                            "decision_generated":false,
+                                                                            "retryable":true
+                                                                        })));
+                                                                    }
+                                                                    Err(error) => {
+                                                                        tracing::error!(error=%error, edge_id,
+                                                                            "matured directional edge label persistence failed");
+                                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                            "error":"matured directional edge label persistence failed",
+                                                                            "event_persisted":false,
+                                                                            "decision_generated":false,
+                                                                            "retryable":true
+                                                                        })));
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                                 match crate::adaptive_mechanics::evaluate_adaptive_snapshot(
@@ -4772,7 +4921,7 @@ pub(crate) async fn ingest(
                                                                 let label_horizon_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
                                                                     .saturating_mul(decision.temporal.decision_horizon_windows.clamp(1, 288) as i64);
                                                                 if let Err(error) = learner.record_directional_decision(
-                                                                    &schema, &adaptive_snapshot, &decision, reference_price,
+                                                                    &schema, &adaptive_snapshot, &decision, &edge_state.edge_id, reference_price,
                                                                     label_horizon_ms,
                                                                 ) {
                                                                     tracing::warn!(error, instrument_id=%definition.instrument_id,
