@@ -4443,12 +4443,12 @@ pub(crate) async fn ingest(
                                             }
                                             let adaptive_states: Collection<Document> =
                                                 s.database.collection("adaptive_mechanics_runtime_states");
-                                            let state_filter = doc! {
+                                            let mut state_filter = doc! {
                                                 "instrument_id": &definition.instrument_id,
                                                 "venue_id": &definition.venue_id,
                                                 "schema_fingerprint": &schema.schema_fingerprint,
                                             };
-                                            let stored = match adaptive_states.find_one(
+                                            let mut stored = match adaptive_states.find_one(
                                                 state_filter.clone(), None,
                                             ).await {
                                                 Ok(value) => value,
@@ -4463,6 +4463,43 @@ pub(crate) async fn ingest(
                                                     })));
                                                 }
                                             };
+                                            // A provider capability update changes the schema fingerprint.
+                                            // Recover the latest checkpoint for this same canonical instrument
+                                            // and migrate its shared dimensions instead of cold-resetting learning.
+                                            if stored.is_none() {
+                                                let migration_filter = doc! {
+                                                    "instrument_id": &definition.instrument_id,
+                                                    "venue_id": &definition.venue_id,
+                                                };
+                                                let options = mongodb::options::FindOneOptions::builder()
+                                                    .sort(doc! { "updated_at_ms": -1 })
+                                                    .build();
+                                                stored = match adaptive_states.find_one(migration_filter, Some(options)).await {
+                                                    Ok(value) => value,
+                                                    Err(error) => {
+                                                        tracing::error!(error=%error,
+                                                            instrument_id=%definition.instrument_id,
+                                                            "adaptive schema migration lookup failed");
+                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                            "error":"adaptive learner migration lookup failed",
+                                                            "event_persisted":false,
+                                                            "decision_generated":false
+                                                        })));
+                                                    }
+                                                };
+                                                if let Some(document) = stored.as_ref() {
+                                                    let Some(id) = document.get("_id").cloned() else {
+                                                        tracing::error!(instrument_id=%definition.instrument_id,
+                                                            "adaptive migration checkpoint has no document identity");
+                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                            "error":"adaptive migration checkpoint identity is invalid",
+                                                            "event_persisted":false,
+                                                            "decision_generated":false
+                                                        })));
+                                                    };
+                                                    state_filter = doc! { "_id": id };
+                                                }
+                                            }
                                             if stored.as_ref().is_some_and(|document|
                                                 document.get_document("edge_lifecycle").is_err()
                                             ) {
@@ -4487,7 +4524,7 @@ pub(crate) async fn ingest(
                                                     Ok(edge) => {
                                                         if let Err(error) = edge.validate_checkpoint(
                                                             &definition.instrument_id, &definition.venue_id,
-                                                            &schema.schema_fingerprint,
+                                                            &edge.schema_fingerprint,
                                                         ) {
                                                             tracing::error!(error, instrument_id=%definition.instrument_id,
                                                                 "persisted edge lifecycle checkpoint failed identity validation");
@@ -4497,6 +4534,8 @@ pub(crate) async fn ingest(
                                                                 "decision_generated":false
                                                             })));
                                                         }
+                                                        // The edge transition engine recognizes a changed schema
+                                                        // and starts a new generation while preserving supersession.
                                                         Some(edge)
                                                     },
                                                     Err(error) => {
@@ -4541,17 +4580,28 @@ pub(crate) async fn ingest(
                                                             })));
                                                         }
                                                     };
-                                                    if let Err(error) = value.validate_for_schema(&schema) {
-                                                        tracing::error!(error=%error,
-                                                            instrument_id=%definition.instrument_id,
-                                                            "persisted adaptive learner checkpoint does not match the active schema");
-                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                                            "error":"persisted adaptive learner checkpoint is invalid",
-                                                            "event_persisted":false,
-                                                            "decision_generated":false
-                                                        })));
+                                                    match value.validate_for_schema(&schema) {
+                                                        Ok(()) => value,
+                                                        Err(validation_error) => match value.migrate_to_schema(&schema) {
+                                                            Ok(migrated) => {
+                                                                tracing::info!(instrument_id=%definition.instrument_id,
+                                                                    old_schema=%value.schema_fingerprint,
+                                                                    new_schema=%schema.schema_fingerprint,
+                                                                    "migrated adaptive learner onto the active provider feature schema");
+                                                                migrated
+                                                            }
+                                                            Err(migration_error) => {
+                                                                tracing::error!(validation_error, migration_error,
+                                                                    instrument_id=%definition.instrument_id,
+                                                                    "persisted adaptive learner could not be migrated safely");
+                                                                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                    "error":"persisted adaptive learner checkpoint is invalid",
+                                                                    "event_persisted":false,
+                                                                    "decision_generated":false
+                                                                })));
+                                                            }
+                                                        }
                                                     }
-                                                    value
                                                 }
                                                 None => crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema)
                                                     .expect("validated adaptive schema"),
