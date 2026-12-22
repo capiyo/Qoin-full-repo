@@ -186,6 +186,7 @@ async fn fetch_binance_spot_instrument_spec(symbol: &str, observed_at_ms: i64) -
         minimum_quantity, minimum_notional,
         price_currency_to_account_rate: rust_decimal::Decimal::ONE,
         conversion_rate_observed_at_ms: observed_at_ms,
+        derivative_definition: None,
     };
     spec.validate().map_err(|error| format!("Binance Spot instrument specification is invalid: {error}"))?;
     Ok(spec)
@@ -460,6 +461,7 @@ mod decimal_adapter_regression_tests {
             tick_size: Decimal::new(1, 1), quantity_step: Decimal::new(1, 3),
             minimum_quantity: Decimal::new(1, 3), minimum_notional: Some(Decimal::from(5)),
             price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+            derivative_definition: None,
         };
         let assumptions = ExecutionAssumptions {
             maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),
