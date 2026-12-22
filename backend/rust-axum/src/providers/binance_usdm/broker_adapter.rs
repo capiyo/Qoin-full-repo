@@ -6,7 +6,7 @@
 
 use crate::{
     broker_contract::{
-        AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities,
+        AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, DiscoveredBrokerAccount,
         BrokerOrderReceipt, BrokerExecutionReport, BrokerPositionSnapshot, BrokerQuote, ContractError,
         InstrumentSpec, NormalizedOrder, OrderSide, OrderType, QuantityUnit,
     },
@@ -591,6 +591,61 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             clock_offset_ms: AtomicI64::new(self.clock_offset_ms.load(Ordering::Relaxed)),
         };
         Ok(Some(Arc::new(scoped)))
+    }
+
+    async fn discover_accounts(
+        &self,
+        owner_uid: &str,
+        database: &mongodb::Database,
+    ) -> Result<Vec<DiscoveredBrokerAccount>, ContractError> {
+        use futures_util::TryStreamExt;
+        if owner_uid.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("verified owner identity is required for account discovery".into()));
+        }
+        let connections = database.collection::<mongodb::bson::Document>("broker_connections");
+        let mut cursor = connections.find(mongodb::bson::doc! {
+            "owner_uid": owner_uid,
+            "broker_id": "binance_usdm",
+            "status": "active"
+        }, None).await.map_err(|_| ContractError::Broker(
+            "Binance USD-M account discovery query failed".into()
+        ))?;
+        let mut discovered = Vec::new();
+        while let Some(connection) = cursor.try_next().await.map_err(|_| ContractError::Broker(
+            "Binance USD-M account discovery cursor failed".into()
+        ))? {
+            let account_id = connection.get_str("account_id").map_err(|_| ContractError::InvalidAccount(
+                "Binance USD-M linked connection omitted its account identity".into()
+            ))?.to_owned();
+            let environment = connection.get_str("environment").map_err(|_| ContractError::InvalidAccount(
+                "Binance USD-M linked connection omitted its account environment".into()
+            ))?.to_owned();
+            let scoped = self.account_scoped_adapter(owner_uid, &account_id, database).await?
+                .ok_or_else(|| ContractError::InvalidAccount(
+                    "Binance USD-M linked account could not resolve its owner-scoped adapter".into()
+                ))?;
+            let snapshot = scoped.account_snapshot(owner_uid, &account_id).await?;
+            snapshot.validate()?;
+            if !snapshot.broker_id.eq_ignore_ascii_case("binance_usdm")
+                || snapshot.account_id != account_id
+            {
+                return Err(ContractError::InvalidAccount(
+                    "Binance USD-M account snapshot does not match the linked account".into()
+                ));
+            }
+            let account = DiscoveredBrokerAccount {
+                broker_id: "binance_usdm".into(),
+                account_id,
+                display_name: None,
+                account_currency: Some(snapshot.account_currency),
+                environment,
+            };
+            account.validate("binance_usdm")?;
+            discovered.push(account);
+        }
+        discovered.sort_by(|left, right| left.account_id.cmp(&right.account_id));
+        discovered.dedup_by(|left, right| left.account_id == right.account_id);
+        Ok(discovered)
     }
 
     async fn capabilities(
