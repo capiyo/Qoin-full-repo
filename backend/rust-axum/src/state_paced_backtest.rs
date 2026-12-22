@@ -2868,7 +2868,7 @@ mod tests {
     #[tokio::test]
     async fn provider_backtest_uses_adaptive_vector_and_learns_only_after_each_decision() {
         const BASE_TS_MS: i64 = 1_700_000_000_000;
-        let mut events = synthetic_fixture_events("EURUSD", "exness", 300_000, 14, 30);
+        let mut events = synthetic_fixture_events("EURUSD", "exness", 300_000, 30, 30);
         for event in &mut events {
             event.ts_ms += BASE_TS_MS;
         }
@@ -2885,8 +2885,8 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(result.decisions.len(), 14);
-        assert_eq!(result.valid_windows, 14);
+        assert_eq!(result.decisions.len(), 30);
+        assert_eq!(result.valid_windows, 30);
         assert!(result.decisions.iter().all(|decision| {
             decision.adaptive_mechanics.is_some()
                 && decision.vector_trace == decision.adaptive_mechanics
@@ -2905,7 +2905,7 @@ mod tests {
             false
         );
         assert_ne!(
-            result.decisions[11].adaptive_mechanics.as_ref().unwrap()["reason"],
+            result.decisions[25].adaptive_mechanics.as_ref().unwrap()["reason"],
             "learning-only warm-up interval has not completed"
         );
         assert_eq!(
