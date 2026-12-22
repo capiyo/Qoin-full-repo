@@ -65,6 +65,11 @@ pub(crate) async fn create(
         return Err(StatusCode::BAD_REQUEST);
     }
 
+    let purpose_selected = crate::broker_account_management::account_is_selected_for_purpose(
+        &state.database, &uid, "funding", &request.broker_id, &request.account_id
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !purpose_selected { return Err(StatusCode::FORBIDDEN); }
+
     // Only an account discovered and authorized for this same owner is eligible.
     // Pending verification/demo accounts cannot receive a live-funding intent.
     let account = state.broker_accounts.find_one(doc! {
@@ -173,6 +178,11 @@ pub(crate) async fn methods(
         || account_id.chars().any(char::is_control) {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let purpose_selected = crate::broker_account_management::account_is_selected_for_purpose(
+        &state.database, &uid, "funding", &broker_id, account_id
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !purpose_selected { return Err(StatusCode::FORBIDDEN); }
+
     let linked = state.broker_accounts.find_one(doc! {
         "owner_uid": &uid, "broker_id": &broker_id, "account_id": account_id,
         "status": "active", "account_verified": true, "provider_account_healthy": true
