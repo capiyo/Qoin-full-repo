@@ -178,7 +178,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     let provider=child.get_str("provider_id").unwrap_or_default();
     let symbol=child.get_str("native_symbol").unwrap_or_default();
     if symbol.is_empty() || !symbol.bytes().all(|b|b.is_ascii_alphanumeric() || b=='_' || b=='-') {
-        return Ok(0);
+        return Ok(None);
     }
     let (base,trade_path,book_path)=match provider {
         "binance_spot"=>("https://api.binance.com","/api/v3/trades","/api/v3/ticker/bookTicker"),
