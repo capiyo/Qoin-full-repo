@@ -1664,6 +1664,12 @@ mod tests {
             spec.notional_in_account_currency(Decimal::ONE, d("10000")).unwrap(),
             d("0.01")
         );
+        let expected_long_loss = d("100") * (Decimal::ONE / d("9000") - Decimal::ONE / d("10000"));
+        let actual_long_loss = spec.loss_at_stop_in_account_currency(Decimal::ONE, d("10000"), d("9000")).unwrap();
+        assert_eq!(actual_long_loss, expected_long_loss);
+        let expected_short_loss = d("100") * (Decimal::ONE / d("10000") - Decimal::ONE / d("11000"));
+        let actual_short_loss = spec.loss_at_stop_in_account_currency(Decimal::ONE, d("10000"), d("11000")).unwrap();
+        assert_eq!(actual_short_loss, expected_short_loss);
     }
 
     #[test]
