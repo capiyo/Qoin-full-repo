@@ -12,7 +12,7 @@ try {
     }
 
     if (-not $env:VITE_QOIN_API_URL) {
-        $env:VITE_QOIN_API_URL = "https://qoin-signal-api3.onrender.com"
+        $env:VITE_QOIN_API_URL = "https://qoin-full-repo.onrender.com"
     }
     $env:VITE_QOIN_API_URL = $env:VITE_QOIN_API_URL.TrimEnd("/")
     Write-Host "==> Using Qoin API: $env:VITE_QOIN_API_URL"
