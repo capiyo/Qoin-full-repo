@@ -4668,9 +4668,10 @@ pub(crate) async fn ingest(
                                                             }
                                                         };
                                                         if let Some(previous) = previous_edge.as_ref().filter(|previous|
-                                                            edge_state.superseded_transition.is_some()
-                                                                || (matches!(edge_state.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
-                                                                    && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED"))) {
+                                                            previous.schema_fingerprint == schema.schema_fingerprint
+                                                                && (edge_state.superseded_transition.is_some()
+                                                                    || (matches!(edge_state.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
+                                                                        && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")))) {
                                                             let timely = previous.decision_eligible_at_ms.is_some_and(|eligible|
                                                                 previous.first_deterioration_at_ms.is_none_or(|deteriorated| eligible <= deteriorated));
                                                             let scale_outcomes = previous.scales.iter().map(|scale| (
@@ -4880,9 +4881,10 @@ pub(crate) async fn ingest(
                                                                             market_mechanics_action = Some("WAIT".to_owned());
                                                                         }
                                                                         if let Some(previous) = previous_edge.as_ref().filter(|previous|
-                                                                            edge_state.superseded_transition.is_some()
-                                                                                || (matches!(edge_state.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
-                                                                                    && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED"))) {
+                                                            previous.schema_fingerprint == schema.schema_fingerprint
+                                                                && (edge_state.superseded_transition.is_some()
+                                                                    || (matches!(edge_state.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")
+                                                                        && !matches!(previous.lifecycle_status.as_str(), "EXPIRED" | "INVALIDATED")))) {
                                                                             let outcome = match (previous.decision_eligible_at_ms, previous.first_deterioration_at_ms) {
                                                                                 (Some(eligible), Some(deteriorated)) if eligible <= deteriorated => "timely",
                                                                                 (Some(_), None) => "timely",
