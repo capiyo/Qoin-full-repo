@@ -796,7 +796,7 @@ pub(crate) fn build_market_profile_snapshot(
                             && event.ts_ms.saturating_sub(*timestamp) <= 30_000
                     })
                     .zip(state.spread_bps)
-                    .map(|(timestamp, spread)| (-(spread / 25.0).tanh(), timestamp, timestamp)),
+                    .map(|(timestamp, spread)| (-(spread / 25.0), timestamp, timestamp)),
                 "market_depth_liquidity" => state
                     .last_book_ts_ms
                     .filter(|timestamp| {
