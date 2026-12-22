@@ -19,6 +19,18 @@ The live engine is unvalidated research. It has not been shown profitable, and n
 
 Other adapters or catalogue entries are not part of this provider plan. Binance USD-M and Exness are marked live-ready at the provider descriptor level because their supported market execution paths and reconciliation adapters are registered; that flag does not bypass per-account permissions, funding, risk gates, kill switches, or manual release approval. Alpaca remains unavailable until its adapter and conformance coverage are complete.
 
+## Broker-neutral account management
+
+The authenticated account inventory is exposed at `GET /internal/broker-accounts`. It returns only the signed-in owner's mapped accounts and reports provider-verification state, trading eligibility, and whether each exact `broker_id:account_id` pair is selected for scanner use.
+
+After OAuth or encrypted-credential account discovery, verify an account with:
+
+`POST /internal/broker-accounts/{broker_id}/{account_id}/verify`
+
+The verification handler resolves the registered provider adapter, calls its owner/account authorization boundary, obtains an owner-scoped adapter when the provider requires one, and requests a live account snapshot. It marks the mapping verified only when the returned broker/account identity matches, the snapshot is no more than five seconds old, and the provider reports a healthy account with valid financial values. The provider's own `trading_enabled` value is persisted; verification never forces trading on. Providers without a registered adapter, authorization path, or valid fresh snapshot remain unverified.
+
+Scanner account selection through `PUT /internal/trading/preferences` now accepts only mappings marked `account_verified=true` and `status=active` with trading enabled. Discovery is not verification, and verification is not funding confirmation or live-execution approval. Live readiness continues to re-check the provider snapshot and funding/release gates.
+
 ## Current credential and activation flow
 
 The existing encrypted broker credential envelope and zeroizing credential payload are retained. The provider-neutral credential flow is descriptor-driven. The backend publishes provider field and environment descriptors; the web form renders them, seals credential values in-browser with RSA-OAEP/AES-256-GCM, and posts only the encrypted envelope through the Drogon gateway. The generic authenticated endpoint validates required descriptor fields, verifies the submitted credentials through a provider read-only account snapshot, and stores the sealed envelope plus an owner-scoped account mapping. Binance USD-M dispatch loads the exact owner's encrypted credentials and account-selected testnet/mainnet environment for every scoped adapter. Exness and Binance Spot retain provider-native validation behind the generic route. Never report an account connected until verification succeeds.
