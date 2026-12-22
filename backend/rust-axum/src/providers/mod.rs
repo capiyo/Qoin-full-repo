@@ -47,7 +47,7 @@ static ADAPTIVE_CAPABILITY_REGISTRY: &[AdaptiveCapabilityRegistration] = &[
     },
     AdaptiveCapabilityRegistration {
         provider_id: "binance_spot",
-        market_types: &["crypto"],
+        market_types: &["crypto", "crypto_spot"],
         feature_keys: binance_spot::adaptive_feature_keys,
     },
 ];
