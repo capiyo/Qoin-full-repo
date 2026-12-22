@@ -1633,7 +1633,10 @@ mod tests {
         assert!(learner.record_directional_decision(
             &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
         ).is_err());
-        assert!(learner.mature_directional_outcomes(&schema, snapshot.event_time_cutoff_ms - 1, 101.0).is_err());
+        assert_eq!(
+            learner.mature_directional_outcomes(&schema, snapshot.event_time_cutoff_ms - 1, 101.0).unwrap(),
+            0,
+        );
     }
 
     #[test]
