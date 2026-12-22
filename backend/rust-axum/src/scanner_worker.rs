@@ -66,8 +66,8 @@ mod scanner_account_filter_tests {
         assert!(pairs.contains(&("broker-b", "12345")));
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
         assert_eq!(filter.get_str("account_type").unwrap(), "live");
-        assert_eq!(filter.get_bool("account_verified").unwrap(), true);
-        assert_eq!(filter.get_bool("provider_account_healthy").unwrap(), true);
+        assert!(filter.get_bool("account_verified").unwrap());
+        assert!(filter.get_bool("provider_account_healthy").unwrap());
     }
 
     #[test]
@@ -75,8 +75,8 @@ mod scanner_account_filter_tests {
         let brokers = vec!["binance_usdm".to_owned(), "alpaca".to_owned(), "exness".to_owned()];
         let filter = scanner_account_filter("owner-a", &brokers, None).unwrap();
         assert_eq!(filter.get_str("account_type").unwrap(), "live");
-        assert_eq!(filter.get_bool("account_verified").unwrap(), true);
-        assert_eq!(filter.get_bool("provider_account_healthy").unwrap(), true);
+        assert!(filter.get_bool("account_verified").unwrap());
+        assert!(filter.get_bool("provider_account_healthy").unwrap());
     }
 
     #[test]
