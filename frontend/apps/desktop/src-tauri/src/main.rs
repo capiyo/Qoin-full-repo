@@ -107,7 +107,7 @@ fn google_oauth_sign_in_blocking(client_id: String, client_secret: String) -> Re
     let code = params.get("code")
         .ok_or_else(|| "Google did not return an authorization code.".to_string())?;
 
-    let token_response = ureq::post("https://oauth2.googleapis.com/token")
+    let token_response = match ureq::post("https://oauth2.googleapis.com/token")
         .send_form(&[
             ("client_id", client_id.trim()),
             ("client_secret", client_secret.trim()),
@@ -115,10 +115,19 @@ fn google_oauth_sign_in_blocking(client_id: String, client_secret: String) -> Re
             ("code_verifier", verifier.as_str()),
             ("grant_type", "authorization_code"),
             ("redirect_uri", redirect_uri.as_str()),
-        ])
-        .map_err(|error| format!("Google token exchange failed: {error}"))?
-        .into_json::<GoogleTokenResponse>()
-        .map_err(|error| format!("Google returned an unreadable token response: {error}"))?;
+        ]) {
+        Ok(response) => match response.into_json::<GoogleTokenResponse>() {
+            Ok(value) => value,
+            Err(error) => {
+                write_browser_response(&mut stream, false);
+                return Err(format!("Google returned an unreadable token response: {error}"));
+            }
+        },
+        Err(error) => {
+            write_browser_response(&mut stream, false);
+            return Err(format!("Google token exchange failed: {error}"));
+        }
+    };
 
     if let Some(error) = token_response.error {
         write_browser_response(&mut stream, false);
