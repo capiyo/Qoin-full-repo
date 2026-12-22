@@ -778,6 +778,7 @@ pub(crate) fn build_market_profile_snapshot(
         .map(|variable| {
             // Every feature carries its own source timestamp. A later unrelated
             // trade must never make an old funding/OI/liquidation value look fresh.
+            let mut feature_quality = state.state_quality.clamp(0.0, 1.0);
             let observed: Option<(f64, i64, i64)> = match variable.key {
                 "order_flow_imbalance" | "equity_order_flow" | "derivative_order_flow" => state
                     .last_signed_trade_ts_ms
@@ -815,6 +816,38 @@ pub(crate) fn build_market_profile_snapshot(
                     })
                     .filter(|_| state.recent_return_observations.len() > 1)
                     .map(|timestamp| (state.ewma_abs_return, timestamp, timestamp)),
+                "session_momentum" => {
+                    // Rolling one-hour cumulative log return. Quality reflects
+                    // how much of that session window is actually represented.
+                    let window_start_ms = event.ts_ms.saturating_sub(60 * 60 * 1_000);
+                    let mut cumulative_return = 0.0;
+                    let mut observations = 0usize;
+                    let mut first_timestamp = None;
+                    let mut latest_timestamp = None;
+                    for (timestamp, log_return) in &state.recent_return_observations {
+                        if *timestamp >= window_start_ms
+                            && *timestamp <= event.ts_ms
+                            && log_return.is_finite()
+                        {
+                            first_timestamp.get_or_insert(*timestamp);
+                            latest_timestamp = Some(*timestamp);
+                            cumulative_return += *log_return;
+                            observations += 1;
+                        }
+                    }
+                    match (observations, first_timestamp, latest_timestamp) {
+                        (count, Some(first), Some(latest)) if count >= 2 => {
+                            let coverage = latest.saturating_sub(first) as f64 / 3_600_000.0;
+                            if coverage >= 0.25 {
+                                feature_quality *= coverage.min(1.0);
+                                Some((cumulative_return / 0.02, latest, latest))
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    }
+                },
                 "open_interest_change" => state
                     .last_open_interest_change_ts_ms
                     .filter(|timestamp| {
@@ -855,25 +888,22 @@ pub(crate) fn build_market_profile_snapshot(
             qoin_vector_engine::VariableObservation {
                 key: variable.key.to_owned(),
                 value,
-                quality: if available {
-                    state.state_quality.clamp(0.0, 1.0)
-                } else {
-                    0.0
-                },
+                quality: if available { feature_quality } else { 0.0 },
                 // Provenance is feature-specific: a trade-derived flow value
                 // cannot be mistaken for a book, funding, or open-interest feed.
-                source: available.then(|| {
-                    if variable.key == "liquidity_spread" {
-                        format!(
-                            "provider_adapter:{}:{}:spread_bps",
-                            event.venue, event.symbol,
-                        )
-                    } else {
-                        format!(
-                            "state_paced_rolling:{}:{}:{}",
-                            event.venue, event.symbol, variable.key,
-                        )
-                    }
+                source: available.then(|| match variable.key {
+                    "liquidity_spread" => format!(
+                        "provider_adapter:{}:{}:spread_bps",
+                        event.venue, event.symbol,
+                    ),
+                    "session_momentum" => format!(
+                        "state_paced_rolling:{}:{}:session_momentum_60m",
+                        event.venue, event.symbol,
+                    ),
+                    _ => format!(
+                        "state_paced_rolling:{}:{}:{}",
+                        event.venue, event.symbol, variable.key,
+                    ),
                 }),
                 event_time_ms: observed_at_ms,
                 available_at_ms,
@@ -942,10 +972,14 @@ fn adaptive_schema_for_profile(
         .map(|item| ProviderVariableCapability {
             key: item.key.to_owned(),
             label: item.label.to_owned(),
-            source: if item.key == "liquidity_spread" {
-                format!("provider_adapter:{venue_id}:{symbol}:spread_bps")
-            } else {
-                format!("state_paced_rolling:{venue_id}:{symbol}:{}", item.key)
+            source: match item.key {
+                "liquidity_spread" => {
+                    format!("provider_adapter:{venue_id}:{symbol}:spread_bps")
+                }
+                "session_momentum" => {
+                    format!("state_paced_rolling:{venue_id}:{symbol}:session_momentum_60m")
+                }
+                _ => format!("state_paced_rolling:{venue_id}:{symbol}:{}", item.key),
             },
             prior_directional_weight: item.directional_weight,
             enabled: true,
