@@ -11,6 +11,10 @@ import {
   verifyQoinBrokerAccount,
   getQoinTradingPreferences,
   saveQoinTradingPreferences,
+  getQoinTradingSessions,
+  startQoinTradingSession,
+  commandQoinTradingSession,
+  type QoinTradingSession,
   type QoinTradingPreferences,
   type QoinBrokerAccountPurpose,
 } from "@qoin/core";
@@ -33,6 +37,9 @@ export function SettingsScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("Loading authorized broker subaccounts…");
+  const [liveSession, setLiveSession] = useState<QoinTradingSession | null>(null);
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [sessionMessage, setSessionMessage] = useState("Checking backend trading session…");
 
   useEffect(() => {
     let active = true;
@@ -79,6 +86,61 @@ export function SettingsScreen() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const result = await getQoinTradingSessions();
+        if (active) setLiveSession(result.items[0] ?? null);
+        if (active) setSessionMessage(result.items[0]
+          ? "Backend state synchronized."
+          : "No live trading session is currently configured.");
+      } catch (error) {
+        if (active) setSessionMessage(error instanceof Error ? error.message : "Could not synchronize backend session state.");
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+
+  async function startLiveSession() {
+    if (!preferences) return;
+    setSessionBusy(true);
+    setSessionMessage("Submitting a durable backend session request…");
+    try {
+      const result = await startQoinTradingSession({
+        selected_broker_ids: preferences.selected_broker_ids,
+        selected_instruments: preferences.selected_instruments,
+        selected_account_ids: preferences.selected_account_ids ?? [],
+        scanner_instrument_scope: preferences.scanner_instrument_scope,
+      });
+      setSessionMessage(result.message);
+      const current = await getQoinTradingSessions();
+      setLiveSession(current.items[0] ?? result.session);
+    } catch (error) {
+      setSessionMessage(error instanceof Error ? error.message : "Could not start the backend session.");
+    } finally {
+      setSessionBusy(false);
+    }
+  }
+
+  async function sendSessionCommand(command: "pause" | "resume" | "stop" | "emergency_stop") {
+    setSessionBusy(true);
+    try {
+      const result = await commandQoinTradingSession(command);
+      setSessionMessage(command === "emergency_stop"
+        ? "Emergency stop requested. The owner execution kill switch is engaged."
+        : command.charAt(0).toUpperCase() + command.slice(1) + " requested. Waiting for backend confirmation.");
+      const current = await getQoinTradingSessions();
+      setLiveSession(current.items[0] ?? null);
+    } catch (error) {
+      setSessionMessage(error instanceof Error ? error.message : "Session command failed.");
+    } finally {
+      setSessionBusy(false);
+    }
+  }
 
   async function refreshLinkedAccounts() {
     setDiscoveryBusy(true);
@@ -332,6 +394,28 @@ export function SettingsScreen() {
         >
           {saving ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Save trading settings</Text>}
         </Pressable>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Backend live trading session</Text>
+          <Text style={styles.hint}>Trading runs on Qoin's backend, not on this phone. Closing the app or losing connectivity does not send a stop command.</Text>
+          <Text style={styles.label}>Backend status: {liveSession?.status ?? "STOPPED"}</Text>
+          <Text style={styles.hint}>Desired state: {liveSession?.desired_state ?? "stopped"} · Generation: {liveSession?.generation ?? 0}</Text>
+          <Text style={styles.hint}>Last worker heartbeat: {liveSession?.heartbeat_at_ms ? new Date(liveSession.heartbeat_at_ms).toLocaleString() : "Not yet reported"}</Text>
+          <Text style={styles.hint}>Last backend update: {liveSession?.updated_at_ms ? new Date(liveSession.updated_at_ms).toLocaleString() : "Not available"}</Text>
+          <Pressable accessibilityRole="button"
+            disabled={sessionBusy || loading || !preferences || !preferences.selected_account_ids?.length || !preferences.selected_instruments?.length}
+            onPress={() => void startLiveSession()}
+            style={({ pressed }) => [styles.saveButton, pressed && styles.saveButtonPressed,
+              (sessionBusy || loading || !preferences || !preferences.selected_account_ids?.length || !preferences.selected_instruments?.length) && styles.saveButtonDisabled]}>
+            {sessionBusy ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Start live trading on backend</Text>}
+          </Pressable>
+          <View style={styles.row}>
+            <Pressable disabled={sessionBusy || !liveSession} onPress={() => void sendSessionCommand("pause")}><Text style={styles.verifyText}>Pause</Text></Pressable>
+            <Pressable disabled={sessionBusy || !liveSession} onPress={() => void sendSessionCommand("resume")}><Text style={styles.verifyText}>Resume</Text></Pressable>
+            <Pressable disabled={sessionBusy || !liveSession} onPress={() => void sendSessionCommand("stop")}><Text style={styles.verifyText}>Stop</Text></Pressable>
+            <Pressable disabled={sessionBusy || !liveSession} onPress={() => void sendSessionCommand("emergency_stop")}><Text style={styles.emergencyText}>Emergency stop</Text></Pressable>
+          </View>
+          <Text style={styles.hint}>{sessionMessage}</Text>
+        </View>
         <Text style={styles.sectionTitle}>Independent account purposes</Text>
         <Text style={styles.hint}>Market data, backtesting, live trading, funding, withdrawals and portfolio reporting each have independent account selections. No purpose inherits another selection.</Text>
         {([
@@ -390,6 +474,7 @@ const styles = StyleSheet.create({
   saveButtonDisabled: { opacity: 0.45 },
   saveButtonText: { color: colors.bgPrimary, fontSize: 14, fontWeight: "700" },
   verifyText: { color: colors.accentCyan, fontSize: 12, fontWeight: "700", marginTop: 6 },
+  emergencyText: { color: "#F04438", fontSize: 12, fontWeight: "700", marginTop: 6 },
   label: { color: colors.textPrimary, fontWeight: "600", fontSize: 14 },
   hint: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
 });
