@@ -2360,4 +2360,27 @@ mod tests {
         };
         assert!(order.validate(&spec).is_ok());
     }
+
+    #[test]
+    fn provider_financial_method_metadata_is_validated_and_unique() {
+        let method = BrokerFinancialMethod {
+            method_id: "bank_transfer".into(),
+            display_name: "Bank transfer".into(),
+            currency: "USD".into(),
+            minimum_amount: Some(d("10")),
+            maximum_amount: Some(d("1000")),
+            requires_manual_completion: true,
+        };
+        assert!(validate_financial_methods(std::slice::from_ref(&method)).is_ok());
+        assert!(validate_financial_methods(&[method.clone(), method.clone()]).is_err());
+
+        let mut invalid_currency = method.clone();
+        invalid_currency.currency = "usd".into();
+        assert!(invalid_currency.validate().is_err());
+
+        let mut invalid_range = method;
+        invalid_range.minimum_amount = Some(d("1001"));
+        assert!(invalid_range.validate().is_err());
+    }
+
 }
