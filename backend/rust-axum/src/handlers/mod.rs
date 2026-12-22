@@ -4775,10 +4775,31 @@ pub(crate) async fn ingest(
                                                                     })));
                                                                 }
                                                             };
-                                                            if stored.get_i64("decision_ts_ms").ok() != Some(sample.decision_ts_ms)
+                                                            let edge_identity_matches = match sample.edge_id.as_deref() {
+                                                                Some(edge_id) => stored.get_str("edge_id").ok() == Some(edge_id),
+                                                                None => matches!(stored.get("edge_id"), Some(mongodb::bson::Bson::Null)),
+                                                            };
+                                                            let source_event_identity_matches = if event.price.is_some() {
+                                                                stored.get_str("source_event_id").ok() == Some(event.event_id.as_str())
+                                                            } else {
+                                                                matches!(stored.get("source_event_id"), Some(mongodb::bson::Bson::Null))
+                                                            };
+                                                            let feature_values_match = stored.get("feature_values")
+                                                                == mongodb::bson::to_bson(&sample.feature_values).ok().as_ref();
+                                                            let feature_qualities_match = stored.get("feature_qualities")
+                                                                == mongodb::bson::to_bson(&sample.feature_qualities).ok().as_ref();
+                                                            if !edge_identity_matches
+                                                                || !source_event_identity_matches
+                                                                || !feature_values_match
+                                                                || !feature_qualities_match
+                                                                || stored.get_i64("decision_ts_ms").ok() != Some(sample.decision_ts_ms)
+                                                                || stored.get_i64("label_horizon_ms").ok() != Some(sample.label_due_at_ms.saturating_sub(sample.decision_ts_ms))
                                                                 || stored.get_i64("outcome_available_at_ms").ok() != Some(label_available_at_ms)
+                                                                || stored.get_f64("reference_price").ok() != Some(sample.reference_price)
                                                                 || stored.get_f64("forward_price").ok() != Some(label_price)
+                                                                || stored.get_f64("round_trip_cost_bps").ok() != Some(sample.round_trip_cost_bps)
                                                                 || stored.get_f64("net_forward_return_bps").ok() != Some(net_bps)
+                                                                || stored.get_str("source_venue").ok() != Some(event.venue.as_str())
                                                                 || stored.get_str("decision_action").ok() != Some(sample.decision_action.as_str())
                                                                 || stored.get_str("learning_status").ok() != Some(status) {
                                                                 tracing::error!(decision_id=%sample.decision_id,
