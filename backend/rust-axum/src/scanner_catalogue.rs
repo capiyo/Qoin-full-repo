@@ -459,7 +459,7 @@ async fn discover_alpaca_stocks(db:&Database, client:&reqwest::Client)->Result<u
         } else {
             let mut metadata=extra;
             metadata.insert("adaptive_mechanics_status","awaiting_provider_price_and_quantity_increments");
-            persist_provider_instrument(db,"alpaca",source,&id,&asset.symbol,&asset.name,"equity",&venue,now,metadata).await?;
+            persist_provider_instrument(db,"alpaca",source,&id,&asset.symbol,&asset.name,"equity","alpaca",now,metadata).await?;
         }
         count+=1;
     }
