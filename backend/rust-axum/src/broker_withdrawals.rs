@@ -195,7 +195,7 @@ pub(crate) async fn methods(
 
     let linked = state.broker_accounts.find_one(doc! {
         "owner_uid": &uid, "broker_id": &broker_id, "account_id": account_id,
-        "status": "active", "account_verified": true, "provider_account_healthy": true
+        "account_type": "live", "status": "active", "account_verified": true, "provider_account_healthy": true
     }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::FORBIDDEN)?;
     let owners = state.broker_accounts.count_documents(doc! {
