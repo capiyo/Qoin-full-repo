@@ -166,8 +166,17 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
 
 
 async fn claim_child(db: &Database, worker_id: &str, now_ms: i64) -> mongodb::error::Result<Option<Document>> {
+    // Re-read the connected broker inventory on every timer claim. Reconciliation
+    // is deliberately slower, so it must not be the authority for whether a
+    // disconnected provider can receive another scan.
+    let active_brokers = crate::scanner_catalogue::active_broker_ids(db).await?;
+    if active_brokers.is_empty() {
+        return Ok(None);
+    }
+    let active_provider_ids = active_brokers.into_iter().collect::<Vec<_>>();
     db.collection::<Document>("global_market_scanners").find_one_and_update(
         doc! { "node_type":"instrument_scanner", "desired_state":"running",
+            "provider_id":{"$in":active_provider_ids},
             "$and":[
                 {"$or":[
                     {"lifecycle":"QUEUED"},
@@ -511,6 +520,22 @@ async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner
     let symbol=child.get_str("native_symbol").unwrap_or_default();
     let now=chrono::Utc::now().timestamp_millis();
     if id.is_empty() || venue.is_empty() || symbol.is_empty() { return Ok(false); }
+    let provider = child.get_str("provider_id").unwrap_or_default().to_ascii_lowercase();
+    let active_brokers = crate::scanner_catalogue::active_broker_ids(db).await?;
+    if provider.is_empty() || !active_brokers.contains(&provider) {
+        // A broker can be disconnected after a worker claims its child. Fence
+        // that generation and stop it before any provider request is issued.
+        db.collection::<Document>("global_market_scanners").update_one(
+            doc!{"scanner_id":id,"lease_owner":owner,"generation":generation},
+            doc!{"$set":{"desired_state":"stopped","lifecycle":"STOPPED",
+                "stopped_reason":"no_active_verified_broker_account",
+                "lease_owner":mongodb::bson::Bson::Null,
+                "worker_assignment":mongodb::bson::Bson::Null,
+                "lease_expires_at_ms":0_i64}},
+            None
+        ).await?;
+        return Ok(false);
+    }
     if !heartbeat(db,id,owner,generation,now).await? { return Ok(false); }
     let provider_event=match ingest_public_provider_snapshot(state,child).await {
         Ok(Some(value))=>Some(value),
