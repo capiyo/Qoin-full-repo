@@ -2918,6 +2918,17 @@ mod tests {
                 .collect::<std::collections::BTreeSet<_>>().len(),
             20,
         );
+        let expanded_decision = evaluate_market_profile_state(
+            &fixture_event,
+            &SymbolState::default(),
+            qoin_vector_engine::MarketProfile::Forex,
+            "fixture:EURUSD",
+            "synthetic_fixture",
+        ).unwrap();
+        assert_eq!(expanded_decision.feature_names.len(), 20);
+        assert_eq!(expanded_decision.attention.len(), 20);
+        assert!(expanded_decision.attention.iter().all(|row| row.len() == 20));
+        assert_eq!(expanded_decision.decision, "WAIT");
         assert!(
             !derivatives.variables.iter().any(|item| matches!(
                 item.key.as_str(),
