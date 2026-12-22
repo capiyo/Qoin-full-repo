@@ -1599,7 +1599,12 @@ mod tests {
         }
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
         let initial = learner.directional_weights[0];
-        learner.record_directional_decision(&schema, &snapshot, 100.0, ADAPTIVE_WINDOW_DURATION_MS).unwrap();
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        learner.record_directional_decision(
+            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+        ).unwrap();
         assert_eq!(learner.mature_directional_outcomes(
             &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS - 1, 101.0,
         ).unwrap(), 0);
@@ -1619,8 +1624,15 @@ mod tests {
     fn directional_outcome_training_rejects_duplicate_decision_and_future_labels() {
         let (schema, snapshot) = fixture();
         let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
-        learner.record_directional_decision(&schema, &snapshot, 100.0, ADAPTIVE_WINDOW_DURATION_MS).unwrap();
-        assert!(learner.record_directional_decision(&schema, &snapshot, 100.0, ADAPTIVE_WINDOW_DURATION_MS).is_err());
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        learner.record_directional_decision(
+            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+        ).unwrap();
+        assert!(learner.record_directional_decision(
+            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+        ).is_err());
         assert!(learner.mature_directional_outcomes(&schema, snapshot.event_time_cutoff_ms - 1, 101.0).is_err());
     }
 
