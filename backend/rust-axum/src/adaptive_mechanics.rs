@@ -1385,6 +1385,61 @@ mod tests {
     }
 
     #[test]
+    fn inactive_profile_coordinates_do_not_block_observed_provider_feature_readiness() {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "instrument-seven".into(),
+            venue_id: "provider-adapter".into(),
+            market_type: "derivatives".into(),
+            supported_variable_keys: (0..7).map(|i| format!("feature_{i}")).collect(),
+        };
+        let capabilities = (0..7).map(|i| ProviderVariableCapability {
+            key: format!("feature_{i}"), label: format!("Feature {i}"),
+            source: format!("adapter:feature_{i}"), prior_directional_weight: 0.1,
+            enabled: true,
+        }).collect::<Vec<_>>();
+        let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let make_window = |index: usize| {
+            let start = 1 + index as i64 * ADAPTIVE_WINDOW_DURATION_MS;
+            let cutoff = start + ADAPTIVE_WINDOW_DURATION_MS;
+            let phase = index as f64;
+            let base = (phase * 0.37).sin();
+            let independent = (phase * 0.17).cos();
+            AdaptiveWindowSnapshot {
+                instrument_id: metadata.instrument_id.clone(),
+                venue_id: metadata.venue_id.clone(),
+                window_start_ms: start,
+                event_time_cutoff_ms: cutoff,
+                variables: vec![
+                    ("feature_0", base),
+                    ("feature_1", base * 0.7 + independent * 0.05),
+                    ("feature_2", base * 0.4 + independent * 0.08),
+                ].into_iter().map(|(key, value)| AdaptiveVariableObservation {
+                    key: key.into(), value: Some(value), quality: 1.0,
+                    source: format!("adapter:{key}"), event_time_ms: cutoff - 1_000,
+                    available_at_ms: cutoff - 500,
+                }).collect(),
+                spread_bps: Some(1.0), spread_age_ms: Some(100),
+            }
+        };
+        for index in 0..24 {
+            learner.observe_window(&schema, &make_window(index)).unwrap();
+        }
+        let current = make_window(24);
+        let readiness = compute_evidence_readiness(
+            &schema, &learner, &current, 1.0, &AdaptiveMechanicsConfig::default(),
+        );
+        assert!(readiness.ready, "inactive theoretical dimensions blocked readiness: {:?}", readiness.reasons);
+        assert_eq!(readiness.pairwise_relationships.len(), 3);
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &current, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        assert_eq!(decision.feature_names.len(), 7);
+        assert_eq!(decision.coverage, 1.0);
+        assert_eq!(decision.availability.iter().filter(|available| **available).count(), 3);
+    }
+
+    #[test]
     fn evidence_readiness_reports_insufficient_observations() {
         let (schema, _) = fixture();
         let learner = AdaptiveRelationshipState::new(&schema).unwrap();
