@@ -226,22 +226,23 @@ async fn run_child_workers(db:Database) {
 }
 
 
+async fn scanner_count(db:&Database, filter:Document)->u64 {
+    db.collection::<Document>("global_market_scanners").count_documents(filter,None).await.unwrap_or(0)
+}
+
 pub(crate) async fn global_scanner_status(
     axum::extract::State(state): axum::extract::State<crate::models::AppState>,
 ) -> axum::Json<serde_json::Value> {
-    let collection=state.database.collection::<Document>("global_market_scanners");
-    let count=|filter:Document| async {
-        collection.count_documents(filter,None).await.unwrap_or(0)
-    };
-    let total=count(doc!{"node_type":"instrument_scanner"}).await;
-    let queued=count(doc!{"node_type":"instrument_scanner","lifecycle":"QUEUED"}).await;
-    let running=count(doc!{"node_type":"instrument_scanner","lifecycle":"RUNNING"}).await;
-    let failed=count(doc!{"node_type":"instrument_scanner","failure_count":{"$gt":0}}).await;
-    let stale=count(doc!{"node_type":"instrument_scanner","lifecycle":"RUNNING",
+    let db=&state.database;
+    let total=scanner_count(db,doc!{"node_type":"instrument_scanner"}).await;
+    let queued=scanner_count(db,doc!{"node_type":"instrument_scanner","lifecycle":"QUEUED"}).await;
+    let running=scanner_count(db,doc!{"node_type":"instrument_scanner","lifecycle":"RUNNING"}).await;
+    let failed=scanner_count(db,doc!{"node_type":"instrument_scanner","failure_count":{"$gt":0}}).await;
+    let stale=scanner_count(db,doc!{"node_type":"instrument_scanner","lifecycle":"RUNNING",
         "lease_expires_at_ms":{"$lte":chrono::Utc::now().timestamp_millis()}}).await;
-    let managers=collection.count_documents(doc!{"node_type":"market_manager"},None).await.unwrap_or(0);
-    let discovered=collection.count_documents(doc!{"node_type":"instrument_scanner",
-        "last_event_ts_ms":{"$gt":0}} ,None).await.unwrap_or(0);
+    let managers=scanner_count(db,doc!{"node_type":"market_manager"}).await;
+    let discovered=scanner_count(db,doc!{"node_type":"instrument_scanner",
+        "last_event_ts_ms":{"$gt":0}}).await;
     axum::Json(serde_json::json!({
         "service":"qoin-global-market-scanner",
         "root_id":ROOT_ID,
