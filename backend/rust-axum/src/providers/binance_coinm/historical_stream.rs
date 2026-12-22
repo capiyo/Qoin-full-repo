@@ -18,6 +18,8 @@ struct BinanceCoinMContractSpec {
     margin_asset: String,
     tick_size: rust_decimal::Decimal,
     quantity_step: rust_decimal::Decimal,
+    minimum_quantity: rust_decimal::Decimal,
+    minimum_notional: Option<rust_decimal::Decimal>,
     funding_interval_ms: i64,
 }
 
@@ -101,13 +103,22 @@ async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoinMContractS
     };
     let tick_size = filter_decimal("PRICE_FILTER", "tickSize")?;
     let quantity_step = filter_decimal("LOT_SIZE", "stepSize")?;
+    let minimum_quantity = filter_decimal("LOT_SIZE", "minQty")?;
+    let minimum_notional = filters.iter()
+        .find(|filter| filter.get("filterType").and_then(Value::as_str) == Some("MIN_NOTIONAL"))
+        .and_then(|filter| filter.get("notional").or_else(|| filter.get("minNotional")))
+        .and_then(|value| value.as_str())
+        .and_then(|value| value.parse::<rust_decimal::Decimal>().ok())
+        .filter(|value| *value > rust_decimal::Decimal::ZERO);
     if contract_size_quote <= rust_decimal::Decimal::ZERO
         || tick_size <= rust_decimal::Decimal::ZERO
-        || quantity_step <= rust_decimal::Decimal::ZERO {
-        return Err("Binance COIN-M contract size, tick size and quantity step must be positive".into());
+        || quantity_step <= rust_decimal::Decimal::ZERO
+        || minimum_quantity <= rust_decimal::Decimal::ZERO {
+        return Err("Binance COIN-M contract size, tick size, quantity step and minimum quantity must be positive".into());
     }
     Ok(BinanceCoinMContractSpec {
-        contract_size_quote, base_asset, quote_asset, margin_asset, tick_size, quantity_step, funding_interval_ms,
+        contract_size_quote, base_asset, quote_asset, margin_asset, tick_size, quantity_step,
+        minimum_quantity, minimum_notional, funding_interval_ms,
     })
 }
 
@@ -648,8 +659,8 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         settlement_currency: spec.margin_asset.clone(),
         quantity_unit: crate::broker_contract::QuantityUnit::Contracts,
         contract_multiplier: spec.contract_size_quote, tick_size: spec.tick_size,
-        quantity_step: spec.quantity_step, minimum_quantity: spec.quantity_step,
-        minimum_notional: None, price_currency_to_account_rate: rust_decimal::Decimal::ONE,
+        quantity_step: spec.quantity_step, minimum_quantity: spec.minimum_quantity,
+        minimum_notional: spec.minimum_notional, price_currency_to_account_rate: rust_decimal::Decimal::ONE,
         conversion_rate_observed_at_ms: request.to_ms,
         derivative_definition: Some(canonical.clone()),
     };
