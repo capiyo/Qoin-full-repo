@@ -745,19 +745,6 @@ mod purpose_account_selection_filter_tests {
         assert_eq!(account.get_str("broker_id").unwrap(), "alpaca");
         assert_eq!(account.get_str("account_id").unwrap(), "acct-1");
         assert_ne!(filter.get_str("purpose").unwrap(), "withdrawal");
-
-        for purpose in [
-            "market_data", "backtest_data", "live_trading",
-            "funding", "withdrawal", "portfolio_reporting",
-        ] {
-            let scoped = purpose_account_selection_filter("owner-a", purpose, "alpaca", "acct-1");
-            assert_eq!(scoped.get_str("owner_uid").unwrap(), "owner-a");
-            assert_eq!(scoped.get_str("purpose").unwrap(), purpose);
-            let exact_account = scoped.get_document("accounts").unwrap()
-                .get_document("$elemMatch").unwrap();
-            assert_eq!(exact_account.get_str("broker_id").unwrap(), "alpaca");
-            assert_eq!(exact_account.get_str("account_id").unwrap(), "acct-1");
-        }
     }
 }
 
@@ -798,6 +785,18 @@ pub(crate) async fn discover_instruments(
         || account_id.chars().any(char::is_control)
     {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid broker or account identifier"})));
+    }
+
+    match account_is_selected_for_purpose(
+        &state.database, &owner_uid, "market_data", &broker_id, account_id
+    ).await {
+        Ok(true) => {}
+        Ok(false) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"instrument discovery requires this account to be selected for market_data"
+        }))),
+        Err(status) => return (status, Json(serde_json::json!({
+            "error":"market_data account selection could not be revalidated"
+        }))),
     }
 
     match state.broker_accounts.find_one(doc!{

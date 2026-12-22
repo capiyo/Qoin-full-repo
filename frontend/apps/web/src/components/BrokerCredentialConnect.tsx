@@ -261,7 +261,7 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       ] as const).map(([purpose, label]) => <div key={purpose}>
         <strong>{label}</strong>
         {brokerAccounts.filter(account => account.status === "active" && account.account_verified && account.provider_account_healthy
-          && (purpose === "backtest_data" || account.account_type === "live")
+          && (["backtest_data", "market_data", "portfolio_reporting"].includes(purpose) || account.account_type === "live")
           && (purpose !== "live_trading" || account.trading_enabled)).map(account => {
           const key = account.broker_id + ":" + account.account_id;
           return <label key={key} style={{ display: "flex", alignItems: "center", gap: 8 }}>

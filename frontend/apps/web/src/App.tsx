@@ -454,6 +454,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
   const [accountId,setAccountId]=useState("");
   const [backtestDataAccountKeys,setBacktestDataAccountKeys]=useState<string[]>([]);
+  const [marketDataAccountKeys,setMarketDataAccountKeys]=useState<string[]>([]);
   const [windowMinutes,setWindowMinutes]=useState(5);
   const [durationMinutes,setDurationMinutes]=useState(60);
   const [timeframe,setTimeframe]=useState<HistoricalBacktestTimeframe>("M1");
@@ -514,13 +515,19 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   },[sourceProvider]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{
-    if(!qoinUser){setBacktestDataAccountKeys([]);return;}
+    if(!qoinUser){setBacktestDataAccountKeys([]);setMarketDataAccountKeys([]);return;}
     let active=true;
     const refresh=async()=>{try{
       const result=await getQoinBrokerAccountPurposeSelections();
-      if(active)setBacktestDataAccountKeys((result.items.find(item=>item.purpose==="backtest_data")?.accounts??[])
-        .map(account=>account.broker_id+":"+account.account_id));
-    }catch{if(active)setBacktestDataAccountKeys([]);}};
+      const backtestKeys=(result.items.find(item=>item.purpose==="backtest_data")?.accounts??[])
+        .map(account=>account.broker_id+":"+account.account_id);
+      const marketKeys=(result.items.find(item=>item.purpose==="market_data")?.accounts??[])
+        .map(account=>account.broker_id+":"+account.account_id);
+      if(active){
+        setBacktestDataAccountKeys(previous=>previous.join("|")===backtestKeys.join("|")?previous:backtestKeys);
+        setMarketDataAccountKeys(previous=>previous.join("|")===marketKeys.join("|")?previous:marketKeys);
+      }
+    }catch{if(active){setBacktestDataAccountKeys([]);setMarketDataAccountKeys([]);}}};
     void refresh();const timer=window.setInterval(()=>void refresh(),15000);
     return()=>{active=false;window.clearInterval(timer);};
   },[qoinUser?.uid]);
@@ -1764,7 +1771,8 @@ export default function App() {
       try {
         const { items } = await getQoinBrokerAccounts();
         const accounts = items.filter(account => account.status === "active"
-          && account.account_verified === true && account.provider_account_healthy === true).slice(0, 12);
+          && account.account_verified === true && account.provider_account_healthy === true
+          && marketDataAccountKeys.includes(account.broker_id+":"+account.account_id)).slice(0, 12);
         const inventories = await Promise.all(accounts.map(async account => {
           try {
             const result = await getQoinBrokerAccountInstruments(account.broker_id, account.account_id);
@@ -1817,7 +1825,7 @@ export default function App() {
       }
     })();
     return () => { active = false; };
-  }, [qoinUser?.uid]);
+  }, [qoinUser?.uid, marketDataAccountKeys]);
 
   useEffect(() => {
     if(selected) setMechanicsTab("vector");
