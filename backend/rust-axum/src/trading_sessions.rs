@@ -243,6 +243,9 @@ pub(crate) async fn start(
         return Err(StatusCode::CONFLICT);
     }
 
+    let phase_durations = saved.get_array("phase_durations_minutes").map_err(|_| StatusCode::CONFLICT)?.clone();
+    let phase_count = phase_durations.len() as i64;
+    let total_duration_minutes = phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>();
     let result = controls.find_one_and_update(
         doc! { "owner_uid": &uid },
         doc! {
@@ -251,6 +254,15 @@ pub(crate) async fn start(
                 "selected_broker_ids": &brokers,
                 "selected_instruments": &instruments,
                 "selected_account_ids": &accounts,
+                "phase_durations_minutes": phase_durations,
+                "phase_count": phase_count,
+                "total_duration_minutes": total_duration_minutes,
+                "scanner_version": "multi-asset-v1",
+                "live_scanner_enabled": true,
+                "live_trading_enabled": true,
+                "active_opportunities": 0_i64,
+                "instruments_observed": 0_i64,
+                "directional_signals_observed": 0_i64,
                 "scanner_instrument_scope": scope,
                 "desired_state": "running",
                 "execution_enabled": true,
