@@ -2239,3 +2239,55 @@ export async function getQoinBacktestFeeSweepStatus(runId:string):Promise<QoinFe
  if(!runId.trim())throw new Error("A fee sweep run ID is required.");
  return authenticatedQoinRequest("/api/v1/backtest/parameter-sweep/"+encodeURIComponent(runId));
 }
+
+
+// Durable server-owned live trading session controls. Client connectivity is
+// deliberately unrelated to the backend session lifecycle.
+export type QoinTradingSession = {
+  owner_uid: string;
+  generation: number;
+  status: string;
+  desired_state: "running" | "paused" | "stopped" | string;
+  requested_at_ms?: number;
+  updated_at_ms?: number;
+  heartbeat_at_ms?: number;
+  lease_expires_at_ms?: number;
+  selected_broker_ids?: string[];
+  selected_instruments?: string[];
+  selected_account_ids?: string[];
+  last_error?: string | null;
+};
+
+export type QoinTradingSessionsResponse = {
+  items: QoinTradingSession[];
+  server_authoritative: true;
+};
+
+export type StartQoinTradingSessionInput = {
+  selected_broker_ids: string[];
+  selected_instruments: string[];
+  selected_account_ids: string[];
+  scanner_instrument_scope?: "selected_only" | "discover_more";
+};
+
+export async function getQoinTradingSessions(): Promise<QoinTradingSessionsResponse> {
+  return request<QoinTradingSessionsResponse>("/trading/sessions");
+}
+
+export async function startQoinTradingSession(
+  input: StartQoinTradingSessionInput,
+): Promise<{ accepted: boolean; session: QoinTradingSession; message: string }> {
+  return request("/trading/sessions", {
+    method: "POST",
+    body: JSON.stringify(input),
+  }, true);
+}
+
+export async function commandQoinTradingSession(
+  command: "pause" | "resume" | "stop" | "emergency_stop",
+): Promise<{ accepted: boolean; session: Partial<QoinTradingSession> }> {
+  return request("/trading/sessions/command", {
+    method: "POST",
+    body: JSON.stringify({ command }),
+  }, true);
+}
