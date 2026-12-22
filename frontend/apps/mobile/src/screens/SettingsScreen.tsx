@@ -42,12 +42,16 @@ export function SettingsScreen() {
           account.account_type === "live" && account.status === "active" && account.trading_enabled
           && account.account_verified === true && account.provider_account_healthy === true);
         const eligibleKeys = new Set(eligible.map(account => account.broker_id + ":" + account.account_id));
-        const selected = saved.selected_account_ids === undefined ? undefined
-          : saved.selected_account_ids.map(id => {
-              if (id.includes(":")) return eligibleKeys.has(id) ? id : "";
-              const matches = eligible.filter(account => account.account_id === id);
-              return matches.length === 1 ? matches[0].broker_id + ":" + matches[0].account_id : "";
-            }).filter(Boolean);
+        const persistedLiveSelection = purposeResult.items.find(item => item.purpose === "live_trading");
+        const selected = persistedLiveSelection
+          ? persistedLiveSelection.accounts.map(account => account.broker_id + ":" + account.account_id)
+              .filter(key => eligibleKeys.has(key))
+          : saved.selected_account_ids === undefined ? undefined
+            : saved.selected_account_ids.map(id => {
+                if (id.includes(":")) return eligibleKeys.has(id) ? id : "";
+                const matches = eligible.filter(account => account.account_id === id);
+                return matches.length === 1 ? matches[0].broker_id + ":" + matches[0].account_id : "";
+              }).filter(Boolean);
         // Never silently opt every linked account into live execution.
         // Users must explicitly select each exact live subaccount.
         const selectedAccounts = selected ?? [];
