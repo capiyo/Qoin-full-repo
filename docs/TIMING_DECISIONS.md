@@ -502,7 +502,7 @@ At the latest inspection, master head was `ecf0fa0b22525ce87c38435e070b6b8b4000b
 
 ### Current master revision and latest completed CI evidence
 
-Master HEAD inspected: `821f004e6f8801ea8a6ed63eb88236c2f4bcd46d`. Actions were queried by this exact head SHA. The newest completed Rust workspace run for the current head is run `51000952026`, job `157453670984`. Formatting and the Rust workspace check completed successfully, but the Clippy step failed; the test step was skipped. Exact job sequence:
+The failing Actions logs below were produced for source HEAD `ad8cce90de58d1482c9ad5863cee488d9a8fb839`; they are not mislabeled as runs on later documentation-only commits. The diagnostics were recorded in decision commit `8ffb72472f8bb9f561b6a699b546c375d68d9833`. Formatting and the Rust workspace check completed successfully, but the Clippy step failed; the test step was skipped. Exact job sequence:
 
 - `Check state-paced formatting`: success.
 - `Check Rust workspace`: success.
@@ -595,3 +595,15 @@ Most recent completed older-head runs also include vector engine quality `510008
 ### Decision / stop condition
 
 Do not start Timing Step 6 while the current-head Rust workspace is failing and the other current-head workflows have not completed. The earlier AppState initializer error is fixed in source; the active blocker is the current Clippy dead-code failure, especially the disconnected execution-accounting and fan-out reconciliation paths. No Step 6 code has been started, no timing tests are reported as passing from this run, and no local build/test/lint/format/typecheck was run. Resume by restoring the necessary live call sites and then re-read all current-head Actions before proceeding.
+
+
+### Follow-up after the diagnostic record commit
+
+The decision record commit `8ffb72472f8bb9f561b6a699b546c375d68d9833` became the new master head. Its own Actions were freshly listed:
+
+- `51001476869` — Qoin engine checks: queued.
+- `51001476889` — Qoin React Native: queued.
+- `51001477005` — Qoin live workspace checks: queued.
+- `51001476899` — retired terminal reference check: queued.
+
+Runs for its parent `821f004e6f8801ea8a6ed63eb88236c2f4bcd46d` were also queued or pending at the time of inspection; `51001232184` (live workspace) was cancelled. These documentation-triggered runs have not established a green master state. Re-fetch master and inspect the resulting run head before treating any queued result as verification.
