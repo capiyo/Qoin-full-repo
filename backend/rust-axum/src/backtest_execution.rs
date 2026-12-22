@@ -649,6 +649,38 @@ mod provider_execution_tests {
         }
     }
 
+    fn attach_perpetual_terms(spec: &mut InstrumentSpec, inverse: bool, contract_value: Option<Decimal>) {
+        spec.asset_class = AssetClass::Derivative;
+        spec.derivative_definition = Some(crate::market_instrument::InstrumentDefinition {
+            instrument_id: spec.instrument_id.clone(),
+            market_class: crate::market_instrument::MarketClass::PerpetualSwap,
+            venue_id: spec.venue_id.clone(),
+            native_symbol: spec.broker_symbol.clone(),
+            underlying_instrument_id: Some(format!(
+                "spot:{}{}",
+                spec.base_currency.as_deref().unwrap_or("BTC"),
+                spec.quote_currency
+            )),
+            base_currency: spec.base_currency.clone(),
+            quote_currency: spec.quote_currency.clone(),
+            settlement_currency: spec.settlement_currency.clone(),
+            contract_multiplier: spec.contract_multiplier,
+            tick_size: spec.tick_size,
+            quantity_step: spec.quantity_step,
+            expiry_ts_ms: None,
+            strike_price: None,
+            option_right: None,
+            settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+            exercise_style: None,
+            margin_currency: Some(spec.settlement_currency.clone()),
+            inverse,
+            contract_value,
+            funding_interval_ms: Some(28_800_000),
+            last_trade_ts_ms: None,
+            delivery_ts_ms: None,
+        });
+    }
+
     fn linear_perpetual_spec() -> InstrumentSpec {
         let mut spec = provider_spec(
             "test-provider", "BTCUSDT", AssetClass::Derivative, QuantityUnit::Contracts,
@@ -778,10 +810,11 @@ mod provider_execution_tests {
 
     #[test]
     fn binance_usdm_shared_simulator_known_fill_fee_and_stop_out() {
+        let mut spec = provider_spec("binance_usdm", "BTCUSDT", AssetClass::Crypto, QuantityUnit::Contracts,
+            Some("BTC"), "USDT", "USDT", Decimal::ONE, Decimal::new(1, 2), Decimal::ONE);
+        attach_perpetual_terms(&mut spec, false, None);
         assert_provider_fill_fee_and_stop_out(
-            provider_spec("binance_usdm", "BTCUSDT", AssetClass::Crypto, QuantityUnit::Contracts,
-                Some("BTC"), "USDT", "USDT", Decimal::ONE,
-                Decimal::new(1, 2), Decimal::ONE),
+            spec,
             ExecutionContractModel::Linear, "USDT", Decimal::from(10), Decimal::new(5, 1),
             Decimal::from(100), Decimal::from(10), Decimal::from(100), Decimal::new(1, 2),
             Decimal::ONE,
@@ -802,10 +835,11 @@ mod provider_execution_tests {
 
     #[test]
     fn binance_coinm_shared_simulator_known_fill_fee_and_coin_margin_stop_out() {
+        let mut spec = provider_spec("binance_coinm", "BTCUSD_PERP", AssetClass::Crypto, QuantityUnit::Contracts,
+            Some("BTC"), "USD", "BTC", Decimal::from(100), Decimal::ONE, Decimal::ONE);
+        attach_perpetual_terms(&mut spec, true, Some(Decimal::from(100)));
         assert_provider_fill_fee_and_stop_out(
-            provider_spec("binance_coinm", "BTCUSD_PERP", AssetClass::Crypto, QuantityUnit::Contracts,
-                Some("BTC"), "USD", "BTC", Decimal::from(100),
-                Decimal::ONE, Decimal::ONE),
+            spec,
             ExecutionContractModel::Inverse, "BTC", Decimal::from(10), Decimal::new(5, 1),
             Decimal::new(1, 1), Decimal::from(100), Decimal::from(10_000), Decimal::from(1_000),
             Decimal::new(1, 3),
@@ -952,11 +986,12 @@ mod provider_execution_tests {
 
     #[test]
     fn inverse_contract_notional_is_face_value_divided_by_price_in_settlement_coin() {
-        let spec=InstrumentSpec{instrument_id:"BTCUSD_PERP".into(),broker_id:"binance_coinm".into(),venue_id:"binance_coinm".into(),
+        let mut spec=InstrumentSpec{instrument_id:"BTCUSD_PERP".into(),broker_id:"binance_coinm".into(),venue_id:"binance_coinm".into(),
          broker_symbol:"BTCUSD_PERP".into(),asset_class:AssetClass::Crypto,base_currency:Some("BTC".into()),
          quote_currency:"USD".into(),settlement_currency:"BTC".into(),quantity_unit:QuantityUnit::Contracts,
          contract_multiplier:Decimal::from(100),tick_size:Decimal::ONE,quantity_step:Decimal::ONE,
          minimum_quantity:Decimal::ONE,minimum_notional:None,price_currency_to_account_rate:Decimal::ONE,conversion_rate_observed_at_ms:1,derivative_definition:None};
+        attach_perpetual_terms(&mut spec, true, Some(Decimal::from(100)));
         let mut model=assumptions(Decimal::ZERO);model.contract_model=ExecutionContractModel::Inverse;model.account_currency="BTC".into();
         let result=simulate_provider_execution(&spec,model,Decimal::ONE,
          &[ExecutionIntent{decision_id:"inverse-1".into(),decision_ts_ms:1_000,side:OrderSide::Buy,quantity:Decimal::ONE}],
