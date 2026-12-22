@@ -340,7 +340,6 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     let _token_headers=global_ingestion_headers()?;
     let client=&state.http_client;
     let trade_url=format!("{base}{trade_path}?symbol={symbol}&limit=1");
-    let book_url=format!("{base}{book_path}?symbol={symbol}");
     let trade_response=client.get(&trade_url).timeout(Duration::from_secs(8)).send().await
         .map_err(|error|format!("provider trade request failed: {error}"))?;
     if !trade_response.status().is_success(){
@@ -348,13 +347,21 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     }
     let trades:serde_json::Value=trade_response.json().await
         .map_err(|error|format!("provider trade response invalid: {error}"))?;
-    let book_response=client.get(&book_url).timeout(Duration::from_secs(8)).send().await
-        .map_err(|error|format!("provider book request failed: {error}"))?;
-    if !book_response.status().is_success(){
-        return Err(format!("provider book endpoint returned HTTP {}",book_response.status()));
-    }
-    let book:serde_json::Value=book_response.json().await
-        .map_err(|error|format!("provider book response invalid: {error}"))?;
+    // Binance Spot's historical adapter is aggregate-trade based. Keep its
+    // live feature stream trade-only so realized-volatility replay is causal
+    // and uses the same observations; derivative venues additionally ingest books.
+    let book=if provider=="binance_spot" {
+        serde_json::Value::Null
+    } else {
+        let book_url=format!("{base}{book_path}?symbol={symbol}");
+        let response=client.get(&book_url).timeout(Duration::from_secs(8)).send().await
+            .map_err(|error|format!("provider book request failed: {error}"))?;
+        if !response.status().is_success(){
+            return Err(format!("provider book endpoint returned HTTP {}",response.status()));
+        }
+        response.json::<serde_json::Value>().await
+            .map_err(|error|format!("provider book response invalid: {error}"))?
+    };
     let now=chrono::Utc::now().timestamp_millis();
     let venue=child.get_str("venue_id").unwrap_or(provider).to_owned();
     let mut events=Vec::<crate::MarketEvent>::new();
