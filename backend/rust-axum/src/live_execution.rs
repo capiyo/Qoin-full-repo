@@ -572,9 +572,29 @@ pub(crate) async fn get_live_positions(
     if broker_id.is_empty() || account_id.is_empty() {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker_id and account_id are required"}))).into_response();
     }
+    // Portfolio reads use their own account scope. A live-trading selection
+    // must not implicitly authorize portfolio reporting (or vice versa).
+    let selected_for_reporting = match crate::broker_account_management::account_is_selected_for_purpose(
+        &state.database, &owner_uid, "portfolio_reporting", &broker_id, account_id
+    ).await {
+        Ok(selected) => selected,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id, account_id,
+                "portfolio reporting account selection could not be revalidated");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"portfolio reporting account selection could not be revalidated"
+            }))).into_response();
+        }
+    };
+    if !selected_for_reporting {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"broker account is not selected for the portfolio_reporting purpose"
+        }))).into_response();
+    }
     match state.broker_accounts.find_one(doc! {
         "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-        "account_type":"live","status":"active","account_verified":true
+        "account_type":"live","status":"active","account_verified":true,
+        "provider_account_healthy":true
     },None).await {
         Ok(Some(_)) => {},
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped to this user"}))).into_response(),
