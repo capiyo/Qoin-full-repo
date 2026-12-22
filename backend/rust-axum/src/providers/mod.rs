@@ -26,6 +26,12 @@ struct AdaptiveCapabilityRegistration {
     feature_keys: std::collections::BTreeSet<String>,
 }
 
+fn oanda_adaptive_feature_keys() -> &'static [&'static str] {
+    // OANDA's public pricing stream supplies bid/ask and timestamps only.
+    // It does not expose aggressor flow, depth, funding or macro inputs here.
+    &["liquidity_spread", "realized_volatility"]
+}
+
 fn adaptive_capability_registry(
 ) -> &'static std::sync::RwLock<std::collections::BTreeMap<String, AdaptiveCapabilityRegistration>> {
     static REGISTRY: std::sync::OnceLock<
@@ -36,6 +42,7 @@ fn adaptive_capability_registry(
         let builtins: &[(&str, &[&str], fn() -> &'static [&'static str])] = &[
             ("exness", &["forex"], exness::adaptive_feature_keys),
             ("alpaca", &["stocks"], alpaca::adaptive_feature_keys),
+            ("oanda", &["forex"], oanda_adaptive_feature_keys),
             ("binance_usdm", &["derivatives"], binance_usdm::adaptive_feature_keys),
             ("binance_coinm", &["derivatives"], binance_coinm::adaptive_feature_keys),
             ("binance_spot", &["crypto", "crypto_spot"], binance_spot::adaptive_feature_keys),
