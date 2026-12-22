@@ -792,6 +792,24 @@ impl AdaptiveRelationshipState {
         {
             return Err("legacy adaptive checkpoint dimensions or accumulators are invalid".into());
         }
+        let old_metadata = InstrumentFeatureMetadata {
+            instrument_id: old_schema.instrument_id.clone(),
+            venue_id: old_schema.venue_id.clone(),
+            market_type: old_schema.market_type.clone(),
+            supported_variable_keys: old_schema_keys.clone(),
+        };
+        let old_capabilities = old_schema.variables.iter().map(|definition| ProviderVariableCapability {
+            key: definition.key.clone(),
+            label: definition.label.clone(),
+            source: definition.source.clone(),
+            prior_directional_weight: definition.prior_directional_weight,
+            enabled: true,
+        }).collect::<Vec<_>>();
+        let canonical_old_schema = discover_adaptive_schema(&old_metadata, &old_capabilities)
+            .map_err(|error| format!("legacy adaptive schema cannot be reconstructed: {error}"))?;
+        if canonical_old_schema.schema_fingerprint != old_schema.schema_fingerprint {
+            return Err("legacy adaptive schema fingerprint is not canonical".into());
+        }
         let mut old_indices = BTreeMap::new();
         for (index, key) in self.variable_keys.iter().enumerate() {
             if key.trim().is_empty() || old_indices.insert(key.clone(), index).is_some() {
