@@ -17,7 +17,7 @@ import { clearQoinPrivateCache } from "@qoin/cache";
 import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type HistoricalBacktestTimeframe, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -1372,6 +1372,10 @@ export default function App() {
   const [tradingPreferences, setTradingPreferences] = useState<QoinTradingPreferences | null>(null);
   const [tradingPreferencesStatus, setTradingPreferencesStatus] = useState("Open Settings to load your saved trading configuration.");
   const [tradingPreferencesSaving, setTradingPreferencesSaving] = useState(false);
+  const [purposeSelections, setPurposeSelections] = useState<Record<QoinBrokerAccountPurpose, string[]>>({
+    market_data: [], backtest_data: [], live_trading: [], funding: [], withdrawal: [], portfolio_reporting: [],
+  });
+  const [purposeSelectionStatus, setPurposeSelectionStatus] = useState<Record<string, string>>({});
   const [, setNotificationsOpen] = useState(false);
   const previousActionRef = useRef<Record<string, string>>({});
   const notifiedEventIdsRef = useRef<Set<string>>(new Set());
@@ -1520,6 +1524,11 @@ export default function App() {
           && account.provider_account_healthy === true
         );
         setHeaderBrokerAccounts(brokerResult.items);
+        setPurposeSelections(current => {
+          const next = { ...current };
+          for (const item of purposeResult.items) next[item.purpose] = item.accounts.map(account => account.broker_id + ":" + account.account_id);
+          return next;
+        });
         const eligibleKeys = new Set(eligibleAccounts.map(account => account.broker_id + ":" + account.account_id));
         const liveSelection = purposeResult.items.find(item => item.purpose === "live_trading");
         const selectedAccounts = (liveSelection?.accounts ?? [])
@@ -2187,6 +2196,45 @@ export default function App() {
             })}</div>
             <p className="account-page-status">{(tradingPreferences.selected_account_ids ?? []).length} exact subaccounts selected.</p>
           </section> : null}
+          {(["market_data", "backtest_data", "funding", "withdrawal", "portfolio_reporting"] as const).map(purpose => {
+            const labels: Record<typeof purpose, string> = {
+              market_data: "Market data", backtest_data: "Backtest data", funding: "Funding",
+              withdrawal: "Withdrawals", portfolio_reporting: "Portfolio reporting",
+            };
+            const livePurpose = purpose === "funding" || purpose === "withdrawal";
+            const eligible = headerBrokerAccounts.filter(account =>
+              account.status === "active" && account.account_verified === true && account.provider_account_healthy === true
+              && (!livePurpose || account.account_type === "live"));
+            const selected = purposeSelections[purpose] ?? [];
+            return <section className="account-page-card" key={purpose}>
+              <h2>{labels[purpose]} accounts</h2>
+              <p>Independent account scope for {labels[purpose].toLowerCase()}. No other purpose is used as a fallback.</p>
+              <div className="account-preference-list">
+                {eligible.map(account => {
+                  const key = account.broker_id + ":" + account.account_id;
+                  return <label className="account-preference-row" key={key}>
+                    <span><strong>{account.account_name || account.account_id}</strong><small>{account.broker_id.toUpperCase()} · {account.account_type} · {account.account_id}</small></span>
+                    <input type="checkbox" checked={selected.includes(key)} onChange={event => setPurposeSelections(current => ({
+                      ...current, [purpose]: event.target.checked ? [...new Set([...current[purpose], key])] : current[purpose].filter(value => value !== key),
+                    }))} />
+                  </label>;
+                })}
+                {!eligible.length ? <p className="account-page-status">No eligible linked accounts are available for this purpose.</p> : null}
+              </div>
+              <div className="account-page-actions">
+                <button className="secondary-button" disabled={Boolean(purposeSelectionStatus[purpose]?.startsWith("Saving"))} onClick={() => {
+                  setPurposeSelectionStatus(current => ({ ...current, [purpose]: "Saving…" }));
+                  const accounts = selected.map(key => { const separator = key.indexOf(":"); return { broker_id: key.slice(0, separator), account_id: key.slice(separator + 1) }; });
+                  void putQoinBrokerAccountPurposeSelection(purpose, accounts).then(() => {
+                    setPurposeSelectionStatus(current => ({ ...current, [purpose]: "Selection saved. Other purposes are unchanged." }));
+                  }).catch(error => {
+                    setPurposeSelectionStatus(current => ({ ...current, [purpose]: error instanceof Error ? error.message : "Selection could not be saved." }));
+                  });
+                }}>Save {labels[purpose].toLowerCase()} selection</button>
+              </div>
+              <p className="account-page-status">{selected.length} selected · {purposeSelectionStatus[purpose] || "Changes are local until saved."}</p>
+            </section>;
+          })}
           {tradingPreferences ? <section className="account-page-card">
             <h2>Instruments</h2><p>Select the instruments the engine should use. Scanner discovery can optionally expand beyond this list.</p>
             <div className="account-preference-list">{instruments.filter(item=>!item.demo).map(item=><label className="account-preference-row" key={item.engineVenue+":"+item.engineSymbol}><span><strong>{item.symbol}</strong><small>{item.name} · {item.market}</small></span><input type="checkbox" checked={tradingPreferences.selected_instruments.includes(item.engineSymbol)} onChange={event=>setTradingPreferences(current=>current?{...current,selected_instruments:event.target.checked?[...new Set([...current.selected_instruments,item.engineSymbol])]:current.selected_instruments.filter(symbol=>symbol!==item.engineSymbol)}:current)}/></label>)}</div>
