@@ -65,6 +65,9 @@ pub struct InstrumentSpec {
     pub minimum_notional: Option<Decimal>,
     pub price_currency_to_account_rate: Decimal,
     pub conversion_rate_observed_at_ms: i64,
+    /// Canonical derivative terms. Required for all derivative execution specs.
+    #[serde(default)]
+    pub derivative_definition: Option<InstrumentDefinition>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,10 +136,8 @@ impl InstrumentSpec {
             return Err(ContractError::InvalidInstrument("minimum_notional must be non-negative".into()));
         }
 
-        // Validate supported spot/OTC asset classes against the provider-neutral
-        // market contract before a broker spec can be used for risk or routing.
-        // Crypto and generic derivatives stay outside this mapping until their
-        // spot-vs-contract identity and full derivative terms are explicit.
+        // Every derivative must carry the complete canonical contract definition.
+        // Provider tickers alone are never sufficient to route or size derivatives.
         let market_class = match self.asset_class {
             AssetClass::Forex => Some(MarketClass::Forex),
             AssetClass::Equity => Some(MarketClass::Equity),
@@ -146,12 +147,18 @@ impl InstrumentSpec {
             AssetClass::FixedIncome => Some(MarketClass::FixedIncome),
             AssetClass::Crypto | AssetClass::Other => None,
             AssetClass::Derivative => {
-                return Err(ContractError::InvalidInstrument(
-                    "derivative execution requires explicit expiry, strike/right where applicable, and settlement terms; the current execution spec does not represent them".into()
-                ));
+                let definition = self.derivative_definition.as_ref().ok_or_else(|| {
+                    ContractError::InvalidInstrument("derivative execution requires canonical contract terms".into())
+                })?;
+                definition.validate_execution_mapping(self)
+                    .map_err(|error| ContractError::InvalidInstrument(error.to_string()))?;
+                None
             }
         };
         if let Some(market_class) = market_class {
+            if self.derivative_definition.is_some() {
+                return Err(ContractError::InvalidInstrument("spot instruments cannot carry derivative contract terms".into()));
+            }
             let definition = InstrumentDefinition {
                 instrument_id: self.instrument_id.clone(),
                 market_class,
@@ -168,9 +175,18 @@ impl InstrumentSpec {
                 strike_price: None,
                 option_right: None,
                 settlement_type: None,
+                exercise_style: None,
+                margin_currency: None,
+                inverse: false,
+                contract_value: None,
+                funding_interval_ms: None,
+                last_trade_ts_ms: None,
+                delivery_ts_ms: None,
             };
             definition.validate_execution_mapping(self)
                 .map_err(|error| ContractError::InvalidInstrument(error.to_string()))?;
+        } else if self.asset_class != AssetClass::Derivative && self.derivative_definition.is_some() {
+            return Err(ContractError::InvalidInstrument("non-derivative instrument cannot carry derivative contract terms".into()));
         }
         Ok(())
     }
@@ -180,11 +196,18 @@ impl InstrumentSpec {
         if quantity <= Decimal::ZERO || price <= Decimal::ZERO {
             return Err(ContractError::InvalidOrder("quantity and price must be positive".into()));
         }
-        let notional = quantity
-            .checked_mul(self.contract_multiplier)
-            .and_then(|value| value.checked_mul(price))
-            .and_then(|value| value.checked_mul(self.price_currency_to_account_rate))
-            .ok_or_else(|| ContractError::InvalidOrder("converted notional arithmetic overflow".into()))?;
+        let notional = if let Some(definition) = self.derivative_definition.as_ref().filter(|terms| terms.inverse) {
+            let face_value = definition.contract_value.ok_or_else(|| ContractError::InvalidInstrument("inverse derivative is missing contract face value".into()))?;
+            quantity.checked_mul(face_value)
+                .and_then(|value| value.checked_div(price))
+                .and_then(|value| value.checked_mul(self.price_currency_to_account_rate))
+                .ok_or_else(|| ContractError::InvalidOrder("inverse contract notional arithmetic overflow".into()))?
+        } else {
+            quantity.checked_mul(self.contract_multiplier)
+                .and_then(|value| value.checked_mul(price))
+                .and_then(|value| value.checked_mul(self.price_currency_to_account_rate))
+                .ok_or_else(|| ContractError::InvalidOrder("converted notional arithmetic overflow".into()))?
+        };
         if notional <= Decimal::ZERO {
             return Err(ContractError::InvalidOrder("converted notional is invalid".into()));
         }
@@ -1444,6 +1467,7 @@ mod tests {
             minimum_notional: None,
             price_currency_to_account_rate: d(rate),
             conversion_rate_observed_at_ms: current_time_ms().expect("test clock"),
+            derivative_definition: None,
         }
     }
 
@@ -1531,7 +1555,36 @@ mod tests {
 
     #[test]
     fn generic_derivative_execution_specs_fail_closed_without_contract_terms() {
-        let spec = instrument(AssetClass::Derivative, "ESZ6", "50", "1");
+        let mut spec = instrument(AssetClass::Derivative, "ESZ6", "50", "1");
+        assert!(spec.validate().is_err());
+        let mut definition = InstrumentDefinition {
+            instrument_id: spec.instrument_id.clone(),
+            market_class: MarketClass::Future,
+            venue_id: spec.venue_id.clone(),
+            native_symbol: spec.broker_symbol.clone(),
+            underlying_instrument_id: Some("index:SPX".into()),
+            base_currency: None,
+            quote_currency: "USD".into(),
+            settlement_currency: "USD".into(),
+            contract_multiplier: spec.contract_multiplier,
+            tick_size: spec.tick_size,
+            quantity_step: spec.quantity_step,
+            expiry_ts_ms: Some(1_900_000_000_000),
+            strike_price: None,
+            option_right: None,
+            settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+            exercise_style: None,
+            margin_currency: Some("USD".into()),
+            inverse: false,
+            contract_value: None,
+            funding_interval_ms: None,
+            last_trade_ts_ms: None,
+            delivery_ts_ms: None,
+        };
+        spec.derivative_definition = Some(definition.clone());
+        assert!(spec.validate().is_ok());
+        definition.expiry_ts_ms = None;
+        spec.derivative_definition = Some(definition);
         assert!(spec.validate().is_err());
     }
 
