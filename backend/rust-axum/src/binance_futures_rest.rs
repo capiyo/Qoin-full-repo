@@ -12,9 +12,11 @@ use reqwest::{Client, Method, Url};
 use std::{str::FromStr, time::Duration};
 use rust_decimal::Decimal;
 
+#[cfg(test)]
 type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(test)]
 pub(crate) enum BinanceFuturesMarket {
     UsdM,
     CoinM,
@@ -98,6 +100,7 @@ pub(crate) fn parse_usdm_wallet(payload: &Value) -> Result<FuturesWalletState, S
 
 /// Parse COIN-M /dapi/v1/account. Multi-coin collateral is rejected rather
 /// than silently adding BTC, ETH and other settlement assets together.
+#[cfg(test)]
 pub(crate) fn parse_coinm_wallet(payload: &Value) -> Result<FuturesWalletState, String> {
     let assets = payload.get("assets").and_then(Value::as_array)
         .ok_or_else(|| "Binance COIN-M account omitted assets".to_string())?;
@@ -121,6 +124,7 @@ pub(crate) fn parse_coinm_wallet(payload: &Value) -> Result<FuturesWalletState, 
 
 /// Sign the exact URL-encoded query bytes sent to Binance. Kept pure for
 /// deterministic conformance tests and shared by both futures markets.
+#[cfg(test)]
 pub(crate) fn sign_query(secret: &str, query: &str) -> Result<String, &'static str> {
     if secret.is_empty() || query.is_empty() {
         return Err("Binance signing secret and query are required");
@@ -133,6 +137,7 @@ pub(crate) fn sign_query(secret: &str, query: &str) -> Result<String, &'static s
 
 /// Authenticated futures request. The path must be a provider-relative API
 /// path; caller-supplied hosts, query strings and fragments are rejected.
+#[cfg(test)]
 pub(crate) async fn authenticated_request(
     database: &Database,
     owner_uid: &str,
