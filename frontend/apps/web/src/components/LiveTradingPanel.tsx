@@ -622,7 +622,12 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         })}
       </div> : null}
       {statusError ? <p className="qoin-live-error" role="alert">{statusError}</p> : null}
-      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : <><BrokerOAuthConnect /><BrokerCredentialConnect onConnected={async () => {
+      {loadingAccounts ? <p>Loading your mapped broker accounts…</p> : <><BrokerOAuthConnect onConnected={async () => {
+         const result = await getQoinBrokerAccounts();
+         const liveAccounts = result.items.filter(item => item.account_type === "live" && item.status === "active" && item.account_verified === true);
+         setAccounts(liveAccounts);
+         if (liveAccounts[0]) setAccountKey(liveAccounts[0].broker_id + ":" + liveAccounts[0].account_id);
+       }} /><BrokerCredentialConnect onConnected={async () => {
         const result = await getQoinBrokerAccounts();
         const liveAccounts = result.items.filter(item => item.account_type === "live" && item.status === "active");
         setAccounts(liveAccounts);
