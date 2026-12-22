@@ -157,6 +157,9 @@ pub struct EvidenceReadiness {
     pub relationship_stability: f64,
     pub stability_observations: u64,
     pub feature_coverage: f64,
+    /// True when one varying provider feature is trained without pairwise relationships.
+    #[serde(default)]
+    pub univariate_mode: bool,
     pub data_fresh: bool,
     pub ready: bool,
     pub reasons: Vec<EvidenceReadinessReason>,
@@ -170,6 +173,7 @@ impl Default for EvidenceReadiness {
             relationship_stability: 0.0,
             stability_observations: 0,
             feature_coverage: 0.0,
+            univariate_mode: false,
             data_fresh: false,
             ready: false,
             reasons: vec![EvidenceReadinessReason::InsufficientObservations],
@@ -1256,20 +1260,31 @@ pub fn compute_evidence_readiness(
             });
         }
     }
+    let univariate_mode = relationship_indices.len() == 1;
     if pairwise_relationships.is_empty() {
-        maximum_pairwise_uncertainty = 1.0;
+        maximum_pairwise_uncertainty = if univariate_mode { 0.0 } else { 1.0 };
     }
-    let (relationship_stability, stability_observations) =
-        recent_relationship_stability(relationships, config.minimum_stability_observations);
+    let (relationship_stability, stability_observations) = if univariate_mode {
+        // A single varying coordinate has no pairwise relationship matrix.
+        // Its readiness is based on independent feature windows and freshness.
+        (1.0, relationships.recent_relationships.len() as u64)
+    } else {
+        recent_relationship_stability(relationships, config.minimum_stability_observations)
+    };
     let data_fresh = snapshot.spread_age_ms
         .is_some_and(|age| age <= config.maximum_spread_age_ms)
         && snapshot.variables.iter()
             .filter(|item| item.value.is_some() && item.quality > 0.0)
             .all(|item| snapshot.event_time_cutoff_ms.saturating_sub(item.event_time_ms)
                 <= config.maximum_spread_age_ms);
-    let insufficient_pair_observations = relationship_indices.len() < 2
-        || pairwise_relationships.is_empty()
-        || pairwise_relationships.iter().any(|pair| pair.observations < config.minimum_independent_observations);
+    let insufficient_pair_observations = match relationship_indices.as_slice() {
+        [] => true,
+        [index] => relationships.pair_counts[*index * n + *index]
+            < config.minimum_independent_observations,
+        _ => pairwise_relationships.is_empty()
+            || pairwise_relationships.iter()
+                .any(|pair| pair.observations < config.minimum_independent_observations),
+    };
     let mut reasons = Vec::new();
     if relationships.observations < config.minimum_independent_observations
         || insufficient_pair_observations
@@ -1297,6 +1312,7 @@ pub fn compute_evidence_readiness(
         relationship_stability,
         stability_observations,
         feature_coverage: coverage,
+        univariate_mode,
         data_fresh,
         ready: reasons.is_empty(),
         reasons,
