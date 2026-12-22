@@ -193,6 +193,18 @@ const EXNESS_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
     CredentialFieldDescriptor { key: "trader_gateway", label: "Trader API Gateway origin", input_type: "url", required: true, secret: false },
     CredentialFieldDescriptor { key: "payments_api_host", label: "Payments API origin", input_type: "url", required: true, secret: false },
 ];
+const OANDA_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
+    CredentialFieldDescriptor { key: "api_token", label: "OANDA personal API token", input_type: "password", required: true, secret: true },
+];
+const OANDA_ENVIRONMENTS: &[&str] = &["practice", "live"];
+const IG_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
+    CredentialFieldDescriptor { key: "api_key", label: "IG API key", input_type: "password", required: true, secret: true },
+    CredentialFieldDescriptor { key: "username", label: "IG username", input_type: "text", required: true, secret: false },
+    CredentialFieldDescriptor { key: "password", label: "IG password", input_type: "password", required: true, secret: true },
+];
+const IG_ENVIRONMENTS: &[&str] = &["demo", "live"];
+const CTRADER_OAUTH_FIELDS: &[CredentialFieldDescriptor] = &[];
+const CTRADER_ENVIRONMENTS: &[&str] = &["demo", "live"];
 const NO_ENVIRONMENT: &[&str] = &[];
 const BINANCE_ENVIRONMENTS: &[&str] = &["testnet", "mainnet"];
 const ALPACA_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
@@ -210,6 +222,9 @@ pub fn credential_descriptors() -> Vec<ProviderCredentialDescriptor> {
             "binance_spot" => (BINANCE_CREDENTIAL_FIELDS, NO_ENVIRONMENT),
             "exness" => (EXNESS_CREDENTIAL_FIELDS, NO_ENVIRONMENT),
             "alpaca" => (ALPACA_CREDENTIAL_FIELDS, ALPACA_ENVIRONMENTS),
+            "oanda" => (OANDA_CREDENTIAL_FIELDS, OANDA_ENVIRONMENTS),
+            "ig" => (IG_CREDENTIAL_FIELDS, IG_ENVIRONMENTS),
+            "pepperstone" | "ic_markets" => (CTRADER_OAUTH_FIELDS, CTRADER_ENVIRONMENTS),
             _ => return None,
         };
         Some(ProviderCredentialDescriptor {
@@ -239,6 +254,8 @@ pub static PROVIDERS: &[ProviderDescriptor] = &[
     ProviderDescriptor { id: "hyperliquid", display_name: "Hyperliquid", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "oanda", display_name: "OANDA", asset_classes: FOREX, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "ig", display_name: "IG", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
+    ProviderDescriptor { id: "pepperstone", display_name: "Pepperstone (cTrader)", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
+    ProviderDescriptor { id: "ic_markets", display_name: "IC Markets (cTrader)", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "fxcm", display_name: "FXCM", asset_classes: FOREX, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "capital_com", display_name: "Capital.com", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "deriv", display_name: "Deriv", asset_classes: MULTI_ASSET, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
