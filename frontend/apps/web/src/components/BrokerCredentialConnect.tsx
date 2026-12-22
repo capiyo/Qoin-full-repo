@@ -173,6 +173,7 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
         ? "Provider verified " + brokerId + " · " + accountId + ". Scanner selection is available subject to funding and risk gates."
         : "Provider verified " + brokerId + " · " + accountId + ", but trading is disabled at the broker.");
       await onConnected?.();
+      await refreshPurposeAccounts();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Provider account verification failed; live trading remains locked.");
     } finally {
@@ -190,6 +191,7 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
         setConnections(linked.connections.filter(item => item.status === "active"));
       } catch { /* The successful connection remains valid if the metadata refresh is unavailable. */ }
       onConnected?.();
+      await refreshPurposeAccounts();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Broker credentials could not be revoked.");
     } finally {
@@ -220,6 +222,7 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       setExpanded(false);
       const linked = await getQoinBrokerCredentialConnections();
       setConnections(linked.connections.filter(item => item.status === "active"));
+      await refreshPurposeAccounts();
       onConnected?.();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Broker credentials could not be verified.");
