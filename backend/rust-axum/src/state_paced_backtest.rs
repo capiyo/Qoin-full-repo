@@ -3322,3 +3322,42 @@ mod next_window_label_tests {
         assert_eq!(decisions[0].realized_next_window_direction, None);
     }
 }
+
+
+#[cfg(test)]
+mod adaptive_provider_schema_tests {
+    use super::adaptive_schema_for_profile;
+    use qoin_vector_engine::MarketProfile;
+
+    #[test]
+    fn adaptive_schema_is_built_from_runtime_provider_capability_contract() {
+        crate::providers::register_adaptive_capabilities(
+            "adaptive_schema_test_provider",
+            &["forex"],
+            &["session_momentum", "rate_differential"],
+        ).unwrap();
+
+        let schema = adaptive_schema_for_profile(
+            MarketProfile::Forex,
+            "canonical:EURUSD",
+            "adaptive_schema_test_provider",
+            "EURUSD",
+        ).unwrap();
+        let keys = schema.variables.iter().map(|item| item.key.as_str()).collect::<Vec<_>>();
+        assert_eq!(keys, vec!["rate_differential", "session_momentum"]);
+        assert!(schema.variables.iter().all(|item| {
+            item.source.contains("adaptive_schema_test_provider")
+                || item.source.starts_with("state_paced_rolling:")
+        }));
+    }
+
+    #[test]
+    fn adaptive_schema_does_not_fall_back_to_another_provider_or_market() {
+        assert!(adaptive_schema_for_profile(
+            MarketProfile::Forex,
+            "canonical:EURUSD",
+            "unregistered_adaptive_provider",
+            "EURUSD",
+        ).unwrap_err().contains("no provider-supported variables"));
+    }
+}
