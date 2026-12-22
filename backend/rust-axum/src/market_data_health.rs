@@ -4,8 +4,10 @@
 
 pub const DEFAULT_MAX_INGEST_AGE_MS: i64 = 5_000;
 pub const MAX_INGEST_AGE_MS: i64 = 600_000;
+#[cfg(test)]
 pub const CLOCK_SKEW_TOLERANCE_MS: i64 = 5_000;
 
+#[cfg(test)]
 pub fn classify(
     now_ms: i64,
     received_at_ms: Option<i64>,
