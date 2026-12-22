@@ -269,6 +269,12 @@ pub(crate) fn start(db: Database) {
         let interval = env::var("QOIN_GLOBAL_SCANNER_DISCOVERY_INTERVAL_SECS").ok()
             .and_then(|v|v.parse::<u64>().ok()).unwrap_or(60).clamp(5,3600);
         loop {
+            for (provider, result) in crate::scanner_catalogue::discover_public_catalogues(&db).await {
+                match result {
+                    Ok(count) => tracing::info!(provider=%provider, instruments=count, "provider-native catalogue refreshed"),
+                    Err(error) => tracing::warn!(provider=%provider, %error, "provider-native catalogue refresh unavailable"),
+                }
+            }
             match reconcile_universe(&db).await {
                 Ok((seen,created)) => tracing::info!(seen,created,worker_capacity=global_concurrency(),
                     lease_ms=lease_ms(),"global scanner hierarchy reconciled"),
