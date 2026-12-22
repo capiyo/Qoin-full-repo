@@ -564,7 +564,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     finally{if(!sessionStarted)setBusy(false);}
   };
   useEffect(()=>{
-    if(autoStartAttempted.current||historicalProvidersLoading||brokerAccountsLoading)return;
+    if(!authenticated||autoStartAttempted.current||historicalProvidersLoading||brokerAccountsLoading)return;
     autoStartAttempted.current=true;
     void run();
   },[historicalProvidersLoading,brokerAccountsLoading,authenticated,sourceProvider,from,to,durationMinutes,windowMinutes,exnessTimeframe,accountId]);
