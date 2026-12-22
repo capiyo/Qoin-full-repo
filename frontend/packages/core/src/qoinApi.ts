@@ -691,6 +691,40 @@ export function getQoinBrokerAccountCapabilities(brokerId: string, accountId: st
     + "/" + encodeURIComponent(accountId) + "/capabilities?" + query.toString());
 }
 
+export type QoinBrokerFinancialMethod = {
+  method_id: string;
+  display_name: string;
+  currency: string;
+  minimum_amount?: string | number | null;
+  maximum_amount?: string | number | null;
+  requires_manual_completion: boolean;
+};
+export type QoinBrokerFinancialMethodsResponse = {
+  broker_id: string;
+  account_id: string;
+  account_currency?: string | null;
+  methods: QoinBrokerFinancialMethod[];
+  wallet_settlement_supported: false;
+  message: string;
+};
+function validateBrokerFinancialIdentity(brokerId: string, accountId: string): void {
+  if (!/^[a-z0-9_-]{1,64}$/.test(brokerId) || !accountId.trim() || accountId.length > 256) {
+    throw new Error("Invalid broker financial-method identity");
+  }
+}
+/** Lists rails supported by the verified linked provider account; it never initiates a transfer. */
+export function getQoinBrokerFundingMethods(brokerId: string, accountId: string): Promise<QoinBrokerFinancialMethodsResponse> {
+  validateBrokerFinancialIdentity(brokerId, accountId);
+  return authenticatedQoinRequest("/api/v1/broker-funding/methods/" + encodeURIComponent(brokerId)
+    + "/" + encodeURIComponent(accountId));
+}
+/** Lists withdrawal rails; provider support does not authorize a Funspot wallet credit. */
+export function getQoinBrokerWithdrawalMethods(brokerId: string, accountId: string): Promise<QoinBrokerFinancialMethodsResponse> {
+  validateBrokerFinancialIdentity(brokerId, accountId);
+  return authenticatedQoinRequest("/api/v1/broker-withdrawals/methods/" + encodeURIComponent(brokerId)
+    + "/" + encodeURIComponent(accountId));
+}
+
 export type QoinBrokerFundingIntentInput = { broker_id: string; account_id: string; amount_kes: number };
 export type QoinBrokerWithdrawalIntentInput = { broker_id: string; account_id: string; amount: string; currency: string };
 export type QoinBrokerFinancialIntentResponse = {
