@@ -6757,6 +6757,9 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
                                 "provider_status": "catalogue_available",
                                 "description": format!("{contract_type} futures contract · {margin} margined"),
                                 "quote_currency": quote, "base_currency": base, "settlement_currency": margin,
+                                "margin_currency": margin, "inverse": venue_id == "binance_coinm",
+                                "contract_value": if venue_id == "binance_coinm" { Some(contract_size) } else { None },
+                                "funding_interval_ms": if contract_type == "PERPETUAL" { Some(28_800_000_i64) } else { None },
                                 "contract_type": contract_type, "contract_multiplier": contract_size,
                                 "tick_size": tick_size, "quantity_step": quantity_step,
                                 "expiry_ts_ms": expiry_ts_ms
@@ -6799,7 +6802,8 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
                             "description": format!("{contract_type} {side} option · strike {strike} · expiry {expiry_ts_ms}"),
                             "quote_currency": quote, "underlying": underlying, "expiry_ts_ms": expiry_ts_ms,
                             "strike_price": strike, "option_right": side, "contract_type": contract_type,
-                            "base_currency": base, "settlement_currency": quote,
+                            "base_currency": base, "settlement_currency": quote, "margin_currency": quote,
+                            "exercise_style": "EUROPEAN", "inverse": false,
                             "contract_multiplier": "1", "tick_size": "0.00000001", "quantity_step": "0.00000001"
                         }));
                         added += 1;
@@ -8681,7 +8685,8 @@ mod canonical_registry_mapping_tests {
         let perpetual = canonical_definition_from_registry_item(&serde_json::json!({
             "asset_class":"Derivatives","symbol":"BTC/USDT PERP","engine_symbol":"BTCUSDT",
             "venue_id":"binance_usdm","quote_currency":"USDT","base_currency":"BTC",
-            "settlement_currency":"USDT","contract_type":"PERPETUAL",
+            "settlement_currency":"USDT","margin_currency":"USDT","inverse":false,
+            "funding_interval_ms":28_800_000_i64,"contract_type":"PERPETUAL",
             "tick_size":"0.1","quantity_step":"0.001","contract_multiplier":"1"
         })).unwrap();
         assert_eq!(perpetual.market_class, MarketClass::PerpetualSwap);
@@ -8691,8 +8696,8 @@ mod canonical_registry_mapping_tests {
             "asset_class":"Derivatives","symbol":"BTC/USDT CURRENT_QUARTER","engine_symbol":"BTCUSDT_20261225",
             "venue_id":"binance_usdm","quote_currency":"USDT","base_currency":"BTC",
             "settlement_currency":"USDT","contract_type":"CURRENT_QUARTER",
-            "expiry_ts_ms":1_900_000_000_000_i64,"tick_size":"0.1","quantity_step":"0.001",
-            "contract_multiplier":"1"
+            "expiry_ts_ms":1_900_000_000_000_i64,"margin_currency":"USDT","inverse":false,
+            "tick_size":"0.1","quantity_step":"0.001","contract_multiplier":"1"
         })).unwrap();
         assert_eq!(future.market_class, MarketClass::Future);
         assert!(future.validate().is_ok());
@@ -8702,6 +8707,7 @@ mod canonical_registry_mapping_tests {
             "venue_id":"binance_options","quote_currency":"USDT","base_currency":"BTC",
             "settlement_currency":"USDT","underlying":"BTCUSDT","contract_type":"CRYPTO_OPTIONS",
             "expiry_ts_ms":1_900_000_000_000_i64,"strike_price":"50000","option_right":"CALL",
+            "exercise_style":"EUROPEAN","margin_currency":"USDT","inverse":false,
             "tick_size":"0.00000001","quantity_step":"0.00000001","contract_multiplier":"1"
         })).unwrap();
         assert_eq!(option.market_class, MarketClass::Option);
