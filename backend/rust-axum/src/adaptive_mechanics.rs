@@ -1265,7 +1265,7 @@ pub fn compute_evidence_readiness(
         for right in relationship_indices.iter().skip(left_offset + 1) {
             let index = *left * n + *right;
             let observations = relationships.pair_counts.get(index).copied().unwrap_or(0);
-            let uncertainty = pairwise_uncertainty(relationships, left, right);
+            let uncertainty = pairwise_uncertainty(relationships, *left, *right);
             maximum_pairwise_uncertainty = maximum_pairwise_uncertainty.max(uncertainty);
             pairwise_relationships.push(PairwiseRelationshipEvidence {
                 left_variable: schema.variables[*left].key.clone(),
