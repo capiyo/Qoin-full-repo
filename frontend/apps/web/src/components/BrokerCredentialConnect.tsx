@@ -5,6 +5,8 @@ import {
   getQoinBrokerCredentialConnections,
   disconnectQoinBrokerAccount,
   verifyQoinBrokerAccount,
+  discoverQoinBrokerAccounts,
+  type QoinDiscoveredBrokerAccount,
   type QoinProviderCredentialDescriptor,
   type QoinBrokerCredentialConnection,
 } from "@qoin/core";
@@ -20,6 +22,8 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [discovered, setDiscovered] = useState<QoinDiscoveredBrokerAccount[]>([]);
+  const [discoveryNotice, setDiscoveryNotice] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -45,6 +49,28 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
 
   function update(key: string, value: string) {
     setValues(current => ({ ...current, [key]: value }));
+  }
+
+  async function refreshDiscovery() {
+    setBusy(true);
+    setError("");
+    setDiscoveryNotice("");
+    try {
+      const result = await discoverQoinBrokerAccounts();
+      setDiscovered(result.items);
+      const unsupportedCount = result.unsupported.length;
+      const failedCount = result.failed.length;
+      setDiscoveryNotice(
+        result.items.length + " linked account(s) confirmed by provider inventory."
+        + (unsupportedCount ? " " + unsupportedCount + " provider(s) do not expose discovery." : "")
+        + (failedCount ? " " + failedCount + " provider check(s) failed." : "")
+        + " Account verification remains a separate step."
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Broker account discovery failed.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function verify(brokerId: string, accountId: string) {
@@ -120,6 +146,17 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       </button>
     </div>
     {success ? <p className="qoin-exness-connect-success" role="status">{success}</p> : null}
+    <div className="qoin-exness-connect-security">
+      <button type="button" disabled={busy} onClick={() => void refreshDiscovery()}>
+        {busy ? "Checking providers…" : "Refresh linked account inventory"}
+      </button>
+      {discoveryNotice ? <small role="status">{discoveryNotice}</small> : null}
+      {discovered.map(account => <div key={account.broker_id + ":" + account.account_id}>
+        <span>{account.broker_id} · {account.display_name || account.account_id} · {account.environment}</span>
+        <small>{account.account_currency || "Currency not supplied"} · linked account; verification required</small>
+        <button type="button" disabled={busy} onClick={() => void verify(account.broker_id, account.account_id)}>Verify account</button>
+      </div>)}
+    </div>
     {connections.length ? <div className="qoin-exness-connect-security">
       <strong>Connected accounts</strong>
       {connections.map(connection => <div key={connection.broker_id + ":" + connection.account_id}>
