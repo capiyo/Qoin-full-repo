@@ -479,7 +479,41 @@ pub(crate) fn replay_with_decimal_provider_execution(
     let windows=grouped.into_iter().map(|(ts_ms,(open,close,volume))|ExecutionWindow{
         ts_ms,open,close,volume,session_open:session_open(ts_ms),
     }).collect::<Vec<_>>();
-    let simulation=simulate_provider_execution(instrument,assumptions.clone(),initial_equity,&intents,&windows)?;
+    let funding_interval_ms = instrument.derivative_definition.as_ref()
+        .and_then(|terms| terms.funding_interval_ms).unwrap_or(0);
+    let mut latest_mark: Option<(i64, Decimal)> = None;
+    let mut funding_events = Vec::new();
+    for event in &ordered {
+        if event.event_type == "mark_price" {
+            if let Some(price) = event.price.filter(|value| value.is_finite() && *value > 0.0) {
+                let mark = price.to_string().parse::<Decimal>()
+                    .map_err(|_| "funding mark price cannot be represented as Decimal")?;
+                latest_mark = Some((event.ts_ms, mark));
+            }
+        }
+        if event.event_type == "funding" {
+            let rate = event.funding_rate.filter(|value| value.is_finite())
+                .ok_or("funding event is missing a finite provider funding rate")?;
+            let funding_rate = rate.to_string().parse::<Decimal>()
+                .map_err(|_| "funding rate cannot be represented as Decimal")?;
+            let direct_mark = event.price.filter(|value| value.is_finite() && *value > 0.0)
+                .map(|value| value.to_string().parse::<Decimal>())
+                .transpose().map_err(|_| "funding event mark cannot be represented as Decimal")?;
+            let mark_price = direct_mark.or_else(|| latest_mark.and_then(|(ts_ms, price)| {
+                (funding_interval_ms > 0 && event.ts_ms >= ts_ms
+                    && event.ts_ms.saturating_sub(ts_ms) <= funding_interval_ms).then_some(price)
+            }));
+            funding_events.push(FundingEvent {
+                instrument_id: instrument.instrument_id.clone(),
+                ts_ms: event.ts_ms,
+                funding_rate,
+                mark_price,
+            });
+        }
+    }
+    let simulation=simulate_provider_execution_with_funding(
+        instrument,assumptions.clone(),initial_equity,&intents,&windows,&funding_events
+    )?;
     let initial=initial_equity.to_string().parse::<f64>().map_err(|_|"initial equity conversion failed")?;
     let final_equity=simulation.ending_equity.to_string().parse::<f64>().map_err(|_|"ending equity conversion failed")?;
     let to_f64=|value:Decimal| value.to_string().parse::<f64>().unwrap_or(0.0);
@@ -569,8 +603,10 @@ pub(crate) fn replay_with_decimal_provider_execution(
         turnover_quote:to_f64(simulation.turnover_account),
         average_exposure_pct:if !curve.is_empty(){Some(curve.iter().map(|point|point.exposure_pct).sum::<f64>()/curve.len() as f64)}else{None},
         equity_curve:curve,frames:Vec::new(),fees_paid:to_f64(simulation.fees_paid),
-        slippage_paid:to_f64(simulation.slippage_paid),net_funding_cashflow:0.0,funding_settlements:0,
-        funding_settlements_skipped_missing_mark:0,fee_bps:to_f64(assumptions.taker_fee_bps),
+        slippage_paid:to_f64(simulation.slippage_paid),net_funding_cashflow:to_f64(simulation.net_funding_cashflow),
+        funding_settlements:simulation.funding_settlements,
+        funding_settlements_skipped_missing_mark:simulation.funding_settlements_skipped_missing_mark,
+        fee_bps:to_f64(assumptions.taker_fee_bps),
         slippage_bps:to_f64(assumptions.slippage_bps),latency_ms:assumptions.latency_ms,
         max_participation_rate:to_f64(assumptions.max_participation),market_impact_bps:0.0,market_impact_paid:0.0,
         fills,last_decision,unfilled_pending_order,execution_stress_scenarios:Vec::new(),adaptive_v2_state:None,
