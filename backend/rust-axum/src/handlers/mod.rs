@@ -3335,16 +3335,14 @@ pub(crate) async fn reconcile_live_order(
             "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
         }))),
     };
-    // Exness operation status is queried by operation_id. If the original ACK
-    // was not durably recorded, there is no safe lookup by client_request_id;
-    // never resend a real-money request from reconciliation.
+    // Query the provider's authoritative order status by its durable broker order ID.
+    // Never resend a real-money request from reconciliation.
     if adapter.supports_idempotency_key() {
         if let Ok(receipt_bson) = record.get_document("broker_receipt") {
             if let Ok(receipt) = mongodb::bson::from_document::<broker_contract::BrokerOrderReceipt>(receipt_bson.clone()) {
                 match adapter.order_status(&owner_uid, &submission.order.account_id, &receipt.broker_order_id).await {
                     Ok(mut updated) => {
-                        // The Exness operation-status endpoint is keyed by operation_id;
-                        // preserve Qoin's original client ID from the durable order ledger.
+                        // Provider status responses may omit the client ID; preserve Qoin's durable identity.
                         updated.client_order_id = receipt.client_order_id.clone();
                         let now_ms = chrono::Utc::now().timestamp_millis();
                         let from_ms = receipt.accepted_at_ms.saturating_sub(60_000)
@@ -3399,7 +3397,7 @@ pub(crate) async fn reconcile_live_order(
                             Ok(value) => value,
                             Err(error) => {
                                 tracing::error!(error=%error,client_order_id=%client_order_id,
-                                    "Exness durable execution reports failed lifecycle validation");
+                                    "provider durable execution reports failed lifecycle validation");
                                 return (StatusCode::CONFLICT,Json(serde_json::json!({
                                     "error":error,"client_order_id":client_order_id,
                                     "reconciliation_required":true
@@ -3410,7 +3408,7 @@ pub(crate) async fn reconcile_live_order(
                             Ok(value) => value,
                             Err(error) => {
                                 tracing::error!(error=%error,client_order_id=%client_order_id,
-                                    "Exness operation status serialization failed");
+                                    "provider operation status serialization failed");
                                 return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
                                     "error":"operation status was retrieved but could not be serialized; reconciliation remains required",
                                     "client_order_id":client_order_id,
@@ -3441,7 +3439,7 @@ pub(crate) async fn reconcile_live_order(
                             doc!{"$set":fields},
                             None
                         ).await {
-                            tracing::error!(error=%error,client_order_id=%client_order_id,"Exness operation status persistence failed");
+                            tracing::error!(error=%error,client_order_id=%client_order_id,"provider operation status persistence failed");
                             return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
                                 "error":"operation status retrieved but ledger update failed",
                                 "client_order_id":client_order_id,"reconciliation_required":true
@@ -3482,7 +3480,7 @@ pub(crate) async fn reconcile_live_order(
         return (StatusCode::CONFLICT,Json(serde_json::json!({
             "status":"manual_reconciliation_required",
             "client_order_id":client_order_id,
-            "message":"No Exness operation ID was durably recorded. Qoin will not resend a real-money request. Inspect the Exness account snapshot and provider transaction history before taking any further action."
+            "message":"No provider order ID was durably recorded. Qoin will not resend a real-money request. Reconcile the broker account snapshot and provider transaction history before taking any further action."
         })));
     }
     match broker_contract::lookup_order_by_client_order_id(
