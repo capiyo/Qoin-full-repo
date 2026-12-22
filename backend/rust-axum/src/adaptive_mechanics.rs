@@ -43,7 +43,8 @@ pub struct InstrumentFeatureMetadata {
     pub instrument_id: String,
     pub venue_id: String,
     pub market_type: String,
-    /// Feature keys the instrument/provider combination can actually supply.
+    /// Legacy client hint; server-side provider adapters are authoritative.
+    #[serde(default)]
     pub supported_variable_keys: Vec<String>,
 }
 
