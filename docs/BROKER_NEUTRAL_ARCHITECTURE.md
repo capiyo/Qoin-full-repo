@@ -191,21 +191,22 @@ Existing relevant modules include:
 - providers/: provider descriptors and provider-specific implementations (including Binance, Alpaca and Exness).
 - broker_account_management.rs: owner-scoped account verification.
 - broker_credentials.rs and broker_oauth.rs: encrypted credential/OAuth flows.
-- broker_funding.rs: currently records manual-required funding intents; it does not move money.
+- broker_funding.rs: records manual-required funding intents; it does not move money.
+- broker_withdrawals.rs: records owner-scoped manual-required withdrawal intents; it does not move money or credit the wallet.
 - payments.rs: Funspot wallet/payment operations and payment reconciliation.
 - handlers/mod.rs, scanner_worker.rs and live_execution.rs: account inventory, scanner and execution lifecycle.
 - execution_lifecycle.rs and execution_accounting.rs: normalized order lifecycle and execution accounting.
 - routes/mod.rs and backend/cpp-drogon/main.cc: Axum routes and gateway proxies.
 
 Known incomplete integration at this checkpoint:
-1. Account verification exists, but purpose-specific account selection and revalidation must be completed across API, scanner and all clients.
+1. Account verification and account/instrument capability discovery now exist. Purpose-specific account selection and revalidation still need completion across API, scanner and all clients.
 2. Generic credential handling still contains legacy Exness-named compatibility paths; provider-specific behavior must be isolated without breaking stored credentials.
 3. Funding intents are manual-required; there is no verified generic wallet-to-broker settlement rail. Do not mark automatic funding ready until a supported provider/payment integration is implemented and reconciled.
-4. A generic withdrawal lifecycle and broker-to-wallet settlement rail are not yet complete.
+4. A manual-required withdrawal-intent lifecycle now exists, but automatic provider withdrawal, settlement verification and exactly-once wallet credit are not implemented.
 5. Provider descriptors outnumber executable, live-ready adapters. Never expose descriptor-only providers as connected/live-ready.
 6. Existing adapter contract covers execution and position methods unevenly; each advertised capability needs conformance evidence.
 7. Gateway and web/mobile/desktop account-management flows need parity and end-to-end verification.
-8. CI for the account-verification commit must finish before its changes are treated as validated.
+8. CI must pass for the account-verification, capability-discovery, credential-vault and withdrawal-intent commits before those changes are treated as validated.
 
 ## 8. Definition of done
 
