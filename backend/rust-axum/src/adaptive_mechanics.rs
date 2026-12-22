@@ -782,12 +782,21 @@ impl AdaptiveRelationshipState {
         serde_json::to_vec(self)
     }
 
-    /// Validate a restored MongoDB or session checkpoint against the discovered
-    /// schema using the same dimensional and statistical invariants as byte restore.
-    pub fn validate_for_schema(&self, schema: &AdaptiveVariableSchema) -> Result<(), String> {
+    /// Normalize and validate a restored MongoDB or session checkpoint against
+    /// the discovered schema. This returns serde-defaulted/migrated fields too;
+    /// callers must use the returned state rather than the unnormalized input.
+    pub fn normalized_for_schema(
+        &self,
+        schema: &AdaptiveVariableSchema,
+    ) -> Result<Self, String> {
         let bytes = self.serialize_checkpoint()
             .map_err(|error| format!("adaptive learner checkpoint encode failed: {error}"))?;
-        Self::restore_checkpoint(schema, &bytes).map(|_| ())
+        Self::restore_checkpoint(schema, &bytes)
+    }
+
+    /// Validate a checkpoint when the normalized value is not needed.
+    pub fn validate_for_schema(&self, schema: &AdaptiveVariableSchema) -> Result<(), String> {
+        self.normalized_for_schema(schema).map(|_| ())
     }
 
     /// Project a valid learner checkpoint onto a newly discovered provider
