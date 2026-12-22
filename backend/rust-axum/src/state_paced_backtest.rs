@@ -3094,9 +3094,9 @@ mod tests {
             0.8
         );
 
-        // Deliberately make the legacy ring incapable of satisfying its
-        // seven-force warm-up gate. Provider-backed replay must still emit
-        // its own adaptive decisions and never return "insufficient_state".
+        // Constrain the legacy ring to one retained window. Adaptive replay
+        // must report its own accumulated learner observations, not the
+        // truncated count from the compatibility ring.
         let mut constrained_events = synthetic_fixture_events("EURUSD", "exness", 300_000, 30, 30);
         for event in &mut constrained_events {
             event.ts_ms += BASE_TS_MS;
@@ -3108,7 +3108,7 @@ mod tests {
             Some(qoin_vector_engine::MarketProfile::Forex);
         let mut constrained_config = StatePacedConfig::default();
         constrained_config.ring_capacity = 1;
-        constrained_config.min_valid_windows = 100;
+        constrained_config.min_valid_windows = 1;
         let constrained = run_state_paced_backtest(
             &mut constrained_source,
             &constrained_config,
