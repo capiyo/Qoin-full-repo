@@ -134,6 +134,7 @@ pub struct FundingEvent {
 }
 struct Pending{intent:ExecutionIntent,remaining:Decimal}
 
+#[allow(clippy::too_many_arguments)]
 fn apply_funding_settlement(
     instrument: &InstrumentSpec,
     model: ExecutionContractModel,
