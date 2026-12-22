@@ -4730,18 +4730,18 @@ pub(crate) async fn ingest(
                                                         if decision.evidence_readiness.ready
                                                             && adaptive_snapshot.spread_bps.is_some()
                                                             && adaptive_snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
-                                                            && reference_price.is_some()
                                                         {
-                                                            let reference_price = reference_price.unwrap();
-                                                            let label_horizon_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
-                                                                .saturating_mul(decision.temporal.decision_horizon_windows.clamp(1, 288) as i64);
-                                                            if let Err(error) = learner.record_directional_decision(
-                                                                &schema, &adaptive_snapshot, &decision, reference_price,
-                                                                label_horizon_ms,
-                                                            ) {
-                                                                tracing::warn!(error, instrument_id=%definition.instrument_id,
-                                                                    "adaptive directional decision sample rejected");
-                                                                market_mechanics_action = Some("WAIT".to_owned());
+                                                            if let Some(reference_price) = reference_price {
+                                                                let label_horizon_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+                                                                    .saturating_mul(decision.temporal.decision_horizon_windows.clamp(1, 288) as i64);
+                                                                if let Err(error) = learner.record_directional_decision(
+                                                                    &schema, &adaptive_snapshot, &decision, reference_price,
+                                                                    label_horizon_ms,
+                                                                ) {
+                                                                    tracing::warn!(error, instrument_id=%definition.instrument_id,
+                                                                        "adaptive directional decision sample rejected");
+                                                                    market_mechanics_action = Some("WAIT".to_owned());
+                                                                }
                                                             }
                                                         }
                                                         // Evaluate first, then learn from this completed window.
