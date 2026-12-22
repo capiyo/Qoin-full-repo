@@ -322,9 +322,9 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     -> Result<Option<(String,i64,Option<f64>)>,String> {
     let provider=child.get_str("provider_id").unwrap_or_default();
     let symbol=child.get_str("native_symbol").unwrap_or_default();
-    if symbol.is_empty() || !symbol.bytes().all(|b|b.is_ascii_alphanumeric() || b=='_' || b=='-') {
-        return Ok(None);
-    }
+    let valid_symbol=symbol.bytes().all(|byte|byte.is_ascii_alphanumeric()
+        || byte==b'_' || byte==b'-' || (provider=="alpaca" && byte==b'.'));
+    if symbol.is_empty() || !valid_symbol { return Ok(None); }
     if !matches!(provider,"binance_spot"|"binance_usdm"|"binance_coinm"|"alpaca"|"oanda") {
         return Ok(None);
     }
