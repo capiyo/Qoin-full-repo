@@ -504,6 +504,19 @@ mod adaptive_capability_registry_tests {
     use super::{adaptive_feature_keys, register_adaptive_capabilities};
 
     #[test]
+    fn synthetic_fixture_contract_matches_the_complete_cross_market_catalogue() {
+        let mut fixture = adaptive_feature_keys("fixture", "forex");
+        fixture.sort();
+        let mut catalogue = qoin_vector_engine::all_market_variables()
+            .into_iter()
+            .map(|item| item.key.to_owned())
+            .collect::<Vec<_>>();
+        catalogue.sort();
+        assert_eq!(fixture, catalogue);
+        assert_eq!(fixture.len(), 20);
+    }
+
+    #[test]
     fn built_in_adapter_capabilities_are_discovered_case_insensitively() {
         assert!(adaptive_feature_keys(" EXNESS ", " FOREX ")
             .iter().any(|key| key == "session_momentum"));
