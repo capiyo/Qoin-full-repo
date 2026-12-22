@@ -108,7 +108,7 @@ async fn finish_shared_provider_gate(db:&Database,provider:&str,owner:&str,resul
 /// Serialize provider quote traffic within this API process and apply a small
 /// provider-specific request spacing. Catalogue refreshes share the same gate.
 pub(crate) async fn acquire_quote_permit(
-    provider:&str,
+    db:&Database,provider:&str,
 )->Result<tokio::sync::OwnedSemaphorePermit,String>{
     let gate_id=match provider{
         "alpaca"=>"alpaca_stocks","oanda"=>"oanda_forex",other=>other,
@@ -128,7 +128,27 @@ pub(crate) async fn acquire_quote_permit(
         wait
     };
     if wait_ms>0{tokio::time::sleep(Duration::from_millis(wait_ms as u64)).await;}
-    Ok(permit)
+    // A MongoDB schedule extends the pacing guarantee across independent API replicas.
+    let distributed=db.collection::<Document>("global_provider_quote_gates");
+    let deadline=chrono::Utc::now().timestamp_millis().saturating_add(10_000);
+    loop {
+        let now=chrono::Utc::now().timestamp_millis();
+        if now>deadline{return Err(format!("distributed quote gate timed out for {provider}"));}
+        let result=distributed.find_one_and_update(
+            doc!{"_id":gate_id,"next_allowed_at_ms":{"$lte":now}},
+            doc!{"$set":{"provider_id":gate_id,"last_request_at_ms":now,
+                "next_allowed_at_ms":now+interval_ms}},
+            mongodb::options::FindOneAndUpdateOptions::builder().upsert(true)
+                .return_document(mongodb::options::ReturnDocument::After).build()
+        ).await;
+        match result {
+            Ok(Some(_))=>return Ok(permit),
+            Ok(None)=>tokio::time::sleep(Duration::from_millis(50)).await,
+            Err(error) if error.to_string().contains("E11000") || error.to_string().contains("duplicate key")=>
+                tokio::time::sleep(Duration::from_millis(50)).await,
+            Err(error)=>return Err(format!("distributed quote gate failed: {error}")),
+        }
+    }
 }
 
 fn endpoint(provider: &str) -> Option<&'static str> {
