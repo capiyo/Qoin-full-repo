@@ -105,6 +105,7 @@ pub struct ParsedAggregateTradePage {
     pub has_more: bool,
 }
 
+#[cfg(test)]
 impl BinanceBackfillRequest {
     #[cfg(test)]
     pub fn validate(self, now_ms: i64) -> Result<ValidatedBackfillRequest, String> {
