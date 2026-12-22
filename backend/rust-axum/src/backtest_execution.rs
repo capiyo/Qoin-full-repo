@@ -118,11 +118,47 @@ pub struct ExecutionEquityPoint {
 pub struct ExecutionSimulationSummary{
  pub fills:Vec<SimulatedFill>,pub equity_curve:Vec<ExecutionEquityPoint>,pub cancelled_quantity:Decimal,pub remaining_quantity:Decimal,
  pub fees_paid:Decimal,pub slippage_paid:Decimal,pub turnover_account:Decimal,
+ pub net_funding_cashflow:Decimal,pub funding_settlements:usize,pub funding_settlements_skipped_missing_mark:usize,
  pub realized_pnl:Decimal,pub unrealized_pnl:Decimal,pub open_position_quantity:Decimal,
  pub open_position_notional:Decimal,pub ending_equity:Decimal,pub peak_margin_used:Decimal,
  pub stopped_out:bool,pub assumptions:ExecutionAssumptions,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FundingEvent {
+    pub instrument_id: String,
+    pub ts_ms: i64,
+    /// Positive rates debit longs and credit shorts; negative rates do the reverse.
+    pub funding_rate: Decimal,
+    /// Provider mark price observed at the funding timestamp.
+    pub mark_price: Option<Decimal>,
+}
 struct Pending{intent:ExecutionIntent,remaining:Decimal}
+
+fn apply_funding_settlement(
+    instrument: &InstrumentSpec,
+    model: ExecutionContractModel,
+    position: Decimal,
+    event: &FundingEvent,
+    cash: &mut Decimal,
+    net_funding_cashflow: &mut Decimal,
+    settlements: &mut usize,
+    skipped_missing_mark: &mut usize,
+) -> Result<(), String> {
+    if position == Decimal::ZERO { return Ok(()); }
+    let Some(mark_price) = event.mark_price.filter(|price| *price > Decimal::ZERO) else {
+        *skipped_missing_mark += 1;
+        return Ok(());
+    };
+    let notional = execution_notional(instrument, model, position.abs(), mark_price)?;
+    let signed_notional = if position > Decimal::ZERO { notional } else { -notional };
+    let cashflow = signed_notional.checked_mul(-event.funding_rate)
+        .ok_or("funding cashflow arithmetic overflow")?;
+    *cash = cash.checked_add(cashflow).ok_or("funding cashflow account balance overflow")?;
+    *net_funding_cashflow = net_funding_cashflow.checked_add(cashflow)
+        .ok_or("net funding cashflow overflow")?;
+    *settlements += 1;
+    Ok(())
+}
 
 fn validate_backtest_instrument(
     instrument: &InstrumentSpec,
@@ -199,8 +235,34 @@ fn margin_for_position(instrument:&InstrumentSpec,model:ExecutionContractModel,q
 pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:ExecutionAssumptions,
  initial_equity:Decimal,intents:&[ExecutionIntent],windows:&[ExecutionWindow])
  ->Result<ExecutionSimulationSummary,String>{
+    simulate_provider_execution_with_funding(instrument, assumptions, initial_equity, intents, windows, &[])
+}
+
+pub fn simulate_provider_execution_with_funding(
+ instrument:&InstrumentSpec,assumptions:ExecutionAssumptions,
+ initial_equity:Decimal,intents:&[ExecutionIntent],windows:&[ExecutionWindow],funding_events:&[FundingEvent])
+ ->Result<ExecutionSimulationSummary,String>{
  assumptions.validate()?;
  validate_backtest_instrument(instrument,&assumptions)?;
+ if !funding_events.is_empty() {
+    let terms = instrument.derivative_definition.as_ref()
+        .ok_or("funding events require canonical perpetual derivative terms")?;
+    if terms.market_class != crate::market_instrument::MarketClass::PerpetualSwap {
+        return Err("funding settlements are supported only for perpetual swap contracts".into());
+    }
+    let interval = terms.funding_interval_ms.ok_or("perpetual contract is missing its funding interval")?;
+    let mut previous_ts = 0_i64;
+    for event in funding_events {
+        if event.instrument_id != instrument.instrument_id || event.ts_ms <= 0
+            || event.funding_rate <= Decimal::from(-1) || event.funding_rate >= Decimal::ONE
+            || event.mark_price.is_some_and(|price| price <= Decimal::ZERO)
+            || (previous_ts > 0 && (event.ts_ms <= previous_ts
+                || event.ts_ms.saturating_sub(previous_ts) % interval != 0)) {
+            return Err("funding events must match the perpetual instrument, use valid rates and marks, and follow its funding cadence".into());
+        }
+        previous_ts = event.ts_ms;
+    }
+ }
  if initial_equity<=Decimal::ZERO{return Err("initial equity must be positive".into())}
  let mut ws=windows.to_vec();ws.sort_by_key(|w|w.ts_ms);
  if ws.windows(2).any(|p|p[0].ts_ms>=p[1].ts_ms)||ws.iter().any(|w|w.ts_ms<=0||w.open<=Decimal::ZERO||w.close<=Decimal::ZERO||w.volume<Decimal::ZERO){
@@ -216,11 +278,18 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
  pending.sort_by_key(|item|item.intent.decision_ts_ms);
  let(mut fills,mut fees,mut slippage,mut turnover,mut cash,mut realized,mut peak_margin,mut cancelled,mut stopped)=
  (Vec::new(),Decimal::ZERO,Decimal::ZERO,Decimal::ZERO,initial_equity,Decimal::ZERO,Decimal::ZERO,Decimal::ZERO,false);
+ let(mut net_funding_cashflow,mut funding_settlements,mut funding_skipped_missing_mark)=(Decimal::ZERO,0usize,0usize);
+ let mut funding_index=0usize;
  let mut position=Decimal::ZERO;
  let mut average_entry=Decimal::ZERO;
  let mut equity_curve=Vec::with_capacity(ws.len());
  for window in &ws{
   if stopped{break}
+  while funding_index < funding_events.len() && funding_events[funding_index].ts_ms <= window.ts_ms {
+   apply_funding_settlement(instrument,assumptions.contract_model,position,&funding_events[funding_index],
+    &mut cash,&mut net_funding_cashflow,&mut funding_settlements,&mut funding_skipped_missing_mark)?;
+   funding_index+=1;
+  }
   if !window.session_open||window.volume<=Decimal::ZERO{continue}
   let mut available=window.volume.checked_mul(assumptions.max_participation).ok_or("participation capacity overflow")?;
   for item in pending.iter_mut().filter(|item|item.remaining>Decimal::ZERO&&item.intent.decision_ts_ms.checked_add(assumptions.latency_ms).is_some_and(|eligible|eligible<window.ts_ms)){
@@ -315,13 +384,19 @@ pub fn simulate_provider_execution(instrument:&InstrumentSpec,assumptions:Execut
    ts_ms:window.ts_ms,equity:window_equity,mark_price:window.close,exposure_pct,
   });
  }
+ while funding_index < funding_events.len() {
+  apply_funding_settlement(instrument,assumptions.contract_model,position,&funding_events[funding_index],
+   &mut cash,&mut net_funding_cashflow,&mut funding_settlements,&mut funding_skipped_missing_mark)?;
+  funding_index+=1;
+ }
  for item in &mut pending{if assumptions.remainder_policy==RemainderPolicy::Cancel&&item.remaining>Decimal::ZERO{cancelled+=item.remaining;item.remaining=Decimal::ZERO}}
  let remaining=pending.iter().map(|item|item.remaining).sum();
  let final_price=ws.iter().rev().find(|window|window.session_open).map(|window|window.close).unwrap_or(Decimal::ZERO);
  let unrealized=if position==Decimal::ZERO||final_price<=Decimal::ZERO{Decimal::ZERO}else{execution_pnl(instrument,assumptions.contract_model,position.abs(),average_entry,final_price,position>Decimal::ZERO)?};
  let open_notional=if position==Decimal::ZERO{Decimal::ZERO}else{execution_notional(instrument,assumptions.contract_model,position.abs(),final_price)?};
  Ok(ExecutionSimulationSummary{fills,equity_curve,cancelled_quantity:cancelled,remaining_quantity:remaining,fees_paid:fees,
-  slippage_paid:slippage,turnover_account:turnover,realized_pnl:realized,unrealized_pnl:unrealized,
+  slippage_paid:slippage,turnover_account:turnover,net_funding_cashflow,funding_settlements,
+  funding_settlements_skipped_missing_mark:funding_skipped_missing_mark,realized_pnl:realized,unrealized_pnl:unrealized,
   open_position_quantity:position,open_position_notional:open_notional,ending_equity:cash+unrealized,
   peak_margin_used:peak_margin,stopped_out:stopped,assumptions})
 }
