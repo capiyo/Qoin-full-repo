@@ -172,6 +172,8 @@ pub struct AdaptiveMechanicsDecision {
     pub directional_weights: Vec<f64>,
     #[serde(default)]
     pub directional_weight_observations: Vec<u64>,
+    #[serde(default)]
+    pub directional_outcomes_matured: u64,
     /// Exact weighted input components used to form the combined feature vector.
     #[serde(default)]
     pub learned_weighted_features: Vec<Option<f64>>,
@@ -1481,6 +1483,7 @@ pub fn evaluate_adaptive_snapshot(
         directional_contributions,
         directional_weights: relationships.directional_weights.clone(),
         directional_weight_observations: relationships.directional_weight_observations.clone(),
+        directional_outcomes_matured: relationships.directional_outcomes_matured,
         learned_weighted_features,
         live_weighted_features,
         score,
