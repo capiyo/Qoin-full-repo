@@ -171,7 +171,7 @@ impl InstrumentDefinition {
         if self.market_class.is_derivative() {
             let margin = self.margin_currency.as_deref()
                 .ok_or(InstrumentDefinitionError::MissingDerivativeField("margin_currency"))?;
-            if !valid_currency(margin) || margin != self.settlement_currency {
+            if !valid_currency(margin) {
                 return Err(InstrumentDefinitionError::InvalidCurrency("margin_currency"));
             }
             if self.inverse && self.contract_value.is_none_or(|value| value <= Decimal::ZERO) {
