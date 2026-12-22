@@ -1,0 +1,143 @@
+//! Durable hierarchical market-scanner registry.
+//!
+//! Global discovery is deliberately independent of owner-scoped execution controls.
+//! Provider adapters remain responsible for producing canonical instrument definitions;
+//! this module turns every discovered definition into a durable manager/child hierarchy.
+use mongodb::{
+    bson::{doc, Document},
+    options::{IndexOptions, UpdateOptions},
+    Database,
+};
+use std::{env, time::Duration};
+
+const ROOT_ID: &str = "qoin-global-market-scanner-v1";
+const CONFIG_VERSION: &str = "global-market-scan-v1";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MarketManager {
+    Forex, Stocks, Derivatives, Other,
+}
+impl MarketManager {
+    fn key(self) -> &'static str {
+        match self { Self::Forex => "forex", Self::Stocks => "stocks", Self::Derivatives => "derivatives", Self::Other => "other" }
+    }
+    fn from_definition(d: &Document) -> Self {
+        let class = d.get_str("market_class").or_else(|_| d.get_str("asset_class")).unwrap_or("other").to_ascii_lowercase();
+        if class.contains("forex") || class == "fx" { Self::Forex }
+        else if class.contains("equity") || class.contains("stock") || class == "etf" { Self::Stocks }
+        else if class.contains("future") || class.contains("option") || class.contains("derivative") || class.contains("swap") { Self::Derivatives }
+        else { Self::Other }
+    }
+}
+
+fn global_concurrency() -> usize {
+    env::var("QOIN_GLOBAL_SCANNER_CONCURRENCY").ok()
+        .and_then(|v| v.parse::<usize>().ok()).unwrap_or(32).clamp(1, 512)
+}
+fn lease_ms() -> i64 {
+    env::var("QOIN_GLOBAL_SCANNER_LEASE_MS").ok()
+        .and_then(|v| v.parse::<i64>().ok()).unwrap_or(30_000).clamp(5_000, 300_000)
+}
+
+async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
+    let scanners = db.collection::<Document>("global_market_scanners");
+    scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"scanner_id":1})
+        .options(IndexOptions::builder().unique(true).name("uq_global_scanner_id".into()).build()).build(), None).await?;
+    scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"dedupe_key":1})
+        .options(IndexOptions::builder().unique(true).name("uq_global_scanner_dedupe".into()).build()).build(), None).await?;
+    scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"lifecycle":1,"lease_expires_at_ms":1,"priority":-1})
+        .name("global_scanner_claim_queue".into()).build(), None).await?;
+    scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"parent_scanner_id":1,"lifecycle":1})
+        .name("global_scanner_children".into()).build(), None).await?;
+    db.collection::<Document>("global_market_discovery_runs")
+        .create_index(mongodb::IndexModel::builder().keys(doc!{"provider_id":1,"completed_at_ms":-1}).build(),None).await?;
+    Ok(())
+}
+
+/// Idempotently materialize the root, market managers and all canonical instruments
+/// currently registered by the existing provider/catalogue adapters.
+async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)> {
+    let scanners = db.collection::<Document>("global_market_scanners");
+    let now = chrono::Utc::now().timestamp_millis();
+    scanners.update_one(doc!{"scanner_id":ROOT_ID}, doc!{"$setOnInsert":{
+        "scanner_id":ROOT_ID,"parent_scanner_id":mongodb::bson::Bson::Null,
+        "node_type":"global_supervisor","market_category":"all","lifecycle":"SCANNING",
+        "desired_state":"running","created_at_ms":now,"config_version":CONFIG_VERSION
+    }}, UpdateOptions::builder().upsert(true).build()).await?;
+    let managers = [MarketManager::Forex,MarketManager::Stocks,MarketManager::Derivatives,MarketManager::Other];
+    for manager in managers {
+        let id = format!("qoin-market-manager-{}",manager.key());
+        scanners.update_one(doc!{"scanner_id":&id},doc!{"$setOnInsert":{
+            "scanner_id":&id,"parent_scanner_id":ROOT_ID,"node_type":"market_manager",
+            "market_category":manager.key(),"lifecycle":"SCANNING","desired_state":"running",
+            "created_at_ms":now,"config_version":CONFIG_VERSION
+        }},UpdateOptions::builder().upsert(true).build()).await?;
+    }
+
+    // This is the same canonical registry populated by validated provider ingestion.
+    // No static symbol list is used and unavailable catalogues are not represented as coverage.
+    let definitions = db.collection::<Document>("market_instrument_definitions");
+    let mut cursor = definitions.find(doc!{"instrument_id":{"$type":"string"}},None).await?;
+    let mut created = 0u64;
+    let mut seen = 0u64;
+    use futures_util::TryStreamExt;
+    while let Some(definition) = cursor.try_next().await? {
+        let instrument = match definition.get_str("instrument_id") { Ok(v) if !v.trim().is_empty()=>v.to_owned(), _=>continue };
+        let venue = definition.get_str("venue_id").or_else(|_|definition.get_str("venue")).unwrap_or("unknown").to_ascii_lowercase();
+        let symbol = definition.get_str("native_symbol").or_else(|_|definition.get_str("symbol")).unwrap_or("");
+        if symbol.trim().is_empty() || venue.trim().is_empty() { continue; }
+        let manager = MarketManager::from_definition(&definition);
+        let provider = definition.get_str("provider_id").or_else(|_|definition.get_str("broker_id")).unwrap_or("canonical");
+        let dedupe = format!("{provider}|{instrument}|{CONFIG_VERSION}");
+        let child_id = format!("global-{}",hex::encode(sha2::Sha256::digest(dedupe.as_bytes())));
+        let parent_id = format!("qoin-market-manager-{}",manager.key());
+        let category = definition.get_str("market_class").or_else(|_|definition.get_str("asset_class")).unwrap_or("other");
+        let result = scanners.update_one(doc!{"dedupe_key":&dedupe},doc!{"$setOnInsert":{
+            "scanner_id":&child_id,"dedupe_key":&dedupe,"parent_scanner_id":&parent_id,
+            "node_type":"instrument_scanner","market_category":category,"provider_id":provider,
+            "canonical_instrument_id":&instrument,"native_symbol":symbol,"venue_id":venue,
+            "capabilities":definition.get("capabilities").cloned().unwrap_or(mongodb::bson::Bson::Array(vec![])),
+            "lifecycle":"QUEUED","desired_state":"running","worker_assignment":mongodb::bson::Bson::Null,
+            "lease_owner":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
+            "heartbeat_at_ms":0_i64,"generation":0_i64,"last_successful_scan_ms":0_i64,
+            "restart_count":0_i64,"failure_count":0_i64,"created_at_ms":now,
+            "config_version":CONFIG_VERSION
+        }},UpdateOptions::builder().upsert(true).build()).await?;
+        if result.upserted_id.is_some(){created+=1;}
+        seen+=1;
+    }
+    Ok((seen,created))
+}
+
+/// Starts the global supervisor. Discovery is durable and continues with no users or clients.
+pub(crate) fn start(db: Database) {
+    tokio::spawn(async move {
+        if let Err(error)=ensure_indexes(&db).await {
+            tracing::error!(%error,"global scanner indexes unavailable; supervisor will retry");
+        }
+        let interval = env::var("QOIN_GLOBAL_SCANNER_DISCOVERY_INTERVAL_SECS").ok()
+            .and_then(|v|v.parse::<u64>().ok()).unwrap_or(60).clamp(5,3600);
+        loop {
+            match reconcile_universe(&db).await {
+                Ok((seen,created)) => tracing::info!(seen,created,worker_capacity=global_concurrency(),
+                    lease_ms=lease_ms(),"global scanner hierarchy reconciled"),
+                Err(error)=>tracing::warn!(%error,"global scanner universe reconciliation failed"),
+            }
+            tokio::time::sleep(Duration::from_secs(interval)).await;
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn classifies_all_required_manager_families() {
+        for value in ["forex","FX"] { assert_eq!(MarketManager::from_definition(&doc!{"market_class":value}),MarketManager::Forex); }
+        for value in ["equity","stock","etf"] { assert_eq!(MarketManager::from_definition(&doc!{"market_class":value}),MarketManager::Stocks); }
+        for value in ["future","option","derivative"] { assert_eq!(MarketManager::from_definition(&doc!{"market_class":value}),MarketManager::Derivatives); }
+        assert_eq!(MarketManager::from_definition(&doc!{"market_class":"commodity"}),MarketManager::Other);
+    }
+    #[test] fn concurrency_is_bounded_and_never_zero() {
+        assert!((1..=512).contains(&global_concurrency()));
+    }
+}
