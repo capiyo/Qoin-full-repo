@@ -968,6 +968,8 @@ impl AdaptiveRelationshipState {
                 }
                 Some(PendingDirectionalOutcome {
                     decision_id: sample.decision_id.clone(),
+                    edge_id: sample.edge_id.clone(),
+                    decision_action: sample.decision_action.clone(),
                     decision_ts_ms: sample.decision_ts_ms,
                     label_due_at_ms: sample.label_due_at_ms,
                     reference_price: sample.reference_price,
