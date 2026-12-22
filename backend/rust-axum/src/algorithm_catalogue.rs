@@ -11,12 +11,6 @@ use serde::Serialize;
 #[serde(rename_all = "snake_case")]
 pub enum AlgorithmStatus {
     Active,
-    /// Retained for decoding previously persisted catalogue metadata.
-    #[allow(dead_code)]
-    Preview,
-    /// Retained for decoding previously persisted catalogue metadata.
-    #[allow(dead_code)]
-    Deprecated,
     Disabled,
 }
 
