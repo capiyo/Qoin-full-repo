@@ -259,7 +259,7 @@ pub(crate) async fn capabilities(
         }
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let snapshot = match serde_json::to_document(&capabilities) {
+    let snapshot = match mongodb::bson::to_document(&capabilities) {
         Ok(value) => value,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"provider capabilities could not be normalized"}))).into_response(),
     };
