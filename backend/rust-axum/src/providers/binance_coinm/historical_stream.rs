@@ -860,13 +860,26 @@ mod decimal_adapter_regression_tests {
         let instrument = crate::broker_contract::InstrumentSpec {
             instrument_id: "binance_coinm:BTCUSD_PERP".into(), broker_id: "binance_coinm".into(),
             venue_id: "binance_coinm".into(), broker_symbol: "BTCUSD_PERP".into(),
-            asset_class: AssetClass::Crypto, base_currency: Some("BTC".into()),
+            asset_class: AssetClass::Derivative, base_currency: Some("BTC".into()),
             quote_currency: "USD".into(), settlement_currency: "BTC".into(),
             quantity_unit: QuantityUnit::Contracts, contract_multiplier: Decimal::from(100),
             tick_size: Decimal::ONE, quantity_step: Decimal::ONE,
             minimum_quantity: Decimal::ONE, minimum_notional: None,
             price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
-            derivative_definition: None,
+            derivative_definition: Some(crate::market_instrument::InstrumentDefinition {
+                instrument_id: "binance_coinm:BTCUSD_PERP".into(),
+                market_class: crate::market_instrument::MarketClass::PerpetualSwap,
+                venue_id: "binance_coinm".into(), native_symbol: "BTCUSD_PERP".into(),
+                underlying_instrument_id: Some("crypto:BTC".into()),
+                base_currency: Some("BTC".into()), quote_currency: "USD".into(),
+                settlement_currency: "BTC".into(), contract_multiplier: Decimal::from(100),
+                tick_size: Decimal::ONE, quantity_step: Decimal::ONE,
+                expiry_ts_ms: None, strike_price: None, option_right: None,
+                settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+                exercise_style: None, margin_currency: Some("BTC".into()), inverse: true,
+                contract_value: Some(Decimal::from(100)), funding_interval_ms: Some(28_800_000),
+                last_trade_ts_ms: None, delivery_ts_ms: None,
+            }),
         };
         let assumptions = ExecutionAssumptions {
             maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),

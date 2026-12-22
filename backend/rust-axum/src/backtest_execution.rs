@@ -1052,6 +1052,7 @@ mod provider_execution_tests {
         spec.instrument_id="BTCUSD_PERP".into();
         spec.broker_symbol="BTCUSD_PERP".into();
         spec.asset_class=AssetClass::Derivative;
+        spec.venue_id="binance_coinm".into();
         spec.base_currency=Some("BTC".into());
         spec.quote_currency="USD".into();
         spec.settlement_currency="BTC".into();

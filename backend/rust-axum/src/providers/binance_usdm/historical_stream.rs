@@ -941,13 +941,26 @@ mod decimal_adapter_regression_tests {
         let instrument = crate::broker_contract::InstrumentSpec {
             instrument_id: "binance_usdm:BTCUSDT".into(), broker_id: "binance_usdm".into(),
             venue_id: "binance_usdm".into(), broker_symbol: "BTCUSDT".into(),
-            asset_class: AssetClass::Crypto, base_currency: Some("BTC".into()),
+            asset_class: AssetClass::Derivative, base_currency: Some("BTC".into()),
             quote_currency: "USDT".into(), settlement_currency: "USDT".into(),
             quantity_unit: QuantityUnit::BaseUnits, contract_multiplier: Decimal::ONE,
             tick_size: Decimal::new(1, 1), quantity_step: Decimal::new(1, 3),
             minimum_quantity: Decimal::new(1, 3), minimum_notional: None,
             price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
-            derivative_definition: None,
+            derivative_definition: Some(crate::market_instrument::InstrumentDefinition {
+                instrument_id: "binance_usdm:BTCUSDT".into(),
+                market_class: crate::market_instrument::MarketClass::PerpetualSwap,
+                venue_id: "binance_usdm".into(), native_symbol: "BTCUSDT".into(),
+                underlying_instrument_id: Some("crypto:BTC".into()),
+                base_currency: Some("BTC".into()), quote_currency: "USDT".into(),
+                settlement_currency: "USDT".into(), contract_multiplier: Decimal::ONE,
+                tick_size: Decimal::new(1, 1), quantity_step: Decimal::new(1, 3),
+                expiry_ts_ms: None, strike_price: None, option_right: None,
+                settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+                exercise_style: None, margin_currency: Some("USDT".into()), inverse: false,
+                contract_value: None, funding_interval_ms: Some(28_800_000),
+                last_trade_ts_ms: None, delivery_ts_ms: None,
+            }),
         };
         let assumptions = ExecutionAssumptions {
             maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),

@@ -1366,6 +1366,8 @@ mod tests {
             (200, String::new(), "{}".into()),
             (200, String::new(), r#"{"leverage":1}"#.into()),
             (200, String::new(), r#"{"dualSidePosition":false}"#.into()),
+            // The instrument contract loader also reads the official funding cadence endpoint.
+            (200, String::new(), "[]".into()),
         ]
     }
 

@@ -1629,6 +1629,8 @@ mod tests {
     #[test]
     fn generic_derivative_execution_specs_fail_closed_without_contract_terms() {
         let mut spec = instrument(AssetClass::Derivative, "ESZ6", "50", "1");
+        spec.quote_currency = "USD".into();
+        spec.settlement_currency = "USD".into();
         assert!(spec.validate().is_err());
         let mut definition = InstrumentDefinition {
             instrument_id: spec.instrument_id.clone(),
@@ -1878,7 +1880,7 @@ mod tests {
                 reference_price: d("5000"), protective_stop_price: None, now_ms: now,
                 reference_price_observed_at_ms: 10_000, protective_order_supported: true,
                 required_margin_account_currency: d("1000"),
-            }).is_ok());
+            }).is_ok(), "expected a derivative tradable one millisecond before last trade: {result:?}");
     }
 
     #[test]

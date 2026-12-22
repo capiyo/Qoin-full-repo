@@ -2531,15 +2531,16 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
-    fn scanner_scope_accepts_live_binance_testnet_alpaca_paper_and_exness_demo_accounts() {
+    fn scanner_scope_only_includes_verified_healthy_live_accounts() {
         let filter = scanner_account_filter(
             "owner-1", &["binance_usdm".to_owned()], None,
         ).unwrap();
-        let alternatives = filter.get_array("$or").expect("account environment alternatives");
-        assert_eq!(alternatives.len(), 4);
-        assert!(format!("{alternatives:?}").contains("testnet"));
-        assert!(format!("{alternatives:?}").contains("paper"));
-        assert!(format!("{alternatives:?}").contains("demo"));
+        assert_eq!(filter.get_str("account_type"), Ok("live"));
+        assert_eq!(filter.get_str("status"), Ok("active"));
+        assert_eq!(filter.get_bool("account_verified"), Ok(true));
+        assert_eq!(filter.get_bool("provider_account_healthy"), Ok(true));
+        assert_eq!(filter.get_bool("trading_enabled"), Ok(true));
+        assert!(filter.get_array("$or").is_err());
     }
 
     #[test]

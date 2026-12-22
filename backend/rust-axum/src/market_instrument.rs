@@ -482,6 +482,7 @@ mod tests {
         future.underlying_instrument_id = Some("qoin:SPX".into());
         future.expiry_ts_ms = Some(1_800_000_000_000);
         future.settlement_type = Some(SettlementType::Cash);
+        future.margin_currency = Some("USD".into());
         let execution = crate::broker_contract::InstrumentSpec {
             instrument_id: future.instrument_id.clone(),
             broker_id: "broker".into(),
