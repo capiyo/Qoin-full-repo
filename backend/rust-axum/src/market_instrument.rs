@@ -401,6 +401,20 @@ mod tests {
     }
 
     #[test]
+    fn crypto_spot_requires_a_canonical_base_and_quote_currency() {
+        let mut crypto=definition(MarketClass::CryptoSpot);
+        crypto.instrument_id="binance_spot:BTCUSDT".into();
+        crypto.venue_id="binance_spot".into();
+        crypto.native_symbol="BTCUSDT".into();
+        crypto.base_currency=Some("BTC".into());
+        crypto.quote_currency="USDT".into();
+        crypto.settlement_currency="USDT".into();
+        assert!(crypto.validate().is_ok());
+        crypto.base_currency=None;
+        assert_eq!(crypto.validate(),Err(InstrumentDefinitionError::InvalidCurrency("base_currency")));
+    }
+
+    #[test]
     fn futures_require_underlying_and_expiry_without_option_terms() {
         let mut future = definition(MarketClass::Future);
         future.instrument_id = "qoin:ES:202703".into();
