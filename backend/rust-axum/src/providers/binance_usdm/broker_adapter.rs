@@ -1363,11 +1363,10 @@ mod tests {
     fn pre_submit_responses() -> Vec<(u16, String, String)> {
         vec![
             (200, String::new(), exchange_info()),
-            (200, String::new(), "{}".into()),
+            // The official fundingInfo endpoint returns an array, including for default cadence.
+            (200, String::new(), "[]".into()),
             (200, String::new(), r#"{"leverage":1}"#.into()),
             (200, String::new(), r#"{"dualSidePosition":false}"#.into()),
-            // The instrument contract loader also reads the official funding cadence endpoint.
-            (200, String::new(), "[]".into()),
         ]
     }
 
