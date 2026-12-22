@@ -2018,6 +2018,21 @@ mod tests {
         let bytes = learner.serialize_checkpoint().unwrap();
         let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &bytes).unwrap();
         assert_eq!(restored.directional_weights, learner.directional_weights);
+        // The production learner checkpoint is stored as a MongoDB BSON
+        // subdocument; verify trained coefficients and evidence counts survive
+        // the exact persistence representation used by live ingestion.
+        let bson = mongodb::bson::to_document(&learner).unwrap();
+        let restored_bson =
+            mongodb::bson::from_document::<AdaptiveRelationshipState>(bson).unwrap();
+        assert_eq!(restored_bson.directional_weights, learner.directional_weights);
+        assert_eq!(
+            restored_bson.directional_weight_observations,
+            learner.directional_weight_observations
+        );
+        assert_eq!(
+            restored_bson.directional_outcomes_matured,
+            learner.directional_outcomes_matured
+        );
     }
 
     #[test]
