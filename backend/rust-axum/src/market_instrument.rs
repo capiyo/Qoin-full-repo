@@ -285,6 +285,26 @@ impl InstrumentDefinition {
         Ok(())
     }
 
+    /// Reject derivative contracts that have passed their final executable
+    /// timestamp. The caller supplies the engine's clock so live execution and
+    /// historical simulation can evaluate the same contract deterministically.
+    pub fn validate_tradable_at(&self, now_ms: i64) -> Result<(), InstrumentDefinitionError> {
+        self.validate()?;
+        if now_ms <= 0 {
+            return Err(InstrumentDefinitionError::InvalidExpiry);
+        }
+        if self.market_class.is_derivative() {
+            for cutoff in [self.last_trade_ts_ms, self.expiry_ts_ms, self.delivery_ts_ms]
+                .into_iter().flatten()
+            {
+                if cutoff <= now_ms {
+                    return Err(InstrumentDefinitionError::InvalidExpiry);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Verify that a broker execution specification refers to this exact
     /// market instrument. This prevents routing a quote or order against a
     /// different venue symbol, currency or contract multiplier.
@@ -488,6 +508,24 @@ mod tests {
             future.validate_execution_mapping(&mismatched),
             Err(InstrumentDefinitionError::ExecutionMappingMismatch("derivative_contract_terms"))
         );
+    }
+
+
+    #[test]
+    fn derivative_contracts_stop_being_tradable_at_last_trade_expiry_or_delivery() {
+        let mut future = definition(MarketClass::Future);
+        future.underlying_instrument_id = Some("qoin:SPX".into());
+        future.expiry_ts_ms = Some(30_000);
+        future.last_trade_ts_ms = Some(20_000);
+        future.delivery_ts_ms = Some(29_000);
+        future.settlement_type = Some(SettlementType::Cash);
+        future.margin_currency = Some("USD".into());
+        assert!(future.validate_tradable_at(19_999).is_ok());
+        assert_eq!(future.validate_tradable_at(20_000), Err(InstrumentDefinitionError::InvalidExpiry));
+        future.last_trade_ts_ms = None;
+        assert!(future.validate_tradable_at(20_000).is_ok());
+        assert_eq!(future.validate_tradable_at(29_000), Err(InstrumentDefinitionError::InvalidExpiry));
+        assert_eq!(future.validate_tradable_at(30_000), Err(InstrumentDefinitionError::InvalidExpiry));
     }
 
     #[test]
