@@ -373,23 +373,51 @@ pub(super) async fn observe(
     collection.create_index(unique_key, None).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let filter = doc! {
+    let mut filter = doc! {
         "owner_uid": &owner_uid,
         "instrument_id": &schema.instrument_id,
         "venue_id": &schema.venue_id,
         "schema_fingerprint": &schema.schema_fingerprint,
-        "schema_version": 2_i32,
+        "schema_version": 3_i32,
     };
-    let stored = collection.find_one(filter.clone(), None).await
+    let mut stored = collection.find_one(filter.clone(), None).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // Reuse the latest owner-scoped checkpoint when the provider schema changes.
+    if stored.is_none() {
+        let migration_filter = doc! {
+            "owner_uid": &owner_uid,
+            "instrument_id": &schema.instrument_id,
+            "venue_id": &schema.venue_id,
+        };
+        let options = FindOneOptions::builder()
+            .sort(doc! { "updated_at_ms": -1_i32 })
+            .build();
+        stored = collection.find_one(migration_filter, Some(options)).await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if let Some(document) = stored.as_ref() {
+            let id = document.get("_id").cloned().ok_or(StatusCode::CONFLICT)?;
+            filter = doc! { "_id": id };
+        }
+    }
     let (mut relationships, expected_revision, is_new) = if let Some(document) = stored {
         let state_document = document.get_document("relationship_state")
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
             .clone();
         let restored: AdaptiveRelationshipState = mongodb::bson::from_document(state_document)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        restored.validate_for_schema(&schema)
-            .map_err(|_| StatusCode::CONFLICT)?;
+        let restored = match restored.validate_for_schema(&schema) {
+            Ok(()) => restored,
+            Err(_) => {
+                let previous_schema_document = document.get_document("schema")
+                    .map_err(|_| StatusCode::CONFLICT)?
+                    .clone();
+                let previous_schema = mongodb::bson::from_document::<
+                    crate::adaptive_mechanics::AdaptiveVariableSchema
+                >(previous_schema_document).map_err(|_| StatusCode::CONFLICT)?;
+                restored.migrate_to_schema(&previous_schema, &schema)
+                    .map_err(|_| StatusCode::CONFLICT)?
+            }
+        };
         let revision = document.get_i64("checkpoint_revision")
             .or_else(|_| document.get_i32("checkpoint_revision").map(i64::from))
             .map_err(|_| StatusCode::CONFLICT)?;
@@ -501,7 +529,7 @@ pub(super) async fn observe(
         "instrument_id": &schema.instrument_id,
         "venue_id": &schema.venue_id,
         "schema_fingerprint": &schema.schema_fingerprint,
-        "schema_version": 2_i32,
+        "schema_version": 3_i32,
         "schema": schema_document,
         "relationship_state": relationship_document,
         "temporal_state": mongodb::bson::to_document(&decision.temporal)
