@@ -2902,6 +2902,22 @@ mod tests {
         )
         .unwrap();
         assert_eq!(expanded.variables.len(), 20);
+        let fixture_event = synthetic_fixture_events(
+            "EURUSD", "synthetic_fixture", ADAPTIVE_WINDOW_DURATION_MS, 1, 2,
+        ).into_iter().next().unwrap();
+        let fixture_snapshot = build_market_profile_snapshot(
+            &fixture_event,
+            &SymbolState::default(),
+            qoin_vector_engine::MarketProfile::Forex,
+            "fixture:EURUSD",
+            "synthetic_fixture",
+        ).unwrap();
+        assert_eq!(fixture_snapshot.variables.len(), 20);
+        assert_eq!(
+            fixture_snapshot.variables.iter().map(|item| item.key.as_str())
+                .collect::<std::collections::BTreeSet<_>>().len(),
+            20,
+        );
         assert!(
             !derivatives.variables.iter().any(|item| matches!(
                 item.key.as_str(),
