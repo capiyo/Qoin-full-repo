@@ -179,7 +179,15 @@ pub(crate) async fn start(
     let saved_instruments = saved.get_array("selected_instruments").map_err(|_| StatusCode::CONFLICT)?
         .iter().filter_map(|value| value.as_str().map(|v| v.trim().to_ascii_uppercase())).collect::<Vec<_>>();
     let saved_scope = saved.get_str("scanner_instrument_scope").unwrap_or("selected_only");
-    if brokers != saved_brokers || instruments != saved_instruments || scope != saved_scope {
+    let mut saved_brokers = saved_brokers;
+    let mut saved_instruments = saved_instruments;
+    let mut requested_brokers = brokers.clone();
+    let mut requested_instruments = instruments.clone();
+    saved_brokers.sort();
+    saved_instruments.sort();
+    requested_brokers.sort();
+    requested_instruments.sort();
+    if requested_brokers != saved_brokers || requested_instruments != saved_instruments || scope != saved_scope {
         return Err(StatusCode::CONFLICT);
     }
     let purpose_selections: mongodb::Collection<Document> = state.database.collection("broker_account_purpose_selections");
@@ -190,7 +198,11 @@ pub(crate) async fn start(
         .iter().filter_map(|value| value.as_document())
         .filter_map(|account| Some(format!("{}:{}", account.get_str("broker_id").ok()?, account.get_str("account_id").ok()?)))
         .collect::<Vec<_>>();
-    if accounts != saved_accounts { return Err(StatusCode::CONFLICT); }
+    let mut requested_accounts = accounts.clone();
+    let mut saved_accounts = saved_accounts;
+    requested_accounts.sort();
+    saved_accounts.sort();
+    if requested_accounts != saved_accounts { return Err(StatusCode::CONFLICT); }
 
     // Validate every selected account against this authenticated owner before
     // changing the durable desired state. Never trust a client-supplied owner ID.
