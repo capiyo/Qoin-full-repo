@@ -8705,6 +8705,7 @@ mod finnhub_market_semantics_tests {
 mod canonical_registry_mapping_tests {
     use super::canonical_definition_from_registry_item;
     use crate::market_instrument::MarketClass;
+    use rust_decimal::Decimal;
 
     #[test]
     fn provider_catalogue_maps_spot_fx_and_common_equities() {
