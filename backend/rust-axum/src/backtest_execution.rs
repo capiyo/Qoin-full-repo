@@ -926,6 +926,51 @@ mod provider_execution_tests {
 
 
     #[test]
+    fn spot_crypto_cannot_be_relabelled_as_linear_or_inverse_derivatives() {
+        let spot = provider_spec(
+            "binance_spot", "BTCUSDT", AssetClass::Crypto, QuantityUnit::BaseUnits,
+            Some("BTC"), "USDT", "USDT", Decimal::ONE, Decimal::new(1, 2), Decimal::new(1, 5),
+        );
+        let mut linear = assumptions(Decimal::ZERO);
+        linear.contract_model = ExecutionContractModel::Linear;
+        linear.account_currency = "USDT".into();
+        assert!(validate_backtest_instrument(&spot, &linear).is_err());
+
+        let mut inverse = linear.clone();
+        inverse.contract_model = ExecutionContractModel::Inverse;
+        inverse.account_currency = "BTC".into();
+        assert!(validate_backtest_instrument(&spot, &inverse).is_err());
+    }
+
+    #[test]
+    fn option_contracts_fail_closed_until_premium_underlying_and_expiry_streams_are_available() {
+        let mut spec = provider_spec(
+            "binance_options", "BTC-USD-260101-C-50000", AssetClass::Derivative,
+            QuantityUnit::Contracts, Some("BTC"), "USDT", "USDT", Decimal::ONE,
+            Decimal::new(1, 8), Decimal::new(1, 8),
+        );
+        spec.derivative_definition = Some(crate::market_instrument::InstrumentDefinition {
+            instrument_id: spec.instrument_id.clone(),
+            market_class: crate::market_instrument::MarketClass::Option,
+            venue_id: "binance_options".into(), native_symbol: spec.broker_symbol.clone(),
+            underlying_instrument_id: Some("binance_options:BTCUSDT".into()),
+            base_currency: Some("BTC".into()), quote_currency: "USDT".into(),
+            settlement_currency: "USDT".into(), contract_multiplier: Decimal::ONE,
+            tick_size: spec.tick_size, quantity_step: spec.quantity_step,
+            expiry_ts_ms: Some(1_900_000_000_000), strike_price: Some(Decimal::from(50_000)),
+            option_right: Some(crate::market_instrument::OptionRight::Call),
+            settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+            exercise_style: Some(crate::market_instrument::OptionExerciseStyle::European),
+            margin_currency: Some("USDT".into()), inverse: false, contract_value: None,
+            funding_interval_ms: None, last_trade_ts_ms: None, delivery_ts_ms: None,
+        });
+        let mut model = assumptions(Decimal::ZERO);
+        model.contract_model = ExecutionContractModel::Linear;
+        model.account_currency = "USDT".into();
+        assert!(validate_backtest_instrument(&spec, &model).is_err());
+    }
+
+    #[test]
     fn perpetual_funding_is_charged_to_open_long_positions_at_provider_mark() {
         let spec = linear_perpetual_spec();
         let mut model = assumptions(Decimal::ZERO);
