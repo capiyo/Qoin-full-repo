@@ -3,6 +3,7 @@
 //! Global discovery is deliberately independent of owner-scoped execution controls.
 //! Provider adapters remain responsible for producing canonical instrument definitions;
 //! this module turns every discovered definition into a durable manager/child hierarchy.
+use axum::response::IntoResponse;
 use mongodb::{
     bson::{doc, Document},
     options::{FindOneAndUpdateOptions, IndexOptions, ReturnDocument, UpdateOptions},
@@ -173,7 +174,7 @@ async fn heartbeat(db:&Database,id:&str,owner:&str,generation:i64,now:i64)
 /// Binance instrument, then submit both through the canonical live ingestion
 /// handler. This deliberately shares the existing adaptive/state-paced path.
 async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document)
-    -> Result<usize,String> {
+    -> Result<Option<(String,i64,Option<f64>)>,String> {
     let provider=child.get_str("provider_id").unwrap_or_default();
     let symbol=child.get_str("native_symbol").unwrap_or_default();
     if symbol.is_empty() || !symbol.bytes().all(|b|b.is_ascii_alphanumeric() || b=='_' || b=='-') {
@@ -213,7 +214,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         .map_err(|_|"market-ingestion token is not a valid HTTP header".to_owned())?;
     headers.insert("x-qoin-ledger-maintenance-token",value);
 
-    let mut accepted=0usize;
+    let mut latest_ingested:Option<(String,i64,Option<f64>)>=None;
     let latest_trade=trades.as_array().and_then(|values|values.first());
     if let Some(trade)=latest_trade {
         let trade_id=trade.get("id").map(|v|v.to_string()).unwrap_or_default();
@@ -240,7 +241,9 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
                 .map_err(|e|format!("canonical trade ingestion response failed: {e}"))?;
             if status.is_success() {
                 let payload:serde_json::Value=serde_json::from_slice(&body).unwrap_or_default();
-                if payload.get("event_persisted").and_then(|v|v.as_bool())==Some(true) {accepted+=1;}
+                if payload.get("status").and_then(|v|v.as_str())==Some("accepted") {
+                    latest_ingested=Some((format!("global_scan_trade:{provider}:{symbol}:{trade_id}"),ts,price));
+                }
             } else {
                 return Err(format!("canonical trade ingestion rejected event with HTTP {status}"));
             }
@@ -270,13 +273,15 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
                 .map_err(|e|format!("canonical book ingestion response failed: {e}"))?;
             if status.is_success() {
                 let payload:serde_json::Value=serde_json::from_slice(&body).unwrap_or_default();
-                if payload.get("event_persisted").and_then(|v|v.as_bool())==Some(true) {accepted+=1;}
+                if payload.get("status").and_then(|v|v.as_str())==Some("accepted") {
+                    latest_ingested=Some((format!("global_scan_book:{provider}:{symbol}:{now}"),now,Some(midpoint)));
+                }
             } else {
                 return Err(format!("canonical book ingestion rejected event with HTTP {status}"));
             }
         }
     }
-    Ok(accepted)
+    Ok(latest_ingested)
 }
 
 async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner:&str, generation:i64)
@@ -287,27 +292,32 @@ async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner
     let now=chrono::Utc::now().timestamp_millis();
     if id.is_empty() || venue.is_empty() || symbol.is_empty() { return Ok(false); }
     if !heartbeat(db,id,owner,generation,now).await? { return Ok(false); }
-    match ingest_public_provider_snapshot(state,child).await {
-        Ok(count) if count>0=>tracing::debug!(scanner_id=%id,provider=%child.get_str("provider_id").unwrap_or_default(),events=count,"provider snapshot ingested through shared adaptive engine"),
-        Ok(_)=>{},
-        Err(error)=>tracing::debug!(scanner_id=%id,%error,"global provider snapshot unavailable; retaining last validated event"),
-    }
-    let event=db.collection::<Document>("market_events").find_one(
-        doc!{"venue":venue,"symbol":symbol},
-        Some(mongodb::options::FindOneOptions::builder().sort(doc!{"ts_ms":-1})
-            .projection(doc!{"event_id":1,"ts_ms":1,"event_type":1,"price":1,"bid":1,"ask":1}).build())
-    ).await?;
+    let provider_event=match ingest_public_provider_snapshot(state,child).await {
+        Ok(Some(value))=>Some(value),
+        Ok(None)=>None,
+        Err(error)=>{tracing::debug!(scanner_id=%id,%error,"global provider snapshot unavailable; retaining last validated event");None}
+    };
+    let event=if provider_event.is_none() {
+        db.collection::<Document>("market_events").find_one(
+            doc!{"venue":venue,"symbol":symbol},
+            Some(mongodb::options::FindOneOptions::builder().sort(doc!{"ts_ms":-1})
+                .projection(doc!{"event_id":1,"ts_ms":1,"event_type":1,"price":1,"bid":1,"ask":1}).build())
+        ).await?
+    } else { None };
     let signal=db.collection::<Document>("market_signal_snapshots").find_one(
         doc!{"venue_id":venue,"native_symbol":symbol},
         Some(mongodb::options::FindOneOptions::builder().sort(doc!{"event_ts_ms":-1})
             .projection(doc!{"decision":1,"event_ts_ms":1,"strategy_version":1,"confidence":1,"signal_id":1}).build())
     ).await?;
-    let event_id=event.as_ref().and_then(|v|v.get_str("event_id").ok()).unwrap_or_default();
-    let event_ts=event.as_ref().and_then(|v|v.get_i64("ts_ms").ok()).unwrap_or_default();
+    let event_id=provider_event.as_ref().map(|value|value.0.as_str())
+        .or_else(||event.as_ref().and_then(|v|v.get_str("event_id").ok())).unwrap_or_default();
+    let event_ts=provider_event.as_ref().map(|value|value.1)
+        .or_else(||event.as_ref().and_then(|v|v.get_i64("ts_ms").ok())).unwrap_or_default();
     let signal_ts=signal.as_ref().and_then(|v|v.get_i64("event_ts_ms").ok()).unwrap_or_default();
     let decision=signal.as_ref().and_then(|v|v.get_str("decision").ok()).unwrap_or("NEUTRAL");
     let current=chrono::Utc::now().timestamp_millis();
-    let event_price=event.as_ref().and_then(|v|v.get_f64("price").ok())
+    let event_price=provider_event.as_ref().and_then(|value|value.2)
+        .or_else(||event.as_ref().and_then(|v|v.get_f64("price").ok()))
         .or_else(||event.as_ref().and_then(|v|v.get_i64("price").ok()).map(|v|v as f64))
         .or_else(||event.as_ref().and_then(|v|v.get_i32("price").ok()).map(|v|v as f64));
     let (market_data_fresh,event_age_ms,event_price_valid)=
