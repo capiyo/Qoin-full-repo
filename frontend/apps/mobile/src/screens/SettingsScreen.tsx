@@ -5,6 +5,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "../theme";
 import {
   getQoinBrokerAccounts,
+  discoverQoinBrokerAccounts,
+  verifyQoinBrokerAccount,
   getQoinTradingPreferences,
   saveQoinTradingPreferences,
   type QoinTradingPreferences,
@@ -17,7 +19,10 @@ export function SettingsScreen() {
   const [accounts, setAccounts] = useState<Array<{
     account_id: string; broker_id: string; account_name: string; account_type: string;
     base_currency: string; status: string; trading_enabled: boolean;
+    account_verified?: boolean; environment?: string;
   }>>([]);
+  const [discoveryStatus, setDiscoveryStatus] = useState("");
+  const [discoveryBusy, setDiscoveryBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("Loading authorized broker subaccounts…");
@@ -52,6 +57,43 @@ export function SettingsScreen() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  async function refreshLinkedAccounts() {
+    setDiscoveryBusy(true);
+    setDiscoveryStatus("Refreshing provider inventory for already-linked accounts…");
+    try {
+      const discovery = await discoverQoinBrokerAccounts();
+      const brokerResult = await getQoinBrokerAccounts();
+      setAccounts(brokerResult.items);
+      setDiscoveryStatus(
+        discovery.items.length + " linked provider account(s) returned. "
+        + discovery.unsupported.length + " provider(s) unsupported; "
+        + discovery.failed.length + " provider(s) failed. Discovery does not verify accounts."
+      );
+    } catch (error) {
+      setDiscoveryStatus(error instanceof Error ? error.message : "Account inventory refresh failed.");
+    } finally {
+      setDiscoveryBusy(false);
+    }
+  }
+
+  async function verifyAccount(brokerId: string, accountId: string) {
+    setDiscoveryBusy(true);
+    setDiscoveryStatus("Verifying the selected provider account against a fresh account snapshot…");
+    try {
+      const result = await verifyQoinBrokerAccount(brokerId, accountId);
+      const brokerResult = await getQoinBrokerAccounts();
+      setAccounts(brokerResult.items);
+      setDiscoveryStatus(result.verified
+        ? (result.trading_enabled ? "Provider account verified. Scanner selection remains subject to funding and risk gates."
+          : "Provider account verified, but the broker reports trading disabled.")
+        : "Provider account verification did not pass. Live trading remains locked.");
+    } catch (error) {
+      setDiscoveryStatus(error instanceof Error ? error.message : "Provider account verification failed; live trading remains locked.");
+    } finally {
+      setDiscoveryBusy(false);
+    }
+  }
 
   const eligibleAccounts = useMemo(
     () => accounts.filter(account => account.status === "active" && account.trading_enabled),
@@ -149,8 +191,16 @@ export function SettingsScreen() {
         </View>
       </View>
       <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Broker account inventory</Text>
+        <Text style={styles.hint}>Refresh only enumerates accounts already linked to your signed-in profile. It does not link or verify accounts.</Text>
+        <Pressable accessibilityRole="button" disabled={loading || discoveryBusy}
+          onPress={refreshLinkedAccounts}
+          style={({ pressed }) => [styles.saveButton, pressed && styles.saveButtonPressed, (loading || discoveryBusy) && styles.saveButtonDisabled]}>
+          {discoveryBusy ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Refresh linked account inventory</Text>}
+        </Pressable>
+        {discoveryStatus ? <Text style={styles.hint}>{discoveryStatus}</Text> : null}
         <Text style={styles.sectionTitle}>Scanner broker accounts</Text>
-        <Text style={styles.hint}>Choose which linked broker subaccounts are included. Selecting a broker selects its eligible accounts; you can then narrow the list below.</Text>
+        <Text style={styles.hint}>Choose which linked broker subaccounts are included. Only verified, active and broker-enabled accounts are eligible.</Text>
         {loading ? <ActivityIndicator color={colors.accentCyan} /> : null}
         {!loading && brokerIds.length === 0 ? <Text style={styles.hint}>No active, trading-enabled broker accounts are linked yet.</Text> : null}
         {brokerIds.map(brokerId => {
@@ -179,6 +229,11 @@ export function SettingsScreen() {
               <Text style={styles.label}>{account.account_name || account.account_id}</Text>
               <Text style={styles.hint}>{account.broker_id.toUpperCase()} · {account.account_type} · {account.base_currency}</Text>
               <Text style={styles.hint}>{account.account_id}</Text>
+              <Text style={styles.hint}>{account.account_verified ? "Provider verified" : "Verification required"}{account.environment ? " · " + account.environment : ""}</Text>
+              {!account.account_verified ? <Pressable accessibilityRole="button" disabled={discoveryBusy}
+                onPress={() => void verifyAccount(account.broker_id, account.account_id)}>
+                <Text style={styles.verifyText}>Verify account</Text>
+              </Pressable> : null}
             </View>
             <Switch
               value={(preferences?.selected_account_ids ?? []).includes(key)}
@@ -219,6 +274,7 @@ const styles = StyleSheet.create({
   saveButtonPressed: { opacity: 0.85 },
   saveButtonDisabled: { opacity: 0.45 },
   saveButtonText: { color: colors.bgPrimary, fontSize: 14, fontWeight: "700" },
+  verifyText: { color: colors.accentCyan, fontSize: 12, fontWeight: "700", marginTop: 6 },
   label: { color: colors.textPrimary, fontWeight: "600", fontSize: 14 },
   hint: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
 });
