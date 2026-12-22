@@ -4683,7 +4683,7 @@ pub(crate) async fn ingest(
                                                         {
                                                             let reference_price = reference_price.unwrap();
                                                             let label_horizon_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
-                                                                .saturating_mul(decision.temporal.decision_horizon_windows.max(1) as i64);
+                                                                .saturating_mul(decision.temporal.decision_horizon_windows.clamp(1, 288) as i64);
                                                             if let Err(error) = learner.record_directional_decision(
                                                                 &schema, &adaptive_snapshot, &decision, reference_price,
                                                                 label_horizon_ms,
