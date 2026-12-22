@@ -31,7 +31,14 @@ async fn owner(state: &AppState, headers: &HeaderMap) -> Result<String, StatusCo
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    let (uid, _) = qoin_auth::verify_session(&state.auth_secret, token)?;
+    let uid = match qoin_auth::verify_session(&state.auth_secret, token) {
+        Ok((uid, _)) => uid,
+        Err(_) => {
+            let verifier = state.identity_verifier.as_ref().ok_or(StatusCode::UNAUTHORIZED)?;
+            verifier.verify_token(token).await
+                .map_err(|_| StatusCode::UNAUTHORIZED)?.owner_uid
+        }
+    };
     state.users.find_one(doc! { "_id": &uid, "status": "active" }, None).await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
