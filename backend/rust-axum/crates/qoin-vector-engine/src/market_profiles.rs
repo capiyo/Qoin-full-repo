@@ -1,4 +1,4 @@
-//! Market-specific seven-variable mechanics profiles and shared decision kernel.
+//! Market-specific variable profiles and shared dynamically-sized decision kernel.
 //!
 //! Venue adapters own raw-data extraction and causal normalization. This module
 //! accepts only explicitly observed normalized coordinates; missing inputs remain
@@ -304,7 +304,7 @@ const DERIVATIVES: [VariableDefinition; 7] = [
     },
 ];
 
-pub fn profile_variables(profile: MarketProfile) -> &'static [VariableDefinition; 7] {
+pub fn profile_variables(profile: MarketProfile) -> &'static [VariableDefinition] {
     match profile {
         MarketProfile::Forex => &FOREX,
         MarketProfile::Stocks => &STOCKS,
@@ -427,8 +427,8 @@ fn source_is_missing_or_blank(source: Option<&str>) -> bool {
     }
 }
 
-/// Shared fully-connected 7x7 attention and market-profile-specific directional
-/// composition. The result is research-only; it never authorizes execution.
+/// Shared fully-connected N×N attention and market-profile-specific directional
+/// composition. Dimensions are derived from the discovered profile variable slice.
 pub fn evaluate_market_snapshot(
     snapshot: &MarketMechanicsSnapshot,
     config: &MarketMechanicsConfig,
@@ -468,42 +468,29 @@ pub fn evaluate_market_snapshot(
     }
 
     let definitions = profile_variables(snapshot.profile);
+    let variable_count = definitions.len();
+    if variable_count == 0 {
+        return Err(MarketMechanicsError::InvalidConfig);
+    }
     let mut supplied = std::collections::BTreeMap::new();
     for observation in &snapshot.variables {
-        if !definitions
-            .iter()
-            .any(|definition| definition.key == observation.key)
-        {
-            return Err(MarketMechanicsError::UnknownVariable(
-                observation.key.clone(),
-            ));
+        if !definitions.iter().any(|definition| definition.key == observation.key) {
+            return Err(MarketMechanicsError::UnknownVariable(observation.key.clone()));
         }
-        if supplied
-            .insert(observation.key.as_str(), observation)
-            .is_some()
-        {
-            return Err(MarketMechanicsError::DuplicateVariable(
-                observation.key.clone(),
-            ));
+        if supplied.insert(observation.key.as_str(), observation).is_some() {
+            return Err(MarketMechanicsError::DuplicateVariable(observation.key.clone()));
         }
         if !observation.quality.is_finite()
             || !(0.0..=1.0).contains(&observation.quality)
-            || observation
-                .value
-                .is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
+            || observation.value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
         {
-            return Err(MarketMechanicsError::InvalidObservation(
-                observation.key.clone(),
-            ));
+            return Err(MarketMechanicsError::InvalidObservation(observation.key.clone()));
         }
     }
 
-    let names = definitions
-        .iter()
-        .map(|item| item.key.to_string())
-        .collect::<Vec<_>>();
-    let mut values = [None; 7];
-    let mut qualities = [0.0; 7];
+    let names = definitions.iter().map(|item| item.key.to_string()).collect::<Vec<_>>();
+    let mut values = vec![None; variable_count];
+    let mut qualities = vec![0.0; variable_count];
     let mut unavailable = Vec::new();
     for (index, definition) in definitions.iter().enumerate() {
         match supplied.get(definition.key) {
@@ -515,75 +502,46 @@ pub fn evaluate_market_snapshot(
         }
     }
     let observed = values.iter().filter(|value| value.is_some()).count();
-    let coverage = observed as f64 / 7.0;
+    let coverage = observed as f64 / variable_count as f64;
 
-    let mut attention = vec![vec![0.0; 7]; 7];
-    let mut attended = [0.0; 7];
+    let mut attention = vec![vec![0.0; variable_count]; variable_count];
+    let mut attended = vec![0.0; variable_count];
     if observed > 0 {
-        for row in 0..7 {
-            if let Some(row_value) = values[row] {
-                let active_indices = (0..7)
-                    .filter(|index| values[*index].is_some())
-                    .collect::<Vec<_>>();
-                let scores = active_indices
-                    .iter()
-                    .map(|column| row_value * values[*column].unwrap())
-                    .collect::<Vec<_>>();
-                let weights = softmax(&scores);
-                for (offset, column) in active_indices.iter().enumerate() {
-                    attention[row][*column] = weights[offset];
-                }
-                attended[row] = row_value
-                    + active_indices
-                        .iter()
-                        .map(|column| attention[row][*column] * values[*column].unwrap())
-                        .sum::<f64>();
+        let active_indices = (0..variable_count)
+            .filter(|index| values[*index].is_some())
+            .collect::<Vec<_>>();
+        for row in 0..variable_count {
+            let Some(row_value) = values[row] else { continue };
+            let scores = active_indices.iter()
+                .map(|column| row_value * values[*column].unwrap_or_default())
+                .collect::<Vec<_>>();
+            let weights = softmax(&scores);
+            for (offset, column) in active_indices.iter().enumerate() {
+                attention[row][*column] = weights[offset];
             }
+            attended[row] = row_value + active_indices.iter()
+                .map(|column| attention[row][*column] * values[*column].unwrap_or_default())
+                .sum::<f64>();
         }
     }
 
-    let weighted = definitions
-        .iter()
-        .enumerate()
-        .map(|(index, definition)| {
-            attended[index] * definition.directional_weight * qualities[index]
-        })
-        .collect::<Vec<_>>();
-    let labels = definitions
-        .iter()
-        .map(|definition| definition.label.to_string())
-        .collect::<Vec<_>>();
-    let availability_statuses = values
-        .iter()
-        .map(|value| {
-            if value.is_some() {
-                "available"
-            } else {
-                "unavailable"
-            }
-            .to_string()
-        })
-        .collect::<Vec<_>>();
+    let weighted = definitions.iter().enumerate().map(|(index, definition)| {
+        attended[index] * definition.directional_weight * qualities[index]
+    }).collect::<Vec<_>>();
+    let labels = definitions.iter().map(|definition| definition.label.to_string()).collect::<Vec<_>>();
+    let availability_statuses = values.iter().map(|value| {
+        if value.is_some() { "available" } else { "unavailable" }.to_string()
+    }).collect::<Vec<_>>();
     let interaction = config.interaction_strength
-        * (0..7)
-            .flat_map(|left| (left + 1..7).map(move |right| (left, right)))
+        * (0..variable_count)
+            .flat_map(|left| (left + 1..variable_count).map(move |right| (left, right)))
             .filter(|(left, right)| values[*left].is_some() && values[*right].is_some())
             .map(|(left, right)| attended[left] * attended[right] * 0.5)
             .sum::<f64>();
     let score = (weighted.iter().sum::<f64>() + interaction).clamp(-1.0, 1.0);
-    let observed_norm = attended
-        .iter()
-        .map(|value| value * value)
-        .sum::<f64>()
-        .sqrt();
-    let weight_norm = definitions
-        .iter()
-        .map(|item| item.directional_weight.powi(2))
-        .sum::<f64>()
-        .sqrt();
-    let dot = definitions
-        .iter()
-        .enumerate()
+    let observed_norm = attended.iter().map(|value| value * value).sum::<f64>().sqrt();
+    let weight_norm = definitions.iter().map(|item| item.directional_weight.powi(2)).sum::<f64>().sqrt();
+    let dot = definitions.iter().enumerate()
         .map(|(index, item)| attended[index] * item.directional_weight * qualities[index])
         .sum::<f64>();
     let alignment = if observed_norm <= f64::EPSILON || weight_norm <= f64::EPSILON {
@@ -594,28 +552,17 @@ pub fn evaluate_market_snapshot(
 
     let spread_ok = snapshot.spread_bps.is_some_and(|value| {
         value.is_finite() && value >= 0.0 && value <= config.maximum_spread_bps
-    }) && snapshot
-        .spread_age_ms
-        .is_some_and(|age| age >= 0 && age <= config.maximum_spread_age_ms);
+    }) && snapshot.spread_age_ms.is_some_and(|age| age >= 0 && age <= config.maximum_spread_age_ms);
     let (decision, rationale) = if coverage < 1.0 || coverage < config.minimum_coverage {
-        (
-            "WAIT",
-            "insufficient observed market-variable coverage; missing sources were not imputed",
-        )
+        ("WAIT", "insufficient observed market-variable coverage; missing sources were not imputed")
     } else if !spread_ok {
-        (
-            "WAIT",
-            "spread evidence is missing, stale, or outside the configured market-quality limit",
-        )
+        ("WAIT", "spread evidence is missing, stale, or outside the configured market-quality limit")
     } else if score >= config.signal_threshold && alignment > 0.0 {
-        ("BUY", "market-specific seven-variable force passed coverage, spread, score and alignment gates")
+        ("BUY", "market-variable vector passed coverage, spread, score and alignment gates")
     } else if score <= -config.signal_threshold && alignment < 0.0 {
-        ("SELL", "market-specific seven-variable force passed coverage, spread, score and alignment gates")
+        ("SELL", "market-variable vector passed coverage, spread, score and alignment gates")
     } else {
-        (
-            "NEUTRAL",
-            "market-specific force did not clear the directional decision threshold",
-        )
+        ("NEUTRAL", "market-variable vector did not clear the directional decision threshold")
     };
 
     Ok(MarketMechanicsDecision {
