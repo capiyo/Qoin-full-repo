@@ -47,6 +47,23 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
     setValues(current => ({ ...current, [key]: value }));
   }
 
+  async function verify(brokerId: string, accountId: string) {
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    try {
+      const result = await verifyQoinBrokerAccount(brokerId, accountId);
+      setSuccess(result.trading_enabled
+        ? "Provider verified " + brokerId + " · " + accountId + ". Scanner selection is available subject to funding and risk gates."
+        : "Provider verified " + brokerId + " · " + accountId + ", but trading is disabled at the broker.");
+      await onConnected?.();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Provider account verification failed; live trading remains locked.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function disconnect(brokerId: string, accountId: string) {
     setBusy(true);
     setError("");
@@ -107,6 +124,7 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       <strong>Connected accounts</strong>
       {connections.map(connection => <div key={connection.broker_id + ":" + connection.account_id}>
         <span>{connection.broker_id} · {connection.account_id}</span>
+        <button type="button" disabled={busy} onClick={() => void verify(connection.broker_id, connection.account_id)}>Verify account</button>
         <button type="button" disabled={busy} onClick={() => void disconnect(connection.broker_id, connection.account_id)}>Disconnect</button>
       </div>)}
     </div> : null}
