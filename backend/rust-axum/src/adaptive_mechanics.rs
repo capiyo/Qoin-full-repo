@@ -1882,6 +1882,52 @@ mod tests {
     }
 
     #[test]
+    fn provider_schema_migration_preserves_shared_learning_and_pending_labels() {
+        let (old_schema, snapshot) = fixture();
+        let mut old_state = AdaptiveRelationshipState::new(&old_schema).unwrap();
+        let decision = evaluate_adaptive_snapshot(
+            &old_schema, &old_state, &snapshot, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        old_state.record_directional_decision(
+            &old_schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+        ).unwrap();
+        old_state.observe_window(&old_schema, &snapshot).unwrap();
+
+        let shared = old_schema.variables.iter()
+            .filter(|definition| definition.key != "session_momentum")
+            .cloned().collect::<Vec<_>>();
+        let new_metadata = InstrumentFeatureMetadata {
+            instrument_id: old_schema.instrument_id.clone(),
+            venue_id: old_schema.venue_id.clone(),
+            market_type: old_schema.market_type.clone(),
+            supported_variable_keys: shared.iter().map(|definition| definition.key.clone()).collect(),
+        };
+        let capabilities = shared.iter().map(|definition| ProviderVariableCapability {
+            key: definition.key.clone(),
+            label: definition.label.clone(),
+            source: definition.source.clone(),
+            prior_directional_weight: definition.prior_directional_weight,
+            enabled: true,
+        }).collect::<Vec<_>>();
+        let new_schema = discover_adaptive_schema(&new_metadata, &capabilities).unwrap();
+        let migrated = old_state.migrate_to_schema(&new_schema).unwrap();
+
+        assert_eq!(migrated.variable_keys, new_schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>());
+        assert_eq!(migrated.observations, old_state.observations);
+        assert_eq!(migrated.pair_counts.len(), new_schema.variables.len().pow(2));
+        assert_eq!(migrated.pending_directional_outcomes.len(), 1);
+        assert_eq!(migrated.pending_directional_outcomes[0].feature_values.len(), new_schema.variables.len());
+        assert_eq!(migrated.directional_weight_observations.len(), new_schema.variables.len());
+        assert!(migrated.validate_for_schema(&new_schema).is_ok());
+        assert_eq!(
+            migrated.mature_directional_outcomes(
+                &new_schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS, 101.0,
+            ).unwrap(),
+            1,
+        );
+    }
+
+    #[test]
     fn schema_dimensions_follow_provider_and_instrument_intersection() {
         let (schema, _) = fixture();
         assert_eq!(schema.variables.len(), 3);
