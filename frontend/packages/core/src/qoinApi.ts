@@ -2266,7 +2266,7 @@ export type QoinTradingSessionsResponse = {
 export type StartQoinTradingSessionInput = {
   selected_broker_ids: string[];
   selected_instruments: string[];
-  selected_account_ids: string[];
+  selected_account_ids?: string[];
   scanner_instrument_scope?: "selected_only" | "discover_more";
 };
 
