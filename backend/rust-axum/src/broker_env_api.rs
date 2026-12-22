@@ -53,7 +53,7 @@ pub(super) async fn get_broker_readiness(
         .is_some_and(|id| configured_set.contains(id))).count();
 
     let options = FindOptions::builder().sort(doc!{"updated_at":-1}).limit(100).build();
-    let mut account_filter = doc!{"owner_uid":&owner_uid,"status":"active","account_type":"live"};
+    let mut account_filter = doc!{"owner_uid":&owner_uid,"status":"active","account_type":"live","account_verified":true,"provider_account_healthy":true};
     if let Some(account_id) = query.account_id.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
         account_filter.insert("account_id", account_id);
     }
@@ -91,30 +91,30 @@ pub(super) async fn get_broker_readiness(
             continue;
         }
         let account_id = account.get_str("account_id").unwrap_or_default();
-        let credentials_authorized = if broker_id == "exness" {
-            let connections=s.database.collection::<Document>("broker_connections");
-            match connections.find_one(doc!{
-                "owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
-            },None).await {
-                Ok(Some(_))=>true,
-                Ok(None)=>false,
-                Err(error)=>{
-                    tracing::error!(error=%error,owner_uid=%owner_uid,"owner Exness credential lookup failed during readiness");
-                    account_blockers.push("exness: credential ownership could not be verified".to_string());
-                    continue;
-                }
-            }
-        } else {
-            s.broker_environment.account_authorized(&broker_id,account_id)
-        };
-        if !credentials_authorized {
-            account_blockers.push(format!("{broker_id}: no active credential connection is linked to this Qoin user"));
-            continue;
-        }
-        let adapter = match s.broker_registry.resolve(&broker_id) {
+        let registered_adapter = match s.broker_registry.resolve(&broker_id) {
             Ok(adapter) => adapter,
             Err(_) => {
                 account_blockers.push(format!("{broker_id}: no registered execution adapter"));
+                continue;
+            }
+        };
+        if let Err(error) = registered_adapter.authorize_account(
+            &owner_uid, account_id, &s.broker_environment, &s.database
+        ).await {
+            tracing::warn!(broker_id=%broker_id, account_id, error=%error,
+                "provider adapter rejected account during readiness");
+            account_blockers.push(format!("{broker_id}: provider account authorization failed"));
+            continue;
+        }
+        let adapter = match registered_adapter.account_scoped_adapter(
+            &owner_uid, account_id, &s.database
+        ).await {
+            Ok(Some(adapter)) => adapter,
+            Ok(None) => registered_adapter,
+            Err(error) => {
+                tracing::warn!(broker_id=%broker_id, account_id, error=%error,
+                    "owner-scoped provider adapter unavailable during readiness");
+                account_blockers.push(format!("{broker_id}: owner-scoped provider credentials are unavailable"));
                 continue;
             }
         };
@@ -405,7 +405,8 @@ pub(super) async fn get_broker_quote(
     }
     match s.broker_accounts.find_one(doc! {
         "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-        "account_type":"live","status":"active","trading_enabled":true
+        "account_type":"live","status":"active","account_verified":true,
+        "provider_account_healthy":true,"trading_enabled":true
     }, None).await {
         Ok(Some(_)) => {},
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))),
@@ -414,27 +415,27 @@ pub(super) async fn get_broker_quote(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account could not be verified"})));
         }
     }
-    let credentials_authorized = if broker_id == "exness" {
-        let connections=s.database.collection::<Document>("broker_connections");
-        match connections.find_one(doc!{
-            "owner_uid":&owner_uid,"broker_id":"exness","account_id":account_id,"status":"active"
-        },None).await {
-            Ok(Some(_))=>true,
-            Ok(None)=>false,
-            Err(error)=>{
-                tracing::error!(error=%error,owner_uid=%owner_uid,"owner Exness credential lookup failed before quote access");
-                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Exness credential ownership could not be verified","quote_ready":false})));
-            }
-        }
-    } else {
-        s.broker_environment.account_authorized(&broker_id,account_id)
-    };
-    if !credentials_authorized {
-        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"broker account has no active credential connection for this user","quote_ready":false})));
-    }
-    let adapter = match s.broker_registry.resolve(&broker_id) {
+    let registered_adapter = match s.broker_registry.resolve(&broker_id) {
         Ok(adapter) => adapter,
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":error.to_string()}))),
+    };
+    if let Err(error) = registered_adapter.authorize_account(
+        &owner_uid, account_id, &s.broker_environment, &s.database
+    ).await {
+        tracing::warn!(broker_id=%broker_id, account_id, error=%error,
+            "provider adapter rejected live quote account authorization");
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"broker account authorization failed","quote_ready":false})));
+    }
+    let adapter = match registered_adapter.account_scoped_adapter(
+        &owner_uid, account_id, &s.database
+    ).await {
+        Ok(Some(adapter)) => adapter,
+        Ok(None) => registered_adapter,
+        Err(error) => {
+            tracing::warn!(broker_id=%broker_id, account_id, error=%error,
+                "owner-scoped adapter unavailable before live quote");
+            return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"owner-scoped broker credentials are unavailable","quote_ready":false})));
+        }
     };
     match adapter.latest_quote(&owner_uid, account_id, instrument_id).await {
         Ok(quote) => {
@@ -462,7 +463,7 @@ pub(super) async fn get_broker_quote(
             }
             let symbol_leaf = instrument_id.rsplit(':').next().unwrap_or(instrument_id)
                 .trim().to_ascii_uppercase();
-            let symbol = symbol_leaf.strip_suffix("_EXNESS").unwrap_or(&symbol_leaf).to_owned();
+            let symbol = crate::live_execution::canonical_symbol(instrument_id);
             let bid = match quote.bid.to_string().parse::<f64>() {
                 Ok(value) if value.is_finite() && value > 0.0 => value,
                 _ => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
