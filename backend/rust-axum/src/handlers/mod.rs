@@ -3663,7 +3663,7 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
 /// Append the immutable V2 observation and temporal-relation records associated
 /// with an event. The bounded neighbour query is supported by the raw-event
 /// symbol/time index; deterministic record IDs make this safe to retry.
-#[allow(dead_code)] // Retained for the durable-ledger integration path.
+#[allow(dead_code)] // Step 6 causal edge-label persistence hook; wire only after label availability timestamps are enforced.
 pub(crate) async fn persist_set_ledger_records(
     events: &Collection<Document>,
     ledger: &Collection<Document>,
