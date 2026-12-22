@@ -585,6 +585,7 @@ impl BrokerAdapter for IgBrokerAdapter {
             contract_multiplier: multiplier, tick_size, quantity_step: lot_size,
             minimum_quantity: lot_size, minimum_notional: None,
             price_currency_to_account_rate: conversion, conversion_rate_observed_at_ms: now_ms,
+            derivative_definition: None,
         };
         spec.validate()?;
         Ok(spec)
