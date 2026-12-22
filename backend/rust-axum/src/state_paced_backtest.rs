@@ -2480,22 +2480,61 @@ mod tests {
             market_class,
             venue_id: "test-venue".to_owned(),
             native_symbol: "TEST".to_owned(),
-            underlying_instrument_id: if market_class.is_derivative() { Some("underlying:TEST".to_owned()) } else { None },
+            underlying_instrument_id: if market_class.is_derivative() {
+                Some("underlying:TEST".to_owned())
+            } else {
+                None
+            },
             base_currency: Some("USD".to_owned()),
             quote_currency: "USD".to_owned(),
             settlement_currency: "USD".to_owned(),
             contract_multiplier: rust_decimal::Decimal::new(1, 0),
             tick_size: rust_decimal::Decimal::new(1, 0),
             quantity_step: rust_decimal::Decimal::new(1, 0),
-            expiry_ts_ms: if matches!(market_class, crate::market_instrument::MarketClass::Future | crate::market_instrument::MarketClass::Forward | crate::market_instrument::MarketClass::Option) { Some(1_900_000_000_000) } else { None },
-            strike_price: if market_class == crate::market_instrument::MarketClass::Option { Some(rust_decimal::Decimal::ONE) } else { None },
-            option_right: if market_class == crate::market_instrument::MarketClass::Option { Some(crate::market_instrument::OptionRight::Call) } else { None },
-            settlement_type: if market_class.is_derivative() { Some(crate::market_instrument::SettlementType::Cash) } else { None },
-            exercise_style: if market_class == crate::market_instrument::MarketClass::Option { Some(crate::market_instrument::OptionExerciseStyle::European) } else { None },
-            margin_currency: if market_class.is_derivative() { Some("USD".to_owned()) } else { None },
+            expiry_ts_ms: if matches!(
+                market_class,
+                crate::market_instrument::MarketClass::Future
+                    | crate::market_instrument::MarketClass::Forward
+                    | crate::market_instrument::MarketClass::Option
+            ) {
+                Some(1_900_000_000_000)
+            } else {
+                None
+            },
+            strike_price: if market_class == crate::market_instrument::MarketClass::Option {
+                Some(rust_decimal::Decimal::ONE)
+            } else {
+                None
+            },
+            option_right: if market_class == crate::market_instrument::MarketClass::Option {
+                Some(crate::market_instrument::OptionRight::Call)
+            } else {
+                None
+            },
+            settlement_type: if market_class.is_derivative() {
+                Some(crate::market_instrument::SettlementType::Cash)
+            } else {
+                None
+            },
+            exercise_style: if market_class == crate::market_instrument::MarketClass::Option {
+                Some(crate::market_instrument::OptionExerciseStyle::European)
+            } else {
+                None
+            },
+            margin_currency: if market_class.is_derivative() {
+                Some("USD".to_owned())
+            } else {
+                None
+            },
             inverse: false,
             contract_value: None,
-            funding_interval_ms: if market_class == crate::market_instrument::MarketClass::PerpetualSwap { Some(28_800_000) } else { None },
+            funding_interval_ms: if market_class
+                == crate::market_instrument::MarketClass::PerpetualSwap
+            {
+                Some(28_800_000)
+            } else {
+                None
+            },
             last_trade_ts_ms: None,
             delivery_ts_ms: None,
         }
