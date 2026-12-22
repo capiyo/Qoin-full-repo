@@ -1189,7 +1189,7 @@ fn decision_from_boundary(
             {
                 if let Some(reference_price) = reference_price {
                     relationships.record_directional_decision(
-                        schema, &snapshot, reference_price, ADAPTIVE_WINDOW_DURATION_MS,
+                        schema, &snapshot, &decision, reference_price, ADAPTIVE_WINDOW_DURATION_MS,
                     ).map_err(|error| format!("adaptive backtest decision sample failed: {error}"))?;
                 }
             }
