@@ -131,6 +131,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
             return Err(error);
         }
     };
+    if catalogue.symbols.is_empty() { return Err("provider catalogue returned zero symbols; refusing destructive reconciliation".to_owned()); }
     let collection = db.collection::<Document>("market_instrument_definitions");
     let generation = chrono::Utc::now().timestamp_millis();
     let mut count = 0usize;
@@ -228,6 +229,7 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
     if !response.status().is_success(){return Err(format!("Binance options HTTP {}",response.status()));}
     let payload=response.json::<serde_json::Value>().await.map_err(|e|e.to_string())?;
     let symbols=payload.get("optionSymbols").and_then(|v|v.as_array()).ok_or_else(||"Binance options response missing optionSymbols".to_owned())?;
+    if symbols.is_empty(){return Err("Binance options catalogue returned zero symbols; refusing destructive reconciliation".to_owned());}
     let now=chrono::Utc::now().timestamp_millis();let source="binance_eapi_exchange_info";let provider="binance_options";let mut count=0usize;
     for item in symbols {
         let Some(symbol)=item.get("symbol").and_then(|v|v.as_str()).filter(|v|!v.is_empty()) else {continue;};
@@ -259,6 +261,7 @@ async fn discover_alpaca_stocks(db:&Database, client:&reqwest::Client)->Result<u
         .timeout(Duration::from_secs(20)).send().await.map_err(|e|e.to_string())?;
     if !response.status().is_success(){return Err(format!("Alpaca HTTP {}",response.status()));}
     let assets=response.json::<Vec<AlpacaAsset>>().await.map_err(|e|e.to_string())?;
+    if assets.is_empty(){return Err("Alpaca catalogue returned zero assets; refusing destructive reconciliation".to_owned());}
     let now=chrono::Utc::now().timestamp_millis(); let source="alpaca_assets_v2"; let mut count=0;
     for asset in assets.into_iter().filter(|a|a.status=="active" && a.tradable.unwrap_or(false) && a.class=="us_equity"){
         if asset.symbol.is_empty(){continue;}
@@ -284,6 +287,7 @@ async fn discover_oanda_forex(db:&Database, client:&reqwest::Client)->Result<usi
         .send().await.map_err(|e|e.to_string())?;
     if !response.status().is_success(){return Err(format!("OANDA HTTP {}",response.status()));}
     let catalogue=response.json::<OandaCatalogue>().await.map_err(|e|e.to_string())?;
+    if catalogue.instruments.is_empty(){return Err("OANDA catalogue returned zero instruments; refusing destructive reconciliation".to_owned());}
     let now=chrono::Utc::now().timestamp_millis(); let source="oanda_v3_account_instruments"; let mut count=0;
     for item in catalogue.instruments.into_iter().filter(|i|i.instrument_type=="CURRENCY"){
         if item.name.trim().is_empty(){continue;}
@@ -330,7 +334,7 @@ mod tests {
     #[test]
     fn provider_gates_are_independent_and_bounded() {
         let all = gates();
-        assert_eq!(all.len(), 3);
+        assert_eq!(all.len(), 6);
         assert!(all.values().all(|gate| gate.semaphore.available_permits() == 1));
     }
 }
