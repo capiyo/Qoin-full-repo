@@ -1947,6 +1947,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn provider_conformance_defaults_fail_closed_for_unimplemented_financial_and_inventory_rails() {
+        let adapter = MockAdapter {
+            submit_calls: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            idempotency_supported: false,
+            wide_spread: false,
+        };
+        let database = mongodb::Client::with_uri_str("mongodb://127.0.0.1:27017")
+            .await.expect("local Mongo client construction").database("adapter-contract-tests");
+        let owner = "conformance-owner";
+        let account = "conformance-account";
+
+        assert!(matches!(adapter.discover_accounts(owner, &database).await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.discover_instruments(owner, account).await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.funding_methods(owner, account).await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.initiate_funding(owner, BrokerFundingRequest {
+            account_id: account.into(), amount: d("10"), currency: "USD".into(),
+            method_id: "unimplemented".into(), idempotency_key: "funding-conformance-1".into(),
+        }).await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.funding_status(owner, account, "provider-tx-1").await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.withdrawal_methods(owner, account).await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.initiate_withdrawal(owner, BrokerWithdrawalRequest {
+            account_id: account.into(), amount: d("10"), currency: "USD".into(),
+            method_id: "unimplemented".into(), idempotency_key: "withdrawal-conformance-1".into(),
+        }).await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.withdrawal_status(owner, account, "provider-tx-2").await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.open_positions(owner, account).await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.execution_reports(owner, account, "broker-order-1", 1, 2).await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.find_order_by_client_order_id(owner, account, "client-order-1").await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.modify_position_protection(owner, account, "position-1", None, None, "protection-1").await, Err(ContractError::Unsupported(_))));
+        assert!(matches!(adapter.close_position(owner, account, "position-1", None, "close-1").await, Err(ContractError::Unsupported(_))));
+    }
+
+    #[tokio::test]
     async fn adapter_without_authoritative_client_id_lookup_fails_closed() {
         let adapter = MockAdapter {
             submit_calls: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
