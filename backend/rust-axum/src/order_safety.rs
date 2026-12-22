@@ -403,4 +403,29 @@ mod tests {
             Err(Rejection::InvalidIdentity)
         );
     }
+    #[test]
+    fn testnet_mode_and_short_side_preserve_stop_direction_checks() {
+        let mut order = intent();
+        order.side = Side::Sell;
+        order.stop_price = 60_100.0;
+        let approved = validate_order(
+            TradingMode::Testnet,
+            &RiskPolicy::default(),
+            &LiveApproval::default(),
+            &order,
+        ).unwrap();
+        assert_eq!(approved.side, Side::Sell);
+
+        order.stop_price = 59_900.0;
+        assert_eq!(
+            validate_order(
+                TradingMode::Testnet,
+                &RiskPolicy::default(),
+                &LiveApproval::default(),
+                &order,
+            ),
+            Err(Rejection::InvalidStopDirection),
+        );
+    }
+
 }
