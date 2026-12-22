@@ -1589,6 +1589,43 @@ mod tests {
     }
 
     #[test]
+    fn inverse_derivative_notional_uses_face_value_over_price_in_settlement_currency() {
+        let mut spec = instrument(AssetClass::Derivative, "BTCUSD_PERP", "100", "1");
+        spec.base_currency = Some("BTC".into());
+        spec.quote_currency = "USD".into();
+        spec.settlement_currency = "BTC".into();
+        spec.quantity_unit = QuantityUnit::Contracts;
+        spec.derivative_definition = Some(InstrumentDefinition {
+            instrument_id: spec.instrument_id.clone(),
+            market_class: MarketClass::PerpetualSwap,
+            venue_id: spec.venue_id.clone(),
+            native_symbol: spec.broker_symbol.clone(),
+            underlying_instrument_id: Some("crypto:BTC".into()),
+            base_currency: Some("BTC".into()),
+            quote_currency: "USD".into(),
+            settlement_currency: "BTC".into(),
+            contract_multiplier: d("100"),
+            tick_size: spec.tick_size,
+            quantity_step: spec.quantity_step,
+            expiry_ts_ms: None,
+            strike_price: None,
+            option_right: None,
+            settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+            exercise_style: None,
+            margin_currency: Some("BTC".into()),
+            inverse: true,
+            contract_value: Some(d("100")),
+            funding_interval_ms: Some(28_800_000),
+            last_trade_ts_ms: None,
+            delivery_ts_ms: None,
+        });
+        assert_eq!(
+            spec.notional_in_account_currency(Decimal::ONE, d("10000")).unwrap(),
+            d("0.01")
+        );
+    }
+
+    #[test]
     fn supports_non_usdt_forex_equity_and_crypto_instruments() {
         let cases = [
             (instrument(AssetClass::Forex, "EURUSD", "100000", "0.92"), d("0.01"), d("1.1")),
