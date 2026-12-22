@@ -123,10 +123,8 @@ pub(crate) fn market_profile_for_definition(
     match definition.market_class {
         MarketClass::Forex => Ok(qoin_vector_engine::MarketProfile::Forex),
         MarketClass::Equity | MarketClass::Etf => Ok(qoin_vector_engine::MarketProfile::Stocks),
+        MarketClass::CryptoSpot => Ok(qoin_vector_engine::MarketProfile::CryptoSpot),
         class if class.is_derivative() => Ok(qoin_vector_engine::MarketProfile::Derivatives),
-        MarketClass::CryptoSpot => Err(
-            "Crypto Spot has no registered live adaptive mechanics profile; backtesting is disabled to preserve live decision parity".to_owned()
-        ),
         _ => Err("canonical instrument class has no registered live adaptive mechanics profile".to_owned()),
     }
 }
@@ -956,6 +954,7 @@ fn adaptive_profile_definitions(
         qoin_vector_engine::MarketProfile::Forex => "forex",
         qoin_vector_engine::MarketProfile::Stocks => "stocks",
         qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
+        qoin_vector_engine::MarketProfile::CryptoSpot => "crypto_spot",
     };
     let provider_keys = crate::providers::adaptive_feature_keys(venue_id, market_type);
     // Start with the full cross-market catalogue, then prefer the selected
