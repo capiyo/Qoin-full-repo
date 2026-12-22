@@ -163,7 +163,7 @@ pub(crate) async fn list(
     while let Some(item) = cursor.try_next().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
         items.push(item);
     }
-    Ok(Json(serde_json::json! {"items": items}))
+    Ok(Json(serde_json::json!({"items": items})))
 }
 
 
