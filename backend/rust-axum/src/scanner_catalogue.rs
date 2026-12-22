@@ -265,10 +265,9 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                     decimal_increment(Some(&raw))
                 });
                 if coin_m && inverse_contract_value.is_none() {
-                    // COIN-M contract size is part of the inverse payoff identity.
-                    // Do not guess it when the provider omits the native field.
-                    continue;
-                }
+                    // Keep catalogue discovery, but do not claim adaptive readiness
+                    // without the native inverse contract value.
+                } else {
                 let definition=crate::market_instrument::InstrumentDefinition {
                     instrument_id:instrument_id.clone(),
                     market_class:crate::market_instrument::MarketClass::PerpetualSwap,
@@ -294,6 +293,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                     definition,now,extra).await?;
                 count+=1;
                 continue;
+                }
             }
         }
         let result = collection.update_one(
