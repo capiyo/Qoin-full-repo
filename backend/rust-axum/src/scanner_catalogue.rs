@@ -105,6 +105,32 @@ async fn finish_shared_provider_gate(db:&Database,provider:&str,owner:&str,resul
     }
 }
 
+/// Serialize provider quote traffic within this API process and apply a small
+/// provider-specific request spacing. Catalogue refreshes share the same gate.
+pub(crate) async fn acquire_quote_permit(
+    provider:&str,
+)->Result<tokio::sync::OwnedSemaphorePermit,String>{
+    let gate_id=match provider{
+        "alpaca"=>"alpaca_stocks","oanda"=>"oanda_forex",other=>other,
+    };
+    let gate=gates().get(gate_id).ok_or_else(||format!("provider quote gate is not registered: {provider}"))?;
+    let permit=gate.semaphore.clone().acquire_owned().await.map_err(|error|error.to_string())?;
+    let interval_ms=match gate_id{
+        "binance_spot"|"binance_usdm"|"binance_coinm"=>100_i64,
+        "alpaca_stocks"|"oanda_forex"=>200_i64,
+        _=>500_i64,
+    };
+    let wait_ms={
+        let mut state=gate.state.lock().await;
+        let now=chrono::Utc::now().timestamp_millis();
+        let wait=interval_ms.saturating_sub(now.saturating_sub(state.last_request_ms));
+        state.last_request_ms=now.saturating_add(wait);
+        wait
+    };
+    if wait_ms>0{tokio::time::sleep(Duration::from_millis(wait_ms as u64)).await;}
+    Ok(permit)
+}
+
 fn endpoint(provider: &str) -> Option<&'static str> {
     match provider {
         "binance_spot" => Some("https://api.binance.com/api/v3/exchangeInfo"),
