@@ -14,28 +14,72 @@ pub mod exness;
 pub mod binance_spot;
 pub mod binance_coinm;
 
-/// Query the selected provider adapter for the feature contract it can actually
-/// emit. Instrument schemas are built from this response at runtime; the market
-/// profile only supplies labels and research priors.
+/// Runtime capability contract exposed by a concrete provider adapter.
+/// The adapter owns the feature list; market profiles cannot manufacture data
+/// capabilities. This registry is deliberately limited to implemented adapters.
+#[derive(Clone, Copy)]
+struct AdaptiveCapabilityRegistration {
+    provider_id: &'static str,
+    market_types: &'static [&'static str],
+    feature_keys: fn() -> &'static [&'static str],
+}
+
+static ADAPTIVE_CAPABILITY_REGISTRY: &[AdaptiveCapabilityRegistration] = &[
+    AdaptiveCapabilityRegistration {
+        provider_id: "exness",
+        market_types: &["forex"],
+        feature_keys: exness::adaptive_feature_keys,
+    },
+    AdaptiveCapabilityRegistration {
+        provider_id: "alpaca",
+        market_types: &["stocks"],
+        feature_keys: alpaca::adaptive_feature_keys,
+    },
+    AdaptiveCapabilityRegistration {
+        provider_id: "binance_usdm",
+        market_types: &["derivatives"],
+        feature_keys: binance_usdm::adaptive_feature_keys,
+    },
+    AdaptiveCapabilityRegistration {
+        provider_id: "binance_coinm",
+        market_types: &["derivatives"],
+        feature_keys: binance_coinm::adaptive_feature_keys,
+    },
+    AdaptiveCapabilityRegistration {
+        provider_id: "binance_spot",
+        market_types: &["crypto"],
+        feature_keys: binance_spot::adaptive_feature_keys,
+    },
+];
+
+/// Discover capabilities by asking the registered adapter at request time.
+/// Provider and market identifiers are normalized, and an unsupported adapter
+/// returns an empty contract rather than inheriting another market's features.
 pub fn adaptive_feature_keys(provider_id: &str, market_type: &str) -> &'static [&'static str] {
-    match (provider_id, market_type) {
-        ("exness", "forex") => exness::adaptive_feature_keys(),
-        ("alpaca", "stocks") => alpaca::adaptive_feature_keys(),
-        ("binance_usdm", "derivatives") => binance_usdm::adaptive_feature_keys(),
-        ("binance_coinm", "derivatives") => binance_coinm::adaptive_feature_keys(),
-        ("binance_spot", "crypto_spot") => binance_spot::adaptive_feature_keys(),
-        // Synthetic fixtures are explicitly isolated from provider-backed execution.
-        ("synthetic_fixture", _) | ("fixture", _) | ("test-venue", _) => &[
-            "order_flow_imbalance", "liquidity_spread", "realized_volatility",
-            "rate_differential", "macro_divergence", "session_momentum",
-            "currency_risk_pressure", "equity_order_flow", "market_depth_liquidity",
-            "earnings_revisions", "valuation_pressure", "sector_relative_strength",
-            "institutional_short_flow", "open_interest_change", "funding_pressure",
-            "liquidation_pressure", "options_implied_volatility", "put_call_pressure",
-            "futures_basis_carry", "derivative_order_flow",
-        ],
-        _ => &[],
-    }
+    let provider_id = provider_id.trim();
+    let market_type = market_type.trim();
+    ADAPTIVE_CAPABILITY_REGISTRY
+        .iter()
+        .find(|registration| {
+            registration.provider_id.eq_ignore_ascii_case(provider_id)
+                && registration.market_types.iter().any(|supported| {
+                    supported.eq_ignore_ascii_case(market_type)
+                })
+        })
+        .map(|registration| (registration.feature_keys)())
+        .unwrap_or_else(|| match (provider_id.to_ascii_lowercase().as_str(), market_type.to_ascii_lowercase().as_str()) {
+            // Synthetic fixtures are explicitly isolated from provider-backed execution.
+            ("synthetic_fixture", _) | ("fixture", _) | ("test-venue", _) => &[
+                "order_flow_imbalance", "liquidity_spread", "realized_volatility",
+                "rate_differential", "macro_divergence", "session_momentum",
+                "currency_risk_pressure", "equity_order_flow", "market_depth_liquidity",
+                "earnings_revisions", "valuation_pressure", "sector_relative_strength",
+                "institutional_short_flow", "open_interest_change", "funding_pressure",
+                "liquidation_pressure", "options_implied_volatility", "put_call_pressure",
+                "futures_basis_carry", "derivative_order_flow",
+            ],
+            _ => &[],
+        })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
