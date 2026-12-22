@@ -1921,7 +1921,11 @@ mod tests {
         let capabilities = shared.iter().map(|definition| ProviderVariableCapability {
             key: definition.key.clone(),
             label: definition.label.clone(),
-            source: definition.source.clone(),
+            source: if definition.key == "rate_spread" {
+                "new_adapter:rate_spread".into()
+            } else {
+                definition.source.clone()
+            },
             prior_directional_weight: definition.prior_directional_weight,
             enabled: true,
         }).collect::<Vec<_>>();
@@ -1933,6 +1937,12 @@ mod tests {
         assert_eq!(migrated.pair_counts.len(), new_schema.variables.len().pow(2));
         assert_eq!(migrated.pending_directional_outcomes.len(), 1);
         assert_eq!(migrated.pending_directional_outcomes[0].feature_values.len(), new_schema.variables.len());
+        let flow_index = new_schema.variables.iter().position(|item| item.key == "order_flow").unwrap();
+        let spread_index = new_schema.variables.iter().position(|item| item.key == "rate_spread").unwrap();
+        assert!(migrated.pending_directional_outcomes[0].feature_values[flow_index].is_some());
+        assert_eq!(migrated.pending_directional_outcomes[0].feature_values[spread_index], None);
+        assert!(migrated.pair_counts[flow_index * new_schema.variables.len() + flow_index] > 0);
+        assert_eq!(migrated.pair_counts[spread_index * new_schema.variables.len() + spread_index], 0);
         assert_eq!(migrated.directional_weight_observations.len(), new_schema.variables.len());
         assert!(migrated.validate_for_schema(&new_schema).is_ok());
         assert_eq!(
