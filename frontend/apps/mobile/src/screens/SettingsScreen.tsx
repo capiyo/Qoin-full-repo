@@ -113,7 +113,6 @@ export function SettingsScreen() {
       const result = await startQoinTradingSession({
         selected_broker_ids: preferences.selected_broker_ids,
         selected_instruments: preferences.selected_instruments,
-        selected_account_ids: preferences.selected_account_ids ?? [],
         scanner_instrument_scope: preferences.scanner_instrument_scope,
       });
       setSessionMessage(result.message);
