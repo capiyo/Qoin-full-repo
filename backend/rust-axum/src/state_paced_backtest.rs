@@ -3143,6 +3143,35 @@ mod tests {
             result.run.aggregate_metrics["adaptive_engine"]["live_weight"],
             0.8
         );
+
+        // Deliberately make the legacy ring incapable of satisfying its
+        // seven-force warm-up gate. Provider-backed replay must still emit
+        // its own adaptive decisions and never return "insufficient_state".
+        let mut constrained_events = synthetic_fixture_events("EURUSD", "exness", 300_000, 30, 30);
+        for event in &mut constrained_events {
+            event.ts_ms += BASE_TS_MS;
+        }
+        let mut constrained_source =
+            HistoricalWindowSource::new(constrained_events, BacktestDataMode::Proxy).unwrap();
+        constrained_source.metadata.instrument_id = Some("fx:EURUSD".to_owned());
+        constrained_source.metadata.market_profile =
+            Some(qoin_vector_engine::MarketProfile::Forex);
+        let mut constrained_config = StatePacedConfig::default();
+        constrained_config.ring_capacity = 1;
+        constrained_config.min_valid_windows = 100;
+        let constrained = run_state_paced_backtest(
+            &mut constrained_source,
+            &constrained_config,
+            &EngineConfig::default(),
+            DEFAULT_MODEL_VERSION,
+        )
+        .await
+        .unwrap();
+        assert!(constrained.decisions.iter().all(|decision| {
+            decision.adaptive_mechanics.is_some()
+                && decision.reason.as_deref() != Some("insufficient_state")
+                && decision.valid_windows <= 1
+        }));
     }
 
     #[tokio::test]
