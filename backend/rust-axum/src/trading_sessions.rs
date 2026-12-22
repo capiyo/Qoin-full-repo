@@ -119,6 +119,13 @@ pub(crate) async fn start(
         }
         account_pairs.push(doc! { "broker_id": broker_id, "account_id": account_id });
     }
+    for key in &accounts {
+        let (broker_id, account_id) = key.split_once(':').ok_or(StatusCode::BAD_REQUEST)?;
+        let selected_for_live = crate::broker_account_management::account_is_selected_for_purpose(
+            &state.database, &uid, "live_trading", broker_id, account_id,
+        ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if !selected_for_live { return Err(StatusCode::FORBIDDEN); }
+    }
     let account_filter = doc! {
         "owner_uid": &uid,
         "$or": account_pairs,
