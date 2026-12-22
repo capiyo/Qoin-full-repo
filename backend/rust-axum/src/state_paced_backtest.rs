@@ -958,7 +958,17 @@ fn adaptive_profile_definitions(
         qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
     };
     let provider_keys = crate::providers::adaptive_feature_keys(venue_id, market_type);
-    let catalogue = qoin_vector_engine::all_market_variables();
+    // Start with the full cross-market catalogue, then prefer the selected
+    // market profile's metadata for shared keys so priors are never borrowed
+    // from another asset class merely because it sorted first in the union.
+    let mut catalogue_by_key = qoin_vector_engine::all_market_variables()
+        .into_iter()
+        .map(|definition| (definition.key, definition))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for definition in qoin_vector_engine::profile_variables(profile) {
+        catalogue_by_key.insert(definition.key, *definition);
+    }
+    let catalogue = catalogue_by_key.into_values().collect::<Vec<_>>();
     let unknown_keys = provider_keys.iter()
         .filter(|key| !catalogue.iter().any(|definition| definition.key == key.as_str()))
         .cloned()
@@ -2965,6 +2975,14 @@ mod tests {
         .unwrap();
         assert_eq!(forex.variables.len(), 3);
         assert_eq!(stocks.variables.len(), 1);
+        let stock_volatility_prior = qoin_vector_engine::profile_variables(
+            qoin_vector_engine::MarketProfile::Stocks,
+        ).iter().find(|item| item.key == "realized_volatility").unwrap().directional_weight;
+        assert_eq!(
+            stocks.variables.iter().find(|item| item.key == "realized_volatility")
+                .unwrap().prior_directional_weight,
+            stock_volatility_prior,
+        );
         assert_eq!(derivatives.variables.len(), 3);
         // The test adapter advertises the entire cross-market factor catalogue;
         // discovery must preserve that provider-defined 20-dimensional contract
