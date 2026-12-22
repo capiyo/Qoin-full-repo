@@ -1694,8 +1694,8 @@ pub(crate) async fn run(){
     broker_withdrawals::initialize(&state).await.expect("broker withdrawal indexes must be ready");
     payments::spawn_reconciliation_worker(state.clone());
     let app=Router::new().route("/health",get(health))
-        .route("/trading/sessions", get(crate::trading_sessions::list).post(crate::trading_sessions::start))
-        .route("/trading/sessions/command", post(crate::trading_sessions::command))
+        .route("/internal/trading/sessions", get(crate::trading_sessions::list).post(crate::trading_sessions::start))
+        .route("/internal/trading/sessions/command", post(crate::trading_sessions::command))
         .route("/auth/request-code",post(qoin_auth::request_code))
         .route("/auth/verify-code",post(qoin_auth::verify_code))
         .route("/auth/me",get(qoin_auth::me))
