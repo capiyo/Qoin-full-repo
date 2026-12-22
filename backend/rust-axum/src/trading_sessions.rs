@@ -316,6 +316,50 @@ pub(crate) async fn command(
             }
         }
     }
+    if command == "resume" {
+        let owner_controls: mongodb::Collection<Document> = state.database.collection("owner_trading_controls");
+        if owner_controls.find_one(doc! { "owner_uid": &uid, "enabled": false }, None).await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.is_some() {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let brokers = existing.get_array("selected_broker_ids").map_err(|_| StatusCode::CONFLICT)?
+            .iter().filter_map(|value| value.as_str().map(|v| v.to_owned())).collect::<Vec<_>>();
+        let instruments = existing.get_array("selected_instruments").map_err(|_| StatusCode::CONFLICT)?
+            .iter().filter_map(|value| value.as_str().map(|v| v.to_owned())).collect::<Vec<_>>();
+        let account_keys = existing.get_array("selected_account_ids").map_err(|_| StatusCode::CONFLICT)?
+            .iter().filter_map(|value| value.as_str().map(|v| v.to_owned())).collect::<Vec<_>>();
+        let mut account_pairs = Vec::new();
+        for key in &account_keys {
+            let (broker_id, account_id) = key.split_once(':').ok_or(StatusCode::CONFLICT)?;
+            let selected = crate::broker_account_management::account_is_selected_for_purpose(
+                &state.database, &uid, "live_trading", broker_id, account_id,
+            ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if !selected { return Err(StatusCode::FORBIDDEN); }
+            account_pairs.push(doc! { "broker_id": broker_id, "account_id": account_id });
+        }
+        let healthy_accounts = state.broker_accounts.count_documents(doc! {
+            "owner_uid": &uid,
+            "broker_id": { "$in": brokers },
+            "$or": account_pairs,
+            "account_type": "live",
+            "status": "active",
+            "account_verified": true,
+            "provider_account_healthy": true,
+            "trading_enabled": true
+        }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if healthy_accounts != account_keys.len() as u64 || instruments.is_empty() {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let preferences: mongodb::Collection<Document> = state.database.collection("trading_preferences");
+        let saved = preferences.find_one(doc! { "owner_uid": &uid, "scanner_enabled": true }, None).await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::CONFLICT)?;
+        let configured_instruments = saved.get_array("selected_instruments").map_err(|_| StatusCode::CONFLICT)?;
+        let mut saved_symbols = configured_instruments.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect::<Vec<_>>();
+        let mut session_symbols = instruments;
+        saved_symbols.sort();
+        session_symbols.sort();
+        if saved_symbols != session_symbols { return Err(StatusCode::CONFLICT); }
+    }
     if command == "emergency_stop" {
         let owner_controls: mongodb::Collection<Document> = state.database.collection("owner_trading_controls");
         owner_controls.update_one(
@@ -330,6 +374,7 @@ pub(crate) async fn command(
             "$set": {
                 "desired_state": desired,
                 "execution_enabled": enabled,
+                "execution_mode": if enabled { "live" } else { "disabled" },
                 "status": status,
                 "updated_at_ms": now,
                 "last_command": &command,
