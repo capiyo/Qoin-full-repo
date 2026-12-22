@@ -274,7 +274,7 @@ async fn ingest_alpaca_snapshot(
         let now=chrono::Utc::now().timestamp_millis();
         if ts>0 && ts<=now && now.saturating_sub(ts)<=max_market_event_age_ms()
             && price.is_finite() && price>0.0 && size.is_finite() && size>0.0 {
-            let event_id=format!("global_scan_alpaca_trade:{symbol}:{trade_id}");
+            let event_id=format!("global_scan_alpaca_00_trade:{symbol}:{trade_id}");
             let event=crate::MarketEvent{
                 event_id:event_id.clone(),venue:venue.to_owned(),symbol:symbol.to_owned(),
                 event_type:"trade".to_owned(),ts_ms:ts,price:Some(price),size:Some(size),side:trade_side,
@@ -305,7 +305,7 @@ async fn ingest_alpaca_snapshot(
         return Err("Alpaca quote is stale or invalid".to_owned());
     }
     let midpoint=bid+(ask-bid)/2.0;
-    let event_id=format!("global_scan_alpaca_quote:{symbol}:{ts}:{bid}:{ask}");
+    let event_id=format!("global_scan_alpaca_30_quote:{symbol}:{ts}:{bid}:{ask}");
     let event=crate::MarketEvent{
         event_id:event_id.clone(),venue:venue.to_owned(),symbol:symbol.to_owned(),
         event_type:"book".to_owned(),ts_ms:ts,price:Some(midpoint),size:None,side:None,
@@ -380,7 +380,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
             && price.is_some_and(|value|value.is_finite() && value>0.0)
             && size.is_some_and(|value|value.is_finite() && value>0.0) {
             events.push(crate::MarketEvent{
-                event_id:format!("global_scan_trade:{provider}:{symbol}:{trade_id}"),
+                event_id:format!("global_scan_00_trade:{provider}:{symbol}:{trade_id}"),
                 venue:venue.clone(),symbol:symbol.to_owned(),event_type:"trade".to_owned(),
                 ts_ms:timestamp,price,size,side:Some(if buyer_is_maker{"sell"}else{"buy"}.to_owned()),
                 bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,
@@ -408,7 +408,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
                         && now.saturating_sub(timestamp)<=max_market_event_age_ms()
                         && mark.is_some_and(|value|value.is_finite() && value>0.0) {
                         events.push(crate::MarketEvent{
-                            event_id:format!("global_scan_mark_funding:{provider}:{symbol}:{timestamp}"),
+                            event_id:format!("global_scan_10_mark_funding:{provider}:{symbol}:{timestamp}"),
                             venue:venue.clone(),symbol:symbol.to_owned(),event_type:"mark_price".to_owned(),
                             ts_ms:timestamp,price:mark,size:None,side:None,bid:None,ask:None,
                             bid_size:None,ask_size:None,
@@ -429,7 +429,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
                         && now.saturating_sub(timestamp)<=max_market_event_age_ms()
                         && interest.is_some_and(|value|value.is_finite() && value>0.0) {
                         events.push(crate::MarketEvent{
-                            event_id:format!("global_scan_open_interest:{provider}:{symbol}:{timestamp}"),
+                            event_id:format!("global_scan_20_open_interest:{provider}:{symbol}:{timestamp}"),
                             venue:venue.clone(),symbol:symbol.to_owned(),event_type:"open_interest".to_owned(),
                             ts_ms:timestamp,price:None,size:None,side:None,bid:None,ask:None,
                             bid_size:None,ask_size:None,funding_rate:None,open_interest:interest,
@@ -449,7 +449,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         if bid.is_finite() && ask.is_finite() && bid>0.0 && ask>=bid {
             let midpoint=bid+(ask-bid)/2.0;
             events.push(crate::MarketEvent{
-                event_id:format!("global_scan_book:{provider}:{symbol}:{now}"),
+                event_id:format!("global_scan_30_book:{provider}:{symbol}:{now}"),
                 venue,symbol:symbol.to_owned(),event_type:"book".to_owned(),ts_ms:now,
                 price:Some(midpoint),size:None,side:None,bid:Some(bid),ask:Some(ask),
                 bid_size:bid_size.filter(|value|value.is_finite() && *value>=0.0),
