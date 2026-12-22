@@ -333,7 +333,8 @@ export function SettingsScreen() {
             <Text style={styles.label}>{label}</Text>
             {accounts.filter(account => account.status === "active" && account.account_verified === true
               && account.provider_account_healthy === true
-              && (purpose !== "live_trading" || (account.account_type === "live" && account.trading_enabled)))
+              && (purpose === "backtest_data" || account.account_type === "live")
+              && (purpose !== "live_trading" || account.trading_enabled))
               .map(account => {
                 const key = account.broker_id + ":" + account.account_id;
                 return <View key={key} style={styles.row}>
