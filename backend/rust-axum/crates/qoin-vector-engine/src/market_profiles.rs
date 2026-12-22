@@ -783,7 +783,7 @@ mod tests {
         ).unwrap();
         assert_eq!(result.attention.len(),2);
         assert!(result.attention.iter().all(|row|row.len()==2));
-        assert_eq!(result.feature_names,vec!["order_flow_imbalance","realized_volatility"]);
+        assert_eq!(result.feature_names,vec!["order_flow_imbalance".to_owned(),"realized_volatility".to_owned()]);
     }
 
     #[test]
