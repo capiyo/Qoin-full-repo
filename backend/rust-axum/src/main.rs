@@ -37,6 +37,7 @@ mod algorithm_entitlements;
 mod edge_strategy;
 mod backtest;
 #[allow(dead_code, unused_imports)] // Provider-neutral simulation primitives are retained until every backtest job uses the contract model.
+mod backtest_execution;
 mod backtest_validation;
 mod backtest_diagnostics;
 mod backtest_replay_api;
