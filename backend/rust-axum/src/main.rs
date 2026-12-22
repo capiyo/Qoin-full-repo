@@ -118,6 +118,7 @@ mod handlers;
 mod live_execution;
 mod routes;
 mod scanner_worker;
+mod trading_sessions;
 pub(crate) use models::*;
 
 #[tokio::main]
