@@ -974,8 +974,22 @@ mod provider_execution_tests {
         spec.quote_currency="USD".into();
         spec.settlement_currency="BTC".into();
         spec.quantity_unit=QuantityUnit::Contracts;
-        spec.contract_multiplier=Decimal::from(100);
+        spec.contract_multiplier=Decimal::ONE;
         spec.tick_size=Decimal::ONE;
+        spec.derivative_definition=Some(crate::market_instrument::InstrumentDefinition {
+            instrument_id: spec.instrument_id.clone(),
+            market_class: crate::market_instrument::MarketClass::PerpetualSwap,
+            venue_id: "binance_coinm".into(), native_symbol: "BTCUSD_PERP".into(),
+            underlying_instrument_id: Some("crypto:BTC".into()),
+            base_currency: Some("BTC".into()), quote_currency: "USD".into(),
+            settlement_currency: "BTC".into(), contract_multiplier: Decimal::ONE,
+            tick_size: Decimal::ONE, quantity_step: Decimal::ONE, expiry_ts_ms: None,
+            strike_price: None, option_right: None,
+            settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+            exercise_style: None, margin_currency: Some("BTC".into()), inverse: true,
+            contract_value: Some(Decimal::from(100)), funding_interval_ms: Some(28_800_000),
+            last_trade_ts_ms: None, delivery_ts_ms: None,
+        });
         let mut model=assumptions(Decimal::ZERO);
         model.contract_model=ExecutionContractModel::Inverse;
         model.account_currency="BTC".into();
