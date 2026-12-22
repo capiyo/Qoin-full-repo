@@ -2242,6 +2242,30 @@ pub(crate) async fn submit_live_order_for_owner(
             })));
         }
     };
+    let live_purpose_selected = match crate::broker_account_management::account_is_selected_for_purpose(
+        &s.database, &owner_uid, "live_trading", &broker_id, &submission.order.account_id,
+    ).await {
+        Ok(true) => true,
+        Ok(false) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"broker account is not selected for the live_trading purpose",
+            "dispatch_started":false
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
+                account_id=%submission.order.account_id,
+                "live-trading purpose selection could not be verified");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"live-trading account purpose selection could not be verified; order rejected",
+                "dispatch_started":false
+            })));
+        }
+    };
+    if !live_purpose_selected {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"live-trading account purpose selection is required",
+            "dispatch_started":false
+        })));
+    }
     let adapter = match s.broker_registry.resolve(&broker_id) {
         Ok(adapter) => adapter,
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
