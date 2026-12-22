@@ -193,6 +193,8 @@ Existing relevant modules include:
 - broker_credentials.rs and broker_oauth.rs: encrypted credential/OAuth flows.
 - broker_funding.rs: records manual-required funding intents; it does not move money.
 - broker_withdrawals.rs: records owner-scoped manual-required withdrawal intents; it does not move money or credit the wallet.
+- broker_funding.rs and broker_withdrawals.rs: expose owner-scoped, verified-account financial-method discovery through the registered adapter; method metadata is validated for unique IDs, currency and amount bounds. This is discovery only, not settlement.
+- Drogon and frontend/packages/core expose matching funding/withdrawal method routes; the connected-account screen can inspect provider-reported rails without assuming wallet settlement.
 - payments.rs: Funspot wallet/payment operations and payment reconciliation.
 - handlers/mod.rs, scanner_worker.rs and live_execution.rs: account inventory, scanner and execution lifecycle.
 - execution_lifecycle.rs and execution_accounting.rs: normalized order lifecycle and execution accounting.
