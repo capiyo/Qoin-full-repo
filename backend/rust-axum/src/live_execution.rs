@@ -1038,7 +1038,7 @@ pub(crate) async fn modify_live_order(
     {
         return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"valid broker account, order, idempotency key and at least one positive entry/protection price are required"}))).into_response();
     }
-    match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,"account_type":"live","status":"active"},None).await {
+    match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,"account_type":"live","status":"active","account_verified":true},None).await {
         Ok(Some(_))=>{},
         Ok(None)=>return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
         Err(error)=>{tracing::error!(error=%error,"live order modification account lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();}
@@ -1134,7 +1134,7 @@ pub(crate) async fn cancel_live_order(
     }
     match state.broker_accounts.find_one(doc! {
         "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-        "account_type":"live","status":"active"
+        "account_type":"live","status":"active","account_verified":true
     },None).await {
         Ok(Some(_)) => {},
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
