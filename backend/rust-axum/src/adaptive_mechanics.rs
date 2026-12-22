@@ -701,9 +701,18 @@ impl AdaptiveRelationshipState {
         schema: &AdaptiveVariableSchema,
         bytes: &[u8],
     ) -> Result<Self, String> {
-        let state: Self = serde_json::from_slice(bytes)
+        let mut state: Self = serde_json::from_slice(bytes)
             .map_err(|error| format!("adaptive learner checkpoint decode failed: {error}"))?;
         let n = schema.variables.len();
+        // Backward-compatible migration for checkpoints written before
+        // outcome-trained coefficients were introduced.
+        if state.directional_weights.is_empty() && n > 0 {
+            state.directional_weights = schema.variables.iter()
+                .map(|definition| definition.prior_directional_weight).collect();
+        }
+        if state.directional_weight_observations.is_empty() && n > 0 {
+            state.directional_weight_observations = vec![0; n];
+        }
         let keys = schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>();
         let calibration = &state.temporal_calibration;
         let calibration_counts = calibration.timely_decisions
@@ -1472,6 +1481,39 @@ mod tests {
         }).collect::<Vec<_>>();
         let other_schema = discover_adaptive_schema(&other_metadata,&capabilities).unwrap();
         assert!(AdaptiveRelationshipState::restore_checkpoint(&other_schema,&bytes).is_err());
+    }
+
+    #[test]
+    fn directional_weights_train_only_after_forward_outcome_is_observable() {
+        let (schema, mut snapshot) = fixture();
+        for item in &mut snapshot.variables {
+            if item.value.is_some() { item.quality = 1.0; }
+        }
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let initial = learner.directional_weights[0];
+        learner.record_directional_decision(&schema, &snapshot, 100.0, ADAPTIVE_WINDOW_DURATION_MS).unwrap();
+        assert_eq!(learner.mature_directional_outcomes(
+            &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS - 1, 101.0,
+        ).unwrap(), 0);
+        assert_eq!(learner.directional_weights[0], initial);
+        assert_eq!(learner.mature_directional_outcomes(
+            &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS, 101.0,
+        ).unwrap(), 1);
+        assert!(learner.directional_weights[0] > initial);
+        assert_eq!(learner.directional_weight_observations[0], 1);
+        assert!(learner.pending_directional_outcomes.is_empty());
+        let bytes = learner.serialize_checkpoint().unwrap();
+        let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &bytes).unwrap();
+        assert_eq!(restored.directional_weights, learner.directional_weights);
+    }
+
+    #[test]
+    fn directional_outcome_training_rejects_duplicate_decision_and_future_labels() {
+        let (schema, snapshot) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.record_directional_decision(&schema, &snapshot, 100.0, ADAPTIVE_WINDOW_DURATION_MS).unwrap();
+        assert!(learner.record_directional_decision(&schema, &snapshot, 100.0, ADAPTIVE_WINDOW_DURATION_MS).is_err());
+        assert!(learner.mature_directional_outcomes(&schema, snapshot.event_time_cutoff_ms - 1, 101.0).is_err());
     }
 
     #[test]
