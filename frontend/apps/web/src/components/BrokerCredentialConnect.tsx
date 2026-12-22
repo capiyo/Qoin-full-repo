@@ -59,7 +59,8 @@ export default function BrokerCredentialConnect({ onConnected, compact = false, 
       setProviders(result.providers);
       const first = result.providers[0];
       setProviderId(current => initialProviderId || current || first?.provider_id || "");
-      const preferred = result.providers.find(provider => provider.provider_id === initialProviderId) || first;\n      if ((!providerId || initialProviderId) && preferred?.environments.length) setValues({ environment: preferred.environments[0] });
+      const preferred = result.providers.find(provider => provider.provider_id === initialProviderId) || first;
+      if ((!providerId || initialProviderId) && preferred?.environments.length) setValues({ environment: preferred.environments[0] });
     }).catch(reason => {
       if (active) setError(reason instanceof Error ? reason.message : "Provider credential catalogue is unavailable.");
     });
@@ -233,31 +234,24 @@ export default function BrokerCredentialConnect({ onConnected, compact = false, 
 
   return <section className="qoin-exness-connect qoin-provider-credential-connect">
     <div className="qoin-exness-connect-heading">
-      <div><strong>Connect broker account</strong><small>Choose a provider and enter credentials. Fields are supplied by the provider catalogue.</small></div>
-      <button type="button" className="qoin-live-review-button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
-        {expanded ? "Close" : "Connect broker"}
-      </button>
+      <div><strong>{compact ? (selected?.display_name || selected?.provider_id || "Broker") + " account" : "Connect broker account"}</strong><small>{compact ? "Enter the credentials requested by this provider." : "Choose a provider and enter credentials. Fields are supplied by the provider catalogue."}</small></div>
+      {!compact ? <button type="button" className="qoin-live-review-button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>{expanded ? "Close" : "Connect broker"}</button> : null}
     </div>
     {success ? <p className="qoin-exness-connect-success" role="status">{success}</p> : null}
-    <div className="qoin-exness-connect-security">
-      <button type="button" disabled={busy} onClick={() => void refreshDiscovery()}>
-        {busy ? "Checking providers…" : "Refresh linked account inventory"}
-      </button>
+    {!compact ? <div className="qoin-exness-connect-security">
+      <button type="button" disabled={busy} onClick={() => void refreshDiscovery()}>{busy ? "Checking providers…" : "Refresh linked account inventory"}</button>
       {discoveryNotice ? <small role="status">{discoveryNotice}</small> : null}
       {discovered.map(account => <div key={account.broker_id + ":" + account.account_id}>
         <span>{account.broker_id} · {account.display_name || account.account_id} · {account.environment}</span>
         <small>{account.account_currency || "Currency not supplied"} · linked account; verification required</small>
         <button type="button" disabled={busy} onClick={() => void verify(account.broker_id, account.account_id)}>Verify account</button>
       </div>)}
-    </div>
-    <div className="qoin-exness-connect-security">
+    </div> : null}
+    {!compact ? <div className="qoin-exness-connect-security">
       <strong>Purpose-specific account selection</strong>
       <small>Each purpose has its own account set. Live trading accepts only verified, healthy live accounts with trading enabled. Backtest data selection never authorizes live orders.</small>
       {([
-        ["live_trading", "Live trading"],
-        ["backtest_data", "Backtest data"],
-        ["funding", "Funding"],
-        ["withdrawal", "Withdrawals"],
+        ["live_trading", "Live trading"], ["backtest_data", "Backtest data"], ["funding", "Funding"], ["withdrawal", "Withdrawals"],
       ] as const).map(([purpose, label]) => <div key={purpose}>
         <strong>{label}</strong>
         {brokerAccounts.filter(account => account.status === "active" && account.account_verified && account.provider_account_healthy
@@ -265,18 +259,15 @@ export default function BrokerCredentialConnect({ onConnected, compact = false, 
           && (purpose !== "live_trading" || account.trading_enabled)).map(account => {
           const key = account.broker_id + ":" + account.account_id;
           return <label key={key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <input type="checkbox" checked={purposeSelections[purpose].includes(key)}
-              disabled={busy}
+            <input type="checkbox" checked={purposeSelections[purpose].includes(key)} disabled={busy}
               onChange={event => togglePurposeAccount(purpose, key, event.target.checked)} />
             <span>{account.broker_id} · {account.account_name || account.account_id} · {account.account_type}</span>
           </label>;
         })}
-        <button type="button" disabled={busy} onClick={() => void savePurposeSelection(purpose)}>
-          Save {label.toLowerCase()} accounts
-        </button>
+        <button type="button" disabled={busy} onClick={() => void savePurposeSelection(purpose)}>Save {label.toLowerCase()} accounts</button>
       </div>)}
-    </div>
-    {connections.length ? <div className="qoin-exness-connect-security">
+    </div> : null}
+    {!compact && connections.length ? <div className="qoin-exness-connect-security">
       <strong>Connected accounts</strong>
       {connections.map(connection => {
         const key = connection.broker_id + ":" + connection.account_id;
@@ -302,7 +293,7 @@ export default function BrokerCredentialConnect({ onConnected, compact = false, 
     </div> : null}
     {expanded ? <form onSubmit={event => void submit(event)} className="qoin-exness-connect-form">
       <p className="qoin-exness-connect-security">Credentials are encrypted in this browser before upload. Qoin stores only the encrypted envelope. Never paste broker secrets into chat.</p>
-      <label>Provider
+      {!compact ? <label>Provider
         <select value={providerId} onChange={event => {
           const next = providers.find(provider => provider.provider_id === event.target.value);
           setProviderId(event.target.value);
@@ -311,21 +302,16 @@ export default function BrokerCredentialConnect({ onConnected, compact = false, 
         }}>
           {providers.map(provider => <option key={provider.provider_id} value={provider.provider_id}>{provider.display_name}</option>)}
         </select>
-      </label>
+      </label> : null}
       {selected?.environments.length ? <label>Trading environment
         <select value={values.environment || selected.environments[0]} onChange={event => update("environment", event.target.value)}>
           {selected.environments.map(environment => <option key={environment} value={environment}>{environment.toUpperCase()}</option>)}
         </select>
       </label> : null}
       {selected?.fields.map(field => <label key={field.key}>{field.label}
-        <input
-          type={field.input_type}
-          autoComplete={field.secret ? "new-password" : "off"}
-          value={values[field.key] || ""}
-          onChange={event => update(field.key, event.target.value)}
-          required={field.required}
-          maxLength={field.key === "private_signing_key" ? 8192 : 4096}
-        />
+        <input type={field.input_type} autoComplete={field.secret ? "new-password" : "off"}
+          value={values[field.key] || ""} onChange={event => update(field.key, event.target.value)}
+          required={field.required} maxLength={field.key === "private_signing_key" ? 8192 : 4096} />
       </label>)}
       {error ? <p className="qoin-live-error" role="alert">{error}</p> : null}
       <button type="submit" disabled={busy || !selected || selected.fields.some(field => field.required && !values[field.key]?.trim())}>
