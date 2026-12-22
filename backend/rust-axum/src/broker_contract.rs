@@ -214,6 +214,47 @@ impl InstrumentSpec {
         Ok(notional)
     }
 
+    /// Maximum loss at a protective stop, denominated in the account currency.
+    /// Inverse contracts settle PnL in the margin coin and therefore use the
+    /// reciprocal-price payoff rather than linear price-distance notional.
+    pub fn loss_at_stop_in_account_currency(
+        &self,
+        quantity: Decimal,
+        entry_price: Decimal,
+        stop_price: Decimal,
+    ) -> Result<Decimal, ContractError> {
+        self.validate()?;
+        if quantity <= Decimal::ZERO || entry_price <= Decimal::ZERO || stop_price <= Decimal::ZERO {
+            return Err(ContractError::InvalidOrder("quantity, entry and stop prices must be positive".into()));
+        }
+        let native_loss = if let Some(terms) = self.derivative_definition.as_ref().filter(|terms| terms.inverse) {
+            let face_value = terms.contract_value.ok_or_else(|| ContractError::InvalidInstrument(
+                "inverse derivative is missing contract face value".into()
+            ))?;
+            let inverse_entry = Decimal::ONE.checked_div(entry_price)
+                .ok_or_else(|| ContractError::InvalidOrder("inverse entry-price division failed".into()))?;
+            let inverse_stop = Decimal::ONE.checked_div(stop_price)
+                .ok_or_else(|| ContractError::InvalidOrder("inverse stop-price division failed".into()))?;
+            let reciprocal_distance = if inverse_entry >= inverse_stop {
+                inverse_entry.checked_sub(inverse_stop)
+            } else {
+                inverse_stop.checked_sub(inverse_entry)
+            }.ok_or_else(|| ContractError::InvalidOrder("inverse stop-distance arithmetic overflow".into()))?;
+            quantity.checked_mul(face_value).and_then(|value| value.checked_mul(reciprocal_distance))
+                .ok_or_else(|| ContractError::InvalidOrder("inverse stop-loss arithmetic overflow".into()))?
+        } else {
+            let distance = if entry_price >= stop_price {
+                entry_price.checked_sub(stop_price)
+            } else {
+                stop_price.checked_sub(entry_price)
+            }.ok_or_else(|| ContractError::InvalidOrder("stop-distance arithmetic overflow".into()))?;
+            quantity.checked_mul(self.contract_multiplier).and_then(|value| value.checked_mul(distance))
+                .ok_or_else(|| ContractError::InvalidOrder("stop-loss arithmetic overflow".into()))?
+        };
+        native_loss.checked_mul(self.price_currency_to_account_rate)
+            .ok_or_else(|| ContractError::InvalidOrder("stop-loss account conversion overflow".into()))
+    }
+
     pub fn validate_price(&self, price: Decimal) -> Result<(), ContractError> {
         self.validate()?;
         if price <= Decimal::ZERO {
@@ -843,10 +884,15 @@ pub fn validate_portfolio_order(
     }
 
     if let Some(minimum) = instrument.minimum_notional {
-        let quote_notional = order.quantity
-            .checked_mul(instrument.contract_multiplier)
-            .and_then(|value| value.checked_mul(execution_price))
-            .ok_or_else(|| ContractError::InvalidOrder("minimum-notional calculation overflow".into()))?;
+        let quote_notional = if let Some(terms) = instrument.derivative_definition.as_ref().filter(|terms| terms.inverse) {
+            let face_value = terms.contract_value.ok_or_else(|| ContractError::InvalidInstrument(
+                "inverse derivative is missing contract face value".into()
+            ))?;
+            order.quantity.checked_mul(face_value)
+        } else {
+            order.quantity.checked_mul(instrument.contract_multiplier)
+                .and_then(|value| value.checked_mul(execution_price))
+        }.ok_or_else(|| ContractError::InvalidOrder("minimum-notional calculation overflow".into()))?;
         if quote_notional < minimum {
             return Err(ContractError::InvalidOrder("order is below instrument minimum notional".into()));
         }
@@ -875,12 +921,7 @@ pub fn validate_portfolio_order(
         if !valid {
             return Err(ContractError::InvalidOrder("protective stop is invalid for order direction".into()));
         }
-        let distance = if execution_price >= stop {
-            execution_price.checked_sub(stop)
-        } else {
-            stop.checked_sub(execution_price)
-        }.ok_or_else(|| ContractError::InvalidOrder("stop-distance arithmetic overflow".into()))?;
-        let loss = instrument.notional_in_account_currency(order.quantity, distance)?;
+        let loss = instrument.loss_at_stop_in_account_currency(order.quantity, execution_price, stop)?;
         let risk_cap = account.equity.checked_mul(policy.max_risk_fraction)
             .ok_or_else(|| ContractError::InvalidOrder("maximum-risk budget arithmetic overflow".into()))?;
         if loss > risk_cap {
