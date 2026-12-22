@@ -1002,7 +1002,12 @@ pub(crate) fn adaptive_profile_window(
     }
 
     let schema = adaptive_schema_for_profile(profile, instrument_id, venue_id, &event.symbol)?;
-    let adaptive_snapshot = adaptive_snapshot_from_market_snapshot(snapshot.clone())?;
+    let mut adaptive_snapshot = adaptive_snapshot_from_market_snapshot(snapshot.clone())?;
+    // The canonical rolling state can contain fields beyond the active
+    // provider contract. Ignore undeclared observations rather than widening
+    // the schema from incidental payload data.
+    adaptive_snapshot.variables.retain(|observation| schema.variables.iter()
+        .any(|definition| definition.key == observation.key));
     if adaptive_snapshot.instrument_id != schema.instrument_id
         || adaptive_snapshot.venue_id != schema.venue_id
         || adaptive_snapshot.variables.iter().any(|observation| {
@@ -1075,7 +1080,9 @@ fn decision_from_boundary(
                 &event.venue,
             )
             .map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
-            let snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
+            let mut snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
+            snapshot.variables.retain(|observation| schema.variables.iter()
+                .any(|definition| definition.key == observation.key));
             // Backtest owns an isolated learner. Mature only after the historical
             // stream has advanced beyond the sample horizon and an actual price exists.
             if let Some(label_price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
