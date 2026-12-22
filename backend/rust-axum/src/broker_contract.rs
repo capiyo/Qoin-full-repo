@@ -1795,6 +1795,9 @@ mod tests {
         let now = 10_100;
         let mut spec = instrument_at(AssetClass::Derivative, "ESM27", "50", "1", 10_000);
         spec.quantity_unit = QuantityUnit::Contracts;
+        spec.quote_currency = "USD".into();
+        spec.settlement_currency = "USD".into();
+        spec.base_currency = None;
         let mut definition = InstrumentDefinition {
             instrument_id: spec.instrument_id.clone(),
             market_class: MarketClass::Future,
