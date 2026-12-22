@@ -1006,8 +1006,9 @@ pub(crate) fn adaptive_profile_window(
     // The canonical rolling state can contain fields beyond the active
     // provider contract. Ignore undeclared observations rather than widening
     // the schema from incidental payload data.
-    adaptive_snapshot.variables.retain(|observation| schema.variables.iter()
-        .any(|definition| definition.key == observation.key));
+    adaptive_snapshot.variables.retain(|observation| {
+        schema.variables.iter().any(|definition| definition.key == observation.key)
+    });
     if adaptive_snapshot.instrument_id != schema.instrument_id
         || adaptive_snapshot.venue_id != schema.venue_id
         || adaptive_snapshot.variables.iter().any(|observation| {
@@ -1081,18 +1082,26 @@ fn decision_from_boundary(
             )
             .map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
             let mut snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
-            snapshot.variables.retain(|observation| schema.variables.iter()
-                .any(|definition| definition.key == observation.key));
+            snapshot.variables.retain(|observation| {
+                schema.variables.iter().any(|definition| definition.key == observation.key)
+            });
             // Backtest owns an isolated learner. Mature only after the historical
             // stream has advanced beyond the sample horizon and an actual price exists.
-            let label_price = event.price.or_else(|| rolling_state.last_price.filter(|price| {
-                price.is_finite() && *price > 0.0
-                    && rolling_state.last_price_ts_ms.is_some_and(|timestamp|
-                        timestamp <= event.ts_ms && event.ts_ms.saturating_sub(timestamp) <= 30_000)
-            }));
+            let label_price = event.price.or_else(|| {
+                rolling_state.last_price.filter(|price| {
+                    price.is_finite() && *price > 0.0
+                        && rolling_state.last_price_ts_ms.is_some_and(|timestamp| {
+                            timestamp <= event.ts_ms
+                                && event.ts_ms.saturating_sub(timestamp) <= 30_000
+                        })
+                })
+            });
             if let Some(label_price) = label_price {
-                relationships.mature_directional_outcomes(schema, event.ts_ms, label_price)
-                    .map_err(|error| format!("adaptive backtest directional label failed: {error}"))?;
+                relationships
+                    .mature_directional_outcomes(schema, event.ts_ms, label_price)
+                    .map_err(|error| {
+                        format!("adaptive backtest directional label failed: {error}")
+                    })?;
             }
             if relationships.first_window_start_ms.is_none() {
                 relationships.first_window_start_ms = Some(started_at_ms);
@@ -1178,11 +1187,15 @@ fn decision_from_boundary(
             }
             // Queue the exact decision vector for a later forward-return label.
             // The label is not applied until a future historical event reaches its horizon.
-            let reference_price = event.price.or_else(|| rolling_state.last_price.filter(|price| {
-                price.is_finite() && *price > 0.0
-                    && rolling_state.last_price_ts_ms.is_some_and(|timestamp|
-                        timestamp <= event.ts_ms && event.ts_ms.saturating_sub(timestamp) <= 30_000)
-            }));
+            let reference_price = event.price.or_else(|| {
+                rolling_state.last_price.filter(|price| {
+                    price.is_finite() && *price > 0.0
+                        && rolling_state.last_price_ts_ms.is_some_and(|timestamp| {
+                            timestamp <= event.ts_ms
+                                && event.ts_ms.saturating_sub(timestamp) <= 30_000
+                        })
+                })
+            });
             if decision.evidence_readiness.ready
                 && snapshot.spread_bps.is_some()
                 && snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
@@ -1190,9 +1203,13 @@ fn decision_from_boundary(
                 if let Some(reference_price) = reference_price {
                     let label_horizon_ms = ADAPTIVE_WINDOW_DURATION_MS
                         .saturating_mul(decision.temporal.decision_horizon_windows.clamp(1, 288) as i64);
-                    relationships.record_directional_decision(
-                        schema, &snapshot, &decision, reference_price, label_horizon_ms,
-                    ).map_err(|error| format!("adaptive backtest decision sample failed: {error}"))?;
+                    relationships
+                        .record_directional_decision(
+                            schema, &snapshot, &decision, reference_price, label_horizon_ms,
+                        )
+                        .map_err(|error| {
+                            format!("adaptive backtest decision sample failed: {error}")
+                        })?;
                 }
             }
             // Decision first, observation second: a window can never train its own signal.
