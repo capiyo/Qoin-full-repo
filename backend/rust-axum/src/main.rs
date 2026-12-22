@@ -39,6 +39,7 @@ mod edge_strategy;
 mod backtest;
 #[allow(dead_code, unused_imports)] // Provider-neutral simulation primitives are retained until every backtest job uses the contract model.
 mod backtest_execution;
+#[allow(dead_code)] // Retained legacy validation implementation; its retired HTTP surface is intentionally unregistered.
 mod backtest_validation;
 mod backtest_diagnostics;
 mod backtest_replay_api;
