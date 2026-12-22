@@ -118,3 +118,21 @@ Source changes on the current implementation line:
 - `frontend/apps/web/src/App.tsx`: web Settings exposes independent account selection for market data, backtest data, funding, withdrawals and portfolio reporting; live trading retains its existing dedicated selection controls. Empty live-trading selection can now be saved to explicitly clear that purpose.
 
 These are fail-closed correctness improvements, not proof that persistent provider-conformance evidence collection, all financial provider integrations, or full Step 6 directional edge-label replay are complete. The code changes require successful CI and account-backed integration verification before production claims.
+
+
+## Edge-linked directional outcome persistence — implementation update
+
+The adaptive learner's pending directional labels now carry the originating `edge_id` and decision action in addition to decision timestamp, label horizon, reference price, round-trip spread cost and the exact attended feature vector. New records require a non-empty edge identity; older checkpoint records deserialize with an absent identity and are explicitly persisted as `matured_legacy_unlinked` rather than being misrepresented as edge-linked.
+
+When a forward price reaches a pending label's horizon, the live path:
+
+1. snapshots all due pending labels before training;
+2. matures the learner using the causal observation and existing net-return rule;
+3. writes one deterministic `adaptive_directional_outcomes` record per decision, protected by the unique `decision_id` index created at startup;
+4. reads the record back and rejects conflicting replay evidence;
+5. attaches the same label fields to the exact originating `adaptive_edge_observations` record, requiring exactly one matched edge observation;
+6. only then proceeds to persist the updated learner checkpoint.
+
+The historical state-paced backtest passes the same originating edge identity into the same learner method, preserving decision/label identity across live and replay. Persistence of live labels is independently durable in MongoDB; historical replay remains isolated to its backtest state/result.
+
+Source: `adaptive_mechanics.rs::PendingDirectionalOutcome` and `record_directional_decision`; `handlers/mod.rs` causal maturation and Mongo outcome write/read-back; `routes/mod.rs` unique outcome index; `state_paced_backtest.rs` replay call. The exact master Actions result remains the verification authority; this entry does not claim those workflows passed.
