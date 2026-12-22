@@ -9079,8 +9079,8 @@ pub(crate) async fn start_scanner(
     }
     let scope = saved_preferences.get_str("scanner_instrument_scope").unwrap_or("selected_only");
     let selected_account_ids = saved_preferences.get_array("selected_account_ids").ok().cloned();
-    if selected_account_ids.as_ref().is_some_and(|ids| ids.is_empty()) {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Select at least one connected broker account, or remove the account filter to use all selected broker accounts."})));
+    if selected_account_ids.as_ref().is_none_or(|ids| ids.is_empty()) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Select at least one verified, healthy live broker account before starting the scanner. Broad account discovery is disabled."})));
     }
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
@@ -9314,6 +9314,9 @@ fn validate_trading_preferences(input: &TradingPreferencesInput) -> Result<(), &
     if !matches!(input.scanner_instrument_scope.as_str(), "selected_only" | "discover_more") {
         return Err("scanner_instrument_scope must be selected_only or discover_more.");
     }
+    if input.selected_account_ids.is_none() {
+        return Err("Select at least one verified live broker account for scanner execution.");
+    }
     if input.selected_account_ids.as_ref().is_some_and(|ids| {
         let mut unique = HashSet::new();
         ids.is_empty() || ids.len() > 50 || ids.iter().any(|id| {
@@ -9375,7 +9378,14 @@ pub(crate) async fn put_trading_preferences(
     let mut authorized_brokers = Vec::new();
     let mut authorized_accounts: Vec<(String, String)> = Vec::new();
     let mut broker_cursor = match s.broker_accounts.find(
-        doc!{"owner_uid":&owner_uid,"status":"active","trading_enabled":true},
+        doc!{
+            "owner_uid":&owner_uid,
+            "status":"active",
+            "account_type":"live",
+            "account_verified":true,
+            "provider_account_healthy":true,
+            "trading_enabled":true
+        },
         Some(FindOptions::builder().limit(250).build())
     ).await {
         Ok(cursor) => cursor,
@@ -9480,13 +9490,20 @@ mod trading_preferences_validation_tests {
             phase_durations_minutes: vec![10, 20, 30],
             scanner_enabled: true,
             scanner_instrument_scope: "selected_only".into(),
-            selected_account_ids: None,
+            selected_account_ids: Some(vec!["oanda:account-123".into()]),
         }
     }
 
     #[test]
     fn accepts_multiple_phases_and_instruments() {
         assert!(validate_trading_preferences(&valid()).is_ok());
+    }
+
+    #[test]
+    fn rejects_missing_explicit_live_account_selection() {
+        let mut input = valid();
+        input.selected_account_ids = None;
+        assert!(validate_trading_preferences(&input).is_err());
     }
 
     #[test]
