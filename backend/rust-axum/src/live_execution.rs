@@ -1741,23 +1741,17 @@ pub(crate) async fn dispatch_state_paced_order(
     }
     let broker_id = submission.broker_id.trim().to_ascii_lowercase();
     let account_id = submission.order.account_id.trim();
-    let mapped_account_filter = match broker_id.as_str() {
-        "binance_usdm" => doc! {
-            "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-            "account_type":{"$in":["live","testnet"]},"status":"active","trading_enabled":true
-        },
-        "alpaca" => doc! {
-            "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-            "account_type":{"$in":["live","paper"]},"status":"active","trading_enabled":true
-        },
-        "exness" => doc! {
-            "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-            "account_type":{"$in":["live","demo"]},"status":"active","trading_enabled":true
-        },
-        _ => doc! {
-            "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-            "account_type":"live","status":"active","trading_enabled":true
-        }
+    // Only explicitly live accounts may cross the live-money dispatch boundary.
+    // Testnet, paper and demo environments remain separate simulation environments.
+    let mapped_account_filter = doc! {
+        "owner_uid":&owner_uid,
+        "broker_id":&broker_id,
+        "account_id":account_id,
+        "account_type":"live",
+        "status":"active",
+        "account_verified":true,
+        "provider_account_healthy":true,
+        "trading_enabled":true
     };
     match state.broker_accounts.find_one(mapped_account_filter, None).await {
         Ok(Some(_)) => {},
