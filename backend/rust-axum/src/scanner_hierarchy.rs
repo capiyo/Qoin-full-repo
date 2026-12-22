@@ -487,7 +487,15 @@ async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner
         Ok(Some(value))=>Some(value),
         Ok(None)=>None,
         Err(error)=>{tracing::debug!(scanner_id=%id,%error,"global provider snapshot unavailable; retaining last validated event");None}
-    };
+    }.or_else(||{
+        // Raw market_events are intentionally not retained by the shared engine.
+        // Reuse the scanner's last accepted provider observation until its
+        // own freshness limit expires, including duplicate quote responses.
+        let event_id=child.get_str("last_event_id").ok()?.to_owned();
+        let timestamp=child.get_i64("last_event_ts_ms").ok()?;
+        let price=child.get_f64("last_event_price").ok();
+        if event_id.is_empty() || timestamp<=0 {None} else {Some((event_id,timestamp,price))}
+    });
     let event=if provider_event.is_none() {
         db.collection::<Document>("market_events").find_one(
             doc!{"venue":venue,"symbol":symbol},
@@ -520,7 +528,7 @@ async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner
             "lifecycle":"RUNNING","lease_expires_at_ms":{"$gt":current}},
         doc!{"$set":{
             "last_scan_at_ms":current,"last_event_id":event_id,"last_event_ts_ms":event_ts,
-            "last_event_age_ms":if event_ts>0 {event_age_ms} else {-1_i64},
+            "last_event_price":event_price,"last_event_age_ms":if event_ts>0 {event_age_ms} else {-1_i64},
             "last_event_price_valid":event_price_valid,"market_data_fresh":market_data_fresh,
             "latest_signal_ts_ms":signal_ts,"latest_signal_decision":decision,
             "latest_signal_snapshot":signal.unwrap_or_else(||doc!{}),
