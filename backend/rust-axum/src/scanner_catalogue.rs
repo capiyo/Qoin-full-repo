@@ -333,6 +333,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                 "venue_id":provider,"venue":provider,"native_symbol":&item.symbol,"symbol":&item.symbol,
                 "base_currency":&item.base_asset,"quote_currency":&item.quote_asset,
                 "tick_size":tick,"quantity_step":step,
+                "adaptive_mechanics_status":"canonical_contract_metadata_incomplete",
                 "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
                 "delivery_date_ms":item.delivery_date,"catalogue_status":"TRADING",
                 "catalogue_source":"provider_native_exchange_info","catalogue_seen_at_ms":now,
@@ -386,6 +387,7 @@ async fn persist_canonical_instrument(
     fields.insert("broker_id",provider);
     fields.insert("display_name",name);
     fields.insert("catalogue_status","TRADING");
+    fields.insert("adaptive_mechanics_status","canonical_definition_validated");
     fields.insert("catalogue_source",source);
     fields.insert("catalogue_seen_at_ms",now);
     for (key,value) in extra { fields.insert(key,value); }
