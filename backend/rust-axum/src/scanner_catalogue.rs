@@ -523,7 +523,8 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
         let side=item.get("side").and_then(|v|v.as_str()).unwrap_or("UNKNOWN");
         let id=format!("{}:{}",provider,symbol);
         let mut extra=doc!{"underlying":underlying,"quote_currency":quote,"expiry_ts_ms":expiry,
-            "option_right":side,"catalogue_status":"TRADING"};
+            "option_right":side,"catalogue_status":"TRADING",
+            "adaptive_mechanics_status":"option_contract_and_quote_feature_pipeline_incomplete"};
         if let Some(value)=strike {extra.insert("strike_price",value);}
         if let Some(value)=item.get("unit").and_then(|v|v.as_f64()).filter(|v|v.is_finite()) {extra.insert("contract_unit",value);}
         persist_provider_instrument(db,provider,source,&id,symbol,symbol,"options","binance_options",now,extra).await?;
