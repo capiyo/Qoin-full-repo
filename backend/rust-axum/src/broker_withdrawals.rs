@@ -3,7 +3,7 @@
 //! This module records a withdrawal request only. It never calls a provider,
 //! debits a broker account, or credits the Funspot wallet. Settlement must be
 //! implemented by a verified provider rail and reconciled before wallet credit.
-use axum::{extract::State, http::{HeaderMap, StatusCode}, Json};
+use axum::{extract::{Path, State}, http::{HeaderMap, StatusCode}, Json};
 use mongodb::{bson::{doc, DateTime, Document}, options::IndexOptions};
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -164,4 +164,51 @@ pub(crate) async fn list(
         items.push(item);
     }
     Ok(Json(serde_json::json! {"items": items}))
+}
+
+
+/// Return withdrawal rails exposed by the exact owner-linked, verified provider account.
+/// A provider method is not evidence of wallet settlement or permission to credit a wallet.
+pub(crate) async fn methods(
+    State(state): State<AppState>,
+    Path((raw_broker_id, raw_account_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let uid = owner(&state, &headers).await?;
+    let broker_id = raw_broker_id.trim().to_ascii_lowercase();
+    let account_id = raw_account_id.trim();
+    if !valid_id(&broker_id) || !valid_id(account_id) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let linked = state.broker_accounts.find_one(doc! {
+        "owner_uid": &uid, "broker_id": &broker_id, "account_id": account_id,
+        "status": "active", "account_verified": true, "provider_account_healthy": true
+    }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::FORBIDDEN)?;
+    let owners = state.broker_accounts.count_documents(doc! {
+        "broker_id": &broker_id, "account_id": account_id, "status": "active"
+    }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if owners != 1 { return Err(StatusCode::FORBIDDEN); }
+
+    let registered = state.broker_registry.resolve(&broker_id)
+        .map_err(|_| StatusCode::NOT_IMPLEMENTED)?;
+    registered.authorize_account(&uid, account_id, &state.broker_environment, &state.database)
+        .await.map_err(|_| StatusCode::FORBIDDEN)?;
+    let adapter = registered.account_scoped_adapter(&uid, account_id, &state.database)
+        .await.map_err(|_| StatusCode::FORBIDDEN)?
+        .unwrap_or(registered);
+    let methods = adapter.withdrawal_methods(&uid, account_id).await
+        .map_err(|error| match error {
+            crate::broker_contract::ContractError::Unsupported(_) => StatusCode::NOT_IMPLEMENTED,
+            crate::broker_contract::ContractError::InvalidAccount(_) => StatusCode::FORBIDDEN,
+            _ => StatusCode::BAD_GATEWAY,
+        })?;
+    Ok(Json(serde_json::json!({
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "account_currency": linked.get_str("base_currency").ok(),
+        "methods": methods,
+        "wallet_settlement_supported": false,
+        "message": "Available provider methods do not imply Funspot wallet settlement; wallet credit requires independently verified settlement and reconciliation."
+    })))
 }
