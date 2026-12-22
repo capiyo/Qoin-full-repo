@@ -7,7 +7,6 @@ use super::*;
 use qoin_market_space::MarketVector;
 use qoin_set_theoretic_attention::{adaptive::ADAPTIVE_SCHEMA_VERSION, AdaptiveConfig, AdaptiveDecision, AdaptiveError, AdaptiveModelState};
 
-#[cfg(test)]
 fn adaptive_replay_sort() -> Document {
     doc! {
         "event_time_cutoff_ms": 1,
@@ -16,7 +15,6 @@ fn adaptive_replay_sort() -> Document {
     }
 }
 
-#[cfg(test)]
 fn adaptive_snapshot_event_id(venue: &str, symbol: &str, vector_id: &str, revision: u64) -> String {
     format!("adaptive:{venue}:{symbol}:{vector_id}:r{revision}")
 }
@@ -65,7 +63,6 @@ fn adaptive_config() -> Result<AdaptiveConfig, String> {
     Ok(config)
 }
 
-#[cfg(test)]
 async fn attach_matured_labels(
     events: &Collection<Document>,
     state: &mut AdaptiveModelState,
@@ -116,7 +113,6 @@ async fn attach_matured_labels(
     Ok(())
 }
 
-#[cfg(test)]
 async fn replay_vectors_after_snapshot(
     vectors: &Collection<Document>,
     events: &Collection<Document>,
@@ -169,10 +165,38 @@ async fn replay_vectors_after_snapshot(
 }
 
 
+async fn latest_resumable_state(
+    ledger: &Collection<Document>,
+    vector: &MarketVector,
+) -> Result<Option<AdaptiveModelState>, String> {
+    let filter = doc! {
+        "record_type": "adaptive_model_snapshot",
+        "venue": &vector.venue,
+        "symbol": &vector.symbol,
+    };
+    let options = FindOneOptions::builder()
+        .sort(doc! { "recorded_at_ms": -1, "snapshot_revision": -1 })
+        .build();
+    let Some(mut document) = ledger.find_one(filter, Some(options)).await
+        .map_err(|error| format!("adaptive snapshot lookup failed: {error}"))?
+    else {
+        return Ok(None);
+    };
+    document.remove("_id");
+    document.remove("stored_at");
+    let state = mongodb::bson::from_document::<AdaptiveModelState>(document)
+        .map_err(|error| format!("adaptive snapshot is invalid: {error}"))?;
+    if state.venue != vector.venue || state.symbol != vector.symbol
+        || !state.can_resume(vector.available_at_ms)
+    {
+        return Ok(None);
+    }
+    Ok(Some(state))
+}
+
 /// Update the existing V2 learner entirely in memory. The caller stores this
 /// exact AdaptiveModelState inside the active session checkpoint; no append-only
 /// snapshot or vector/event collection is written.
-#[cfg(test)]
 pub(super) fn update_adaptive_state_memory(
     cached_state: &mut Option<AdaptiveModelState>,
     vector: &MarketVector,
