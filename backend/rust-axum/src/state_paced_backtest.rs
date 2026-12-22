@@ -3569,5 +3569,11 @@ mod provider_adaptive_schema_tests {
         ).expect("Binance USD-M exposes trade, funding and open-interest features");
         assert_eq!(derivatives.variables.iter().map(|item|item.key.as_str()).collect::<Vec<_>>(),
             vec!["derivative_order_flow","funding_pressure","open_interest_change"]);
+
+        let crypto=adaptive_schema_for_profile(
+            MarketProfile::CryptoSpot,"binance_spot:BTCUSDT","binance_spot","BTCUSDT",
+        ).expect("Binance Spot exposes signed trade flow and realized volatility");
+        assert_eq!(crypto.variables.iter().map(|item|item.key.as_str()).collect::<Vec<_>>(),
+            vec!["order_flow_imbalance","realized_volatility"]);
     }
 }
