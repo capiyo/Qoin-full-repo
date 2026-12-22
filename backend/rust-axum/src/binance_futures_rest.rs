@@ -22,6 +22,7 @@ pub(crate) enum BinanceFuturesMarket {
     CoinM,
 }
 
+#[cfg(test)]
 impl BinanceFuturesMarket {
     fn broker_id(self) -> &'static str {
         match self {
