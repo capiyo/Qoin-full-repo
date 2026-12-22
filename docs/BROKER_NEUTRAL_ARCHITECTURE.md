@@ -201,14 +201,14 @@ Existing relevant modules include:
 - routes/mod.rs and backend/cpp-drogon/main.cc: Axum routes and gateway proxies.
 
 Known incomplete integration at this checkpoint:
-1. Live scanner selection now requires an explicit exact broker:account pair. Saving and dispatch both revalidate owner mapping, live environment, verification, provider health and trading permission. Purpose-specific funding/withdrawal selection and a separate non-broker backtest simulation profile still need end-to-end client integration.
+1. Purpose-specific account selections are now persisted independently for live_trading, backtest_data, funding and withdrawal. The Axum API, Drogon proxy, shared API, web account manager and mobile Settings expose these selections. Live scanner startup consumes only live_trading; final order dispatch rechecks it and selection changes fence the scanner. Funding/withdrawal intents and method discovery require their respective selected live account. Account-scoped historical replay requires backtest_data selection and revalidates account health before each replay dispatch. End-to-end production validation remains pending.
 2. Generic credential handling still contains legacy Exness-named compatibility paths; provider-specific behavior must be isolated without breaking stored credentials.
-3. Funding intents are manual-required; there is no verified generic wallet-to-broker settlement rail. Do not mark automatic funding ready until a supported provider/payment integration is implemented and reconciled.
-4. A manual-required withdrawal-intent lifecycle now exists, but automatic provider withdrawal, settlement verification and exactly-once wallet credit are not implemented.
-5. Provider descriptors outnumber executable, live-ready adapters. Never expose descriptor-only providers as connected/live-ready.
-6. Existing adapter contract covers execution and position methods unevenly; each advertised capability needs conformance evidence.
-7. Gateway and web/mobile/desktop account-management flows need parity and end-to-end verification.
-8. CI must pass for the account-verification, capability-discovery, credential-vault and withdrawal-intent commits before those changes are treated as validated.
+3. Funding intents remain manual-required; no provider adapter currently implements verified provider-native funding submission/status and reconciled wallet settlement. Do not mark automatic funding ready until a supported official integration exists.
+4. Withdrawal intents remain manual-required; no provider adapter currently implements verified provider-native withdrawal submission/status and exactly-once wallet credit after independent settlement reconciliation.
+5. Provider descriptors outnumber executable, live-ready adapters. Descriptor-only providers must remain explicitly unsupported and must not be presented as connected/live-ready.
+6. Adapter support remains uneven: IG and cTrader execution methods are fail-closed, Binance Spot is historical-only, and individual live adapters still have unsupported operations (including provider-specific order cancellation/protection constraints). Each advertised capability needs sandbox conformance evidence.
+7. Web and mobile account-selection controls are integrated through shared APIs; desktop uses the shared application/gateway path. Full web/mobile/desktop lifecycle, funding and withdrawal end-to-end parity still needs integration and production smoke evidence.
+8. The latest account-selection and backtest-purpose changes are committed to master, but CI, MongoDB integration, provider conformance and production smoke runs must complete successfully before treating them as validated.
 
 ## 8. Definition of done
 
