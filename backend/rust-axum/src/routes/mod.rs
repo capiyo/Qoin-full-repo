@@ -68,6 +68,13 @@ async fn ingest_broker_account_quote_into_engine(
         strike_price: None,
         option_right: None,
         settlement_type: None,
+        exercise_style: None,
+        margin_currency: None,
+        inverse: false,
+        contract_value: None,
+        funding_interval_ms: None,
+        last_trade_ts_ms: None,
+        delivery_ts_ms: None,
     };
     if definition.validate().is_err() { return false; }
 
