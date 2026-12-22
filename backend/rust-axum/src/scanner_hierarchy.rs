@@ -78,6 +78,21 @@ async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
 async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)> {
     let scanners = db.collection::<Document>("global_market_scanners");
     let now = chrono::Utc::now().timestamp_millis();
+    let active_brokers = crate::scanner_catalogue::active_broker_ids(db).await
+        .map_err(|error| mongodb::error::Error::custom(error))?;
+    // Stop provider scanners when their last eligible Qoin account is disconnected.
+    let inactive_filter = if active_brokers.is_empty() {
+        doc! { "node_type":"instrument_scanner", "desired_state":"running" }
+    } else {
+        doc! { "node_type":"instrument_scanner", "desired_state":"running",
+            "provider_id": { "$nin": active_brokers.iter().cloned().collect::<Vec<_>>() } }
+    };
+    scanners.update_many(inactive_filter, doc! { "$set": {
+        "desired_state":"stopped", "lifecycle":"STOPPED",
+        "lease_owner":mongodb::bson::Bson::Null,
+        "worker_assignment":mongodb::bson::Bson::Null,
+        "lease_expires_at_ms":0_i64, "stopped_reason":"no_active_verified_broker_account"
+    }}, None).await?;
     scanners.update_one(doc!{"scanner_id":ROOT_ID}, doc!{"$setOnInsert":{
         "scanner_id":ROOT_ID,"parent_scanner_id":mongodb::bson::Bson::Null,
         "node_type":"global_supervisor","market_category":"all","lifecycle":"DISCOVERING",
@@ -96,7 +111,12 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
     // This is the same canonical registry populated by validated provider ingestion.
     // No static symbol list is used and unavailable catalogues are not represented as coverage.
     let definitions = db.collection::<Document>("market_instrument_definitions");
-    let mut cursor = definitions.find(doc!{"instrument_id":{"$type":"string"}},None).await?;
+    if active_brokers.is_empty() { return Ok((0, 0)); }
+    let active_ids = active_brokers.iter().cloned().collect::<Vec<_>>();
+    let mut cursor = definitions.find(doc!{
+        "instrument_id":{"$type":"string"},
+        "$or":[{"provider_id":{"$in":active_ids.clone()}},{"broker_id":{"$in":active_ids.clone()}}]
+    },None).await?;
     let mut created = 0u64;
     let mut seen = 0u64;
     use futures_util::TryStreamExt;
@@ -116,7 +136,8 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
         let symbol = definition.get_str("native_symbol").or_else(|_|definition.get_str("symbol")).unwrap_or("");
         if symbol.trim().is_empty() || venue.trim().is_empty() { continue; }
         let manager = MarketManager::from_definition(&definition);
-        let provider = definition.get_str("provider_id").or_else(|_|definition.get_str("broker_id")).unwrap_or("canonical");
+        let provider = definition.get_str("provider_id").or_else(|_|definition.get_str("broker_id")).unwrap_or("canonical").to_ascii_lowercase();
+        if !active_brokers.contains(&provider) { continue; }
         let dedupe = format!("{provider}|{instrument}|{CONFIG_VERSION}");
         let child_id = format!("global-{}",hex::encode(sha2::Sha256::digest(dedupe.as_bytes())));
         let parent_id = format!("qoin-market-manager-{}",manager.key());
@@ -133,6 +154,12 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
             "config_version":CONFIG_VERSION
         }},UpdateOptions::builder().upsert(true).build()).await?;
         if result.upserted_id.is_some(){created+=1;}
+        // Reconnecting a stopped broker reactivates its scanner nodes.
+        scanners.update_one(doc!{"dedupe_key":&dedupe,"node_type":"instrument_scanner","lifecycle":"STOPPED"},
+            doc!{"$set":{"desired_state":"running","lifecycle":"QUEUED","next_scan_at_ms":now,
+                "stopped_reason":mongodb::bson::Bson::Null}},None).await?;
+        scanners.update_one(doc!{"dedupe_key":&dedupe,"node_type":"instrument_scanner"},
+            doc!{"$set":{"desired_state":"running"}},None).await?;
         seen+=1;
     }
     Ok((seen,created))
