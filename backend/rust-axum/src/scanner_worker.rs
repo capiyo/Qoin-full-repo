@@ -17,13 +17,10 @@ fn scanner_account_filter(
 ) -> Result<Document, &'static str> {
     let mut filter = doc! {
         "owner_uid": owner_uid,
-        "$or": [
-            { "account_type": "live" },
-            { "broker_id": "binance_usdm", "account_type": "testnet" },
-            { "broker_id": "alpaca", "account_type": "paper" },
-            { "broker_id": "exness", "account_type": "demo" }
-        ],
+        "account_type": "live",
         "status": "active",
+        "account_verified": true,
+        "provider_account_healthy": true,
         "trading_enabled": true,
         "broker_id": { "$in": selected_broker_ids.to_vec() }
     };
@@ -68,6 +65,18 @@ mod scanner_account_filter_tests {
         assert!(pairs.contains(&("broker-a", "12345")));
         assert!(pairs.contains(&("broker-b", "12345")));
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+        assert_eq!(filter.get_str("account_type").unwrap(), "live");
+        assert_eq!(filter.get_bool("account_verified").unwrap(), true);
+        assert_eq!(filter.get_bool("provider_account_healthy").unwrap(), true);
+    }
+
+    #[test]
+    fn scanner_never_selects_demo_paper_testnet_or_unverified_accounts() {
+        let brokers = vec!["binance_usdm".to_owned(), "alpaca".to_owned(), "exness".to_owned()];
+        let filter = scanner_account_filter("owner-a", &brokers, None).unwrap();
+        assert_eq!(filter.get_str("account_type").unwrap(), "live");
+        assert_eq!(filter.get_bool("account_verified").unwrap(), true);
+        assert_eq!(filter.get_bool("provider_account_healthy").unwrap(), true);
     }
 
     #[test]
@@ -87,10 +96,10 @@ mod scanner_account_filter_tests {
         let database = client.database(&format!("qoin_scanner_account_scope_{}", mongodb::bson::oid::ObjectId::new().to_hex()));
         let accounts = database.collection::<Document>("broker_accounts");
         accounts.insert_many(vec![
-            doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-1", "status":"active", "trading_enabled":true },
-            doc! { "owner_uid":"owner-a", "broker_id":"broker-b", "account_id":"account-1", "status":"active", "trading_enabled":true },
-            doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-2", "status":"active", "trading_enabled":true },
-            doc! { "owner_uid":"owner-b", "broker_id":"broker-a", "account_id":"account-1", "status":"active", "trading_enabled":true },
+            doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-1", "account_type":"live", "account_verified":true, "provider_account_healthy":true, "status":"active", "trading_enabled":true },
+            doc! { "owner_uid":"owner-a", "broker_id":"broker-b", "account_id":"account-1", "account_type":"live", "account_verified":true, "provider_account_healthy":true, "status":"active", "trading_enabled":true },
+            doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-2", "account_type":"live", "account_verified":true, "provider_account_healthy":true, "status":"active", "trading_enabled":true },
+            doc! { "owner_uid":"owner-b", "broker_id":"broker-a", "account_id":"account-1", "account_type":"live", "account_verified":true, "provider_account_healthy":true, "status":"active", "trading_enabled":true },
             doc! { "owner_uid":"owner-a", "broker_id":"broker-a", "account_id":"account-3", "status":"disabled", "trading_enabled":false },
         ], None).await.expect("seed isolated broker accounts");
         let brokers = vec!["broker-a".to_owned(), "broker-b".to_owned()];
