@@ -561,7 +561,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
         await startQoinTradingSession({
           selected_broker_ids: preferences.selected_broker_ids,
           selected_instruments: preferences.selected_instruments,
-          selected_account_ids: preferences.selected_account_ids ?? [],
           scanner_instrument_scope: preferences.scanner_instrument_scope,
         });
       }
