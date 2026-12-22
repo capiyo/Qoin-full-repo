@@ -78,8 +78,7 @@ async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
 async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)> {
     let scanners = db.collection::<Document>("global_market_scanners");
     let now = chrono::Utc::now().timestamp_millis();
-    let active_brokers = crate::scanner_catalogue::active_broker_ids(db).await
-        .map_err(|error| mongodb::error::Error::custom(error))?;
+    let active_brokers = crate::scanner_catalogue::active_broker_ids(db).await?;
     // Stop provider scanners when their last eligible Qoin account is disconnected.
     let inactive_filter = if active_brokers.is_empty() {
         doc! { "node_type":"instrument_scanner", "desired_state":"running" }
