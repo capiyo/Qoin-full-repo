@@ -21,7 +21,7 @@ Other adapters or catalogue entries are not part of this provider plan. Exness, 
 
 ## Broker-neutral account management
 
-The authenticated account inventory is exposed at `GET /internal/broker-accounts`. It returns only the signed-in owner's mapped accounts and reports provider-verification state, trading eligibility, and whether each exact `broker_id:account_id` pair is selected for scanner use.
+The authenticated account inventory is exposed at `GET /internal/broker-accounts`. The owner-scoped linked-account inventory refresh is exposed at `GET /internal/broker-accounts/discover` (gateway: `GET /api/v1/broker-accounts/discover`). It enumerates only active connections already linked to the authenticated owner, discards provider results that do not match those linked account IDs, and reports unsupported or failed providers separately. It does not create mappings, activate accounts, or mark accounts verified. The web account manager exposes this refresh and requires the existing explicit verification action afterward. It returns only the signed-in owner's mapped accounts and reports provider-verification state, trading eligibility, and whether each exact `broker_id:account_id` pair is selected for scanner use.
 
 After OAuth or encrypted-credential account discovery, verify an account with:
 
