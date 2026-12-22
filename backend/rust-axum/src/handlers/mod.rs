@@ -4683,7 +4683,7 @@ pub(crate) async fn ingest(
                                                         {
                                                             let reference_price = reference_price.unwrap();
                                                             if let Err(error) = learner.record_directional_decision(
-                                                                &schema, &adaptive_snapshot, reference_price,
+                                                                &schema, &adaptive_snapshot, &decision, reference_price,
                                                                 crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS,
                                                             ) {
                                                                 tracing::warn!(error, instrument_id=%definition.instrument_id,
