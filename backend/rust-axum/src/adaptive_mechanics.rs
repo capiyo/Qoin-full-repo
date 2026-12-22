@@ -505,8 +505,14 @@ impl AdaptiveRelationshipState {
             || self.variable_keys != expected_keys
             || self.directional_weights.len() != schema.variables.len()
             || decision.schema_fingerprint != schema.schema_fingerprint
+            || decision.instrument_id != snapshot.instrument_id
+            || decision.venue_id != snapshot.venue_id
             || decision.feature_names != expected_keys
             || decision.attended_features.len() != schema.variables.len()
+            || decision.attended_features.iter().any(|value| !value.is_finite() || value.abs() > 3.0)
+            || self.last_window_end_ms.is_some_and(|last| snapshot.event_time_cutoff_ms <= last)
+            || self.pending_directional_outcomes.last().is_some_and(|sample|
+                snapshot.event_time_cutoff_ms <= sample.decision_ts_ms)
             || !reference_price.is_finite() || reference_price <= 0.0
             || !snapshot.spread_bps.is_some_and(|spread| spread.is_finite() && spread >= 0.0)
             || !snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
@@ -531,7 +537,7 @@ impl AdaptiveRelationshipState {
             return Err("directional decision has no valid observed attended features");
         }
         let round_trip_cost_bps = snapshot.spread_bps.unwrap_or_default() * 2.0;
-        let decision_id = format!("{}:{}:{}", self.schema_fingerprint, snapshot.event_time_cutoff_ms, self.pending_directional_outcomes.len());
+        let decision_id = format!("{}:{}", self.schema_fingerprint, snapshot.event_time_cutoff_ms);
         self.pending_directional_outcomes.push(PendingDirectionalOutcome {
             decision_id,
             decision_ts_ms: snapshot.event_time_cutoff_ms,
