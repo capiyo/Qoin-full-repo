@@ -612,6 +612,11 @@ export type QoinBrokerAccount = {
   base_currency: string;
   status: string;
   trading_enabled: boolean;
+  account_verified?: boolean;
+  account_verified_at_ms?: number;
+  provider_account_healthy?: boolean;
+  oauth_authorized?: boolean;
+  selected_for_scanner?: boolean;
   environment?: "testnet" | "live" | "paper" | string;
 };
 
