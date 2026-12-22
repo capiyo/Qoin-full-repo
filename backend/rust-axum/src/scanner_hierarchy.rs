@@ -165,15 +165,15 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
 }
 
 
-async fn claim_child(db: &Database, worker_id: &str, now_ms: i64) -> mongodb::error::Result<Option<Document>> {
-    // Re-read the connected broker inventory on every timer claim. Reconciliation
-    // is deliberately slower, so it must not be the authority for whether a
-    // disconnected provider can receive another scan.
-    let active_brokers = crate::scanner_catalogue::active_broker_ids(db).await?;
-    if active_brokers.is_empty() {
+async fn claim_child(
+    db: &Database,
+    worker_id: &str,
+    now_ms: i64,
+    active_provider_ids: &[String],
+) -> mongodb::error::Result<Option<Document>> {
+    if active_provider_ids.is_empty() {
         return Ok(None);
     }
-    let active_provider_ids = active_brokers.into_iter().collect::<Vec<_>>();
     db.collection::<Document>("global_market_scanners").find_one_and_update(
         doc! { "node_type":"instrument_scanner", "desired_state":"running",
             "provider_id":{"$in":active_provider_ids},
@@ -594,8 +594,29 @@ async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner
 }
 
 async fn child_worker(db:Database,state:crate::AppState,owner:String) {
+    let mut active_provider_ids = Vec::<String>::new();
+    let mut broker_inventory_refreshed_at_ms = 0_i64;
     loop {
-        match claim_child(&db,&owner,chrono::Utc::now().timestamp_millis()).await {
+        let now = chrono::Utc::now().timestamp_millis();
+        // Avoid making every idle worker poll MongoDB for the same inventory on
+        // every 750ms claim cycle. Each worker refreshes its allow-list every
+        // five seconds; scan_child independently revalidates before provider IO.
+        if now.saturating_sub(broker_inventory_refreshed_at_ms) >= 5_000 {
+            match crate::scanner_catalogue::active_broker_ids(&db).await {
+                Ok(ids) => {
+                    active_provider_ids = ids.into_iter().collect();
+                    broker_inventory_refreshed_at_ms = now;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, worker_id=%owner, "active broker inventory refresh failed; scanner claim denied");
+                    active_provider_ids.clear();
+                    broker_inventory_refreshed_at_ms = now;
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    continue;
+                }
+            }
+        }
+        match claim_child(&db,&owner,now,&active_provider_ids).await {
             Ok(Some(child))=>{
                 let id=child.get_str("scanner_id").unwrap_or_default().to_owned();
                 let generation=child.get_i64("generation").unwrap_or_default();
