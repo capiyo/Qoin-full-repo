@@ -44,6 +44,10 @@ fn scan_interval_ms() -> i64 {
     env::var("QOIN_GLOBAL_SCANNER_INTERVAL_MS").ok()
         .and_then(|v| v.parse::<i64>().ok()).unwrap_or(5_000).clamp(1_000, 300_000)
 }
+fn max_market_event_age_ms() -> i64 {
+    env::var("QOIN_GLOBAL_SCANNER_MAX_EVENT_AGE_MS").ok()
+        .and_then(|v| v.parse::<i64>().ok()).unwrap_or(30_000).clamp(1_000, 3_600_000)
+}
 
 async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     let scanners = db.collection::<Document>("global_market_scanners");
@@ -179,14 +183,23 @@ async fn scan_child(db:&Database, child:&Document, owner:&str, generation:i64)
     let signal_ts=signal.as_ref().and_then(|v|v.get_i64("event_ts_ms").ok()).unwrap_or_default();
     let decision=signal.as_ref().and_then(|v|v.get_str("decision").ok()).unwrap_or("NEUTRAL");
     let current=chrono::Utc::now().timestamp_millis();
+    let event_age_ms=if event_ts>0 {current.saturating_sub(event_ts).max(0)} else {i64::MAX};
+    let event_price=event.as_ref().and_then(|v|v.get_f64("price").ok())
+        .or_else(||event.as_ref().and_then(|v|v.get_i64("price").ok()).map(|v|v as f64));
+    let event_price_valid=event_price.is_some_and(|price|price.is_finite() && price>0.0);
+    let market_data_fresh=event_ts>0 && event_age_ms<=max_market_event_age_ms() && event_price_valid;
+    let scan_status=if market_data_fresh {"fresh_market_data_observed"}
+        else if event_ts>0 {"stale_or_invalid_market_data"} else {"awaiting_market_data"};
     let r=db.collection::<Document>("global_market_scanners").update_one(
         doc!{"scanner_id":id,"lease_owner":owner,"generation":generation,
             "lifecycle":"RUNNING","lease_expires_at_ms":{"$gt":current}},
         doc!{"$set":{
             "last_scan_at_ms":current,"last_event_id":event_id,"last_event_ts_ms":event_ts,
+            "last_event_age_ms":if event_ts>0 {event_age_ms} else {-1_i64},
+            "last_event_price_valid":event_price_valid,"market_data_fresh":market_data_fresh,
             "latest_signal_ts_ms":signal_ts,"latest_signal_decision":decision,
             "latest_signal_snapshot":signal.unwrap_or_else(||doc!{}),
-            "last_scan_status":if event_ts>0 {"market_data_observed"} else {"awaiting_market_data"},
+            "last_scan_status":scan_status,
             "lease_expires_at_ms":current+lease_ms()
         },"$inc":{"scan_count":1_i64}},None
     ).await?;
@@ -253,6 +266,8 @@ pub(crate) async fn global_scanner_status(
     let managers=scanner_count(db,doc!{"node_type":"market_manager"}).await;
     let discovered=scanner_count(db,doc!{"node_type":"instrument_scanner",
         "last_event_ts_ms":{"$gt":0}}).await;
+    let fresh=scanner_count(db,doc!{"node_type":"instrument_scanner","market_data_fresh":true}).await;
+    let stale_or_invalid=scanner_count(db,doc!{"node_type":"instrument_scanner","last_scan_status":"stale_or_invalid_market_data"}).await;
     axum::Json(serde_json::json!({
         "service":"qoin-global-market-scanner",
         "root_id":ROOT_ID,
@@ -261,7 +276,9 @@ pub(crate) async fn global_scanner_status(
         "lease_ms":lease_ms(),"scan_interval_ms":scan_interval_ms(),"instruments_registered":total,
         "queued":queued,"running":running,"with_failures":failed,
         "expired_leases":stale,"with_any_historical_market_data":discovered,
-        "coverage_ratio":if total>0 {discovered as f64/total as f64} else {0.0},
+        "with_fresh_market_data":fresh,"with_stale_or_invalid_market_data":stale_or_invalid,
+        "market_event_freshness_limit_ms":max_market_event_age_ms(),
+        "coverage_ratio":if total>0 {fresh as f64/total as f64} else {0.0},
         "observed_at_ms":chrono::Utc::now().timestamp_millis()
     }))
 }
