@@ -445,8 +445,10 @@ mod tests {
         let decision = AdaptiveMechanicsDecision { instrument_id:"EURUSD".into(),venue_id:"venue".into(),
             schema_fingerprint:"schema".into(),feature_names:vec!["flow".into()],feature_values:vec![Some(score)],
             availability:vec![true],coverage:1.0,attention:vec![vec![1.0]],learned_relationships:vec![vec![0.8]],
-            attended_features:vec![score],directional_contributions:vec![score],learned_weighted_features:vec![Some(score)],
-            live_weighted_features:vec![Some(score)],score,action:if score>=0.0{"buy"}else{"sell"}.into(),
+            attended_features:vec![score],directional_contributions:vec![score],
+            directional_weights:vec![1.0],directional_weight_observations:vec![0],directional_outcomes_matured:0,
+            learned_weighted_features:vec![Some(score)],live_weighted_features:vec![Some(score)],
+            score,action:if score>=0.0{"buy"}else{"sell"}.into(),
             reason:"fixture".into(),warmup_complete:true,evidence_readiness:crate::adaptive_mechanics::EvidenceReadiness::default(),temporal:AdaptiveTemporalEstimate{
                 relationship_stability:0.9,opportunity_maturity:0.7,edge_validity_horizon_windows:4,
                 temporal_confidence:0.8,decision_eligible:true,..AdaptiveTemporalEstimate::default()}};
