@@ -403,10 +403,30 @@ pub(super) async fn get_broker_quote(
     {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"broker, account and instrument are required"})));
     }
+    // Quote ingestion is authorized by the dedicated market_data account
+    // purpose, never by live-trading preferences or trading_enabled.
+    let selected_for_market_data = match crate::broker_account_management::account_is_selected_for_purpose(
+        &s.database, &owner_uid, "market_data", &broker_id, account_id
+    ).await {
+        Ok(selected) => selected,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id, account_id,
+                "market data account selection could not be revalidated");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"market data account selection could not be revalidated",
+                "quote_ready":false
+            })));
+        }
+    };
+    if !selected_for_market_data {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"broker account is not selected for the market_data purpose",
+            "quote_ready":false
+        })));
+    }
     match s.broker_accounts.find_one(doc! {
         "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-        "account_type":"live","status":"active","account_verified":true,
-        "provider_account_healthy":true,"trading_enabled":true
+        "status":"active","account_verified":true,"provider_account_healthy":true
     }, None).await {
         Ok(Some(_)) => {},
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))),
