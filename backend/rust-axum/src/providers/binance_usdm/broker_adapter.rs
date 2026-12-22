@@ -802,7 +802,25 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             ("symbol".into(), symbol.clone()),
         ]).await?;
         let market = Self::exchange_symbol(&payload, &symbol)?;
-        let spec = Self::normalize_spec(&market, &symbol)?;
+        let mut spec = Self::normalize_spec(&market, &symbol)?;
+        // Binance returns only contracts with adjusted funding cadence from this
+        // endpoint; an empty successful response means the documented default.
+        let funding_info = self.public_get("/fapi/v1/fundingInfo", Vec::new()).await?;
+        if let Some(adjusted) = funding_info.as_array().and_then(|rows| rows.iter()
+            .find(|row| row.get("symbol").and_then(Value::as_str) == Some(symbol.as_str()))) {
+            let hours = adjusted.get("fundingIntervalHours").and_then(Value::as_i64)
+                .or_else(|| adjusted.get("fundingIntervalHours").and_then(Value::as_str).and_then(|value| value.parse::<i64>().ok()))
+                .filter(|value| *value > 0)
+                .ok_or_else(|| ContractError::Broker("Binance USD-M adjusted funding interval is invalid".into()))?;
+            let interval_ms = hours.checked_mul(3_600_000)
+                .ok_or_else(|| ContractError::InvalidInstrument("funding interval overflow".into()))?;
+            if let Some(terms) = spec.derivative_definition.as_mut() {
+                terms.funding_interval_ms = Some(interval_ms);
+            }
+            spec.validate()?;
+        } else if !funding_info.is_array() {
+            return Err(ContractError::Broker("Binance USD-M fundingInfo response is not an array".into()));
+        }
         if !spec.settlement_currency.eq_ignore_ascii_case(&currency) {
             return Err(ContractError::Unsupported(format!(
                 "Binance USD-M {symbol} settles in {}, not the linked account currency {currency}",
