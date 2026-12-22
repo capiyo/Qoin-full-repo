@@ -574,7 +574,7 @@ pub(crate) async fn get_live_positions(
     }
     match state.broker_accounts.find_one(doc! {
         "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,
-        "account_type":"live","status":"active","account_verified":true,"provider_account_healthy":true
+        "account_type":"live","status":"active","account_verified":true
     },None).await {
         Ok(Some(_)) => {},
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped to this user"}))).into_response(),
@@ -643,7 +643,7 @@ pub(crate) async fn modify_live_position_protection(
     {
         return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"valid broker account, position, idempotency key and at least one positive protection level are required"}))).into_response();
     }
-    match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,"account_type":"live","status":"active"},None).await {
+    match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":account_id,"account_type":"live","status":"active","account_verified":true},None).await {
         Ok(Some(_))=>{},
         Ok(None)=>return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
         Err(error)=>{tracing::error!(error=%error,"live position protection account lookup failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker account could not be verified"}))).into_response();}
@@ -744,7 +744,7 @@ pub(crate) async fn close_live_position(
     // disabled; account ownership and active status are still mandatory.
     let _account = match state.broker_accounts.find_one(doc! {
         "owner_uid": &owner_uid, "broker_id": &broker_id, "account_id": account_id,
-        "account_type": "live", "status": "active"
+        "account_type": "live", "status": "active", "account_verified": true
     }, None).await {
         Ok(Some(account)) => account,
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"selected live broker account is not mapped and enabled for this user"}))).into_response(),
