@@ -1684,7 +1684,6 @@ pub(crate) async fn run(){
         tracing::info!(registered_catalogue_instruments, skipped_catalogue_instruments,
             "provider catalogues synchronized in background after API startup");
     });
-    crate::trading_sessions::initialize(&state).await.expect("durable trading session indexes must be ready");
     crate::trading_sessions::spawn_status_reconciler(state.clone());
     crate::backtest_sessions::spawn_recovery_worker(state.clone());
     crate::scanner_worker::spawn_scanner_worker(state.clone());
