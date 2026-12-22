@@ -1558,6 +1558,7 @@ async fn connect_oanda_credentials(
         return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"OANDA token has no accessible v20 accounts"})));
     }
     let fingerprint = hex::encode(Sha256::digest(payload.api_token.as_bytes()));
+    let account_type = if environment == "practice" { "demo" } else { "live" };
     let envelope = match mongodb::bson::to_document(&sealed) {
         Ok(value) => value,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"encrypted OANDA credentials could not be serialized"}))),
@@ -1584,7 +1585,7 @@ async fn connect_oanda_credentials(
             Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err() {
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"encrypted OANDA credentials could not be saved"})));
         }
-        let mapping = doc!{"owner_uid":&owner,"broker_id":"oanda","account_id":id,"account_name":name,"account_type":&environment,
+        let mapping = doc!{"owner_uid":&owner,"broker_id":"oanda","account_id":id,"account_name":name,"account_type":account_type,
             "environment":&environment,"base_currency":currency,"status":"active","trading_enabled":false,
             "account_verified":false,"provider_account_healthy":true,"credential_connection":"owner_encrypted","updated_at":now};
         if state.broker_accounts.update_one(doc!{"broker_id":"oanda","account_id":id},doc!{"$set":mapping},
@@ -1597,7 +1598,7 @@ async fn connect_oanda_credentials(
         return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"OANDA returned no usable account identifiers"})));
     }
     (StatusCode::OK, Json(serde_json::json!({"connected":true,"broker_id":"oanda","account_id":linked[0]["account_id"],
-        "account_name":linked[0]["account_name"],"account_type":environment,"environment":environment,"accounts":linked,
+        "account_name":linked[0]["account_name"],"account_type":account_type,"environment":environment,"accounts":linked,
         "trading_enabled":false,"message":"OANDA token validated; accounts stored encrypted. Independent verification is required before trading."})))
 }
 
