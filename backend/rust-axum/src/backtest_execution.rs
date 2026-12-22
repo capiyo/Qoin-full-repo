@@ -213,7 +213,9 @@ fn execution_pnl(instrument:&InstrumentSpec,model:ExecutionContractModel,quantit
    let inverse_entry=Decimal::ONE.checked_div(entry).ok_or("inverse entry price division failed")?;
    let inverse_exit=Decimal::ONE.checked_div(exit).ok_or("inverse exit price division failed")?;
    let move_value=if long{inverse_entry-inverse_exit}else{inverse_exit-inverse_entry};
-   quantity.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_mul(move_value))
+   let face_value=instrument.derivative_definition.as_ref().and_then(|terms|terms.contract_value)
+    .unwrap_or(instrument.contract_multiplier);
+   quantity.checked_mul(face_value).and_then(|v|v.checked_mul(move_value))
   },
   _=>{
    let move_value=if long{exit-entry}else{entry-exit};
@@ -453,7 +455,11 @@ pub(crate) fn replay_with_decimal_provider_execution(
         } else {
             let notional=initial_equity.checked_mul(assumptions.leverage).ok_or("position sizing notional overflow")?;
             match assumptions.contract_model {
-                ExecutionContractModel::Inverse => notional.checked_mul(price).and_then(|v|v.checked_div(instrument.contract_multiplier)),
+                ExecutionContractModel::Inverse => {
+                    let face_value = instrument.derivative_definition.as_ref().and_then(|terms| terms.contract_value)
+                        .unwrap_or(instrument.contract_multiplier);
+                    notional.checked_mul(price).and_then(|v|v.checked_div(face_value))
+                },
                 _ => notional.checked_div(price.checked_mul(instrument.contract_multiplier).ok_or("position sizing denominator overflow")?),
             }.ok_or("position sizing quantity overflow")?
         };
