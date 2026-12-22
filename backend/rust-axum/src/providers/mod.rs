@@ -197,8 +197,6 @@ const OANDA_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
     CredentialFieldDescriptor { key: "api_token", label: "OANDA personal API token", input_type: "password", required: true, secret: true },
 ];
 const OANDA_ENVIRONMENTS: &[&str] = &["practice", "live"];
-const CTRADER_OAUTH_FIELDS: &[CredentialFieldDescriptor] = &[];
-const CTRADER_ENVIRONMENTS: &[&str] = &["demo", "live"];
 const NO_ENVIRONMENT: &[&str] = &[];
 const BINANCE_ENVIRONMENTS: &[&str] = &["testnet", "mainnet"];
 const ALPACA_CREDENTIAL_FIELDS: &[CredentialFieldDescriptor] = &[
@@ -217,7 +215,6 @@ pub fn credential_descriptors() -> Vec<ProviderCredentialDescriptor> {
             "exness" => (EXNESS_CREDENTIAL_FIELDS, NO_ENVIRONMENT),
             "alpaca" => (ALPACA_CREDENTIAL_FIELDS, ALPACA_ENVIRONMENTS),
             "oanda" => (OANDA_CREDENTIAL_FIELDS, OANDA_ENVIRONMENTS),
-            "pepperstone" | "ic_markets" => (CTRADER_OAUTH_FIELDS, CTRADER_ENVIRONMENTS),
             _ => return None,
         };
         Some(ProviderCredentialDescriptor {
