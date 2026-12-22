@@ -257,6 +257,27 @@ async fn run_provider_payload(
  if !status.is_success(){return Err(format!("provider replay returned HTTP {}",status.as_u16()))}
  serde_json::from_slice(&body).map_err(|e|format!("provider replay returned invalid JSON: {e}"))
 }
+fn fold_payload_metrics(payload:&serde_json::Value,from_ms:i64,to_ms:i64)->serde_json::Value{
+ let decisions=payload.get("decisions").and_then(|v|v.as_array()).cloned().unwrap_or_default();
+ let selected=decisions.iter().filter(|d|{
+  let ts=d.get("decision_at_ms").and_then(|v|v.as_i64()).unwrap_or_default();ts>=from_ms&&ts<to_ms
+ }).collect::<Vec<_>>();
+ let count_action=|action:&str|selected.iter().filter(|d|d.get("action").and_then(|v|v.as_str()).is_some_and(|v|v.eq_ignore_ascii_case(action))).count();
+ let execution=payload.get("execution").cloned().unwrap_or(serde_json::Value::Null);
+ let fills=execution.get("fills").and_then(|v|v.as_array()).cloned().unwrap_or_default();
+ let selected_fills=fills.iter().filter(|fill|{
+  let ts=fill.get("ts_ms").and_then(|v|v.as_i64()).unwrap_or_default();ts>=from_ms&&ts<to_ms
+ }).collect::<Vec<_>>();
+ let pnl=selected_fills.iter().filter_map(|f|f.get("realized_pnl").and_then(|v|v.as_f64())).sum::<f64>();
+ serde_json::json!({
+  "decision_count":selected.len(),"buy_decisions":count_action("buy"),
+  "sell_decisions":count_action("sell"),"wait_decisions":count_action("wait"),
+  "fills_returned_in_range":selected_fills.len(),"realized_pnl_from_returned_fills":pnl,
+  "provider_run_id":payload.pointer("/run/run_id")
+ })
+}
+
+
 async fn persisted_fold_metrics(state:&crate::models::AppState,owner:&str,payload:&serde_json::Value,from:i64,to:i64)->Result<serde_json::Value,String>{
  let run_id=payload.pointer("/run/run_id").and_then(serde_json::Value::as_str).ok_or("provider replay run ID is missing")?;
  let mut decisions=Vec::new();let mut fills=Vec::new();

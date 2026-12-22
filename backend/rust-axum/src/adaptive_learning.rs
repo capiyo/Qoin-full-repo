@@ -7,7 +7,6 @@ use super::*;
 use qoin_market_space::MarketVector;
 use qoin_set_theoretic_attention::{adaptive::ADAPTIVE_SCHEMA_VERSION, AdaptiveConfig, AdaptiveDecision, AdaptiveError, AdaptiveModelState};
 
-#[cfg(test)]
 fn adaptive_replay_sort() -> Document {
     doc! {
         "event_time_cutoff_ms": 1,
@@ -16,7 +15,6 @@ fn adaptive_replay_sort() -> Document {
     }
 }
 
-#[cfg(test)]
 fn adaptive_snapshot_event_id(venue: &str, symbol: &str, vector_id: &str, revision: u64) -> String {
     format!("adaptive:{venue}:{symbol}:{vector_id}:r{revision}")
 }
@@ -65,7 +63,6 @@ fn adaptive_config() -> Result<AdaptiveConfig, String> {
     Ok(config)
 }
 
-#[cfg(test)]
 async fn latest_resumable_state(
     ledger: &Collection<Document>,
     vector: &MarketVector,
@@ -95,7 +92,6 @@ async fn latest_resumable_state(
     Ok(Some(state))
 }
 
-#[cfg(test)]
 async fn attach_matured_labels(
     events: &Collection<Document>,
     state: &mut AdaptiveModelState,
@@ -146,7 +142,6 @@ async fn attach_matured_labels(
     Ok(())
 }
 
-#[cfg(test)]
 async fn replay_vectors_after_snapshot(
     vectors: &Collection<Document>,
     events: &Collection<Document>,
@@ -202,7 +197,6 @@ async fn replay_vectors_after_snapshot(
 /// Update the existing V2 learner entirely in memory. The caller stores this
 /// exact AdaptiveModelState inside the active session checkpoint; no append-only
 /// snapshot or vector/event collection is written.
-#[cfg(test)]
 pub(super) fn update_adaptive_state_memory(
     cached_state: &mut Option<AdaptiveModelState>,
     vector: &MarketVector,

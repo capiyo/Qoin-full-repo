@@ -8,7 +8,6 @@ use crate::backtest::ReplayPendingOrder;
 pub(crate) use crate::backtest::{ReplayEvent, ReplayResult};
 
 #[allow(clippy::too_many_arguments)]
-#[cfg(test)]
 pub(crate) fn replay_with_state_paced_decisions(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -27,7 +26,6 @@ pub(crate) fn replay_with_state_paced_decisions(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[cfg(test)]
 pub(crate) fn replay_with_state_paced_decisions_with_policy(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],
@@ -47,7 +45,6 @@ pub(crate) fn replay_with_state_paced_decisions_with_policy(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[cfg(test)]
 pub(crate) fn replay_with_coinm_inverse_state_paced_decisions(
     events: Vec<ReplayEvent>,
     decisions: &[crate::state_paced_backtest::StatePacedBacktestDecision],

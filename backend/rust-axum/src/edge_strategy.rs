@@ -21,7 +21,6 @@ pub struct EdgeStrategy {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[cfg(test)]
 pub struct FeatureTrace {
     pub name: String,
     pub raw_value: f64,
@@ -36,7 +35,6 @@ pub struct FeatureTrace {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[cfg(test)]
 pub struct DecisionDiagnostics {
     pub spread_present: bool,
     pub spread_within_limit: bool,
@@ -52,7 +50,6 @@ pub struct DecisionDiagnostics {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[cfg(test)]
 pub struct DecisionInputEvent {
     pub event_id: String,
     pub venue: String,
@@ -63,7 +60,6 @@ pub struct DecisionInputEvent {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[cfg(test)]
 pub struct EdgeDecision {
     pub symbol: String,
     pub strategy_key: String,
@@ -148,7 +144,6 @@ impl EdgeStrategy {
     }
 
 #[allow(clippy::too_many_arguments)]
-    #[cfg(test)]
     pub fn decide(
         &self,
         symbol: &str,
