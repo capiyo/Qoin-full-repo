@@ -1681,6 +1681,55 @@ mod tests {
     }
 
     #[test]
+    fn one_varying_provider_feature_can_reach_univariate_evidence_readiness() {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "alpaca-single-feature".into(),
+            venue_id: "alpaca".into(),
+            market_type: "stocks".into(),
+            supported_variable_keys: vec!["realized_volatility".into()],
+        };
+        let capabilities = vec![ProviderVariableCapability {
+            key: "realized_volatility".into(),
+            label: "Realized volatility".into(),
+            source: "alpaca:bars:close_returns".into(),
+            prior_directional_weight: 0.0,
+            enabled: true,
+        }];
+        let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let make_window = |index: usize| {
+            let start = 1 + index as i64 * ADAPTIVE_WINDOW_DURATION_MS;
+            let cutoff = start + ADAPTIVE_WINDOW_DURATION_MS;
+            AdaptiveWindowSnapshot {
+                instrument_id: metadata.instrument_id.clone(),
+                venue_id: metadata.venue_id.clone(),
+                window_start_ms: start,
+                event_time_cutoff_ms: cutoff,
+                variables: vec![AdaptiveVariableObservation {
+                    key: "realized_volatility".into(),
+                    value: Some((index as f64 * 0.19).sin().abs()),
+                    quality: 1.0,
+                    source: "alpaca:bars:close_returns".into(),
+                    event_time_ms: cutoff - 1_000,
+                    available_at_ms: cutoff - 1_000,
+                }],
+                spread_bps: Some(2.0),
+                spread_age_ms: Some(0),
+            }
+        };
+        for index in 0..24 {
+            learner.observe_window(&schema, &make_window(index)).unwrap();
+        }
+        let current = make_window(24);
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &current, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        assert!(decision.evidence_readiness.ready, "{:?}", decision.evidence_readiness.reasons);
+        assert!(decision.evidence_readiness.univariate_mode);
+        assert!(decision.evidence_readiness.pairwise_relationships.is_empty());
+    }
+
+    #[test]
     fn inactive_profile_coordinates_do_not_block_observed_provider_feature_readiness() {
         let metadata = InstrumentFeatureMetadata {
             instrument_id: "instrument-seven".into(),
