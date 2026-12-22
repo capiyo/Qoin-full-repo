@@ -301,3 +301,107 @@ pub(crate) async fn capabilities(
 pub(crate) struct CapabilityQuery {
     instrument_id: String,
 }
+
+
+/// Refresh provider-side inventory for the signed-in owner's already-linked
+/// broker connections. This endpoint never accepts an arbitrary owner or account
+/// ID and never creates/activates a mapping; verification remains a separate step.
+pub(crate) async fn discover(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    use futures_util::TryStreamExt;
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if let Err(status) = ensure_user_record(&state.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+    }
+
+    let connections = state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let mut cursor = match connections.find(doc! {
+        "owner_uid": &owner_uid, "status": "active"
+    }, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "broker linked-connection discovery lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"linked broker connections are unavailable"})));
+        }
+    };
+    let mut linked: HashMap<String, HashSet<String>> = HashMap::new();
+    while let Some(connection) = match cursor.try_next().await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "broker linked-connection discovery cursor failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"linked broker connections are unavailable"})));
+        }
+    } {
+        let broker_id = connection.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+        let account_id = connection.get_str("account_id").unwrap_or_default().trim().to_owned();
+        if broker_id.is_empty() || account_id.is_empty() || account_id.len() > 256
+            || !broker_id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte,b'_'|b'-'))
+            || account_id.chars().any(char::is_control)
+        { continue; }
+        linked.entry(broker_id).or_default().insert(account_id);
+    }
+
+    let mut items = Vec::new();
+    let mut unsupported = Vec::new();
+    let mut failed = Vec::new();
+    for (broker_id, linked_ids) in linked {
+        let adapter = match state.broker_registry.resolve(&broker_id) {
+            Ok(value) => value,
+            Err(_) => {
+                unsupported.push(serde_json::json!({"broker_id":broker_id,"reason":"adapter_not_registered"}));
+                continue;
+            }
+        };
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            adapter.discover_accounts(&owner_uid, &state.database),
+        ).await {
+            Ok(Ok(accounts)) => {
+                for account in accounts {
+                    if account.validate(&broker_id).is_err() || !linked_ids.contains(&account.account_id) {
+                        tracing::warn!(owner_uid=%owner_uid, broker_id=%broker_id,
+                            account_id=%account.account_id, "provider discovery returned invalid or unlinked account; discarded");
+                        continue;
+                    }
+                    items.push(serde_json::json!({
+                        "broker_id":account.broker_id,
+                        "account_id":account.account_id,
+                        "display_name":account.display_name,
+                        "account_currency":account.account_currency,
+                        "environment":account.environment,
+                        "verification_required":true
+                    }));
+                }
+            }
+            Ok(Err(crate::broker_contract::ContractError::Unsupported(_))) => {
+                unsupported.push(serde_json::json!({"broker_id":broker_id,"reason":"account_discovery_unsupported"}));
+            }
+            Ok(Err(error)) => {
+                tracing::warn!(owner_uid=%owner_uid, broker_id=%broker_id, error=%error,
+                    "provider linked-account discovery failed");
+                failed.push(serde_json::json!({"broker_id":broker_id,"reason":"provider_discovery_failed"}));
+            }
+            Err(_) => {
+                failed.push(serde_json::json!({"broker_id":broker_id,"reason":"provider_discovery_timeout"}));
+            }
+        }
+    }
+    items.sort_by(|left,right| {
+        let lb=left.get("broker_id").and_then(serde_json::Value::as_str).unwrap_or_default();
+        let rb=right.get("broker_id").and_then(serde_json::Value::as_str).unwrap_or_default();
+        let la=left.get("account_id").and_then(serde_json::Value::as_str).unwrap_or_default();
+        let ra=right.get("account_id").and_then(serde_json::Value::as_str).unwrap_or_default();
+        (lb,la).cmp(&(rb,ra))
+    });
+    (StatusCode::OK, Json(serde_json::json!({
+        "items":items,
+        "unsupported":unsupported,
+        "failed":failed,
+        "message":"Only already-linked accounts owned by this user are inventoried. Verify accounts separately before scanner selection or execution."
+    })))
+}
