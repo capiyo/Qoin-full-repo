@@ -512,6 +512,13 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         strike_price: None,
         option_right: None,
         settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+        exercise_style: None,
+        margin_currency: Some(spec.margin_asset.clone()),
+        inverse: true,
+        contract_value: Some(spec.contract_size_quote),
+        funding_interval_ms: Some(28_800_000),
+        last_trade_ts_ms: None,
+        delivery_ts_ms: None,
     };
     let canonical = match crate::state_paced_backtest::register_or_resolve_canonical_market_instrument(
         &state.market_instrument_definitions, proposed_definition,
@@ -606,7 +613,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
     let instrument_spec = crate::broker_contract::InstrumentSpec {
         instrument_id: canonical.instrument_id.clone(), broker_id: "binance_coinm".into(),
         venue_id: canonical.venue_id.clone(), broker_symbol: canonical.native_symbol.clone(),
-        asset_class: crate::broker_contract::AssetClass::Crypto,
+        asset_class: crate::broker_contract::AssetClass::Derivative,
         base_currency: Some(spec.base_asset.clone()), quote_currency: spec.quote_asset.clone(),
         settlement_currency: spec.margin_asset.clone(),
         quantity_unit: crate::broker_contract::QuantityUnit::Contracts,
@@ -614,6 +621,7 @@ pub(crate) async fn run_binance_coinm_state_paced_backtest(
         quantity_step: spec.quantity_step, minimum_quantity: spec.quantity_step,
         minimum_notional: None, price_currency_to_account_rate: rust_decimal::Decimal::ONE,
         conversion_rate_observed_at_ms: request.to_ms,
+        derivative_definition: Some(canonical.clone()),
     };
     let as_decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
         .map_err(|_| "Binance COIN-M execution assumption cannot be represented as Decimal".to_owned());
@@ -817,6 +825,7 @@ mod decimal_adapter_regression_tests {
             tick_size: Decimal::ONE, quantity_step: Decimal::ONE,
             minimum_quantity: Decimal::ONE, minimum_notional: None,
             price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+            derivative_definition: None,
         };
         let assumptions = ExecutionAssumptions {
             maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),
