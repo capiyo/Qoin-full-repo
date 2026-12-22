@@ -6795,6 +6795,19 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
                         }
                         let base = underlying.strip_suffix(quote).unwrap_or(underlying);
                         let contract_type = row.get("contractType").and_then(|v| v.as_str()).unwrap_or("CRYPTO_OPTIONS");
+                        let filters = row.get("filters").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                        let filter_value = |filter_type: &str, field: &str| filters.iter()
+                            .find(|filter| filter.get("filterType").and_then(|v| v.as_str()) == Some(filter_type))
+                            .and_then(|filter| filter.get(field)).and_then(|v| v.as_str());
+                        let tick_size = filter_value("PRICE_FILTER", "tickSize").unwrap_or("");
+                        let quantity_step = filter_value("LOT_SIZE", "stepSize").unwrap_or("");
+                        let minimum_quantity = filter_value("LOT_SIZE", "minQty").unwrap_or("");
+                        let contract_multiplier = row.get("unit").and_then(|v| v.as_i64())
+                            .filter(|value| *value > 0).map(|value| value.to_string()).unwrap_or_default();
+                        if tick_size.is_empty() || quantity_step.is_empty()
+                            || minimum_quantity.is_empty() || contract_multiplier.is_empty() {
+                            continue;
+                        }
                         items.push(serde_json::json!({
                             "symbol": symbol, "engine_symbol": symbol, "name": format!("{base} {side} {strike}"),
                             "asset_class": "Derivatives", "venue": "Binance Options", "venue_id": "binance_options",
@@ -6804,7 +6817,8 @@ pub(crate) async fn build_instrument_registry() -> serde_json::Value {
                             "strike_price": strike, "option_right": side, "contract_type": contract_type,
                             "base_currency": base, "settlement_currency": quote, "margin_currency": quote,
                             "exercise_style": "EUROPEAN", "inverse": false,
-                            "contract_multiplier": "1", "tick_size": "0.00000001", "quantity_step": "0.00000001"
+                            "contract_multiplier": contract_multiplier, "tick_size": tick_size,
+                            "quantity_step": quantity_step, "minimum_quantity": minimum_quantity
                         }));
                         added += 1;
                     }
