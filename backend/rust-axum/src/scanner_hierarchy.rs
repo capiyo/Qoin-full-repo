@@ -168,7 +168,118 @@ async fn heartbeat(db:&Database,id:&str,owner:&str,generation:i64,now:i64)
     Ok(r.matched_count==1)
 }
 
-async fn scan_child(db:&Database, child:&Document, owner:&str, generation:i64)
+
+/// Pull one provider-native trade and order-book snapshot for a discovered
+/// Binance instrument, then submit both through the canonical live ingestion
+/// handler. This deliberately shares the existing adaptive/state-paced path.
+async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document)
+    -> Result<usize,String> {
+    let provider=child.get_str("provider_id").unwrap_or_default();
+    let symbol=child.get_str("native_symbol").unwrap_or_default();
+    if symbol.is_empty() || !symbol.bytes().all(|b|b.is_ascii_alphanumeric() || b=='_' || b=='-') {
+        return Ok(0);
+    }
+    let (base,trade_path,book_path)=match provider {
+        "binance_spot"=>("https://api.binance.com","/api/v3/trades","/api/v3/ticker/bookTicker"),
+        "binance_usdm"=>("https://fapi.binance.com","/fapi/v1/trades","/fapi/v1/ticker/bookTicker"),
+        "binance_coinm"=>("https://dapi.binance.com","/dapi/v1/trades","/dapi/v1/ticker/bookTicker"),
+        _=>return Ok(0),
+    };
+    let token=match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
+        Ok(value) if value.len()>=32 && !value.trim().is_empty()=>value,
+        _=>return Err("canonical market-ingestion token is not configured".to_owned()),
+    };
+    let client=&state.http_client;
+    let trade_url=format!("{base}{trade_path}?symbol={symbol}&limit=1");
+    let book_url=format!("{base}{book_path}?symbol={symbol}");
+    let trade_response=client.get(&trade_url).timeout(Duration::from_secs(8)).send().await
+        .map_err(|e|format!("provider trade request failed: {e}"))?;
+    if !trade_response.status().is_success() {
+        return Err(format!("provider trade endpoint returned HTTP {}",trade_response.status()));
+    }
+    let trades:serde_json::Value=trade_response.json().await
+        .map_err(|e|format!("provider trade response invalid: {e}"))?;
+    let book_response=client.get(&book_url).timeout(Duration::from_secs(8)).send().await
+        .map_err(|e|format!("provider book request failed: {e}"))?;
+    if !book_response.status().is_success() {
+        return Err(format!("provider book endpoint returned HTTP {}",book_response.status()));
+    }
+    let book:serde_json::Value=book_response.json().await
+        .map_err(|e|format!("provider book response invalid: {e}"))?;
+    let now=chrono::Utc::now().timestamp_millis();
+    let venue=child.get_str("venue_id").unwrap_or(provider).to_owned();
+    let mut headers=axum::http::HeaderMap::new();
+    let value=token.parse::<axum::http::HeaderValue>()
+        .map_err(|_|"market-ingestion token is not a valid HTTP header".to_owned())?;
+    headers.insert("x-qoin-ledger-maintenance-token",value);
+
+    let mut accepted=0usize;
+    let latest_trade=trades.as_array().and_then(|values|values.first());
+    if let Some(trade)=latest_trade {
+        let trade_id=trade.get("id").map(|v|v.to_string()).unwrap_or_default();
+        let price=trade.get("price").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
+        let size=trade.get("qty").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
+        let ts=trade.get("time").and_then(|v|v.as_i64()).unwrap_or_default();
+        let buyer_is_maker=trade.get("isBuyerMaker").and_then(|v|v.as_bool()).unwrap_or(false);
+        if !trade_id.is_empty() && ts>0 && ts<=now.saturating_add(5_000)
+            && now.saturating_sub(ts)<=max_market_event_age_ms()
+            && price.is_some_and(|v|v.is_finite() && v>0.0)
+            && size.is_some_and(|v|v.is_finite() && v>0.0) {
+            let event=crate::MarketEvent {
+                event_id:format!("global_scan_trade:{provider}:{symbol}:{trade_id}"),
+                venue:venue.clone(),symbol:symbol.to_owned(),event_type:"trade".to_owned(),
+                ts_ms:ts,price,size,side:Some(if buyer_is_maker {"sell"} else {"buy"}.to_owned()),
+                bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,
+                open_interest:None,liquidation_side:None,
+            };
+            let response=crate::handlers::ingest(
+                axum::extract::State(state.clone()),headers.clone(),axum::Json(event)
+            ).await.into_response();
+            let status=response.status();
+            let body=axum::body::to_bytes(response.into_body(),64*1024).await
+                .map_err(|e|format!("canonical trade ingestion response failed: {e}"))?;
+            if status.is_success() {
+                let payload:serde_json::Value=serde_json::from_slice(&body).unwrap_or_default();
+                if payload.get("event_persisted").and_then(|v|v.as_bool())==Some(true) {accepted+=1;}
+            } else {
+                return Err(format!("canonical trade ingestion rejected event with HTTP {status}"));
+            }
+        }
+    }
+
+    let bid=book.get("bidPrice").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
+    let ask=book.get("askPrice").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
+    let bid_size=book.get("bidQty").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
+    let ask_size=book.get("askQty").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok());
+    if let (Some(bid),Some(ask))=(bid,ask) {
+        if bid.is_finite() && ask.is_finite() && bid>0.0 && ask>=bid {
+            let midpoint=bid+(ask-bid)/2.0;
+            let event=crate::MarketEvent {
+                event_id:format!("global_scan_book:{provider}:{symbol}:{now}"),
+                venue,symbol:symbol.to_owned(),event_type:"book".to_owned(),ts_ms:now,
+                price:Some(midpoint),size:None,side:None,bid:Some(bid),ask:Some(ask),
+                bid_size:bid_size.filter(|v|v.is_finite() && *v>=0.0),
+                ask_size:ask_size.filter(|v|v.is_finite() && *v>=0.0),
+                funding_rate:None,open_interest:None,liquidation_side:None,
+            };
+            let response=crate::handlers::ingest(
+                axum::extract::State(state.clone()),headers,axum::Json(event)
+            ).await.into_response();
+            let status=response.status();
+            let body=axum::body::to_bytes(response.into_body(),64*1024).await
+                .map_err(|e|format!("canonical book ingestion response failed: {e}"))?;
+            if status.is_success() {
+                let payload:serde_json::Value=serde_json::from_slice(&body).unwrap_or_default();
+                if payload.get("event_persisted").and_then(|v|v.as_bool())==Some(true) {accepted+=1;}
+            } else {
+                return Err(format!("canonical book ingestion rejected event with HTTP {status}"));
+            }
+        }
+    }
+    Ok(accepted)
+}
+
+async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner:&str, generation:i64)
     -> mongodb::error::Result<bool> {
     let id=child.get_str("scanner_id").unwrap_or_default();
     let venue=child.get_str("venue_id").unwrap_or_default();
@@ -176,6 +287,11 @@ async fn scan_child(db:&Database, child:&Document, owner:&str, generation:i64)
     let now=chrono::Utc::now().timestamp_millis();
     if id.is_empty() || venue.is_empty() || symbol.is_empty() { return Ok(false); }
     if !heartbeat(db,id,owner,generation,now).await? { return Ok(false); }
+    match ingest_public_provider_snapshot(state,child).await {
+        Ok(count) if count>0=>tracing::debug!(scanner_id=%id,provider=%child.get_str("provider_id").unwrap_or_default(),events=count,"provider snapshot ingested through shared adaptive engine"),
+        Ok(_)=>{},
+        Err(error)=>tracing::debug!(scanner_id=%id,%error,"global provider snapshot unavailable; retaining last validated event"),
+    }
     let event=db.collection::<Document>("market_events").find_one(
         doc!{"venue":venue,"symbol":symbol},
         Some(mongodb::options::FindOneOptions::builder().sort(doc!{"ts_ms":-1})
@@ -214,13 +330,13 @@ async fn scan_child(db:&Database, child:&Document, owner:&str, generation:i64)
     Ok(r.matched_count==1)
 }
 
-async fn child_worker(db:Database,owner:String) {
+async fn child_worker(db:Database,state:crate::AppState,owner:String) {
     loop {
         match claim_child(&db,&owner,chrono::Utc::now().timestamp_millis()).await {
             Ok(Some(child))=>{
                 let id=child.get_str("scanner_id").unwrap_or_default().to_owned();
                 let generation=child.get_i64("generation").unwrap_or_default();
-                match scan_child(&db,&child,&owner,generation).await {
+                match scan_child(&db,&state,&child,&owner,generation).await {
                     Ok(true)=>{
                         let _=db.collection::<Document>("global_market_scanners").update_one(
                             doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation,"lifecycle":"RUNNING"},
@@ -248,11 +364,11 @@ async fn child_worker(db:Database,owner:String) {
     }
 }
 
-async fn run_child_workers(db:Database) {
+async fn run_child_workers(db:Database,state:crate::AppState) {
     for slot in 0..global_concurrency() {
         let worker_db=db.clone();
         let owner=format!("qoin-global-{}-{slot}",std::process::id());
-        tokio::spawn(child_worker(worker_db,owner));
+        tokio::spawn(child_worker(worker_db,state.clone(),owner));
     }
 }
 
@@ -292,15 +408,16 @@ pub(crate) async fn global_scanner_status(
 }
 
 /// Starts the global supervisor. Discovery is durable and continues with no users or clients.
-pub(crate) fn start(db: Database) {
+pub(crate) fn start(state: crate::AppState) {
     tokio::spawn(async move {
+        let db=state.database.clone();
         loop {
             match ensure_indexes(&db).await {
                 Ok(())=>break,
                 Err(error)=>{tracing::error!(%error,"global scanner indexes unavailable; retrying");tokio::time::sleep(Duration::from_secs(5)).await;}
             }
         }
-        run_child_workers(db.clone()).await;
+        run_child_workers(db.clone(),state.clone()).await;
         let interval = env::var("QOIN_GLOBAL_SCANNER_DISCOVERY_INTERVAL_SECS").ok()
             .and_then(|v|v.parse::<u64>().ok()).unwrap_or(60).clamp(5,3600);
         loop {
