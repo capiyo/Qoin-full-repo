@@ -328,6 +328,9 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     if !matches!(provider,"binance_spot"|"binance_usdm"|"binance_coinm"|"alpaca"|"oanda") {
         return Ok(None);
     }
+    // Fail closed before consuming provider request budget when the canonical
+    // ingestion service credential is absent.
+    let _=global_ingestion_headers()?;
     let _provider_permit=crate::scanner_catalogue::acquire_quote_permit(&state.database,provider).await?;
     if provider=="oanda" { return ingest_oanda_snapshot(state,child.get_str("venue_id").unwrap_or(provider),symbol).await; }
     if provider=="alpaca" { return ingest_alpaca_snapshot(state,child.get_str("venue_id").unwrap_or(provider),symbol).await; }
