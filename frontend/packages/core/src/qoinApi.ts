@@ -2277,7 +2277,7 @@ export async function getQoinTradingSessions(): Promise<QoinTradingSessionsRespo
 export async function startQoinTradingSession(
   input: StartQoinTradingSessionInput,
 ): Promise<{ accepted: boolean; session: QoinTradingSession; message: string }> {
-  return request("/trading/sessions", {
+  return request<{ accepted: boolean; session: QoinTradingSession; message: string }>("/trading/sessions", {
     method: "POST",
     body: JSON.stringify(input),
   }, true);
@@ -2286,7 +2286,7 @@ export async function startQoinTradingSession(
 export async function commandQoinTradingSession(
   command: "pause" | "resume" | "stop" | "emergency_stop",
 ): Promise<{ accepted: boolean; session: Partial<QoinTradingSession> }> {
-  return request("/trading/sessions/command", {
+  return request<{ accepted: boolean; session: Partial<QoinTradingSession> }>("/trading/sessions/command", {
     method: "POST",
     body: JSON.stringify({ command }),
   }, true);
