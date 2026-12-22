@@ -96,7 +96,7 @@ export function SettingsScreen() {
   }
 
   const eligibleAccounts = useMemo(
-    () => accounts.filter(account => account.status === "active" && account.trading_enabled),
+    () => accounts.filter(account => account.status === "active" && account.trading_enabled && account.account_verified === true),
     [accounts],
   );
   const brokerIds = useMemo(
@@ -199,6 +199,20 @@ export function SettingsScreen() {
           {discoveryBusy ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Refresh linked account inventory</Text>}
         </Pressable>
         {discoveryStatus ? <Text style={styles.hint}>{discoveryStatus}</Text> : null}
+        <Text style={styles.sectionTitle}>Linked accounts requiring verification</Text>
+        {accounts.filter(account => account.account_verified !== true).map(account => (
+          <View key={"verify:" + account.broker_id + ":" + account.account_id} style={styles.row}>
+            <View style={styles.accountText}>
+              <Text style={styles.label}>{account.account_name || account.account_id}</Text>
+              <Text style={styles.hint}>{account.broker_id.toUpperCase()} · {account.account_type} · {account.account_id}</Text>
+              <Text style={styles.hint}>Not eligible for scanner selection until provider verification succeeds.</Text>
+            </View>
+            <Pressable accessibilityRole="button" disabled={discoveryBusy}
+              onPress={() => void verifyAccount(account.broker_id, account.account_id)}>
+              <Text style={styles.verifyText}>Verify</Text>
+            </Pressable>
+          </View>
+        ))}
         <Text style={styles.sectionTitle}>Scanner broker accounts</Text>
         <Text style={styles.hint}>Choose which linked broker subaccounts are included. Only verified, active and broker-enabled accounts are eligible.</Text>
         {loading ? <ActivityIndicator color={colors.accentCyan} /> : null}
