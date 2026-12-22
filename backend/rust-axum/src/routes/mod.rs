@@ -1466,6 +1466,13 @@ pub(crate) async fn run(){
     broker_accounts.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"broker_id":1,"account_id":1}).build(),None).await
         .expect("broker account owner index");
+    let broker_capability_discovery_evidence: Collection<Document> = db.collection("broker_capability_discovery_evidence");
+    broker_capability_discovery_evidence.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"broker_id":1,"account_id":1,"instrument_id":1,"observed_at_ms":-1})
+            .build(),
+        None,
+    ).await.expect("owner/account/instrument capability discovery evidence history index");
     broker_accounts.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"broker_id":1,"account_id":1})
         .options(IndexOptions::builder().unique(true).build()).build(),None).await
