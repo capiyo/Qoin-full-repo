@@ -2213,6 +2213,7 @@ mod tests {
             minimum_notional: None,
             price_currency_to_account_rate: Decimal::ONE,
             conversion_rate_observed_at_ms: now_ms - 500,
+            derivative_definition: None,
         };
         let quote = crate::broker_contract::BrokerQuote {
             broker_id: "test-broker".into(),
