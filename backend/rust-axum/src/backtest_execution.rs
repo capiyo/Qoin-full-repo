@@ -170,14 +170,12 @@ fn validate_backtest_instrument(
         ExecutionContractModel::Equity => matches!(instrument.asset_class, AssetClass::Equity | AssetClass::Etf),
         ExecutionContractModel::Spot => instrument.asset_class == AssetClass::Crypto
             && instrument.derivative_definition.is_none(),
-        ExecutionContractModel::Linear => {
-            instrument.asset_class == AssetClass::Crypto
-                || instrument.derivative_definition.as_ref().is_some_and(|terms| !terms.inverse)
-        }
-        ExecutionContractModel::Inverse => {
-            instrument.asset_class == AssetClass::Crypto
-                || instrument.derivative_definition.as_ref().is_some_and(|terms| terms.inverse)
-        }
+        ExecutionContractModel::Linear => instrument.asset_class == AssetClass::Derivative
+            && instrument.derivative_definition.as_ref().is_some_and(|terms|
+                !terms.inverse && terms.market_class != crate::market_instrument::MarketClass::Option),
+        ExecutionContractModel::Inverse => instrument.asset_class == AssetClass::Derivative
+            && instrument.derivative_definition.as_ref().is_some_and(|terms|
+                terms.inverse && terms.market_class != crate::market_instrument::MarketClass::Option)
     };
     if !compatible {
         return Err("execution contract model does not match the canonical instrument and derivative contract terms".into());
@@ -185,9 +183,8 @@ fn validate_backtest_instrument(
     if instrument.asset_class == AssetClass::Derivative {
         let terms = instrument.derivative_definition.as_ref()
             .ok_or_else(|| "derivative backtest requires canonical contract terms".to_owned())?;
-        if terms.market_class == crate::market_instrument::MarketClass::Option
-            && assumptions.contract_model == ExecutionContractModel::Inverse {
-            return Err("option premium execution requires linear premium accounting; inverse option simulation is unsupported".into());
+        if terms.market_class == crate::market_instrument::MarketClass::Option {
+            return Err("option backtesting requires premium, underlying and expiry-payoff event streams; generic linear/inverse futures simulation is not valid for options".into());
         }
     }
     if instrument.settlement_currency != assumptions.account_currency {
@@ -267,6 +264,11 @@ pub fn simulate_provider_execution_with_funding(
  }
  if initial_equity<=Decimal::ZERO{return Err("initial equity must be positive".into())}
  let mut ws=windows.to_vec();ws.sort_by_key(|w|w.ts_ms);
+ if let Some(expiry) = instrument.derivative_definition.as_ref().and_then(|terms| terms.expiry_ts_ms) {
+  if ws.last().is_some_and(|window| window.ts_ms >= expiry) {
+   return Err("dated derivative backtest cannot cross expiry until provider-native expiry and settlement events are supplied".into());
+  }
+ }
  if ws.windows(2).any(|p|p[0].ts_ms>=p[1].ts_ms)||ws.iter().any(|w|w.ts_ms<=0||w.open<=Decimal::ZERO||w.close<=Decimal::ZERO||w.volume<Decimal::ZERO){
   return Err("execution windows must have unique increasing timestamps and positive open/close prices and non-negative volume".into())
  }
