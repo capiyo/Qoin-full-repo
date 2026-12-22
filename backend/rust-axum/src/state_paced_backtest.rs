@@ -1091,6 +1091,12 @@ fn decision_from_boundary(
             )
             .map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
             let snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
+            // Backtest owns an isolated learner. Mature only after the historical
+            // stream has advanced beyond the sample horizon and an actual price exists.
+            if let Some(label_price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
+                relationships.mature_directional_outcomes(schema, event.ts_ms, label_price)
+                    .map_err(|error| format!("adaptive backtest directional label failed: {error}"))?;
+            }
             if relationships.first_window_start_ms.is_none() {
                 relationships.first_window_start_ms = Some(started_at_ms);
             }
@@ -1172,6 +1178,13 @@ fn decision_from_boundary(
             let edge_eligible = next_edge.execution_eligible(event.ts_ms);
             if let Some(slot) = edge_lifecycle {
                 *slot = next_edge.clone();
+            }
+            // Queue the exact decision vector for a later forward-return label.
+            // The label is not applied until a future historical event reaches its horizon.
+            if let Some(reference_price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
+                relationships.record_directional_decision(
+                    schema, &snapshot, reference_price, ADAPTIVE_WINDOW_DURATION_MS,
+                ).map_err(|error| format!("adaptive backtest decision sample failed: {error}"))?;
             }
             // Decision first, observation second: a window can never train its own signal.
             // Empty windows remain neutral but do not advance the learner's history.
