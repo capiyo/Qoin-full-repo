@@ -106,3 +106,15 @@ Adaptive changes present in current master include provider-bar ingestion into r
 The latest master commits also fence scanner generations when the live-trading or market-data account scope changes. This prevents a worker holding a stale generation from retaining dispatch authority after a scope change. It does not establish completion of all six account-purpose integrations.
 
 No final CI pass is asserted by this documentation update. Record verification only against workflow conclusions for the exact source SHA being evaluated.
+
+
+## Implementation reconciliation — 22 December 2026
+
+Source changes on the current implementation line:
+
+- `backend/rust-axum/src/handlers/mod.rs`: failures to persist a superseded-edge invalidation, edge lifecycle transition, or edge observation now terminate the request with retryable HTTP 503. They no longer merely downgrade the response to WAIT and continue toward checkpoint persistence. Completed-edge outcome writes already require exactly one matched observation.
+- `backend/rust-axum/src/providers/mod.rs`: runtime adapter presence for Binance USD-M, Exness and Alpaca no longer implies static live-conformance approval. Their adapters remain registered as live-capable code, but all static provider descriptors report `live_ready=false` until account-scoped conformance evidence can authorize a route.
+- `backend/rust-axum/src/broker_catalogue.rs`: public readiness text now distinguishes live-trading workflows from live-eligible execution and states that persistent conformance evidence and the other release gates are required.
+- `frontend/apps/web/src/App.tsx`: web Settings exposes independent account selection for market data, backtest data, funding, withdrawals and portfolio reporting; live trading retains its existing dedicated selection controls. Empty live-trading selection can now be saved to explicitly clear that purpose.
+
+These are fail-closed correctness improvements, not proof that persistent provider-conformance evidence collection, all financial provider integrations, or full Step 6 directional edge-label replay are complete. The code changes require successful CI and account-backed integration verification before production claims.
