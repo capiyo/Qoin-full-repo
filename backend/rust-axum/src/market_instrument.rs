@@ -435,6 +435,7 @@ mod tests {
             minimum_notional: None,
             price_currency_to_account_rate: Decimal::ONE,
             conversion_rate_observed_at_ms: 1,
+            derivative_definition: None,
         };
         assert!(market.validate_execution_mapping(&execution).is_ok());
         let mut mismatched = execution;
