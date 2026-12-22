@@ -958,7 +958,18 @@ fn adaptive_profile_definitions(
         qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
     };
     let provider_keys = crate::providers::adaptive_feature_keys(venue_id, market_type);
-    let definitions = qoin_vector_engine::all_market_variables()
+    let catalogue = qoin_vector_engine::all_market_variables();
+    let unknown_keys = provider_keys.iter()
+        .filter(|key| !catalogue.iter().any(|definition| definition.key == key.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+    if !unknown_keys.is_empty() {
+        return Err(format!(
+            "provider {venue_id} declares adaptive variables without engine definitions: {}",
+            unknown_keys.join(", "),
+        ));
+    }
+    let definitions = catalogue
         .into_iter()
         .filter(|definition| provider_keys.iter().any(|key| key == definition.key))
         .collect::<Vec<_>>();
@@ -2910,6 +2921,23 @@ mod tests {
         assert_eq!(decision.attention.len(), 8);
         assert!(decision.attention.iter().all(|row| row.len() == 8));
         assert_eq!(decision.decision, "WAIT");
+    }
+
+    #[test]
+    fn provider_cannot_advertise_an_unimplemented_engine_variable() {
+        crate::providers::register_adaptive_capabilities(
+            "unknown-feature-test-provider",
+            &["forex"],
+            &["provider_private_factor_not_in_engine_catalogue"],
+        ).unwrap();
+        let error = adaptive_schema_for_profile(
+            qoin_vector_engine::MarketProfile::Forex,
+            "fx:EURUSD",
+            "unknown-feature-test-provider",
+            "EURUSD",
+        ).unwrap_err();
+        assert!(error.contains("without engine definitions"));
+        assert!(error.contains("provider_private_factor_not_in_engine_catalogue"));
     }
 
     #[test]
