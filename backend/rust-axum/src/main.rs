@@ -20,26 +20,40 @@ use tokio_tungstenite::connect_async;
 use tower_http::trace::TraceLayer;
 
 mod asset_universe;
+mod adaptive_learning;
 mod edge_lifecycle;
 pub mod adaptive_mechanics;
 mod adaptive_mechanics_api;
 pub mod state_paced;
 pub(crate) mod state_paced_backtest;
 mod legacy_write_guards;
+mod algorithm_catalogue;
 // These isolated policy/model suites have no production call site. Keep them compiled in tests
 // so their regression coverage remains active without shipping unused runtime code.
+#[cfg(test)]
 mod algorithm_entitlements;
+mod edge_strategy;
+mod backtest;
+mod backtest_execution;
+mod backtest_validation;
 mod backtest_diagnostics;
 mod backtest_replay_api;
 
 mod backtest_sessions;
+mod research_statistics;
 #[allow(dead_code)] // Step 6 retains the durable relation ledger until causal outcome labels are wired to ingestion.
+mod set_ledger;
+#[cfg(test)]
 mod order_safety;
 mod execution_lifecycle;
+mod execution_accounting;
 mod broker_contract;
 mod providers;
 #[allow(dead_code)] // Fail-closed, non-registered provider placeholders keep unsupported catalogue entries explicitly non-ready.
+mod broker_adapter_skeleton;
 mod binance_spot_broker_adapter;
+mod binance_futures_rest;
+#[cfg(test)]
 mod broker_mock;
 mod broker_catalogue;
 mod qoin_identity;
@@ -51,16 +65,26 @@ mod ig_broker_adapter;
 mod ctrader_broker_adapter;
 mod broker_env_api;
 mod exness_api;
+mod broker_allocation;
+mod broker_allocation_policy;
 #[allow(dead_code)] // Retained parent/child lifecycle and recovery model for the ordered live fan-out reconciliation work.
+#[cfg(test)]
 mod broker_fanout;
+mod market_data_quality;
+mod market_data_backfill;
+#[cfg(test)]
 mod binance_coinm_contract;
+#[cfg(test)]
 mod binance_usdm_contract;
+mod market_data_health;
 
 #[allow(dead_code)] // Research-only cross-instrument evaluation model reserved for Step 13; it has no order authority.
+#[cfg(test)]
 mod v2_evaluation;
 mod paper_session;
 mod operating_cycle;
 mod notifications;
+mod payments;
 mod broker_funding;
 use operating_cycle::{CycleConfig, OperatingCycle};
 use paper_session::PaperSession;
@@ -74,8 +98,10 @@ mod forex_routing;
 use edge_strategy::{EdgeStrategy, STRATEGY_KEY};
 use qoin_vector_engine::{aggregate_horizon, decide as decide_signal, evaluate_multi_horizon, EngineConfig, ForceObservation, Horizon, HorizonInput, MarketEvent as HorizonMarketEvent, Signal};
 #[allow(dead_code)] // Versioned DTOs include staged timing/replay contracts and persisted-response compatibility fields.
+mod models;
 mod handlers;
 mod live_execution;
+mod routes;
 mod scanner_worker;
 pub(crate) use models::*;
 
