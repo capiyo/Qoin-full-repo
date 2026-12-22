@@ -5,11 +5,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "../theme";
 import {
   getQoinBrokerAccounts,
+  getQoinBrokerAccountPurposeSelections,
+  putQoinBrokerAccountPurposeSelection,
   discoverQoinBrokerAccounts,
   verifyQoinBrokerAccount,
   getQoinTradingPreferences,
   saveQoinTradingPreferences,
   type QoinTradingPreferences,
+  type QoinBrokerAccountPurpose,
 } from "@qoin/core";
 
 export function SettingsScreen() {
@@ -22,6 +25,9 @@ export function SettingsScreen() {
     account_verified?: boolean; provider_account_healthy?: boolean; environment?: string;
   }>>([]);
   const [discoveryStatus, setDiscoveryStatus] = useState("");
+  const [purposeSelections, setPurposeSelections] = useState<Record<QoinBrokerAccountPurpose, string[]>>({
+    live_trading: [], backtest_data: [], funding: [], withdrawal: [],
+  });
   const [discoveryBusy, setDiscoveryBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -29,8 +35,8 @@ export function SettingsScreen() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getQoinTradingPreferences(), getQoinBrokerAccounts()])
-      .then(([saved, brokerResult]) => {
+    Promise.all([getQoinTradingPreferences(), getQoinBrokerAccounts(), getQoinBrokerAccountPurposeSelections()])
+      .then(([saved, brokerResult, purposeResult]) => {
         if (!active) return;
         const eligible = brokerResult.items.filter(account =>
           account.account_type === "live" && account.status === "active" && account.trading_enabled
@@ -46,6 +52,13 @@ export function SettingsScreen() {
         // Users must explicitly select each exact live subaccount.
         const selectedAccounts = selected ?? [];
         setAccounts(brokerResult.items);
+        setPurposeSelections(current => {
+          const next = { ...current };
+          for (const item of purposeResult.items) {
+            if (item.purpose in next) next[item.purpose] = item.accounts.map(account => account.broker_id + ":" + account.account_id);
+          }
+          return next;
+        });
         setPreferences({
           ...saved,
           selected_broker_ids: Array.from(new Set([
@@ -150,6 +163,33 @@ export function SettingsScreen() {
     });
   }
 
+  function togglePurposeAccount(purpose: QoinBrokerAccountPurpose, account: (typeof accounts)[number], checked: boolean) {
+    const key = account.broker_id + ":" + account.account_id;
+    setPurposeSelections(current => ({
+      ...current,
+      [purpose]: checked
+        ? Array.from(new Set([...current[purpose], key]))
+        : current[purpose].filter(value => value !== key),
+    }));
+  }
+
+  async function savePurposeSelection(purpose: QoinBrokerAccountPurpose) {
+    setSaving(true);
+    setStatus("Saving " + purpose.replace("_", " ") + " account selection…");
+    try {
+      const selected = purposeSelections[purpose].map(key => {
+        const separator = key.indexOf(":");
+        return { broker_id: key.slice(0, separator), account_id: key.slice(separator + 1) };
+      });
+      await putQoinBrokerAccountPurposeSelection(purpose, selected);
+      setStatus(purpose.replaceAll("_", " ") + " account selection saved. Other purposes remain unchanged.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Purpose account selection could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function saveSettings() {
     if (!preferences || (preferences.selected_account_ids ?? []).length === 0) return;
     setSaving(true);
@@ -157,7 +197,13 @@ export function SettingsScreen() {
     try {
       const saved = await saveQoinTradingPreferences(preferences);
       setPreferences(saved);
-      setStatus("Trading settings saved. Scanner access is limited to the selected subaccounts.");
+      const liveAccounts = (preferences.selected_account_ids ?? []).map(key => {
+        const separator = key.indexOf(":");
+        return { broker_id: key.slice(0, separator), account_id: key.slice(separator + 1) };
+      });
+      await putQoinBrokerAccountPurposeSelection("live_trading", liveAccounts);
+      setPurposeSelections(current => ({ ...current, live_trading: preferences.selected_account_ids ?? [] }));
+      setStatus("Trading settings and the independent live-trading account selection were saved.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Trading settings could not be saved.");
     } finally {
@@ -275,6 +321,39 @@ export function SettingsScreen() {
         >
           {saving ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Save trading settings</Text>}
         </Pressable>
+        <Text style={styles.sectionTitle}>Independent account purposes</Text>
+        <Text style={styles.hint}>Backtest data, funding and withdrawals have separate account selections. They never inherit the live-trading selection.</Text>
+        {([
+          ["live_trading", "Live trading"],
+          ["backtest_data", "Backtest data"],
+          ["funding", "Funding"],
+          ["withdrawal", "Withdrawals"],
+        ] as const).map(([purpose, label]) => (
+          <View key={purpose}>
+            <Text style={styles.label}>{label}</Text>
+            {accounts.filter(account => account.status === "active" && account.account_verified === true
+              && account.provider_account_healthy === true
+              && (purpose !== "live_trading" || (account.account_type === "live" && account.trading_enabled)))
+              .map(account => {
+                const key = account.broker_id + ":" + account.account_id;
+                return <View key={key} style={styles.row}>
+                  <View style={styles.accountText}>
+                    <Text style={styles.label}>{account.broker_id} · {account.account_name || account.account_id}</Text>
+                    <Text style={styles.hint}>{account.account_type} · {account.environment || "environment unknown"}</Text>
+                  </View>
+                  <Switch value={purposeSelections[purpose].includes(key)}
+                    onValueChange={checked => togglePurposeAccount(purpose, account, checked)}
+                    trackColor={{ false: colors.border, true: colors.accentCyan }}
+                    thumbColor={colors.white} disabled={saving || loading} />
+                </View>;
+              })}
+            <Pressable accessibilityRole="button" disabled={saving || loading}
+              onPress={() => void savePurposeSelection(purpose)}
+              style={({ pressed }) => [styles.saveButton, pressed && styles.saveButtonPressed, (saving || loading) && styles.saveButtonDisabled]}>
+              <Text style={styles.saveButtonText}>Save {label.toLowerCase()} accounts</Text>
+            </Pressable>
+          </View>
+        ))}
         <Text style={styles.hint}>{status}</Text>
       </View>
       </ScrollView>
