@@ -793,6 +793,11 @@ pub fn validate_portfolio_order(
         return Err(ContractError::InvalidAccount("broker account is healthy and readable but trading is disabled".into()));
     }
     order.validate(instrument)?;
+    if let Some(definition) = instrument.derivative_definition.as_ref() {
+        definition.validate_tradable_at(input.now_ms).map_err(|error| {
+            ContractError::InvalidOrder(format!("derivative contract is not tradable at the engine timestamp: {error}"))
+        })?;
+    }
     if account.broker_id != instrument.broker_id || order.account_id != account.account_id {
         return Err(ContractError::InvalidOrder("broker/account does not match selected instrument".into()));
     }
@@ -1783,6 +1788,67 @@ mod tests {
                 required_margin_account_currency: d("100"),
             }).unwrap();
         assert_eq!(approval.maximum_loss_account_currency, Decimal::ZERO);
+    }
+
+    #[test]
+    fn portfolio_risk_rejects_expired_derivative_before_margin_or_approval() {
+        let now = 10_100;
+        let mut spec = instrument_at(AssetClass::Derivative, "ESM27", "50", "1", 10_000);
+        spec.quantity_unit = QuantityUnit::Contracts;
+        let mut definition = InstrumentDefinition {
+            instrument_id: spec.instrument_id.clone(),
+            market_class: MarketClass::Future,
+            venue_id: spec.venue_id.clone(),
+            native_symbol: spec.broker_symbol.clone(),
+            underlying_instrument_id: Some("qoin:SPX".into()),
+            base_currency: None,
+            quote_currency: "USD".into(),
+            settlement_currency: "USD".into(),
+            contract_multiplier: spec.contract_multiplier,
+            tick_size: spec.tick_size,
+            quantity_step: spec.quantity_step,
+            expiry_ts_ms: Some(20_000),
+            strike_price: None,
+            option_right: None,
+            settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+            exercise_style: None,
+            margin_currency: Some("USD".into()),
+            inverse: false,
+            contract_value: None,
+            funding_interval_ms: None,
+            last_trade_ts_ms: Some(10_100),
+            delivery_ts_ms: Some(19_000),
+        };
+        spec.derivative_definition = Some(definition.clone());
+        let account = BrokerAccountSnapshot {
+            broker_id: spec.broker_id.clone(), account_id: "acct".into(),
+            account_currency: "USD".into(), balance: None, account_healthy: true,
+            trading_enabled: true, equity: d("100000"), available_margin: d("50000"),
+            gross_exposure: Decimal::ZERO, daily_realized_pnl: Decimal::ZERO,
+            daily_unrealized_pnl: Decimal::ZERO, open_positions: 0, pending_orders: 0,
+            observed_at_ms: 10_000,
+        };
+        let order = NormalizedOrder {
+            client_order_id: "expired-future-order".into(), account_id: "acct".into(),
+            instrument_id: spec.instrument_id.clone(), side: OrderSide::Buy,
+            order_type: OrderType::Market, quantity: Decimal::ONE, limit_price: None,
+            stop_price: None, time_in_force: None, reduce_only: false,
+        };
+        let result = validate_portfolio_order(&PortfolioRiskPolicy::default(), &account, &spec, &order,
+            &RiskCheckInput {
+                reference_price: d("5000"), protective_stop_price: None, now_ms: now,
+                reference_price_observed_at_ms: 10_000, protective_order_supported: true,
+                required_margin_account_currency: d("1000"),
+            });
+        assert!(matches!(result, Err(ContractError::InvalidOrder(message)) if message.contains("not tradable")));
+        definition.last_trade_ts_ms = Some(10_101);
+        spec.derivative_definition = Some(definition);
+        assert!(validate_portfolio_order(&PortfolioRiskPolicy::default(), &account, &spec, &order,
+            &RiskCheckInput {
+                reference_price: d("5000"), protective_stop_price: None, now_ms: now,
+                reference_price_observed_at_ms: 10_000, protective_order_supported: true,
+                required_margin_account_currency: d("1000"),
+            }).is_ok());
     }
 
     #[test]
