@@ -43,6 +43,14 @@ pub enum SettlementType {
     Physical,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OptionExerciseStyle {
+    European,
+    American,
+    Bermudan,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstrumentDefinition {
     /// Stable Qoin identity. Must not be a broker's display symbol.
@@ -64,6 +72,15 @@ pub struct InstrumentDefinition {
     pub strike_price: Option<Decimal>,
     pub option_right: Option<OptionRight>,
     pub settlement_type: Option<SettlementType>,
+    pub exercise_style: Option<OptionExerciseStyle>,
+    pub margin_currency: Option<String>,
+    pub inverse: bool,
+    /// Face value per contract for inverse contracts, denominated in quote currency.
+    pub contract_value: Option<Decimal>,
+    /// Funding cadence for perpetual swaps; required for perpetual contracts.
+    pub funding_interval_ms: Option<i64>,
+    pub last_trade_ts_ms: Option<i64>,
+    pub delivery_ts_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,6 +167,30 @@ impl InstrumentDefinition {
             }
         }
 
+        if self.market_class.is_derivative() {
+            let margin = self.margin_currency.as_deref()
+                .ok_or(InstrumentDefinitionError::MissingDerivativeField("margin_currency"))?;
+            if !valid_currency(margin) || margin != self.settlement_currency {
+                return Err(InstrumentDefinitionError::InvalidCurrency("margin_currency"));
+            }
+            if self.inverse && self.contract_value.is_none_or(|value| value <= Decimal::ZERO) {
+                return Err(InstrumentDefinitionError::MissingDerivativeField("positive_inverse_contract_value"));
+            }
+            if !self.inverse && self.contract_value.is_some() {
+                return Err(InstrumentDefinitionError::UnexpectedDerivativeField("contract_value"));
+            }
+            if self.last_trade_ts_ms.is_some_and(|time| time <= 0)
+                || self.delivery_ts_ms.is_some_and(|time| time <= 0) {
+                return Err(InstrumentDefinitionError::InvalidExpiry);
+            }
+            if let Some(expiry) = self.expiry_ts_ms {
+                if self.last_trade_ts_ms.is_some_and(|time| time > expiry)
+                    || self.delivery_ts_ms.is_some_and(|time| time > expiry) {
+                    return Err(InstrumentDefinitionError::InvalidExpiry);
+                }
+            }
+        }
+
         match self.market_class {
             MarketClass::Option => {
                 if self.underlying_instrument_id.is_none() {
@@ -167,6 +208,9 @@ impl InstrumentDefinition {
                 if self.settlement_type.is_none() {
                     return Err(InstrumentDefinitionError::MissingDerivativeField("settlement_type"));
                 }
+                if self.exercise_style.is_none() {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("exercise_style"));
+                }
                 if self.strike_price.is_some_and(|strike| strike <= Decimal::ZERO) {
                     return Err(InstrumentDefinitionError::InvalidStrike);
                 }
@@ -175,6 +219,9 @@ impl InstrumentDefinition {
                 }
             }
             MarketClass::Future | MarketClass::Forward => {
+                if self.exercise_style.is_some() {
+                    return Err(InstrumentDefinitionError::UnexpectedDerivativeField("exercise_style"));
+                }
                 if self.settlement_type.is_none() {
                     return Err(InstrumentDefinitionError::MissingDerivativeField("settlement_type"));
                 }
@@ -195,6 +242,9 @@ impl InstrumentDefinition {
                 }
             }
             MarketClass::PerpetualSwap => {
+                if self.funding_interval_ms.is_none_or(|interval| interval <= 0) {
+                    return Err(InstrumentDefinitionError::MissingDerivativeField("funding_interval_ms"));
+                }
                 if self.settlement_type.is_none() {
                     return Err(InstrumentDefinitionError::MissingDerivativeField("settlement_type"));
                 }
@@ -210,7 +260,10 @@ impl InstrumentDefinition {
             }
             _ => {
                 if self.expiry_ts_ms.is_some() || self.strike_price.is_some() || self.option_right.is_some()
-                    || self.settlement_type.is_some() {
+                    || self.settlement_type.is_some() || self.exercise_style.is_some()
+                    || self.margin_currency.is_some() || self.inverse || self.contract_value.is_some()
+                    || self.funding_interval_ms.is_some() || self.last_trade_ts_ms.is_some()
+                    || self.delivery_ts_ms.is_some() {
                     return Err(InstrumentDefinitionError::UnexpectedDerivativeField("derivative_terms"));
                 }
                 if self.underlying_instrument_id.is_some() {
@@ -230,9 +283,6 @@ impl InstrumentDefinition {
         execution: &crate::broker_contract::InstrumentSpec,
     ) -> Result<(), InstrumentDefinitionError> {
         self.validate().map_err(|_| InstrumentDefinitionError::ExecutionMappingMismatch("market_definition"))?;
-        if self.market_class.is_derivative() {
-            return Err(InstrumentDefinitionError::ExecutionMappingMismatch("derivative_terms_not_supported_by_execution_spec"));
-        }
         // The caller validates the execution spec before invoking this mapping
         // check. Calling execution.validate() here would recurse when the
         // canonical contract is used by InstrumentSpec::validate().
@@ -266,6 +316,13 @@ impl InstrumentDefinition {
                 return Err(InstrumentDefinitionError::ExecutionMappingMismatch(field));
             }
         }
+        if self.market_class.is_derivative() {
+            if execution.derivative_definition.as_ref() != Some(self) {
+                return Err(InstrumentDefinitionError::ExecutionMappingMismatch("derivative_contract_terms"));
+            }
+        } else if execution.derivative_definition.is_some() {
+            return Err(InstrumentDefinitionError::ExecutionMappingMismatch("unexpected_derivative_contract_terms"));
+        }
         Ok(())
     }
 
@@ -292,6 +349,13 @@ mod tests {
             strike_price: None,
             option_right: None,
             settlement_type: None,
+            exercise_style: None,
+            margin_currency: None,
+            inverse: false,
+            contract_value: None,
+            funding_interval_ms: None,
+            last_trade_ts_ms: None,
+            delivery_ts_ms: None,
         }
     }
 
@@ -314,6 +378,7 @@ mod tests {
         future.underlying_instrument_id = Some("qoin:SPX".into());
         future.expiry_ts_ms = Some(1_800_000_000_000);
         future.settlement_type = Some(SettlementType::Cash);
+        future.margin_currency = Some("USD".into());
         assert!(future.validate().is_ok());
         future.expiry_ts_ms = None;
         assert_eq!(future.validate(), Err(InstrumentDefinitionError::MissingDerivativeField("expiry_ts_ms")));
@@ -329,6 +394,8 @@ mod tests {
         option.strike_price = Some(Decimal::from(250u32));
         option.option_right = Some(OptionRight::Call);
         option.settlement_type = Some(SettlementType::Physical);
+        option.exercise_style = Some(OptionExerciseStyle::American);
+        option.margin_currency = Some("USD".into());
         assert!(option.validate().is_ok());
         option.strike_price = None;
         assert_eq!(option.validate(), Err(InstrumentDefinitionError::MissingDerivativeField("strike_price")));
@@ -341,6 +408,8 @@ mod tests {
         perpetual.native_symbol = "BTCUSDT".into();
         perpetual.underlying_instrument_id = Some("qoin:BTC".into());
         perpetual.settlement_type = Some(SettlementType::Cash);
+        perpetual.margin_currency = Some("USD".into());
+        perpetual.funding_interval_ms = Some(28_800_000);
         assert!(perpetual.validate().is_ok());
         perpetual.expiry_ts_ms = Some(1_800_000_000_000);
         assert_eq!(perpetual.validate(), Err(InstrumentDefinitionError::UnexpectedDerivativeField("expiry_ts_ms")));
@@ -399,10 +468,14 @@ mod tests {
             minimum_notional: None,
             price_currency_to_account_rate: Decimal::ONE,
             conversion_rate_observed_at_ms: 1,
+            derivative_definition: Some(future.clone()),
         };
+        assert!(future.validate_execution_mapping(&execution).is_ok());
+        let mut mismatched = execution;
+        mismatched.derivative_definition.as_mut().unwrap().expiry_ts_ms = Some(1_900_000_000_000);
         assert_eq!(
-            future.validate_execution_mapping(&execution),
-            Err(InstrumentDefinitionError::ExecutionMappingMismatch("derivative_terms_not_supported_by_execution_spec"))
+            future.validate_execution_mapping(&mismatched),
+            Err(InstrumentDefinitionError::ExecutionMappingMismatch("derivative_contract_terms"))
         );
     }
 
