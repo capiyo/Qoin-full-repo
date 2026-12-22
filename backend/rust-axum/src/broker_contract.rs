@@ -420,6 +420,113 @@ impl BrokerPositionSnapshot {
     }
 }
 
+/// Provider-neutral account discovery result. Secrets and native provider payloads
+/// must never be included in this structure.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoveredBrokerAccount {
+    pub broker_id: String,
+    pub account_id: String,
+    pub display_name: Option<String>,
+    pub account_currency: Option<String>,
+    pub environment: BrokerEnvironment,
+}
+
+impl DiscoveredBrokerAccount {
+    pub fn validate(&self, expected_broker_id: &str) -> Result<(), ContractError> {
+        if self.broker_id.trim().is_empty()
+            || !self.broker_id.eq_ignore_ascii_case(expected_broker_id)
+            || self.account_id.trim().is_empty()
+            || self.account_id.len() > 256
+            || self.display_name.as_ref().is_some_and(|v| v.len() > 256)
+            || self.account_currency.as_ref().is_some_and(|v| v.trim().is_empty() || v.len() > 16)
+        {
+            return Err(ContractError::InvalidAccount("discovered account identity is invalid or belongs to another provider".into()));
+        }
+        Ok(())
+    }
+}
+
+/// A normalized request to move funds into a broker account. Creating this
+/// request does not debit a Funspot wallet; settlement must be independently
+/// verified before any ledger posting.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerFundingRequest {
+    pub account_id: String,
+    pub method_id: String,
+    pub amount: Decimal,
+    pub currency: String,
+    pub idempotency_key: String,
+}
+
+impl BrokerFundingRequest {
+    pub fn validate(&self) -> Result<(), ContractError> {
+        if self.account_id.trim().is_empty() || self.method_id.trim().is_empty()
+            || self.amount <= Decimal::ZERO || self.currency.trim().is_empty()
+            || self.idempotency_key.trim().is_empty() || self.idempotency_key.len() > 128
+        {
+            return Err(ContractError::InvalidOrder("funding request requires account, method, positive amount, currency and bounded idempotency key".into()));
+        }
+        Ok(())
+    }
+}
+
+/// A normalized request to withdraw funds from a broker account. A receipt is
+/// not proof of settlement; callers must reconcile the provider transaction.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerWithdrawalRequest {
+    pub account_id: String,
+    pub method_id: String,
+    pub amount: Decimal,
+    pub currency: String,
+    pub idempotency_key: String,
+}
+
+impl BrokerWithdrawalRequest {
+    pub fn validate(&self) -> Result<(), ContractError> {
+        if self.account_id.trim().is_empty() || self.method_id.trim().is_empty()
+            || self.amount <= Decimal::ZERO || self.currency.trim().is_empty()
+            || self.idempotency_key.trim().is_empty() || self.idempotency_key.len() > 128
+        {
+            return Err(ContractError::InvalidOrder("withdrawal request requires account, method, positive amount, currency and bounded idempotency key".into()));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerFinancialMethod {
+    pub method_id: String,
+    pub display_name: String,
+    pub currency: String,
+    pub minimum_amount: Option<Decimal>,
+    pub maximum_amount: Option<Decimal>,
+    pub requires_manual_completion: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerFinancialReceipt {
+    pub broker_id: String,
+    pub account_id: String,
+    pub provider_transaction_id: String,
+    pub status: String,
+    pub amount: Decimal,
+    pub currency: String,
+    pub observed_at_ms: i64,
+}
+
+impl BrokerFinancialReceipt {
+    pub fn validate(&self, broker_id: &str, account_id: &str) -> Result<(), ContractError> {
+        if !self.broker_id.eq_ignore_ascii_case(broker_id) || self.account_id != account_id
+            || self.provider_transaction_id.trim().is_empty()
+            || self.status.trim().is_empty() || self.amount <= Decimal::ZERO
+            || self.currency.trim().is_empty() || self.observed_at_ms <= 0
+        {
+            return Err(ContractError::InvalidAccount("provider financial receipt is incomplete or mismatched".into()));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrokerOrderReceipt {
     pub broker_id: String,
@@ -1113,6 +1220,51 @@ pub trait BrokerAdapter: Send + Sync {
     }
     /// Broker-native initial margin for this exact order, normalized to account currency.
     async fn required_margin_account_currency(&self, owner_uid: &str, order: &NormalizedOrder, reference_price: Decimal) -> Result<Decimal, ContractError>;
+    /// Discover accounts visible to this authenticated owner. Implementations
+    /// must never return accounts belonging to another credential owner.
+    async fn discover_accounts(
+        &self, _owner_uid: &str, _database: &mongodb::Database,
+    ) -> Result<Vec<DiscoveredBrokerAccount>, ContractError> {
+        Err(ContractError::Unsupported("owner-scoped account discovery is not implemented by this adapter".into()))
+    }
+    /// List provider-supported funding methods for this exact account.
+    async fn funding_methods(
+        &self, _owner_uid: &str, _account_id: &str,
+    ) -> Result<Vec<BrokerFinancialMethod>, ContractError> {
+        Err(ContractError::Unsupported("broker-account funding methods are not implemented by this adapter".into()))
+    }
+    /// Initiate a provider-native funding operation. This must not imply Funspot
+    /// wallet settlement; the caller separately verifies the resulting transaction.
+    async fn initiate_funding(
+        &self, _owner_uid: &str, _request: BrokerFundingRequest,
+    ) -> Result<BrokerFinancialReceipt, ContractError> {
+        Err(ContractError::Unsupported("provider-native funding is not implemented by this adapter".into()))
+    }
+    /// Retrieve authoritative status for a provider funding transaction.
+    async fn funding_status(
+        &self, _owner_uid: &str, _account_id: &str, _provider_transaction_id: &str,
+    ) -> Result<BrokerFinancialReceipt, ContractError> {
+        Err(ContractError::Unsupported("authoritative funding status is not implemented by this adapter".into()))
+    }
+    /// List provider-supported withdrawal methods for this exact account.
+    async fn withdrawal_methods(
+        &self, _owner_uid: &str, _account_id: &str,
+    ) -> Result<Vec<BrokerFinancialMethod>, ContractError> {
+        Err(ContractError::Unsupported("broker-account withdrawal methods are not implemented by this adapter".into()))
+    }
+    /// Initiate a provider-native withdrawal. Wallet credit must wait for
+    /// independently verified provider settlement and reconciliation.
+    async fn initiate_withdrawal(
+        &self, _owner_uid: &str, _request: BrokerWithdrawalRequest,
+    ) -> Result<BrokerFinancialReceipt, ContractError> {
+        Err(ContractError::Unsupported("provider-native withdrawals are not implemented by this adapter".into()))
+    }
+    /// Retrieve authoritative status for a provider withdrawal transaction.
+    async fn withdrawal_status(
+        &self, _owner_uid: &str, _account_id: &str, _provider_transaction_id: &str,
+    ) -> Result<BrokerFinancialReceipt, ContractError> {
+        Err(ContractError::Unsupported("authoritative withdrawal status is not implemented by this adapter".into()))
+    }
     /// Submit entry and protective stop as one native/bracket transaction.
     /// Opening orders without native attached protection are rejected upstream.
     async fn submit_order(&self, owner_uid: &str, order: NormalizedOrder, protective_stop_price: Option<Decimal>) -> Result<BrokerOrderReceipt, ContractError>;
@@ -1234,6 +1386,20 @@ mod tests {
     use super::*;
 
     fn d(value: &str) -> Decimal { value.parse().expect("valid test decimal") }
+
+    #[test]
+    fn financial_requests_reject_invalid_amounts_and_unbounded_keys() {
+        let funding = BrokerFundingRequest { account_id: "a".into(), method_id: "m".into(), amount: Decimal::ZERO, currency: "USD".into(), idempotency_key: "key".into() };
+        assert!(funding.validate().is_err());
+        let withdrawal = BrokerWithdrawalRequest { account_id: "a".into(), method_id: "m".into(), amount: Decimal::ONE, currency: "USD".into(), idempotency_key: "x".repeat(129) };
+        assert!(withdrawal.validate().is_err());
+    }
+
+    #[test]
+    fn discovered_account_cannot_cross_provider_identity() {
+        let account = DiscoveredBrokerAccount { broker_id: "other".into(), account_id: "acct".into(), display_name: None, account_currency: Some("USD".into()), environment: BrokerEnvironment::default() };
+        assert!(account.validate("expected").is_err());
+    }
 
     #[test]
     fn legacy_capability_payload_defaults_new_operations_to_unsupported() {
