@@ -94,6 +94,7 @@ pub(crate) struct AppState {
     pub(crate) dataset_manifests: Collection<Document>,
     pub(crate) market_backfill_jobs: Collection<Document>,
     pub(crate) backtest_sessions: Collection<Document>,
+    pub(crate) backtest_jobs: Collection<Document>,
     pub(crate) set_ledger_records: Collection<Document>,
     pub(crate) relationship_ledger: Collection<Document>,
     pub(crate) states: Collection<Document>,
