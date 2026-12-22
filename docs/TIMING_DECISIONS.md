@@ -771,3 +771,12 @@ Static provider descriptors no longer declare Binance USD-M, Exness, or Alpaca l
 Web Settings now exposes independent account-purpose selections for market data, backtest data, funding, withdrawals, and portfolio reporting. The existing live-trading settings remain separate, and the save action permits an empty selection so a user can explicitly revoke that purpose. Backend owner-scoped validation and MongoDB persistence remain authoritative.
 
 Verification must be recorded against the exact current master SHA. These source changes alone do not establish successful CI, complete Step 6 directional outcome replay, or provider-backed automatic funding/withdrawal.
+
+
+### Edge-linked directional labels — source update
+
+Pending directional learner samples now preserve their originating `edge_id` and decision action. New samples reject an empty edge identity. Serde defaults preserve compatibility with older checkpoints; legacy samples without an edge identity are marked `matured_legacy_unlinked` when their labels are persisted.
+
+The live path snapshots due samples before calling the shared causal learner. It writes each matured result to MongoDB collection `adaptive_directional_outcomes` under a unique deterministic decision ID, reads it back to detect conflicting replays, and updates the exact `adaptive_edge_observations` record identified by `edge_id` and decision timestamp. The edge update must match exactly one record. Any write/read-back/match failure returns a retryable service error before the updated learner checkpoint is committed. The unique decision index is created during startup.
+
+The state-paced historical backtest supplies the same edge ID to `record_directional_decision`, so replay labels retain the same identity semantics while remaining isolated to the backtest learner and result. This advances Step 6 but does not by itself prove full replay parity or all outcome quality/expiry states; those still require exact-head test evidence.
