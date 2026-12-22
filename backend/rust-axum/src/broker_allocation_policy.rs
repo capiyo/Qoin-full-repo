@@ -15,9 +15,11 @@ use crate::broker_allocation::{
     MAX_FANOUT_ACCOUNTS,
 };
 
+#[cfg(test)]
 const BASIS_POINTS: i64 = 10_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg(test)]
 pub struct BrokerExecutionQuote {
     pub target: AllocationTarget,
     /// False until a real, authenticated execution adapter is available.
@@ -47,6 +49,7 @@ pub struct BrokerExecutionQuote {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[cfg(test)]
 pub struct AllocationPolicy {
     /// Operational/reconciliation overhead included in the reported multi-account
     /// estimated cost. It never changes the selected equal-share recipients.
@@ -65,6 +68,7 @@ impl Default for AllocationPolicy {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg(test)]
 pub struct BrokerCost {
     pub broker_id: String,
     pub account_id: String,
@@ -80,6 +84,7 @@ pub struct BrokerCost {
 /// plan records. The current equal-share planner never emits a multi-account
 /// consolidated plan; every selected account must pass or the whole plan fails.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg(test)]
 pub struct UnroutedAccount {
     pub broker_id: String,
     pub account_id: String,
@@ -88,6 +93,7 @@ pub struct UnroutedAccount {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "mode", rename_all = "snake_case")]
+#[cfg(test)]
 pub enum ExecutionPlan {
     Consolidated {
         broker_id: String,
@@ -307,6 +313,7 @@ pub fn validate_aggregate_portfolio_risk(
     })
 }
 
+#[cfg(test)]
 fn validate_quote(quote: &BrokerExecutionQuote, max_quote_age_ms: i64) -> Result<(), RoutingError> {
     if quote.oldest_input_age_ms < 0 || quote.oldest_input_age_ms > max_quote_age_ms {
         return Err(RoutingError::StaleQuote(format!(
@@ -331,6 +338,7 @@ fn validate_quote(quote: &BrokerExecutionQuote, max_quote_age_ms: i64) -> Result
     Ok(())
 }
 
+#[cfg(test)]
 fn cost_for(
     quote: &BrokerExecutionQuote,
     notional: Decimal,
@@ -374,6 +382,7 @@ fn cost_for(
 /// accounts, every one must be ready and able to accept its equal child; otherwise
 /// the whole plan fails closed. Cost estimates are reported for transparency but
 /// never cause silent consolidation or target omission.
+#[cfg(test)]
 pub fn choose_execution_plan(
     parent_notional_portfolio: Decimal,
     selected: &[BrokerExecutionQuote],
