@@ -71,10 +71,10 @@ pub(crate) async fn create(
         "owner_uid": &uid,
         "broker_id": &request.broker_id,
         "account_id": &request.account_id,
-        "oauth_authorized": true,
         "account_type": "live",
         "status": "active",
-        "trading_enabled": true
+        "account_verified": true,
+        "provider_account_healthy": true
     }, None).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::FORBIDDEN)?;
 
