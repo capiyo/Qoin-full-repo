@@ -864,7 +864,10 @@ pub(crate) fn build_market_profile_snapshot(
                 // cannot be mistaken for a book, funding, or open-interest feed.
                 source: available.then(|| {
                     if variable.key == "liquidity_spread" {
-                        format!("provider_adapter:{}:{}:spread_bps", event.venue, event.symbol)
+                        format!(
+                            "provider_adapter:{}:{}:spread_bps",
+                            event.venue, event.symbol,
+                        )
                     } else {
                         format!(
                             "state_paced_rolling:{}:{}:{}",
@@ -922,7 +925,8 @@ fn adaptive_schema_for_profile(
     // runtime. Unsupported providers and unimplemented market feeds return no
     // capabilities; theoretical profile feeders are never treated as data.
     let provider_keys = crate::providers::adaptive_feature_keys(venue_id, market_type);
-    let selected = definitions.iter()
+    let selected = definitions
+        .iter()
         .filter(|item| provider_keys.contains(&item.key))
         .collect::<Vec<_>>();
     let metadata = InstrumentFeatureMetadata {
@@ -933,17 +937,20 @@ fn adaptive_schema_for_profile(
     };
     // The exact provider, instrument and feature identify the source. The same
     // identity is attached to every observation and checked by the learner.
-    let capabilities = selected.iter().map(|item| ProviderVariableCapability {
-        key: item.key.to_owned(),
-        label: item.label.to_owned(),
-        source: if item.key == "liquidity_spread" {
-            format!("provider_adapter:{venue_id}:{symbol}:spread_bps")
-        } else {
-            format!("state_paced_rolling:{venue_id}:{symbol}:{}", item.key)
-        },
-        prior_directional_weight: item.directional_weight,
-        enabled: true,
-    }).collect::<Vec<_>>();
+    let capabilities = selected
+        .iter()
+        .map(|item| ProviderVariableCapability {
+            key: item.key.to_owned(),
+            label: item.label.to_owned(),
+            source: if item.key == "liquidity_spread" {
+                format!("provider_adapter:{venue_id}:{symbol}:spread_bps")
+            } else {
+                format!("state_paced_rolling:{venue_id}:{symbol}:{}", item.key)
+            },
+            prior_directional_weight: item.directional_weight,
+            enabled: true,
+        })
+        .collect::<Vec<_>>();
     discover_adaptive_schema(&metadata, &capabilities)
         .map_err(|error| format!("adaptive backtest schema discovery failed: {error}"))
 }
