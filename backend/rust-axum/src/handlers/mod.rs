@@ -4654,14 +4654,13 @@ pub(crate) async fn ingest(
                                                 // Mature prior decisions only after a later market price is observable.
                                                 // This occurs before evaluation so the current decision can use past labels,
                                                 // never its own future outcome.
-                                                let label_price = event.price.or_else(|| snapshot.last_price.filter(|price| {
-                                                    price.is_finite() && *price > 0.0
-                                                        && snapshot.last_price_ts_ms.is_some_and(|timestamp|
-                                                            timestamp <= event.ts_ms && event.ts_ms.saturating_sub(timestamp) <= 30_000)
-                                                }));
-                                                if let Some(label_price) = label_price {
+                                                let label_observation = crate::adaptive_mechanics::causal_forward_price_observation(
+                                                    event.price, event.ts_ms,
+                                                    snapshot.last_price, snapshot.last_price_ts_ms, 30_000,
+                                                );
+                                                if let Some((label_price, label_available_at_ms)) = label_observation {
                                                     if let Err(error) = learner.mature_directional_outcomes(
-                                                        &schema, event.ts_ms, label_price,
+                                                        &schema, label_available_at_ms, label_price,
                                                     ) {
                                                         tracing::error!(error, instrument_id=%definition.instrument_id,
                                                             "adaptive directional outcome label rejected");
