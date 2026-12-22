@@ -40,6 +40,10 @@ fn lease_ms() -> i64 {
     env::var("QOIN_GLOBAL_SCANNER_LEASE_MS").ok()
         .and_then(|v| v.parse::<i64>().ok()).unwrap_or(30_000).clamp(5_000, 300_000)
 }
+fn scan_interval_ms() -> i64 {
+    env::var("QOIN_GLOBAL_SCANNER_INTERVAL_MS").ok()
+        .and_then(|v| v.parse::<i64>().ok()).unwrap_or(5_000).clamp(1_000, 300_000)
+}
 
 async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     let scanners = db.collection::<Document>("global_market_scanners");
@@ -47,7 +51,7 @@ async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
         .options(IndexOptions::builder().unique(true).name("uq_global_scanner_id".into()).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"dedupe_key":1})
         .options(IndexOptions::builder().unique(true).name("uq_global_scanner_dedupe".into()).build()).build(), None).await?;
-    scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"lifecycle":1,"lease_expires_at_ms":1,"priority":-1})
+    scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"lifecycle":1,"next_scan_at_ms":1,"lease_expires_at_ms":1,"priority":-1})
         .options(IndexOptions::builder().name("global_scanner_claim_queue".into()).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"parent_scanner_id":1,"lifecycle":1})
         .name("global_scanner_children".into()).build(), None).await?;
@@ -71,7 +75,7 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
         let id = format!("qoin-market-manager-{}",manager.key());
         scanners.update_one(doc!{"scanner_id":&id},doc!{"$setOnInsert":{
             "scanner_id":&id,"parent_scanner_id":ROOT_ID,"node_type":"market_manager",
-            "market_category":manager.key(),"lifecycle":"SCANNING","desired_state":"running",
+            "market_category":manager.key(),"lifecycle":"DISCOVERING","desired_state":"running",
             "created_at_ms":now,"config_version":CONFIG_VERSION
         }},UpdateOptions::builder().upsert(true).build()).await?;
     }
@@ -115,10 +119,13 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
 async fn claim_child(db: &Database, worker_id: &str, now_ms: i64) -> mongodb::error::Result<Option<Document>> {
     db.collection::<Document>("global_market_scanners").find_one_and_update(
         doc! { "node_type":"instrument_scanner", "desired_state":"running",
-            "$or":[
-                {"lifecycle":"QUEUED"},
-                {"lifecycle":"RUNNING","lease_expires_at_ms":{"$lte":now_ms}},
-                {"lifecycle":"LEASED","lease_expires_at_ms":{"$lte":now_ms}}
+            "$and":[
+                {"$or":[
+                    {"lifecycle":"QUEUED"},
+                    {"lifecycle":"RUNNING","lease_expires_at_ms":{"$lte":now_ms}},
+                    {"lifecycle":"LEASED","lease_expires_at_ms":{"$lte":now_ms}}
+                ]},
+                {"$or":[{"next_scan_at_ms":{"$exists":false}},{"next_scan_at_ms":{"$lte":now_ms}}]}
             ]},
         doc! { "$set":{"lifecycle":"RUNNING","lease_owner":worker_id,
             "lease_expires_at_ms":now_ms+lease_ms(),"heartbeat_at_ms":now_ms,
@@ -188,7 +195,8 @@ async fn child_worker(db:Database,owner:String) {
                             doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation,"lifecycle":"RUNNING"},
                             doc!{"$set":{"lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
                                 "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
-                                "last_successful_scan_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+                                "last_successful_scan_ms":chrono::Utc::now().timestamp_millis(),
+                                "next_scan_at_ms":chrono::Utc::now().timestamp_millis()+scan_interval_ms()}},None).await;
                     }
                     Ok(false)=>{},
                     Err(error)=>{
@@ -197,7 +205,8 @@ async fn child_worker(db:Database,owner:String) {
                             doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation},
                             doc!{"$set":{"lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
                                 "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
-                                "last_error":error.to_string(),"last_error_at_ms":chrono::Utc::now().timestamp_millis()},
+                                "last_error":error.to_string(),"last_error_at_ms":chrono::Utc::now().timestamp_millis(),
+                                "next_scan_at_ms":chrono::Utc::now().timestamp_millis()+2_000_i64},
                                 "$inc":{"failure_count":1_i64}},None).await;
                     }
                 }
@@ -238,7 +247,7 @@ pub(crate) async fn global_scanner_status(
         "root_id":ROOT_ID,
         "status":if managers==4 {"active"} else {"degraded"},
         "managers":managers,"workers_configured":global_concurrency(),
-        "lease_ms":lease_ms(),"instruments_registered":total,
+        "lease_ms":lease_ms(),"scan_interval_ms":scan_interval_ms(),"instruments_registered":total,
         "queued":queued,"running":running,"with_failures":failed,
         "expired_leases":stale,"with_market_data":discovered,
         "coverage_ratio":if total>0 {discovered as f64/total as f64} else {0.0},
