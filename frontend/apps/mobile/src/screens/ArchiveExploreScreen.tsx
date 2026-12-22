@@ -6,7 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, getQoinTradingPreferences, startQoinTradingSession, commandQoinTradingSession, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -554,9 +554,19 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     if (scannerBusy) return;
     setScannerBusy(true);
     try {
-      const next = scannerSnapshot?.desired_state === "running"
-        ? await stopQoinScanner()
-        : await startQoinScanner();
+      if (scannerSnapshot?.desired_state === "running") {
+        await commandQoinTradingSession("stop");
+      } else {
+        const preferences = await getQoinTradingPreferences();
+        await startQoinTradingSession({
+          selected_broker_ids: preferences.selected_broker_ids,
+          selected_instruments: preferences.selected_instruments,
+          selected_account_ids: preferences.selected_account_ids ?? [],
+          scanner_instrument_scope: preferences.scanner_instrument_scope,
+        });
+      }
+      // Always render the backend-confirmed worker state, never the command response.
+      const next = await getQoinScannerState();
       setScannerSnapshot(next);
     } catch (error) {
       Alert.alert("Scanner unavailable", error instanceof Error ? error.message : "Scanner control could not be saved.");
