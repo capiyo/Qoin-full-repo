@@ -1,5 +1,5 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, onIdTokenChanged, signInWithPopup, signOut } from "firebase/auth";
+import { getAuth, GoogleAuthProvider, onIdTokenChanged, signInWithCredential, signInWithPopup, signOut } from "firebase/auth";
 import { setQoinFirebaseAuthAdapter } from "@qoin/core";
 
 (globalThis as typeof globalThis & { __QOIN_API_URL?: string }).__QOIN_API_URL = import.meta.env.VITE_QOIN_API_URL;
@@ -29,5 +29,21 @@ setQoinFirebaseAuthAdapter({
 });
 export async function signInWithGoogle(): Promise<void> {
   if (!auth) throw new Error("Firebase is not configured. Add the VITE_FIREBASE_* client values.");
+
+  const runtime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
+  if (runtime.__TAURI_INTERNALS__) {
+    const clientId = import.meta.env.VITE_GOOGLE_DESKTOP_CLIENT_ID?.trim();
+    if (!clientId) {
+      throw new Error("Desktop Google sign-in is not configured. Set VITE_GOOGLE_DESKTOP_CLIENT_ID to a Google OAuth Desktop client ID.");
+    }
+    // Tauri performs Authorization Code + PKCE in the system browser and
+    // returns only the Google OpenID ID token to the WebView.
+    const { invoke } = await import("@tauri-apps/api/core");
+    const idToken = await invoke<string>("google_oauth_sign_in", { clientId });
+    if (!idToken) throw new Error("Google did not return an ID token.");
+    await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+    return;
+  }
+
   await signInWithPopup(auth, new GoogleAuthProvider());
 }
