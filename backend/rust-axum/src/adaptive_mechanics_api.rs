@@ -76,6 +76,9 @@ pub(super) async fn discover(
         &definition.venue_id,
         &definition.native_symbol,
     ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    if schema.variables.is_empty() {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     let schema_value = serde_json::to_value(&schema)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let now_ms = chrono::Utc::now().timestamp_millis();
@@ -348,6 +351,9 @@ pub(super) async fn observe(
         &definition.venue_id,
         &definition.native_symbol,
     ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    if schema.variables.is_empty() {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     if request.snapshot.instrument_id != schema.instrument_id
         || request.snapshot.venue_id != schema.venue_id
     {
