@@ -561,7 +561,9 @@ impl AdaptiveRelationshipState {
         {
             return Err("directional decision has no valid observed attended features");
         }
-        let round_trip_cost_bps = snapshot.spread_bps.unwrap_or_default() * 2.0;
+        // spread_bps is the full bid/ask spread, paid once across a
+        // buy-at-ask/sell-at-bid round trip.
+        let round_trip_cost_bps = snapshot.spread_bps.unwrap_or_default();
         if !round_trip_cost_bps.is_finite() {
             return Err("directional decision transaction-cost estimate overflowed");
         }
