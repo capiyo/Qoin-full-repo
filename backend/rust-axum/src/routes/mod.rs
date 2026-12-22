@@ -1392,6 +1392,15 @@ pub(crate) async fn run(){
             .build(),
         None,
     ).await.expect("idempotent edge lifecycle transition identity index");
+    let adaptive_directional_outcomes: Collection<Document> = db.collection("adaptive_directional_outcomes");
+    adaptive_directional_outcomes.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! { "decision_id": 1_i32 })
+            .options(IndexOptions::builder().unique(true)
+                .name("uq_adaptive_directional_outcome_decision".to_owned()).build())
+            .build(),
+        None,
+    ).await.expect("one durable adaptive directional outcome per decision");
     let adaptive_edge_observations: Collection<Document> = db.collection("adaptive_edge_observations");
     adaptive_edge_observations.create_index(
         mongodb::IndexModel::builder()
