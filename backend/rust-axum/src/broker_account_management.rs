@@ -436,3 +436,196 @@ pub(crate) async fn discover(
         "message":"Only already-linked accounts owned by this user are inventoried. Verify accounts separately before scanner selection or execution."
     })))
 }
+
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct PurposeAccountSelectionInput {
+    pub purpose: String,
+    #[serde(default)]
+    pub accounts: Vec<PurposeAccountRef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct PurposeAccountRef {
+    pub broker_id: String,
+    pub account_id: String,
+}
+
+fn valid_account_selection_purpose(purpose: &str) -> bool {
+    matches!(purpose, "live_trading" | "backtest_data" | "funding" | "withdrawal")
+}
+
+fn validate_purpose_account_refs(accounts: &[PurposeAccountRef]) -> Result<(), &'static str> {
+    if accounts.len() > 50 {
+        return Err("A purpose may select at most 50 broker accounts.");
+    }
+    let mut unique = HashSet::new();
+    for account in accounts {
+        let broker_id = account.broker_id.trim().to_ascii_lowercase();
+        let account_id = account.account_id.trim();
+        if broker_id.is_empty()
+            || broker_id.len() > 64
+            || !broker_id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+            || account_id.is_empty()
+            || account_id.len() > 256
+            || account_id.chars().any(char::is_control)
+            || !unique.insert((broker_id, account_id.to_owned()))
+        {
+            return Err("Each selection must contain a unique valid broker_id and account_id.");
+        }
+    }
+    Ok(())
+}
+
+/// Read independent account selections. A selection for one purpose is never
+/// reused as the selection for another purpose.
+pub(crate) async fn get_purpose_account_selections(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let selections = state.database.collection::<mongodb::bson::Document>("broker_account_purpose_selections");
+    match selections.find(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(mut cursor) => {
+            let mut items = Vec::new();
+            loop {
+                match cursor.try_next().await {
+                    Ok(Some(mut document)) => {
+                        document.remove("_id");
+                        document.remove("owner_uid");
+                        items.push(serde_json::to_value(document).unwrap_or_default());
+                    }
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::error!(error=%error, owner_uid=%owner_uid, "purpose account selection cursor failed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"account selections are unavailable"})));
+                    }
+                }
+            }
+            (StatusCode::OK, Json(serde_json::json!({"items":items})))
+        }
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "purpose account selections lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"account selections are unavailable"})))
+        }
+    }
+}
+
+/// Save a purpose-specific account set only after checking every exact
+/// owner/broker/account mapping. Live trading has stricter live/trading gates.
+pub(crate) async fn put_purpose_account_selection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<PurposeAccountSelectionInput>,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    let purpose = input.purpose.trim().to_ascii_lowercase();
+    if !valid_account_selection_purpose(&purpose) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error":"purpose must be live_trading, backtest_data, funding or withdrawal"
+        })));
+    }
+    if let Err(message) = validate_purpose_account_refs(&input.accounts) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":message})));
+    }
+
+    let mut selected = Vec::with_capacity(input.accounts.len());
+    for requested in &input.accounts {
+        let broker_id = requested.broker_id.trim().to_ascii_lowercase();
+        let account_id = requested.account_id.trim();
+        let mut filter = doc! {
+            "owner_uid":&owner_uid,
+            "broker_id":&broker_id,
+            "account_id":account_id,
+            "status":"active",
+            "account_verified":true,
+            "provider_account_healthy":true
+        };
+        if purpose == "live_trading" {
+            filter.insert("account_type", "live");
+            filter.insert("trading_enabled", true);
+        }
+        let account = match state.broker_accounts.find_one(filter, None).await {
+            Ok(Some(account)) => account,
+            Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+                "error":"Every selected account must be active, verified, healthy and owned by this user; live trading additionally requires a live trading-enabled account.",
+                "broker_id":broker_id,
+                "account_id":account_id,
+                "purpose":purpose
+            }))),
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id, account_id, "purpose account selection validation failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"selected account eligibility could not be verified"})));
+            }
+        };
+        selected.push(doc!{
+            "broker_id":broker_id,
+            "account_id":account_id,
+            "account_name":account.get_str("account_name").unwrap_or(account_id),
+            "environment":account.get_str("environment").unwrap_or("unknown")
+        });
+    }
+
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let selections = state.database.collection::<mongodb::bson::Document>("broker_account_purpose_selections");
+    let update = selections.update_one(
+        doc!{"owner_uid":&owner_uid,"purpose":&purpose},
+        doc!{"$set":{
+            "accounts":selected.clone(),
+            "configured":!selected.is_empty(),
+            "updated_at_ms":now_ms
+        },"$setOnInsert":{"owner_uid":&owner_uid,"purpose":&purpose,"created_at_ms":now_ms}},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build())
+    ).await;
+    match update {
+        Ok(_) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "purpose":purpose,
+                "accounts":selected,
+                "configured":!selected.is_empty(),
+                "updated_at_ms":now_ms,
+                "message":"Account selection saved for this purpose only. Other purpose selections are unchanged."
+            }))
+        ),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, purpose=%purpose, "purpose account selection persistence failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"account selection could not be saved"})))
+        }
+    }
+}
+
+#[cfg(test)]
+mod purpose_account_selection_tests {
+    use super::{valid_account_selection_purpose, validate_purpose_account_refs, PurposeAccountRef};
+
+    #[test]
+    fn purpose_names_are_explicit_and_independent() {
+        for purpose in ["live_trading", "backtest_data", "funding", "withdrawal"] {
+            assert!(valid_account_selection_purpose(purpose));
+        }
+        for purpose in ["backtest", "trading", "default", "exness", ""] {
+            assert!(!valid_account_selection_purpose(purpose));
+        }
+    }
+
+    #[test]
+    fn selection_rejects_duplicate_or_malformed_account_keys() {
+        let valid = PurposeAccountRef { broker_id:"alpaca".into(), account_id:"account-1".into() };
+        assert!(validate_purpose_account_refs(&[valid.clone()]).is_ok());
+        assert!(validate_purpose_account_refs(&[valid.clone(), valid]).is_err());
+        assert!(validate_purpose_account_refs(&[PurposeAccountRef { broker_id:"".into(), account_id:"a".into() }]).is_err());
+        assert!(validate_purpose_account_refs(&[PurposeAccountRef { broker_id:"alpaca".into(), account_id:"bad\naccount".into() }]).is_err());
+    }
+
+    #[test]
+    fn empty_selection_is_a_valid_explicit_clear() {
+        assert!(validate_purpose_account_refs(&[]).is_ok());
+    }
+}
