@@ -200,12 +200,14 @@ impl PositionBook {
 
 /// Outcome of an immutable execution-journal append.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(test)]
 pub enum JournalAppendOutcome { Inserted, ExactReplay }
 
 /// Append one verified broker execution to MongoDB. The execution identity is
 /// unique per account. Replays with identical economics are harmless; reuse of
 /// an execution ID with changed economics is rejected. The journal is the
 /// durable source of truth; positions are rebuilt from its ordered events.
+#[cfg(test)]
 pub async fn persist_verified_fill(
     collection: &mongodb::Collection<mongodb::bson::Document>,
     fill: &VerifiedFill,
@@ -269,6 +271,7 @@ pub async fn persist_verified_fill(
 
 /// Rebuild an account/instrument FIFO position from the immutable execution
 /// journal. Stable ordering makes recovery deterministic across restarts.
+#[cfg(test)]
 pub async fn rebuild_position_from_journal(
     collection: &mongodb::Collection<mongodb::bson::Document>,
     account_id: &str,
