@@ -40,7 +40,6 @@ mod backtest_diagnostics;
 mod backtest_replay_api;
 
 mod backtest_sessions;
-#[cfg(test)]
 mod research_statistics;
 mod set_ledger;
 #[cfg(test)]
@@ -51,7 +50,6 @@ mod broker_contract;
 mod providers;
 mod broker_adapter_skeleton;
 mod binance_spot_broker_adapter;
-#[cfg(test)]
 mod binance_futures_rest;
 #[cfg(test)]
 mod broker_mock;
@@ -65,9 +63,7 @@ mod ig_broker_adapter;
 mod ctrader_broker_adapter;
 mod broker_env_api;
 mod exness_api;
-#[cfg(test)]
 mod broker_allocation;
-#[cfg(test)]
 mod broker_allocation_policy;
 #[cfg(test)]
 mod broker_fanout;
