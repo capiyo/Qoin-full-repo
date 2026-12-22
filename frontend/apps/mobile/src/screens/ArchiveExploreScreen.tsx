@@ -406,6 +406,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
+  const [scannerSyncStatus, setScannerSyncStatus] = useState<"syncing" | "connected" | "offline" | "disconnected">("syncing");
+  const [scannerLastSyncAtMs, setScannerLastSyncAtMs] = useState<number | null>(null);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const [scannerBusy, setScannerBusy] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -567,6 +569,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       // Always render the backend-confirmed worker state, never the command response.
       const next = await getQoinScannerState();
       setScannerSnapshot(next);
+      setScannerSyncStatus("connected");
+      setScannerLastSyncAtMs(Date.now());
     } catch (error) {
       Alert.alert("Scanner unavailable", error instanceof Error ? error.message : "Scanner control could not be saved.");
     } finally {
@@ -580,14 +584,24 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       .catch(() => { /* Keep the local live alert available during API outages. */ });
   };
   useEffect(() => {
-    if (!qoinUser) { setScannerSnapshot(null); return; }
+    if (!qoinUser) {
+      setScannerSnapshot(null);
+      setScannerSyncStatus("disconnected");
+      setScannerLastSyncAtMs(null);
+      return;
+    }
     let active = true;
     const refresh = async () => {
       try {
         const snapshot = await getQoinScannerState();
-        if (active) setScannerSnapshot(snapshot);
+        if (active) {
+          setScannerSnapshot(snapshot);
+          setScannerSyncStatus("connected");
+          setScannerLastSyncAtMs(Date.now());
+        }
       } catch {
-        // Retain the last confirmed scanner state during temporary network loss.
+        // Preserve the last confirmed state, but never present it as freshly synchronized.
+        if (active) setScannerSyncStatus("offline");
       }
     };
     void refresh();
@@ -901,7 +915,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
       <View pointerEvents={homeHeaderVisible ? "auto" : "none"} style={[styles.homeHeader, { opacity: homeHeaderVisible ? 1 : 0, transform: [{ translateY: homeHeaderVisible ? 0 : -104 }] }]}>
-        <View style={styles.topline}><Text style={styles.brand}>Qoin</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}><Text style={styles.notificationGlyph}>🔔</Text>{unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel={scannerRecovering?"Scanner recovering":scannerStarting?"Scanner starting; stop scanner":scannerStopping?"Scanner stopping":marketScanning?`Live ${activeLiveCount}; stop scanner`:"Start scanner"} accessibilityState={{ disabled: scannerBusy || scannerStopping }} disabled={scannerBusy || scannerStopping} onPress={() => void toggleMarketScanner()} style={{paddingHorizontal:11,paddingVertical:7,borderRadius:18,backgroundColor:marketScanning?"#F0B90B":"transparent",borderWidth:1,borderColor:"#F0B90B"}}><Text style={{color:marketScanning?"#0B0E11":"#F0B90B",fontSize:10,fontWeight:"900"}}>{scannerRecovering?"Recovering…":scannerStarting?"Starting…":scannerStopping?"Stopping…":marketScanning?`Live ${activeLiveCount}`:"Start"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
+        <View style={styles.topline}><Text style={styles.brand}>Qoin</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}><Text style={styles.notificationGlyph}>🔔</Text>{unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel={scannerSyncStatus==="offline"?(scannerSnapshot?.desired_state==="running"?`Phone offline. Last confirmed live count ${activeLiveCount}. Last sync ${scannerLastSyncAtMs?new Date(scannerLastSyncAtMs).toLocaleTimeString():"unknown"}`:"Phone offline; scanner state not synchronized"):scannerRecovering?"Scanner recovering":scannerStarting?"Scanner starting; stop scanner":scannerStopping?"Scanner stopping":marketScanning?`Live ${activeLiveCount}; stop scanner`:"Start scanner"} accessibilityState={{ disabled: scannerBusy || scannerStopping }} disabled={scannerBusy || scannerStopping} onPress={() => void toggleMarketScanner()} style={{paddingHorizontal:11,paddingVertical:7,borderRadius:18,backgroundColor:marketScanning&&scannerSyncStatus!=="offline"?"#F0B90B":"transparent",borderWidth:1,borderColor:scannerSyncStatus==="offline"?"#848E9C":"#F0B90B"}}><Text style={{color:marketScanning&&scannerSyncStatus!=="offline"?"#0B0E11":scannerSyncStatus==="offline"?"#848E9C":"#F0B90B",fontSize:10,fontWeight:"900"}}>{scannerSyncStatus==="offline"?(scannerSnapshot?.desired_state==="running"?`Last known Live ${activeLiveCount}`:"Offline"):scannerRecovering?"Recovering…":scannerStarting?"Starting…":scannerStopping?"Stopping…":marketScanning?`Live ${activeLiveCount}`:"Start"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
         <View style={styles.search}><Text style={styles.searchIcon}>⌕</Text><NativeTextInput value={instrumentSearch} onChangeText={setInstrumentSearch} onFocus={() => { setSearchFocused(true); setChromeVisibility(true); }} onBlur={() => setSearchFocused(false)} placeholder="Search markets or symbols" placeholderTextColor="#848E9C" accessibilityLabel="Search instruments" returnKeyType="search" autoCapitalize="none" style={styles.searchInput} /></View>
       </View>
       <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={[styles.content, { paddingBottom: Math.max(68, insets.bottom + 60) }]} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
