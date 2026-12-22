@@ -3,6 +3,16 @@
 Updated: 2026-12-19  
 Authoritative branch: `master`
 
+## Canonical derivative contract execution
+
+Derivative identity is now carried by `InstrumentSpec.derivative_definition` and must match the canonical `InstrumentDefinition` before risk sizing, routing or backtesting. A generic derivative ticker without these terms fails closed.
+
+The canonical definition records the derivative class (future, option, forward or perpetual swap), underlying identity, expiry/last-trade/delivery times, strike and call/put right, option exercise style, settlement type/currency, margin currency, multiplier, tick and quantity increments, inverse face value and perpetual funding cadence. Options require expiry, strike, right, exercise style and settlement. Futures/forwards require an underlying and expiry. Perpetuals require an underlying and provider funding interval and must not have expiry terms. Inverse contracts require a positive face value.
+
+Linear contracts use quantity × multiplier × price for exposure. Inverse contracts use quantity × face value ÷ price in settlement currency. Backtest execution models must agree with the canonical linear/inverse contract semantics. Perpetual funding events are applied to open positions at the event mark; missing marks are counted and never guessed. Positive funding rates debit longs and credit shorts.
+
+Binance USD-M adapter normalizes perpetual contracts as derivatives, and resolves adjusted funding intervals from the provider's funding metadata. The public registry resolves USD-M and COIN-M funding cadence from the corresponding provider endpoints; it does not list perpetuals as execution-ready when that metadata is unavailable. COIN-M canonical contracts carry inverse face value. Binance Options catalogue entries use provider-reported contract unit, price tick and quantity step; incomplete symbol metadata is omitted rather than assigned fabricated increments. Options are represented canonically, but this does not claim a live Binance Options order adapter exists.
+
 ## Execution boundary
 
 Trading decisions are produced by the state-paced engine and normalized through `backend/rust-axum/src/broker_contract.rs`. Provider-specific HTTP signing, instrument metadata, order submission, order lookup, cancellation, position inventory and reconciliation belong inside a provider adapter registered by the backend. The C++/Drogon service is only the authenticated public gateway. MongoDB is authoritative for owner mappings, credential envelopes, scanner controls, order intents and execution audit records.
