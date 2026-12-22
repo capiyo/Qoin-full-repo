@@ -10,6 +10,7 @@ import { buildWalkForwardConfig, parseFeeSensitivityValues } from "./backtest/ba
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
+import BrokerCredentialConnect from "./components/BrokerCredentialConnect";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -1261,6 +1262,7 @@ export default function App() {
   }
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
   const [headerBrokerAccounts, setHeaderBrokerAccounts] = useState<QoinBrokerAccount[]>([]);
+  const [expandedHeaderBrokerId, setExpandedHeaderBrokerId] = useState<string | null>(null);
   const [researchExperiments] = useState<QoinResearchExperiment[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [instrumentSearch, setInstrumentSearch] = useState("");
@@ -2052,20 +2054,35 @@ export default function App() {
       <header className={"topbar " + (homeChromeVisible ? "home-chrome-visible" : "home-chrome-hidden")}>
         <div className="topbar-main-row">
           <a className="brand" href="/" aria-label="Qoin home">Qoin</a>
-        <nav className="header-broker-access" aria-label={`Broker directory, ${BROKER_DIRECTORY_PREVIEW.length} providers`}>
+        <nav className="header-broker-access" aria-label={`Broker directory, ${BROKER_DIRECTORY_PREVIEW.length} providers`} style={{ position: "relative" }}>
           <span className="header-broker-count">BROKERS {BROKER_DIRECTORY_PREVIEW.length}</span>
           <div className="header-broker-names" role="list">
             {BROKER_DIRECTORY_PREVIEW.map((broker) => {
               const authenticated = authenticatedHeaderBrokerIds.has(broker.id.toLowerCase());
+              const expanded = expandedHeaderBrokerId === broker.id;
               return <button type="button" role="listitem" key={broker.id}
                 className={authenticated ? "is-authenticated" : "is-unauthenticated"}
-                aria-label={broker.name + (authenticated ? ", authenticated for trading" : ", not authenticated for trading")}
-                onClick={() => openAccountPage("profile")}
-                title={authenticated ? broker.name + " · trading account connected" : broker.name + " · no active trading authorization"}>
+                aria-label={broker.name + (authenticated ? ", connected" : ", connect account")}
+                aria-expanded={expanded}
+                onClick={() => {
+                  if (authenticated) { setExpandedHeaderBrokerId(null); return; }
+                  if (!qoinUser) { setAuthPromptReason("Sign in before connecting a broker account."); setAuthPromptOpen(true); return; }
+                  setExpandedHeaderBrokerId(current => current === broker.id ? null : broker.id);
+                }}
+                title={authenticated ? broker.name + " · account connected" : broker.name + " · click to connect"}>
                 {broker.name}
               </button>;
             })}
           </div>
+          {expandedHeaderBrokerId ? <div className="qoin-header-broker-connect" style={{ position: "absolute", zIndex: 1200, top: "calc(100% + 12px)", left: 0, width: "min(390px, 90vw)", maxHeight: "min(75vh, 680px)", overflowY: "auto", padding: 14, background: "#181A20", border: "1px solid #2B3139", borderRadius: 12, boxShadow: "0 12px 36px rgba(0,0,0,.45)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 10 }}>
+              <strong>{BROKER_DIRECTORY_PREVIEW.find(item => item.id === expandedHeaderBrokerId)?.name || expandedHeaderBrokerId} · Connect</strong>
+              <button type="button" className="broker-select" onClick={() => setExpandedHeaderBrokerId(null)}>Close</button>
+            </div>
+            <BrokerCredentialConnect compact initialProviderId={expandedHeaderBrokerId} onConnected={() => {
+              void getQoinBrokerAccounts().then(result => setHeaderBrokerAccounts(result.items)).catch(() => undefined);
+            }} />
+          </div> : null}
         </nav>
           <label className="qoin-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
           <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="qoin-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="qoin-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
