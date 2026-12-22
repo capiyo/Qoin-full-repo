@@ -753,6 +753,23 @@ async fn dispatch_state_paced_decisions_for_owner(
                     continue;
                 }
             };
+            let conformance_gaps = capabilities.live_entry_conformance_gaps(adapter.supports_idempotency_key());
+            if !conformance_gaps.is_empty() {
+                let reason = format!(
+                    "live adapter conformance requirements are missing: {}",
+                    conformance_gaps.join(", ")
+                );
+                record_state_paced_execution(
+                    state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "skipped_adapter_conformance_incomplete", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                ).await;
+                record_scanner_opportunity_status(
+                    state, controls, owner_uid, &decision_id,
+                    "skipped_adapter_conformance_incomplete", &reason
+                ).await;
+                continue;
+            }
             let positions = if capabilities.position_inventory {
                 match adapter.open_positions(owner_uid, &account_id).await {
                     Ok(values) => values.into_iter().filter(|position|
