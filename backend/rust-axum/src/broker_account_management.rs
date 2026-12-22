@@ -199,6 +199,7 @@ mod tests {
         assert!(!discovery_result_is_owner_linked(&invalid_environment,"alpaca",&linked));
     }
 
+    #[test]
     fn account_verification_requires_a_fresh_non_future_provider_snapshot() {
         assert!(snapshot_is_current_and_matches("provider", "account", 9_999, 10_000));
         assert!(!snapshot_is_current_and_matches("provider", "account", 4_999, 10_000));
