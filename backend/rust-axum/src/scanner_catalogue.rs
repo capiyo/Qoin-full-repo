@@ -244,7 +244,12 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
         let derivative = provider != "binance_spot";
         let perpetual = matches!(provider,"binance_usdm"|"binance_coinm")
             && item.contract_type.as_deref() == Some("PERPETUAL");
-        let market_class = if perpetual { "perpetual_swap" } else if derivative { "derivative" } else { "crypto_spot" };
+        let future_contract = matches!(provider,"binance_usdm"|"binance_coinm")
+            && item.contract_type.as_deref().is_some_and(|kind|kind!="PERPETUAL")
+            && item.delivery_date.is_some_and(|expiry|expiry>now);
+        let market_class = if perpetual { "perpetual_swap" }
+            else if future_contract { "future" }
+            else if derivative { "derivative" } else { "crypto_spot" };
         let instrument_id = format!("{}:{}", provider, item.symbol);
         let tick = parse_increment(&item.filters, "PRICE_FILTER", true).unwrap_or(0.0);
         let step = parse_increment(&item.filters, "LOT_SIZE", false).unwrap_or(0.0);
@@ -275,6 +280,51 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                     definition,now,extra).await?;
                 count+=1;
                 continue;
+            }
+        }
+        if future_contract {
+            if let (Some(expiry),Some(tick_size),Some(quantity_step))=(
+                item.delivery_date,
+                item.filters.iter().find(|filter|filter.filter_type=="PRICE_FILTER")
+                    .and_then(|filter|decimal_increment(filter.tick_size.as_deref())),
+                item.filters.iter().find(|filter|filter.filter_type=="LOT_SIZE")
+                    .and_then(|filter|decimal_increment(filter.step_size.as_deref()))
+            ) {
+                let coin_m=provider=="binance_coinm";
+                let margin=if coin_m {item.base_asset.as_str()}
+                    else {item.margin_asset.as_deref().unwrap_or(&item.quote_asset)};
+                let inverse_contract_value=item.contract_size.as_ref().and_then(|value|{
+                    let raw=value.as_str().map(str::to_owned)
+                        .or_else(||value.as_f64().map(|number|number.to_string()))?;
+                    decimal_increment(Some(&raw))
+                });
+                if !coin_m || inverse_contract_value.is_some() {
+                    let definition=crate::market_instrument::InstrumentDefinition {
+                        instrument_id:instrument_id.clone(),
+                        market_class:crate::market_instrument::MarketClass::Future,
+                        venue_id:provider.to_owned(),native_symbol:item.symbol.clone(),
+                        underlying_instrument_id:Some(format!("underlying:{}",item.base_asset)),
+                        base_currency:Some(item.base_asset.clone()),quote_currency:item.quote_asset.clone(),
+                        settlement_currency:margin.to_owned(),contract_multiplier:Decimal::ONE,
+                        tick_size,quantity_step,expiry_ts_ms:Some(expiry),strike_price:None,option_right:None,
+                        settlement_type:Some(if coin_m {
+                            crate::market_instrument::SettlementType::Physical
+                        } else { crate::market_instrument::SettlementType::Cash }),
+                        exercise_style:None,margin_currency:Some(margin.to_owned()),inverse:coin_m,
+                        contract_value:if coin_m {inverse_contract_value} else {None},
+                        funding_interval_ms:None,last_trade_ts_ms:None,delivery_ts_ms:Some(expiry),
+                    };
+                    let extra=doc!{
+                        "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
+                        "delivery_date_ms":expiry,"catalogue_generation":generation,
+                        "catalogue_seen_at_ms":now,"catalogue_status":"TRADING",
+                        "contract_size":item.contract_size
+                    };
+                    persist_canonical_instrument(db,provider,"provider_native_exchange_info",&item.symbol,
+                        definition,now,extra).await?;
+                    count+=1;
+                    continue;
+                }
             }
         }
         if perpetual {
