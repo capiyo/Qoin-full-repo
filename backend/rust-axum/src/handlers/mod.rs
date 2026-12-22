@@ -4676,7 +4676,12 @@ pub(crate) async fn ingest(
                                                                 && snapshot.last_price_ts_ms.is_some_and(|timestamp|
                                                                     timestamp <= event.ts_ms && event.ts_ms.saturating_sub(timestamp) <= 30_000)
                                                         }));
-                                                        if let Some(reference_price) = reference_price {
+                                                        if decision.evidence_readiness.ready
+                                                            && adaptive_snapshot.spread_bps.is_some()
+                                                            && adaptive_snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
+                                                            && reference_price.is_some()
+                                                        {
+                                                            let reference_price = reference_price.unwrap();
                                                             if let Err(error) = learner.record_directional_decision(
                                                                 &schema, &adaptive_snapshot, reference_price,
                                                                 crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS,
