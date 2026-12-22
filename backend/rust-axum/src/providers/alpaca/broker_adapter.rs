@@ -12,7 +12,7 @@ use crate::{
     broker_contract::{
         AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities,
         BrokerExecutionReport, BrokerOrderReceipt, BrokerPositionSnapshot,
-        BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide,
+        BrokerQuote, ContractError, DiscoveredBrokerAccount, InstrumentSpec, NormalizedOrder, OrderSide,
         OrderType, QuantityUnit,
     },
     broker_credentials::load_user_credentials,
@@ -375,6 +375,54 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
             return Err(ContractError::InvalidAccount("Alpaca account snapshot is not active and trade-enabled".into()));
         }
         Ok(())
+    }
+
+    /// Enumerate this owner's already-linked Alpaca accounts. Each account is
+    /// revalidated using its own encrypted credentials and paper/live environment;
+    /// this does not discover arbitrary accounts outside the credential vault.
+    async fn discover_accounts(
+        &self, owner_uid: &str, database: &Database,
+    ) -> Result<Vec<DiscoveredBrokerAccount>, ContractError> {
+        use futures_util::TryStreamExt;
+        if owner_uid.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("verified owner identity is required for Alpaca account discovery".into()));
+        }
+        let connections = database.collection::<Document>("broker_connections");
+        let mut cursor = connections.find(doc! {
+            "owner_uid": owner_uid, "broker_id": "alpaca", "status": "active"
+        }, None).await.map_err(|_| ContractError::Broker(
+            "Alpaca linked-account discovery query failed".into()
+        ))?;
+        let mut accounts = Vec::new();
+        while let Some(connection) = cursor.try_next().await.map_err(|_| ContractError::Broker(
+            "Alpaca linked-account discovery cursor failed".into()
+        ))? {
+            let account_id = connection.get_str("account_id").map_err(|_| ContractError::InvalidAccount(
+                "Alpaca active connection omitted its account identity".into()
+            ))?.to_owned();
+            let environment = connection.get_str("environment").map_err(|_| ContractError::InvalidAccount(
+                "Alpaca active connection omitted its paper/live environment".into()
+            ))?.to_owned();
+            let snapshot = self.account_snapshot(owner_uid, &account_id).await?;
+            snapshot.validate()?;
+            if !snapshot.broker_id.eq_ignore_ascii_case("alpaca") || snapshot.account_id != account_id {
+                return Err(ContractError::InvalidAccount(
+                    "Alpaca provider snapshot does not match the owner-linked account".into()
+                ));
+            }
+            let account = DiscoveredBrokerAccount {
+                broker_id: "alpaca".into(),
+                account_id,
+                display_name: connection.get_str("account_name").ok().map(str::to_owned),
+                account_currency: Some(snapshot.account_currency),
+                environment,
+            };
+            account.validate("alpaca")?;
+            accounts.push(account);
+        }
+        accounts.sort_by(|left, right| left.account_id.cmp(&right.account_id));
+        accounts.dedup_by(|left, right| left.account_id == right.account_id);
+        Ok(accounts)
     }
 
     async fn capabilities(&self, owner_uid:&str,account_id:&str,_instrument_id:&str)
