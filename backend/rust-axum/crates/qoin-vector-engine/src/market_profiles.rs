@@ -11,6 +11,7 @@ pub enum MarketProfile {
     Forex,
     Stocks,
     Derivatives,
+    CryptoSpot,
 }
 
 /// Bounded maximum for dynamically discovered market-mechanics coordinates.
@@ -116,6 +117,35 @@ const FOREX: [VariableDefinition; 7] = [
             "Carry unwind pressure",
         ],
         directional_weight: 0.18,
+    },
+];
+
+const CRYPTO_SPOT: [VariableDefinition; 2] = [
+    VariableDefinition {
+        key: "order_flow_imbalance",
+        label: "Crypto Spot Order Flow",
+        feeders: [
+            "Aggressor buy volume",
+            "Aggressor sell volume",
+            "Signed trade volume",
+            "Trade-size imbalance",
+            "Cumulative volume delta",
+            "Provider trade sequence",
+        ],
+        directional_weight: 0.22,
+    },
+    VariableDefinition {
+        key: "realized_volatility",
+        label: "Realized Volatility",
+        feeders: [
+            "Trade returns",
+            "Mid-price returns",
+            "Intraday range",
+            "Return dispersion",
+            "Volatility regime",
+            "Volatility shock",
+        ],
+        directional_weight: 0.00,
     },
 ];
 
@@ -312,6 +342,7 @@ pub fn profile_variables(profile: MarketProfile) -> &'static [VariableDefinition
         MarketProfile::Forex => &FOREX,
         MarketProfile::Stocks => &STOCKS,
         MarketProfile::Derivatives => &DERIVATIVES,
+        MarketProfile::CryptoSpot => &CRYPTO_SPOT,
     }
 }
 
@@ -320,7 +351,7 @@ pub fn profile_variables(profile: MarketProfile) -> &'static [VariableDefinition
 /// decide which coordinates are genuinely available for a given instrument.
 pub fn all_market_variables() -> Vec<VariableDefinition> {
     let mut variables = std::collections::BTreeMap::new();
-    for profile in [MarketProfile::Forex, MarketProfile::Stocks, MarketProfile::Derivatives] {
+    for profile in [MarketProfile::Forex, MarketProfile::Stocks, MarketProfile::Derivatives, MarketProfile::CryptoSpot] {
         for definition in profile_variables(profile) {
             variables.entry(definition.key).or_insert(*definition);
         }
