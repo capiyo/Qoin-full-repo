@@ -468,7 +468,11 @@ pub(crate) struct PurposeAccountRef {
 }
 
 fn valid_account_selection_purpose(purpose: &str) -> bool {
-    matches!(purpose, "live_trading" | "backtest_data" | "funding" | "withdrawal")
+    matches!(
+        purpose,
+        "market_data" | "backtest_data" | "live_trading"
+            | "funding" | "withdrawal" | "portfolio_reporting"
+    )
 }
 
 fn validate_purpose_account_refs(accounts: &[PurposeAccountRef]) -> Result<(), &'static str> {
@@ -544,7 +548,7 @@ pub(crate) async fn put_purpose_account_selection(
     let purpose = input.purpose.trim().to_ascii_lowercase();
     if !valid_account_selection_purpose(&purpose) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"purpose must be live_trading, backtest_data, funding or withdrawal"
+            "error":"purpose must be market_data, backtest_data, live_trading, funding, withdrawal or portfolio_reporting"
         })));
     }
     if let Err(message) = validate_purpose_account_refs(&input.accounts) {
@@ -649,10 +653,13 @@ mod purpose_account_selection_tests {
 
     #[test]
     fn purpose_names_are_explicit_and_independent() {
-        for purpose in ["live_trading", "backtest_data", "funding", "withdrawal"] {
+        for purpose in [
+            "market_data", "backtest_data", "live_trading",
+            "funding", "withdrawal", "portfolio_reporting",
+        ] {
             assert!(valid_account_selection_purpose(purpose));
         }
-        for purpose in ["backtest", "trading", "default", "exness", ""] {
+        for purpose in ["backtest", "trading", "default", "reporting", "market", "exness", ""] {
             assert!(!valid_account_selection_purpose(purpose));
         }
     }
