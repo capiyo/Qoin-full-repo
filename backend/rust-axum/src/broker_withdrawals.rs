@@ -8,6 +8,7 @@ use mongodb::{bson::{doc, DateTime, Document}, options::IndexOptions};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::str::FromStr;
+use rand::RngCore;
 use crate::{AppState, qoin_auth};
 
 #[derive(Deserialize)]
@@ -99,7 +100,7 @@ pub(crate) async fn create(
         .await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
         if existing.get_str("broker_id").ok() != Some(broker_id.as_str())
             || existing.get_str("account_id").ok() != Some(account_id)
-            || existing.get_str("amount").ok() != Some(request.amount.trim())
+            || existing.get_str("amount").ok() != Some(amount.to_string().as_str())
             || existing.get_str("currency").ok() != Some(currency.as_str()) {
             return Err(StatusCode::CONFLICT);
         }
@@ -112,7 +113,9 @@ pub(crate) async fn create(
     }
 
     let now = DateTime::now();
-    let id = format!("bwi-{}", uuid::Uuid::new_v4());
+    let mut random = [0_u8; 16];
+    rand::thread_rng().fill_bytes(&mut random);
+    let id = format!("bwi-{}", hex::encode(random));
     let record = doc! {
         "_id": &id,
         "withdrawal_id": &id,
