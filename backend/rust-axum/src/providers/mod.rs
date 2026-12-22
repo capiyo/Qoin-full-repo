@@ -89,6 +89,20 @@ pub fn register_adaptive_capabilities(
     {
         return Err("provider capability registration contains duplicate or invalid market types or feature keys".to_owned());
     }
+    // Capability discovery must describe variables the current shared live /
+    // replay snapshot builder can actually extract. Unknown keys are rejected
+    // here instead of being advertised and failing later during a decision.
+    let executable_features = qoin_vector_engine::all_market_variables()
+        .into_iter()
+        .map(|definition| definition.key)
+        .collect::<std::collections::BTreeSet<_>>();
+    if let Some(unknown) = normalized_features.iter()
+        .find(|key| !executable_features.contains(key.as_str()))
+    {
+        return Err(format!(
+            "provider capability {unknown} has no registered engine definition or shared snapshot extractor"
+        ));
+    }
     let mut registry = adaptive_capability_registry().write()
         .map_err(|_| "provider capability registry is unavailable".to_owned())?;
     registry.insert(provider_id, AdaptiveCapabilityRegistration {
@@ -563,6 +577,9 @@ mod adaptive_capability_registry_tests {
         ).is_err());
         assert!(register_adaptive_capabilities(
             "provider", &["forex", " FOREX "], &["realized_volatility"],
+        ).is_err());
+        assert!(register_adaptive_capabilities(
+            "provider", &["forex"], &["provider_specific_unimplemented_factor"],
         ).is_err());
     }
 }
