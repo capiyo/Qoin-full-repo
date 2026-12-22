@@ -4571,6 +4571,22 @@ pub(crate) async fn ingest(
                                                     "coverage":0.0
                                                 }));
                                             } else {
+                                                // Mature prior decisions only after a later market price is observable.
+                                                // This occurs before evaluation so the current decision can use past labels,
+                                                // never its own future outcome.
+                                                if let Some(label_price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
+                                                    if let Err(error) = learner.mature_directional_outcomes(
+                                                        &schema, event.ts_ms, label_price,
+                                                    ) {
+                                                        tracing::error!(error, instrument_id=%definition.instrument_id,
+                                                            "adaptive directional outcome label rejected");
+                                                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                            "error":"adaptive directional outcome label rejected",
+                                                            "event_persisted":false,
+                                                            "decision_generated":false
+                                                        })));
+                                                    }
+                                                }
                                                 match crate::adaptive_mechanics::evaluate_adaptive_snapshot(
                                                     &schema, &learner, &adaptive_snapshot,
                                                     &crate::adaptive_mechanics::AdaptiveMechanicsConfig {
@@ -4648,6 +4664,18 @@ pub(crate) async fn ingest(
                                                                 "edge lifecycle has not independently established decision eligibility".to_owned());
                                                         }
                                                         market_mechanics_decision = Some(decision_payload);
+                                                        // Save the evaluated feature vector for delayed forward-return supervision.
+                                                        // The label becomes usable only after the five-minute horizon is observable.
+                                                        if let Some(reference_price) = event.price.filter(|price| price.is_finite() && *price > 0.0) {
+                                                            if let Err(error) = learner.record_directional_decision(
+                                                                &schema, &adaptive_snapshot, reference_price,
+                                                                crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS,
+                                                            ) {
+                                                                tracing::warn!(error, instrument_id=%definition.instrument_id,
+                                                                    "adaptive directional decision sample rejected");
+                                                                market_mechanics_action = Some("WAIT".to_owned());
+                                                            }
+                                                        }
                                                         // Evaluate first, then learn from this completed window.
                                                         // A failed Mongo write leaves the old checkpoint authoritative.
                                                         if !adaptive_snapshot.variables.is_empty() {
