@@ -1277,7 +1277,6 @@ pub(crate) async fn run(){
         .expect("state-paced backtest run idempotency index");
     backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"created_at_ms":-1,"run_id":1}).build(),None).await
         .expect("state-paced backtest run retention index");
-    let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
     let state_paced_decisions:Collection<Document>=db.collection("decisions");
     let session_checkpoints:Collection<Document>=db.collection("session_checkpoints");
     let positions:Collection<Document>=db.collection("positions");
@@ -1579,7 +1578,7 @@ pub(crate) async fn run(){
     }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,backtest_sessions,backtest_jobs,backtest_runs,backtest_fills,set_ledger_records,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,backtest_sessions,backtest_jobs,backtest_runs,backtest_fills,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
         users, notifications, market_vectors, instrument_weight_states, market_instrument_definitions,
         weight_book: crate::asset_universe::ConcurrentWeightBook::default(),
         algorithm_selections, broker_accounts,
