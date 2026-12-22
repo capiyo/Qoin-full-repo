@@ -49,6 +49,57 @@ fn gates() -> &'static HashMap<&'static str, ProviderGate> {
         .map(|id| (id, ProviderGate { semaphore: Arc::new(Semaphore::new(1)), state: Arc::new(Mutex::new(CircuitState::default())) }))
         .collect())
 }
+
+// Shared MongoDB lease for providers whose catalogue requests must be paced across
+// every Qoin API replica. Expired leases are reclaimable; completion is fenced by owner.
+async fn acquire_shared_provider_gate(db:&Database,provider:&str,interval_ms:i64)->Result<String,String>{
+    let now=chrono::Utc::now().timestamp_millis();
+    let owner=format!("{}:{}:{}",std::process::id(),now,uuid::Uuid::new_v4());
+    let gates=db.collection::<Document>("global_provider_catalogue_gates");
+    let result=gates.find_one_and_update(
+        doc!{"_id":provider,"circuit_open_until_ms":{"$lte":now},
+            "next_allowed_at_ms":{"$lte":now},
+            "$or":[{"lease_expires_at_ms":{"$lte":now}},{"lease_owner":mongodb::bson::Bson::Null},{"lease_owner":{"$exists":false}}]},
+        doc!{"$set":{"provider_id":provider,"lease_owner":&owner,
+            "lease_expires_at_ms":now+30_000_i64,"next_allowed_at_ms":now+interval_ms},
+            "$setOnInsert":{"failure_count":0_i64,"circuit_open_until_ms":0_i64}},
+        mongodb::options::FindOneAndUpdateOptions::builder().upsert(true)
+            .return_document(mongodb::options::ReturnDocument::After).build()
+    ).await;
+    match result {
+        Ok(Some(_))=>Ok(owner),
+        Ok(None)=>Err("distributed_provider_gate_not_acquired".to_owned()),
+        Err(error) if error.to_string().contains("E11000") || error.to_string().contains("duplicate key")=>
+            Err("distributed_provider_gate_busy_or_circuit_open".to_owned()),
+        Err(error)=>Err(format!("distributed_provider_gate_error: {error}")),
+    }
+}
+async fn finish_shared_provider_gate(db:&Database,provider:&str,owner:&str,result:Result<(),String>){
+    let gates=db.collection::<Document>("global_provider_catalogue_gates");
+    match result {
+        Ok(())=>{
+            let _=gates.update_one(doc!{"_id":provider,"lease_owner":owner},
+                doc!{"$set":{"failure_count":0_i64,"circuit_open_until_ms":0_i64,
+                    "last_success_at_ms":chrono::Utc::now().timestamp_millis(),
+                    "lease_owner":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64},
+                    "$unset":{"last_error":""}},None).await;
+        }
+        Err(error)=>{
+            let _=gates.update_one(doc!{"_id":provider,"lease_owner":owner},
+                doc!{"$inc":{"failure_count":1_i64},"$set":{"last_error":error,
+                    "last_error_at_ms":chrono::Utc::now().timestamp_millis(),
+                    "lease_owner":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
+            if let Ok(Some(state))=gates.find_one(doc!{"_id":provider},None).await {
+                if state.get_i64("failure_count").unwrap_or(0)>=5 {
+                    let _=gates.update_one(doc!{"_id":provider},
+                        doc!{"$set":{"failure_count":0_i64,
+                            "circuit_open_until_ms":chrono::Utc::now().timestamp_millis()+60_000_i64}},None).await;
+                }
+            }
+        }
+    }
+}
+
 fn endpoint(provider: &str) -> Option<&'static str> {
     match provider {
         "binance_spot" => Some("https://api.binance.com/api/v3/exchangeInfo"),
@@ -225,9 +276,14 @@ async fn reconcile_provider_generation(db:&Database, provider:&str, source:&str,
 /// contract terms are retained; options are not flattened into spot symbols.
 async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<usize,String>{
     let url="https://eapi.binance.com/eapi/v1/exchangeInfo";
-    let response=client.get(url).timeout(Duration::from_secs(20)).send().await.map_err(|e|e.to_string())?;
-    if !response.status().is_success(){return Err(format!("Binance options HTTP {}",response.status()));}
-    let payload=response.json::<serde_json::Value>().await.map_err(|e|e.to_string())?;
+    let gate_owner=acquire_shared_provider_gate(db,provider,5_000).await?;
+    let payload_result=async {
+        let response=client.get(url).timeout(Duration::from_secs(20)).send().await.map_err(|e|e.to_string())?;
+        if !response.status().is_success(){return Err(format!("Binance options HTTP {}",response.status()));}
+        response.json::<serde_json::Value>().await.map_err(|e|e.to_string())
+    }.await;
+    finish_shared_provider_gate(db,provider,&gate_owner,payload_result.as_ref().map(|_|()).map_err(|e|e.clone())).await;
+    let payload=payload_result?;
     let symbols=payload.get("optionSymbols").and_then(|v|v.as_array()).ok_or_else(||"Binance options response missing optionSymbols".to_owned())?;
     if symbols.is_empty(){return Err("Binance options catalogue returned zero symbols; refusing destructive reconciliation".to_owned());}
     let now=chrono::Utc::now().timestamp_millis();let source="binance_eapi_exchange_info";let provider="binance_options";let mut count=0usize;
@@ -257,10 +313,15 @@ async fn discover_alpaca_stocks(db:&Database, client:&reqwest::Client)->Result<u
     let secret=std::env::var("ALPACA_API_SECRET").map_err(|_|"ALPACA_API_SECRET is not configured".to_owned())?;
     let base=std::env::var("ALPACA_TRADING_BASE_URL").unwrap_or_else(|_|"https://api.alpaca.markets".to_owned());
     let url=format!("{}/v2/assets?status=active&asset_class=us_equity",base.trim_end_matches('/'));
-    let response=client.get(&url).header("APCA-API-KEY-ID",key).header("APCA-API-SECRET-KEY",secret)
-        .timeout(Duration::from_secs(20)).send().await.map_err(|e|e.to_string())?;
-    if !response.status().is_success(){return Err(format!("Alpaca HTTP {}",response.status()));}
-    let assets=response.json::<Vec<AlpacaAsset>>().await.map_err(|e|e.to_string())?;
+    let gate_owner=acquire_shared_provider_gate(db,"alpaca_stocks",5_000).await?;
+    let assets_result=async {
+        let response=client.get(&url).header("APCA-API-KEY-ID",key).header("APCA-API-SECRET-KEY",secret)
+            .timeout(Duration::from_secs(20)).send().await.map_err(|e|e.to_string())?;
+        if !response.status().is_success(){return Err(format!("Alpaca HTTP {}",response.status()));}
+        response.json::<Vec<AlpacaAsset>>().await.map_err(|e|e.to_string())
+    }.await;
+    finish_shared_provider_gate(db,"alpaca_stocks",&gate_owner,assets_result.as_ref().map(|_|()).map_err(|e|e.clone())).await;
+    let assets=assets_result?;
     if assets.is_empty(){return Err("Alpaca catalogue returned zero assets; refusing destructive reconciliation".to_owned());}
     let now=chrono::Utc::now().timestamp_millis(); let source="alpaca_assets_v2"; let mut count=0;
     for asset in assets.into_iter().filter(|a|a.status=="active" && a.tradable.unwrap_or(false) && a.class=="us_equity"){
@@ -283,10 +344,15 @@ async fn discover_oanda_forex(db:&Database, client:&reqwest::Client)->Result<usi
     let account=std::env::var("OANDA_ACCOUNT_ID").map_err(|_|"OANDA_ACCOUNT_ID is not configured".to_owned())?;
     let base=std::env::var("OANDA_API_BASE_URL").unwrap_or_else(|_|"https://api-fxtrade.oanda.com".to_owned());
     let url=format!("{}/v3/accounts/{}/instruments",base.trim_end_matches('/'),account);
-    let response=client.get(&url).bearer_auth(token).timeout(Duration::from_secs(20))
-        .send().await.map_err(|e|e.to_string())?;
-    if !response.status().is_success(){return Err(format!("OANDA HTTP {}",response.status()));}
-    let catalogue=response.json::<OandaCatalogue>().await.map_err(|e|e.to_string())?;
+    let gate_owner=acquire_shared_provider_gate(db,"oanda_forex",5_000).await?;
+    let catalogue_result=async {
+        let response=client.get(&url).bearer_auth(token).timeout(Duration::from_secs(20))
+            .send().await.map_err(|e|e.to_string())?;
+        if !response.status().is_success(){return Err(format!("OANDA HTTP {}",response.status()));}
+        response.json::<OandaCatalogue>().await.map_err(|e|e.to_string())
+    }.await;
+    finish_shared_provider_gate(db,"oanda_forex",&gate_owner,catalogue_result.as_ref().map(|_|()).map_err(|e|e.clone())).await;
+    let catalogue=catalogue_result?;
     if catalogue.instruments.is_empty(){return Err("OANDA catalogue returned zero instruments; refusing destructive reconciliation".to_owned());}
     let now=chrono::Utc::now().timestamp_millis(); let source="oanda_v3_account_instruments"; let mut count=0;
     for item in catalogue.instruments.into_iter().filter(|i|i.instrument_type=="CURRENCY"){
