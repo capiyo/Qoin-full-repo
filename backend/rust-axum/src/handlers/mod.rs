@@ -8678,6 +8678,44 @@ mod state_paced_decision_view_tests {
     }
 
     #[test]
+    fn completed_bar_closes_update_price_features_without_fabricating_trades() {
+        let mut state = SymbolState {
+            symbol: "AAPL".into(),
+            venue: "alpaca".into(),
+            ..SymbolState::default()
+        };
+        let first = MarketEvent {
+            event_id: "bar-1".into(),
+            venue: "alpaca".into(),
+            symbol: "AAPL".into(),
+            event_type: "bar".into(),
+            ts_ms: 60_000,
+            price: Some(200.0),
+            size: Some(10_000.0),
+            side: None,
+            bid: None,
+            ask: None,
+            bid_size: None,
+            ask_size: None,
+            funding_rate: None,
+            open_interest: None,
+            liquidation_side: None,
+        };
+        apply(&mut state, &first);
+        let second = MarketEvent {
+            event_id: "bar-2".into(),
+            ts_ms: 120_000,
+            price: Some(201.0),
+            ..first.clone()
+        };
+        apply(&mut state, &second);
+        assert_eq!(state.last_price, Some(201.0));
+        assert!(state.ewma_abs_return > 0.0);
+        assert_eq!(state.trade_count, 0);
+        assert_eq!(state.total_trade_size, 0.0);
+    }
+
+    #[test]
     fn vector_trace_unsigned_counts_are_normalized_before_bson_persistence() {
         let mut trace = serde_json::json!({
             "active_force_count": 7_usize,
