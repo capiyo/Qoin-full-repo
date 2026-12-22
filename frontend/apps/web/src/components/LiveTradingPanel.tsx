@@ -144,11 +144,9 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       .then((result) => {
         if (!active) return;
         const liveAccounts = result.items.filter((item) =>
-          item.account_type === "live" && item.status === "active" && item.account_verified === true
+          item.account_type === "live" && item.status === "active" && item.account_verified === true && item.provider_account_healthy === true && item.trading_enabled === true
         );
         setAccounts(liveAccounts);
-        const firstLive = liveAccounts[0];
-        if (firstLive && !fxPair) setAccountKey(firstLive.broker_id + ":" + firstLive.account_id);
       })
       .catch((reason) => {
         if (active) setError(reason instanceof Error ? reason.message : "Broker accounts could not be loaded.");
@@ -636,6 +634,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
       {accounts.length === 0 ? <p>No eligible live account is connected yet. Connect a supported broker platform account above. Real-money orders require an account-specific, provider-confirmed wallet-to-broker funding transfer and all execution checks.</p> : <>
         <label>Live broker account
           <select value={accountKey} onChange={(event) => { setAccountKey(event.target.value); setReview(false); setReceipt(null); }}>
+            <option value="" disabled>Select a verified live account</option>
             {accounts.map((account) => <option key={account.broker_id + ":" + account.account_id} value={account.broker_id + ":" + account.account_id}>
               {account.account_name} · {account.base_currency} · {account.account_type.toUpperCase()}
             </option>)}
