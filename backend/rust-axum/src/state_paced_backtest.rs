@@ -2851,7 +2851,7 @@ mod tests {
             "BTCUSDT",
         )
         .unwrap();
-        assert_eq!(forex.variables.len(), 2);
+        assert_eq!(forex.variables.len(), 3);
         assert_eq!(stocks.variables.len(), 1);
         assert_eq!(derivatives.variables.len(), 3);
         assert!(
@@ -2886,19 +2886,23 @@ mod tests {
             for variable in &schema.variables {
                 assert_eq!(
                     variable.source,
-                    if variable.key == "liquidity_spread" {
-                        format!(
+                    match variable.key.as_str() {
+                        "liquidity_spread" => format!(
                             "provider_adapter:{}:{}:spread_bps",
                             schema.venue_id,
                             schema.instrument_id.rsplit(':').next().unwrap_or_default(),
-                        )
-                    } else {
-                        format!(
+                        ),
+                        "session_momentum" => format!(
+                            "state_paced_rolling:{}:{}:session_momentum_60m",
+                            schema.venue_id,
+                            schema.instrument_id.rsplit(':').next().unwrap_or_default(),
+                        ),
+                        _ => format!(
                             "state_paced_rolling:{}:{}:{}",
                             schema.venue_id,
                             schema.instrument_id.rsplit(':').next().unwrap_or_default(),
                             variable.key,
-                        )
+                        ),
                     },
                 );
             }
@@ -2950,7 +2954,7 @@ mod tests {
         );
         assert_eq!(
             result.run.aggregate_metrics["adaptive_engine"]["variable_count"],
-            2
+            3
         );
         assert!(
             result.run.aggregate_metrics["adaptive_engine"]["directional_outcomes_matured"]
