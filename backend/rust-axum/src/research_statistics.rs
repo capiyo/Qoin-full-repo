@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg(test)]
 pub(crate) struct ResearchInference {
     pub(crate) observations: usize,
     pub(crate) mean_fold_return_pct: Option<f64>,
@@ -22,6 +23,7 @@ fn mean(values: &[f64]) -> f64 {
     values.iter().sum::<f64>() / values.len() as f64
 }
 
+#[cfg(test)]
 fn normal_cdf(value: f64) -> f64 {
     // Abramowitz-Stegun 7.1.26; absolute error is below 8e-8.
     let x = value.abs();
@@ -42,6 +44,7 @@ fn splitmix64(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
+#[cfg(test)]
 fn bootstrap_mean_ci(values: &[f64], iterations: usize, seed: u64) -> [f64; 2] {
     let n = values.len();
     let block = (n as f64).sqrt().ceil() as usize;
@@ -67,6 +70,7 @@ fn bootstrap_mean_ci(values: &[f64], iterations: usize, seed: u64) -> [f64; 2] {
 
 /// Calculate fold-level inference. The number of tried configurations is used
 /// for conservative Bonferroni family-wise error control.
+#[cfg(test)]
 pub(crate) fn infer_fold_returns(values: &[f64], trials: usize, iterations: usize, seed: u64)
     -> ResearchInference
 {
