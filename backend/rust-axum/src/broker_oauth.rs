@@ -45,9 +45,29 @@ fn default_expires_in_field()->String{"expires_in".into()}
 fn default_ctrader_environment()->String{"live".into()}
 fn json_scalar_string(value:&serde_json::Value)->Option<String>{value.as_str().map(str::to_owned).or_else(||value.as_i64().map(|v|v.to_string())).or_else(||value.as_u64().map(|v|v.to_string()))}
 fn registry()->Result<Registry,StatusCode>{
- let raw=std::env::var("QOIN_BROKER_OAUTH_PROVIDERS").map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let raw=std::env::var("QOIN_BROKER_OAUTH_PROVIDERS").unwrap_or_else(|_| "{}".to_owned());
  if raw.len()>64*1024{return Err(StatusCode::SERVICE_UNAVAILABLE);}
- let parsed:Registry=serde_json::from_str(&raw).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ let mut parsed:Registry=serde_json::from_str(&raw).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+ // cTrader is one OAuth application serving Pepperstone and IC Markets accounts.
+ // Its app credentials belong to Qoin's backend deployment, never to end users.
+ if let (Ok(client_id),Ok(client_secret),Ok(redirect_uri))=(
+   std::env::var("QOIN_CTRADER_CLIENT_ID"),
+   std::env::var("QOIN_CTRADER_CLIENT_SECRET"),
+   std::env::var("QOIN_CTRADER_REDIRECT_URI"),
+ ) {
+   let environment=std::env::var("QOIN_CTRADER_ENVIRONMENT").unwrap_or_else(|_|"live".to_owned());
+   parsed.entry("ctrader".to_owned()).or_insert(Provider{
+     authorization_url:"https://id.ctrader.com/my/settings/openapi/grantingaccess/".to_owned(),
+     token_url:"https://openapi.ctrader.com/apps/token".to_owned(),
+     client_id,client_secret,redirect_uri,scopes:vec!["trading".to_owned()],
+     client_auth:"query".to_owned(),token_method:"get".to_owned(),pkce:false,
+     authorization_params:HashMap::from([("product".to_owned(),"web".to_owned())]),
+     access_token_field:"accessToken".to_owned(),refresh_token_field:"refreshToken".to_owned(),
+     expires_in_field:"expiresIn".to_owned(),revocation_url:None,accounts_url:None,
+     accounts_path:None,account_id_path:None,account_name_path:None,account_type_path:None,
+     account_currency_path:None,ctrader_environment:environment,
+   });
+ }
  Ok(parsed.into_iter().filter(|(id,p)|valid_id(id)&&valid_https(&p.authorization_url)&&valid_https(&p.token_url)&&valid_https(&p.redirect_uri)&&p.revocation_url.as_ref().is_none_or(|v|valid_https(v))&&p.accounts_url.as_ref().is_none_or(|v|valid_https(v))&&matches!(p.client_auth.as_str(),"basic"|"post"|"query")&&matches!(p.token_method.as_str(),"get"|"post")&&matches!(p.ctrader_environment.as_str(),"live"|"demo")&&!p.access_token_field.is_empty()&&!p.refresh_token_field.is_empty()&&!p.expires_in_field.is_empty()&&p.authorization_params.len()<=32&&p.authorization_params.iter().all(|(k,v)|!k.is_empty()&&k.len()<=64&&v.len()<=512&&!k.bytes().chain(v.bytes()).any(|b|b.is_ascii_control()))&&!p.client_id.is_empty()&&p.client_id.len()<=512&&!p.client_secret.is_empty()&&p.client_secret.len()<=4096&&p.scopes.len()<=64&&p.scopes.iter().all(|scope|!scope.is_empty()&&scope.len()<=128&&!scope.bytes().any(|b|b.is_ascii_control()))).collect())
 }
 fn valid_id(s:&str)->bool{!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_'||b==b'-')}
@@ -253,9 +273,10 @@ async fn discover_ctrader_accounts(s:&AppState,owner_uid:&str,p:&Provider,access
    let is_live=account.get("isLive").and_then(serde_json::Value::as_bool).ok_or(StatusCode::BAD_GATEWAY)?;
    if (is_live&&p.ctrader_environment!="live")||(!is_live&&p.ctrader_environment!="demo"){continue;}
    let login=account.get("traderLogin").map(|v|v.to_string()).unwrap_or_default();
-   let name=if login.is_empty(){format!("cTrader {}",id)}else{format!("cTrader {}",login)};
-   s.broker_accounts.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id},doc!{"$setOnInsert":{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id,"account_name":&name,"account_type":if is_live{"live"}else{"demo"},"status":"pending_verification","trading_enabled":false,"source":"ctrader_open_api_oauth","created_at":DateTime::now()},"$set":{"oauth_authorized":true,"oauth_permission_scope":permission_bson.clone(),"updated_at":DateTime::now()}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-   items.push(serde_json::json!({"broker_id":"ctrader","account_id":id,"name":name,"account_type":if is_live{"live"}else{"demo"},"permission_scope":permission.clone(),"status":"pending_verification","trading_enabled":false}));
+   let broker_title=account.get("brokerTitleShort").and_then(serde_json::Value::as_str).unwrap_or("cTrader");
+   let name=if login.is_empty(){format!("{} account {}",broker_title,id)}else{format!("{} · {}",broker_title,login)};
+   s.broker_accounts.update_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id},doc!{"$setOnInsert":{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":&id,"account_name":&name,"broker_title":broker_title,"account_type":if is_live{"live"}else{"demo"},"status":"pending_verification","trading_enabled":false,"source":"ctrader_open_api_oauth","created_at":DateTime::now()},"$set":{"broker_title":broker_title,"oauth_authorized":true,"oauth_permission_scope":permission_bson.clone(),"updated_at":DateTime::now()}},mongodb::options::UpdateOptions::builder().upsert(true).build()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+   items.push(serde_json::json!({"broker_id":"ctrader","account_id":id,"name":name,"broker_title":broker_title,"account_type":if is_live{"live"}else{"demo"},"permission_scope":permission.clone(),"status":"pending_verification","trading_enabled":false}));
  }
  if items.is_empty(){return Err(StatusCode::NOT_FOUND);}
  Ok(Json(serde_json::json!({"items":items})))
