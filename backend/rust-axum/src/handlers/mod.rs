@@ -6861,7 +6861,7 @@ fn canonical_definition_from_registry_item(
 ) -> Option<crate::market_instrument::InstrumentDefinition> {
     use rust_decimal::Decimal;
     use std::str::FromStr;
-    use crate::market_instrument::{InstrumentDefinition, MarketClass, OptionRight, SettlementType};
+    use crate::market_instrument::{InstrumentDefinition, MarketClass, OptionExerciseStyle, OptionRight, SettlementType};
     let text = |key: &str| item.get(key).and_then(serde_json::Value::as_str).map(str::trim).filter(|v| !v.is_empty());
     let asset_class = text("asset_class")?;
     let venue_id = text("venue_id")?;
@@ -6912,11 +6912,31 @@ fn canonical_definition_from_registry_item(
         MarketClass::Forex | MarketClass::Equity => Some(Decimal::ONE),
         _ => None,
     })?;
+    let exercise_style = if market_class == MarketClass::Option {
+        Some(match text("exercise_style")?.to_ascii_uppercase().as_str() {
+            "EUROPEAN" => OptionExerciseStyle::European,
+            "AMERICAN" => OptionExerciseStyle::American,
+            "BERMUDAN" => OptionExerciseStyle::Bermudan,
+            _ => return None,
+        })
+    } else { None };
+    let inverse = item.get("inverse").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let contract_value = if inverse { Some(decimal("contract_value")?) } else { None };
+    let funding_interval_ms = if market_class == MarketClass::PerpetualSwap {
+        Some(item.get("funding_interval_ms").and_then(serde_json::Value::as_i64).filter(|v| *v > 0)?)
+    } else { None };
+    let margin_currency = if market_class.is_derivative() {
+        Some(text("margin_currency").unwrap_or(&settlement_currency).to_ascii_uppercase())
+    } else { None };
+    let last_trade_ts_ms = item.get("last_trade_ts_ms").and_then(serde_json::Value::as_i64);
+    let delivery_ts_ms = item.get("delivery_ts_ms").and_then(serde_json::Value::as_i64);
     let definition = InstrumentDefinition {
         instrument_id: format!("{venue_id}:{native_symbol}"),
         market_class, venue_id: venue_id.to_owned(), native_symbol: native_symbol.to_owned(),
         underlying_instrument_id, base_currency, quote_currency, settlement_currency,
         contract_multiplier, tick_size, quantity_step, expiry_ts_ms, strike_price, option_right, settlement_type,
+        exercise_style, margin_currency, inverse, contract_value, funding_interval_ms,
+        last_trade_ts_ms, delivery_ts_ms,
     };
     definition.validate().ok()?;
     Some(definition)
@@ -7329,6 +7349,13 @@ fn exness_forex_instrument_definition(
         strike_price: None,
         option_right: None,
         settlement_type: None,
+        exercise_style: None,
+        margin_currency: None,
+        inverse: false,
+        contract_value: None,
+        funding_interval_ms: None,
+        last_trade_ts_ms: None,
+        delivery_ts_ms: None,
     };
     definition.validate().ok().map(|_| definition)
 }
