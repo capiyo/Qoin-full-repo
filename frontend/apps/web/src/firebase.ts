@@ -33,13 +33,14 @@ export async function signInWithGoogle(): Promise<void> {
   const runtime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: unknown };
   if (runtime.__TAURI_INTERNALS__) {
     const clientId = import.meta.env.VITE_GOOGLE_DESKTOP_CLIENT_ID?.trim();
-    if (!clientId) {
-      throw new Error("Desktop Google sign-in is not configured. Set VITE_GOOGLE_DESKTOP_CLIENT_ID to a Google OAuth Desktop client ID.");
+    const clientSecret = import.meta.env.VITE_GOOGLE_DESKTOP_CLIENT_SECRET?.trim();
+    if (!clientId || !clientSecret) {
+      throw new Error("Desktop Google sign-in is not configured. Set both VITE_GOOGLE_DESKTOP_CLIENT_ID and VITE_GOOGLE_DESKTOP_CLIENT_SECRET from the same Google OAuth Desktop client.");
     }
     // Tauri performs Authorization Code + PKCE in the system browser and
     // returns only the Google OpenID ID token to the WebView.
     const { invoke } = await import("@tauri-apps/api/core");
-    const idToken = await invoke<string>("google_oauth_sign_in", { clientId });
+    const idToken = await invoke<string>("google_oauth_sign_in", { clientId, clientSecret });
     if (!idToken) throw new Error("Google did not return an ID token.");
     await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
     return;
