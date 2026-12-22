@@ -77,7 +77,8 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
     let interval_ms = 1_100_i64;
     let lease = distributed.find_one_and_update(
         doc!{"_id":&gate_id,"circuit_open_until_ms":{"$lte":now},
-            "$or":[{"lease_expires_at_ms":{"$lte":now}},{"lease_owner":owner}]},
+            "next_allowed_at_ms":{"$lte":now},
+            "$or":[{"lease_expires_at_ms":{"$lte":now}},{"lease_owner":&owner}]},
         doc!{"$set":{"lease_owner":&owner,"lease_expires_at_ms":now+30_000_i64,
             "next_allowed_at_ms":now+interval_ms},"$setOnInsert":{"provider_id":provider,
             "failure_count":0_i64,"circuit_open_until_ms":0_i64}},
