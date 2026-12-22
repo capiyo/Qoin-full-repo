@@ -72,11 +72,11 @@ export default function MarketCoveragePanel() {
       {scanner ? <div className="qoin-market-coverage-grid">
         <article className="qoin-market-coverage-item"><strong>{scanner.instruments_registered.toLocaleString()}</strong><p>Registered instruments</p></article>
         <article className="qoin-market-coverage-item"><strong>{scanner.running.toLocaleString()} / {scanner.workers_configured.toLocaleString()}</strong><p>Running / configured workers</p></article>
-        <article className="qoin-market-coverage-item"><strong>{scanner.with_any_historical_market_data.toLocaleString()}</strong><p>Instruments with observed market data</p></article>
-        <article className="qoin-market-coverage-item"><strong>{(scanner.coverage_ratio * 100).toFixed(1)}%</strong><p>Observed-data ratio · not provider-universe completeness</p></article>
+        <article className="qoin-market-coverage-item"><strong>{scanner.with_fresh_market_data.toLocaleString()}</strong><p>Instruments with fresh validated market data</p></article>
+        <article className="qoin-market-coverage-item"><strong>{(scanner.coverage_ratio * 100).toFixed(1)}%</strong><p>Fresh-data ratio · not provider-universe completeness</p></article>
       </div> : null}
       {scannerError ? <p className="qoin-market-coverage-message">{scannerError}</p> : null}
-      {scanner ? <small>Queue {scanner.queued} · failures {scanner.with_failures} · expired leases {scanner.expired_leases} · refreshed {new Date(scanner.observed_at_ms).toLocaleTimeString()}</small> : null}
+      {scanner ? <small>Queue {scanner.queued} · stale/invalid {scanner.with_stale_or_invalid_market_data} · failures {scanner.with_failures} · expired leases {scanner.expired_leases} · freshness limit {Math.round(scanner.market_event_freshness_limit_ms / 1000)}s · refreshed {new Date(scanner.observed_at_ms).toLocaleTimeString()}</small> : null}
     </section>
     {catalogue ? <>
       <div className="qoin-market-coverage-grid">
