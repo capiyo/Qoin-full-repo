@@ -1243,7 +1243,16 @@ pub fn evaluate_adaptive_snapshot(
     let directional_contributions = schema.variables.iter().enumerate().map(|(i, definition)| {
         let quality = snapshot.variables.iter().find(|item| item.key == definition.key)
             .map(|item| item.quality).unwrap_or(0.0);
-        attended[i] * relationships.directional_weights[i] * quality
+        // Keep the research prior active until this feature has enough matured
+        // forward-return labels to justify learned directional influence.
+        let learned_weight_ready = relationships.directional_weight_observations[i]
+            >= config.minimum_independent_observations;
+        let weight = if learned_weight_ready {
+            relationships.directional_weights[i]
+        } else {
+            definition.prior_directional_weight
+        };
+        attended[i] * weight * quality
     }).collect::<Vec<_>>();
     let score = directional_contributions.iter().sum::<f64>().clamp(-1.0, 1.0);
     let spread_ok = snapshot.spread_bps.is_some_and(|value| value <= config.maximum_spread_bps)
