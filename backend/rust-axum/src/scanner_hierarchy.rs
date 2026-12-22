@@ -89,6 +89,16 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
     use futures_util::TryStreamExt;
     while let Some(definition) = cursor.try_next().await? {
         let instrument = match definition.get_str("instrument_id") { Ok(v) if !v.trim().is_empty()=>v.to_owned(), _=>continue };
+        if definition.get_str("catalogue_status").ok() == Some("DELISTED") {
+            let provider = definition.get_str("provider_id").or_else(|_|definition.get_str("broker_id")).unwrap_or("canonical");
+            let dedupe = format!("{provider}|{instrument}|{CONFIG_VERSION}");
+            scanners.update_one(doc!{"dedupe_key":&dedupe,"node_type":"instrument_scanner"},
+                doc!{"$set":{"desired_state":"stopped","lifecycle":"DELISTED",
+                    "delisted_at_ms":definition.get_i64("delisted_at_ms").unwrap_or(now),
+                    "lease_owner":mongodb::bson::Bson::Null,"worker_assignment":mongodb::bson::Bson::Null,
+                    "lease_expires_at_ms":0_i64}},None).await?;
+            continue;
+        }
         let venue = definition.get_str("venue_id").or_else(|_|definition.get_str("venue")).unwrap_or("unknown").to_ascii_lowercase();
         let symbol = definition.get_str("native_symbol").or_else(|_|definition.get_str("symbol")).unwrap_or("");
         if symbol.trim().is_empty() || venue.trim().is_empty() { continue; }
