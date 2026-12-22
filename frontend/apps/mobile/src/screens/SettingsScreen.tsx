@@ -26,7 +26,8 @@ export function SettingsScreen() {
   }>>([]);
   const [discoveryStatus, setDiscoveryStatus] = useState("");
   const [purposeSelections, setPurposeSelections] = useState<Record<QoinBrokerAccountPurpose, string[]>>({
-    live_trading: [], backtest_data: [], funding: [], withdrawal: [],
+    market_data: [], backtest_data: [], live_trading: [],
+    funding: [], withdrawal: [], portfolio_reporting: [],
   });
   const [discoveryBusy, setDiscoveryBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -332,18 +333,21 @@ export function SettingsScreen() {
           {saving ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Save trading settings</Text>}
         </Pressable>
         <Text style={styles.sectionTitle}>Independent account purposes</Text>
-        <Text style={styles.hint}>Backtest data, funding and withdrawals have separate account selections. They never inherit the live-trading selection.</Text>
+        <Text style={styles.hint}>Market data, backtesting, live trading, funding, withdrawals and portfolio reporting each have independent account selections. No purpose inherits another selection.</Text>
         {([
-          ["live_trading", "Live trading"],
+          ["market_data", "Market data"],
           ["backtest_data", "Backtest data"],
+          ["live_trading", "Live trading"],
           ["funding", "Funding"],
           ["withdrawal", "Withdrawals"],
+          ["portfolio_reporting", "Portfolio reporting"],
         ] as const).map(([purpose, label]) => (
           <View key={purpose}>
             <Text style={styles.label}>{label}</Text>
             {accounts.filter(account => account.status === "active" && account.account_verified === true
               && account.provider_account_healthy === true
-              && (purpose === "backtest_data" || account.account_type === "live")
+              && (["market_data", "backtest_data", "portfolio_reporting"].includes(purpose)
+                || account.account_type === "live")
               && (purpose !== "live_trading" || account.trading_enabled))
               .map(account => {
                 const key = account.broker_id + ":" + account.account_id;
