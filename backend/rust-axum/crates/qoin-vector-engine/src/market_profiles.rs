@@ -433,6 +433,17 @@ pub fn evaluate_market_snapshot(
     snapshot: &MarketMechanicsSnapshot,
     config: &MarketMechanicsConfig,
 ) -> Result<MarketMechanicsDecision, MarketMechanicsError> {
+    evaluate_market_snapshot_with_variables(snapshot, profile_variables(snapshot.profile), config)
+}
+
+/// Evaluate an arbitrary provider-discovered variable universe. This is the
+/// extensible kernel used when adapters expose variables beyond the built-in
+/// market profile catalogue.
+pub fn evaluate_market_snapshot_with_variables(
+    snapshot: &MarketMechanicsSnapshot,
+    definitions: &[VariableDefinition],
+    config: &MarketMechanicsConfig,
+) -> Result<MarketMechanicsDecision, MarketMechanicsError> {
     if snapshot.instrument_id.trim().is_empty() || snapshot.venue_id.trim().is_empty() {
         return Err(MarketMechanicsError::InvalidIdentity);
     }
@@ -467,7 +478,6 @@ pub fn evaluate_market_snapshot(
         return Err(MarketMechanicsError::InvalidConfig);
     }
 
-    let definitions = profile_variables(snapshot.profile);
     let variable_count = definitions.len();
     if variable_count == 0 {
         return Err(MarketMechanicsError::InvalidConfig);
@@ -609,6 +619,44 @@ mod tests {
             spread_bps: Some(2.0),
             spread_age_ms: Some(100),
         }
+    }
+
+    #[test]
+    fn discovered_variable_universe_expands_attention_beyond_seven_coordinates() {
+        let mut definitions = profile_variables(MarketProfile::Forex).to_vec();
+        definitions.push(VariableDefinition {
+            key: "cross_asset_risk_pressure",
+            label: "Cross-Asset Risk Pressure",
+            feeders: ["equity index flow", "bond yield move", "credit spread", "commodity flow", "currency basket", "volatility index"],
+            directional_weight: 0.11,
+        });
+        definitions.push(VariableDefinition {
+            key: "central_bank_surprise",
+            label: "Central Bank Surprise",
+            feeders: ["policy decision", "statement repricing", "rate futures", "yield curve", "forward guidance", "swap spread"],
+            directional_weight: 0.13,
+        });
+        let mut input = snapshot(MarketProfile::Forex);
+        for definition in definitions.iter().skip(7) {
+            input.variables.push(VariableObservation {
+                key: definition.key.to_owned(),
+                value: Some(0.25),
+                quality: 0.9,
+                source: Some("provider_adapter:test".into()),
+                event_time_ms: Some(9_500),
+                available_at_ms: Some(9_600),
+            });
+        }
+        let result = evaluate_market_snapshot_with_variables(
+            &input,
+            &definitions,
+            &MarketMechanicsConfig::default(),
+        ).unwrap();
+        assert_eq!(result.feature_names.len(), 9);
+        assert_eq!(result.attention.len(), 9);
+        assert!(result.attention.iter().all(|row| row.len() == 9));
+        assert_eq!(result.attended_features.len(), 9);
+        assert_eq!(result.directional_contributions.len(), 9);
     }
 
     #[test]
