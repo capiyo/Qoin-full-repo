@@ -960,19 +960,28 @@ pub fn compute_evidence_readiness(
 ) -> EvidenceReadiness {
     let correlations = relationships.correlation_matrix();
     let n = schema.variables.len();
+    let current_values = ordered_values(schema, snapshot);
+    // A profile may define seven possible variables while a given provider
+    // supplies only a subset. Activate dimensions from actual observations or
+    // prior evidence; never penalize the model for a feature the adapter has
+    // never supplied.
+    let active_indices = (0..n).filter(|index| {
+        current_values[*index].is_some()
+            || relationships.pair_counts.get(*index * n + *index).copied().unwrap_or(0) > 0
+    }).collect::<Vec<_>>();
     let mut pairwise_relationships = Vec::new();
     let mut maximum_pairwise_uncertainty: f64 = 0.0;
-    for left in 0..n {
-        for right in (left + 1)..n {
-            let index = left * n + right;
+    for (left_offset, left) in active_indices.iter().enumerate() {
+        for right in active_indices.iter().skip(left_offset + 1) {
+            let index = *left * n + *right;
             let observations = relationships.pair_counts.get(index).copied().unwrap_or(0);
             let uncertainty = pairwise_uncertainty(relationships, left, right);
             maximum_pairwise_uncertainty = maximum_pairwise_uncertainty.max(uncertainty);
             pairwise_relationships.push(PairwiseRelationshipEvidence {
-                left_variable: schema.variables[left].key.clone(),
-                right_variable: schema.variables[right].key.clone(),
+                left_variable: schema.variables[*left].key.clone(),
+                right_variable: schema.variables[*right].key.clone(),
                 observations,
-                correlation: correlations.get(left).and_then(|row| row.get(right)).copied().unwrap_or(0.0),
+                correlation: correlations.get(*left).and_then(|row| row.get(*right)).copied().unwrap_or(0.0),
                 uncertainty,
             });
         }
@@ -988,7 +997,8 @@ pub fn compute_evidence_readiness(
             .filter(|item| item.value.is_some() && item.quality > 0.0)
             .all(|item| snapshot.event_time_cutoff_ms.saturating_sub(item.event_time_ms)
                 <= config.maximum_spread_age_ms);
-    let insufficient_pair_observations = pairwise_relationships.is_empty()
+    let insufficient_pair_observations = active_indices.len() < 2
+        || pairwise_relationships.is_empty()
         || pairwise_relationships.iter().any(|pair| pair.observations < config.minimum_independent_observations);
     let mut reasons = Vec::new();
     if relationships.observations < config.minimum_independent_observations
@@ -1160,11 +1170,17 @@ pub fn evaluate_adaptive_snapshot(
     }
     let live_values = ordered_values(schema, snapshot);
     let n = live_values.len();
-    let available = live_values.iter().filter(|value| value.is_some()).count();
-    // An empty discovered schema is a valid, explicit no-evidence state.
-    // It must produce a neutral decision rather than an error or fabricated
-    // zero-valued coordinate.
-    let coverage = if n == 0 { 0.0 } else { available as f64 / n as f64 };
+    let active_indices = (0..n).filter(|index| {
+        live_values[*index].is_some()
+            || relationships.pair_counts.get(*index * n + *index).copied().unwrap_or(0) > 0
+    }).collect::<Vec<_>>();
+    let available = active_indices.iter().filter(|index| live_values[**index].is_some()).count();
+    // Coverage is measured over the provider's observed feature universe,
+    // not over theoretical profile coordinates that this adapter has never
+    // supplied. Missing previously-active features still reduce coverage.
+    let coverage = if active_indices.is_empty() { 0.0 } else {
+        available as f64 / active_indices.len() as f64
+    };
     let values = live_values.iter().enumerate().map(|(index, live)| {
         live.map(|current| {
             let diagonal = index * n + index;
