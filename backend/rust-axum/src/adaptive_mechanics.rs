@@ -574,39 +574,60 @@ impl AdaptiveRelationshipState {
         {
             return Err("directional outcome label identity, timestamp or price is invalid");
         }
-        let mut matured = 0_u64;
+
+        // Validate the entire queue before changing any learned state. A corrupt
+        // later sample must not drain earlier pending labels or partially train
+        // coefficients when this method returns an error.
+        if self.pending_directional_outcomes.len() > 512
+            || self.pending_directional_outcomes.iter().any(|sample| {
+                sample.decision_id.trim().is_empty()
+                    || sample.decision_ts_ms <= 0
+                    || sample.label_due_at_ms <= sample.decision_ts_ms
+                    || !sample.reference_price.is_finite()
+                    || sample.reference_price <= 0.0
+                    || !sample.round_trip_cost_bps.is_finite()
+                    || sample.round_trip_cost_bps < 0.0
+                    || sample.feature_values.len() != n
+                    || sample.feature_values.iter().flatten().any(|value| !value.is_finite() || value.abs() > 3.0)
+            })
+        {
+            return Err("pending directional outcome queue is corrupt");
+        }
+
+        let mut next_weights = self.directional_weights.clone();
+        let mut next_observations = self.directional_weight_observations.clone();
         let mut remaining = Vec::with_capacity(self.pending_directional_outcomes.len());
-        for sample in self.pending_directional_outcomes.drain(..) {
+        let mut matured = 0_u64;
+        for sample in &self.pending_directional_outcomes {
             if available_at_ms < sample.label_due_at_ms {
-                remaining.push(sample);
+                remaining.push(sample.clone());
                 continue;
             }
-            if sample.feature_values.len() != n || !sample.reference_price.is_finite()
-                || sample.reference_price <= 0.0 || !sample.round_trip_cost_bps.is_finite()
-                || sample.round_trip_cost_bps < 0.0
-            {
-                return Err("pending directional outcome is corrupt");
-            }
+
             let gross_bps = (observed_price / sample.reference_price - 1.0) * 10_000.0;
-            let net_bps = gross_bps.abs().max(sample.round_trip_cost_bps) * gross_bps.signum()
-                - sample.round_trip_cost_bps * gross_bps.signum();
+            // Trading costs reduce returns in either direction. Subtracting the
+            // cost from a negative return makes the realized loss more negative.
+            let net_bps = gross_bps - sample.round_trip_cost_bps;
             let target = (net_bps / 20.0).tanh();
             let prediction = sample.feature_values.iter().enumerate().filter_map(|(index, value)| {
-                value.map(|feature| self.directional_weights[index] * feature)
+                value.map(|feature| next_weights[index] * feature)
             }).sum::<f64>().clamp(-1.0, 1.0);
             let error = (target - prediction).clamp(-2.0, 2.0);
             for (index, feature) in sample.feature_values.iter().enumerate() {
                 if let Some(value) = feature.filter(|value| value.is_finite()) {
                     // Conservative bounded SGD. A coefficient only adapts when
                     // that feature was actually present in the original sample.
-                    self.directional_weights[index] = (self.directional_weights[index]
-                        + 0.005 * error * value).clamp(-1.0, 1.0);
-                    self.directional_weight_observations[index] =
-                        self.directional_weight_observations[index].saturating_add(1);
+                    next_weights[index] = (next_weights[index] + 0.005 * error * value)
+                        .clamp(-1.0, 1.0);
+                    next_observations[index] = next_observations[index].saturating_add(1);
                 }
             }
             matured = matured.saturating_add(1);
         }
+
+        // Commit the batch atomically in memory after every due label validates.
+        self.directional_weights = next_weights;
+        self.directional_weight_observations = next_observations;
         self.pending_directional_outcomes = remaining;
         if matured > 0 {
             self.directional_outcomes_matured = self.directional_outcomes_matured.saturating_add(matured);
@@ -1624,6 +1645,62 @@ mod tests {
         let bytes = learner.serialize_checkpoint().unwrap();
         let restored = AdaptiveRelationshipState::restore_checkpoint(&schema, &bytes).unwrap();
         assert_eq!(restored.directional_weights, learner.directional_weights);
+    }
+
+    #[test]
+    fn directional_training_subtracts_costs_from_negative_returns_and_commits_atomically() {
+        let (schema, snapshot) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        learner.record_directional_decision(
+            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+        ).unwrap();
+
+        let pending = learner.pending_directional_outcomes[0].clone();
+        let gross_bps = (99.5_f64 / pending.reference_price - 1.0) * 10_000.0;
+        let net_bps = gross_bps - pending.round_trip_cost_bps;
+        let target = (net_bps / 20.0).tanh();
+        let prediction = pending.feature_values.iter().enumerate().filter_map(|(index, value)| {
+            value.map(|feature| learner.directional_weights[index] * feature)
+        }).sum::<f64>().clamp(-1.0, 1.0);
+        let expected_first_weight = (learner.directional_weights[0]
+            + 0.005 * (target - prediction).clamp(-2.0, 2.0)
+                * pending.feature_values[0].unwrap()).clamp(-1.0, 1.0);
+
+        let due_at = pending.label_due_at_ms;
+        assert_eq!(learner.mature_directional_outcomes(&schema, due_at, 99.5).unwrap(), 1);
+        assert!((learner.directional_weights[0] - expected_first_weight).abs() < 1e-12);
+        assert!(learner.directional_weights[0] < 0.5);
+        assert_eq!(learner.pending_directional_outcomes.len(), 0);
+    }
+
+    #[test]
+    fn corrupt_pending_label_does_not_partially_drain_or_train_the_queue() {
+        let (schema, snapshot) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        learner.record_directional_decision(
+            &schema, &snapshot, &decision, 100.0, ADAPTIVE_WINDOW_DURATION_MS,
+        ).unwrap();
+        learner.pending_directional_outcomes.push(PendingDirectionalOutcome {
+            decision_id: "corrupt".into(),
+            decision_ts_ms: snapshot.event_time_cutoff_ms + 1,
+            label_due_at_ms: snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS + 1,
+            reference_price: f64::NAN,
+            round_trip_cost_bps: 0.0,
+            feature_values: vec![Some(1.0); schema.variables.len()],
+        });
+        let before_weights = learner.directional_weights.clone();
+        let before_queue = learner.pending_directional_outcomes.clone();
+        assert!(learner.mature_directional_outcomes(
+            &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS, 101.0,
+        ).is_err());
+        assert_eq!(learner.directional_weights, before_weights);
+        assert_eq!(learner.pending_directional_outcomes, before_queue);
     }
 
     #[test]
