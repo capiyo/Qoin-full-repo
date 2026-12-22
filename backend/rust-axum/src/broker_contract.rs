@@ -1872,7 +1872,7 @@ mod tests {
                 reference_price_observed_at_ms: 10_000, protective_order_supported: true,
                 required_margin_account_currency: d("1000"),
             });
-        assert!(matches!(result, Err(ContractError::InvalidOrder(message)) if message.contains("not tradable")));
+        assert!(matches!(&result, Err(ContractError::InvalidOrder(message)) if message.contains("not tradable")));
         definition.last_trade_ts_ms = Some(10_101);
         spec.derivative_definition = Some(definition);
         assert!(validate_portfolio_order(&PortfolioRiskPolicy::default(), &account, &spec, &order,
