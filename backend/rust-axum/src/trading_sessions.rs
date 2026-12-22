@@ -103,10 +103,18 @@ pub(crate) async fn start(
 
     // Validate every selected account against this authenticated owner before
     // changing the durable desired state. Never trust a client-supplied owner ID.
+    let mut account_pairs = Vec::with_capacity(accounts.len());
+    for key in &accounts {
+        let (broker_id, account_id) = key.split_once(':').ok_or(StatusCode::BAD_REQUEST)?;
+        if broker_id.is_empty() || account_id.is_empty()
+            || !brokers.iter().any(|selected| selected == broker_id) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        account_pairs.push(doc! { "broker_id": broker_id, "account_id": account_id });
+    }
     let account_filter = doc! {
         "owner_uid": &uid,
-        "broker_id": { "$in": brokers.clone() },
-        "account_id": { "$in": accounts.clone() },
+        "$or": account_pairs,
         "account_type": "live",
         "status": "active",
         "account_verified": true,
@@ -197,6 +205,14 @@ pub(crate) async fn command(
                 return Err(StatusCode::CONFLICT);
             }
         }
+    }
+    if command == "emergency_stop" {
+        let owner_controls: mongodb::Collection<Document> = state.database.collection("owner_trading_controls");
+        owner_controls.update_one(
+            doc! { "owner_uid": &uid },
+            doc! { "$set": { "owner_uid": &uid, "enabled": false, "updated_at_ms": now, "reason": "user_emergency_stop" } },
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+        ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     }
     let updated = controls.find_one_and_update(
         doc! { "owner_uid": &uid },
