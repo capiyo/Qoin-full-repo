@@ -4,6 +4,36 @@ use crate::handlers::*;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
+fn is_legacy_checkpoint_ttl_index(index: &Document) -> bool {
+    index.get_document("key").ok()
+        .is_some_and(|keys| keys.contains_key("expires_at"))
+        && index.contains_key("expireAfterSeconds")
+}
+
+#[cfg(test)]
+mod checkpoint_index_migration_tests {
+    use super::is_legacy_checkpoint_ttl_index;
+    use mongodb::bson::doc;
+
+    #[test]
+    fn only_expiry_indexes_with_ttl_are_removed() {
+        assert!(is_legacy_checkpoint_ttl_index(&doc! {
+            "name":"expires_at_1",
+            "key":{"expires_at":1},
+            "expireAfterSeconds":0
+        }));
+        assert!(!is_legacy_checkpoint_ttl_index(&doc! {
+            "name":"expires_at_1",
+            "key":{"expires_at":1}
+        }));
+        assert!(!is_legacy_checkpoint_ttl_index(&doc! {
+            "name":"session_id_1",
+            "key":{"session_id":1},
+            "expireAfterSeconds":0
+        }));
+    }
+}
+
 
 /// Run scanner evidence tasks with a hard upper bound on in-flight futures.
 /// The provider semaphores used by the caller add a second, provider-specific cap.
@@ -1492,9 +1522,7 @@ pub(crate) async fn run(){
     let mut legacy_checkpoint_ttl_indexes = Vec::new();
     while let Some(index) = checkpoint_indexes.try_next().await
         .expect("read state-paced checkpoint index metadata") {
-        let targets_expiry = index.get_document("key").ok()
-            .is_some_and(|keys| keys.contains_key("expires_at"));
-        if targets_expiry && index.contains_key("expireAfterSeconds") {
+        if is_legacy_checkpoint_ttl_index(&index) {
             if let Ok(name) = index.get_str("name") {
                 legacy_checkpoint_ttl_indexes.push(name.to_owned());
             }
