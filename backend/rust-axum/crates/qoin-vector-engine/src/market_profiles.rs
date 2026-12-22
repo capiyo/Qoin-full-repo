@@ -13,6 +13,9 @@ pub enum MarketProfile {
     Derivatives,
 }
 
+/// Bounded maximum for dynamically discovered market-mechanics coordinates.
+pub const MAX_MARKET_MECHANICS_VARIABLES: usize = 128;
+
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 pub struct VariableDefinition {
     pub key: &'static str,
@@ -396,6 +399,7 @@ pub enum MarketMechanicsError {
     InvalidIdentity,
     InvalidTimestamp,
     InvalidConfig,
+    InvalidVariableDefinition(String),
     UnknownVariable(String),
     DuplicateVariable(String),
     InvalidObservation(String),
@@ -407,6 +411,7 @@ impl std::fmt::Display for MarketMechanicsError {
             Self::InvalidIdentity => write!(f, "instrument and venue identifiers are required"),
             Self::InvalidTimestamp => write!(f, "snapshot timestamps are invalid or non-causal"),
             Self::InvalidConfig => write!(f, "market mechanics configuration is invalid"),
+            Self::InvalidVariableDefinition(key) => write!(f, "invalid or duplicate market variable definition: {key}"),
             Self::UnknownVariable(key) => {
                 write!(f, "variable is not part of selected market profile: {key}")
             }
@@ -492,8 +497,19 @@ pub fn evaluate_market_snapshot_with_variables(
     }
 
     let variable_count = definitions.len();
-    if variable_count == 0 {
+    if variable_count == 0 || variable_count > MAX_MARKET_MECHANICS_VARIABLES {
         return Err(MarketMechanicsError::InvalidConfig);
+    }
+    let mut definition_keys = std::collections::BTreeSet::new();
+    for definition in definitions {
+        if definition.key.trim().is_empty()
+            || definition.label.trim().is_empty()
+            || !definition.directional_weight.is_finite()
+            || definition.directional_weight.abs() > 1.0
+            || !definition_keys.insert(definition.key)
+        {
+            return Err(MarketMechanicsError::InvalidVariableDefinition(definition.key.to_owned()));
+        }
     }
     let mut supplied = std::collections::BTreeMap::new();
     for observation in &snapshot.variables {
@@ -632,6 +648,34 @@ mod tests {
             spread_bps: Some(2.0),
             spread_age_ms: Some(100),
         }
+    }
+
+    #[test]
+    fn dynamic_kernel_rejects_duplicate_and_oversized_variable_contracts() {
+        let duplicate = [
+            VariableDefinition {
+                key: "duplicate",
+                label: "First",
+                feeders: ["a", "b", "c", "d", "e", "f"],
+                directional_weight: 0.1,
+            },
+            VariableDefinition {
+                key: "duplicate",
+                label: "Second",
+                feeders: ["a", "b", "c", "d", "e", "f"],
+                directional_weight: 0.1,
+            },
+        ];
+        let input = snapshot(MarketProfile::Forex);
+        assert!(matches!(
+            evaluate_market_snapshot_with_variables(&input, &duplicate, &MarketMechanicsConfig::default()),
+            Err(MarketMechanicsError::InvalidVariableDefinition(_))
+        ));
+        let oversized = vec![profile_variables(MarketProfile::Forex)[0]; MAX_MARKET_MECHANICS_VARIABLES + 1];
+        assert_eq!(
+            evaluate_market_snapshot_with_variables(&input, &oversized, &MarketMechanicsConfig::default()),
+            Err(MarketMechanicsError::InvalidConfig)
+        );
     }
 
     #[test]
