@@ -6,6 +6,9 @@ import {
   disconnectQoinBrokerAccount,
   verifyQoinBrokerAccount,
   discoverQoinBrokerAccounts,
+  getQoinBrokerFundingMethods,
+  getQoinBrokerWithdrawalMethods,
+  type QoinBrokerFinancialMethodsResponse,
   type QoinDiscoveredBrokerAccount,
   type QoinProviderCredentialDescriptor,
   type QoinBrokerCredentialConnection,
@@ -24,6 +27,7 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
   const [success, setSuccess] = useState("");
   const [discovered, setDiscovered] = useState<QoinDiscoveredBrokerAccount[]>([]);
   const [discoveryNotice, setDiscoveryNotice] = useState("");
+  const [financialMethods, setFinancialMethods] = useState<Record<string, { funding?: QoinBrokerFinancialMethodsResponse; withdrawals?: QoinBrokerFinancialMethodsResponse; error?: string }>>({});
 
   useEffect(() => {
     let active = true;
@@ -68,6 +72,29 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Broker account discovery failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refreshFinancialMethods(brokerId: string, accountId: string) {
+    const key = brokerId + ":" + accountId;
+    setBusy(true);
+    setFinancialMethods(current => ({ ...current, [key]: {} }));
+    try {
+      const [funding, withdrawals] = await Promise.allSettled([
+        getQoinBrokerFundingMethods(brokerId, accountId),
+        getQoinBrokerWithdrawalMethods(brokerId, accountId),
+      ]);
+      setFinancialMethods(current => ({
+        ...current,
+        [key]: {
+          ...(funding.status === "fulfilled" ? { funding: funding.value } : {}),
+          ...(withdrawals.status === "fulfilled" ? { withdrawals: withdrawals.value } : {}),
+          ...((funding.status === "rejected" || withdrawals.status === "rejected")
+            ? { error: "One or more financial rails are unsupported or unavailable for this verified account." } : {}),
+        },
+      }));
     } finally {
       setBusy(false);
     }
@@ -162,7 +189,19 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       {connections.map(connection => <div key={connection.broker_id + ":" + connection.account_id}>
         <span>{connection.broker_id} · {connection.account_id}</span>
         <button type="button" disabled={busy} onClick={() => void verify(connection.broker_id, connection.account_id)}>Verify account</button>
+        <button type="button" disabled={busy} onClick={() => void refreshFinancialMethods(connection.broker_id, connection.account_id)}>View funding & withdrawal methods</button>
         <button type="button" disabled={busy} onClick={() => void disconnect(connection.broker_id, connection.account_id)}>Disconnect</button>
+        {financialMethods[connection.broker_id + ":" + connection.account_id] ? <div>
+          {financialMethods[connection.broker_id + ":" + connection.account_id].error ? <small role="status">{financialMethods[connection.broker_id + ":" + connection.account_id].error}</small> : null}
+          {(["funding", "withdrawals"] as const).map(kind => {
+            const result = financialMethods[connection.broker_id + ":" + connection.account_id][kind];
+            return result ? <div key={kind}>
+              <strong>{kind === "funding" ? "Funding methods" : "Withdrawal methods"}</strong>
+              {result.methods.length ? result.methods.map(item => <small key={item.method_id}>{item.display_name} · {item.currency}{item.requires_manual_completion ? " · manual completion" : ""}</small>) : <small>No supported methods returned by this provider.</small>}
+              <small>{result.message}</small>
+            </div> : null;
+          })}
+        </div> : null}
       </div>)}
     </div> : null}
     {expanded ? <form onSubmit={event => void submit(event)} className="qoin-exness-connect-form">
