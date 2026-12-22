@@ -312,6 +312,19 @@ pub fn profile_variables(profile: MarketProfile) -> &'static [VariableDefinition
     }
 }
 
+/// Complete built-in factor catalogue across Forex, equities and derivatives.
+/// Shared keys such as realized_volatility appear once; provider adapters still
+/// decide which coordinates are genuinely available for a given instrument.
+pub fn all_market_variables() -> Vec<VariableDefinition> {
+    let mut variables = std::collections::BTreeMap::new();
+    for profile in [MarketProfile::Forex, MarketProfile::Stocks, MarketProfile::Derivatives] {
+        for definition in profile_variables(profile) {
+            variables.entry(definition.key).or_insert(*definition);
+        }
+    }
+    variables.into_values().collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct VariableObservation {
     pub key: String,
@@ -657,6 +670,18 @@ mod tests {
         assert!(result.attention.iter().all(|row| row.len() == 9));
         assert_eq!(result.attended_features.len(), 9);
         assert_eq!(result.directional_contributions.len(), 9);
+    }
+
+    #[test]
+    fn complete_cross_market_catalogue_contains_twenty_unique_factor_definitions() {
+        let variables = all_market_variables();
+        let keys = variables.iter().map(|item| item.key).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(variables.len(), 20);
+        assert_eq!(keys.len(), 20);
+        assert!(keys.contains("realized_volatility"));
+        assert!(keys.contains("rate_differential"));
+        assert!(keys.contains("earnings_revisions"));
+        assert!(keys.contains("options_implied_volatility"));
     }
 
     #[test]
