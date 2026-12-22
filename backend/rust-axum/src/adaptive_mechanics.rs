@@ -767,10 +767,18 @@ impl AdaptiveRelationshipState {
     /// are discarded. Instrument/venue identity is checked by the caller.
     pub fn migrate_to_schema(
         &self,
+        old_schema: &AdaptiveVariableSchema,
         schema: &AdaptiveVariableSchema,
     ) -> Result<Self, String> {
         let old_n = self.variable_keys.len();
+        let old_schema_keys = old_schema.variables.iter()
+            .map(|definition| definition.key.clone()).collect::<Vec<_>>();
         if self.schema_fingerprint.trim().is_empty()
+            || old_schema.schema_fingerprint != self.schema_fingerprint
+            || old_schema.instrument_id != schema.instrument_id
+            || old_schema.venue_id != schema.venue_id
+            || old_schema.market_type != schema.market_type
+            || old_schema_keys != self.variable_keys
             || old_n > MAX_ADAPTIVE_VARIABLES
             || self.pair_means_left.len() != old_n * old_n
             || self.pair_means_right.len() != old_n * old_n
@@ -834,8 +842,12 @@ impl AdaptiveRelationshipState {
         migrated.directional_outcomes_matured = self.directional_outcomes_matured;
         migrated.last_directional_label_at_ms = self.last_directional_label_at_ms;
 
+        // Reuse learned state only when both the canonical key and extractor
+        // provenance are unchanged. A renamed/redefined source starts fresh.
         let new_to_old = schema.variables.iter().map(|definition| {
-            old_indices.get(&definition.key).copied()
+            old_schema.variables.iter().position(|old_definition| {
+                old_definition.key == definition.key && old_definition.source == definition.source
+            })
         }).collect::<Vec<_>>();
         for (new_i, old_i) in new_to_old.iter().enumerate() {
             if let Some(old_i) = old_i {
@@ -1914,7 +1926,7 @@ mod tests {
             enabled: true,
         }).collect::<Vec<_>>();
         let new_schema = discover_adaptive_schema(&new_metadata, &capabilities).unwrap();
-        let migrated = old_state.migrate_to_schema(&new_schema).unwrap();
+        let migrated = old_state.migrate_to_schema(&old_schema, &new_schema).unwrap();
 
         assert_eq!(migrated.variable_keys, new_schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>());
         assert_eq!(migrated.observations, old_state.observations);
