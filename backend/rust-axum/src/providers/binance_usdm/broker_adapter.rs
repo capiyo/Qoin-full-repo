@@ -480,6 +480,7 @@ impl BinanceUsdmBrokerAdapter {
             minimum_notional,
             price_currency_to_account_rate: Decimal::ONE,
             conversion_rate_observed_at_ms: chrono::Utc::now().timestamp_millis(),
+            derivative_definition: None,
         };
         spec.validate()?;
         Ok(spec)
