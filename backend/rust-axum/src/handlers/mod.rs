@@ -4683,20 +4683,6 @@ pub(crate) async fn ingest(
                                                     }
                                                     if !due_labels.is_empty() {
                                                         let outcomes: Collection<Document> = s.database.collection("adaptive_directional_outcomes");
-                                                        let index = mongodb::IndexModel::builder()
-                                                            .keys(doc! { "decision_id": 1_i32 })
-                                                            .options(mongodb::options::IndexOptions::builder().unique(true)
-                                                                .name("uq_adaptive_directional_outcome_decision".to_owned()).build())
-                                                            .build();
-                                                        if let Err(error) = outcomes.create_index(index, None).await {
-                                                            tracing::error!(error=%error, "adaptive directional outcome index unavailable");
-                                                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                                                "error":"adaptive directional outcome persistence is unavailable",
-                                                                "event_persisted":false,
-                                                                "decision_generated":false,
-                                                                "retryable":true
-                                                            })));
-                                                        }
                                                         let edge_observations: Collection<Document> = s.database.collection("adaptive_edge_observations");
                                                         for sample in due_labels {
                                                             let gross_bps = (label_price / sample.reference_price - 1.0) * 10_000.0;
