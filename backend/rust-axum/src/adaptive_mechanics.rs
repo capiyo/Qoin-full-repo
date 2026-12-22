@@ -768,7 +768,8 @@ impl AdaptiveRelationshipState {
         schema: &AdaptiveVariableSchema,
     ) -> Result<Self, String> {
         let old_n = self.variable_keys.len();
-        if old_n > MAX_ADAPTIVE_VARIABLES
+        if self.schema_fingerprint.trim().is_empty()
+            || old_n > MAX_ADAPTIVE_VARIABLES
             || self.pair_means_left.len() != old_n * old_n
             || self.pair_means_right.len() != old_n * old_n
             || self.co_moment.len() != old_n * old_n
