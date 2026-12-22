@@ -1,8 +1,8 @@
 //! Authenticated adaptive Mechanics schema discovery and window learning API.
 //!
 //! Authenticated clients submit canonical instrument identifiers; the server
-//! discovers provider capabilities from registered adapters. The persisted learner stores
-//! only schema/relationship statistics, never raw market rows.
+//! discovers provider capabilities from registered adapters. The persisted learner
+//! stores bounded sufficient statistics and delayed feature/outcome samples, never raw rows.
 use axum::{extract::{Query, State}, http::{HeaderMap, StatusCode}, Json};
 use futures_util::TryStreamExt;
 use mongodb::{
