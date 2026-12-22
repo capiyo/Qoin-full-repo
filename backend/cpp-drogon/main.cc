@@ -693,6 +693,20 @@ int main() {
         proxyGet(req, std::move(cb), "/internal/broker-accounts");
     }, {drogon::Get});
 
+    drogon::app().registerHandler("/api/v1/broker-accounts/{1}/{2}/verify", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb,
+        const std::string& brokerId, const std::string& accountId) {
+        if (brokerId.empty() || brokerId.size() > 64 || accountId.empty() || accountId.size() > 256) {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "valid broker_id and account_id are required"}});
+            error->setStatusCode(drogon::k400BadRequest);
+            cb(error);
+            return;
+        }
+        const auto path = "/internal/broker-accounts/" + drogon::utils::urlEncode(brokerId)
+            + "/" + drogon::utils::urlEncode(accountId) + "/verify";
+        proxyPostJson(req, std::move(cb), path);
+    }, {drogon::Post});
+
     // Exness account-specific native API reads power the connected-instrument
     // catalogue used by the shared backtest and live-order screens.
     drogon::app().registerHandler("/api/v1/brokers/exness/connection", [](const drogon::HttpRequestPtr& req,
