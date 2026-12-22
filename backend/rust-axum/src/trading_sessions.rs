@@ -165,6 +165,33 @@ pub(crate) async fn start(
     let scope = input.scanner_instrument_scope.as_deref().unwrap_or("selected_only");
     if !matches!(scope, "selected_only" | "discover_more") { return Err(StatusCode::BAD_REQUEST); }
 
+    // The server-persisted Settings are canonical. A client cannot broaden its
+    // live broker, instrument or account scope by editing this start request.
+    let preferences: mongodb::Collection<Document> = state.database.collection("trading_preferences");
+    let saved = preferences.find_one(doc! { "owner_uid": &uid }, None).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::CONFLICT)?;
+    if !saved.get_bool("scanner_enabled").unwrap_or(false)
+        || saved.get_array("phase_durations_minutes").map(|values| values.is_empty()).unwrap_or(true) {
+        return Err(StatusCode::CONFLICT);
+    }
+    let saved_brokers = saved.get_array("selected_broker_ids").map_err(|_| StatusCode::CONFLICT)?
+        .iter().filter_map(|value| value.as_str().map(|v| v.trim().to_ascii_lowercase())).collect::<Vec<_>>();
+    let saved_instruments = saved.get_array("selected_instruments").map_err(|_| StatusCode::CONFLICT)?
+        .iter().filter_map(|value| value.as_str().map(|v| v.trim().to_ascii_uppercase())).collect::<Vec<_>>();
+    let saved_scope = saved.get_str("scanner_instrument_scope").unwrap_or("selected_only");
+    if brokers != saved_brokers || instruments != saved_instruments || scope != saved_scope {
+        return Err(StatusCode::CONFLICT);
+    }
+    let purpose_selections: mongodb::Collection<Document> = state.database.collection("broker_account_purpose_selections");
+    let live_selection = purpose_selections.find_one(
+        doc! { "owner_uid": &uid, "purpose": "live_trading", "configured": true }, None,
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::CONFLICT)?;
+    let saved_accounts = live_selection.get_array("accounts").map_err(|_| StatusCode::CONFLICT)?
+        .iter().filter_map(|value| value.as_document())
+        .filter_map(|account| Some(format!("{}:{}", account.get_str("broker_id").ok()?, account.get_str("account_id").ok()?)))
+        .collect::<Vec<_>>();
+    if accounts != saved_accounts { return Err(StatusCode::CONFLICT); }
+
     // Validate every selected account against this authenticated owner before
     // changing the durable desired state. Never trust a client-supplied owner ID.
     let mut account_pairs = Vec::with_capacity(accounts.len());
