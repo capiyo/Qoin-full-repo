@@ -15,19 +15,19 @@ use serde_json::{json, Value};
 
 use crate::{
     adaptive_mechanics::{
-        discover_adaptive_schema, evaluate_adaptive_snapshot, AdaptiveMechanicsConfig,
-        AdaptiveRelationshipState, AdaptiveWindowSnapshot, InstrumentFeatureMetadata,
-        ProviderVariableCapability,
+        evaluate_adaptive_snapshot, AdaptiveMechanicsConfig, AdaptiveRelationshipState,
+        AdaptiveWindowSnapshot, InstrumentFeatureMetadata,
     },
     handlers::authenticated_owner_uid,
     market_instrument::{InstrumentDefinition, MarketClass},
+    state_paced_backtest::{adaptive_schema_for_profile, market_profile_for_definition},
     models::AppState,
 };
 
 async fn require_canonical_instrument(
     state: &AppState,
     metadata: &InstrumentFeatureMetadata,
-) -> Result<(), StatusCode> {
+) -> Result<InstrumentDefinition, StatusCode> {
     let document = state.market_instrument_definitions
         .find_one(doc! {
             "instrument_id": &metadata.instrument_id,
@@ -39,7 +39,7 @@ async fn require_canonical_instrument(
     let definition: InstrumentDefinition = mongodb::bson::from_document(document)
         .map_err(|_| StatusCode::CONFLICT)?;
     definition.validate().map_err(|_| StatusCode::CONFLICT)?;
-    let expected_market_type = match definition.market_class {
+    let expected_market_type = match &definition.market_class {
         MarketClass::Forex => "forex",
         MarketClass::Equity | MarketClass::Etf => "stocks",
         MarketClass::Future | MarketClass::Option | MarketClass::Forward | MarketClass::PerpetualSwap => "derivatives",
@@ -51,13 +51,12 @@ async fn require_canonical_instrument(
     if metadata.market_type != expected_market_type {
         return Err(StatusCode::CONFLICT);
     }
-    Ok(())
+    Ok(definition)
 }
 
 #[derive(Debug, Deserialize)]
 pub(super) struct DiscoverAdaptiveSchemaRequest {
     pub instrument: InstrumentFeatureMetadata,
-    pub provider_capabilities: Vec<ProviderVariableCapability>,
 }
 
 pub(super) async fn discover(
@@ -68,10 +67,14 @@ pub(super) async fn discover(
     let owner_uid = authenticated_owner_uid(&state, &headers).await?;
     // Discovery metadata must be anchored to the authoritative instrument registry;
     // authenticated clients cannot invent venue or market classifications.
-    require_canonical_instrument(&state, &request.instrument).await?;
-    let schema = discover_adaptive_schema(
-        &request.instrument,
-        &request.provider_capabilities,
+    let definition = require_canonical_instrument(&state, &request.instrument).await?;
+    let profile = market_profile_for_definition(&definition)
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    let schema = adaptive_schema_for_profile(
+        profile,
+        &definition.instrument_id,
+        &definition.venue_id,
+        &definition.native_symbol,
     ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     let schema_value = serde_json::to_value(&schema)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -141,7 +144,6 @@ pub(super) async fn discover(
 #[derive(Debug, Deserialize)]
 pub(super) struct ObserveAdaptiveWindowRequest {
     pub instrument: InstrumentFeatureMetadata,
-    pub provider_capabilities: Vec<ProviderVariableCapability>,
     pub snapshot: AdaptiveWindowSnapshot,
     #[serde(default)]
     pub config: Option<AdaptiveMechanicsConfig>,
@@ -337,10 +339,14 @@ pub(super) async fn observe(
     Json(request): Json<ObserveAdaptiveWindowRequest>,
 ) -> Result<Json<Value>, StatusCode> {
     let owner_uid = authenticated_owner_uid(&state, &headers).await?;
-    require_canonical_instrument(&state, &request.instrument).await?;
-    let schema = discover_adaptive_schema(
-        &request.instrument,
-        &request.provider_capabilities,
+    let definition = require_canonical_instrument(&state, &request.instrument).await?;
+    let profile = market_profile_for_definition(&definition)
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    let schema = adaptive_schema_for_profile(
+        profile,
+        &definition.instrument_id,
+        &definition.venue_id,
+        &definition.native_symbol,
     ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     if request.snapshot.instrument_id != schema.instrument_id
         || request.snapshot.venue_id != schema.venue_id
