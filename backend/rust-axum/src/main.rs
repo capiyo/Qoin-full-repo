@@ -35,6 +35,7 @@ mod algorithm_catalogue;
 #[cfg(test)]
 mod algorithm_entitlements;
 mod edge_strategy;
+#[allow(unused_imports)] // Replay fixtures and alternate vector models are imported only by the isolated backtest regression suite.
 mod backtest;
 #[allow(dead_code, unused_imports)] // Provider-neutral simulation primitives are retained until every backtest job uses the contract model.
 mod backtest_execution;
