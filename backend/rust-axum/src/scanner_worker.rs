@@ -979,13 +979,18 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let worker_id = format!(
-        "{}:{}:{}",
-        env::var("HOSTNAME").unwrap_or_else(|_| "qoin-instance".to_owned()),
-        std::process::id(),
-        worker_started_nonce,
-    );
-    tokio::spawn(async move {
+    let worker_host = env::var("HOSTNAME").unwrap_or_else(|_| "qoin-instance".to_owned());
+    let worker_pid = std::process::id();
+    let worker_concurrency = env::var("QOIN_SCANNER_WORKER_CONCURRENCY")
+        .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(4).clamp(1, 16);
+    tracing::info!(worker_concurrency, "starting independent owner-scoped scanner worker pool");
+    for worker_slot in 0..worker_concurrency {
+        let state = state.clone();
+        let worker_id = format!(
+            "{}:{}:{}:{}",
+            worker_host, worker_pid, worker_started_nonce, worker_slot,
+        );
+        tokio::spawn(async move {
         let controls: Collection<Document> = state.database.collection("scanner_controls");
         let weights = state.instrument_weight_states.clone();
         let signal_snapshots: Collection<Document> = state.database.collection("market_signal_snapshots");
@@ -1023,7 +1028,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
             // scanner unable to attach canonical identities to otherwise valid feeds.
             // The registry builder is cached, while each catalogue upsert is bounded-
             // concurrent in sync_registry_definitions. Registration never enables orders.
-            if !requests.is_empty() {
+            if worker_slot == 0 && !requests.is_empty() {
                 let registry_payload = build_instrument_registry().await;
                 let (registered, skipped) = sync_registry_definitions(&state, &registry_payload).await;
                 tracing::info!(
@@ -2423,7 +2428,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
             }
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
-    });
+        });
+    }
 }
 
 
