@@ -691,6 +691,43 @@ export function getQoinBrokerAccountCapabilities(brokerId: string, accountId: st
     + "/" + encodeURIComponent(accountId) + "/capabilities?" + query.toString());
 }
 
+export type QoinBrokerAccountPurpose = "live_trading" | "backtest_data" | "funding" | "withdrawal";
+export type QoinBrokerPurposeAccount = {
+  broker_id: string;
+  account_id: string;
+  account_name?: string;
+  environment?: string;
+};
+export type QoinBrokerPurposeAccountSelection = {
+  purpose: QoinBrokerAccountPurpose;
+  accounts: QoinBrokerPurposeAccount[];
+  configured: boolean;
+  updated_at_ms?: number;
+};
+export type QoinBrokerPurposeAccountSelectionsResponse = {
+  items: QoinBrokerPurposeAccountSelection[];
+};
+/** Reads independently persisted account selections; no purpose inherits another purpose's selection. */
+export function getQoinBrokerAccountPurposeSelections(): Promise<QoinBrokerPurposeAccountSelectionsResponse> {
+  return authenticatedQoinRequest("/api/v1/broker-account-selections");
+}
+/** Saves one purpose's selected accounts after backend ownership and eligibility checks. */
+export function putQoinBrokerAccountPurposeSelection(
+  purpose: QoinBrokerAccountPurpose,
+  accounts: QoinBrokerPurposeAccount[]
+): Promise<QoinBrokerPurposeAccountSelection & { message: string }> {
+  if (!["live_trading", "backtest_data", "funding", "withdrawal"].includes(purpose)
+      || accounts.length > 50
+      || accounts.some(account => !/^[a-z0-9_-]{1,64}$/i.test(account.broker_id)
+        || !account.account_id.trim() || account.account_id.length > 256)) {
+    throw new Error("Invalid purpose-specific broker account selection");
+  }
+  return authenticatedQoinRequest("/api/v1/broker-account-selections", {
+    method: "PUT",
+    body: JSON.stringify({ purpose, accounts })
+  });
+}
+
 export type QoinBrokerFinancialMethod = {
   method_id: string;
   display_name: string;
