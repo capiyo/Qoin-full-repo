@@ -802,90 +802,6 @@ pub(crate) async fn set_trading_enabled(
 }
 
 
-#[allow(dead_code)]
-fn global_live_dispatch_enabled(release_approved: bool, operator_enabled: bool, configured_adapter_count: usize) -> bool {
-    release_approved && operator_enabled && configured_adapter_count > 0
-}
-
-#[cfg(test)]
-mod broker_readiness_gate_tests {
-    use super::global_live_dispatch_enabled;
-
-    #[test]
-    fn global_dispatch_requires_release_operator_and_registered_adapter() {
-        assert!(global_live_dispatch_enabled(true, true, 1));
-        assert!(!global_live_dispatch_enabled(false, true, 1));
-        assert!(!global_live_dispatch_enabled(true, false, 1));
-        assert!(!global_live_dispatch_enabled(true, true, 0));
-        assert!(!global_live_dispatch_enabled(false, false, 0));
-    }
-}
-
-#[allow(dead_code)]
-pub(crate) async fn get_broker_readiness(State(s): State<AppState>, Query(query): Query<BrokerReadinessQuery>) -> impl IntoResponse {
-    let catalogue = broker_catalogue::catalogue();
-    let items = catalogue["items"].as_array().cloned().unwrap_or_default();
-    let requested: Vec<String> = query.brokers.unwrap_or_default().split(',')
-        .map(|id| id.trim().to_ascii_lowercase())
-        .filter(|id| !id.is_empty()).collect();
-    let mut seen = HashSet::new();
-    let selected: Vec<serde_json::Value> = requested.iter().filter(|id| seen.insert((*id).clone()))
-        .map(|id| {
-            items.iter().find(|item| item["id"].as_str() == Some(id.as_str())).cloned()
-                .unwrap_or_else(|| serde_json::json!({"id":id,"known":false,"execution_ready":false,
-                    "reason":"provider is not in the supported catalogue"}))
-        }).collect();
-    let ready_count = selected.iter().filter(|item| item["execution_ready"] == true).count();
-    let configured = s.broker_registry.configured_brokers().unwrap_or_default();
-    let configured_set: HashSet<String> = configured.iter().map(|id| id.to_ascii_lowercase()).collect();
-    let configured_count = selected.iter().filter(|item| item["id"].as_str()
-        .is_some_and(|id| configured_set.contains(&id.to_ascii_lowercase()))).count();
-    let release_approved = live_execution_release_approved();
-    let order_entry_enabled = match s.trading_controls.find_one(doc! { "_id": "execution" }, None).await {
-        Ok(Some(control)) => control.get_bool("enabled").unwrap_or(false),
-        Ok(None) => false,
-        Err(error) => {
-            tracing::error!(error=%error, "trading control lookup failed in broker readiness");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                "error":"trading control store unavailable; readiness cannot be established",
-                "can_submit":false,
-                "dispatch_enabled":false
-            }))).into_response();
-        }
-    };
-    let dispatch_enabled = global_live_dispatch_enabled(release_approved, order_entry_enabled, configured.len());
-    let mut blockers = Vec::new();
-    if !release_approved {
-        blockers.push("Live trading release is not approved; check QOIN_LIVE_EXECUTION_APPROVED, QOIN_TRADING_MODE and QOIN_LIVE_TRADING_CONFIRM.".to_string());
-    }
-    if !order_entry_enabled {
-        blockers.push("The operator trading kill switch is engaged or has not been enabled.".to_string());
-    }
-    if configured.is_empty() {
-        blockers.push("No provider execution adapters are registered in this runtime.".to_string());
-    }
-    if s.identity_verifier.is_none() {
-        blockers.push("QOIN_AUTH_SECRET is not configured; authenticated account preflight is unavailable.".into());
-    }
-    blockers.push("Per-user broker ownership, live-account permission, broker funding confirmation, risk approval and provider conformance are checked during order preflight; this public readiness response does not authorize an order.".into());
-    Json(serde_json::json!({
-        "selected_count": selected.len(),
-        "execution_ready_count": ready_count,
-        "connected_account_count": null,
-        "account_preflight_required": true,
-        "configured_adapter_count": configured_count,
-        "configured_adapters": configured,
-        "release_approved": release_approved,
-        "operator_order_entry_enabled": order_entry_enabled,
-        "can_submit": false,
-        "dispatch_enabled": dispatch_enabled,
-        "items": selected,
-        "blockers": blockers,
-        "message": "Global dispatch gates are reported separately from per-user broker account and funding eligibility. A true dispatch_enabled value does not authorize an order."
-    })).into_response()
-}
-
-
 pub(crate) async fn qoin_uid_from_headers(
     verifier: Option<&qoin_identity::IdentityVerifier>,
     headers: &HeaderMap,
@@ -916,21 +832,6 @@ pub(crate) async fn ensure_user_record(users: &Collection<Document>, owner_uid: 
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     if user.get_str("status").unwrap_or("active") != "active" { return Err(StatusCode::FORBIDDEN); }
     Ok(())
-}
-
-#[allow(dead_code)]
-pub(crate) fn public_broker_connection(document: &Document) -> serde_json::Value {
-    serde_json::json!({
-        "connection_id": document.get_str("connection_id").unwrap_or_default(),
-        "broker_id": document.get_str("broker_id").unwrap_or_default(),
-        "display_name": document.get_str("display_name").unwrap_or_default(),
-        "auth_method": document.get_str("auth_method").unwrap_or_default(),
-        "status": document.get_str("status").unwrap_or("unknown"),
-        "validation_status": document.get_str("validation_status").unwrap_or("unknown"),
-        "executable": false,
-        "created_at": document.get_datetime("created_at").ok().map(|value| value.to_string()),
-        "updated_at": document.get_datetime("updated_at").ok().map(|value| value.to_string())
-    })
 }
 
 pub(crate) async fn get_qoin_me(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
@@ -2237,51 +2138,6 @@ pub(crate) async fn get_live_orders(
     (StatusCode::OK, Json(serde_json::json!({"items":items,"limit":100})))
 }
 
-#[allow(dead_code)]
-pub(crate) async fn submit_live_order(
-    State(s): State<AppState>,
-    headers: HeaderMap,
-    Json(mut submission): Json<BrokerOrderSubmission>,
-) -> axum::response::Response {
-    if !execution_token_authorized(&headers) {
-        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"unauthorized or execution token not configured"}))).into_response();
-    }
-    // The scanner may enter this same guarded order pipeline only through a
-    // server-side service credential. This branch is confined to this handler;
-    // ordinary user requests still require the verified identity token.
-    let scanner_owner = headers.get("x-qoin-scanner-owner")
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && value.len() <= 128);
-    let owner_uid = if let Some(scanner_owner) = scanner_owner {
-        let supplied = headers.get("x-qoin-scanner-worker")
-            .and_then(|value| value.to_str().ok()).unwrap_or("");
-        if s.auth_secret.len() < 32
-            || !constant_time_token_match(s.auth_secret.as_bytes(), supplied.as_bytes())
-        {
-            return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
-                "error":"scanner service authentication failed",
-                "dispatch_started":false
-            }))).into_response();
-        }
-        scanner_owner.to_owned()
-    } else {
-        match qoin_uid_from_headers(s.identity_verifier.as_ref(), &headers).await {
-            Ok(uid) => uid,
-            Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required for order submission"}))).into_response(),
-        }
-    };
-    let (lease_owner, lease_generation) = match crate::live_execution::current_scanner_lease(&s, &owner_uid).await {
-        Ok(lease) => lease,
-        Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
-            "error":error,"dispatch_started":false
-        }))).into_response(),
-    };
-    submission.scanner_lease_owner = Some(lease_owner);
-    submission.scanner_lease_generation = Some(lease_generation);
-    submit_live_order_for_owner(s, owner_uid, submission).await.into_response()
-}
-
 pub(crate) async fn submit_live_order_for_owner(
     s: AppState,
     owner_uid: String,
@@ -2755,6 +2611,8 @@ pub(crate) async fn submit_live_order_for_owner(
     }
 }
 
+// Keep the broker/account/instrument/side/quantity/stop/time evidence explicit at this
+// safety boundary; grouping it would obscure which broker snapshot each check applies to.
 #[allow(clippy::too_many_arguments)]
 fn broker_position_confirms_protective_stop(
     positions: &[broker_contract::BrokerPositionSnapshot],
@@ -3805,75 +3663,6 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
 /// Append the immutable V2 observation and temporal-relation records associated
 /// with an event. The bounded neighbour query is supported by the raw-event
 /// symbol/time index; deterministic record IDs make this safe to retry.
-#[allow(dead_code)]
-pub(crate) async fn persist_set_ledger_records(
-    events: &Collection<Document>,
-    ledger: &Collection<Document>,
-    event: &MarketEvent,
-) -> Result<usize,String> {
-    if !crate::legacy_write_guards::explicitly_enabled("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED") {
-        return Err("set_relation_ledger writes are disabled by default".to_owned());
-    }
-    // Always derive from the canonical event already stored in the immutable
-    // source log. A duplicate delivery with a reused ID but altered payload must
-    // never create memberships or relation edges from caller-supplied data.
-    let canonical_document=events.find_one(doc!{
-        "venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id
-    },None).await.map_err(|error|error.to_string())?
-        .ok_or_else(||"canonical source event is missing after ingestion".to_string())?;
-    let mut canonical_document=canonical_document;
-    canonical_document.remove("_id");
-    let canonical_event=mongodb::bson::from_document::<MarketEvent>(canonical_document)
-        .map_err(|error|error.to_string())?;
-    validate_event(&canonical_event)?;
-    let event=&canonical_event;
-    let from_ts = event.ts_ms.saturating_sub(60_000);
-    let to_ts = event.ts_ms.saturating_add(60_000);
-    // Fetch bounded nearest candidates independently on each side of the
-    // event-time pivot. A single ascending scan would bias truncation toward
-    // older events and could omit nearer future observations.
-    let before_options=FindOptions::builder()
-        .sort(doc!{"ts_ms":-1,"event_id":-1,"venue":-1})
-        .limit(5001)
-        .build();
-    let after_options=FindOptions::builder()
-        .sort(doc!{"ts_ms":1,"event_id":1,"venue":1})
-        .limit(5001)
-        .build();
-    let mut neighbours=Vec::new();
-    for (filter,options) in [
-        (doc!{"symbol":&event.symbol,"ts_ms":{"$gte":from_ts,"$lte":event.ts_ms}},before_options),
-        (doc!{"symbol":&event.symbol,"ts_ms":{"$gt":event.ts_ms,"$lte":to_ts}},after_options),
-    ] {
-        let mut cursor=events.find(filter,Some(options)).await.map_err(|error|error.to_string())?;
-        while let Some(mut document)=cursor.try_next().await.map_err(|error|error.to_string())? {
-            document.remove("_id");
-            if let Ok(candidate)=mongodb::bson::from_document::<MarketEvent>(document) {
-                if validate_event(&candidate).is_ok() { neighbours.push(candidate); }
-            }
-        }
-    }
-    let relation_scan_truncated=neighbours.len()>5000;
-    neighbours.sort_by(|left,right|left.ts_ms.abs_diff(event.ts_ms).cmp(&right.ts_ms.abs_diff(event.ts_ms))
-        .then_with(||left.ts_ms.cmp(&right.ts_ms))
-        .then_with(||left.event_id.cmp(&right.event_id))
-        .then_with(||left.venue.cmp(&right.venue)));
-    neighbours.truncate(5000);
-    let records=set_ledger::durable_records(event,&neighbours,mongodb::bson::DateTime::now())?;
-    let mut inserted=0usize;
-    for mut record in records {
-        record.insert("relation_scan_truncated",relation_scan_truncated);
-        record.insert("relation_scan_candidate_count_lower_bound",if relation_scan_truncated {5001_i64} else {neighbours.len() as i64});
-        match ledger.insert_one(record,None).await {
-            Ok(_)=>inserted+=1,
-            Err(error) if error.to_string().contains("E11000")=>{},
-            Err(error)=>return Err(error.to_string()),
-        }
-    }
-    Ok(inserted)
-}
-
-
 const STATE_PACED_CHECKPOINT_INTERVAL_MS: i64 = 30_000;
 
 fn state_paced_checkpoint_due(last_checkpoint_at_ms: i64, now_ms: i64) -> bool {
