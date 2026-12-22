@@ -3264,6 +3264,7 @@ mod next_window_label_tests {
             relationship_stability: 0.91,
             stability_observations: 8,
             feature_coverage: 1.0,
+            univariate_mode: false,
             data_fresh: true,
             ready: true,
             reasons: Vec::new(),
