@@ -537,6 +537,9 @@ impl AdaptiveRelationshipState {
             return Err("directional decision has no valid observed attended features");
         }
         let round_trip_cost_bps = snapshot.spread_bps.unwrap_or_default() * 2.0;
+        if !round_trip_cost_bps.is_finite() {
+            return Err("directional decision transaction-cost estimate overflowed");
+        }
         let decision_id = format!("{}:{}", self.schema_fingerprint, snapshot.event_time_cutoff_ms);
         self.pending_directional_outcomes.push(PendingDirectionalOutcome {
             decision_id,
@@ -604,10 +607,17 @@ impl AdaptiveRelationshipState {
                 continue;
             }
 
-            let gross_bps = (observed_price / sample.reference_price - 1.0) * 10_000.0;
+            let price_ratio = observed_price / sample.reference_price;
+            let gross_bps = (price_ratio - 1.0) * 10_000.0;
+            if !price_ratio.is_finite() || !gross_bps.is_finite() {
+                return Err("forward return calculation overflowed");
+            }
             // Trading costs reduce returns in either direction. Subtracting the
             // cost from a negative return makes the realized loss more negative.
             let net_bps = gross_bps - sample.round_trip_cost_bps;
+            if !net_bps.is_finite() {
+                return Err("net forward return calculation overflowed");
+            }
             let target = (net_bps / 20.0).tanh();
             let prediction = sample.feature_values.iter().enumerate().filter_map(|(index, value)| {
                 value.map(|feature| next_weights[index] * feature)
@@ -1804,6 +1814,25 @@ mod tests {
         assert!((learner.directional_weights[0] - expected_first_weight).abs() < 1e-12);
         assert!(learner.directional_weights[0] < 0.5);
         assert_eq!(learner.pending_directional_outcomes.len(), 0);
+    }
+
+    #[test]
+    fn overflowing_forward_return_rejects_the_batch_without_mutating_state() {
+        let (schema, snapshot) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let decision = evaluate_adaptive_snapshot(
+            &schema, &learner, &snapshot, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        learner.record_directional_decision(
+            &schema, &snapshot, &decision, 1.0e-308, ADAPTIVE_WINDOW_DURATION_MS,
+        ).unwrap();
+        let before_weights = learner.directional_weights.clone();
+        let before_queue = learner.pending_directional_outcomes.clone();
+        assert!(learner.mature_directional_outcomes(
+            &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS, 1.0e308,
+        ).is_err());
+        assert_eq!(learner.directional_weights, before_weights);
+        assert_eq!(learner.pending_directional_outcomes, before_queue);
     }
 
     #[test]
