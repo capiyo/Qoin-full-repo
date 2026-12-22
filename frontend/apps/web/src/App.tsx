@@ -450,9 +450,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   useEffect(()=>{let active=true;setHistoricalProvidersLoading(true);getQoinHistoricalBacktestProviders().then(value=>{if(!active)return;setHistoricalProviders(value.providers||[]);setHistoricalProvidersError("");}).catch(error=>{if(active){setHistoricalProviders([]);setHistoricalProvidersError(error instanceof Error?error.message:"Historical provider catalogue unavailable.");}}).finally(()=>{if(active)setHistoricalProvidersLoading(false);});return()=>{active=false;};},[]);
   const [brokerAccounts,setBrokerAccounts]=useState<QoinBrokerAccount[]>([]);
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
-  const [brokerAccountsLoading,setBrokerAccountsLoading]=useState(true);
   const [accountId,setAccountId]=useState("");
-  const autoStartAttempted=useRef(false);
   const [windowMinutes,setWindowMinutes]=useState(5);
   const [durationMinutes,setDurationMinutes]=useState(60);
   const [exnessTimeframe,setExnessTimeframe]=useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M1");
@@ -497,7 +495,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const decisionWindowOptions=sourceProvider.includes("exness")?[exnessMinimumWindow,exnessMinimumWindow*2,exnessMinimumWindow*4,exnessMinimumWindow*8].filter(value=>value<=43200):[1,5,15,30,60,120,240,480,1440];
   useEffect(()=>{setWindowMinutes(sourceProvider.includes("exness")?exnessMinimumWindow:5);},[sourceProvider,exnessMinimumWindow]);
   useEffect(()=>{const exnessDays=sourceProvider.includes("exness")?Math.max(30,Math.ceil((exnessMinimumWindow*8+60)/1440)):30;const days=sourceProvider.includes("binance")?1:exnessDays;setFrom(localDateTimeValue(new Date(Date.now()-days*24*60*60_000)));setTo(localDateTimeValue(new Date(Date.now()-5*60_000)));},[sourceProvider,exnessMinimumWindow]);
-  useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");}).finally(()=>{if(active)setBrokerAccountsLoading(false);});return()=>{active=false;};},[]);
+  useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{const brokerId=sourceProvider.includes("exness")?"exness":"";if(!brokerId)return;const match=brokerAccounts.find(account=>account.broker_id===brokerId&&account.status==="active");if(match)setAccountId(current=>brokerAccounts.some(account=>account.broker_id===brokerId&&account.account_id===current)?current:match.account_id);},[sourceProvider,brokerAccounts]);
   const run=async()=>{
     if(!authenticated){onRequireAuth();return;}
@@ -563,11 +561,6 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     }catch(error){setStatus(error instanceof Error?error.message:"State-paced historical replay failed.");}
     finally{if(!sessionStarted)setBusy(false);}
   };
-  useEffect(()=>{
-    if(!authenticated||autoStartAttempted.current||historicalProvidersLoading||brokerAccountsLoading)return;
-    autoStartAttempted.current=true;
-    void run();
-  },[historicalProvidersLoading,brokerAccountsLoading,authenticated,sourceProvider,from,to,durationMinutes,windowMinutes,exnessTimeframe,accountId]);
   const runWalkForward=async()=>{
     if(!authenticated){onRequireAuth();return}
     const start=Date.parse(from),end=Date.parse(to),duration=end-start;
@@ -696,7 +689,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <p>{symbol} · {sourceProvider} · {new Date(from).toLocaleString()} — {new Date(to).toLocaleString()}</p>
       <small>Historical replay only. No broker orders or live account changes are submitted.</small>
     </div>}
-    {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : null}
+    {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : <button className="primary-button" onClick={()=>void run()} disabled={busy||!symbol.trim()||historicalProvidersLoading||Boolean(historicalProvidersError)||!selectedHistoricalProvider?.historical}>{busy?"Starting backtest…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>}
     {session?<div className="backtest-session-progress" aria-live="polite">
       <div className="backtest-metrics">
         <div><span>Session</span><strong>{session.cancel_requested?"cancelling":session.status}</strong></div>
