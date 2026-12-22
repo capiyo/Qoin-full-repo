@@ -744,3 +744,19 @@ with the default index name `expires_at_1`. This can still delete legacy checkpo
 The latest master source inspected is `19b058258ae90bbd6718d012cecaaa06c26ca180`. Current-head Actions are queued/pending (run IDs are listed in `TIMING_LEDGER.md`); there is no current-head success or failure result yet. The most recent completed engine success remains run `50891692765` on an earlier revision. The most recent completed Rust workspace failures remain the transient module-gating run `51001670537` and the earlier Clippy backlog run `51000952026`; their exact diagnostics are recorded above.
 
 The unused `adaptive_learning::latest_resumable_state` helper was removed because it had no production or test caller. Active checkpoint recovery remains `state_paced::load_active_session_checkpoints`, which validates schema, identity, revision and checkpoint integrity without an age filter. The one remaining expiry mechanism is the Mongo TTL index created in `routes/mod.rs` on `session_checkpoints.expires_at` (`expireAfterSeconds: 0`, default index name `expires_at_1`). It must be removed and the existing index dropped in Step 6, after CI is green. Do not remove broker recovery lease expiry; those liveness/reconciliation timers are separate from learned-state retention.
+
+
+### Source reconciliation — 22 December 2026
+
+The earlier statement that the `session_checkpoints.expires_at_1` TTL index still exists and must be removed is stale and is superseded here. Current `backend/rust-axum/src/routes/mod.rs` contains:
+
+1. `is_legacy_checkpoint_ttl_index`, which matches only an index whose key document contains `expires_at` and which also contains `expireAfterSeconds`.
+2. Startup migration that lists checkpoint indexes and drops each matching legacy TTL index before checkpoint restoration.
+3. A retained unique `session_id` index for one durable checkpoint per active session.
+4. Unit test `checkpoint_index_migration_tests::only_expiry_indexes_with_ttl_are_removed`, covering positive and negative cases.
+
+This corrects the stale Step 6 blocker: the migration code and its predicate test are present in current source. A production database migration is only confirmed after application startup successfully executes this code against that database.
+
+Current master also includes rolling price features fed by completed provider bars, session momentum, spread-aware round-trip labels, univariate evidence-readiness support, and scanner generation fencing on live-trading/market-data account-scope changes. These are incremental source changes, not evidence that Step 6 edge-label persistence/replay parity or the full six-purpose architecture is complete. Do not infer end-to-end completion from the presence of a helper, schema field, or unit test.
+
+Current source SHA at the time of this reconciliation: `dc597fc6240ea47baf18fcbb62a922df88f91d54`. CI status must be read from Actions for that exact SHA; this document makes no claim that its workflows have passed.
