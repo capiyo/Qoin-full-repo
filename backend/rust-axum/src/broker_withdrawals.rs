@@ -77,6 +77,7 @@ pub(crate) async fn create(
         "owner_uid": &uid,
         "broker_id": &broker_id,
         "account_id": account_id,
+        "account_type": "live",
         "status": "active",
         "account_verified": true,
         "provider_account_healthy": true
