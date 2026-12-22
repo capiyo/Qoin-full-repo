@@ -17,69 +17,103 @@ pub mod binance_coinm;
 /// Runtime capability contract exposed by a concrete provider adapter.
 /// The adapter owns the feature list; market profiles cannot manufacture data
 /// capabilities. This registry is deliberately limited to implemented adapters.
-#[derive(Clone, Copy)]
+/// Runtime capability contract for one concrete market-data adapter.
+/// Registrations are owned data so an adapter can publish or refresh its
+/// supported features without editing a central provider-ID match statement.
+#[derive(Clone, Debug)]
 struct AdaptiveCapabilityRegistration {
-    provider_id: &'static str,
-    market_types: &'static [&'static str],
-    feature_keys: fn() -> &'static [&'static str],
+    market_types: std::collections::BTreeSet<String>,
+    feature_keys: std::collections::BTreeSet<String>,
 }
 
-static ADAPTIVE_CAPABILITY_REGISTRY: &[AdaptiveCapabilityRegistration] = &[
-    AdaptiveCapabilityRegistration {
-        provider_id: "exness",
-        market_types: &["forex"],
-        feature_keys: exness::adaptive_feature_keys,
-    },
-    AdaptiveCapabilityRegistration {
-        provider_id: "alpaca",
-        market_types: &["stocks"],
-        feature_keys: alpaca::adaptive_feature_keys,
-    },
-    AdaptiveCapabilityRegistration {
-        provider_id: "binance_usdm",
-        market_types: &["derivatives"],
-        feature_keys: binance_usdm::adaptive_feature_keys,
-    },
-    AdaptiveCapabilityRegistration {
-        provider_id: "binance_coinm",
-        market_types: &["derivatives"],
-        feature_keys: binance_coinm::adaptive_feature_keys,
-    },
-    AdaptiveCapabilityRegistration {
-        provider_id: "binance_spot",
-        market_types: &["crypto", "crypto_spot"],
-        feature_keys: binance_spot::adaptive_feature_keys,
-    },
-];
+fn adaptive_capability_registry(
+) -> &'static std::sync::RwLock<std::collections::BTreeMap<String, AdaptiveCapabilityRegistration>> {
+    static REGISTRY: std::sync::OnceLock<
+        std::sync::RwLock<std::collections::BTreeMap<String, AdaptiveCapabilityRegistration>>
+    > = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        let mut registrations = std::collections::BTreeMap::new();
+        let builtins: &[(&str, &[&str], fn() -> &'static [&'static str])] = &[
+            ("exness", &["forex"], exness::adaptive_feature_keys),
+            ("alpaca", &["stocks"], alpaca::adaptive_feature_keys),
+            ("binance_usdm", &["derivatives"], binance_usdm::adaptive_feature_keys),
+            ("binance_coinm", &["derivatives"], binance_coinm::adaptive_feature_keys),
+            ("binance_spot", &["crypto", "crypto_spot"], binance_spot::adaptive_feature_keys),
+        ];
+        for (provider_id, market_types, feature_keys) in builtins {
+            registrations.insert(
+                (*provider_id).to_owned(),
+                AdaptiveCapabilityRegistration {
+                    market_types: market_types.iter().map(|value| (*value).to_owned()).collect(),
+                    feature_keys: feature_keys().iter().map(|value| (*value).to_string()).collect(),
+                },
+            );
+        }
+        std::sync::RwLock::new(registrations)
+    })
+}
 
-/// Discover capabilities by asking the registered adapter at request time.
-/// Provider and market identifiers are normalized, and an unsupported adapter
-/// returns an empty contract rather than inheriting another market's features.
-pub fn adaptive_feature_keys(provider_id: &str, market_type: &str) -> &'static [&'static str] {
-    let provider_id = provider_id.trim();
-    let market_type = market_type.trim();
-    ADAPTIVE_CAPABILITY_REGISTRY
-        .iter()
-        .find(|registration| {
-            registration.provider_id.eq_ignore_ascii_case(provider_id)
-                && registration.market_types.iter().any(|supported| {
-                    supported.eq_ignore_ascii_case(market_type)
-                })
+/// Register or refresh the capability contract published by a provider adapter.
+/// Keys and market types are normalized; invalid or empty contracts are rejected.
+/// This changes research feature discovery only and never grants execution authority.
+pub fn register_adaptive_capabilities(
+    provider_id: &str,
+    market_types: &[&str],
+    feature_keys: &[&str],
+) -> Result<(), String> {
+    let provider_id = provider_id.trim().to_ascii_lowercase();
+    if provider_id.is_empty()
+        || provider_id.len() > 64
+        || !provider_id.chars().all(|value| value.is_ascii_alphanumeric() || matches!(value, '_' | '-'))
+        || market_types.is_empty()
+        || feature_keys.is_empty()
+    {
+        return Err("provider capability registration identity or contract is invalid".to_owned());
+    }
+    let normalized_markets = market_types.iter()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .collect::<std::collections::BTreeSet<_>>();
+    let normalized_features = feature_keys.iter()
+        .map(|value| value.trim().to_owned())
+        .collect::<std::collections::BTreeSet<_>>();
+    if normalized_markets.iter().any(|value| value.is_empty() || value.len() > 48)
+        || normalized_features.iter().any(|value| {
+            value.is_empty() || value.len() > 96
+                || !value.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
         })
-        .map(|registration| (registration.feature_keys)())
-        .unwrap_or_else(|| match (provider_id.to_ascii_lowercase().as_str(), market_type.to_ascii_lowercase().as_str()) {
-            // Synthetic fixtures are explicitly isolated from provider-backed execution.
-            ("synthetic_fixture", _) | ("fixture", _) | ("test-venue", _) => &[
-                "order_flow_imbalance", "liquidity_spread", "realized_volatility",
-                "rate_differential", "macro_divergence", "session_momentum",
-                "currency_risk_pressure", "equity_order_flow", "market_depth_liquidity",
-                "earnings_revisions", "valuation_pressure", "sector_relative_strength",
-                "institutional_short_flow", "open_interest_change", "funding_pressure",
-                "liquidation_pressure", "options_implied_volatility", "put_call_pressure",
-                "futures_basis_carry", "derivative_order_flow",
-            ],
-            _ => &[],
-        })
+    {
+        return Err("provider capability registration contains an invalid market type or feature key".to_owned());
+    }
+    let mut registry = adaptive_capability_registry().write()
+        .map_err(|_| "provider capability registry is unavailable".to_owned())?;
+    registry.insert(provider_id, AdaptiveCapabilityRegistration {
+        market_types: normalized_markets,
+        feature_keys: normalized_features,
+    });
+    Ok(())
+}
+
+/// Discover the currently registered adapter's capabilities at request time.
+/// Unsupported providers and market types return an empty feature contract.
+pub fn adaptive_feature_keys(provider_id: &str, market_type: &str) -> Vec<String> {
+    let provider_id = provider_id.trim().to_ascii_lowercase();
+    let market_type = market_type.trim().to_ascii_lowercase();
+    if matches!(provider_id.as_str(), "synthetic_fixture" | "fixture" | "test-venue") {
+        return [
+            "order_flow_imbalance", "liquidity_spread", "realized_volatility",
+            "rate_differential", "macro_divergence", "session_momentum",
+            "currency_risk_pressure", "equity_order_flow", "market_depth_liquidity",
+            "earnings_revisions", "valuation_pressure", "sector_relative_strength",
+            "institutional_short_flow", "open_interest_change", "funding_pressure",
+            "liquidation_pressure", "options_implied_volatility", "put_call_pressure",
+            "futures_basis_carry", "derivative_order_flow",
+        ].iter().map(|value| (*value).to_owned()).collect();
+    }
+    adaptive_capability_registry().read().ok()
+        .and_then(|registry| registry.get(&provider_id).cloned())
+        .filter(|registration| registration.market_types.contains(&market_type))
+        .map(|registration| registration.feature_keys.into_iter().collect())
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
