@@ -659,6 +659,55 @@ export function verifyQoinBrokerAccount(brokerId: string, accountId: string): Pr
     + "/" + encodeURIComponent(accountId) + "/verify", { method: "POST", body: JSON.stringify({}) });
 }
 
+/** Reads provider capabilities for a verified owner/account/instrument tuple. */
+export function getQoinBrokerAccountCapabilities(brokerId: string, accountId: string, instrumentId: string): Promise<{
+  broker_id: string; account_id: string; instrument_id: string; capabilities: QoinBrokerCapabilities; observed_at_ms: number; message: string;
+}> {
+  if (!/^[a-z0-9_-]{1,64}$/.test(brokerId) || !accountId.trim() || accountId.length > 256
+      || !instrumentId.trim() || instrumentId.length > 128) {
+    throw new Error("Invalid broker capability identity");
+  }
+  const query = new URLSearchParams({ instrument_id: instrumentId });
+  return authenticatedQoinRequest("/api/v1/broker-accounts/" + encodeURIComponent(brokerId)
+    + "/" + encodeURIComponent(accountId) + "/capabilities?" + query.toString());
+}
+
+export type QoinBrokerFundingIntentInput = { broker_id: string; account_id: string; amount_kes: number };
+export type QoinBrokerWithdrawalIntentInput = { broker_id: string; account_id: string; amount: string; currency: string };
+export type QoinBrokerFinancialIntentResponse = {
+  reused: boolean;
+  funding_mode?: "manual_required" | string;
+  withdrawal_mode?: "manual_required" | string;
+  transfer?: Record<string, unknown>;
+  withdrawal?: Record<string, unknown>;
+  message: string;
+};
+
+function idempotencyHeaders(key: string): Headers {
+  if (!/^[\\x21-\\x7e]{16,128}$/.test(key)) throw new Error("A unique idempotency key is required");
+  return new Headers({ "Idempotency-Key": key, "Content-Type": "application/json" });
+}
+
+/** Creates a funding instruction; it does not itself prove broker settlement. */
+export function createQoinBrokerFundingIntent(input: QoinBrokerFundingIntentInput, idempotencyKey: string): Promise<QoinBrokerFinancialIntentResponse> {
+  return authenticatedQoinRequest("/api/v1/broker-funding/intents", {
+    method: "POST", headers: idempotencyHeaders(idempotencyKey), body: JSON.stringify(input),
+  });
+}
+export function listQoinBrokerFundingIntents(): Promise<{ items: Array<Record<string, unknown>> }> {
+  return authenticatedQoinRequest("/api/v1/broker-funding/intents");
+}
+
+/** Creates a manual-required withdrawal instruction; wallet credit waits for settlement reconciliation. */
+export function createQoinBrokerWithdrawalIntent(input: QoinBrokerWithdrawalIntentInput, idempotencyKey: string): Promise<QoinBrokerFinancialIntentResponse> {
+  return authenticatedQoinRequest("/api/v1/broker-withdrawals/intents", {
+    method: "POST", headers: idempotencyHeaders(idempotencyKey), body: JSON.stringify(input),
+  });
+}
+export function listQoinBrokerWithdrawalIntents(): Promise<{ items: Array<Record<string, unknown>> }> {
+  return authenticatedQoinRequest("/api/v1/broker-withdrawals/intents");
+}
+
 export type QoinExnessCredentialInput = {
   api_key: string;
   private_signing_key: string;
