@@ -459,7 +459,9 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         let event_id=event.event_id.clone();
         let timestamp=event.ts_ms;
         let price=event.price;
-        if submit_global_market_event(state,_token_headers.clone(),event).await? {
+        if submit_global_market_event(state,_token_headers.clone(),event).await? && price.is_some() {
+            // Freshness telemetry is anchored to a price-bearing trade or quote,
+            // never to a later funding/open-interest event with no price.
             latest_ingested=Some((event_id,timestamp,price));
         }
     }
