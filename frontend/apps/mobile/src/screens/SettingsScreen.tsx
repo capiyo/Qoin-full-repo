@@ -32,7 +32,8 @@ export function SettingsScreen() {
     Promise.all([getQoinTradingPreferences(), getQoinBrokerAccounts()])
       .then(([saved, brokerResult]) => {
         if (!active) return;
-        const eligible = brokerResult.items.filter(account => account.status === "active" && account.trading_enabled);
+        const eligible = brokerResult.items.filter(account =>
+          account.status === "active" && account.trading_enabled && account.account_verified === true);
         const eligibleKeys = new Set(eligible.map(account => account.broker_id + ":" + account.account_id));
         const selected = saved.selected_account_ids === undefined ? undefined
           : saved.selected_account_ids.map(id => {
