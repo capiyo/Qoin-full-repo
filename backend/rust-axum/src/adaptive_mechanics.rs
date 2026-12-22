@@ -503,6 +503,8 @@ impl AdaptiveRelationshipState {
             || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
             || self.directional_weights.len() != schema.variables.len()
             || !reference_price.is_finite() || reference_price <= 0.0
+            || !snapshot.spread_bps.is_some_and(|spread| spread.is_finite() && spread >= 0.0)
+            || !snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
             || horizon_ms < ADAPTIVE_WINDOW_DURATION_MS
             || horizon_ms > 24 * 60 * 60 * 1_000
             || self.pending_directional_outcomes.iter().any(|sample| sample.decision_ts_ms == snapshot.event_time_cutoff_ms)
@@ -513,7 +515,7 @@ impl AdaptiveRelationshipState {
         if features.iter().all(Option::is_none) {
             return Err("directional decision has no observed features");
         }
-        let round_trip_cost_bps = snapshot.spread_bps.unwrap_or(0.0).max(0.0) * 2.0;
+        let round_trip_cost_bps = snapshot.spread_bps.unwrap_or_default() * 2.0;
         let decision_id = format!("{}:{}:{}", self.schema_fingerprint, snapshot.event_time_cutoff_ms, self.pending_directional_outcomes.len());
         self.pending_directional_outcomes.push(PendingDirectionalOutcome {
             decision_id,
