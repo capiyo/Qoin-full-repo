@@ -19,14 +19,14 @@ import {
   type QoinBrokerCredentialConnection,
 } from "@qoin/core";
 
-type Props = { onConnected?: () => void };
+type Props = { onConnected?: () => void; compact?: boolean; initialProviderId?: string };
 
-export default function BrokerCredentialConnect({ onConnected }: Props) {
+export default function BrokerCredentialConnect({ onConnected, compact = false, initialProviderId = "" }: Props) {
   const [providers, setProviders] = useState<QoinProviderCredentialDescriptor[]>([]);
   const [connections, setConnections] = useState<QoinBrokerCredentialConnection[]>([]);
-  const [providerId, setProviderId] = useState("");
+  const [providerId, setProviderId] = useState(initialProviderId);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(compact);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -58,8 +58,8 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       if (!active) return;
       setProviders(result.providers);
       const first = result.providers[0];
-      setProviderId(current => current || first?.provider_id || "");
-      if (!providerId && first?.environments.length) setValues({ environment: first.environments[0] });
+      setProviderId(current => initialProviderId || current || first?.provider_id || "");
+      const preferred = result.providers.find(provider => provider.provider_id === initialProviderId) || first;\n      if ((!providerId || initialProviderId) && preferred?.environments.length) setValues({ environment: preferred.environments[0] });
     }).catch(reason => {
       if (active) setError(reason instanceof Error ? reason.message : "Provider credential catalogue is unavailable.");
     });
