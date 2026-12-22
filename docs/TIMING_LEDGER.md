@@ -57,9 +57,9 @@ Actions for source-fix commit `2809f99f1c0e5f41a978923f10c95242dd535e20` were fr
 - `51002417615` — broker integration verification: queued.
 - `51002417578` — production smoke verification: pending.
 
-The 24-hour state-paced checkpoint expiry was already removed in gap-closing commits `b5c40370d5530c94be5e24b9eb95cfdd10006da8` and `7cf81ed1b4892001eb53f5a144deceeb324135c9`. Its regression tests still need review/update after CI stabilization; do not repeat the implementation or mark Step 4/Step 6 complete on source inspection alone.
+The 24-hour TTL configuration, checkpoint `expires_at` field/filter, and in-memory age eviction were removed in gap-closing commits `b5c40370d5530c94be5e24b9eb95cfdd10006da8` and `7cf81ed1b4892001eb53f5a144deceeb324135c9`. A MongoDB TTL index on `session_checkpoints.expires_at` still remains and can delete legacy checkpoint documents; Step 6 must remove the index and drop the existing index before expiry preservation is complete. Regression tests still need review/update; do not mark Step 4/Step 6 complete on source inspection alone.
 
-**Step 6 remains the first unchecked step and has not started.** The immediate stop point is waiting for the queued Actions on `2809f99f`. Do not claim Clippy or tests pass until the corresponding Actions conclusions are successful. No local builds, tests, lint, formatting, or typechecks were run. After current-head CI completes, inspect all failed jobs/logs, update the exact diagnostics in `TIMING_DECISIONS.md`, and only then begin Step 6. Each timing step still requires a code commit followed by a separate ledger commit with CI proof.
+**Step 6 remains the first unchecked step and has not started.** The current source head is `19b058258ae90bbd6718d012cecaaa06c26ca180`; all current-head Actions were queued/pending when last queried. Do not claim Clippy or tests pass until the corresponding Actions conclusions are successful. No local builds, tests, lint, formatting, or typechecks were run. After current-head CI completes, inspect all failed jobs/logs, update the exact diagnostics in `TIMING_DECISIONS.md`, and only then begin Step 6. Each timing step still requires a code commit followed by a separate ledger commit with CI proof.
 
 
 ## Latest CI / source audit stop point — 22 December 2026
@@ -78,3 +78,8 @@ Current-head queued runs observed before this ledger update: Rust workspace `510
 ### Checkpoint expiry correction before Step 6
 
 A source audit found one remaining age-based deletion mechanism that was not covered by the earlier TTL removal: `routes/mod.rs` still creates a MongoDB TTL index on `session_checkpoints.expires_at` with `expireAfterSeconds: 0`. Although `SessionCheckpoint` no longer has an `expires_at` field and `state_paced.rs` no longer filters by expiry, legacy documents that still contain that field can still be deleted by MongoDB. The checkpoint-expiry task is therefore **not complete**. Step 6 must remove this index creation and explicitly drop the existing `expires_at_1` TTL index (if present) before considering checkpoint preservation complete. Add regression coverage for the schema/load behavior and index migration. The remaining `stale_before_ms` uses in `handlers/mod.rs` belong to broker order/position recovery leases and must remain; they are not adaptive learner expiry. Do not start Step 6 until the latest master CI is green.
+
+
+## Current master Actions stop point — source 19b058258ae90bbd6718d012cecaaa06c26ca180
+
+Current-head Actions are queued/pending: Rust workspace `51004000840`, engine checks `51004000951`, Axum-Drogon integration `51004000798`, live workspace `51004000757`, React Native `51004000992`, vector quality `51004000933`, container `51004000966`, broker integration `51004000833`, production smoke `51004000967`, and retired references `51004000849`. No completed result for this source head is available yet. Continue CI stabilization only; do not start Step 6 while these checks are pending.

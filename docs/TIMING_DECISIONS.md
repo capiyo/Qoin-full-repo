@@ -737,3 +737,10 @@ The module-level allow count fell from 26 to 5. The five remaining module allows
 Current `state_paced.rs` has no `DEFAULT_CHECKPOINT_TTL_SECONDS`, `checkpoint_ttl_seconds`, or checkpoint `expires_at` field/filter. However, current `routes/mod.rs` still creates:
 `session_checkpoints.create_index({ expires_at: 1 }, expireAfterSeconds: 0)`
 with the default index name `expires_at_1`. This can still delete legacy checkpoint documents that retain `expires_at`. This is the remaining Step 6 expiry bug. Remove the TTL index creation and drop the existing index on startup/migration if present; do not delete any learned checkpoint based solely on age. Preserve the unrelated recovery lease expiry logic.
+
+
+### Latest source and checkpoint inspection — source 19b058258ae90bbd6718d012cecaaa06c26ca180
+
+The latest master source inspected is `19b058258ae90bbd6718d012cecaaa06c26ca180`. Current-head Actions are queued/pending (run IDs are listed in `TIMING_LEDGER.md`); there is no current-head success or failure result yet. The most recent completed engine success remains run `50891692765` on an earlier revision. The most recent completed Rust workspace failures remain the transient module-gating run `51001670537` and the earlier Clippy backlog run `51000952026`; their exact diagnostics are recorded above.
+
+The unused `adaptive_learning::latest_resumable_state` helper was removed because it had no production or test caller. Active checkpoint recovery remains `state_paced::load_active_session_checkpoints`, which validates schema, identity, revision and checkpoint integrity without an age filter. The one remaining expiry mechanism is the Mongo TTL index created in `routes/mod.rs` on `session_checkpoints.expires_at` (`expireAfterSeconds: 0`, default index name `expires_at_1`). It must be removed and the existing index dropped in Step 6, after CI is green. Do not remove broker recovery lease expiry; those liveness/reconciliation timers are separate from learned-state retention.
