@@ -74,7 +74,7 @@ pub fn register_adaptive_capabilities(
         .map(|value| value.trim().to_ascii_lowercase())
         .collect::<std::collections::BTreeSet<_>>();
     let normalized_features = feature_keys.iter()
-        .map(|value| value.trim().to_owned())
+        .map(|value| value.trim().to_ascii_lowercase())
         .collect::<std::collections::BTreeSet<_>>();
     if normalized_markets.iter().any(|value| value.is_empty() || value.len() > 48)
         || normalized_features.iter().any(|value| {
@@ -531,7 +531,7 @@ mod adaptive_capability_registry_tests {
         register_adaptive_capabilities(
             "test_dynamic_adapter",
             &["forex"],
-            &["macro_divergence", "rate_differential"],
+            &[" Macro_Divergence ", "RATE_DIFFERENTIAL"],
         ).unwrap();
         let first = adaptive_feature_keys("TEST_DYNAMIC_ADAPTER", "FOREX");
         assert_eq!(first, vec!["macro_divergence", "rate_differential"]);
