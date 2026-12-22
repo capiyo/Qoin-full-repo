@@ -297,6 +297,7 @@ pub(crate) async fn run_alpaca_state_paced_backtest(
         minimum_notional: None,
         price_currency_to_account_rate: rust_decimal::Decimal::ONE,
         conversion_rate_observed_at_ms: request.to_ms,
+        derivative_definition: None,
     };
     let decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
         .map_err(|_| "execution assumption cannot be represented as Decimal".to_owned());
@@ -459,6 +460,7 @@ mod decimal_adapter_regression_tests {
             tick_size: Decimal::new(1, 2), quantity_step: Decimal::new(1, 3),
             minimum_quantity: Decimal::new(1, 3), minimum_notional: None,
             price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+            derivative_definition: None,
         };
         let assumptions = ExecutionAssumptions {
             maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),
