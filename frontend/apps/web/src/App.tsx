@@ -509,6 +509,10 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     if(!sourceProvider.trim()){
       setStatus("A supported provider identifier is required for on-demand historical streaming.");return;
     }
+    const selectedBacktestInstrument=symbol.trim().replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
+    if(!selectedBacktestInstrument){
+      setStatus("Select one instrument from the market list before starting a backtest. No all-market or all-instrument run is allowed.");return;
+    }
     if(historicalProvidersLoading||historicalProvidersError||!selectedHistoricalProvider?.historical){
       setStatus(historicalProvidersError||"Historical provider capabilities are still loading or unavailable. Retry provider discovery before starting.");return;
     }
@@ -537,9 +541,8 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
         setStatus(brokerAccountsError||"Link an active account for the selected provider before streaming historical data.");
         return;
       }
-      const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
       const input:HistoricalBacktestInput={
-        providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,
+        providerId:sourceProvider,assetClass:normalizedAssetClass,instrument:selectedBacktestInstrument,
         accountId:linkedAccount?.account_id,fromMs:start,toMs:end,
         maxEvents:selectedHistoricalProvider?.max_events ?? 0,windowMinutes,exnessTimeframe,
       };
@@ -686,7 +689,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <p>{symbol} · {sourceProvider} · {new Date(from).toLocaleString()} — {new Date(to).toLocaleString()}</p>
       <small>Historical replay only. No broker orders or live account changes are submitted.</small>
     </div>}
-    {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : <button className="primary-button" onClick={()=>void run()} disabled={busy||historicalProvidersLoading||Boolean(historicalProvidersError)||!selectedHistoricalProvider?.historical}>{busy?"Starting backtest…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>}
+    {busy && session ? <button type="button" className="secondary-button" onClick={()=>void cancel()} disabled={Boolean(session.cancel_requested)||!["queued","running","recovering"].includes(session.status)}>{session.cancel_requested?"Cancelling…":"Cancel backtest"}</button> : <button className="primary-button" onClick={()=>void run()} disabled={busy||!symbol.trim()||historicalProvidersLoading||Boolean(historicalProvidersError)||!selectedHistoricalProvider?.historical}>{busy?"Starting backtest…":"Start "+(durationMinutes>=60?(durationMinutes/60)+"-hour":durationMinutes+"-minute")+" autonomous backtest"}</button>}
     {session?<div className="backtest-session-progress" aria-live="polite">
       <div className="backtest-metrics">
         <div><span>Session</span><strong>{session.cancel_requested?"cancelling":session.status}</strong></div>
