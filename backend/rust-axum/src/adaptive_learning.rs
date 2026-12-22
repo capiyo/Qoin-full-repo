@@ -66,36 +66,6 @@ fn adaptive_config() -> Result<AdaptiveConfig, String> {
 }
 
 #[cfg(test)]
-async fn latest_resumable_state(
-    ledger: &Collection<Document>,
-    vector: &MarketVector,
-) -> Result<Option<AdaptiveModelState>, String> {
-    let filter = doc! {
-        "record_type": "adaptive_model_snapshot",
-        "venue": &vector.venue,
-        "symbol": &vector.symbol,
-        "schema_version": i32::from(ADAPTIVE_SCHEMA_VERSION),
-    };
-    let options = FindOptions::builder()
-        .sort(doc! { "last_event_time_ms": -1, "last_available_at_ms": -1 })
-        .limit(1)
-        .build();
-    let mut cursor = ledger.find(filter, Some(options)).await.map_err(|error| error.to_string())?;
-    let Some(mut document) = cursor.try_next().await.map_err(|error| error.to_string())? else {
-        return Ok(None);
-    };
-    for key in ["_id", "record_type", "event_id", "recorded_at_ms", "stored_at"] {
-        document.remove(key);
-    }
-    let state = mongodb::bson::from_document::<AdaptiveModelState>(document)
-        .map_err(|error| format!("stored adaptive checkpoint is corrupt: {error}"))?;
-    if !state.can_resume(vector.available_at_ms) {
-        return Err("stored adaptive checkpoint cannot be resumed at this event time; refusing to cold-reset learned state".to_owned());
-    }
-    Ok(Some(state))
-}
-
-#[cfg(test)]
 async fn attach_matured_labels(
     events: &Collection<Document>,
     state: &mut AdaptiveModelState,
