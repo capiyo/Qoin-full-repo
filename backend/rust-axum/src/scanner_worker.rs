@@ -982,7 +982,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
     let worker_host = env::var("HOSTNAME").unwrap_or_else(|_| "qoin-instance".to_owned());
     let worker_pid = std::process::id();
     let worker_concurrency = env::var("QOIN_SCANNER_WORKER_CONCURRENCY")
-        .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(4).clamp(1, 16);
+        .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(10).clamp(1, 32);
     tracing::info!(worker_concurrency, "starting independent owner-scoped scanner worker pool");
     for worker_slot in 0..worker_concurrency {
         let state = state.clone();
