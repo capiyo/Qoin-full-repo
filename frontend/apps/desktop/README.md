@@ -26,3 +26,16 @@ Tauri builds platform-native bundles for the operating system on which the comma
 ## Security and execution boundary
 
 The desktop app uses the same Firebase identity and gateway/API contracts as web and mobile. It does not embed provider secrets, MongoDB credentials, exchange credentials, or model keys. It has no native filesystem, shell, updater, or order-execution permissions in its default capability set. Qoin remains in research/paper mode; desktop packaging does not enable live trading.
+
+## Google sign-in (Tauri)
+
+Desktop Google sign-in uses the installed-application OAuth flow, not the WebView popup flow:
+
+1. In the same Google Cloud project used by Firebase Authentication (`funzy-d56d7`), create an OAuth 2.0 client with application type **Desktop app**.
+2. Configure the Google OAuth consent screen and enable the Google provider in Firebase Authentication.
+3. Set `VITE_GOOGLE_DESKTOP_CLIENT_ID` and `VITE_GOOGLE_DESKTOP_CLIENT_SECRET` in the environment used to build the desktop app. Both values must belong to that Desktop OAuth client. The desktop client secret is shipped with a public native app and is **not a confidential secret**; PKCE and the one-time state value protect the authorization-code exchange.
+4. Rebuild the desktop app after changing either value.
+
+At sign-in, Qoin opens the system browser, binds a temporary callback listener to `127.0.0.1` on an ephemeral port, validates OAuth state, exchanges the code using PKCE, and gives the Google OpenID ID token to Firebase Auth. Firebase then owns the signed-in session and ID-token refresh. No Google access or refresh token is stored by Qoin's OAuth callback.
+
+The Google Desktop OAuth client is distinct from the Firebase Web OAuth client. Do not use the Web client ID as the desktop client ID. Desktop sign-in cannot complete until the matching Desktop OAuth client credentials are configured. CI source/build checks do not replace a real sign-in test against the configured Google Cloud and Firebase project.
