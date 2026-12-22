@@ -726,6 +726,17 @@ int main() {
             + "/" + drogon::utils::urlEncode(accountId));
     }, {drogon::Get});
 
+    drogon::app().registerHandler("/api/v1/broker-account-selections", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        if (req->method() == drogon::Get) proxyGet(req, std::move(cb), "/internal/broker-account-selections");
+        else if (req->method() == drogon::Put) proxyPutJson(req, std::move(cb), "/internal/broker-account-selections");
+        else {
+            auto error = drogon::HttpResponse::newHttpJsonResponse(Json::Value{{"error", "GET or PUT is required"}});
+            error->setStatusCode(drogon::k405MethodNotAllowed);
+            cb(error);
+        }
+    }, {drogon::Get, drogon::Put});
+
     drogon::app().registerHandler("/api/v1/broker-accounts/discover", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/broker-accounts/discover");
