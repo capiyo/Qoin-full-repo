@@ -206,7 +206,7 @@ mod tests {
             "EURUSD".into(),
             "btcusdt".into(),
             "".into(),
-            "bad\\nsymbol".into(),
+            "bad\nsymbol".into(),
             "x".repeat(129),
         ]);
         assert_eq!(symbols, vec!["EURUSD", "BTCUSDT"]);
