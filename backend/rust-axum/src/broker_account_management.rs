@@ -547,8 +547,10 @@ pub(crate) async fn put_purpose_account_selection(
             "account_verified":true,
             "provider_account_healthy":true
         };
-        if purpose == "live_trading" {
+        if matches!(purpose.as_str(), "live_trading" | "funding" | "withdrawal") {
             filter.insert("account_type", "live");
+        }
+        if purpose == "live_trading" {
             filter.insert("trading_enabled", true);
         }
         let account = match state.broker_accounts.find_one(filter, None).await {
