@@ -249,7 +249,7 @@ pub fn simulate_provider_execution_with_funding(
     if terms.market_class != crate::market_instrument::MarketClass::PerpetualSwap {
         return Err("funding settlements are supported only for perpetual swap contracts".into());
     }
-    let interval = terms.funding_interval_ms.ok_or("perpetual contract is missing its funding interval")?;
+    terms.funding_interval_ms.ok_or("perpetual contract is missing its funding interval")?;
     let mut previous_ts = 0_i64;
     for event in funding_events {
         if event.instrument_id != instrument.instrument_id || event.ts_ms <= 0
