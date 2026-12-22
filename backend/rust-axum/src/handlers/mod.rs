@@ -9071,16 +9071,71 @@ pub(crate) async fn start_scanner(
     if !saved_preferences.get_bool("scanner_enabled").unwrap_or(false) {
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Scanner is disabled in Trading Settings. Enable it before starting."})));
     }
-    let selected_brokers = saved_preferences.get_array("selected_broker_ids").cloned().unwrap_or_default();
     let selected_instruments = saved_preferences.get_array("selected_instruments").cloned().unwrap_or_default();
     let phase_durations = saved_preferences.get_array("phase_durations_minutes").cloned().unwrap_or_default();
-    if selected_brokers.is_empty() || selected_instruments.is_empty() || phase_durations.is_empty() {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Trading Settings must include at least one broker, instrument and learning phase."})));
+    if selected_instruments.is_empty() || phase_durations.is_empty() {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Trading Settings must include at least one instrument and learning phase."})));
     }
     let scope = saved_preferences.get_str("scanner_instrument_scope").unwrap_or("selected_only");
-    let selected_account_ids = saved_preferences.get_array("selected_account_ids").ok().cloned();
-    if selected_account_ids.as_ref().is_none_or(|ids| ids.is_empty()) {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Select at least one verified, healthy live broker account before starting the scanner. Broad account discovery is disabled."})));
+
+    // Live scanner account scope comes only from the dedicated live_trading
+    // selection. General trading preferences cannot implicitly select accounts.
+    let purpose_selections: Collection<Document> = s.database.collection("broker_account_purpose_selections");
+    let live_selection = match purpose_selections.find_one(
+        doc!{"owner_uid":&owner_uid,"purpose":"live_trading","configured":true}, None
+    ).await {
+        Ok(Some(document)) => document,
+        Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"Select at least one verified live account in the Live Trading account selection before starting the scanner."
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "live trading account selection lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live trading account selection is unavailable"})));
+        }
+    };
+    let selected_pairs = live_selection.get_array("accounts").cloned().unwrap_or_default();
+    if selected_pairs.is_empty() || selected_pairs.len() > 50 {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Live Trading requires between 1 and 50 explicitly selected broker accounts."})));
+    }
+    let mut selected_brokers = Vec::new();
+    let mut selected_account_ids = Vec::new();
+    for pair in selected_pairs {
+        let Some(pair) = pair.as_document() else {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved live account selection is malformed; save it again."})));
+        };
+        let broker_id = pair.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+        let account_id = pair.get_str("account_id").unwrap_or_default().trim().to_owned();
+        if broker_id.is_empty() || account_id.is_empty() {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved live account selection contains an invalid account key."})));
+        }
+        let eligible = match s.broker_accounts.find_one(doc!{
+            "owner_uid":&owner_uid,
+            "broker_id":&broker_id,
+            "account_id":&account_id,
+            "account_type":"live",
+            "status":"active",
+            "account_verified":true,
+            "provider_account_healthy":true,
+            "trading_enabled":true
+        }, None).await {
+            Ok(Some(_)) => true,
+            Ok(None) => false,
+            Err(error) => {
+                tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id, account_id, "live account eligibility revalidation failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live account eligibility could not be revalidated"})));
+            }
+        };
+        if !eligible {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"A selected live account is no longer active, verified, healthy or trading-enabled. Refresh account verification and selection.",
+                "broker_id":broker_id,
+                "account_id":account_id
+            })));
+        }
+        if !selected_brokers.iter().any(|value: &mongodb::bson::Bson| value.as_str() == Some(&broker_id)) {
+            selected_brokers.push(mongodb::bson::Bson::String(broker_id.clone()));
+        }
+        selected_account_ids.push(mongodb::bson::Bson::String(format!("{broker_id}:{account_id}")));
     }
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
