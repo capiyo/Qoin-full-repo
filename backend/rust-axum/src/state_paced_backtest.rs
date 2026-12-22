@@ -905,31 +905,12 @@ fn adaptive_schema_for_profile(
         qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
     };
     let definitions = qoin_vector_engine::profile_variables(profile);
-    // Only advertise coordinates that this historical/live rolling-state
-    // adapter can actually produce. Macro, options-chain and carry features
-    // remain absent until their own causal provider adapters are connected.
-    let adapter_supported = match profile {
-        qoin_vector_engine::MarketProfile::Forex => &[
-            "order_flow_imbalance",
-            "liquidity_spread",
-            "realized_volatility",
-        ][..],
-        qoin_vector_engine::MarketProfile::Stocks => &[
-            "equity_order_flow",
-            "market_depth_liquidity",
-            "realized_volatility",
-        ][..],
-        qoin_vector_engine::MarketProfile::Derivatives => &[
-            "open_interest_change",
-            "funding_pressure",
-            "liquidation_pressure",
-            "derivative_order_flow",
-        ][..],
-    };
-    let selected = definitions
-        .iter()
-        .filter(|item| adapter_supported.contains(&item.key))
-        .collect::<Vec<_>>();
+    // Discover the complete seven-coordinate market profile, not a second
+    // hard-coded 3/4-feature subset. Coordinates with no verified source remain
+    // unavailable in each snapshot and do not become zero-valued observations.
+    // The adaptive learner activates a coordinate only after it is actually
+    // observed by this provider/instrument stream.
+    let selected = definitions.iter().collect::<Vec<_>>();
     let metadata = InstrumentFeatureMetadata {
         instrument_id: instrument_id.to_owned(),
         venue_id: venue_id.to_owned(),
