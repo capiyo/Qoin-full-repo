@@ -66,7 +66,6 @@ mod ig_broker_adapter;
 mod ctrader_broker_adapter;
 mod broker_env_api;
 mod exness_api;
-#[cfg(test)]
 mod broker_allocation;
 mod broker_allocation_policy;
 #[allow(dead_code)] // Retained parent/child lifecycle and recovery model for the ordered live fan-out reconciliation work.
