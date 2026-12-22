@@ -20,6 +20,7 @@ use tokio_tungstenite::connect_async;
 use tower_http::trace::TraceLayer;
 
 mod asset_universe;
+#[allow(dead_code, unused_imports)] // Shadow adaptive replay remains isolated until its causal ingestion hook is enabled.
 mod adaptive_learning;
 mod edge_lifecycle;
 pub mod adaptive_mechanics;
@@ -27,6 +28,7 @@ mod adaptive_mechanics_api;
 pub mod state_paced;
 pub(crate) mod state_paced_backtest;
 mod legacy_write_guards;
+#[allow(dead_code)] // Preview/deprecated lifecycle states remain part of the public algorithm catalogue contract.
 mod algorithm_catalogue;
 // These isolated policy/model suites have no production call site. Keep them compiled in tests
 // so their regression coverage remains active without shipping unused runtime code.
@@ -34,7 +36,7 @@ mod algorithm_catalogue;
 mod algorithm_entitlements;
 mod edge_strategy;
 mod backtest;
-mod backtest_execution;
+#[allow(dead_code, unused_imports)] // Provider-neutral simulation primitives are retained until every backtest job uses the contract model.
 mod backtest_validation;
 mod backtest_diagnostics;
 mod backtest_replay_api;
@@ -46,13 +48,16 @@ mod set_ledger;
 #[cfg(test)]
 mod order_safety;
 mod execution_lifecycle;
+#[allow(dead_code)] // Verified-fill journal recovery remains retained while the live dispatcher integration is completed.
 mod execution_accounting;
+#[allow(dead_code)] // Unsupported provider financial lifecycle methods remain fail-closed until a real settlement adapter is certified.
 mod broker_contract;
 mod providers;
 #[allow(dead_code)] // Fail-closed, non-registered provider placeholders keep unsupported catalogue entries explicitly non-ready.
 #[cfg(test)]
 mod broker_adapter_skeleton;
 mod binance_spot_broker_adapter;
+#[allow(dead_code, unused_imports)] // Native futures wallet/REST support remains available for the provider adapter conformance rollout.
 mod binance_futures_rest;
 #[cfg(test)]
 mod broker_mock;
@@ -60,18 +65,22 @@ mod broker_catalogue;
 mod qoin_identity;
 mod qoin_auth;
 mod broker_env;
+#[allow(dead_code)] // Legacy Exness credential aliases remain for encrypted-record compatibility during provider-neutral migration.
 mod broker_credentials;
 mod broker_oauth;
 mod ig_broker_adapter;
 mod ctrader_broker_adapter;
 mod broker_env_api;
 mod exness_api;
+#[allow(dead_code)] // Equal-allocation primitives remain retained until atomic multi-account dispatch and reconciliation are enabled.
 mod broker_allocation;
+#[allow(dead_code)] // Multi-account cost/risk planner remains retained until its all-child preflight is connected to live dispatch.
 mod broker_allocation_policy;
 #[allow(dead_code)] // Retained parent/child lifecycle and recovery model for the ordered live fan-out reconciliation work.
 #[cfg(test)]
 mod broker_fanout;
 mod market_data_quality;
+#[allow(dead_code, unused_imports)] // Bounded historical backfill controls remain retained for the scheduled backfill worker integration.
 mod market_data_backfill;
 #[cfg(test)]
 mod binance_coinm_contract;
