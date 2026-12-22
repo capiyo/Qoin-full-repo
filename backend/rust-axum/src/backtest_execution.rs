@@ -255,9 +255,8 @@ pub fn simulate_provider_execution_with_funding(
         if event.instrument_id != instrument.instrument_id || event.ts_ms <= 0
             || event.funding_rate <= Decimal::from(-1) || event.funding_rate >= Decimal::ONE
             || event.mark_price.is_some_and(|price| price <= Decimal::ZERO)
-            || (previous_ts > 0 && (event.ts_ms <= previous_ts
-                || event.ts_ms.saturating_sub(previous_ts) % interval != 0)) {
-            return Err("funding events must match the perpetual instrument, use valid rates and marks, and follow its funding cadence".into());
+            || (previous_ts > 0 && event.ts_ms <= previous_ts) {
+            return Err("funding events must match the perpetual instrument and contain strictly increasing timestamps, valid rates and marks".into());
         }
         previous_ts = event.ts_ms;
     }
