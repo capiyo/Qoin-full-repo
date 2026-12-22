@@ -1304,6 +1304,8 @@ pub(crate) async fn run(){
     market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":-1}).build(),None).await.expect("latest instrument market vector query index");
     let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
     let scanner_controls:Collection<Document>=db.collection("scanner_controls");
+    let purpose_account_selections:Collection<Document>=db.collection("broker_account_purpose_selections");
+    purpose_account_selections.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"purpose":1}).options(IndexOptions::builder().unique(true).name("uq_owner_account_selection_purpose".to_string()).build()).build(),None).await.expect("one independent account selection per owner and purpose");
     scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one persistent scanner control per user");
     let market_provider_worker_leases:Collection<Document>=db.collection("market_provider_worker_leases");
     market_provider_worker_leases.create_index(
@@ -1668,6 +1670,7 @@ pub(crate) async fn run(){
         .route("/internal/broker-accounts/discover",get(crate::broker_account_management::discover))
         .route("/internal/broker-accounts/:broker_id/:account_id/verify",post(crate::broker_account_management::verify))
         .route("/internal/broker-accounts/:broker_id/:account_id/capabilities",get(crate::broker_account_management::capabilities))
+        .route("/internal/broker-account-selections",get(crate::broker_account_management::get_purpose_account_selections).put(crate::broker_account_management::put_purpose_account_selection))
         .route("/internal/trading/readiness",get(broker_env_api::get_broker_readiness))
         .route("/internal/brokers/configuration",get(broker_env_api::get_broker_configuration))
         .route("/internal/brokers/exness/connection",get(exness_api::get_connection))
