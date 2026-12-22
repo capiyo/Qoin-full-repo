@@ -132,15 +132,27 @@ fn validate_backtest_instrument(
     let compatible = match assumptions.contract_model {
         ExecutionContractModel::Forex => instrument.asset_class == AssetClass::Forex,
         ExecutionContractModel::Equity => matches!(instrument.asset_class, AssetClass::Equity | AssetClass::Etf),
-        ExecutionContractModel::Spot => instrument.asset_class == AssetClass::Crypto,
-        // Crypto instruments cover exchange-listed perpetual contracts in the
-        // provider-neutral broker contract. The richer market definition carries
-        // the perpetual-swap identity; AssetClass::Derivative is reserved for
-        // expiry/strike instruments whose full terms are represented separately.
-        ExecutionContractModel::Linear | ExecutionContractModel::Inverse => instrument.asset_class == AssetClass::Crypto,
+        ExecutionContractModel::Spot => instrument.asset_class == AssetClass::Crypto
+            && instrument.derivative_definition.is_none(),
+        ExecutionContractModel::Linear => {
+            instrument.asset_class == AssetClass::Crypto
+                || instrument.derivative_definition.as_ref().is_some_and(|terms| !terms.inverse)
+        }
+        ExecutionContractModel::Inverse => {
+            instrument.asset_class == AssetClass::Crypto
+                || instrument.derivative_definition.as_ref().is_some_and(|terms| terms.inverse)
+        }
     };
     if !compatible {
-        return Err("execution contract model does not match the instrument asset class".into());
+        return Err("execution contract model does not match the canonical instrument and derivative contract terms".into());
+    }
+    if instrument.asset_class == AssetClass::Derivative {
+        let terms = instrument.derivative_definition.as_ref()
+            .ok_or_else(|| "derivative backtest requires canonical contract terms".to_owned())?;
+        if terms.market_class == crate::market_instrument::MarketClass::Option
+            && assumptions.contract_model == ExecutionContractModel::Inverse {
+            return Err("option premium execution requires linear premium accounting; inverse option simulation is unsupported".into());
+        }
     }
     if instrument.settlement_currency != assumptions.account_currency {
         return Err("execution settlement currency must match the simulator account currency unless an observed conversion is supplied".into());
@@ -150,7 +162,11 @@ fn validate_backtest_instrument(
 
 fn execution_notional(instrument:&InstrumentSpec,model:ExecutionContractModel,quantity:Decimal,price:Decimal)->Result<Decimal,String>{
  let native=match model{
-  ExecutionContractModel::Inverse=>quantity.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_div(price)),
+  ExecutionContractModel::Inverse=>{
+   let face_value=instrument.derivative_definition.as_ref().and_then(|terms|terms.contract_value)
+    .unwrap_or(instrument.contract_multiplier);
+   quantity.checked_mul(face_value).and_then(|v|v.checked_div(price))
+  },
   _=>quantity.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_mul(price)),
  }.ok_or("execution notional overflow")?;
  native.checked_mul(instrument.price_currency_to_account_rate).ok_or("account-currency notional conversion overflow".into())
@@ -165,7 +181,8 @@ fn execution_pnl(instrument:&InstrumentSpec,model:ExecutionContractModel,quantit
   },
   _=>{
    let move_value=if long{exit-entry}else{entry-exit};
-   quantity.checked_mul(instrument.contract_multiplier).and_then(|v|v.checked_mul(move_value))
+   quantity.checked_mul(instrument.derivative_definition.as_ref().and_then(|terms|terms.contract_value)
+    .unwrap_or(instrument.contract_multiplier)).and_then(|v|v.checked_mul(move_value))
   }
  }.ok_or("realized PnL arithmetic overflow")?;
  native.checked_mul(instrument.price_currency_to_account_rate).ok_or("realized PnL account conversion overflow".into())
