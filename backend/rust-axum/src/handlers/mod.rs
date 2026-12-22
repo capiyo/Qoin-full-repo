@@ -1334,6 +1334,20 @@ pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: Head
     if let Err(status) = ensure_user_record(&s.users, &owner_uid).await {
         return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
     }
+    let preferences: Collection<Document> = s.database.collection("trading_preferences");
+    let selected_preferences = match preferences.find_one(doc!{"owner_uid":&owner_uid}, None).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "selected broker account lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account selection is unavailable"})));
+        }
+    };
+    let selected_account_ids: HashSet<String> = selected_preferences
+        .and_then(|document| document.get_array("selected_account_ids").ok().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|value| value.as_str().map(str::to_owned))
+        .collect();
     let options = FindOptions::builder().sort(doc!{"updated_at":-1}).limit(250).build();
     let mut cursor = match s.broker_accounts.find(doc!{"owner_uid":&owner_uid},Some(options)).await {
         Ok(cursor) => cursor,
@@ -1342,15 +1356,26 @@ pub(crate) async fn get_broker_accounts(State(s): State<AppState>, headers: Head
     let mut items = Vec::new();
     loop {
         match cursor.try_next().await {
-            Ok(Some(document)) => items.push(serde_json::json!({
-                "account_id":document.get_str("account_id").unwrap_or_default(),
-                "broker_id":document.get_str("broker_id").unwrap_or_default(),
-                "account_name":document.get_str("account_name").unwrap_or_default(),
-                "account_type":document.get_str("account_type").unwrap_or("unknown"),
-                "base_currency":document.get_str("base_currency").unwrap_or_default(),
-                "status":document.get_str("status").unwrap_or("unknown"),
-                "trading_enabled":document.get_bool("trading_enabled").unwrap_or(false)
-            })),
+            Ok(Some(document)) => {
+                let broker_id = document.get_str("broker_id").unwrap_or_default();
+                let account_id = document.get_str("account_id").unwrap_or_default();
+                let account_key = format!("{broker_id}:{account_id}");
+                items.push(serde_json::json!({
+                    "account_id":account_id,
+                    "broker_id":broker_id,
+                    "account_name":document.get_str("account_name").unwrap_or_default(),
+                    "account_type":document.get_str("account_type").unwrap_or("unknown"),
+                    "base_currency":document.get_str("base_currency").unwrap_or_default(),
+                    "status":document.get_str("status").unwrap_or("unknown"),
+                    "trading_enabled":document.get_bool("trading_enabled").unwrap_or(false),
+                    "account_verified":document.get_bool("account_verified").unwrap_or(false),
+                    "account_verified_at_ms":document.get_i64("account_verified_at_ms").ok(),
+                    "provider_account_healthy":document.get_bool("provider_account_healthy").unwrap_or(false),
+                    "oauth_authorized":document.get_bool("oauth_authorized").unwrap_or(false),
+                    "source":document.get_str("source").unwrap_or("unknown"),
+                    "selected_for_scanner":selected_account_ids.contains(&account_key)
+                }));
+            },
             Ok(None) => break,
             Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker accounts unavailable"}))),
         }
@@ -9264,6 +9289,11 @@ pub(crate) async fn put_trading_preferences(
     loop {
         match broker_cursor.try_next().await {
             Ok(Some(document)) => {
+                // Account discovery alone is not enough for scanner selection.
+                // Require the explicit provider snapshot verification step first.
+                if !document.get_bool("account_verified").unwrap_or(false) {
+                    continue;
+                }
                 if let Ok(id) = document.get_str("broker_id") {
                     authorized_brokers.push(id.to_ascii_lowercase());
                 }
