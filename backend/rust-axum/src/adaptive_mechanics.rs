@@ -1156,7 +1156,23 @@ fn recent_relationship_stability(
         for left in 0..n {
             for right in (left + 1)..n {
                 let index = left * n + right;
-                if adjacent[0].pair_counts[index] < 2 || adjacent[1].pair_counts[index] < 2 {
+                let left_count = relationships.pair_counts[left * n + left];
+                let right_count = relationships.pair_counts[right * n + right];
+                let left_variance = if left_count > 1 {
+                    relationships.co_moment[left * n + left] / (left_count - 1) as f64
+                } else {
+                    0.0
+                };
+                let right_variance = if right_count > 1 {
+                    relationships.co_moment[right * n + right] / (right_count - 1) as f64
+                } else {
+                    0.0
+                };
+                if adjacent[0].pair_counts[index] < 2
+                    || adjacent[1].pair_counts[index] < 2
+                    || left_variance <= f64::EPSILON
+                    || right_variance <= f64::EPSILON
+                {
                     continue;
                 }
                 total_change += (adjacent[1].correlations[index] - adjacent[0].correlations[index]).abs() / 2.0;
@@ -1190,10 +1206,18 @@ pub fn compute_evidence_readiness(
         current_values[*index].is_some()
             || relationships.pair_counts.get(*index * n + *index).copied().unwrap_or(0) > 0
     }).collect::<Vec<_>>();
+    let relationship_indices = active_indices.iter().copied().filter(|index| {
+        let count = relationships.pair_counts[*index * n + *index];
+        if count <= 1 {
+            return false;
+        }
+        let variance = relationships.co_moment[*index * n + *index] / (count - 1) as f64;
+        variance.is_finite() && variance > f64::EPSILON
+    }).collect::<Vec<_>>();
     let mut pairwise_relationships = Vec::new();
     let mut maximum_pairwise_uncertainty: f64 = 0.0;
-    for (left_offset, left) in active_indices.iter().enumerate() {
-        for right in active_indices.iter().skip(left_offset + 1) {
+    for (left_offset, left) in relationship_indices.iter().enumerate() {
+        for right in relationship_indices.iter().skip(left_offset + 1) {
             let index = *left * n + *right;
             let observations = relationships.pair_counts.get(index).copied().unwrap_or(0);
             let uncertainty = pairwise_uncertainty(relationships, left, right);
@@ -1218,7 +1242,7 @@ pub fn compute_evidence_readiness(
             .filter(|item| item.value.is_some() && item.quality > 0.0)
             .all(|item| snapshot.event_time_cutoff_ms.saturating_sub(item.event_time_ms)
                 <= config.maximum_spread_age_ms);
-    let insufficient_pair_observations = active_indices.len() < 2
+    let insufficient_pair_observations = relationship_indices.len() < 2
         || pairwise_relationships.is_empty()
         || pairwise_relationships.iter().any(|pair| pair.observations < config.minimum_independent_observations);
     let mut reasons = Vec::new();
