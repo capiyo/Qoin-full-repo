@@ -12,6 +12,29 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_ADAPTIVE_VARIABLES: usize = 128;
 pub const ADAPTIVE_WINDOW_DURATION_MS: i64 = 5 * 60 * 1_000;
+
+/// Resolve the actual observation timestamp for a forward-price label. A cached
+/// last price may be newer than the decision but still predate the label horizon;
+/// callers must pass its source timestamp rather than the enclosing event time.
+pub(crate) fn causal_forward_price_observation(
+    event_price: Option<f64>,
+    event_time_ms: i64,
+    fallback_price: Option<f64>,
+    fallback_time_ms: Option<i64>,
+    maximum_fallback_age_ms: i64,
+) -> Option<(f64, i64)> {
+    if let Some(price) = event_price {
+        return Some((price, event_time_ms));
+    }
+    fallback_price.zip(fallback_time_ms).filter(|(price, observed_at_ms)| {
+        price.is_finite()
+            && *price > 0.0
+            && *observed_at_ms > 0
+            && *observed_at_ms <= event_time_ms
+            && maximum_fallback_age_ms >= 0
+            && event_time_ms.saturating_sub(*observed_at_ms) <= maximum_fallback_age_ms
+    })
+}
 /// Bounded history of derived relationship estimates; a count cap, not a time window.
 pub const MAX_RECENT_RELATIONSHIP_SNAPSHOTS: usize = 16;
 
@@ -1814,6 +1837,26 @@ mod tests {
         }).collect::<Vec<_>>();
         let other_schema = discover_adaptive_schema(&other_metadata,&capabilities).unwrap();
         assert!(AdaptiveRelationshipState::restore_checkpoint(&other_schema,&bytes).is_err());
+    }
+
+    #[test]
+    fn cached_forward_price_keeps_its_own_observation_timestamp() {
+        assert_eq!(
+            causal_forward_price_observation(None, 20_000, Some(101.0), Some(8_000), 30_000),
+            Some((101.0, 8_000)),
+        );
+        assert_eq!(
+            causal_forward_price_observation(None, 20_000, Some(101.0), Some(25_000), 30_000),
+            None,
+        );
+        assert_eq!(
+            causal_forward_price_observation(None, 20_000, Some(101.0), Some(0), 30_000),
+            None,
+        );
+        assert_eq!(
+            causal_forward_price_observation(Some(102.0), 20_000, Some(101.0), Some(8_000), 30_000),
+            Some((102.0, 20_000)),
+        );
     }
 
     #[test]
