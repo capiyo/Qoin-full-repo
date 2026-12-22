@@ -4588,8 +4588,8 @@ pub(crate) async fn ingest(
                                                             })));
                                                         }
                                                     };
-                                                    match value.validate_for_schema(&schema) {
-                                                        Ok(()) => value,
+                                                    match value.normalized_for_schema(&schema) {
+                                                        Ok(normalized) => normalized,
                                                         Err(validation_error) => {
                                                             let previous_schema_document = match document.get_document("schema") {
                                                                 Ok(stored_schema) => stored_schema.clone(),
