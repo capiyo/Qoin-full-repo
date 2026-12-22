@@ -702,7 +702,9 @@ export function getQoinBrokerAccountCapabilities(brokerId: string, accountId: st
     + "/" + encodeURIComponent(accountId) + "/capabilities?" + query.toString());
 }
 
-export type QoinBrokerAccountPurpose = "live_trading" | "backtest_data" | "funding" | "withdrawal";
+export type QoinBrokerAccountPurpose =
+  | "market_data" | "backtest_data" | "live_trading"
+  | "funding" | "withdrawal" | "portfolio_reporting";
 export type QoinBrokerPurposeAccount = {
   broker_id: string;
   account_id: string;
@@ -727,7 +729,7 @@ export function putQoinBrokerAccountPurposeSelection(
   purpose: QoinBrokerAccountPurpose,
   accounts: QoinBrokerPurposeAccount[]
 ): Promise<QoinBrokerPurposeAccountSelection & { message: string }> {
-  if (!["live_trading", "backtest_data", "funding", "withdrawal"].includes(purpose)
+  if (!["market_data", "live_trading", "backtest_data", "funding", "withdrawal", "portfolio_reporting"].includes(purpose)
       || accounts.length > 50
       || accounts.some(account => !/^[a-z0-9_-]{1,64}$/i.test(account.broker_id)
         || !account.account_id.trim() || account.account_id.length > 256)) {
