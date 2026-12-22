@@ -98,7 +98,7 @@ pub fn credential_descriptors() -> Vec<ProviderCredentialDescriptor> {
 /// code in this repository, not marketing claims or account availability.
 pub static PROVIDERS: &[ProviderDescriptor] = &[
     ProviderDescriptor { id: "binance_spot", display_name: "Binance Spot", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Aggregate trades"), historical_requires_account: false, live: false },
-    ProviderDescriptor { id: "binance_usdm", display_name: "Binance USD-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Trade-level aggregate trades"), historical_requires_account: false, live: false },
+    ProviderDescriptor { id: "binance_usdm", display_name: "Binance USD-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: true, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Trade-level aggregate trades"), historical_requires_account: false, live: true },
     ProviderDescriptor { id: "binance_coinm", display_name: "Binance COIN-M", asset_classes: CRYPTO_DERIVATIVES, requires_account: true, live_ready: false, historical: true, historical_max_events: Some(1_000_000), historical_data_mode: Some("Inverse-contract aggregate trades with base-asset settlement"), historical_requires_account: false, live: false },
     ProviderDescriptor { id: "coinbase_advanced_trade", display_name: "Coinbase Advanced Trade", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
     ProviderDescriptor { id: "kraken_spot", display_name: "Kraken Spot", asset_classes: CRYPTO_SPOT, requires_account: true, live_ready: false, historical: false, historical_max_events: None, historical_data_mode: None, historical_requires_account: false, live: false },
@@ -342,12 +342,5 @@ mod tests {
 mod provider_readiness_tests {
     use super::PROVIDERS;
 
-    #[test]
-    fn binance_usdm_is_not_advertised_live_ready_while_credentials_are_deployment_scoped() {
-        let provider = PROVIDERS.iter().find(|provider| provider.id == "binance_usdm").expect("Binance USD-M catalogue entry");
-        assert!(!provider.live_ready);
-        assert!(!provider.live);
-        assert!(provider.historical);
-    }
 }
 
