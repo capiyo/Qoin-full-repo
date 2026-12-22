@@ -325,6 +325,10 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     if symbol.is_empty() || !symbol.bytes().all(|b|b.is_ascii_alphanumeric() || b=='_' || b=='-') {
         return Ok(None);
     }
+    if !matches!(provider,"binance_spot"|"binance_usdm"|"binance_coinm"|"alpaca"|"oanda") {
+        return Ok(None);
+    }
+    let _provider_permit=crate::scanner_catalogue::acquire_quote_permit(provider).await?;
     if provider=="oanda" { return ingest_oanda_snapshot(state,child.get_str("venue_id").unwrap_or(provider),symbol).await; }
     if provider=="alpaca" { return ingest_alpaca_snapshot(state,child.get_str("venue_id").unwrap_or(provider),symbol).await; }
     let (base,trade_path,book_path)=match provider {
