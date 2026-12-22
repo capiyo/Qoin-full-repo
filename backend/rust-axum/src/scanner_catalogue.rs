@@ -636,7 +636,58 @@ async fn discover_oanda_forex(db:&Database, client:&reqwest::Client)->Result<usi
 
 /// Refresh all currently implemented public catalogues. Providers that require
 /// credentials or lack a concrete catalogue adapter remain explicitly unsupported.
+/// Brokers currently used by at least one owner. The global market scanner
+/// operates on the union of connected, verified and healthy accounts; it never
+/// rotates through providers that no Qoin user has connected.
+pub(crate) async fn active_broker_ids(db: &Database) -> Result<std::collections::HashSet<String>, String> {
+    use futures_util::TryStreamExt;
+    let mut cursor = db.collection::<Document>("broker_accounts").find(doc! {
+        "status": "active",
+        "account_verified": true,
+        "provider_account_healthy": true,
+        "broker_id": { "$type": "string" }
+    }, Some(mongodb::options::FindOptions::builder().projection(doc! { "broker_id": 1 }).build()))
+      .await.map_err(|error| format!("active broker inventory query failed: {error}"))?;
+    let mut ids = std::collections::HashSet::new();
+    while let Some(account) = cursor.try_next().await.map_err(|error| format!("active broker inventory cursor failed: {error}"))? {
+        if let Ok(id) = account.get_str("broker_id") {
+            let normalized = id.trim().to_ascii_lowercase();
+            if !normalized.is_empty() { ids.insert(normalized); }
+        }
+    }
+    Ok(ids)
+}
+
 pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Result<usize, String>)> {
+    let active = match active_broker_ids(db).await {
+        Ok(ids) => ids,
+        Err(error) => return vec![("active_broker_inventory".to_owned(), Err(error))],
+    };
+    let client = match reqwest::Client::builder().user_agent("QoinGlobalScanner/1.0").build() {
+        Ok(client) => client,
+        Err(error) => return vec![("http_client".to_owned(), Err(error.to_string()))],
+    };
+    let mut results = Vec::new();
+    if active.contains("binance_spot") {
+        results.push(("binance_spot".to_owned(), discover_one(db, "binance_spot", &client).await));
+    }
+    if active.contains("binance_usdm") {
+        results.push(("binance_usdm".to_owned(), discover_one(db, "binance_usdm", &client).await));
+    }
+    if active.contains("binance_coinm") {
+        results.push(("binance_coinm".to_owned(), discover_one(db, "binance_coinm", &client).await));
+    }
+    if active.contains("binance_options") {
+        results.push(("binance_options".to_owned(), discover_binance_options(db, &client).await));
+    }
+    if active.contains("alpaca") {
+        results.push(("alpaca_stocks".to_owned(), discover_alpaca_stocks(db, &client).await));
+    }
+    if active.contains("oanda") {
+        results.push(("oanda_forex".to_owned(), discover_oanda_forex(db, &client).await));
+    }
+    results
+}
     let client = match reqwest::Client::builder().user_agent("QoinGlobalScanner/1.0").build() {
         Ok(client) => client,
         Err(error) => return vec![("http_client".to_owned(), Err(error.to_string()))],
