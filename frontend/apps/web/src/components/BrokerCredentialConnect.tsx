@@ -3,12 +3,17 @@ import {
   connectQoinBrokerAccount,
   getQoinProviderCredentialCatalogue,
   getQoinBrokerCredentialConnections,
+  getQoinBrokerAccounts,
+  getQoinBrokerAccountPurposeSelections,
+  putQoinBrokerAccountPurposeSelection,
   disconnectQoinBrokerAccount,
   verifyQoinBrokerAccount,
   discoverQoinBrokerAccounts,
   getQoinBrokerFundingMethods,
   getQoinBrokerWithdrawalMethods,
   type QoinBrokerFinancialMethodsResponse,
+  type QoinBrokerAccount,
+  type QoinBrokerAccountPurpose,
   type QoinDiscoveredBrokerAccount,
   type QoinProviderCredentialDescriptor,
   type QoinBrokerCredentialConnection,
@@ -28,11 +33,26 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
   const [discovered, setDiscovered] = useState<QoinDiscoveredBrokerAccount[]>([]);
   const [discoveryNotice, setDiscoveryNotice] = useState("");
   const [financialMethods, setFinancialMethods] = useState<Record<string, { funding?: QoinBrokerFinancialMethodsResponse; withdrawals?: QoinBrokerFinancialMethodsResponse; error?: string }>>({});
+  const [brokerAccounts, setBrokerAccounts] = useState<QoinBrokerAccount[]>([]);
+  const [purposeSelections, setPurposeSelections] = useState<Record<QoinBrokerAccountPurpose, string[]>>({
+    live_trading: [], backtest_data: [], funding: [], withdrawal: [],
+  });
 
   useEffect(() => {
     let active = true;
     void getQoinBrokerCredentialConnections().then(result => {
       if (active) setConnections(result.connections.filter(item => item.status === "active"));
+    }).catch(() => undefined);
+    void Promise.all([getQoinBrokerAccounts(), getQoinBrokerAccountPurposeSelections()]).then(([accounts, selections]) => {
+      if (!active) return;
+      setBrokerAccounts(accounts.items);
+      setPurposeSelections(current => {
+        const next = { ...current };
+        for (const item of selections.items) {
+          if (item.purpose in next) next[item.purpose] = item.accounts.map(account => account.broker_id + ":" + account.account_id);
+        }
+        return next;
+      });
     }).catch(() => undefined);
     void getQoinProviderCredentialCatalogue().then(result => {
       if (!active) return;
@@ -72,6 +92,49 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
       );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Broker account discovery failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refreshPurposeAccounts() {
+    const [accounts, selections] = await Promise.all([
+      getQoinBrokerAccounts(),
+      getQoinBrokerAccountPurposeSelections(),
+    ]);
+    setBrokerAccounts(accounts.items);
+    setPurposeSelections(current => {
+      const next = { ...current };
+      for (const item of selections.items) {
+        if (item.purpose in next) next[item.purpose] = item.accounts.map(account => account.broker_id + ":" + account.account_id);
+      }
+      return next;
+    });
+  }
+
+  function togglePurposeAccount(purpose: QoinBrokerAccountPurpose, key: string, checked: boolean) {
+    setPurposeSelections(current => ({
+      ...current,
+      [purpose]: checked
+        ? [...current[purpose].filter(value => value !== key), key]
+        : current[purpose].filter(value => value !== key),
+    }));
+  }
+
+  async function savePurposeSelection(purpose: QoinBrokerAccountPurpose) {
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    try {
+      const accounts = purposeSelections[purpose].map(key => {
+        const separator = key.indexOf(":");
+        return { broker_id: key.slice(0, separator), account_id: key.slice(separator + 1) };
+      });
+      const result = await putQoinBrokerAccountPurposeSelection(purpose, accounts);
+      setSuccess(purpose.replaceAll("_", " ") + " account selection saved (" + result.accounts.length + ").");
+      await refreshPurposeAccounts();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Account selection could not be saved.");
     } finally {
       setBusy(false);
     }
@@ -182,6 +245,31 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
         <span>{account.broker_id} · {account.display_name || account.account_id} · {account.environment}</span>
         <small>{account.account_currency || "Currency not supplied"} · linked account; verification required</small>
         <button type="button" disabled={busy} onClick={() => void verify(account.broker_id, account.account_id)}>Verify account</button>
+      </div>)}
+    </div>
+    <div className="qoin-exness-connect-security">
+      <strong>Purpose-specific account selection</strong>
+      <small>Each purpose has its own account set. Live trading accepts only verified, healthy live accounts with trading enabled. Backtest data selection never authorizes live orders.</small>
+      {([
+        ["live_trading", "Live trading"],
+        ["backtest_data", "Backtest data"],
+        ["funding", "Funding"],
+        ["withdrawal", "Withdrawals"],
+      ] as const).map(([purpose, label]) => <div key={purpose}>
+        <strong>{label}</strong>
+        {brokerAccounts.filter(account => account.status === "active" && account.account_verified && account.provider_account_healthy
+          && (purpose !== "live_trading" || (account.account_type === "live" && account.trading_enabled))).map(account => {
+          const key = account.broker_id + ":" + account.account_id;
+          return <label key={key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <input type="checkbox" checked={purposeSelections[purpose].includes(key)}
+              disabled={busy}
+              onChange={event => togglePurposeAccount(purpose, key, event.target.checked)} />
+            <span>{account.broker_id} · {account.account_name || account.account_id} · {account.account_type}</span>
+          </label>;
+        })}
+        <button type="button" disabled={busy} onClick={() => void savePurposeSelection(purpose)}>
+          Save {label.toLowerCase()} accounts
+        </button>
       </div>)}
     </div>
     {connections.length ? <div className="qoin-exness-connect-security">
