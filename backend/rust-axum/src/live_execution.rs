@@ -1775,11 +1775,12 @@ pub(crate) async fn dispatch_state_paced_order(
     let lease_generation = submission.scanner_lease_generation.unwrap_or_default();
     let current_control = match controls.find_one(doc! {
         "owner_uid": &owner_uid,
-        "generation": lease_generation,
+        "lease_generation": lease_generation,
         "lease_owner": lease_owner,
         "desired_state": "running",
         "execution_enabled": true,
         "execution_mode": "live",
+        "lease_expires_at_ms": { "$gt": chrono::Utc::now().timestamp_millis() },
         "selected_account_ids": &selection_key
     }, None).await {
         Ok(value) => value,
@@ -1860,6 +1861,7 @@ pub(crate) async fn dispatch_state_paced_order(
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
     if account_snapshot.validate().is_err()
+        || !account_snapshot.trading_enabled
         || account_snapshot.broker_id != broker_id
         || account_snapshot.account_id != account_id
         || account_snapshot.observed_at_ms > now_ms
