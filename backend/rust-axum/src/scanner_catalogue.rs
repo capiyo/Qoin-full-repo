@@ -259,8 +259,10 @@ async fn discover_oanda_forex(db:&Database, client:&reqwest::Client)->Result<usi
     for item in catalogue.instruments.into_iter().filter(|i|i.instrument_type=="CURRENCY"){
         if item.name.trim().is_empty(){continue;}
         let id=format!("oanda:{}",item.name);
-        let extra=doc!{"display_name":item.display_name,"pip_location":item.pip_location,
-            "trade_units_precision":item.trade_units_precision,"catalogue_status":"TRADING"};
+        let mut extra=doc!{"catalogue_status":"TRADING"};
+        if let Some(value)=item.display_name { extra.insert("display_name",value); }
+        if let Some(value)=item.pip_location { extra.insert("pip_location",value); }
+        if let Some(value)=item.trade_units_precision { extra.insert("trade_units_precision",value); }
         persist_provider_instrument(db,"oanda",source,&id,&item.name,&item.name,"forex","oanda",now,extra).await?;
         count+=1;
     }
