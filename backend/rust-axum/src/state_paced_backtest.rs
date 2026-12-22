@@ -2891,6 +2891,18 @@ mod tests {
         assert_eq!(forex.variables.len(), 3);
         assert_eq!(stocks.variables.len(), 1);
         assert_eq!(derivatives.variables.len(), 3);
+        // The test adapter advertises the entire cross-market factor catalogue;
+        // discovery must preserve that provider-defined 20-dimensional contract
+        // instead of truncating it to the legacy seven-variable profile.
+        let expanded = adaptive_schema_for_profile(
+            qoin_vector_engine::MarketProfile::Forex,
+            "fixture:EURUSD",
+            "synthetic_fixture",
+            "EURUSD",
+        )
+        .unwrap();
+        assert_eq!(expanded.variables.len(), 20);
+        assert!(expanded.variables.iter().any(|item| item.key == "central_bank_surprise") == false);
         assert!(
             !derivatives.variables.iter().any(|item| matches!(
                 item.key.as_str(),
