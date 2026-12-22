@@ -25,6 +25,8 @@ pub(crate) struct UserBrokerCredentials {
     pub(crate) api_key: String,
     pub(crate) api_secret: String,
     pub(crate) api_token: String,
+    pub(crate) username: String,
+    pub(crate) password: String,
     pub(crate) passphrase: String,
     pub(crate) account_id: String,
     pub(crate) environment: String,
@@ -39,6 +41,8 @@ struct UserBrokerCredentialsWire {
     api_key: String,
     api_secret: String,
     api_token: String,
+    username: String,
+    password: String,
     passphrase: String,
     account_id: String,
     environment: String,
@@ -57,6 +61,8 @@ impl<'de> Deserialize<'de> for UserBrokerCredentials {
             api_key: wire.api_key,
             api_secret: wire.api_secret,
             api_token: wire.api_token,
+            username: wire.username,
+            password: wire.password,
             passphrase: wire.passphrase,
             account_id: wire.account_id,
             environment: wire.environment,
@@ -72,6 +78,8 @@ impl Drop for UserBrokerCredentials {
         self.api_key.zeroize();
         self.api_secret.zeroize();
         self.api_token.zeroize();
+        self.username.zeroize();
+        self.password.zeroize();
         self.passphrase.zeroize();
         self.account_id.zeroize();
         self.environment.zeroize();
@@ -223,6 +231,8 @@ pub(crate) fn validate_provider_payload(
             "api_key" => &payload.api_key,
             "api_secret" => &payload.api_secret,
             "api_token" => &payload.api_token,
+            "username" => &payload.username,
+            "password" => &payload.password,
             "passphrase" => &payload.passphrase,
             "account_id" => &payload.account_id,
             "private_signing_key" => &payload.private_signing_key,
@@ -279,6 +289,12 @@ pub(crate) fn validate_provider_account_snapshot(
                 return Err("Alpaca account is not active and enabled for trading".into());
             }
             Ok(())
+        }
+        "oanda" => {
+            if snapshot.get("accounts").and_then(serde_json::Value::as_array).is_some_and(|accounts| accounts.iter().any(|account| account.get("id").and_then(serde_json::Value::as_str)==Some(expected_account_id))) { Ok(()) } else { Err("OANDA account identity was not returned for this token".into()) }
+        }
+        "ig" => {
+            if snapshot.get("accounts").and_then(serde_json::Value::as_array).is_some_and(|accounts| accounts.iter().any(|account| account.get("accountId").and_then(serde_json::Value::as_str)==Some(expected_account_id))) { Ok(()) } else { Err("IG account identity was not returned for this login".into()) }
         }
         "exness" => {
             let settings=data.get("settings").unwrap_or(data);
