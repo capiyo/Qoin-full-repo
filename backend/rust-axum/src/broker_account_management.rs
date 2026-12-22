@@ -5,6 +5,7 @@ use mongodb::bson::{doc, DateTime};
 
 const MAX_ACCOUNT_SNAPSHOT_AGE_MS: i64 = 5_000;
 
+#[rustfmt::skip]
 fn discovery_result_is_owner_linked(
     account: &crate::broker_contract::DiscoveredBrokerAccount,
     broker_id: &str,
@@ -179,6 +180,7 @@ mod tests {
     use super::snapshot_is_current_and_matches;
 
     #[test]
+    #[rustfmt::skip]
     fn account_discovery_rejects_unlinked_or_cross_provider_results() {
         use super::discovery_result_is_owner_linked;
         use crate::broker_contract::DiscoveredBrokerAccount;
@@ -333,6 +335,7 @@ pub(crate) struct CapabilityQuery {
 /// Refresh provider-side inventory for the signed-in owner's already-linked
 /// broker connections. This endpoint never accepts an arbitrary owner or account
 /// ID and never creates/activates a mapping; verification remains a separate step.
+#[rustfmt::skip]
 pub(crate) async fn discover(
     State(state): State<AppState>,
     headers: HeaderMap,
