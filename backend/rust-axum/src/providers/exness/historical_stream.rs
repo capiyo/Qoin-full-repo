@@ -363,6 +363,13 @@ pub(crate) async fn run_exness_state_paced_backtest(
         strike_price: None,
         option_right: None,
         settlement_type: None,
+        exercise_style: None,
+        margin_currency: None,
+        inverse: false,
+        contract_value: None,
+        funding_interval_ms: None,
+        last_trade_ts_ms: None,
+        delivery_ts_ms: None,
     };
     let canonical = match crate::state_paced_backtest::register_or_resolve_canonical_market_instrument(
         &state.market_instrument_definitions, proposed_definition,
@@ -471,6 +478,7 @@ pub(crate) async fn run_exness_state_paced_backtest(
         minimum_notional: None,
         price_currency_to_account_rate: rust_decimal::Decimal::ONE,
         conversion_rate_observed_at_ms: request.to_ms,
+        derivative_definition: None,
     };
     let as_decimal = |value: f64| value.to_string().parse::<rust_decimal::Decimal>()
         .map_err(|_| "Exness execution assumption cannot be represented as Decimal".to_owned());
@@ -670,6 +678,7 @@ mod decimal_adapter_regression_tests {
             tick_size: Decimal::new(1, 5), quantity_step: Decimal::new(1, 2),
             minimum_quantity: Decimal::new(1, 2), minimum_notional: None,
             price_currency_to_account_rate: Decimal::ONE, conversion_rate_observed_at_ms: 1,
+            derivative_definition: None,
         };
         let assumptions = ExecutionAssumptions {
             maker_fee_bps: Decimal::from(10), taker_fee_bps: Decimal::from(10),
