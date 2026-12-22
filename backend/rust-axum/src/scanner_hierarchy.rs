@@ -245,11 +245,11 @@ pub(crate) async fn global_scanner_status(
     axum::Json(serde_json::json!({
         "service":"qoin-global-market-scanner",
         "root_id":ROOT_ID,
-        "status":if managers==4 {"active"} else {"degraded"},
+        "status":if managers==4 {"discovering"} else {"initializing"},
         "managers":managers,"workers_configured":global_concurrency(),
         "lease_ms":lease_ms(),"scan_interval_ms":scan_interval_ms(),"instruments_registered":total,
         "queued":queued,"running":running,"with_failures":failed,
-        "expired_leases":stale,"with_market_data":discovered,
+        "expired_leases":stale,"with_any_historical_market_data":discovered,
         "coverage_ratio":if total>0 {discovered as f64/total as f64} else {0.0},
         "observed_at_ms":chrono::Utc::now().timestamp_millis()
     }))
