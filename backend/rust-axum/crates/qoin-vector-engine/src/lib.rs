@@ -47,9 +47,9 @@ pub use features::{
     VolumeAtPrice,
 };
 pub use market_profiles::{
-    evaluate_market_snapshot, profile_variables, MarketMechanicsConfig, MarketMechanicsDecision,
-    MarketMechanicsError, MarketMechanicsSnapshot, MarketProfile, VariableDefinition,
-    VariableObservation,
+    evaluate_market_snapshot, evaluate_market_snapshot_with_variables, profile_variables,
+    MarketMechanicsConfig, MarketMechanicsDecision, MarketMechanicsError,
+    MarketMechanicsSnapshot, MarketProfile, VariableDefinition, VariableObservation,
 };
 pub use portfolio::{
     calculate_correlation_matrix, calculate_covariance_matrix, calculate_portfolio_metrics,
