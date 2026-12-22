@@ -8,6 +8,9 @@
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use rust_decimal::Decimal;
+
+/// Versioned canonical provider contract used to scope persisted capability evidence.
+pub const BROKER_CONTRACT_VERSION: &str = "qoin-broker-contract-v1";
 use crate::market_instrument::{InstrumentDefinition, MarketClass};
 use crate::broker_env::BrokerEnvironment;
 use serde::{Deserialize, Serialize};
