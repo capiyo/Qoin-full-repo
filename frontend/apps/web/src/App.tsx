@@ -17,7 +17,7 @@ import { clearQoinPrivateCache } from "@qoin/cache";
 import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinExnessConnection, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
+import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -32,22 +32,23 @@ function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, strin
   };
 }
 
-const EXNESS_CURRENCY_CODES = new Set([
+const FOREX_CURRENCY_CODES = new Set([
   "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SGD", "HKD",
   "NOK", "SEK", "DKK", "PLN", "CZK", "HUF", "TRY", "ZAR", "MXN", "CNH",
   "CNY", "THB", "ILS", "AED", "SAR",
 ]);
 
-function classifyExnessInstrument(rawSymbol: string): QoinInstrument["asset_class"] | null {
+function classifyBrokerInstrument(brokerId: string, rawSymbol: string): QoinInstrument["asset_class"] | null {
   const symbol = rawSymbol.trim().toUpperCase();
+  if (brokerId === "alpaca") return /^[A-Z][A-Z0-9.-]{0,11}$/.test(symbol) ? "Equities" : null;
+  if (brokerId === "binance_usdm") return /^[A-Z0-9]{5,20}$/.test(symbol) ? "Crypto" : null;
+  if (brokerId !== "exness") return null;
   if (/^(BTC|ETH|SOL|XRP|LTC|ADA|DOGE|BCH|DOT|AVAX)/.test(symbol)) return "Crypto";
   if (/^(XAU|XAG|USOIL|UKOIL|XNG|XPT|XPD|NATGAS|WTI|BRENT)/.test(symbol)) return "Commodities";
   if (/^(US30|US500|SPX500|NAS100|USTEC|DE30|GER40|UK100|JP225|AUS200|EU50|FR40|HK50|CH20|ES35)/.test(symbol)) return "Indices";
   if (/^[A-Z]{6}$/.test(symbol) &&
-      EXNESS_CURRENCY_CODES.has(symbol.slice(0, 3)) &&
-      EXNESS_CURRENCY_CODES.has(symbol.slice(3, 6))) return "FX";
-  // A short alphabetic ticker can be a single-stock CFD. Do not treat every
-  // unrecognized Exness instrument as FX: that mislabels indices and shares.
+      FOREX_CURRENCY_CODES.has(symbol.slice(0, 3)) &&
+      FOREX_CURRENCY_CODES.has(symbol.slice(3, 6))) return "FX";
   if (/^[A-Z]{1,5}$/.test(symbol)) return "Equities";
   return null;
 }
@@ -1712,48 +1713,64 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (!qoinUser) {
-      setInstruments((current) => current.filter((item) => item.engineVenue !== "exness"));
+      setInstruments((current) => current.filter((item) => item.providerStatus !== "Connected account instrument"));
       return;
     }
     let active = true;
     void (async () => {
       try {
         const { items } = await getQoinBrokerAccounts();
-        const account = items.find((item) => item.broker_id === "exness" && item.status === "active");
-        if (!account) {
-          if (active) setInstruments((current) => current.filter((item) => item.engineVenue !== "exness"));
-          return;
-        }
-        const connection = await getQoinExnessConnection(account.account_id);
+        const accounts = items.filter(account => account.status === "active"
+          && account.account_verified === true && account.provider_account_healthy === true).slice(0, 12);
+        const inventories = await Promise.all(accounts.map(async account => {
+          try {
+            const result = await getQoinBrokerAccountInstruments(account.broker_id, account.account_id);
+            return { account, instruments: result.instruments };
+          } catch {
+            // Unsupported providers fail independently; one adapter cannot hide another provider's inventory.
+            return { account, instruments: [] as string[] };
+          }
+        }));
         if (!active) return;
         const colors = ["#F0B90B", "#F8D12F", "#F0B90B", "#848E9C", "#B7BDC6"];
-        const mapped = [...new Set(connection.instruments)].slice(0, 120).map((instrument, index) => {
-          const normalized = instrument.toUpperCase();
-          const market = classifyExnessInstrument(normalized);
-          if (!market) return null;
-          const engineSymbol = normalized + "_EXNESS";
-          return {
-            symbol: engineSymbol,
-            engineSymbol,
-            name: normalized,
-            market,
-            description: "Exness account instrument · native historical and live quotes",
-            venue: "Exness",
-            engineVenue: "exness",
-            provider: "Exness",
-            providerStatus: "Connected account instrument",
-            quoteCurrency: market === "FX" || market === "Crypto" ? normalized.slice(-3) : undefined,
-            archived: false,
-            color: colors[index % colors.length],
-            demo: false,
-          } satisfies Instrument;
-        });
+        const mapped: Instrument[] = [];
+        const seen = new Set<string>();
+        for (const inventory of inventories) {
+          const providerLabel = inventory.account.broker_id.replaceAll("_", " ").toUpperCase();
+          for (const rawInstrument of [...new Set(inventory.instruments)].slice(0, 120)) {
+            const normalized = rawInstrument.trim().toUpperCase();
+            const market = classifyBrokerInstrument(inventory.account.broker_id, normalized);
+            if (!market) continue;
+            const identity = inventory.account.broker_id + ":" + normalized;
+            if (seen.has(identity)) continue;
+            seen.add(identity);
+            const engineSymbol = normalized + "_" + inventory.account.broker_id.toUpperCase();
+            const quoteCurrency = market === "FX" || market === "Crypto"
+              ? (normalized.endsWith("USDT") ? "USDT" : normalized.slice(-3))
+              : market === "Equities" ? "USD" : undefined;
+            mapped.push({
+              symbol: engineSymbol,
+              engineSymbol,
+              name: normalized,
+              market,
+              description: providerLabel + " account instrument · provider-discovered market",
+              venue: providerLabel,
+              engineVenue: inventory.account.broker_id,
+              provider: inventory.account.broker_id,
+              providerStatus: "Connected account instrument",
+              quoteCurrency,
+              archived: false,
+              color: colors[mapped.length % colors.length],
+              demo: inventory.account.account_type !== "live",
+            });
+          }
+        }
         setInstruments((current) => [
-          ...current.filter((item) => item.engineVenue !== "exness"),
-          ...mapped.filter((item): item is NonNullable<typeof item> => item !== null),
+          ...current.filter((item) => item.providerStatus !== "Connected account instrument"),
+          ...mapped,
         ]);
       } catch {
-        // Keep canonical instruments available if the Exness account API is unavailable.
+        // Keep canonical instruments available if provider inventory discovery is unavailable.
       }
     })();
     return () => { active = false; };

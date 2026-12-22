@@ -678,6 +678,17 @@ export function verifyQoinBrokerAccount(brokerId: string, accountId: string): Pr
     + "/" + encodeURIComponent(accountId) + "/verify", { method: "POST", body: JSON.stringify({}) });
 }
 
+/** Discovers the native instrument inventory for any verified linked provider account. */
+export function getQoinBrokerAccountInstruments(brokerId: string, accountId: string): Promise<{
+  broker_id: string; account_id: string; instruments: string[]; count: number; message: string;
+}> {
+  if (!/^[a-z0-9_-]{1,64}$/.test(brokerId) || !accountId.trim() || accountId.length > 256) {
+    throw new Error("Invalid broker instrument discovery identity");
+  }
+  return authenticatedQoinRequest("/api/v1/broker-accounts/" + encodeURIComponent(brokerId)
+    + "/" + encodeURIComponent(accountId) + "/instruments");
+}
+
 /** Reads provider capabilities for a verified owner/account/instrument tuple. */
 export function getQoinBrokerAccountCapabilities(brokerId: string, accountId: string, instrumentId: string): Promise<{
   broker_id: string; account_id: string; instrument_id: string; capabilities: QoinBrokerCapabilities; observed_at_ms: number; message: string;

@@ -1670,6 +1670,7 @@ pub(crate) async fn run(){
         .route("/internal/broker-accounts/discover",get(crate::broker_account_management::discover))
         .route("/internal/broker-accounts/:broker_id/:account_id/verify",post(crate::broker_account_management::verify))
         .route("/internal/broker-accounts/:broker_id/:account_id/capabilities",get(crate::broker_account_management::capabilities))
+        .route("/internal/broker-accounts/:broker_id/:account_id/instruments",get(crate::broker_account_management::discover_instruments))
         .route("/internal/broker-account-selections",get(crate::broker_account_management::get_purpose_account_selections).put(crate::broker_account_management::put_purpose_account_selection))
         .route("/internal/trading/readiness",get(broker_env_api::get_broker_readiness))
         .route("/internal/brokers/configuration",get(broker_env_api::get_broker_configuration))

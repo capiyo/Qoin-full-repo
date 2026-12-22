@@ -702,3 +702,113 @@ mod purpose_account_selection_filter_tests {
         assert_ne!(filter.get_str("purpose").unwrap(), "withdrawal");
     }
 }
+
+
+fn normalize_discovered_instrument_symbols(symbols: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    symbols.into_iter()
+        .map(|symbol| symbol.trim().to_ascii_uppercase())
+        .filter(|symbol| !symbol.is_empty() && symbol.len() <= 128 && !symbol.chars().any(char::is_control))
+        .filter(|symbol| seen.insert(symbol.clone()))
+        .take(1_000)
+        .collect()
+}
+
+/// Provider-neutral, owner-scoped instrument discovery for a verified linked account.
+pub(crate) async fn discover_instruments(
+    State(state): State<AppState>,
+    Path((raw_broker_id, raw_account_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if let Err(status) = ensure_user_record(&state.users, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"user account is unavailable"})));
+    }
+
+    let broker_id = raw_broker_id.trim().to_ascii_lowercase();
+    let account_id = raw_account_id.trim();
+    if broker_id.is_empty()
+        || broker_id.len() > 64
+        || !broker_id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+        || account_id.is_empty()
+        || account_id.len() > 256
+        || account_id.chars().any(char::is_control)
+    {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"invalid broker or account identifier"})));
+    }
+
+    match state.broker_accounts.find_one(doc!{
+        "owner_uid": &owner_uid,
+        "broker_id": &broker_id,
+        "account_id": account_id,
+        "status": "active",
+        "account_verified": true,
+        "provider_account_healthy": true
+    }, None).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"instrument discovery requires an active, verified and healthy linked account"
+        }))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id, "broker instrument account lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker account state is unavailable"})));
+        }
+    }
+
+    let registered = match state.broker_registry.resolve(&broker_id) {
+        Ok(adapter) => adapter,
+        Err(error) => return (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({
+            "error":"provider has no registered instrument discovery adapter",
+            "broker_id":broker_id,
+            "detail":error.to_string()
+        }))),
+    };
+    if let Err(error) = registered.authorize_account(
+        &owner_uid, account_id, &state.broker_environment, &state.database
+    ).await {
+        tracing::warn!(broker_id=%broker_id, account_id=%account_id, error=%error,
+            "provider rejected instrument discovery authorization");
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"provider authorization for this owner/account could not be verified"})));
+    }
+
+    let adapter = match registered.account_scoped_adapter(&owner_uid, account_id, &state.database).await {
+        Ok(Some(scoped)) => scoped,
+        Ok(None) => registered,
+        Err(error) => {
+            tracing::warn!(broker_id=%broker_id, account_id=%account_id, error=%error,
+                "owner-scoped instrument adapter could not be created");
+            return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"owner-scoped broker credentials could not be verified"})));
+        }
+    };
+
+    let symbols = match adapter.discover_instruments(&owner_uid, account_id).await {
+        Ok(symbols) => normalize_discovered_instrument_symbols(symbols),
+        Err(crate::broker_contract::ContractError::Unsupported(message)) => {
+            return (StatusCode::NOT_IMPLEMENTED, Json(serde_json::json!({
+                "error":"provider does not support instrument discovery",
+                "broker_id":broker_id,
+                "detail":message
+            })));
+        }
+        Err(error) => {
+            tracing::warn!(broker_id=%broker_id, account_id=%account_id, error=%error,
+                "provider instrument discovery failed");
+            return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"provider instrument discovery failed"})));
+        }
+    };
+
+    let count = symbols.len();
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "broker_id":broker_id,
+            "account_id":account_id,
+            "instruments":symbols,
+            "count":count,
+            "message":"Provider-neutral instrument inventory retrieved for the verified linked account."
+        }))
+    )
+}
