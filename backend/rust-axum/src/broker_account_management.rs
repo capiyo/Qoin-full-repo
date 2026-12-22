@@ -603,9 +603,9 @@ pub(crate) async fn put_purpose_account_selection(
     }
 
     let now_ms = chrono::Utc::now().timestamp_millis();
-    if purpose == "live_trading" {
-        // Changing live account scope invalidates the active scanner generation.
-        // Stop first so an old worker cannot continue dispatching with stale scope.
+    if matches!(purpose, "live_trading" | "market_data") {
+        // Changing live execution or market-data account scope invalidates the
+        // active scanner generation. Stop first so no worker continues with stale scope.
         let controls = state.database.collection::<mongodb::bson::Document>("scanner_controls");
         if let Err(error) = controls.update_one(
             doc!{"owner_uid":&owner_uid,"desired_state":"running"},
@@ -617,7 +617,7 @@ pub(crate) async fn put_purpose_account_selection(
                 "execution_mode":"disabled",
                 "active_opportunities":0,
                 "updated_at_ms":now_ms,
-                "last_error":"Live trading account selection changed; restart scanner to acquire the new verified scope."
+                "last_error":"Live trading or market-data account selection changed; restart scanner to acquire the new verified scope."
             }},
             None,
         ).await {
