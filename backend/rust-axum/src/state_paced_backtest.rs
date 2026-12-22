@@ -1256,9 +1256,9 @@ fn decision_from_boundary(
                     relationships
                         .record_directional_decision(
                             schema,
-                            &next_edge.edge_id,
                             &snapshot,
                             &decision,
+                            &next_edge.edge_id,
                             reference_price,
                             label_horizon_ms,
                         )
