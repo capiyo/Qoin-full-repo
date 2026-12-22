@@ -773,7 +773,8 @@ pub(crate) fn build_market_profile_snapshot(
     instrument_id: &str,
     venue_id: &str,
 ) -> Result<qoin_vector_engine::MarketMechanicsSnapshot, qoin_vector_engine::MarketMechanicsError> {
-    let definitions = adaptive_profile_definitions(profile, venue_id)?;
+    let definitions = adaptive_profile_definitions(profile, venue_id)
+        .map_err(|_| qoin_vector_engine::MarketMechanicsError::InvalidConfig)?;
     let variables = definitions
         .iter()
         .map(|variable| {
