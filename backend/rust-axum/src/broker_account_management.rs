@@ -653,3 +653,21 @@ mod purpose_account_selection_tests {
         assert!(validate_purpose_account_refs(&[]).is_ok());
     }
 }
+
+/// Check the durable owner-scoped selection for a single financial/trading purpose.
+/// This is intentionally a fresh MongoDB read at operation time, not a UI/cache check.
+pub(crate) async fn account_is_selected_for_purpose(
+    database: &mongodb::Database,
+    owner_uid: &str,
+    purpose: &str,
+    broker_id: &str,
+    account_id: &str,
+) -> Result<bool, mongodb::error::Error> {
+    let selections = database.collection::<mongodb::bson::Document>("broker_account_purpose_selections");
+    Ok(selections.find_one(doc!{
+        "owner_uid":owner_uid,
+        "purpose":purpose,
+        "configured":true,
+        "accounts":{"$elemMatch":{"broker_id":broker_id,"account_id":account_id}}
+    }, None).await?.is_some())
+}
