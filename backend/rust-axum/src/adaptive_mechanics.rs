@@ -495,13 +495,18 @@ impl AdaptiveRelationshipState {
         &mut self,
         schema: &AdaptiveVariableSchema,
         snapshot: &AdaptiveWindowSnapshot,
+        decision: &AdaptiveMechanicsDecision,
         reference_price: f64,
         horizon_ms: i64,
     ) -> Result<(), &'static str> {
         validate_snapshot(schema, snapshot).map_err(|_| "directional decision snapshot is invalid")?;
+        let expected_keys = schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>();
         if self.schema_fingerprint != schema.schema_fingerprint
-            || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
+            || self.variable_keys != expected_keys
             || self.directional_weights.len() != schema.variables.len()
+            || decision.schema_fingerprint != schema.schema_fingerprint
+            || decision.feature_names != expected_keys
+            || decision.attended_features.len() != schema.variables.len()
             || !reference_price.is_finite() || reference_price <= 0.0
             || !snapshot.spread_bps.is_some_and(|spread| spread.is_finite() && spread >= 0.0)
             || !snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
@@ -511,9 +516,19 @@ impl AdaptiveRelationshipState {
         {
             return Err("directional decision identity, price, horizon or duplicate guard is invalid");
         }
-        let features = ordered_values(schema, snapshot);
-        if features.iter().all(Option::is_none) {
-            return Err("directional decision has no observed features");
+        let features = schema.variables.iter().enumerate().map(|(index, definition)| {
+            let quality = snapshot.variables.iter().find(|item| item.key == definition.key)
+                .map(|item| item.quality).unwrap_or(0.0);
+            if quality > 0.0 {
+                Some(decision.attended_features[index] * quality)
+            } else {
+                None
+            }
+        }).collect::<Vec<_>>();
+        if features.iter().all(Option::is_none)
+            || features.iter().flatten().any(|value| !value.is_finite() || value.abs() > 2.0)
+        {
+            return Err("directional decision has no valid observed attended features");
         }
         let round_trip_cost_bps = snapshot.spread_bps.unwrap_or_default() * 2.0;
         let decision_id = format!("{}:{}:{}", self.schema_fingerprint, snapshot.event_time_cutoff_ms, self.pending_directional_outcomes.len());
@@ -572,14 +587,14 @@ impl AdaptiveRelationshipState {
             let target = (net_bps / 20.0).tanh();
             let prediction = sample.feature_values.iter().enumerate().filter_map(|(index, value)| {
                 value.map(|feature| self.directional_weights[index] * feature)
-            }).sum::<f64>() / (n.max(1) as f64).sqrt();
+            }).sum::<f64>().clamp(-1.0, 1.0);
             let error = (target - prediction).clamp(-2.0, 2.0);
             for (index, feature) in sample.feature_values.iter().enumerate() {
                 if let Some(value) = feature.filter(|value| value.is_finite()) {
                     // Conservative bounded SGD. A coefficient only adapts when
                     // that feature was actually present in the original sample.
                     self.directional_weights[index] = (self.directional_weights[index]
-                        + 0.01 * error * value / (n.max(1) as f64).sqrt()).clamp(-1.0, 1.0);
+                        + 0.005 * error * value).clamp(-1.0, 1.0);
                     self.directional_weight_observations[index] =
                         self.directional_weight_observations[index].saturating_add(1);
                 }
