@@ -641,6 +641,38 @@ mod provider_execution_tests {
         }
     }
 
+    fn linear_perpetual_spec() -> InstrumentSpec {
+        let mut spec = provider_spec(
+            "test-provider", "BTCUSDT", AssetClass::Derivative, QuantityUnit::Contracts,
+            Some("BTC"), "USDT", "USDT", Decimal::ONE, Decimal::new(1, 1), Decimal::new(1, 3),
+        );
+        spec.derivative_definition = Some(crate::market_instrument::InstrumentDefinition {
+            instrument_id: spec.instrument_id.clone(),
+            market_class: crate::market_instrument::MarketClass::PerpetualSwap,
+            venue_id: spec.venue_id.clone(),
+            native_symbol: spec.broker_symbol.clone(),
+            underlying_instrument_id: Some("crypto:BTC".into()),
+            base_currency: Some("BTC".into()),
+            quote_currency: "USDT".into(),
+            settlement_currency: "USDT".into(),
+            contract_multiplier: Decimal::ONE,
+            tick_size: spec.tick_size,
+            quantity_step: spec.quantity_step,
+            expiry_ts_ms: None,
+            strike_price: None,
+            option_right: None,
+            settlement_type: Some(crate::market_instrument::SettlementType::Cash),
+            exercise_style: None,
+            margin_currency: Some("USDT".into()),
+            inverse: false,
+            contract_value: None,
+            funding_interval_ms: Some(28_800_000),
+            last_trade_ts_ms: None,
+            delivery_ts_ms: None,
+        });
+        spec
+    }
+
     fn assumptions(fee_bps: Decimal) -> ExecutionAssumptions {
         ExecutionAssumptions {
             maker_fee_bps: Decimal::ZERO,
@@ -851,6 +883,64 @@ mod provider_execution_tests {
         assert!(result.fills[0].notional_account>=Decimal::from(60));
     }
 
+
+    #[test]
+    fn perpetual_funding_is_charged_to_open_long_positions_at_provider_mark() {
+        let spec = linear_perpetual_spec();
+        let mut model = assumptions(Decimal::ZERO);
+        model.contract_model = ExecutionContractModel::Linear;
+        model.account_currency = "USDT".into();
+        let result = simulate_provider_execution_with_funding(
+            &spec, model, Decimal::from(1_000),
+            &[ExecutionIntent {
+                decision_id: "funding-long".into(), decision_ts_ms: 1_000,
+                side: OrderSide::Buy, quantity: Decimal::ONE,
+            }],
+            &[
+                ExecutionWindow { ts_ms: 2_000, open: Decimal::from(100), close: Decimal::from(100), volume: Decimal::from(10), session_open: true },
+                ExecutionWindow { ts_ms: 28_800_000, open: Decimal::from(100), close: Decimal::from(100), volume: Decimal::from(10), session_open: true },
+            ],
+            &[FundingEvent {
+                instrument_id: spec.instrument_id.clone(),
+                ts_ms: 28_800_000,
+                funding_rate: Decimal::new(1, 2),
+                mark_price: Some(Decimal::from(100)),
+            }],
+        ).unwrap();
+        assert_eq!(result.net_funding_cashflow, Decimal::from(-1));
+        assert_eq!(result.funding_settlements, 1);
+        assert_eq!(result.funding_settlements_skipped_missing_mark, 0);
+        assert_eq!(result.ending_equity, Decimal::from(999));
+    }
+
+    #[test]
+    fn perpetual_funding_without_a_mark_is_reported_and_not_guessed() {
+        let spec = linear_perpetual_spec();
+        let mut model = assumptions(Decimal::ZERO);
+        model.contract_model = ExecutionContractModel::Linear;
+        model.account_currency = "USDT".into();
+        let result = simulate_provider_execution_with_funding(
+            &spec, model, Decimal::from(1_000),
+            &[ExecutionIntent {
+                decision_id: "funding-missing-mark".into(), decision_ts_ms: 1_000,
+                side: OrderSide::Buy, quantity: Decimal::ONE,
+            }],
+            &[
+                ExecutionWindow { ts_ms: 2_000, open: Decimal::from(100), close: Decimal::from(100), volume: Decimal::from(10), session_open: true },
+                ExecutionWindow { ts_ms: 28_800_000, open: Decimal::from(100), close: Decimal::from(100), volume: Decimal::from(10), session_open: true },
+            ],
+            &[FundingEvent {
+                instrument_id: spec.instrument_id.clone(),
+                ts_ms: 28_800_000,
+                funding_rate: Decimal::new(1, 2),
+                mark_price: None,
+            }],
+        ).unwrap();
+        assert_eq!(result.net_funding_cashflow, Decimal::ZERO);
+        assert_eq!(result.funding_settlements, 0);
+        assert_eq!(result.funding_settlements_skipped_missing_mark, 1);
+        assert_eq!(result.ending_equity, Decimal::from(1_000));
+    }
 
     #[test]
     fn inverse_contract_notional_is_face_value_divided_by_price_in_settlement_coin() {
