@@ -8,12 +8,15 @@ use serde::Deserialize;
 use serde_json::Value;
 
 pub const MAX_PAGE_LIMIT: u16 = 1_000;
+#[cfg(test)]
 pub const MAX_PAGES_PER_CALL: u8 = 10;
 pub const MAX_TOTAL_PAGES_PER_JOB: i64 = 1_000;
+#[cfg(test)]
 pub const MAX_EVENTS_PER_JOB: i64 = 1_000_000;
 pub const LIVE_OVERLAP_GUARD_MS: i64 = 5 * 60 * 1_000;
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg(test)]
 pub struct BinanceBackfillRequest {
     #[serde(default)]
     pub job_id: Option<String>,
@@ -27,6 +30,7 @@ pub struct BinanceBackfillRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(test)]
 pub struct ValidatedBackfillRequest {
     pub job_id: Option<String>,
     pub symbol: String,
@@ -48,6 +52,7 @@ pub struct BinanceAggregateTrade {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg(test)]
 pub struct BinanceFundingRate {
     pub event_id: String,
     pub symbol: String,
@@ -57,6 +62,7 @@ pub struct BinanceFundingRate {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg(test)]
 pub struct ParsedFundingRatePage {
     pub rates: Vec<BinanceFundingRate>,
     pub rows_seen: usize,
@@ -67,6 +73,7 @@ pub struct ParsedFundingRatePage {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg(test)]
 pub struct BinanceOpenInterestObservation {
     pub event_id: String,
     pub symbol: String,
@@ -76,6 +83,7 @@ pub struct BinanceOpenInterestObservation {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg(test)]
 pub struct ParsedOpenInterestPage {
     pub observations: Vec<BinanceOpenInterestObservation>,
     pub rows_seen: usize,
@@ -98,6 +106,7 @@ pub struct ParsedAggregateTradePage {
 }
 
 impl BinanceBackfillRequest {
+    #[cfg(test)]
     pub fn validate(self, now_ms: i64) -> Result<ValidatedBackfillRequest, String> {
         let symbol = self.symbol.trim().to_ascii_uppercase();
         if symbol.is_empty()
@@ -274,6 +283,7 @@ pub fn parse_aggregate_trade_page(
 /// Parse Binance USD-M historical funding-rate rows. Funding is represented
 /// as its own event type; the optional exchange mark price is retained as the
 /// event price so replay can settle cashflows without inventing a mark.
+#[cfg(test)]
 pub fn parse_funding_rate_page(
     symbol: &str,
     rows: &[Value],
@@ -334,6 +344,7 @@ pub fn parse_funding_rate_page(
 
 /// Parse Binance USD-M periodic open-interest history (5m/15m/30m/1h/2h/4h/6h/12h/1d).
 /// Values are snapshots, not executable liquidity and must never be treated as fills.
+#[cfg(test)]
 pub fn parse_open_interest_history_page(
     symbol: &str,
     period: &str,
