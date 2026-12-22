@@ -773,6 +773,20 @@ mod tests {
     }
 
     #[test]
+    fn crypto_spot_profile_uses_observed_trade_flow_and_realized_volatility() {
+        let definitions=profile_variables(MarketProfile::CryptoSpot);
+        assert_eq!(definitions.iter().map(|item|item.key).collect::<Vec<_>>(),
+            vec!["order_flow_imbalance","realized_volatility"]);
+        let result=evaluate_market_snapshot(
+            &snapshot(MarketProfile::CryptoSpot),
+            &MarketMechanicsConfig::default(),
+        ).unwrap();
+        assert_eq!(result.attention.len(),2);
+        assert!(result.attention.iter().all(|row|row.len()==2));
+        assert_eq!(result.feature_names,vec!["order_flow_imbalance","realized_volatility"]);
+    }
+
+    #[test]
     fn all_observed_variables_are_connected_in_seven_by_seven_attention() {
         let result = evaluate_market_snapshot(
             &snapshot(MarketProfile::Derivatives),
