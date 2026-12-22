@@ -496,3 +496,102 @@ The completed Qoin vector engine quality runs `50884191311` (job `157063353165`)
 ### Current verification status
 
 At the latest inspection, master head was `ecf0fa0b22525ce87c38435e070b6b8b4000bd15`. Its Rust workspace, engine, React Native, vector quality, live workspace, integration, container and smoke workflows were queued or pending. No green conclusion is claimed. Step 6 remains blocked until the latest master Actions are green or every remaining unfixable failure is recorded with exact log evidence.
+
+
+## Master CI stabilization — 22 December 2026
+
+### Current master revision and latest completed CI evidence
+
+Master HEAD inspected: `821f004e6f8801ea8a6ed63eb88236c2f4bcd46d`. Actions were queried by this exact head SHA. The newest completed Rust workspace run for the current head is run `51000952026`, job `157453670984`. Formatting and the Rust workspace check completed successfully, but the Clippy step failed; the test step was skipped. Exact job sequence:
+
+- `Check state-paced formatting`: success.
+- `Check Rust workspace`: success.
+- `Run Clippy`: failure.
+- `Run tests`: skipped because Clippy failed.
+
+The job ended with these exact compiler summaries:
+
+- `error: could not compile `qoin-flow-engine` (bin "qoin-flow-engine") due to 143 previous errors`
+- `error: could not compile `qoin-flow-engine` (bin "qoin-flow-engine" test) due to 63 previous errors`
+- `##[error]Process completed with exit code 101.`
+
+These are Clippy-denied `dead_code` diagnostics, not test failures. The CI run did not execute the Rust tests, so no test pass is claimed for this revision.
+
+### Exact live-path, idempotency and reconciliation diagnostics
+
+The current-head Clippy log identifies production-relevant code that is no longer referenced:
+
+- `backend/rust-axum/src/execution_accounting.rs:203:10`: `JournalAppendOutcome` is never used.
+- `backend/rust-axum/src/execution_accounting.rs:209:14`: `persist_verified_fill` is never used.
+- `backend/rust-axum/src/execution_accounting.rs:272:14`: `rebuild_position_from_journal` is never used.
+- `backend/rust-axum/src/broker_fanout.rs:180:5`: `ReconciliationRejected`, `CancelRequested`, `Cancelled`, and `FailureConfirmed` are never constructed.
+- `backend/rust-axum/src/broker_fanout.rs:279:10`: `FanoutPersistOutcome` is never used.
+- `backend/rust-axum/src/broker_fanout.rs:285:10`: `FanoutPersistenceError` is never used.
+- `backend/rust-axum/src/broker_fanout.rs:304:14`: `persist_fanout_intents` is never used.
+- `backend/rust-axum/src/broker_fanout.rs:611:14`: `load_fanout_lifecycle` is never used.
+- `backend/rust-axum/src/broker_fanout.rs:641:14`: `persist_parent_lifecycle_update` is never used.
+- `backend/rust-axum/src/broker_fanout.rs:673:14`: `persist_child_lifecycle_update` is never used.
+- `backend/rust-axum/src/broker_fanout.rs:718:14`: `recover_interrupted_submissions` is never used.
+- `backend/rust-axum/src/adaptive_learning.rs:66:10`: `latest_resumable_state` is never used.
+- `backend/rust-axum/src/set_ledger.rs:176:8`: `durable_records` is never used.
+- `backend/rust-axum/src/set_ledger.rs:388:8`: `evaluate_measure_ledger_v2` is never used.
+- `backend/rust-axum/src/handlers/mod.rs:3666:21`: `persist_set_ledger_records` is never used.
+- `backend/rust-axum/src/models/mod.rs:95:16`: fields `market_backfill_jobs`, `set_ledger_records`, `relationship_ledger`, `states`, and `adaptive_memory` are never read.
+
+Other dead-code diagnostics are recorded by their exact source locations in run `51000952026`: adaptive replay helpers in `adaptive_learning.rs:10,18,66,95,145,266`; edge strategy types/methods in `edge_strategy.rs:24,38,53,63,147`; backtest replay types/functions in `backtest.rs:37,87,102,211,271,343-1147,1719`; `ResearchInference` and its helpers in `research_statistics.rs:7,25,45,70`; broker adapter skeletons in `broker_adapter_skeleton.rs:16,78-98`; Binance REST helpers in `binance_futures_rest.rs:15,18,24,101,124,136`; allocation models in `broker_allocation.rs:15,28,38,47,74` and `broker_allocation_policy.rs:18-377`; market backfill helpers in `market_data_backfill.rs:11-337`; market data health in `market_data_health.rs:7,9`; V2 evaluation types/functions in `v2_evaluation.rs:15,33,47,88`; and request types in `models/mod.rs:69,78,175,207,210,229,247,257,264,289,298,303,313,320,329`.
+
+The engine binary emitted 122 dead-code warnings before Clippy promoted them to errors; the test binary emitted 55 warnings/errors. On the current head the totals rose to 143 and 63 respectively. The fix must restore/rewire the required live call sites (especially verified-fill persistence, position reconstruction, fan-out persistence/recovery, scanner/reconciliation lifecycle, adaptive state restoration and durable ledger persistence). Do not delete these modules, tests, APIs or state fields, and do not blanket-suppress the diagnostics.
+
+### AppState compile regression from the backtest_jobs field
+
+Three completed workflows on commit `bebe1b89d74096ad037d3ae05cca57c561b6735b` failed to compile because the `AppState` initializer omitted a field:
+
+- Rust engine run `51000544654`, job `157452365438`.
+- Axum-Drogon integration run `51000544765`, job `157452366392`.
+- Container build run `51000544670`, job `157452365509`.
+
+Exact diagnostic from the Rust and integration jobs:
+
+`error[E0063]: missing field `backtest_jobs` in initializer of `models::AppState``
+
+`--> backend/rust-axum/src/routes/mod.rs:1579:15`
+
+`1579 |     let state=AppState{`
+
+`      |               ^^^^^^^^ missing `backtest_jobs``
+
+The container log reports the same diagnostic at the same source location. This specific initializer omission was subsequently corrected by commit `d6118b5a3cc088ffd4d12d99ad12de72304ea049`; current `models/mod.rs` declares the field and current `routes/mod.rs` initializes it. The three older failures must not be presented as current-head failures.
+
+### Removed modules and handlers — audit against f384341f
+
+Comparing `f384341f430db7800d8a1e4e4b517c7621a47198` with current master `821f004e6f8801ea8a6ed63eb88236c2f4bcd46d` confirms these retired source files:
+
+- `backend/rust-axum/src/backtest_jobs.rs`: removed, 324 lines.
+- `backend/rust-axum/src/market_vector_api.rs`: removed, 60 lines.
+- `backend/rust-axum/src/v2_relationships.rs`: removed, 212 lines.
+- `backend/rust-axum/src/handlers/mod.rs`: 1,414 lines deleted and 40 added across the comparison.
+
+The module deletions are present in commit `81f637f24f55039fc3183a94bf498897c475e56b`; subsequent commit `18b5313ae4e2940ff42e355be0e5ee37c8a1a6ae` also removed the old backtest job storage/control fields and removed a legacy set-ledger backfill handler. The later `bebe1b8`/ `d6118b5` sequence reintroduced the `backtest_jobs` collection field and fixed its initializer.
+
+The inspected compile logs contain no unresolved-import or missing-module diagnostic naming `backtest_jobs.rs`, `market_vector_api.rs`, or `v2_relationships.rs`. The concrete compile error was the missing `AppState.backtest_jobs` initializer field above. Do not blindly restore all three retired files: first restore only functionality with a demonstrated current route/caller or required live-path responsibility. In contrast, the current Clippy log explicitly proves that verified-fill persistence, reconciliation/fan-out persistence, state recovery and ledger functions have lost all reachable callers; those production paths must be reconnected rather than deleted or hidden.
+
+### Latest master workflow state at inspection
+
+Current-head runs for `821f004e6f8801ea8a6ed63eb88236c2f4bcd46d`:
+
+- `51000952026` — Qoin Rust workspace: **failure**, Clippy failed; tests skipped.
+- `51000952098` — Axum-Drogon MongoDB integration: in progress at last query.
+- `51000952053` — Qoin engine checks: in progress at last query.
+- `51000952129` — Qoin vector engine quality: in progress at last query.
+- `51000952108` — Qoin container build: in progress at last query.
+- `51000952060` — Qoin React Native: queued at last query.
+- `51000952156` — Verify retired terminal references are absent: success.
+- `51000952263` — Qoin live workspace checks: cancelled.
+- `51000952037` — Qoin production smoke verification: cancelled.
+- `51000952319` — Broker integration verification: cancelled.
+
+Most recent completed older-head runs also include vector engine quality `51000815914` success and retired-reference verification `51000815939` success. These do not make current master green.
+
+### Decision / stop condition
+
+Do not start Timing Step 6 while the current-head Rust workspace is failing and the other current-head workflows have not completed. The earlier AppState initializer error is fixed in source; the active blocker is the current Clippy dead-code failure, especially the disconnected execution-accounting and fan-out reconciliation paths. No Step 6 code has been started, no timing tests are reported as passing from this run, and no local build/test/lint/format/typecheck was run. Resume by restoring the necessary live call sites and then re-read all current-head Actions before proceeding.
