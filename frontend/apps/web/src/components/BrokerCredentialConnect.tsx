@@ -4,6 +4,7 @@ import {
   getQoinProviderCredentialCatalogue,
   getQoinBrokerCredentialConnections,
   disconnectQoinBrokerAccount,
+  verifyQoinBrokerAccount,
   type QoinProviderCredentialDescriptor,
   type QoinBrokerCredentialConnection,
 } from "@qoin/core";
@@ -71,9 +72,18 @@ export default function BrokerCredentialConnect({ onConnected }: Props) {
     setSuccess("");
     try {
       const result = await connectQoinBrokerAccount(selected.provider_id, values);
+      let accountVerificationNotice = " Provider account verification is pending; live trading remains locked.";
+      try {
+        const verification = await verifyQoinBrokerAccount(result.broker_id, result.account_id);
+        accountVerificationNotice = verification.trading_enabled
+          ? " Provider account verified; scanner selection is now available subject to funding and risk gates."
+          : " Provider account verified, but the broker reports trading disabled.";
+      } catch (verificationError) {
+        accountVerificationNotice += verificationError instanceof Error ? " " + verificationError.message : "";
+      }
       setValues({});
-      setSuccess("Verified and connected " + result.account_name + " · " + result.account_type.toUpperCase()
-        + (result.environment ? " · " + result.environment.toUpperCase() : "") + ".");
+      setSuccess("Connected " + result.account_name + " · " + result.account_type.toUpperCase()
+        + (result.environment ? " · " + result.environment.toUpperCase() : "") + "." + accountVerificationNotice);
       setExpanded(false);
       const linked = await getQoinBrokerCredentialConnections();
       setConnections(linked.connections.filter(item => item.status === "active"));
