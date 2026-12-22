@@ -90,3 +90,19 @@ Current-head Actions are queued/pending: Rust workspace `51004000840`, engine ch
 Code commit: `c2f17bf6041241308026e4347d24799430f4c30c`.
 
 The online directional learner now computes net return as gross forward return minus round-trip costs for both BUY and SELL outcomes. The prior sign-dependent expression undercharged negative outcomes and could turn a loss smaller than costs into a neutral target. Maturation validates the full pending queue and applies updates to temporary coefficient/count copies before committing the batch, so a malformed pending sample cannot partially train or drain valid samples. Source regression tests cover negative-return cost arithmetic and atomic corrupt-queue rejection. These tests are authored but not yet verified by CI. The follow-up commit `eb815a22dd0908d313716473d166ab131996c2e2` also rejects non-finite transaction-cost and forward-return calculations before committing any learner state; a regression test covers extreme finite prices whose ratio overflows. This does not complete the step: every detected edge still needs an explicit, causally available forward outcome label with durable persistence/replay and backtest parity.
+
+
+## Source reconciliation — 22 December 2026
+
+This section supersedes earlier stop-point statements in this file that say the checkpoint TTL index still exists or that its removal is pending. Current source at master `dc597fc6240ea47baf18fcbb62a922df88f91d54`:
+
+- `backend/rust-axum/src/routes/mod.rs:is_legacy_checkpoint_ttl_index` identifies only indexes that both key `expires_at` and define `expireAfterSeconds`.
+- Startup lists `session_checkpoints` indexes and drops every matching legacy TTL index before restoring active checkpoints. It retains the unique `session_id` checkpoint index.
+- Regression test `checkpoint_index_migration_tests::only_expiry_indexes_with_ttl_are_removed` verifies that ordinary expiry-key indexes and unrelated TTL indexes are not removed.
+- Therefore, removal of the legacy checkpoint TTL index is implemented in current source; do not repeat the old instruction to implement it. Runtime migration still requires successful startup against the target MongoDB database to establish production application.
+
+Adaptive changes present in current master include provider-bar ingestion into rolling price features, a session-momentum feature, spread-aware round-trip outcome labels, and evidence-gated univariate readiness. These changes do not by themselves prove complete Step 6 edge-specific outcome persistence, replay parity, or outcome-trained directional weighting. Those claims require end-to-end source and test evidence.
+
+The latest master commits also fence scanner generations when the live-trading or market-data account scope changes. This prevents a worker holding a stale generation from retaining dispatch authority after a scope change. It does not establish completion of all six account-purpose integrations.
+
+No final CI pass is asserted by this documentation update. Record verification only against workflow conclusions for the exact source SHA being evaluated.
