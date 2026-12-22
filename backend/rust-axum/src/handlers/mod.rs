@@ -4682,9 +4682,11 @@ pub(crate) async fn ingest(
                                                             && reference_price.is_some()
                                                         {
                                                             let reference_price = reference_price.unwrap();
+                                                            let label_horizon_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+                                                                .saturating_mul(decision.temporal.decision_horizon_windows.max(1) as i64);
                                                             if let Err(error) = learner.record_directional_decision(
                                                                 &schema, &adaptive_snapshot, &decision, reference_price,
-                                                                crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS,
+                                                                label_horizon_ms,
                                                             ) {
                                                                 tracing::warn!(error, instrument_id=%definition.instrument_id,
                                                                     "adaptive directional decision sample rejected");
