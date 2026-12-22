@@ -2069,7 +2069,7 @@ export default function App() {
       </main> : accountPage === "settings" ? <main className="qoin-account-page">
           <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Trading settings</h1><p>Choose the accounts, instruments and learning phases used by the trading engine and scanner.</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button></div>
           {tradingPreferences ? <section className="account-page-card">
-            <div><h2>Authorized brokers</h2><p>Only connected accounts with trading authorization can be selected.</p></div>
+            <div><h2>Authorized brokers</h2><p>Only active, verified and healthy live subaccounts with trading enabled can be selected for the live scanner.</p></div>
             <div className="account-preference-list">{Array.from(new Set(headerBrokerAccounts.filter(account => account.account_type === "live" && account.status === "active"
               && account.trading_enabled === true && account.account_verified === true && account.provider_account_healthy === true).map(account => account.broker_id))).sort().map(brokerId => {
               const brokerAccounts = headerBrokerAccounts.filter(account => account.broker_id === brokerId && account.account_type === "live"
@@ -2092,7 +2092,8 @@ export default function App() {
                 };
               })} /></label>;
             })}</div>
-            {!headerBrokerAccounts.some(account => account.status === "active" && account.trading_enabled) ? <p className="account-page-status">Connect and authorize a broker before selecting it here.</p> : null}
+            {!headerBrokerAccounts.some(account => account.account_type === "live" && account.status === "active"
+              && account.trading_enabled === true && account.account_verified === true && account.provider_account_healthy === true) ? <p className="account-page-status">Connect and authorize a broker before selecting it here.</p> : null}
           </section> : null}
           {tradingPreferences ? <section className="account-page-card">
             <h2>Exact broker subaccounts</h2>
