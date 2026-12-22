@@ -788,7 +788,16 @@ pub(crate) fn build_market_profile_snapshot(
                     })
                     .filter(|_| state.classified_trade_size > 0.0)
                     .map(|timestamp| (state.order_flow_imbalance, timestamp, timestamp)),
-                "liquidity_spread" | "market_depth_liquidity" => state
+                "liquidity_spread" => state
+                    .last_book_ts_ms
+                    .filter(|timestamp| {
+                        *timestamp > 0
+                            && *timestamp <= event.ts_ms
+                            && event.ts_ms.saturating_sub(*timestamp) <= 30_000
+                    })
+                    .zip(state.spread_bps)
+                    .map(|(timestamp, spread)| (-(spread / 25.0).tanh(), timestamp, timestamp)),
+                "market_depth_liquidity" => state
                     .last_book_ts_ms
                     .filter(|timestamp| {
                         *timestamp > 0
@@ -854,10 +863,7 @@ pub(crate) fn build_market_profile_snapshot(
                 // Provenance is feature-specific: a trade-derived flow value
                 // cannot be mistaken for a book, funding, or open-interest feed.
                 source: available.then(|| {
-                    format!(
-                        "state_paced_rolling:{}:{}:{}",
-                        event.venue, event.symbol, variable.key,
-                    )
+                    format!("provider_adapter:{}:{}:{}", event.venue, event.symbol, variable.key)
                 }),
                 event_time_ms: observed_at_ms,
                 available_at_ms,
@@ -905,30 +911,28 @@ fn adaptive_schema_for_profile(
         qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
     };
     let definitions = qoin_vector_engine::profile_variables(profile);
-    // Discover the complete seven-coordinate market profile, not a second
-    // hard-coded 3/4-feature subset. Coordinates with no verified source remain
-    // unavailable in each snapshot and do not become zero-valued observations.
-    // The adaptive learner activates a coordinate only after it is actually
-    // observed by this provider/instrument stream.
-    let selected = definitions.iter().collect::<Vec<_>>();
+    // Query the implemented provider adapter's declared feature contract at
+    // runtime. Unsupported providers and unimplemented market feeds return no
+    // capabilities; theoretical profile feeders are never treated as data.
+    let provider_keys = crate::providers::adaptive_feature_keys(venue_id, market_type);
+    let selected = definitions.iter()
+        .filter(|item| provider_keys.contains(&item.key))
+        .collect::<Vec<_>>();
     let metadata = InstrumentFeatureMetadata {
         instrument_id: instrument_id.to_owned(),
         venue_id: venue_id.to_owned(),
         market_type: market_type.to_owned(),
         supported_variable_keys: selected.iter().map(|item| item.key.to_owned()).collect(),
     };
-    // The schema records the exact adapter feature path for every coordinate.
-    // This is checked again against every observation by the adaptive evaluator.
-    let capabilities = selected
-        .iter()
-        .map(|item| ProviderVariableCapability {
-            key: item.key.to_owned(),
-            label: item.label.to_owned(),
-            source: format!("state_paced_rolling:{venue_id}:{symbol}:{}", item.key),
-            prior_directional_weight: item.directional_weight,
-            enabled: true,
-        })
-        .collect::<Vec<_>>();
+    // The exact provider, instrument and feature identify the source. The same
+    // identity is attached to every observation and checked by the learner.
+    let capabilities = selected.iter().map(|item| ProviderVariableCapability {
+        key: item.key.to_owned(),
+        label: item.label.to_owned(),
+        source: format!("provider_adapter:{venue_id}:{symbol}:{}", item.key),
+        prior_directional_weight: item.directional_weight,
+        enabled: true,
+    }).collect::<Vec<_>>();
     discover_adaptive_schema(&metadata, &capabilities)
         .map_err(|error| format!("adaptive backtest schema discovery failed: {error}"))
 }
