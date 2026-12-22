@@ -87,6 +87,7 @@ mod operating_cycle;
 mod notifications;
 mod payments;
 mod broker_funding;
+mod broker_account_management;
 use operating_cycle::{CycleConfig, OperatingCycle};
 use paper_session::PaperSession;
 pub(crate) mod market_instrument;
