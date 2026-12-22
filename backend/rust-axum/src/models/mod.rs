@@ -65,27 +65,6 @@ pub(crate) struct SymbolState {
     pub(crate) state_quality: f64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct SyntheticStatePacedBacktestRequest {
-    pub(crate) symbol: String,
-    pub(crate) venue: String,
-    pub(crate) window_count: usize,
-    pub(crate) observations_per_window: usize,
-}
-
-/// Explicit, bounded request for the production Mongo-backed state-paced replay.
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct MongoStatePacedBacktestRequest {
-    pub(crate) provider: String,
-    pub(crate) dataset_id: Option<String>,
-    pub(crate) symbol: String,
-    pub(crate) venue: String,
-    pub(crate) range_start_ms: i64,
-    pub(crate) range_end_ms: i64,
-    pub(crate) data_mode: String,
-    pub(crate) max_events: Option<i64>,
-}
-
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) stream: broadcast::Sender<serde_json::Value>,
@@ -167,25 +146,6 @@ pub(crate) struct AlgorithmSelectionRequest { pub(crate) symbol: String, pub(cra
 #[derive(Deserialize)]
 pub(crate) struct TradingControlRequest { pub(crate) enabled: bool }
 
-#[derive(Deserialize)]
-pub(crate) struct BrokerReadinessQuery { pub(crate) brokers: Option<String> }
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub(crate) struct BrokerOrderSubmission {
-    /// Persisted authoritative state-paced decision that generated this live order.
-    /// Defaults empty only for deserializing legacy order records during reconciliation.
-    #[serde(default)]
-    pub(crate) decision_id: String,
-    pub(crate) broker_id: String,
-    pub(crate) order: broker_contract::NormalizedOrder,
-    pub(crate) preflight: broker_contract::ExecutionPreflight,
-    /// Internal lease proof; never accepted from or exposed to API clients.
-    #[serde(skip)]
-    pub(crate) scanner_lease_owner: Option<String>,
-    #[serde(skip)]
-    pub(crate) scanner_lease_generation: Option<i64>,
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct StoredAlgorithmSelection { pub(crate) symbol: String, pub(crate) algorithm_id: String, pub(crate) version: String, pub(crate) selected_at_ms: i64 }
 
@@ -199,19 +159,6 @@ pub(crate) struct ProviderHealthQuery {
     pub(crate) max_age_ms: Option<i64>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub(crate) struct DatasetManifestRequest { pub(crate) symbol: String, pub(crate) venue: String, pub(crate) from_ts_ms: i64, pub(crate) to_ts_ms: i64, #[serde(default)] pub(crate) max_gap_ms: Option<i64> }
-
-#[derive(Deserialize)]
-pub(crate) struct MarketDataCandlesQuery {
-    pub(crate) symbol: Option<String>,
-    pub(crate) venue: Option<String>,
-    pub(crate) interval: Option<String>,
-    pub(crate) from_ts_ms: Option<i64>,
-    pub(crate) to_ts_ms: Option<i64>,
-    pub(crate) limit: Option<i64>,
-}
-
 #[derive(Deserialize)]
 pub(crate) struct MarketDataCoverageQuery {
     pub(crate) symbol: Option<String>,
@@ -220,112 +167,6 @@ pub(crate) struct MarketDataCoverageQuery {
 
 #[derive(Deserialize)]
 pub(crate) struct DatasetManifestQuery { pub(crate) symbol: Option<String>, pub(crate) venue: Option<String>, pub(crate) limit: Option<i64> }
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub(crate) struct BacktestQuery {
-    pub(crate) symbol: Option<String>,
-    pub(crate) venue: Option<String>,
-    pub(crate) from_ts_ms: Option<i64>,
-    pub(crate) to_ts_ms: Option<i64>,
-    pub(crate) limit: Option<i64>,
-    pub(crate) initial_capital: Option<f64>,
-    pub(crate) fee_bps: Option<f64>,
-    pub(crate) slippage_bps: Option<f64>,
-    pub(crate) latency_ms: Option<i64>,
-    pub(crate) max_participation_rate: Option<f64>,
-    pub(crate) market_impact_bps: Option<f64>,
-    pub(crate) algorithm_id: Option<String>,
-    pub(crate) algorithm_version: Option<String>,
-    pub(crate) historical_only: Option<bool>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct ExnessHistoricalTick {
-    pub(crate) row_index: u64,
-    pub(crate) ts_ms: i64,
-    pub(crate) bid: f64,
-    pub(crate) ask: f64,
-    #[serde(default)] pub(crate) bid_size: Option<f64>,
-    #[serde(default)] pub(crate) ask_size: Option<f64>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct ExnessHistoricalTickImportRequest {
-    pub(crate) instrument: String,
-    pub(crate) source_file_sha256: String,
-    pub(crate) ticks: Vec<ExnessHistoricalTick>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct WalkForwardBacktestQuery {
-    pub(crate) symbol: Option<String>,
-    pub(crate) venue: Option<String>,
-    pub(crate) from_ts_ms: Option<i64>,
-    pub(crate) to_ts_ms: Option<i64>,
-    pub(crate) train_days: Option<u32>,
-    pub(crate) test_days: Option<u32>,
-    pub(crate) step_days: Option<u32>,
-    pub(crate) limit: Option<i64>,
-    pub(crate) initial_capital: Option<f64>,
-    pub(crate) fee_bps: Option<f64>,
-    pub(crate) slippage_bps: Option<f64>,
-    pub(crate) latency_ms: Option<i64>,
-    pub(crate) max_participation_rate: Option<f64>,
-    pub(crate) market_impact_bps: Option<f64>,
-    pub(crate) algorithm_id: Option<String>,
-    pub(crate) algorithm_version: Option<String>,
-    pub(crate) multiple_testing_trials: Option<usize>,
-    pub(crate) purge_ms: Option<i64>,
-    pub(crate) embargo_ms: Option<i64>,
-    /// Include captured live-stream events (historical_only != true) when false.
-    pub(crate) historical_only: Option<bool>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct ResearchExperimentRequest {
-    pub(crate) experiment_id: String,
-    pub(crate) experiment_fingerprint: String,
-    pub(crate) owner_uid: Option<String>,
-    pub(crate) manifest: serde_json::Value,
-    pub(crate) result: serde_json::Value,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct ResearchExperimentsQuery {
-    pub(crate) limit: Option<i64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct LedgerCorrectionRequest {
-    pub(crate) symbol: String,
-    pub(crate) venue: String,
-    pub(crate) event_id: String,
-    pub(crate) expected_source_hash: String,
-    pub(crate) corrected_event: MarketEvent,
-    pub(crate) reason: String,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct LedgerCorrectionQuery {
-    pub(crate) symbol: Option<String>,
-    pub(crate) status: Option<String>,
-    pub(crate) limit: Option<i64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct LedgerBackfillQuery {
-    pub(crate) symbol: Option<String>,
-    pub(crate) after_ts_ms: Option<i64>,
-    pub(crate) after_event_id: Option<String>,
-    pub(crate) after_venue: Option<String>,
-    pub(crate) batch_size: Option<i64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct LedgerIntegrityQuery {
-    pub(crate) symbol: Option<String>,
-    pub(crate) limit: Option<i64>,
-}
 
 #[derive(Deserialize)]
 pub(crate) struct NewsQuery { pub(crate) category: Option<String> }
