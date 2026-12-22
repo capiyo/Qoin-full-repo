@@ -1105,18 +1105,13 @@ fn decision_from_boundary(
             });
             // Backtest owns an isolated learner. Mature only after the historical
             // stream has advanced beyond the sample horizon and an actual price exists.
-            let label_price = event.price.or_else(|| {
-                rolling_state.last_price.filter(|price| {
-                    price.is_finite() && *price > 0.0
-                        && rolling_state.last_price_ts_ms.is_some_and(|timestamp| {
-                            timestamp <= event.ts_ms
-                                && event.ts_ms.saturating_sub(timestamp) <= 30_000
-                        })
-                })
-            });
-            if let Some(label_price) = label_price {
+            let label_observation = crate::adaptive_mechanics::causal_forward_price_observation(
+                event.price, event.ts_ms,
+                rolling_state.last_price, rolling_state.last_price_ts_ms, 30_000,
+            );
+            if let Some((label_price, label_available_at_ms)) = label_observation {
                 relationships
-                    .mature_directional_outcomes(schema, event.ts_ms, label_price)
+                    .mature_directional_outcomes(schema, label_available_at_ms, label_price)
                     .map_err(|error| {
                         format!("adaptive backtest directional label failed: {error}")
                     })?;
