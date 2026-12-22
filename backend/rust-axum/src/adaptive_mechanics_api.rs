@@ -150,6 +150,18 @@ pub(super) struct ObserveAdaptiveWindowRequest {
     pub snapshot: AdaptiveWindowSnapshot,
     #[serde(default)]
     pub config: Option<AdaptiveMechanicsConfig>,
+    /// Causal instrument price observed at snapshot.event_time_cutoff_ms.
+    #[serde(default)]
+    pub reference_price: Option<f64>,
+    /// Optional edge identity supplied by the lifecycle pipeline.
+    #[serde(default)]
+    pub edge_id: Option<String>,
+    /// Optional explicit label horizon; otherwise use the learned decision horizon.
+    #[serde(default)]
+    pub outcome_horizon_ms: Option<i64>,
+    /// Actual price observed at snapshot.event_time_cutoff_ms for maturing prior labels.
+    #[serde(default)]
+    pub observed_price: Option<f64>,
 }
 
 /// Evaluate using relationships from earlier windows, then learn from the
@@ -431,6 +443,18 @@ pub(super) async fn observe(
         )
     };
 
+    // Mature prior decisions only against a price explicitly observed at this
+    // window's event-time boundary. Never infer a label from a later database read.
+    let matured_directional_outcomes = if let Some(observed_price) = request.observed_price {
+        relationships.mature_directional_outcomes(
+            &schema,
+            request.snapshot.event_time_cutoff_ms,
+            observed_price,
+        ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
+    } else {
+        0
+    };
+
     let config = request.config.unwrap_or_default();
     let decision = evaluate_adaptive_snapshot(
         &schema,
@@ -439,8 +463,35 @@ pub(super) async fn observe(
         &config,
     ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
 
-    // Empty schemas and windows with no valid observations are persisted as
-    // neutral checkpoints, but never advance the relationship learner.
+    // Queue the exact vector that produced this decision. It remains pending
+    // until a later event supplies a price at or beyond the label horizon.
+    let queued_directional_outcome = if decision.evidence_readiness.ready
+        && request.reference_price.is_some()
+        && request.snapshot.spread_bps.is_some()
+        && request.snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
+    {
+        let horizon_ms = request.outcome_horizon_ms.unwrap_or_else(|| {
+            crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS.saturating_mul(
+                decision.temporal.decision_horizon_windows.clamp(1, 288) as i64,
+            )
+        });
+        let edge_id = request.edge_id.as_deref().filter(|value| !value.trim().is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("adaptive:{}:{}", schema.schema_fingerprint, request.snapshot.event_time_cutoff_ms));
+        relationships.record_directional_decision(
+            &schema,
+            &request.snapshot,
+            &decision,
+            &edge_id,
+            request.reference_price.unwrap_or_default(),
+            horizon_ms,
+        ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        true
+    } else {
+        false
+    };
+
+    // Decision first, observation second: a window can never train its own signal.
     if request.snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
         relationships.observe_window(&schema, &request.snapshot)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
@@ -601,6 +652,11 @@ pub(super) async fn observe(
         "decision": decision_value,
         "learner": {
             "observations_after_update": relationships.observations,
+            "directional_outcomes_matured": matured_directional_outcomes,
+            "directional_outcomes_pending": relationships.pending_directional_outcomes.len(),
+            "directional_outcome_queued": queued_directional_outcome,
+            "directional_weights": relationships.directional_weights,
+            "directional_weight_observations": relationships.directional_weight_observations,
             "variable_count": schema.variables.len(),
             "schema_fingerprint": schema.schema_fingerprint,
             "last_window_end_ms": relationships.last_window_end_ms,
