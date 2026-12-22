@@ -398,6 +398,68 @@ pub(crate) struct BinanceUsdMStatePacedBacktestRequest {
     pub market_impact_bps: Option<f64>,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct BinanceUsdMExecutionLimits {
+    tick_size: rust_decimal::Decimal,
+    quantity_step: rust_decimal::Decimal,
+    minimum_quantity: rust_decimal::Decimal,
+    minimum_notional: Option<rust_decimal::Decimal>,
+}
+
+async fn fetch_usdm_execution_limits(symbol: &str) -> Result<BinanceUsdMExecutionLimits, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build().map_err(|_| "could not initialize Binance USD-M instrument metadata client")?;
+    let response = client.get("https://fapi.binance.com/fapi/v1/exchangeInfo")
+        .query(&[("symbol", symbol)])
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send().await.map_err(|error| format!("Binance USD-M execution metadata request failed: {error}"))?;
+    let status = response.status();
+    let bytes = response.bytes().await
+        .map_err(|error| format!("Binance USD-M execution metadata response failed: {error}"))?;
+    if bytes.len() > 12_000_000 {
+        return Err("Binance USD-M execution metadata exceeded the 12 MiB response limit".into());
+    }
+    if !status.is_success() {
+        return Err(format!("Binance USD-M execution metadata returned HTTP {}", status.as_u16()));
+    }
+    let payload: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "Binance USD-M execution metadata was not valid JSON")?;
+    let row = payload.get("symbols").and_then(serde_json::Value::as_array)
+        .and_then(|rows| rows.iter().find(|row| row.get("symbol").and_then(serde_json::Value::as_str) == Some(symbol)))
+        .ok_or_else(|| format!("Binance USD-M execution metadata omitted {symbol}"))?;
+    if row.get("status").and_then(serde_json::Value::as_str) != Some("TRADING")
+        || row.get("contractType").and_then(serde_json::Value::as_str) != Some("PERPETUAL") {
+        return Err("Binance USD-M execution metadata does not describe an active perpetual contract".into());
+    }
+    let filters = row.get("filters").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "Binance USD-M execution metadata omitted filters".to_owned())?;
+    let parse_filter = |kind: &str, field: &str| -> Result<rust_decimal::Decimal, String> {
+        let value = filters.iter()
+            .find(|filter| filter.get("filterType").and_then(serde_json::Value::as_str) == Some(kind))
+            .and_then(|filter| filter.get(field))
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| format!("Binance USD-M {kind} omitted {field}"))?;
+        value.parse::<rust_decimal::Decimal>()
+            .map_err(|_| format!("Binance USD-M {kind}.{field} is invalid"))
+    };
+    let tick_size = parse_filter("PRICE_FILTER", "tickSize")?;
+    let quantity_step = parse_filter("LOT_SIZE", "stepSize")?;
+    let minimum_quantity = parse_filter("LOT_SIZE", "minQty")?;
+    let minimum_notional = filters.iter()
+        .find(|filter| filter.get("filterType").and_then(serde_json::Value::as_str) == Some("MIN_NOTIONAL"))
+        .and_then(|filter| filter.get("notional").or_else(|| filter.get("minNotional")))
+        .and_then(serde_json::Value::as_str)
+        .and_then(|value| value.parse::<rust_decimal::Decimal>().ok())
+        .filter(|value| *value > rust_decimal::Decimal::ZERO);
+    if tick_size <= rust_decimal::Decimal::ZERO || quantity_step <= rust_decimal::Decimal::ZERO
+        || minimum_quantity <= rust_decimal::Decimal::ZERO {
+        return Err("Binance USD-M execution increments and minimum quantity must be positive".into());
+    }
+    Ok(BinanceUsdMExecutionLimits { tick_size, quantity_step, minimum_quantity, minimum_notional })
+}
+
 pub(crate) async fn run_binance_usdm_state_paced_backtest(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -507,6 +569,16 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
             "error":"Binance USD-M Decimal execution requires quote-settled contracts; no unobserved FX conversion is inferred"
         })));
     }
+    let execution_limits = match fetch_usdm_execution_limits(&symbol).await {
+        Ok(limits) => limits,
+        Err(error) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":error}))),
+    };
+    if execution_limits.tick_size != canonical.tick_size
+        || execution_limits.quantity_step != canonical.quantity_step {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"Binance USD-M trading increments changed since the canonical instrument snapshot; refresh the instrument catalogue before backtesting"
+        })));
+    }
     let instrument_spec = crate::broker_contract::InstrumentSpec {
         instrument_id: canonical.instrument_id.clone(), broker_id: "binance_usdm".into(),
         venue_id: canonical.venue_id.clone(), broker_symbol: canonical.native_symbol.clone(),
@@ -515,8 +587,8 @@ pub(crate) async fn run_binance_usdm_state_paced_backtest(
         settlement_currency: canonical.settlement_currency.clone(),
         quantity_unit: crate::broker_contract::QuantityUnit::BaseUnits,
         contract_multiplier: canonical.contract_multiplier, tick_size: canonical.tick_size,
-        quantity_step: canonical.quantity_step, minimum_quantity: canonical.quantity_step,
-        minimum_notional: None, price_currency_to_account_rate: rust_decimal::Decimal::ONE,
+        quantity_step: canonical.quantity_step, minimum_quantity: execution_limits.minimum_quantity,
+        minimum_notional: execution_limits.minimum_notional, price_currency_to_account_rate: rust_decimal::Decimal::ONE,
         conversion_rate_observed_at_ms: request.to_ms,
         derivative_definition: Some(canonical.clone()),
     };
