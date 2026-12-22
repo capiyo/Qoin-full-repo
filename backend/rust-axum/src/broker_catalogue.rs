@@ -153,9 +153,14 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
             let Some(id) = item.get("id").and_then(Value::as_str).map(str::to_owned) else { continue; };
             let registered = configured_set.contains(&id.to_ascii_lowercase());
             item["adapter_registered"] = json!(registered);
-            if registered {
-                item["execution_status"] = json!("execution_adapter_registered");
-            }
+            // Registration proves only that a runtime adapter can be resolved.
+            // It does not certify account-scoped execution, native protection,
+            // idempotency, fills, cancellation or reconciliation. Preserve the
+            // provider's declared capability status and expose registration as
+            // a separate dimension so clients cannot mistake it for readiness.
+            item["runtime_adapter_status"] = json!(
+                if registered { "registered_unverified" } else { "not_registered" }
+            );
         }
     }
     let release_approved = std::env::var("QOIN_LIVE_EXECUTION_APPROVED")
@@ -177,6 +182,20 @@ pub async fn get_brokers(State(state): State<AppState>) -> impl IntoResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn runtime_registration_is_not_execution_conformance() {
+        let mut item = serde_json::json!({
+            "execution_status":"session_v3_adapter_available_execution_pending",
+            "execution_ready":false,
+            "adapter_registered":false
+        });
+        item["adapter_registered"] = serde_json::json!(true);
+        item["runtime_adapter_status"] = serde_json::json!("registered_unverified");
+        assert_eq!(item["execution_status"], "session_v3_adapter_available_execution_pending");
+        assert_eq!(item["execution_ready"], false);
+        assert_eq!(item["runtime_adapter_status"], "registered_unverified");
+    }
+
     #[test]
     fn directory_exposes_multi_market_scope_without_false_readiness() {
         let value = catalogue();
