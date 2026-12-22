@@ -3686,6 +3686,14 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
 /// Append the immutable V2 observation and temporal-relation records associated
 /// with an event. The bounded neighbour query is supported by the raw-event
 /// symbol/time index; deterministic record IDs make this safe to retry.
+fn require_single_edge_outcome_match(matched_count: u64) -> Result<(), &'static str> {
+    if matched_count == 1 {
+        Ok(())
+    } else {
+        Err("completed edge outcome must update exactly one persisted edge observation")
+    }
+}
+
 #[allow(dead_code)] // Step 6 causal edge-label persistence hook; wire only after label availability timestamps are enforced.
 pub(crate) async fn persist_set_ledger_records(
     events: &Collection<Document>,
@@ -4930,14 +4938,32 @@ pub(crate) async fn ingest(
                                                                                 outcome_fields.insert("invalidated_at_ms", event.ts_ms);
                                                                                 outcome_fields.insert("decay_progression", 1.0_f64);
                                                                             }
-                                                                            if let Err(error) = edge_observations.update_one(
+                                                                            match edge_observations.update_one(
                                                                                 doc! { "edge_id": &previous.edge_id, "event_time_ms": previous.last_event_time_ms },
                                                                                 doc! { "$set": outcome_fields },
                                                                                 None,
                                                                             ).await {
-                                                                                tracing::error!(error=%error, edge_id=%previous.edge_id,
-                                                                                    "completed edge outcome persistence failed");
-                                                                                market_mechanics_action = Some("WAIT".to_owned());
+                                                                                Ok(result) if require_single_edge_outcome_match(result.matched_count).is_ok() => {}
+                                                                                Ok(result) => {
+                                                                                    tracing::error!(matched_count=result.matched_count, edge_id=%previous.edge_id,
+                                                                                        "completed edge outcome persistence did not match exactly one observation");
+                                                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                        "error":"completed edge outcome persistence was not confirmed",
+                                                                                        "event_persisted":false,
+                                                                                        "decision_generated":false,
+                                                                                        "retryable":true
+                                                                                    })));
+                                                                                }
+                                                                                Err(error) => {
+                                                                                    tracing::error!(error=%error, edge_id=%previous.edge_id,
+                                                                                        "completed edge outcome persistence failed");
+                                                                                    return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                                                                        "error":"completed edge outcome persistence was not confirmed",
+                                                                                        "event_persisted":false,
+                                                                                        "decision_generated":false,
+                                                                                        "retryable":true
+                                                                                    })));
+                                                                                }
                                                                             }
                                                                         }
                                                                         let mut write_filter = state_filter.clone();
@@ -8404,6 +8430,13 @@ mod vector_ingestion_tests {
             open_interest: None,
             liquidation_side: None,
         }
+    }
+
+    #[test]
+    fn edge_outcome_checkpoint_requires_exactly_one_persisted_observation() {
+        assert!(require_single_edge_outcome_match(1).is_ok());
+        assert!(require_single_edge_outcome_match(0).is_err());
+        assert!(require_single_edge_outcome_match(2).is_err());
     }
 
     #[test]
