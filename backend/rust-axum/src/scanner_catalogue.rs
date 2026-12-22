@@ -435,6 +435,7 @@ async fn reconcile_provider_generation(db:&Database, provider:&str, source:&str,
 /// contract terms are retained; options are not flattened into spot symbols.
 async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<usize,String>{
     let url="https://eapi.binance.com/eapi/v1/exchangeInfo";
+    let provider="binance_options";
     let gate_owner=acquire_shared_provider_gate(db,provider,5_000).await?;
     let payload_result=async {
         let response=client.get(url).timeout(Duration::from_secs(20)).send().await.map_err(|e|e.to_string())?;
@@ -445,7 +446,7 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
     let payload=payload_result?;
     let symbols=payload.get("optionSymbols").and_then(|v|v.as_array()).ok_or_else(||"Binance options response missing optionSymbols".to_owned())?;
     if symbols.is_empty(){return Err("Binance options catalogue returned zero symbols; refusing destructive reconciliation".to_owned());}
-    let now=chrono::Utc::now().timestamp_millis();let source="binance_eapi_exchange_info";let provider="binance_options";let mut count=0usize;
+    let now=chrono::Utc::now().timestamp_millis();let source="binance_eapi_exchange_info";let mut count=0usize;
     for item in symbols {
         let Some(symbol)=item.get("symbol").and_then(|v|v.as_str()).filter(|v|!v.is_empty()) else {continue;};
         let underlying=item.get("underlying").and_then(|v|v.as_str()).unwrap_or_default();
