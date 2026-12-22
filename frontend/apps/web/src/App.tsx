@@ -14,7 +14,7 @@ import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
-import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type QoinHistoricalBacktestProvider } from "./backtest/providers";
+import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type HistoricalBacktestTimeframe, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
 import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences } from "@qoin/core";
@@ -447,6 +447,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [historicalProvidersLoading,setHistoricalProvidersLoading]=useState(true);
   const [historicalProvidersError,setHistoricalProvidersError]=useState("");
   const selectedHistoricalProvider=historicalProviders.find(item=>item.id===sourceProvider);
+  const selectedBacktestAdapter=resolveHistoricalBacktestAdapter(sourceProvider);
   useEffect(()=>{let active=true;setHistoricalProvidersLoading(true);getQoinHistoricalBacktestProviders().then(value=>{if(!active)return;setHistoricalProviders(value.providers||[]);setHistoricalProvidersError("");}).catch(error=>{if(active){setHistoricalProviders([]);setHistoricalProvidersError(error instanceof Error?error.message:"Historical provider catalogue unavailable.");}}).finally(()=>{if(active)setHistoricalProvidersLoading(false);});return()=>{active=false;};},[]);
   const [brokerAccounts,setBrokerAccounts]=useState<QoinBrokerAccount[]>([]);
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
@@ -454,7 +455,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [backtestDataAccountKeys,setBacktestDataAccountKeys]=useState<string[]>([]);
   const [windowMinutes,setWindowMinutes]=useState(5);
   const [durationMinutes,setDurationMinutes]=useState(60);
-  const [exnessTimeframe,setExnessTimeframe]=useState<"M1"|"M5"|"M15"|"M30"|"H1"|"H4"|"D1">("M1");
+  const [timeframe,setTimeframe]=useState<HistoricalBacktestTimeframe>("M1");
   const [walkTrainDays,setWalkTrainDays]=useState(14);
   const [walkEvaluateDays,setWalkEvaluateDays]=useState(7);
   const [walkStepDays,setWalkStepDays]=useState(7);
@@ -491,11 +492,25 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const sessionElapsedMs=session?Math.max(0,Math.min(session.duration_ms,sessionClockNow-session.started_at_ms)):0;
   const sessionRemainingMs=session?Math.max(0,session.duration_ms-sessionElapsedMs):0;
   const formatSessionTime=(value:number)=>{const seconds=Math.floor(value/1000);return `${Math.floor(seconds/60)}m ${String(seconds%60).padStart(2,"0")}s`;};
-  const exnessIntervalMinutes=({M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440} as const)[exnessTimeframe];
-  const exnessMinimumWindow=exnessIntervalMinutes*30;
-  const decisionWindowOptions=sourceProvider.includes("exness")?[exnessMinimumWindow,exnessMinimumWindow*2,exnessMinimumWindow*4,exnessMinimumWindow*8].filter(value=>value<=43200):[1,5,15,30,60,120,240,480,1440];
-  useEffect(()=>{setWindowMinutes(sourceProvider.includes("exness")?exnessMinimumWindow:5);},[sourceProvider,exnessMinimumWindow]);
-  useEffect(()=>{const exnessDays=sourceProvider.includes("exness")?Math.max(30,Math.ceil((exnessMinimumWindow*8+60)/1440)):30;const days=sourceProvider.includes("binance")?1:exnessDays;setFrom(localDateTimeValue(new Date(Date.now()-days*24*60*60_000)));setTo(localDateTimeValue(new Date(Date.now()-5*60_000)));},[sourceProvider,exnessMinimumWindow]);
+  const minimumProviderWindow=selectedBacktestAdapter?.minimumWindowMinutes?.(timeframe)??selectedBacktestAdapter?.defaultWindowMinutes??5;
+  const decisionWindowOptions=selectedBacktestAdapter?.minimumWindowMinutes
+    ? [minimumProviderWindow,minimumProviderWindow*2,minimumProviderWindow*4,minimumProviderWindow*8].filter(value=>value<=43200)
+    : [1,5,15,30,60,120,240,480,1440];
+  useEffect(()=>{
+    const adapter=resolveHistoricalBacktestAdapter(sourceProvider);
+    const nextTimeframe=adapter?.defaultTimeframe??"M1";
+    setTimeframe(nextTimeframe);
+    setWindowMinutes(adapter?.minimumWindowMinutes?.(nextTimeframe)??adapter?.defaultWindowMinutes??5);
+  },[sourceProvider]);
+  useEffect(()=>{
+    const minimum=selectedBacktestAdapter?.minimumWindowMinutes?.(timeframe);
+    if(minimum)setWindowMinutes(minimum);
+  },[timeframe,sourceProvider]);
+  useEffect(()=>{
+    const days=selectedBacktestAdapter?.defaultRangeDays??30;
+    setFrom(localDateTimeValue(new Date(Date.now()-days*24*60*60_000)));
+    setTo(localDateTimeValue(new Date(Date.now()-5*60_000)));
+  },[sourceProvider]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{
     if(!qoinUser){setBacktestDataAccountKeys([]);return;}
@@ -527,7 +542,9 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     if(!sourceProvider.trim()){
       setStatus("A supported provider identifier is required for on-demand historical streaming.");return;
     }
-    const selectedBacktestInstrument=symbol.trim().replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
+    const providerSuffix="_"+sourceProvider.trim().toUpperCase();
+    const selectedBacktestInstrument=symbol.trim().toUpperCase().endsWith(providerSuffix)
+      ? symbol.trim().slice(0,-providerSuffix.length) : symbol.trim();
     if(!selectedBacktestInstrument){
       setStatus("Select one instrument from the market list before starting a backtest. No all-market or all-instrument run is allowed.");return;
     }
@@ -564,7 +581,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       const input:HistoricalBacktestInput={
         providerId:sourceProvider,assetClass:normalizedAssetClass,instrument:selectedBacktestInstrument,
         accountId:linkedAccount?.account_id,fromMs:start,toMs:end,
-        maxEvents:selectedHistoricalProvider?.max_events ?? 0,windowMinutes,exnessTimeframe,
+        maxEvents:selectedHistoricalProvider?.max_events ?? 0,windowMinutes,timeframe,
       };
       const sessionRequest=adapter.sessionRequest(input);
       const startedSession=await startQoinBacktestSession(sessionRequest.provider,sessionRequest.request,durationMinutes);
@@ -594,7 +611,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       &&backtestDataAccountKeys.includes(account.broker_id+":"+account.account_id)):undefined;
     if(selectedHistoricalProvider.requires_account&&!linkedAccount){setWalkForwardError("Select an active linked provider account first.");return}
     const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
-    const input:HistoricalBacktestInput={providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,accountId:linkedAccount?.account_id,fromMs:start,toMs:end,maxEvents:selectedHistoricalProvider.max_events??0,windowMinutes,exnessTimeframe};
+    const input:HistoricalBacktestInput={providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,accountId:linkedAccount?.account_id,fromMs:start,toMs:end,maxEvents:selectedHistoricalProvider.max_events??0,windowMinutes,timeframe};
     const sessionRequest=adapter.sessionRequest(input);
     const walkConfig=buildWalkForwardConfig({
       start,end,trainDays:walkTrainDays,evaluateDays:walkEvaluateDays,stepDays:walkStepDays,
@@ -640,7 +657,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
     const thresholds=parseFeeSensitivityValues(feeSweepValues);
     if(!thresholds){setStatus("Enter 1–256 comma-separated fee values between 0 and 1000 basis points.");return;}
     const instrument=symbol.replace(/_(?:EXNESS|HFM|XM|FXPESA|FXTM|PEPPERSTONE|IC_MARKETS|WINDSOR|INGOT_KE|ADMIRALS|FP_MARKETS|AVA_TRADE_KENYA|BINANCE(?:_(?:SPOT|USDM))?|PERP|FUTURE)$/i,"");
-    const input:HistoricalBacktestInput={providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,accountId:linkedAccount?.account_id,fromMs:start,toMs:end,maxEvents:selectedHistoricalProvider.max_events??0,windowMinutes,exnessTimeframe};
+    const input:HistoricalBacktestInput={providerId:sourceProvider,assetClass:normalizedAssetClass,instrument,accountId:linkedAccount?.account_id,fromMs:start,toMs:end,maxEvents:selectedHistoricalProvider.max_events??0,windowMinutes,timeframe};
     const providerRequest=adapter.sessionRequest(input);
     const holdoutStart=end-walkHoldoutDays*24*60*60_000;
     if(holdoutStart<=start){setStatus("Hold-out days must leave a non-empty in-sample range.");return;}
@@ -682,7 +699,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       <label>End <input type="datetime-local" value={to} onChange={event=>setTo(event.target.value)}/></label>
       <label>Broker / historical data source
         <select value={sourceProvider} disabled={historicalProvidersLoading||Boolean(historicalProvidersError)} onChange={event=>{setSourceProvider(event.target.value);setAccountId("");setResult(null);setStatus("");}}>
-          {historicalProviders.filter(item=>item.historical&&resolveHistoricalBacktestAdapter(item.id)).map(item=><option key={item.id} value={item.id} disabled={!historicalProviderSupportsAssetClass(item,assetClass,contractType)||(item.requires_account&&!brokerAccounts.some(account=>account.broker_id===item.id&&account.status==="active"))}>{item.name}</option>)}
+          {historicalProviders.filter(item=>item.historical&&resolveHistoricalBacktestAdapter(item.id)).map(item=><option key={item.id} value={item.id} disabled={!historicalProviderSupportsAssetClass(item,assetClass,contractType)||(item.requires_account&&!backtestDataAccountKeys.some(key=>key.startsWith(item.id+":")))}>{item.name}</option>)}
 
       </select></label>
       {selectedHistoricalProvider?.requires_account?<label>Backtest data account <select value={accountId} onChange={event=>setAccountId(event.target.value)}><option value="">Choose selected backtest account</option>{brokerAccounts.filter(account=>account.broker_id===sourceProvider&&account.status==="active"
@@ -694,7 +711,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       {historicalProvidersError?<p role="alert">Historical provider discovery failed: {historicalProvidersError}. No hardcoded provider fallback is used.</p>:null}
        <p className="disclaimer">Live-parity gate: all seven market-profile variables and valid spread evidence must be observed. Missing sources stay unavailable and force WAIT; the backtest does not infer or zero-fill them.</p>
       {sourceProvider==="binance_usdm"?<p className="disclaimer">USD-M market data is streamed from Binance Futures. Backtests use an explicitly conservative 1x Decimal margin profile; account-specific leverage tiers are not inferred from public history.</p>:null}
-      {sourceProvider==="exness"?<label>Exness candle interval <select value={exnessTimeframe} onChange={event=>setExnessTimeframe(event.target.value as typeof exnessTimeframe)}>{(["M1","M5","M15","M30","H1","H4","D1"] as const).map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
+      {selectedBacktestAdapter?.timeframeOptions?.length?<label>Provider candle interval <select value={timeframe} onChange={event=>setTimeframe(event.target.value as HistoricalBacktestTimeframe)}>{selectedBacktestAdapter.timeframeOptions.map(value=><option key={value} value={value}>{value}</option>)}</select></label>:null}
       <label>Backtest duration (minutes) <input type="number" inputMode="numeric" min={1} max={720} step={1} required value={durationMinutes} onChange={event=>setDurationMinutes(Math.max(0,Math.min(720,Math.trunc(Number(event.target.value)||0))))} disabled={busy} aria-describedby="backtest-duration-help"/><small id="backtest-duration-help">Choose any whole number from 1 to 720 minutes (12 hours).</small></label>
       <label>Decision window (minutes) <select value={windowMinutes} onChange={event=>setWindowMinutes(Number(event.target.value))}>{decisionWindowOptions.map(value=><option key={value} value={value}>{value} min</option>)}</select></label>
       <BacktestWalkForwardControls

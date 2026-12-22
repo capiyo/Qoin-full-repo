@@ -32,4 +32,4 @@ export function historicalProviderSupportsAssetClass(provider: QoinHistoricalBac
   return Boolean(normalized && supported && (!adapter?.supportsSelection || adapter.supportsSelection(normalized, assetClass, contractType)));
 }
 
-export type { HistoricalBacktestAdapter, HistoricalBacktestAssetClass, HistoricalBacktestInput, HistoricalBacktestOutput, QoinHistoricalBacktestProvider } from "./types";
+export type { HistoricalBacktestAdapter, HistoricalBacktestAssetClass, HistoricalBacktestInput, HistoricalBacktestOutput, HistoricalBacktestTimeframe, QoinHistoricalBacktestProvider } from "./types";

@@ -7,6 +7,8 @@ import type { HistoricalBacktestAdapter } from "./types";
  * asset from Binance exchange metadata; this adapter never guesses either.
  */
 export const binanceCoinMHistoricalBacktestAdapter: HistoricalBacktestAdapter = {
+  defaultRangeDays: 1,
+  defaultWindowMinutes: 5,
   supportsSelection: (assetClass, rawAssetClass, contractType) =>
     assetClass === "derivatives" && contractType?.toUpperCase() === "PERPETUAL" &&
     !/indices|commodit|stock|equity|forex|foreign exchange|^fx$/i.test(rawAssetClass),

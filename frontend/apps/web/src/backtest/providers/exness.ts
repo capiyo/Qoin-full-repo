@@ -1,5 +1,5 @@
 import { runQoinProviderStatePacedBacktest } from "@qoin/core";
-import type { HistoricalBacktestAdapter } from "./types";
+import type { HistoricalBacktestAdapter, HistoricalBacktestTimeframe } from "./types";
 
 export const exnessHistoricalBacktestAdapter: HistoricalBacktestAdapter = {
   run: input => runQoinProviderStatePacedBacktest("exness", {
