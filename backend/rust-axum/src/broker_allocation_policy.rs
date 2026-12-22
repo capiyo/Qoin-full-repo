@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+#[cfg(test)]
 use crate::broker_allocation::{
     allocate_equal_notional, AllocationTarget, EqualAllocation,
     MAX_FANOUT_ACCOUNTS,
