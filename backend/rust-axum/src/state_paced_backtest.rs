@@ -1245,14 +1245,21 @@ fn decision_from_boundary(
             });
             if decision.evidence_readiness.ready
                 && snapshot.spread_bps.is_some()
-                && snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
+                && snapshot
+                    .spread_age_ms
+                    .is_some_and(|age| (0..=30_000).contains(&age))
             {
                 if let Some(reference_price) = reference_price {
-                    let label_horizon_ms = ADAPTIVE_WINDOW_DURATION_MS
-                        .saturating_mul(decision.temporal.decision_horizon_windows.clamp(1, 288) as i64);
+                    let label_horizon_ms = ADAPTIVE_WINDOW_DURATION_MS.saturating_mul(
+                        decision.temporal.decision_horizon_windows.clamp(1, 288) as i64,
+                    );
                     relationships
                         .record_directional_decision(
-                            schema, &snapshot, &decision, reference_price, label_horizon_ms,
+                            schema,
+                            &snapshot,
+                            &decision,
+                            reference_price,
+                            label_horizon_ms,
                         )
                         .map_err(|error| {
                             format!("adaptive backtest decision sample failed: {error}")
@@ -2962,7 +2969,9 @@ mod tests {
         );
         assert!(
             result.run.aggregate_metrics["adaptive_engine"]["directional_outcomes_matured"]
-                .as_u64().unwrap_or_default() > 0,
+                .as_u64()
+                .unwrap_or_default()
+                > 0,
             "provider-backed backtest should mature forward-return labels after readiness",
         );
         assert_eq!(
