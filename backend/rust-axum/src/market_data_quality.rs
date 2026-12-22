@@ -20,6 +20,7 @@ impl DatasetDigest {
     }
     pub fn finish(self)->String {format!("sha256:{}",hex::encode(self.0.finalize()))}
 }
+#[cfg(test)]
 pub fn quality_status(events:i64,invalid:i64,gaps:i64)->&'static str {
     if events==0 {"empty"} else if invalid>0||gaps>0 {"degraded"} else {"observed_clean"}
 }
