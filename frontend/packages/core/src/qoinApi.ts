@@ -641,6 +641,25 @@ async function authenticatedQoinRequest<T>(path: string, init?: RequestInit): Pr
   return request<T>(path, init, true);
 }
 
+export type QoinDiscoveredBrokerAccount = {
+  broker_id: string;
+  account_id: string;
+  display_name: string | null;
+  account_currency: string | null;
+  environment: string;
+  verification_required: true;
+};
+export type QoinBrokerAccountDiscovery = {
+  items: QoinDiscoveredBrokerAccount[];
+  unsupported: Array<{ broker_id: string; reason: string }>;
+  failed: Array<{ broker_id: string; reason: string }>;
+  message: string;
+};
+/** Inventories only this owner's existing linked accounts; it never creates or verifies an account. */
+export function discoverQoinBrokerAccounts(): Promise<QoinBrokerAccountDiscovery> {
+  return authenticatedQoinRequest("/api/v1/broker-accounts/discover");
+}
+
 /** Lists only broker accounts explicitly mapped to the signed-in Qoin account. */
 export function getQoinBrokerAccounts(): Promise<{ items: QoinBrokerAccount[] }> {
   return authenticatedQoinRequest("/api/v1/broker-accounts");
