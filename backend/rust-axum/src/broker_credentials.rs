@@ -103,9 +103,9 @@ pub(crate) fn public_key_pem() -> Result<String, String> {
         .map_err(|_| "credential encryption public key could not be prepared".into())
 }
 
-pub(crate) fn decrypt_exness_credentials(
+pub(crate) fn decrypt_provider_credentials(
     envelope: &SealedCredentialEnvelope,
-) -> Result<ExnessUserCredentials, String> {
+) -> Result<UserBrokerCredentials, String> {
     if envelope.version != 1 || envelope.wrapped_key.len() > 2048
         || envelope.nonce.len() > 64 || envelope.ciphertext.len() > 32_768 {
         return Err("encrypted credential envelope is invalid or too large".into());
@@ -137,6 +137,14 @@ pub(crate) fn decrypt_exness_credentials(
         .map_err(|_| "broker credential payload is invalid".to_string());
     plaintext.zeroize();
     decoded
+}
+
+
+/// Backward-compatible name retained for existing Exness-specific callers.
+pub(crate) fn decrypt_exness_credentials(
+    envelope: &SealedCredentialEnvelope,
+) -> Result<ExnessUserCredentials, String> {
+    decrypt_provider_credentials(envelope)
 }
 
 
@@ -200,7 +208,7 @@ pub(crate) async fn load_user_credentials(
     let envelope = mongodb::bson::from_document::<SealedCredentialEnvelope>(envelope_document)
         .map_err(|_| "stored broker credential envelope is invalid".to_string())?;
     validate_envelope_shape(&envelope)?;
-    decrypt_exness_credentials(&envelope)
+    decrypt_provider_credentials(&envelope)
 }
 
 pub(crate) fn validate_provider_payload(
