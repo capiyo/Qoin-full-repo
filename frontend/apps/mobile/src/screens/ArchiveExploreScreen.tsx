@@ -572,6 +572,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       setScannerSyncStatus("connected");
       setScannerLastSyncAtMs(Date.now());
     } catch (error) {
+      setScannerSyncStatus("offline");
       Alert.alert("Scanner unavailable", error instanceof Error ? error.message : "Scanner control could not be saved.");
     } finally {
       setScannerBusy(false);
@@ -591,6 +592,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       return;
     }
     let active = true;
+    setScannerSyncStatus("syncing");
     const refresh = async () => {
       try {
         const snapshot = await getQoinScannerState();
