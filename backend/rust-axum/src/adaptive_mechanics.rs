@@ -302,13 +302,17 @@ pub fn discover_adaptive_schema(
     {
         return Err(AdaptiveMechanicsError::InvalidInstrumentMetadata);
     }
+    // Capability identifiers are protocol keys, not display labels. Normalize
+    // both sides before intersection so provider casing/whitespace cannot make
+    // a genuinely supported variable disappear or create duplicate dimensions.
     let supported = metadata.supported_variable_keys.iter()
-        .map(|key| key.trim().to_owned())
+        .map(|key| key.trim().to_ascii_lowercase())
         .filter(|key| !key.is_empty())
         .collect::<BTreeSet<_>>();
     let mut selected = BTreeMap::new();
     for capability in capabilities.iter().filter(|item| item.enabled) {
-        if capability.key.trim().is_empty()
+        let key = capability.key.trim().to_ascii_lowercase();
+        if key.is_empty()
             || capability.label.trim().is_empty()
             || capability.source.trim().is_empty()
             || !capability.prior_directional_weight.is_finite()
@@ -316,11 +320,11 @@ pub fn discover_adaptive_schema(
         {
             return Err(AdaptiveMechanicsError::InvalidCapability(capability.key.clone()));
         }
-        if supported.contains(capability.key.trim())
-            && selected.insert(capability.key.clone(), AdaptiveVariableDefinition {
-                key: capability.key.clone(),
-                label: capability.label.clone(),
-                source: capability.source.clone(),
+        if supported.contains(&key)
+            && selected.insert(key.clone(), AdaptiveVariableDefinition {
+                key,
+                label: capability.label.trim().to_owned(),
+                source: capability.source.trim().to_owned(),
                 prior_directional_weight: capability.prior_directional_weight,
             }).is_some()
         {
@@ -1724,6 +1728,40 @@ mod tests {
     }
 
     #[test]
+    fn capability_keys_are_normalized_and_case_collisions_are_rejected() {
+        let metadata = InstrumentFeatureMetadata {
+            instrument_id: "normalized-keys".into(),
+            venue_id: "adapter".into(),
+            market_type: "forex".into(),
+            supported_variable_keys: vec![" Order_Flow ".into(), "RATE_SPREAD".into()],
+        };
+        let capabilities = vec![
+            ProviderVariableCapability {
+                key: " order_flow ".into(), label: " Order Flow ".into(),
+                source: " ticks ".into(), prior_directional_weight: 0.4, enabled: true,
+            },
+            ProviderVariableCapability {
+                key: "rate_spread".into(), label: "Rate Spread".into(),
+                source: "macro".into(), prior_directional_weight: -0.2, enabled: true,
+            },
+        ];
+        let schema = discover_adaptive_schema(&metadata, &capabilities).unwrap();
+        assert_eq!(schema.variables.iter().map(|item| item.key.as_str()).collect::<Vec<_>>(),
+            vec!["order_flow", "rate_spread"]);
+        assert_eq!(schema.variables[0].label, "Order Flow");
+        assert_eq!(schema.variables[0].source, "ticks");
+
+        let mut duplicate = capabilities;
+        duplicate.push(ProviderVariableCapability {
+            key: "ORDER_FLOW".into(), label: "Duplicate".into(),
+            source: "other".into(), prior_directional_weight: 0.1, enabled: true,
+        });
+        assert!(matches!(
+            discover_adaptive_schema(&metadata, &duplicate),
+            Err(AdaptiveMechanicsError::InvalidCapability(_))
+        ));
+    }
+
     fn evidence_readiness_becomes_ready_from_stable_independent_relationship_evidence() {
         let (schema, _) = fixture();
         let learner = readiness_learner(&schema, 24);
