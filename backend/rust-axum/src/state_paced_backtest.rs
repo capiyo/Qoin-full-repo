@@ -957,7 +957,7 @@ pub(crate) fn adaptive_schema_for_profile(
     let provider_keys = crate::providers::adaptive_feature_keys(venue_id, market_type);
     let selected = definitions
         .iter()
-        .filter(|item| provider_keys.contains(&item.key))
+        .filter(|item| provider_keys.iter().any(|key| key == item.key))
         .collect::<Vec<_>>();
     let metadata = InstrumentFeatureMetadata {
         instrument_id: instrument_id.to_owned(),
