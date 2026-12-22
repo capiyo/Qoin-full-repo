@@ -688,19 +688,6 @@ pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Re
     }
     results
 }
-    let client = match reqwest::Client::builder().user_agent("QoinGlobalScanner/1.0").build() {
-        Ok(client) => client,
-        Err(error) => return vec![("http_client".to_owned(), Err(error.to_string()))],
-    };
-    let mut results = Vec::new();
-    for provider in ["binance_spot", "binance_usdm", "binance_coinm"] {
-        results.push((provider.to_owned(), discover_one(db, provider, &client).await));
-    }
-    results.push(("binance_options".to_owned(), discover_binance_options(db,&client).await));
-    results.push(("alpaca_stocks".to_owned(), discover_alpaca_stocks(db,&client).await));
-    results.push(("oanda_forex".to_owned(), discover_oanda_forex(db,&client).await));
-    results
-}
 
 #[cfg(test)]
 mod tests {
