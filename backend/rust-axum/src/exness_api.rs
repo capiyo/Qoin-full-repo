@@ -1504,10 +1504,102 @@ pub(crate) async fn connect_provider_credentials(
         "alpaca" => connect_alpaca_credentials(
             State(state), headers, request.sealed_credentials,
         ).await.into_response(),
+        "oanda" => connect_oanda_credentials(State(state), headers, request.sealed_credentials).await.into_response(),
+        "ig" => connect_ig_credentials(State(state), headers, request.sealed_credentials).await.into_response(),
         _ => (StatusCode::NOT_FOUND, Json(serde_json::json!({
             "error": "this provider does not publish a supported credential descriptor"
         }))).into_response(),
     }
+}
+
+
+async fn connect_oanda_credentials(
+    State(state): State<crate::models::AppState>,
+    headers: HeaderMap,
+    sealed: crate::broker_credentials::SealedCredentialEnvelope,
+) -> impl IntoResponse {
+    let owner = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(_) => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
+    };
+    if ensure_user_record(&state.users, &owner).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Qoin account is unavailable"})));
+    }
+    let payload = match crate::broker_credentials::decrypt_provider_credentials(&sealed) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"encrypted OANDA credentials could not be opened"}))),
+    };
+    if let Err(error) = crate::broker_credentials::validate_provider_payload("oanda", &payload) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error})));
+    }
+    let environment = payload.environment.trim().to_ascii_lowercase();
+    let base = match environment.as_str() {
+        "practice" => "https://api-fxpractice.oanda.com",
+        "live" => "https://api-fxtrade.oanda.com",
+        _ => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"select OANDA practice or live"}))),
+    };
+    let client = match reqwest::Client::builder().https_only(true).timeout(Duration::from_secs(12))
+        .connect_timeout(Duration::from_secs(5)).redirect(reqwest::redirect::Policy::none()).build() {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"OANDA validation client unavailable"}))),
+    };
+    let response = match client.get(format!("{}/v3/accounts", base)).bearer_auth(&payload.api_token).send().await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"OANDA account discovery failed"}))),
+    };
+    if !response.status().is_success() {
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"OANDA rejected the API token or environment"})));
+    }
+    let body: Value = match response.json().await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"OANDA returned an invalid account list"}))),
+    };
+    let accounts = body.get("accounts").and_then(Value::as_array).cloned().unwrap_or_default();
+    if accounts.is_empty() {
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"OANDA token has no accessible v20 accounts"})));
+    }
+    let fingerprint = hex::encode(Sha256::digest(payload.api_token.as_bytes()));
+    let envelope = match mongodb::bson::to_document(&sealed) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"encrypted OANDA credentials could not be serialized"}))),
+    };
+    let connections = state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let now = mongodb::bson::DateTime::now();
+    let mut linked = Vec::new();
+    for account in accounts {
+        let id = account.get("id").and_then(Value::as_str).unwrap_or_default();
+        if id.is_empty() || id.len() > 128 { continue; }
+        let prior = match state.broker_accounts.find_one(doc!{"broker_id":"oanda","account_id":id},None).await {
+            Ok(value) => value,
+            Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"OANDA account ownership lookup failed"}))),
+        };
+        if prior.as_ref().is_some_and(|row|row.get_str("owner_uid").ok().is_some_and(|uid|uid!=owner)) {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"an OANDA account is already linked to another Qoin user"})));
+        }
+        let name = account.get("alias").and_then(Value::as_str).unwrap_or("OANDA account");
+        let currency = account.get("currency").and_then(Value::as_str).unwrap_or("USD");
+        let connection = doc!{"owner_uid":&owner,"broker_id":"oanda","account_id":id,"credential_fingerprint":&fingerprint,
+            "environment":&environment,"status":"active","credential_version":1,"encryption_algorithm":"RSA-OAEP-256+A256GCM",
+            "sealed_envelope":envelope.clone(),"validated_at":now,"updated_at":now};
+        if connections.update_one(doc!{"owner_uid":&owner,"broker_id":"oanda","account_id":id},doc!{"$set":connection},
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err() {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"encrypted OANDA credentials could not be saved"})));
+        }
+        let mapping = doc!{"owner_uid":&owner,"broker_id":"oanda","account_id":id,"account_name":name,"account_type":&environment,
+            "environment":&environment,"base_currency":currency,"status":"active","trading_enabled":false,
+            "account_verified":false,"provider_account_healthy":true,"credential_connection":"owner_encrypted","updated_at":now};
+        if state.broker_accounts.update_one(doc!{"broker_id":"oanda","account_id":id},doc!{"$set":mapping},
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err() {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"OANDA account mapping could not be saved"})));
+        }
+        linked.push(serde_json::json!({"account_id":id,"account_name":name,"currency":currency}));
+    }
+    if linked.is_empty() {
+        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"OANDA returned no usable account identifiers"})));
+    }
+    (StatusCode::OK, Json(serde_json::json!({"connected":true,"broker_id":"oanda","account_id":linked[0]["account_id"],
+        "account_name":linked[0]["account_name"],"account_type":environment,"environment":environment,"accounts":linked,
+        "trading_enabled":false,"message":"OANDA token validated; accounts stored encrypted. Independent verification is required before trading."})))
 }
 
 async fn connect_alpaca_credentials(
