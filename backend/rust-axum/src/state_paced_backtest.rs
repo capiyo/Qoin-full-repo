@@ -125,9 +125,9 @@ pub(crate) fn market_profile_for_definition(
         MarketClass::Equity | MarketClass::Etf => Ok(qoin_vector_engine::MarketProfile::Stocks),
         class if class.is_derivative() => Ok(qoin_vector_engine::MarketProfile::Derivatives),
         MarketClass::CryptoSpot => Err(
-            "Crypto Spot has no live seven-variable mechanics profile; backtesting is disabled to preserve live decision parity".to_owned()
+            "Crypto Spot has no registered live adaptive mechanics profile; backtesting is disabled to preserve live decision parity".to_owned()
         ),
-        _ => Err("canonical instrument class has no live seven-variable mechanics profile".to_owned()),
+        _ => Err("canonical instrument class has no registered live adaptive mechanics profile".to_owned()),
     }
 }
 
