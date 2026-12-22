@@ -107,7 +107,11 @@ pub(crate) fn spawn_status_reconciler(state: AppState) {
                 doc! {
                     "desired_state": { "$in": ["paused", "stopped"] },
                     "status": { "$in": ["pausing", "stopping"] },
-                    "lease_expires_at_ms": { "$lte": now }
+                    "$or": [
+                        { "lease_expires_at_ms": { "$lte": now } },
+                        { "lease_expires_at_ms": { "$exists": false } },
+                        { "lease_expires_at_ms": mongodb::bson::Bson::Null }
+                    ]
                 },
                 Some(mongodb::options::FindOptions::builder().limit(200).build()),
             ).await;
@@ -124,7 +128,11 @@ pub(crate) fn spawn_status_reconciler(state: AppState) {
                                 "owner_uid": owner_uid,
                                 "generation": generation,
                                 "desired_state": desired,
-                                "lease_expires_at_ms": { "$lte": now }
+                                "$or": [
+                                    { "lease_expires_at_ms": { "$lte": now } },
+                                    { "lease_expires_at_ms": { "$exists": false } },
+                                    { "lease_expires_at_ms": mongodb::bson::Bson::Null }
+                                ]
                             },
                             doc! { "$set": {
                                 "status": final_status,
