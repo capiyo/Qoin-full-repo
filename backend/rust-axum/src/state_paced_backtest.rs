@@ -3546,3 +3546,29 @@ mod adaptive_provider_schema_tests {
         ).unwrap_err().contains("no provider-supported variables"));
     }
 }
+
+
+#[cfg(test)]
+mod provider_adaptive_schema_tests {
+    use super::adaptive_schema_for_profile;
+    use qoin_vector_engine::MarketProfile;
+
+    #[test]
+    fn public_provider_live_schemas_match_their_declared_feature_feeders() {
+        let forex=adaptive_schema_for_profile(MarketProfile::Forex,"oanda:EUR_USD","oanda","EUR_USD")
+            .expect("OANDA exposes its validated quote-derived Forex features");
+        assert_eq!(forex.variables.iter().map(|item|item.key.as_str()).collect::<Vec<_>>(),
+            vec!["liquidity_spread","realized_volatility"]);
+
+        let stocks=adaptive_schema_for_profile(MarketProfile::Stocks,"alpaca:AAPL","alpaca","AAPL")
+            .expect("Alpaca exposes its completed-bar volatility feature");
+        assert_eq!(stocks.variables.iter().map(|item|item.key.as_str()).collect::<Vec<_>>(),
+            vec!["realized_volatility"]);
+
+        let derivatives=adaptive_schema_for_profile(
+            MarketProfile::Derivatives,"binance_usdm:BTCUSDT","binance_usdm","BTCUSDT",
+        ).expect("Binance USD-M exposes trade, funding and open-interest features");
+        assert_eq!(derivatives.variables.iter().map(|item|item.key.as_str()).collect::<Vec<_>>(),
+            vec!["derivative_order_flow","funding_pressure","open_interest_change"]);
+    }
+}
