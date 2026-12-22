@@ -5,6 +5,15 @@ use mongodb::bson::{doc, DateTime};
 
 const MAX_ACCOUNT_SNAPSHOT_AGE_MS: i64 = 5_000;
 
+fn discovery_result_is_owner_linked(
+    account: &crate::broker_contract::DiscoveredBrokerAccount,
+    broker_id: &str,
+    linked_account_ids: &HashSet<String>,
+) -> bool {
+    account.validate(broker_id).is_ok()
+        && linked_account_ids.contains(&account.account_id)
+}
+
 fn snapshot_is_current_and_matches(
     broker_id: &str,
     account_id: &str,
@@ -170,6 +179,24 @@ mod tests {
     use super::snapshot_is_current_and_matches;
 
     #[test]
+    fn account_discovery_rejects_unlinked_or_cross_provider_results() {
+        use super::discovery_result_is_owner_linked;
+        use crate::broker_contract::DiscoveredBrokerAccount;
+        use std::collections::HashSet;
+        let linked = HashSet::from(["account-1".to_owned()]);
+        let valid = DiscoveredBrokerAccount {
+            broker_id:"alpaca".into(), account_id:"account-1".into(),
+            display_name:None, account_currency:Some("USD".into()), environment:"paper".into(),
+        };
+        assert!(discovery_result_is_owner_linked(&valid,"alpaca",&linked));
+        let foreign = DiscoveredBrokerAccount { broker_id:"exness".into(), ..valid.clone() };
+        assert!(!discovery_result_is_owner_linked(&foreign,"alpaca",&linked));
+        let unlinked = DiscoveredBrokerAccount { account_id:"account-2".into(), ..valid.clone() };
+        assert!(!discovery_result_is_owner_linked(&unlinked,"alpaca",&linked));
+        let invalid_environment = DiscoveredBrokerAccount { environment:String::new(), ..valid.clone() };
+        assert!(!discovery_result_is_owner_linked(&invalid_environment,"alpaca",&linked));
+    }
+
     fn account_verification_requires_a_fresh_non_future_provider_snapshot() {
         assert!(snapshot_is_current_and_matches("provider", "account", 9_999, 10_000));
         assert!(!snapshot_is_current_and_matches("provider", "account", 4_999, 10_000));
@@ -363,7 +390,7 @@ pub(crate) async fn discover(
         ).await {
             Ok(Ok(accounts)) => {
                 for account in accounts {
-                    if account.validate(&broker_id).is_err() || !linked_ids.contains(&account.account_id) {
+                    if !discovery_result_is_owner_linked(&account, &broker_id, &linked_ids) {
                         tracing::warn!(owner_uid=%owner_uid, broker_id=%broker_id,
                             account_id=%account.account_id, "provider discovery returned invalid or unlinked account; discarded");
                         continue;
