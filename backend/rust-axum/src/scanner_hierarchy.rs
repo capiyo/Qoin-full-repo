@@ -448,7 +448,12 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
             });
         }
     }
-    events.sort_by(|left,right|(left.ts_ms,&left.event_id).cmp(&(right.ts_ms,&right.event_id)));
+    events.sort_by(|left,right|{
+        let rank=|event:&crate::MarketEvent|match event.event_type.as_str(){
+            "trade"=>0_u8,"mark_price"=>1,"open_interest"=>2,"book"=>3,_=>4,
+        };
+        (left.ts_ms,rank(left),&left.event_id).cmp(&(right.ts_ms,rank(right),&right.event_id))
+    });
     let mut latest_ingested=None;
     for event in events {
         let event_id=event.event_id.clone();
