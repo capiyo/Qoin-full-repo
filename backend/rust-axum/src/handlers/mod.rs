@@ -3663,6 +3663,75 @@ pub(crate) async fn health(State(s): State<AppState>) -> impl IntoResponse {
 /// Append the immutable V2 observation and temporal-relation records associated
 /// with an event. The bounded neighbour query is supported by the raw-event
 /// symbol/time index; deterministic record IDs make this safe to retry.
+pub(crate) async fn persist_set_ledger_records(
+    events: &Collection<Document>,
+    ledger: &Collection<Document>,
+    event: &MarketEvent,
+) -> Result<usize,String> {
+    if !crate::legacy_write_guards::explicitly_enabled("QOIN_SET_RELATION_LEDGER_WRITES_ENABLED") {
+        return Err("set_relation_ledger writes are disabled by default".to_owned());
+    }
+    // Always derive from the canonical event already stored in the immutable
+    // source log. A duplicate delivery with a reused ID but altered payload must
+    // never create memberships or relation edges from caller-supplied data.
+    let canonical_document=events.find_one(doc!{
+        "venue":&event.venue,"symbol":&event.symbol,"event_id":&event.event_id
+    },None).await.map_err(|error|error.to_string())?
+        .ok_or_else(||"canonical source event is missing after ingestion".to_string())?;
+    let mut canonical_document=canonical_document;
+    canonical_document.remove("_id");
+    let canonical_event=mongodb::bson::from_document::<MarketEvent>(canonical_document)
+        .map_err(|error|error.to_string())?;
+    validate_event(&canonical_event)?;
+    let event=&canonical_event;
+    let from_ts = event.ts_ms.saturating_sub(60_000);
+    let to_ts = event.ts_ms.saturating_add(60_000);
+    // Fetch bounded nearest candidates independently on each side of the
+    // event-time pivot. A single ascending scan would bias truncation toward
+    // older events and could omit nearer future observations.
+    let before_options=FindOptions::builder()
+        .sort(doc!{"ts_ms":-1,"event_id":-1,"venue":-1})
+        .limit(5001)
+        .build();
+    let after_options=FindOptions::builder()
+        .sort(doc!{"ts_ms":1,"event_id":1,"venue":1})
+        .limit(5001)
+        .build();
+    let mut neighbours=Vec::new();
+    for (filter,options) in [
+        (doc!{"symbol":&event.symbol,"ts_ms":{"$gte":from_ts,"$lte":event.ts_ms}},before_options),
+        (doc!{"symbol":&event.symbol,"ts_ms":{"$gt":event.ts_ms,"$lte":to_ts}},after_options),
+    ] {
+        let mut cursor=events.find(filter,Some(options)).await.map_err(|error|error.to_string())?;
+        while let Some(mut document)=cursor.try_next().await.map_err(|error|error.to_string())? {
+            document.remove("_id");
+            if let Ok(candidate)=mongodb::bson::from_document::<MarketEvent>(document) {
+                if validate_event(&candidate).is_ok() { neighbours.push(candidate); }
+            }
+        }
+    }
+    let relation_scan_truncated=neighbours.len()>5000;
+    neighbours.sort_by(|left,right|left.ts_ms.abs_diff(event.ts_ms).cmp(&right.ts_ms.abs_diff(event.ts_ms))
+        .then_with(||left.ts_ms.cmp(&right.ts_ms))
+        .then_with(||left.event_id.cmp(&right.event_id))
+        .then_with(||left.venue.cmp(&right.venue)));
+    neighbours.truncate(5000);
+    let records=set_ledger::durable_records(event,&neighbours,mongodb::bson::DateTime::now())?;
+    let mut inserted=0usize;
+    for mut record in records {
+        record.insert("relation_scan_truncated",relation_scan_truncated);
+        record.insert("relation_scan_candidate_count_lower_bound",if relation_scan_truncated {5001_i64} else {neighbours.len() as i64});
+        match ledger.insert_one(record,None).await {
+            Ok(_)=>inserted+=1,
+            Err(error) if error.to_string().contains("E11000")=>{},
+            Err(error)=>return Err(error.to_string()),
+        }
+    }
+    Ok(inserted)
+}
+
+
+
 const STATE_PACED_CHECKPOINT_INTERVAL_MS: i64 = 30_000;
 
 fn state_paced_checkpoint_due(last_checkpoint_at_ms: i64, now_ms: i64) -> bool {
