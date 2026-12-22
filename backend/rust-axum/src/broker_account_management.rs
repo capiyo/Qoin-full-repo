@@ -573,6 +573,30 @@ pub(crate) async fn put_purpose_account_selection(
     }
 
     let now_ms = chrono::Utc::now().timestamp_millis();
+    if purpose == "live_trading" {
+        // Changing live account scope invalidates the active scanner generation.
+        // Stop first so an old worker cannot continue dispatching with stale scope.
+        let controls = state.database.collection::<mongodb::bson::Document>("scanner_controls");
+        if let Err(error) = controls.update_one(
+            doc!{"owner_uid":&owner_uid,"desired_state":"running"},
+            doc!{"$set":{
+                "desired_state":"stopped",
+                "status":"stop_requested",
+                "scanner_worker":"stop_requested",
+                "execution_enabled":false,
+                "execution_mode":"disabled",
+                "active_opportunities":0,
+                "updated_at_ms":now_ms,
+                "last_error":"Live trading account selection changed; restart scanner to acquire the new verified scope."
+            }},
+            None,
+        ).await {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "scanner could not be fenced before live account selection change");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"live account selection was not changed because the running scanner could not be safely stopped"
+            })));
+        }
+    }
     let selections = state.database.collection::<mongodb::bson::Document>("broker_account_purpose_selections");
     let update = selections.update_one(
         doc!{"owner_uid":&owner_uid,"purpose":&purpose},
