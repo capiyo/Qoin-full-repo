@@ -1246,7 +1246,6 @@ pub(crate) async fn run(){
     db.run_command(doc!{"ping":1},None).await.expect("MongoDB ping");
     let events:Collection<Document>=db.collection("market_events");
     let dataset_manifests:Collection<Document>=db.collection("market_dataset_manifests");
-    let market_backfill_jobs:Collection<Document>=db.collection("market_backfill_jobs");
     let backtest_jobs:Collection<Document>=db.collection("backtest_jobs");
     backtest_jobs.create_index(mongodb::IndexModel::builder()
         .keys(doc!{"owner_uid":1,"run_id":1,"kind":1})
@@ -1279,8 +1278,6 @@ pub(crate) async fn run(){
     backtest_runs.create_index(mongodb::IndexModel::builder().keys(doc!{"created_at_ms":-1,"run_id":1}).build(),None).await
         .expect("state-paced backtest run retention index");
     let set_ledger_records:Collection<Document>=db.collection("set_relation_ledger");
-    let relationship_ledger:Collection<Document>=db.collection("relationship_ledger_events");
-    let states:Collection<Document>=db.collection("market_states");
     let state_paced_decisions:Collection<Document>=db.collection("decisions");
     let session_checkpoints:Collection<Document>=db.collection("session_checkpoints");
     let positions:Collection<Document>=db.collection("positions");
@@ -1582,7 +1579,7 @@ pub(crate) async fn run(){
     }
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
-        stream, database: db.clone(), events,dataset_manifests,market_backfill_jobs,backtest_sessions,backtest_jobs,backtest_runs,backtest_fills,set_ledger_records,relationship_ledger,states,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
+        stream, database: db.clone(), events,dataset_manifests,backtest_sessions,backtest_jobs,backtest_runs,backtest_fills,set_ledger_records,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
         users, notifications, market_vectors, instrument_weight_states, market_instrument_definitions,
         weight_book: crate::asset_universe::ConcurrentWeightBook::default(),
         algorithm_selections, broker_accounts,
@@ -1590,7 +1587,6 @@ pub(crate) async fn run(){
         broker_environment: broker_environment.clone(),
         identity_verifier, auth_secret, auth_email_api_key, auth_email_from, http_client,
         memory:Arc::new(RwLock::new(restored_memory)),
-        adaptive_memory:Arc::new(RwLock::new(HashMap::new())),
         symbol_ingest_locks:Arc::new((0..64).map(|_| tokio::sync::Mutex::new(())).collect()),
         active_strategy:Arc::new(RwLock::new(active)),
         signal_config,
