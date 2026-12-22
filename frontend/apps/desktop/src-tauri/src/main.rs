@@ -29,15 +29,18 @@ struct GoogleTokenResponse {
 /// Runs the installed-app OAuth authorization-code flow. The browser is external to
 /// the WebView; PKCE and a one-time state value bind the callback to this invocation.
 #[tauri::command]
-async fn google_oauth_sign_in(client_id: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || google_oauth_sign_in_blocking(client_id))
+async fn google_oauth_sign_in(client_id: String, client_secret: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || google_oauth_sign_in_blocking(client_id, client_secret))
         .await
         .map_err(|error| format!("Google sign-in task failed: {error}"))?
 }
 
-fn google_oauth_sign_in_blocking(client_id: String) -> Result<String, String> {
+fn google_oauth_sign_in_blocking(client_id: String, client_secret: String) -> Result<String, String> {
     if client_id.trim().is_empty() || !client_id.ends_with(".apps.googleusercontent.com") {
         return Err("Configure VITE_GOOGLE_DESKTOP_CLIENT_ID with a Google OAuth Desktop client ID.".into());
+    }
+    if client_secret.trim().is_empty() {
+        return Err("Configure VITE_GOOGLE_DESKTOP_CLIENT_SECRET with the matching Google OAuth Desktop client secret.".into());
     }
 
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -107,6 +110,7 @@ fn google_oauth_sign_in_blocking(client_id: String) -> Result<String, String> {
     let token_response = ureq::post("https://oauth2.googleapis.com/token")
         .send_form(&[
             ("client_id", client_id.trim()),
+            ("client_secret", client_secret.trim()),
             ("code", code.as_str()),
             ("code_verifier", verifier.as_str()),
             ("grant_type", "authorization_code"),
