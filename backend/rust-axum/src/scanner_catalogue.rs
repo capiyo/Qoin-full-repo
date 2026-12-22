@@ -116,7 +116,7 @@ pub(crate) async fn acquire_quote_permit(
     let gate=gates().get(gate_id).ok_or_else(||format!("provider quote gate is not registered: {provider}"))?;
     let permit=gate.semaphore.clone().acquire_owned().await.map_err(|error|error.to_string())?;
     let interval_ms=match gate_id{
-        "binance_spot"|"binance_usdm"|"binance_coinm"=>100_i64,
+        "binance_spot"|"binance_usdm"|"binance_coinm"=>250_i64,
         "alpaca_stocks"|"oanda_forex"=>200_i64,
         _=>500_i64,
     };
