@@ -603,3 +603,27 @@ mod adaptive_capability_registry_tests {
         ).is_err());
     }
 }
+
+#[cfg(test)]
+mod broker_credential_catalogue_tests {
+    use super::credential_descriptors;
+
+    #[test]
+    fn user_credential_catalogue_exposes_exness_and_oanda_native_fields() {
+        let descriptors = credential_descriptors();
+        let exness = descriptors.iter().find(|item| item.provider_id == "exness").unwrap();
+        assert!(exness.fields.iter().any(|field| field.key == "private_signing_key" && field.required && field.secret));
+        assert!(exness.fields.iter().any(|field| field.key == "trader_gateway" && field.required));
+        let oanda = descriptors.iter().find(|item| item.provider_id == "oanda").unwrap();
+        assert!(oanda.fields.iter().any(|field| field.key == "api_token" && field.required && field.secret));
+        assert_eq!(oanda.environments, &["practice", "live"]);
+    }
+
+    #[test]
+    fn ctrader_broker_accounts_use_the_shared_oauth_connector_not_fake_api_key_fields() {
+        let descriptors = credential_descriptors();
+        assert!(!descriptors.iter().any(|item| item.provider_id == "pepperstone"));
+        assert!(!descriptors.iter().any(|item| item.provider_id == "ic_markets"));
+    }
+}
+
