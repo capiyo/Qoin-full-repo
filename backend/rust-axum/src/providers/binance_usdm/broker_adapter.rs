@@ -631,35 +631,13 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         _environment: &BrokerEnvironment,
         database: &mongodb::Database,
     ) -> Result<(), ContractError> {
-        let connections = database.collection::<mongodb::bson::Document>("broker_connections");
-        let linked = connections.find_one(mongodb::bson::doc! {
-            "owner_uid": owner_uid, "broker_id": "binance_usdm",
-            "account_id": account_id, "status": "active"
-        }, None).await.map_err(|_| ContractError::Broker(
-            "Binance USD-M owner credential connection lookup failed".into()
-        ))?;
-        if linked.is_some() {
-            let payload = crate::broker_credentials::load_user_credentials(
-                database, owner_uid, "binance_usdm", account_id,
-            ).await.map_err(ContractError::InvalidAccount)?;
-            if payload.account_id != account_id {
-                return Err(ContractError::InvalidAccount(
-                    "Binance USD-M encrypted credentials do not authorize this account".into()
-                ));
-            }
-            let stored_environment = linked.as_ref().and_then(|record| record.get_str("environment").ok())
-                .unwrap_or_default();
-            if !stored_environment.eq_ignore_ascii_case(&payload.environment) {
-                return Err(ContractError::InvalidAccount(
-                    "Binance USD-M credential environment does not match its linked account record".into()
-                ));
-            }
-            crate::providers::binance_usdm::config::Config::for_user_environment(
-                &payload.environment
-            ).map_err(ContractError::InvalidAccount)?;
-            return Ok(());
-        }
-        self.authorize_account(owner_uid, account_id).await.map(|_| ())
+        let scoped = self.scoped_adapter(owner_uid, account_id, database).await?
+            .ok_or_else(|| ContractError::InvalidAccount(
+                "Binance USD-M owner-scoped credentials are not linked".into()
+            ))?;
+        // The per-account adapter enforces the persisted trading permission.
+        // A read-only account is routed to authorize_market_data_account instead.
+        scoped.authorize_account(owner_uid, account_id).await.map(|_| ())
     }
 
     async fn account_scoped_adapter(
