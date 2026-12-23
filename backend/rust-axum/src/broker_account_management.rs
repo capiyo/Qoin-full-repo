@@ -973,9 +973,10 @@ pub(crate) async fn discover_instruments(
         "owner_uid": &owner_uid,
         "broker_id": &broker_id,
         "account_id": account_id,
-        "status": "active",
-        "account_verified": true,
-        "provider_account_healthy": true
+        "$or": [
+            { "market_data_verified": true },
+            { "status": "active", "account_verified": true, "provider_account_healthy": true }
+        ]
     }, None).await {
         Ok(Some(_)) => {}
         Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
