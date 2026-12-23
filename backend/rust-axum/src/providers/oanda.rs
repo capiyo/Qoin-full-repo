@@ -1,7 +1,7 @@
 //! Owner-scoped, read-only OANDA v20 market-data adapter.
 //! This adapter deliberately exposes no order, funding, withdrawal or position authority.
 use crate::broker_contract::{
-    AssetClass, BrokerAdapter, BrokerOrderReceipt, BrokerQuote, ContractError,
+    BrokerCapabilities, AssetClass, BrokerAdapter, BrokerOrderReceipt, BrokerQuote, ContractError,
     InstrumentSpec, NormalizedOrder,
 };
 use crate::broker_credentials::load_user_credentials;
@@ -9,7 +9,8 @@ use crate::broker_env::BrokerEnvironment;
 use async_trait::async_trait;
 use mongodb::{bson::{doc, Document}, Database};
 use reqwest::Client;
-use rust_decimal::{prelude::FromPrimitive, Decimal};
+use rust_decimal::Decimal;
+use zeroize::Zeroizing;
 use serde_json::Value;
 use std::{collections::HashMap, str::FromStr, sync::Arc, time::Duration};
 use tokio::sync::RwLock;
@@ -76,7 +77,7 @@ impl OandaBrokerAdapter {
             return Err(ContractError::InvalidAccount("OANDA token or account identity is invalid".into()));
         }
         let base = Self::base_url(&credentials.environment)?;
-        Ok((credentials.api_token, base.to_owned()))
+        Ok((credentials.api_token.clone(), base.to_owned()))
     }
 
     async fn session(
@@ -183,10 +184,13 @@ impl OandaBrokerAdapter {
         if !valid_oanda_symbol(instrument_id) {
             return Err(ContractError::InvalidInstrument("OANDA instrument identifier is invalid".into()));
         }
-        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
-        serializer.append_pair("instruments", instrument_id);
+        let query = {
+            let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+            serializer.append_pair("instruments", instrument_id);
+            serializer.finish()
+        };
         let payload = self.get_json(session, &format!(
-            "/v3/accounts/{}/instruments?{}", session.account_id, serializer.finish()
+            "/v3/accounts/{}/instruments?{}", session.account_id, query
         )).await?;
         let instruments = payload.get("instruments").and_then(Value::as_array)
             .ok_or_else(|| ContractError::Broker("OANDA instrument response omitted instruments".into()))?;
