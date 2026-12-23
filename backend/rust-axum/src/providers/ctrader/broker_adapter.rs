@@ -81,6 +81,32 @@ fn ctrader_order_receipt(
     })
 }
 
+fn ctrader_mutation_matches_order(
+    mutation: &mongodb::bson::Document,
+    order: &serde_json::Value,
+) -> bool {
+    let Some(order_type)=CTraderBrokerAdapter::integer(order.get("orderType")) else{return false;};
+    let decimal_field=|value:Option<&serde_json::Value>| -> Option<Decimal> {
+        value.and_then(|raw|raw.as_str().and_then(|text|Decimal::from_str(text).ok())
+            .or_else(||raw.as_f64().and_then(Decimal::from_f64_retain)))
+    };
+    for (key, field) in [
+        ("price", if order_type==2 {"limitPrice"} else if order_type==3 {"stopPrice"} else {""}),
+        ("stop_loss", "stopLoss"),
+        ("take_profit", "takeProfit"),
+    ] {
+        if field.is_empty(){ 
+            if mutation.get_str(key).is_ok(){return false;}
+            continue;
+        }
+        if let Ok(expected)=mutation.get_str(key) {
+            let expected=match Decimal::from_str(expected){Ok(value)=>value,Err(_)=>return false};
+            if decimal_field(order.get(field))!=Some(expected){return false;}
+        }
+    }
+    true
+}
+
 fn ctrader_verified_capabilities() -> BrokerCapabilities {
     // Position reconciliation is verified by open_positions(): it checks account
     // identity, duplicate/orphan P&L rows, position identity and quote freshness.
@@ -609,7 +635,36 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
         let response=self.market_request(owner_uid,account_id,2181,
             serde_json::json!({"ctidTraderAccountId":account_numeric,"orderId":order_id}),2182,None).await?;
-        ctrader_order_receipt(&response,account_id,order_id)
+        let receipt=ctrader_order_receipt(&response,account_id,order_id)?;
+        // Recover amendments whose broker response was lost after dispatch. A
+        // reserved mutation is only confirmed when the broker's authoritative
+        // order detail contains every requested field; otherwise it stays
+        // reserved and duplicate requests remain blocked from re-dispatch.
+        let mutations=self.database.collection::<mongodb::bson::Document>("broker_order_mutations");
+        let mut pending=mutations.find(mongodb::bson::doc!{
+            "owner_uid":owner_uid,"broker_id":"ctrader","account_id":account_id,
+            "broker_order_id":broker_order_id,"operation":"amend_pending_order","status":"reserved"
+        },None).await.map_err(|_|ContractError::Broker("cTrader pending amendment recovery lookup failed".into()))?;
+        use futures_util::TryStreamExt;
+        while let Some(mutation)=pending.try_next().await
+            .map_err(|_|ContractError::Broker("cTrader pending amendment recovery cursor failed".into()))? {
+            let order=response.get("order").ok_or_else(||ContractError::Broker("cTrader order detail omitted order during mutation recovery".into()))?;
+            if mutation.get_str("client_order_id").ok()!=Some(receipt.client_order_id.as_str())
+                || !ctrader_mutation_matches_order(&mutation,order) {
+                continue;
+            }
+            let stored_receipt=mongodb::bson::to_document(&receipt)
+                .map_err(|_|ContractError::Broker("cTrader recovered receipt could not be serialized".into()))?;
+            mutations.update_one(mongodb::bson::doc!{
+                "_id":mutation.get_str("_id").unwrap_or_default(),"status":"reserved"
+            },mongodb::bson::doc!{"$set":{
+                "status":"confirmed","receipt":stored_receipt,
+                "recovered_at_ms":chrono::Utc::now().timestamp_millis()
+            }},None).await.map_err(|_|ContractError::Broker(
+                "cTrader amendment was observed at broker but recovery receipt persistence failed".into()
+            ))?;
+        }
+        Ok(receipt)
     }
     async fn modify_order(
         &self,owner_uid:&str,account_id:&str,broker_order_id:&str,
@@ -759,6 +814,25 @@ impl BrokerAdapter for CTraderBrokerAdapter {
 mod account_stream_tests {
     use super::{reconcile_ctrader_account_subscriptions, ctrader_stream_tasks_live, ctrader_verified_capabilities};
     use std::collections::HashMap;
+
+    #[test]
+    fn ctrader_reserved_amendment_is_recovered_only_when_all_requested_fields_match() {
+        let mutation=mongodb::bson::doc!{
+            "price":"1.25","stop_loss":"1.1","take_profit":"1.4"
+        };
+        let matching=serde_json::json!({
+            "orderType":2,"limitPrice":1.25,"stopLoss":1.1,"takeProfit":1.4
+        });
+        assert!(super::ctrader_mutation_matches_order(&mutation,&matching));
+        let partial=serde_json::json!({
+            "orderType":2,"limitPrice":1.25,"stopLoss":1.09,"takeProfit":1.4
+        });
+        assert!(!super::ctrader_mutation_matches_order(&mutation,&partial));
+        let wrong_type=serde_json::json!({
+            "orderType":3,"stopPrice":1.25,"stopLoss":1.1,"takeProfit":1.4
+        });
+        assert!(!super::ctrader_mutation_matches_order(&mutation,&wrong_type));
+    }
 
     #[test]
     fn ctrader_order_receipt_rejects_wrong_account_order_or_missing_idempotency_key() {
