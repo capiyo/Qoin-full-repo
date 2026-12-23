@@ -413,12 +413,14 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
     let quotes: Collection<Document> =
         state.database.collection("broker_account_market_quotes");
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let catalogue_refresh_ms=env::var("QOIN_SCANNER_ACCOUNT_CATALOGUE_REFRESH_MS")
+        .ok().and_then(|value|value.parse::<i64>().ok()).unwrap_or(60_000).clamp(15_000,300_000);
     let cached = catalogues.find_one(
         doc! {
             "owner_uid": owner_uid,
             "broker_id": broker_id,
             "account_id": account_id,
-            "discovered_at_ms": { "$gte": now_ms.saturating_sub(5 * 60 * 1_000_i64) }
+            "discovered_at_ms": { "$gte": now_ms.saturating_sub(catalogue_refresh_ms) }
         },
         None,
     ).await.ok().flatten();
