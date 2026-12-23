@@ -2032,6 +2032,7 @@ pub(crate) async fn run(){
         .route("/broker-oauth/revoke",post(crate::broker_oauth::revoke))
         .route("/broker-credentials/catalogue",get(exness_api::get_provider_credential_catalogue))
         .route("/broker-credentials/:broker_id",post(exness_api::connect_provider_credentials))
+        .route("/broker-credentials/:broker_id/native",post(exness_api::connect_provider_credentials_native))
         .route("/broker-credentials/public-key",get(exness_api::get_broker_credential_public_key))
         .route("/broker-credentials",get(exness_api::list_broker_credentials))
         .route("/broker-credentials/disconnect",post(exness_api::disconnect_broker_credentials))
