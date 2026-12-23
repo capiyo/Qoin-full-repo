@@ -37,6 +37,16 @@ pub struct IgBrokerAdapter {
     streams: Arc<tokio::sync::Mutex<HashMap<(String,String),IgStreamTask>>>,
 }
 
+fn ig_asset_class(instrument_type: &str) -> Option<AssetClass> {
+    match instrument_type {
+        "CURRENCIES" => Some(AssetClass::Forex),
+        "SHARES" => Some(AssetClass::Equity),
+        "INDICES" => Some(AssetClass::Index),
+        "COMMODITIES" => Some(AssetClass::Commodity),
+        _ => None,
+    }
+}
+
 fn ig_verified_capabilities() -> BrokerCapabilities {
     // IG currently has account-scoped discovery, validated specs and quotes only.
     // Keep all execution, valuation and reconciliation gates closed until their
@@ -467,8 +477,9 @@ impl BrokerAdapter for IgBrokerAdapter {
                         || instrument.get("streamingPricesAvailable").and_then(serde_json::Value::as_bool) != Some(true)
                     { continue; }
                     let instrument_type=instrument.get("instrumentType").and_then(serde_json::Value::as_str).unwrap_or_default();
-                    // Only include IG classes whose canonical metadata is normalized below.
-                    if !matches!(instrument_type,"CURRENCIES"|"SHARES"){continue;}
+                    // Discover only classes whose contract size, quote currency and
+                    // tick precision are normalized by instrument_spec().
+                    if ig_asset_class(instrument_type).is_none(){continue;}
                     if let Some(epic) = instrument.get("epic").and_then(serde_json::Value::as_str) {
                         if !epic.is_empty() && epic.len() <= 30 { epics.insert(epic.to_owned()); }
                     }
@@ -585,11 +596,8 @@ impl BrokerAdapter for IgBrokerAdapter {
         let payload = self.market_details(owner_uid, account_id, instrument_id).await?;
         let instrument = payload.get("instrument").ok_or_else(|| ContractError::Broker("IG market response omitted instrument metadata".into()))?;
         let instrument_type = instrument.get("type").and_then(serde_json::Value::as_str).unwrap_or_default();
-        let asset_class = match instrument_type {
-            "CURRENCIES" => AssetClass::Forex,
-            "SHARES" => AssetClass::Equity,
-            _ => return Err(ContractError::Unsupported(format!("IG instrument type {instrument_type} is not yet normalized"))),
-        };
+        let asset_class = ig_asset_class(instrument_type)
+            .ok_or_else(|| ContractError::Unsupported(format!("IG instrument type {instrument_type} is not yet normalized")))?;
         let account_currency = self.selected_account_currency(owner_uid, account_id).await?;
         let currencies = instrument.get("currencies").and_then(serde_json::Value::as_array);
         let quote_currency = if asset_class == AssetClass::Forex {
@@ -721,6 +729,16 @@ mod stream_tests {
         assert!(!capabilities.live_entry_conformance_gaps(true).is_empty());
     }
 
+
+    #[test]
+    fn ig_catalogue_asset_classes_match_supported_contract_normalization() {
+        assert_eq!(super::ig_asset_class("CURRENCIES"), Some(crate::broker_contract::AssetClass::Forex));
+        assert_eq!(super::ig_asset_class("SHARES"), Some(crate::broker_contract::AssetClass::Equity));
+        assert_eq!(super::ig_asset_class("INDICES"), Some(crate::broker_contract::AssetClass::Index));
+        assert_eq!(super::ig_asset_class("COMMODITIES"), Some(crate::broker_contract::AssetClass::Commodity));
+        assert_eq!(super::ig_asset_class("OPTIONS"), None);
+        assert_eq!(super::ig_asset_class("UNKNOWN"), None);
+    }
 
     #[test]
     fn ig_stream_endpoint_requires_secure_provider_host() {
