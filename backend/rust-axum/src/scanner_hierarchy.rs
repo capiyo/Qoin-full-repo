@@ -70,6 +70,26 @@ fn market_event_freshness(event_ts_ms:i64,price:Option<f64>,now_ms:i64,max_age_m
 
 async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     let scanners = db.collection::<Document>("global_market_scanners");
+    // Backfill stable keys before creating/enforcing the unique dedupe index.
+    // Older deployments may already contain root/manager nodes created before
+    // those records were assigned dedupe keys; MongoDB's unique single-field
+    // index permits only one missing/null key.
+    let missing_key=doc!{"$or":[
+        {"dedupe_key":{"$exists":false}},
+        {"dedupe_key":mongodb::bson::Bson::Null}
+    ]};
+    scanners.update_one(
+        doc!{"scanner_id":ROOT_ID,"node_type":"global_supervisor","$or":missing_key.get_array("$or").cloned().unwrap_or_default()},
+        doc!{"$set":{"dedupe_key":format!("root|{ROOT_ID}|{CONFIG_VERSION}")}},None
+    ).await?;
+    for manager in [MarketManager::Forex,MarketManager::Stocks,MarketManager::Derivatives,MarketManager::Other] {
+        let id=format!("qoin-market-manager-{}",manager.key());
+        let dedupe=format!("manager|{}|{CONFIG_VERSION}",manager.key());
+        scanners.update_one(
+            doc!{"scanner_id":&id,"node_type":"market_manager","$or":missing_key.get_array("$or").cloned().unwrap_or_default()},
+            doc!{"$set":{"dedupe_key":dedupe}},None
+        ).await?;
+    }
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"scanner_id":1})
         .options(IndexOptions::builder().unique(true).name(String::from("uq_global_scanner_id")).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"dedupe_key":1})
