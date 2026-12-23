@@ -60,9 +60,7 @@ fn child_scanner_identity(provider: &str, instrument: &str) -> Option<(String, S
     Some((dedupe,id))
 }
 
-fn child_lifecycle_is_reactivatable(lifecycle: &str) -> bool {
-    matches!(lifecycle, "STOPPED" | "DELISTED")
-}
+const REACTIVATABLE_CHILD_LIFECYCLES: [&str; 2] = ["STOPPED", "DELISTED"];
 fn market_event_freshness(event_ts_ms:i64,price:Option<f64>,now_ms:i64,max_age_ms:i64)->(bool,i64,bool){
     let age=if event_ts_ms>0 {now_ms.saturating_sub(event_ts_ms)} else {i64::MAX};
     let valid_price=price.is_some_and(|value|value.is_finite() && value>0.0);
@@ -188,7 +186,7 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
         // A relisted instrument or reconnected provider gets a fresh queued child.
         // Never steal a currently running lease during ordinary reconciliation.
         scanners.update_one(doc!{"dedupe_key":&dedupe,"node_type":"instrument_scanner",
-            "lifecycle":{"$in":["STOPPED","DELISTED"]}},
+            "lifecycle":{"$in":REACTIVATABLE_CHILD_LIFECYCLES.to_vec()}},
             doc!{"$set":{"desired_state":"running","lifecycle":"QUEUED","next_scan_at_ms":now,
                 "lease_owner":mongodb::bson::Bson::Null,"worker_assignment":mongodb::bson::Bson::Null,
                 "lease_expires_at_ms":0_i64,"stopped_reason":mongodb::bson::Bson::Null}},None).await?;
@@ -279,6 +277,20 @@ fn global_scanner_uses_public_feed(provider: &str) -> bool {
 /// Reuse the canonical in-memory market state fed by provider WebSocket streams.
 /// This avoids issuing one REST request per child when a provider already has a
 /// live stream subscription for the same instrument.
+fn stream_observation_from_snapshot(
+    venue: &str,
+    symbol: &str,
+    snapshot: &crate::models::SymbolState,
+) -> Option<(String, i64, Option<f64>)> {
+    let timestamp=snapshot.last_price_ts_ms.or(snapshot.last_event_ts_ms)?;
+    let price=snapshot.last_price.filter(|value|value.is_finite() && *value>0.0)?;
+    if timestamp<=0 { return None; }
+    let event_id=snapshot.last_event_id.clone()
+        .filter(|value|!value.is_empty())
+        .unwrap_or_else(||format!("shared_stream:{venue}:{symbol}:{timestamp}"));
+    Some((event_id,timestamp,Some(price)))
+}
+
 fn latest_stream_observation(
     state: &crate::AppState,
     venue: &str,
@@ -287,13 +299,7 @@ fn latest_stream_observation(
     let key=crate::handlers::venue_state_key(venue,symbol);
     let memory=state.memory.read().ok()?;
     let snapshot=memory.get(&key)?;
-    let timestamp=snapshot.last_price_ts_ms.or(snapshot.last_event_ts_ms)?;
-    let price=snapshot.last_price.filter(|value|value.is_finite() && *value>0.0)?;
-    if timestamp<=0 { return None; }
-    let event_id=snapshot.last_event_id.clone()
-        .filter(|value|!value.is_empty())
-        .unwrap_or_else(||format!("shared_stream:{venue}:{symbol}:{timestamp}"));
-    Some((event_id,timestamp,Some(price)))
+    stream_observation_from_snapshot(venue,symbol,snapshot)
 }
 
 async fn active_global_public_provider_ids(
@@ -847,10 +853,29 @@ mod tests {
 
     #[test]
     fn stopped_and_delisted_children_can_be_reborn_but_active_leases_are_not_reset() {
-        assert!(child_lifecycle_is_reactivatable("STOPPED"));
-        assert!(child_lifecycle_is_reactivatable("DELISTED"));
-        assert!(!child_lifecycle_is_reactivatable("RUNNING"));
-        assert!(!child_lifecycle_is_reactivatable("QUEUED"));
+        assert!(REACTIVATABLE_CHILD_LIFECYCLES.contains(&"STOPPED"));
+        assert!(REACTIVATABLE_CHILD_LIFECYCLES.contains(&"DELISTED"));
+        assert!(!REACTIVATABLE_CHILD_LIFECYCLES.contains(&"RUNNING"));
+        assert!(!REACTIVATABLE_CHILD_LIFECYCLES.contains(&"QUEUED"));
+    }
+
+    #[test]
+    fn child_scanner_consumes_only_a_valid_timestamped_price_from_shared_stream_state() {
+        let snapshot=crate::models::SymbolState {
+            last_event_id:Some("trade-1".into()),
+            last_price_ts_ms:Some(10_000),
+            last_event_ts_ms:Some(11_000),
+            last_price:Some(125.5),
+            ..Default::default()
+        };
+        assert_eq!(
+            stream_observation_from_snapshot("binance_usdm","BTCUSDT",&snapshot),
+            Some(("trade-1".into(),10_000,Some(125.5)))
+        );
+        let no_price=crate::models::SymbolState { last_price:None, ..snapshot.clone() };
+        assert!(stream_observation_from_snapshot("binance_usdm","BTCUSDT",&no_price).is_none());
+        let no_timestamp=crate::models::SymbolState { last_price_ts_ms:None,last_event_ts_ms:None,..snapshot };
+        assert!(stream_observation_from_snapshot("binance_usdm","BTCUSDT",&no_timestamp).is_none());
     }
 
     #[test] fn classifies_all_required_manager_families() {
