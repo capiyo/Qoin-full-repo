@@ -480,6 +480,16 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
         return (symbols.len(), 0);
     }
 
+    // Every discovered account instrument gets its own durable, owner-scoped
+    // scanner child. The account worker below is the only worker allowed to feed
+    // these children; public-feed workers cannot claim or read their credentials.
+    if let Err(error)=crate::scanner_hierarchy::reconcile_account_instrument_children(
+        &state.database,owner_uid,broker_id,account_id,&symbols,
+    ).await {
+        tracing::warn!(owner_uid,broker_id,account_id,error=%error,
+            "account instrument scanner child reconciliation failed");
+    }
+
     // Keep the complete discovered catalogue; rotate the bounded quote window
     // so larger accounts receive eventual coverage instead of permanently losing
     // every symbol after the first page.
@@ -617,6 +627,14 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
         .buffer_unordered(8)
         .collect::<Vec<(String, bool)>>()
         .await;
+    for (instrument,fresh) in &quote_results {
+        if let Err(error)=crate::scanner_hierarchy::record_account_instrument_scan_result(
+            &state.database,owner_uid,broker_id,account_id,instrument,*fresh,
+        ).await {
+            tracing::debug!(owner_uid,broker_id,account_id,instrument,error=%error,
+                "account scanner child result could not be persisted");
+        }
+    }
     let fresh_instruments: Vec<String> = quote_results.iter()
         .filter(|(_, stored)| *stored)
         .map(|(symbol, _)| symbol.clone())
