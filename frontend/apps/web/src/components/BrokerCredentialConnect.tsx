@@ -170,9 +170,11 @@ export default function BrokerCredentialConnect({ onConnected, compact = false, 
     setSuccess("");
     try {
       const result = await verifyQoinBrokerAccount(brokerId, accountId);
-      setSuccess(result.trading_enabled
-        ? "Provider verified " + brokerId + " · " + accountId + ". Scanner selection is available subject to funding and risk gates."
-        : "Provider verified " + brokerId + " · " + accountId + ", but trading is disabled at the broker.");
+      setSuccess(result.verification_scope === "market_data"
+        ? "Market-data access verified for " + brokerId + " · " + accountId + ". Read-only scanner data is available; trading remains unverified and disabled."
+        : result.trading_enabled
+          ? "Provider verified " + brokerId + " · " + accountId + ". Scanner selection is available subject to funding and risk gates."
+          : "Provider verified " + brokerId + " · " + accountId + ", but trading is disabled at the broker.");
       await onConnected?.();
       await refreshPurposeAccounts();
     } catch (reason) {
@@ -211,9 +213,11 @@ export default function BrokerCredentialConnect({ onConnected, compact = false, 
       let accountVerificationNotice = " Provider account verification is pending; live trading remains locked.";
       try {
         const verification = await verifyQoinBrokerAccount(result.broker_id, result.account_id);
-        accountVerificationNotice = verification.trading_enabled
-          ? " Provider account verified; scanner selection is now available subject to funding and risk gates."
-          : " Provider account verified, but the broker reports trading disabled.";
+        accountVerificationNotice = verification.verification_scope === "market_data"
+          ? " Market-data access verified; read-only scanner data is available, but trading remains unverified and disabled."
+          : verification.trading_enabled
+            ? " Provider account verified; scanner selection is now available subject to funding and risk gates."
+            : " Provider account verified, but the broker reports trading disabled.";
       } catch (verificationError) {
         accountVerificationNotice += verificationError instanceof Error ? " " + verificationError.message : "";
       }
@@ -249,14 +253,22 @@ export default function BrokerCredentialConnect({ onConnected, compact = false, 
     </div> : null}
     {!compact ? <div className="qoin-exness-connect-security">
       <strong>Purpose-specific account selection</strong>
-      <small>Each purpose has its own account set. Live trading accepts only verified, healthy live accounts with trading enabled. Backtest data selection never authorizes live orders.</small>
+      <small>Each purpose has its own account set. Market data can use separately verified read-only provider access. Live trading requires a fully verified, healthy live account with trading enabled. Backtest data selection never authorizes live orders.</small>
       {([
-        ["live_trading", "Live trading"], ["backtest_data", "Backtest data"], ["funding", "Funding"], ["withdrawal", "Withdrawals"],
+        ["market_data", "Market data"], ["live_trading", "Live trading"],
+        ["backtest_data", "Backtest data"], ["portfolio_reporting", "Portfolio reporting"],
+        ["funding", "Funding"], ["withdrawal", "Withdrawals"],
       ] as const).map(([purpose, label]) => <div key={purpose}>
         <strong>{label}</strong>
-        {brokerAccounts.filter(account => account.status === "active" && account.account_verified && account.provider_account_healthy
-          && (["backtest_data", "market_data", "portfolio_reporting"].includes(purpose) || account.account_type === "live")
-          && (purpose !== "live_trading" || account.trading_enabled)).map(account => {
+        {brokerAccounts.filter(account => {
+          const fullyVerified = account.status === "active" && account.account_verified && account.provider_account_healthy;
+          const readOnlyVerified = account.market_data_verified
+            && (account.status === "active" || account.status === "pending_verification");
+          const eligible = purpose === "market_data" ? Boolean(fullyVerified || readOnlyVerified) : Boolean(fullyVerified);
+          return eligible
+            && (!["live_trading", "funding", "withdrawal"].includes(purpose) || account.account_type === "live")
+            && (purpose !== "live_trading" || account.trading_enabled);
+        }).map(account => {
           const key = account.broker_id + ":" + account.account_id;
           return <label key={key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <input type="checkbox" checked={purposeSelections[purpose].includes(key)} disabled={busy}
