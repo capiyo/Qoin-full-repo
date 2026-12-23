@@ -1592,6 +1592,19 @@ async fn connect_oanda_credentials(
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"encrypted OANDA credentials could not be serialized"}))),
     };
     let connections = state.database.collection::<mongodb::bson::Document>("broker_connections");
+    let same_key = match connections.find_one(doc! {
+        "broker_id": "oanda",
+        "credential_fingerprint": &fingerprint,
+        "status": "active"
+    }, None).await {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"OANDA credential ownership lookup failed"}))),
+    };
+    if same_key.as_ref().is_some_and(|record|
+        record.get_str("owner_uid").ok().is_some_and(|uid| uid != owner.as_str())
+    ) {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"this OANDA API token is already linked to another Qoin user"})));
+    }
     let now = mongodb::bson::DateTime::now();
     let mut linked = Vec::new();
     for account in accounts {
