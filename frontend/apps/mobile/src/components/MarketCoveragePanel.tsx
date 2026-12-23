@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "./Typography";
-import { getQoinBrokerCatalogue, type QoinBrokerCatalogue, type QoinMarketClass } from "@qoin/core";
+import { getQoinBrokerCatalogue, getQoinGlobalScannerStatus, type QoinBrokerCatalogue, type QoinGlobalScannerStatus, type QoinMarketClass } from "@qoin/core";
 import { colors } from "../theme";
 
 const LABELS: Record<QoinMarketClass, string> = {
@@ -34,6 +34,8 @@ const COVERAGE: Record<QoinMarketClass, string> = {
 export function MarketCoveragePanel() {
   const [catalogue, setCatalogue] = useState<QoinBrokerCatalogue | null>(null);
   const [error, setError] = useState("");
+  const [scanner, setScanner] = useState<QoinGlobalScannerStatus | null>(null);
+  const [scannerError, setScannerError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -42,7 +44,16 @@ export function MarketCoveragePanel() {
       .catch(reason => {
         if (active) setError(reason instanceof Error ? reason.message : "Market coverage unavailable.");
       });
-    return () => { active = false; };
+    const refreshScanner = () => {
+      getQoinGlobalScannerStatus()
+        .then(value => { if (active) { setScanner(value); setScannerError(""); } })
+        .catch(reason => {
+          if (active) setScannerError(reason instanceof Error ? reason.message : "Scanner status unavailable.");
+        });
+    };
+    refreshScanner();
+    const timer = setInterval(refreshScanner, 15000);
+    return () => { active = false; clearInterval(timer); };
   }, []);
 
   return (
@@ -57,6 +68,23 @@ export function MarketCoveragePanel() {
       </View>
       {error ? <Text style={styles.message}>{error}</Text> : null}
       {!catalogue && !error ? <Text style={styles.message}>Loading market coverage…</Text> : null}
+      {scanner ? (
+        <View style={styles.scanner}>
+          <View style={styles.scannerHeading}>
+            <Text style={styles.scannerTitle}>Global scanner · {scanner.status}</Text>
+            <Text style={styles.scannerMeta}>{scanner.managers} market managers · {scanner.account_managers} account managers</Text>
+          </View>
+          <View style={styles.scannerStats}>
+            <View style={styles.scannerStat}><Text style={styles.scannerValue}>{scanner.instruments_registered.toLocaleString()}</Text><Text style={styles.scannerLabel}>Public children</Text></View>
+            <View style={styles.scannerStat}><Text style={styles.scannerValue}>{scanner.account_instruments_registered.toLocaleString()}</Text><Text style={styles.scannerLabel}>Account children</Text></View>
+            <View style={styles.scannerStat}><Text style={styles.scannerValue}>{scanner.running.toLocaleString()}</Text><Text style={styles.scannerLabel}>Running scans</Text></View>
+            <View style={styles.scannerStat}><Text style={styles.scannerValue}>{scanner.workers_configured.toLocaleString()}</Text><Text style={styles.scannerLabel}>Worker capacity</Text></View>
+          </View>
+          <Text style={styles.scannerMeta}>
+            Public coverage {(scanner.coverage_ratio * 100).toFixed(1)}% · account coverage {(scanner.account_coverage_ratio * 100).toFixed(1)}% · queue {scanner.queued} · failures {scanner.with_failures + scanner.account_instruments_with_failures}
+          </Text>
+        </View>
+      ) : scannerError ? <Text style={styles.message}>{scannerError}</Text> : null}
       {catalogue ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.list}>
           {catalogue.market_classes.map(marketClass => {
@@ -105,6 +133,14 @@ const styles = StyleSheet.create({
   pending: { color: colors.textMuted },
   sources: { color: colors.textMuted, fontSize: 9, lineHeight: 13, marginTop: 4 },
   candidates: { color: colors.textMuted, fontSize: 8, lineHeight: 12, marginTop: 5 },
+  scanner: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 10, marginBottom: 12 },
+  scannerHeading: { marginBottom: 8 },
+  scannerTitle: { color: colors.textPrimary, fontSize: 12, fontWeight: "700" },
+  scannerMeta: { color: colors.textMuted, fontSize: 9, lineHeight: 13, marginTop: 5 },
+  scannerStats: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 6 },
+  scannerStat: { minWidth: "22%", flexGrow: 1 },
+  scannerValue: { color: colors.textPrimary, fontSize: 15, fontWeight: "700" },
+  scannerLabel: { color: colors.textMuted, fontSize: 8, marginTop: 2 },
   message: { color: colors.textMuted, fontSize: 11 },
   footnote: { color: colors.textMuted, fontSize: 9, lineHeight: 13, marginTop: 10 },
 });
