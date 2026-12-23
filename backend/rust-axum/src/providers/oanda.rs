@@ -217,7 +217,8 @@ impl OandaBrokerAdapter {
             .ok_or_else(|| ContractError::Broker("OANDA instrument minimumTradeSize is invalid".into()))?;
         // displayPrecision is the minimum quoted price increment; pipLocation
         // describes a larger trading pip and must not be used as the tick size.
-        let tick_size = Decimal::new(1, display_precision as u32);
+        let tick_size = decimal_precision_tick(display_precision)
+            .ok_or_else(|| ContractError::Broker("OANDA displayPrecision is outside supported precision".into()))?;
         let quantity_step = Decimal::new(1, trade_precision as u32);
         let key = Self::cache_key(&session.owner_uid, &session.account_id, instrument_id);
         let cached_snapshot = self.quotes.read().await.get(&key).cloned()
@@ -272,15 +273,8 @@ fn split_oanda_symbol(value: &str) -> Option<(String, String)> {
     Some((base.to_owned(), quote.to_owned()))
 }
 
-fn decimal_power_of_ten(exponent: i64) -> Option<Decimal> {
-    if exponent <= 0 {
-        let scale = exponent.checked_abs()? as u32;
-        if scale > 18 { return None; }
-        Some(Decimal::new(1, scale))
-    } else {
-        if exponent > 18 { return None; }
-        Some(Decimal::from(10u64.checked_pow(exponent as u32)?))
-    }
+fn decimal_precision_tick(precision: i64) -> Option<Decimal> {
+    (0..=12).contains(&precision).then(|| Decimal::new(1, precision as u32))
 }
 
 fn json_decimal(value: &Value) -> Option<Decimal> {
@@ -484,7 +478,7 @@ impl BrokerAdapter for OandaBrokerAdapter {
 
 #[cfg(test)]
 mod tests {
-    use super::{decimal_power_of_ten, parse_oanda_quote, split_oanda_symbol, valid_oanda_symbol};
+    use super::{decimal_precision_tick, parse_oanda_quote, split_oanda_symbol, valid_oanda_symbol};
     use rust_decimal::Decimal;
 
     #[test]
@@ -493,9 +487,9 @@ mod tests {
         assert!(!valid_oanda_symbol("EUR_USD_EXTRA"));
         assert!(!valid_oanda_symbol("EURUSD"));
         assert_eq!(split_oanda_symbol("GBP_JPY").unwrap(), ("GBP".into(), "JPY".into()));
-        assert_eq!(decimal_power_of_ten(-4), Some(Decimal::new(1, 4)));
-        assert_eq!(decimal_power_of_ten(-2), Some(Decimal::new(1, 2)));
-        assert_eq!(decimal_power_of_ten(2), Some(Decimal::from(100)));
+        assert_eq!(decimal_precision_tick(5), Some(Decimal::new(1, 5)));
+        assert_eq!(decimal_precision_tick(3), Some(Decimal::new(1, 3)));
+        assert_eq!(decimal_precision_tick(13), None);
     }
 
     #[test]
