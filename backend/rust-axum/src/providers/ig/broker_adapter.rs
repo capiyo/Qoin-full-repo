@@ -4,7 +4,7 @@
 //! OAuth grant. Execution remains fail-closed.
 use crate::broker_contract::{
     AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerOrderReceipt,
-    BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
+    BrokerPositionSnapshot, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder, OrderSide,
 };
 use async_trait::async_trait;
 use mongodb::bson::doc;
@@ -54,6 +54,8 @@ fn ig_verified_capabilities() -> BrokerCapabilities {
     BrokerCapabilities {
         instrument_discovery: true,
         instrument_specifications: true,
+        position_inventory: true,
+        position_reconciliation: true,
         ..BrokerCapabilities::default()
     }
 }
@@ -589,7 +591,90 @@ impl BrokerAdapter for IgBrokerAdapter {
         Ok(ig_verified_capabilities())
     }
     async fn account_snapshot(&self, _owner_uid:&str, _account_id:&str) -> Result<BrokerAccountSnapshot,ContractError> {
-        Err(ContractError::Unsupported("IG account valuation and margin snapshot normalization is not yet implemented".into()))
+        Err(ContractError::Unsupported("IG account equity, available margin, exposure and daily P&L are not yet normalized as one authoritative snapshot".into()))
+    }
+
+    async fn open_positions(&self, owner_uid:&str, account_id:&str)
+        ->Result<Vec<BrokerPositionSnapshot>,ContractError>{
+        let payload=self.get_for_account(owner_uid,account_id,"/positions","2",&[]).await?;
+        let positions=payload.get("positions").and_then(serde_json::Value::as_array)
+            .ok_or_else(||ContractError::Broker("IG position inventory response omitted positions".into()))?;
+        let mut normalized=Vec::with_capacity(positions.len());
+        let mut seen=std::collections::HashSet::with_capacity(positions.len());
+        for item in positions{
+            let position=item.get("position")
+                .ok_or_else(||ContractError::Broker("IG position inventory row omitted position details".into()))?;
+            let market=item.get("market")
+                .ok_or_else(||ContractError::Broker("IG position inventory row omitted market details".into()))?;
+            let deal_id=position.get("dealId").and_then(serde_json::Value::as_str)
+                .filter(|value|!value.trim().is_empty()&&value.len()<=128)
+                .ok_or_else(||ContractError::Broker("IG open position omitted its deal identifier".into()))?;
+            if !seen.insert(deal_id.to_owned()){
+                return Err(ContractError::Broker("IG returned a duplicate open-position deal identifier".into()));
+            }
+            let epic=market.get("epic").and_then(serde_json::Value::as_str)
+                .filter(|value|!value.trim().is_empty()&&value.len()<=30)
+                .ok_or_else(||ContractError::Broker("IG open position omitted its market epic".into()))?;
+            let direction=position.get("direction").and_then(serde_json::Value::as_str)
+                .ok_or_else(||ContractError::Broker("IG open position omitted direction".into()))?;
+            let side=match direction{
+                "BUY"=>OrderSide::Buy,
+                "SELL"=>OrderSide::Sell,
+                _=>return Err(ContractError::Broker("IG returned an unknown open-position direction".into())),
+            };
+            let quantity=Self::parse_price(position.get("size"))
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Broker("IG open position has an invalid quantity".into()))?;
+            let entry_price=Self::parse_price(position.get("level"))
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Broker("IG open position has an invalid entry level".into()))?;
+            let bid=Self::parse_price(market.get("bid"))
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Unsupported("IG open position has no usable bid mark".into()))?;
+            let ask=Self::parse_price(market.get("offer"))
+                .filter(|value|*value>Decimal::ZERO)
+                .ok_or_else(||ContractError::Unsupported("IG open position has no usable offer mark".into()))?;
+            if ask<bid{
+                return Err(ContractError::Broker("IG returned a crossed market for an open position".into()));
+            }
+            let observed_at_ms=market.get("updateTimeUTC").and_then(serde_json::Value::as_str)
+                .and_then(|value|chrono::DateTime::parse_from_rfc3339(value).ok())
+                .map(|value|value.timestamp_millis())
+                .or_else(||Self::snapshot_timestamp(market))
+                .filter(|value|{
+                    let now=chrono::Utc::now().timestamp_millis();
+                    *value>0&&*value<=now+5_000&&now.saturating_sub(*value)<=30_000
+                })
+                .ok_or_else(||ContractError::Unsupported("IG open-position mark is stale or has no provider timestamp".into()))?;
+            let spec=self.instrument_spec(owner_uid,account_id,epic).await?;
+            spec.validate_quantity(quantity)?;
+            let position_currency=position.get("currency").and_then(serde_json::Value::as_str)
+                .map(str::trim).map(str::to_ascii_uppercase)
+                .ok_or_else(||ContractError::Unsupported("IG open position omitted its P&L currency".into()))?;
+            if position_currency!=spec.quote_currency{
+                return Err(ContractError::Unsupported("IG position currency differs from normalized quote currency; refusing an unverified P&L conversion".into()));
+            }
+            let mark_price=match side{OrderSide::Buy=>bid,OrderSide::Sell=>ask};
+            let price_delta=match side{
+                OrderSide::Buy=>mark_price.checked_sub(entry_price),
+                OrderSide::Sell=>entry_price.checked_sub(mark_price),
+            }.ok_or_else(||ContractError::Broker("IG position P&L price arithmetic overflow".into()))?;
+            let notional_delta=price_delta.checked_mul(quantity)
+                .and_then(|value|value.checked_mul(spec.contract_multiplier))
+                .ok_or_else(||ContractError::Broker("IG position P&L quantity arithmetic overflow".into()))?;
+            let unrealized_pnl=notional_delta.checked_mul(spec.price_currency_to_account_rate)
+                .ok_or_else(||ContractError::Broker("IG position P&L currency conversion overflow".into()))?;
+            let stop_loss=Self::parse_price(position.get("stopLevel")).filter(|value|*value>Decimal::ZERO);
+            let take_profit=Self::parse_price(position.get("limitLevel")).filter(|value|*value>Decimal::ZERO);
+            let snapshot=BrokerPositionSnapshot{
+                broker_id:"ig".into(),account_id:account_id.into(),position_id:deal_id.into(),
+                instrument_id:epic.into(),side,quantity,entry_price,mark_price,unrealized_pnl,
+                stop_loss,take_profit,observed_at_ms,
+            };
+            snapshot.validate("ig",account_id)?;
+            normalized.push(snapshot);
+        }
+        Ok(normalized)
     }
 
     async fn instrument_spec(&self, owner_uid:&str, account_id:&str, instrument_id:&str) -> Result<InstrumentSpec,ContractError> {
@@ -723,9 +808,9 @@ mod stream_tests {
         assert!(!capabilities.market_orders);
         assert!(!capabilities.native_protective_orders);
         assert!(!capabilities.cancel_orders);
-        assert!(!capabilities.position_inventory);
+        assert!(capabilities.position_inventory);
         assert!(!capabilities.order_reconciliation);
-        assert!(!capabilities.position_reconciliation);
+        assert!(capabilities.position_reconciliation);
         assert!(!capabilities.live_entry_conformance_gaps(true).is_empty());
     }
 
