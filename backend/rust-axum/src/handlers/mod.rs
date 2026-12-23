@@ -8197,6 +8197,13 @@ async fn spawn_binance_futures_chunks(
     }
 }
 
+static BINANCE_SPOT_STREAM_SEQUENCE: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
+fn next_binance_spot_stream_sequence() -> u64 {
+    BINANCE_SPOT_STREAM_SEQUENCE.fetch_add(1,std::sync::atomic::Ordering::Relaxed)
+}
+
 fn parse_binance_spot_book_ticker(
     payload: &serde_json::Value,
     received_at_ms: i64,
@@ -8211,7 +8218,7 @@ fn parse_binance_spot_book_ticker(
     let update_id=payload.get("u").map(|value|value.to_string())
         .unwrap_or_else(||received_at_ms.to_string());
     Some(MarketEvent {
-        event_id:format!("spot_book:{symbol}:{update_id}"),
+        event_id:format!("spot_stream:{:020}:{symbol}:book:{update_id}",next_binance_spot_stream_sequence()),
         venue:"binance_spot".into(),symbol,event_type:"book".into(),
         ts_ms:received_at_ms,price:Some((bid+ask)/2.0),size:None,side:None,
         bid:Some(bid),ask:Some(ask),bid_size,ask_size,
@@ -8272,6 +8279,8 @@ async fn spawn_binance_spot_trade_chunk(axum_addr: String, symbols: Vec<String>)
                         // so a later-arriving exchange event cannot be discarded as
                         // older than a more recently received book update.
                         event.ts_ms=chrono::Utc::now().timestamp_millis();
+                        event.event_id=format!("spot_stream:{:020}:{}",
+                            next_binance_spot_stream_sequence(),event.event_id);
                         submit_market_event(&client,&endpoint,&event,"binance_spot").await;
                     }
                 }
