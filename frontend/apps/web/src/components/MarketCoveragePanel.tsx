@@ -70,13 +70,15 @@ export default function MarketCoveragePanel() {
         <span className={scanner ? "has-adapter" : "no-adapter"}>{scanner?.status ?? "Status unavailable"}</span>
       </div>
       {scanner ? <div className="qoin-market-coverage-grid">
-        <article className="qoin-market-coverage-item"><strong>{scanner.instruments_registered.toLocaleString()}</strong><p>Registered instruments</p></article>
-        <article className="qoin-market-coverage-item"><strong>{scanner.running.toLocaleString()} / {scanner.workers_configured.toLocaleString()}</strong><p>Running / configured workers</p></article>
-        <article className="qoin-market-coverage-item"><strong>{scanner.with_fresh_market_data.toLocaleString()}</strong><p>Instruments with fresh validated market data</p></article>
-        <article className="qoin-market-coverage-item"><strong>{(scanner.coverage_ratio * 100).toFixed(1)}%</strong><p>Fresh-data ratio · not provider-universe completeness</p></article>
+        <article className="qoin-market-coverage-item"><strong>{scanner.instruments_registered.toLocaleString()}</strong><p>Public-feed instrument children</p></article>
+        <article className="qoin-market-coverage-item"><strong>{scanner.account_instruments_registered.toLocaleString()}</strong><p>Selected-account instrument children</p></article>
+        <article className="qoin-market-coverage-item"><strong>{scanner.running.toLocaleString()}</strong><p>Public child scans currently running</p></article>
+        <article className="qoin-market-coverage-item"><strong>{scanner.workers_configured.toLocaleString()}</strong><p>Configured public worker capacity</p></article>
+        <article className="qoin-market-coverage-item"><strong>{scanner.with_fresh_market_data.toLocaleString()} / {scanner.instruments_registered.toLocaleString()}</strong><p>Public children with fresh data</p></article>
+        <article className="qoin-market-coverage-item"><strong>{scanner.account_instruments_fresh.toLocaleString()} / {scanner.account_instruments_registered.toLocaleString()}</strong><p>Account children with fresh data</p></article>
       </div> : null}
       {scannerError ? <p className="qoin-market-coverage-message">{scannerError}</p> : null}
-      {scanner ? <small>Queue {scanner.queued} · stale/invalid {scanner.with_stale_or_invalid_market_data} · failures {scanner.with_failures} · expired leases {scanner.expired_leases} · freshness limit {Math.round(scanner.market_event_freshness_limit_ms / 1000)}s · refreshed {new Date(scanner.observed_at_ms).toLocaleTimeString()}</small> : null}
+      {scanner ? <small>Public fresh coverage {(scanner.coverage_ratio * 100).toFixed(1)}% · account fresh coverage {(scanner.account_coverage_ratio * 100).toFixed(1)}% · queue {scanner.queued} · stale/invalid {scanner.with_stale_or_invalid_market_data} · public failures {scanner.with_failures} · account failures {scanner.account_instruments_with_failures} · expired leases {scanner.expired_leases} · freshness limit {Math.round(scanner.market_event_freshness_limit_ms / 1000)}s · refreshed {new Date(scanner.observed_at_ms).toLocaleTimeString()}</small> : null}
     </section>
     {catalogue ? <>
       <div className="qoin-market-coverage-grid">
