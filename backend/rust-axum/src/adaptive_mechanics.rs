@@ -2118,7 +2118,18 @@ mod tests {
             &schema, snapshot.event_time_cutoff_ms + ADAPTIVE_WINDOW_DURATION_MS, 1.0e308,
         ).is_err());
         assert_eq!(learner.directional_weights, before_weights);
-        assert_eq!(learner.pending_directional_outcomes, before_queue);
+        assert_eq!(learner.pending_directional_outcomes.len(), before_queue.len());
+        for (actual, expected) in learner.pending_directional_outcomes.iter().zip(&before_queue) {
+            assert_eq!(actual.decision_id, expected.decision_id);
+            assert_eq!(actual.edge_id, expected.edge_id);
+            assert_eq!(actual.decision_action, expected.decision_action);
+            assert_eq!(actual.decision_ts_ms, expected.decision_ts_ms);
+            assert_eq!(actual.label_due_at_ms, expected.label_due_at_ms);
+            assert_eq!(actual.reference_price.to_bits(), expected.reference_price.to_bits());
+            assert_eq!(actual.round_trip_cost_bps, expected.round_trip_cost_bps);
+            assert_eq!(actual.feature_values, expected.feature_values);
+            assert_eq!(actual.feature_qualities, expected.feature_qualities);
+        }
     }
 
     #[test]
