@@ -1040,7 +1040,7 @@ export function BrokerCollectionPanel() {
   const [accountsError,setAccountsError]=useState("");
   useEffect(()=>{
     let active=true;
-    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,category:broker.provider_kind==="exchange"?"Crypto exchange":broker.provider_kind==="stock_broker"?"Stock broker":"Forex broker",status:broker.execution_status,detail:broker.note,selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status})));}).catch(()=>undefined);
+    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,category:broker.provider_kind==="exchange"?"Crypto exchange":broker.id==="alpaca"?"Stock broker":"Forex broker",status:broker.execution_status,detail:broker.note,selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status})));}).catch(()=>undefined);
     void getQoinBrokerAccounts().then((result)=>{if(active)setAccounts(result.items);}).catch((error)=>{if(active)setAccountsError(error instanceof Error?error.message:"Connected broker accounts could not be loaded.");});
     try {
       const raw=window.localStorage.getItem("qoin:broker-routing-preferences");
