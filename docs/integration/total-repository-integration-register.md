@@ -162,3 +162,11 @@ The following changes are prepared for one direct-to-`master` integration commit
 - Deployment consistency: Netlify deployment, live workspace checks, web environment examples and Render deployment documentation use `https://qoin-full-repo.onrender.com`; canonical web origin is `https://qoin.co.ke`.
 
 **Verification:** implementation is not marked VERIFIED until the React Native, React web, Desktop, Rust engine, live workspace, broker integration, production smoke and deployment workflows complete successfully for the resulting master commit. The preceding CI runs were cancelled by subsequent master commits and must not be counted as passing.
+
+
+## Owner-scoped global scanner credential correction — 2026-12-23
+
+- `f61db253d0f3143cc0efd2a106289c4b03fd5a4b` — removed the global scanner's deployment-environment OANDA and Alpaca credential adapters. Those paths previously read `OANDA_ACCESS_TOKEN`, `OANDA_ACCOUNT_ID`, `ALPACA_API_KEY` and `ALPACA_API_SECRET`, which could cause a global worker to poll using deployment credentials rather than the connected user's selected account.
+- The global supervisor now polls only public Binance Spot/USD-M/COIN-M feeds. OANDA, Alpaca and other credentialed providers are excluded from that global public-feed path and must be served through the existing owner/account-scoped credential and quote-refresh pipeline. No user broker credential is inferred from deployment environment variables.
+- Added a regression test asserting that only the public Binance feeds are eligible for global polling and that OANDA, Alpaca, Exness, IG and cTrader are not.
+- **Status: IMPLEMENTED — NOT VERIFIED.** Exact-commit GitHub Actions results must pass before upgrading this correction. The broader account-scoped adapter coverage and provider-native end-to-end ingestion remain PARTIAL.
