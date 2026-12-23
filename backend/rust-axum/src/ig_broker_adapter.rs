@@ -550,6 +550,19 @@ impl BrokerAdapter for IgBrokerAdapter {
         Ok(())
     }
 
+    async fn stop_quote_streams(
+        &self, owner_uid: &str, account_id: &str,
+    ) -> Result<(), ContractError> {
+        let key = (owner_uid.to_owned(), account_id.to_owned());
+        if let Some(previous) = self.streams.lock().await.remove(&key) {
+            previous.task.abort();
+        }
+        self.quote_cache.write().await.retain(|(owner, account, _), _|
+            owner != owner_uid || account != account_id
+        );
+        Ok(())
+    }
+
     async fn capabilities(&self, _owner_uid:&str, _account_id:&str, _instrument_id:&str) -> Result<BrokerCapabilities,ContractError> {
         Err(ContractError::Unsupported("IG live execution remains disabled until native instrument, margin, protective-order and reconciliation conformance is complete".into()))
     }
