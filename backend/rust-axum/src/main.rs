@@ -55,7 +55,7 @@ mod execution_lifecycle;
 mod execution_accounting;
 #[allow(dead_code)] // Unsupported provider financial lifecycle methods remain fail-closed until a real settlement adapter is certified.
 mod broker_contract;
-mod providers;
+pub mod providers;
 #[allow(dead_code)] // Fail-closed, non-registered provider placeholders keep unsupported catalogue entries explicitly non-ready.
 #[cfg(test)]
 mod broker_adapter_skeleton;
@@ -72,7 +72,7 @@ mod broker_env;
 mod broker_credentials;
 mod broker_oauth;
 mod broker_env_api;
-mod exness_api;
+pub mod exness_api;
 #[allow(dead_code)] // Equal-allocation primitives remain retained until atomic multi-account dispatch and reconciliation are enabled.
 mod broker_allocation;
 #[allow(dead_code)] // Multi-account cost/risk planner remains retained until its all-child preflight is connected to live dispatch.
