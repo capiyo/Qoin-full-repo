@@ -202,7 +202,32 @@ pub(crate) async fn revoke(State(s):State<AppState>,headers:HeaderMap,Query(q):Q
 }
 
 /// cTrader account discovery uses the official JSON WebSocket protocol, not REST.
-pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner_uid:&str,account_id:&str,access_token:&str)->Result<(),StatusCode>{
+fn ctrader_scope_allows(scope: Option<&serde_json::Value>, require_trade: bool) -> bool {
+ let numeric = scope.and_then(serde_json::Value::as_i64);
+ let named = scope.and_then(serde_json::Value::as_str);
+ if require_trade {
+  numeric == Some(1) || named == Some("SCOPE_TRADE")
+ } else {
+  matches!(numeric, Some(0 | 1)) || matches!(named, Some("SCOPE_VIEW" | "SCOPE_TRADE"))
+ }
+}
+
+pub(crate) async fn ctrader_account_authorized(
+ database:&mongodb::Database,owner_uid:&str,account_id:&str,access_token:&str,
+)->Result<(),StatusCode>{
+ ctrader_authorized_with_scope(database,owner_uid,account_id,access_token,true).await
+}
+
+pub(crate) async fn ctrader_market_data_account_authorized(
+ database:&mongodb::Database,owner_uid:&str,account_id:&str,access_token:&str,
+)->Result<(),StatusCode>{
+ ctrader_authorized_with_scope(database,owner_uid,account_id,access_token,false).await
+}
+
+async fn ctrader_authorized_with_scope(
+ database:&mongodb::Database,owner_uid:&str,account_id:&str,access_token:&str,
+ require_trade:bool,
+)->Result<(),StatusCode>{
  let linked=database.collection::<Document>("broker_accounts").find_one(doc!{"owner_uid":owner_uid,"broker_id":"ctrader","account_id":account_id,"oauth_authorized":true},None).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
  if linked.is_none(){return Err(StatusCode::UNAUTHORIZED);}
  let providers=registry()?;let p=providers.get("ctrader").ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
@@ -216,9 +241,7 @@ pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner
  let request=serde_json::json!({"clientMsgId":"qoin-adapter-accounts","payloadType":2149,"payload":{"accessToken":access_token}});
  socket.send(Message::Text(request.to_string())).await.map_err(|_|StatusCode::BAD_GATEWAY)?;
  let result=ctrader_receive_payload(&mut socket,2150).await?;
- let scope=result.get("permissionScope");
- let trade_scope=scope.and_then(serde_json::Value::as_i64)==Some(1)||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_TRADE");
- if !trade_scope{return Err(StatusCode::UNAUTHORIZED);}
+ if !ctrader_scope_allows(result.get("permissionScope"),require_trade){return Err(StatusCode::UNAUTHORIZED);}
  let accounts=result.get("ctidTraderAccount").and_then(serde_json::Value::as_array).ok_or(StatusCode::BAD_GATEWAY)?;
  let expected_live=p.ctrader_environment=="live";
  let found=accounts.iter().any(|account|account.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64).map(|v|v.to_string()).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_i64).map(|v|v.to_string())).or_else(||account.get("ctidTraderAccountId").and_then(serde_json::Value::as_str).map(str::to_owned)).as_deref()==Some(account_id)&&account.get("isLive").and_then(serde_json::Value::as_bool)==Some(expected_live));
@@ -230,6 +253,7 @@ pub(crate) async fn ctrader_account_authorized(database:&mongodb::Database,owner
  let authorized_id=account_result.get("ctidTraderAccountId").and_then(serde_json::Value::as_u64);
  if authorized_id==Some(account_numeric){Ok(())}else{Err(StatusCode::UNAUTHORIZED)}
 }
+
 async fn discover_ig_accounts(s:&AppState,owner_uid:&str)->Result<Json<serde_json::Value>,StatusCode>{
  let token=access_token(s,owner_uid,"ig").await?;
  let (api_key,base)=ig_session_api_context(&s.database,owner_uid).await?;
@@ -774,4 +798,28 @@ mod ctrader_scope_tests {
   assert!(!ctrader_scope_allows(Some(&unknown),false));
   assert!(!ctrader_scope_allows(None,true));
  }
+}
+
+
+#[cfg(test)]
+mod ctrader_permission_scope_tests {
+    use super::ctrader_scope_allows;
+
+    #[test]
+    fn view_scope_allows_market_data_but_never_trading() {
+        let view = serde_json::json!("SCOPE_VIEW");
+        let trade = serde_json::json!("SCOPE_TRADE");
+        let numeric_view = serde_json::json!(0);
+        let numeric_trade = serde_json::json!(1);
+        assert!(ctrader_scope_allows(Some(&view), false));
+        assert!(!ctrader_scope_allows(Some(&view), true));
+        assert!(ctrader_scope_allows(Some(&trade), false));
+        assert!(ctrader_scope_allows(Some(&trade), true));
+        assert!(ctrader_scope_allows(Some(&numeric_view), false));
+        assert!(!ctrader_scope_allows(Some(&numeric_view), true));
+        assert!(ctrader_scope_allows(Some(&numeric_trade), false));
+        assert!(ctrader_scope_allows(Some(&numeric_trade), true));
+        assert!(!ctrader_scope_allows(None, false));
+        assert!(!ctrader_scope_allows(Some(&serde_json::json!("unknown")), false));
+    }
 }
