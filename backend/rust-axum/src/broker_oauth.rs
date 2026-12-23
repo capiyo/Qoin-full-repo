@@ -321,13 +321,6 @@ where S:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin {
    }
  }
 }
-fn ctrader_scope_allows(scope:Option<&serde_json::Value>,require_trade_scope:bool)->bool{
- let trade=scope.and_then(serde_json::Value::as_i64)==Some(1)
-   ||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_TRADE");
- let view=scope.and_then(serde_json::Value::as_i64)==Some(0)
-   ||scope.and_then(serde_json::Value::as_str)==Some("SCOPE_VIEW");
- if require_trade_scope{trade}else{trade||view}
-}
 
 /// Perform a bounded batch of account-scoped cTrader Open API requests on one
 /// authenticated account WebSocket. Mutation callers must explicitly require
