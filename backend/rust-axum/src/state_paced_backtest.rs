@@ -2747,7 +2747,8 @@ mod tests {
             );
         }
         assert_eq!(
-            market_profile_for_definition(&test_instrument_definition(MarketClass::CryptoSpot)).unwrap(),
+            market_profile_for_definition(&test_instrument_definition(MarketClass::CryptoSpot))
+                .unwrap(),
             qoin_vector_engine::MarketProfile::CryptoSpot,
         );
         assert!(
@@ -3224,7 +3225,10 @@ mod tests {
         }));
         // The first adaptive decision is allowed to report a single observation;
         // later decisions must retain their cumulative count even with ring_capacity=1.
-        assert!(constrained.decisions.iter().any(|decision| decision.valid_windows > 1));
+        assert!(constrained
+            .decisions
+            .iter()
+            .any(|decision| decision.valid_windows > 1));
     }
 
     #[tokio::test]
