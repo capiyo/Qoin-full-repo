@@ -1612,10 +1612,20 @@ async fn connect_oanda_credentials(
             Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err() {
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"encrypted OANDA credentials could not be saved"})));
         }
+        match state.broker_accounts.find_one(doc!{"broker_id":"oanda","account_id":id},None).await {
+            Ok(Some(existing)) if existing.get_str("owner_uid").ok() != Some(owner.as_str()) => {
+                return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"OANDA account is already linked to another Qoin user"})));
+            }
+            Ok(Some(existing)) if existing.get_str("environment").ok().is_some_and(|value| value != environment) => {
+                return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"OANDA account is already linked under a different environment"})));
+            }
+            Ok(_) => {},
+            Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"OANDA account ownership could not be checked"}))),
+        }
         let mapping = doc!{"owner_uid":&owner,"broker_id":"oanda","account_id":id,"account_name":name,"account_type":account_type,
             "environment":&environment,"base_currency":currency,"status":"active","trading_enabled":false,
             "account_verified":false,"provider_account_healthy":true,"credential_connection":"owner_encrypted","updated_at":now};
-        if state.broker_accounts.update_one(doc!{"broker_id":"oanda","account_id":id},doc!{"$set":mapping},
+        if state.broker_accounts.update_one(doc!{"owner_uid":&owner,"broker_id":"oanda","account_id":id},doc!{"$set":mapping},
             Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err() {
             return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"OANDA account mapping could not be saved"})));
         }
