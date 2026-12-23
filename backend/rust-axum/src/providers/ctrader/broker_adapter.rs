@@ -204,6 +204,10 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             instrument_discovery: true,
             instrument_specifications: true,
             position_inventory: true,
+            // open_positions() cross-checks the broker reconciliation inventory
+            // against per-position unrealized P&L and rejects missing, duplicate,
+            // or orphaned rows before returning a snapshot.
+            position_reconciliation: true,
             ..BrokerCapabilities::default()
         })
     }
