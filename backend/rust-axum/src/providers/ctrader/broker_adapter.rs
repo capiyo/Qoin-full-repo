@@ -92,6 +92,7 @@ fn ctrader_verified_capabilities() -> BrokerCapabilities {
         position_reconciliation: true,
         order_reconciliation: true,
         cancel_orders: true,
+        amend_orders: true,
         ..BrokerCapabilities::default()
     }
 }
@@ -608,6 +609,70 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             serde_json::json!({"ctidTraderAccountId":account_numeric,"orderId":order_id}),2182,None).await?;
         ctrader_order_receipt(&response,account_id,order_id)
     }
+    async fn modify_order(
+        &self,owner_uid:&str,account_id:&str,broker_order_id:&str,
+        price:Option<Decimal>,stop_loss:Option<Decimal>,take_profit:Option<Decimal>,idempotency_key:&str,
+    )->Result<BrokerOrderReceipt,ContractError>{
+        if idempotency_key.trim().is_empty()||idempotency_key.len()>128{
+            return Err(ContractError::InvalidOrder("cTrader order amendment requires a bounded idempotency key persisted by Qoin before dispatch".into()));
+        }
+        if price.is_none()&&stop_loss.is_none()&&take_profit.is_none(){
+            return Err(ContractError::InvalidOrder("cTrader order amendment must change a price or protective level".into()));
+        }
+        let order_id=broker_order_id.parse::<i64>().ok().filter(|value|*value>0)
+            .ok_or_else(||ContractError::InvalidOrder("cTrader broker order ID must be a positive integer".into()))?;
+        let current=self.market_request(owner_uid,account_id,2181,
+            serde_json::json!({"ctidTraderAccountId":account_id.parse::<u64>().map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?,"orderId":order_id}),2182,None).await?;
+        let current_receipt=ctrader_order_receipt(&current,account_id,order_id)?;
+        if current_receipt.status!="accepted"{
+            return Err(ContractError::ExistingOrder("only an accepted pending cTrader order can be amended".into()));
+        }
+        let order=current.get("order").ok_or_else(||ContractError::Broker("cTrader order detail omitted order".into()))?;
+        let order_type=CTraderBrokerAdapter::integer(order.get("orderType"))
+            .ok_or_else(||ContractError::Broker("cTrader order detail omitted order type".into()))?;
+        let trade=order.get("tradeData").ok_or_else(||ContractError::Broker("cTrader order detail omitted trade data".into()))?;
+        let symbol_id=CTraderBrokerAdapter::integer(trade.get("symbolId")).filter(|value|*value>0)
+            .ok_or_else(||ContractError::Broker("cTrader order detail omitted symbol ID".into()))?;
+        let side=match CTraderBrokerAdapter::integer(trade.get("tradeSide")){
+            Some(1)=>OrderSide::Buy,Some(2)=>OrderSide::Sell,
+            _=>return Err(ContractError::Broker("cTrader pending order has unknown trade side".into())),
+        };
+        let spec=self.instrument_spec(owner_uid,account_id,&symbol_id.to_string()).await?;
+        let existing_entry=match order_type{
+            2=>order.get("limitPrice"),
+            3=>order.get("stopPrice"),
+            6=>return Err(ContractError::Unsupported("cTrader stop-limit amendments require coordinated trigger and limit price changes".into())),
+            _=>return Err(ContractError::Unsupported("cTrader only supports amendments for pending limit and stop orders".into())),
+        };
+        let entry=price.or_else(||existing_entry.and_then(serde_json::Value::as_f64).and_then(Decimal::from_f64_retain))
+            .ok_or_else(||ContractError::Broker("cTrader pending order has no valid entry price".into()))?;
+        spec.validate_price(entry)?;
+        if let Some(level)=stop_loss{spec.validate_price(level)?;}
+        if let Some(level)=take_profit{spec.validate_price(level)?;}
+        if stop_loss.is_some_and(|level|match side{OrderSide::Buy=>level>=entry,OrderSide::Sell=>level<=entry})
+            ||take_profit.is_some_and(|level|match side{OrderSide::Buy=>level<=entry,OrderSide::Sell=>level>=entry}){
+            return Err(ContractError::InvalidOrder("cTrader stop-loss/take-profit levels are on the wrong side of the pending entry".into()));
+        }
+        let mut payload=serde_json::json!({"ctidTraderAccountId":account_id.parse::<u64>().map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?,"orderId":order_id});
+        if let Some(value)=price{
+            let field=if order_type==2{"limitPrice"}else{"stopPrice"};
+            payload[field]=serde_json::Value::from(value.to_string().parse::<f64>()
+                .map_err(|_|ContractError::InvalidOrder("cTrader amendment price cannot be represented".into()))?);
+        }
+        if let Some(value)=stop_loss{payload["stopLoss"]=serde_json::Value::from(value.to_string().parse::<f64>()
+            .map_err(|_|ContractError::InvalidOrder("cTrader stop-loss cannot be represented".into()))?);}
+        if let Some(value)=take_profit{payload["takeProfit"]=serde_json::Value::from(value.to_string().parse::<f64>()
+            .map_err(|_|ContractError::InvalidOrder("cTrader take-profit cannot be represented".into()))?);}
+        let response=crate::broker_oauth::ctrader_trade_request(
+            &self.database,&self.http_client,owner_uid,account_id,2109,payload,2126,
+        ).await.map_err(|_|ContractError::Broker("cTrader order amendment failed or returned an ambiguous execution result; reconcile order details before retrying".into()))?;
+        let receipt=ctrader_order_receipt(&response,account_id,order_id)?;
+        if receipt.client_order_id!=current_receipt.client_order_id||receipt.status!="accepted"{
+            return Err(ContractError::Broker("cTrader amendment response did not confirm the same accepted pending order; reconcile broker state".into()));
+        }
+        Ok(receipt)
+    }
+
     async fn cancel_order(&self,owner_uid:&str,account_id:&str,broker_order_id:&str)->Result<BrokerOrderReceipt,ContractError>{
         let order_id=broker_order_id.parse::<i64>()
             .ok().filter(|value|*value>0)
@@ -667,10 +732,10 @@ mod account_stream_tests {
         assert!(capabilities.position_reconciliation);
         assert!(capabilities.order_reconciliation);
         assert!(capabilities.cancel_orders);
+        assert!(capabilities.amend_orders);
         assert!(!capabilities.account_snapshots);
         assert!(!capabilities.market_orders);
         assert!(!capabilities.native_protective_orders);
-        assert!(!capabilities.amend_orders);
         assert!(!capabilities.market_orders);
         assert!(!capabilities.live_entry_conformance_gaps(true).is_empty());
     }
