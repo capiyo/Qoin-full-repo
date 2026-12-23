@@ -31,7 +31,7 @@ they must never call Axum's internal routes directly.
      mobile clients never collect or receive broker credentials. Credentials
      alone do not register an adapter or enable order dispatch.
    - `VITE_QOIN_API_URL`: the public HTTPS URL of `qoin-gateway`, e.g.
-     `https://qoin-gateway.onrender.com`. Use the actual hostname Render
+     `https://qoin-full-repo.onrender.com`. Use the actual hostname Render
      assigns to the service.
 4. Deploy the Blueprint. The web client and gateway are public; Axum remains
    private on the Render private network.
