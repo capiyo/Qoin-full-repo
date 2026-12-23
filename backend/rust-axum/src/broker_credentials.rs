@@ -22,6 +22,7 @@ pub(crate) struct SealedCredentialEnvelope {
 /// Provider-neutral decrypted credential payload. Provider handlers validate the fields
 /// they require. Defaults preserve compatibility with the existing Exness payload while
 /// allowing API-key, token/passphrase and private-key providers to share one vault format.
+#[derive(Serialize)]
 pub(crate) struct UserBrokerCredentials {
     pub(crate) api_key: String,
     pub(crate) api_secret: String,
