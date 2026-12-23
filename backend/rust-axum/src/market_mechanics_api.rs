@@ -18,7 +18,7 @@ pub(super) struct EvaluateMarketMechanicsRequest {
 }
 
 pub(super) async fn profiles() -> Json<Value> {
-    let profiles = [MarketProfile::Forex, MarketProfile::Stocks, MarketProfile::Derivatives]
+    let profiles = [MarketProfile::Forex, MarketProfile::Stocks, MarketProfile::Derivatives, MarketProfile::CryptoSpot]
         .into_iter()
         .map(|profile| {
             let variables = profile_variables(profile).iter().map(|definition| json!({
@@ -30,6 +30,7 @@ pub(super) async fn profiles() -> Json<Value> {
                 MarketProfile::Forex => "forex",
                 MarketProfile::Stocks => "stocks",
                 MarketProfile::Derivatives => "derivatives",
+                MarketProfile::CryptoSpot => "crypto_spot",
             };
             json!({"profile": name, "variable_count": variables.len(), "variables": variables})
         })
