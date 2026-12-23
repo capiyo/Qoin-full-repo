@@ -570,6 +570,19 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
             let account = account.clone();
             async move {
                 let observed_now = chrono::Utc::now().timestamp_millis();
+                let worker_id=format!("account-child:{}:{}:{}:{}:{}",
+                    std::process::id(),observed_now,owner,broker,account,symbol);
+                let claimed=match crate::scanner_hierarchy::claim_account_instrument_scanner_child(
+                    &state.database,&owner,&broker,&account,&symbol,&worker_id,
+                ).await {
+                    Ok(value)=>value,
+                    Err(error)=>{
+                        tracing::debug!(owner_uid=%owner,broker_id=%broker,account_id=%account,
+                            instrument=%symbol,error=%error,"account scanner child claim failed");
+                        false
+                    }
+                };
+                if !claimed { return (symbol,false); }
                 let filter = doc! {
                     "owner_uid": &owner,
                     "broker_id": &broker,
@@ -604,7 +617,12 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                         )
                     },
                 ).await;
-                let Ok((Ok((spec, spec_updated_at_ms)), Ok(quote))) = provider_result else { return (symbol, false); };
+                let Ok((Ok((spec, spec_updated_at_ms)), Ok(quote))) = provider_result else {
+                    let _=crate::scanner_hierarchy::record_account_instrument_scan_result(
+                        &state.database,&owner,&broker,&account,&symbol,&worker_id,false,
+                    ).await;
+                    return (symbol,false);
+                };
                 if spec.validate().is_err()
                     || !spec.broker_id.eq_ignore_ascii_case(&broker)
                     || quote.broker_id != broker
@@ -616,10 +634,23 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                     || quote.observed_at_ms > observed_now
                     || observed_now.saturating_sub(quote.observed_at_ms) > 30_000
                 {
-                    return (symbol, false);
+                    let _=crate::scanner_hierarchy::record_account_instrument_scan_result(
+                        &state.database,&owner,&broker,&account,&symbol,&worker_id,false,
+                    ).await;
+                    return (symbol,false);
                 }
-                let Ok(quote_document) = mongodb::bson::to_document(&quote) else { return (symbol, false); };
-                let Ok(spec_document) = mongodb::bson::to_document(&spec) else { return (symbol, false); };
+                let Ok(quote_document) = mongodb::bson::to_document(&quote) else {
+                    let _=crate::scanner_hierarchy::record_account_instrument_scan_result(
+                        &state.database,&owner,&broker,&account,&symbol,&worker_id,false,
+                    ).await;
+                    return (symbol,false);
+                };
+                let Ok(spec_document) = mongodb::bson::to_document(&spec) else {
+                    let _=crate::scanner_hierarchy::record_account_instrument_scan_result(
+                        &state.database,&owner,&broker,&account,&symbol,&worker_id,false,
+                    ).await;
+                    return (symbol,false);
+                };
                 let engine_symbol = format!("{}_{}", spec.broker_symbol, broker.to_ascii_uppercase());
                 let update = doc! {
                     "$set": {
@@ -659,20 +690,20 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                             "fresh broker quote cached but canonical engine ingestion did not accept it");
                     }
                 }
-                (symbol,stored&&engine_accepted)
+                let fresh=stored&&engine_accepted;
+                if let Err(error)=crate::scanner_hierarchy::record_account_instrument_scan_result(
+                    &state.database,&owner,&broker,&account,&symbol,&worker_id,fresh,
+                ).await {
+                    tracing::debug!(owner_uid=%owner,broker_id=%broker,account_id=%account,
+                        instrument=%symbol,error=%error,
+                        "account scanner child result could not be persisted");
+                }
+                (symbol,fresh)
             }
         })
         .buffer_unordered(8)
         .collect::<Vec<(String, bool)>>()
         .await;
-    for (instrument,fresh) in &quote_results {
-        if let Err(error)=crate::scanner_hierarchy::record_account_instrument_scan_result(
-            &state.database,owner_uid,broker_id,account_id,instrument,*fresh,
-        ).await {
-            tracing::debug!(owner_uid,broker_id,account_id,instrument,error=%error,
-                "account scanner child result could not be persisted");
-        }
-    }
     let fresh_instruments: Vec<String> = quote_results.iter()
         .filter(|(_, stored)| *stored)
         .map(|(symbol, _)| symbol.clone())
