@@ -859,7 +859,7 @@ mod purpose_account_selection_tests {
         );
         let set = update.get_document("$set").unwrap();
         assert_eq!(set.get_str("desired_state").unwrap(), "stopped");
-        assert_eq!(set.get_bool("execution_enabled").unwrap(), false);
+        assert!(!set.get_bool("execution_enabled").unwrap());
         assert_eq!(set.get_str("execution_mode").unwrap(), "disabled");
         assert_eq!(set.get_i64("updated_at_ms").unwrap(), 1234);
     }
@@ -894,7 +894,7 @@ mod purpose_account_selection_tests {
     #[test]
     fn selection_rejects_duplicate_or_malformed_account_keys() {
         let valid = PurposeAccountRef { broker_id:"alpaca".into(), account_id:"account-1".into() };
-        assert!(validate_purpose_account_refs(&[valid.clone()]).is_ok());
+        assert!(validate_purpose_account_refs(std::slice::from_ref(&valid)).is_ok());
         assert!(validate_purpose_account_refs(&[valid.clone(), valid]).is_err());
         assert!(validate_purpose_account_refs(&[PurposeAccountRef { broker_id:"".into(), account_id:"a".into() }]).is_err());
         assert!(validate_purpose_account_refs(&[PurposeAccountRef { broker_id:"alpaca".into(), account_id:"bad\naccount".into() }]).is_err());
@@ -947,28 +947,28 @@ mod purpose_account_selection_filter_tests {
         assert!(!filter.contains_key("trading_enabled"));
         let alternatives = filter.get_array("$or").unwrap();
         assert_eq!(alternatives.len(), 2);
-        assert_eq!(alternatives[0].as_document().unwrap().get_bool("market_data_verified").unwrap(), true);
-        assert_eq!(alternatives[1].as_document().unwrap().get_bool("account_verified").unwrap(), true);
+        assert!(alternatives[0].as_document().unwrap().get_bool("market_data_verified").unwrap());
+        assert!(alternatives[1].as_document().unwrap().get_bool("account_verified").unwrap());
     }
 
     #[test]
     fn live_trading_selection_keeps_full_financial_and_live_gates() {
         let filter = purpose_account_eligibility_filter("owner-a", "ig", "acct-1", "live_trading");
         assert_eq!(filter.get_str("status").unwrap(), "active");
-        assert_eq!(filter.get_bool("account_verified").unwrap(), true);
-        assert_eq!(filter.get_bool("provider_account_healthy").unwrap(), true);
+        assert!(filter.get_bool("account_verified").unwrap());
+        assert!(filter.get_bool("provider_account_healthy").unwrap());
         assert_eq!(filter.get_str("account_type").unwrap(), "live");
-        assert_eq!(filter.get_bool("trading_enabled").unwrap(), true);
+        assert!(filter.get_bool("trading_enabled").unwrap());
     }
 
     #[test]
     fn read_only_market_data_verification_revokes_stale_live_authority() {
         let update = market_data_only_account_update(1_700_000_000_000, 12);
         let set = update.get_document("$set").unwrap();
-        assert_eq!(set.get_bool("market_data_verified").unwrap(), true);
-        assert_eq!(set.get_bool("account_verified").unwrap(), false);
-        assert_eq!(set.get_bool("provider_account_healthy").unwrap(), false);
-        assert_eq!(set.get_bool("trading_enabled").unwrap(), false);
+        assert!(set.get_bool("market_data_verified").unwrap());
+        assert!(!set.get_bool("account_verified").unwrap());
+        assert!(!set.get_bool("provider_account_healthy").unwrap());
+        assert!(!set.get_bool("trading_enabled").unwrap());
         assert_eq!(set.get_i64("market_data_instrument_count").unwrap(), 12);
         let unset = update.get_document("$unset").unwrap();
         assert!(unset.contains_key("account_verified_at"));
