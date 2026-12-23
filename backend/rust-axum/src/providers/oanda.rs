@@ -67,7 +67,7 @@ impl OandaBrokerAdapter {
 
     async fn credentials(
         &self, owner_uid: &str, account_id: &str,
-    ) -> Result<(String, String), ContractError> {
+    ) -> Result<(Zeroizing<String>, String), ContractError> {
         if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
             return Err(ContractError::InvalidAccount("OANDA owner and account identity are required".into()));
         }
@@ -77,14 +77,13 @@ impl OandaBrokerAdapter {
             return Err(ContractError::InvalidAccount("OANDA token or account identity is invalid".into()));
         }
         let base = Self::base_url(&credentials.environment)?;
-        Ok((credentials.api_token.clone(), base.to_owned()))
+        Ok((Zeroizing::new(credentials.api_token.clone()), base.to_owned()))
     }
 
     async fn session(
         &self, owner_uid: &str, account_id: &str,
     ) -> Result<OandaSession, ContractError> {
         let (token, base_url) = self.credentials(owner_uid, account_id).await?;
-        let token = Zeroizing::new(token);
         let mapping = self.database.collection::<Document>("broker_accounts").find_one(doc! {
             "owner_uid": owner_uid,
             "broker_id": "oanda",
@@ -129,11 +128,11 @@ impl OandaBrokerAdapter {
 
     async fn account_summary(
         &self, owner_uid: &str, account_id: &str,
-    ) -> Result<(String, String, String), ContractError> {
+    ) -> Result<String, ContractError> {
         let (token, base_url) = self.credentials(owner_uid, account_id).await?;
         let session = OandaSession {
             owner_uid: owner_uid.to_owned(),
-            token: Zeroizing::new(token), base_url, account_id: account_id.to_owned(), account_currency: String::new(),
+            token, base_url, account_id: account_id.to_owned(), account_currency: String::new(),
         };
         let payload = self.get_json(&session, &format!("/v3/accounts/{}/summary", account_id)).await?;
         let account = payload.get("account")
@@ -149,7 +148,7 @@ impl OandaBrokerAdapter {
             || !currency.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err(ContractError::InvalidAccount("OANDA account currency is invalid".into()));
         }
-        Ok((token, base_url, currency))
+        Ok(currency)
     }
 
     fn cache_key(owner_uid: &str, account_id: &str, instrument_id: &str) -> OandaCacheKey {
@@ -340,7 +339,7 @@ impl BrokerAdapter for OandaBrokerAdapter {
         &self, owner_uid: &str, account_id: &str,
         _environment: &BrokerEnvironment, _database: &Database,
     ) -> Result<(), ContractError> {
-        let (token, base_url, currency) = self.account_summary(owner_uid, account_id).await?;
+        let currency = self.account_summary(owner_uid, account_id).await?;
         let accounts = self.database.collection::<Document>("broker_accounts");
         let result = accounts.update_one(doc! {
             "owner_uid": owner_uid, "broker_id": "oanda", "account_id": account_id,
@@ -353,8 +352,6 @@ impl BrokerAdapter for OandaBrokerAdapter {
         if result.matched_count != 1 {
             return Err(ContractError::InvalidAccount("OANDA account mapping changed during authorization".into()));
         }
-        let _ = token;
-        let _ = base_url;
         Ok(())
     }
 
