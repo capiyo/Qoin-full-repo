@@ -436,7 +436,6 @@ mod tests {
     use super::normalized_unique;
 
     #[test]
-    #[test]
     fn concurrent_start_filter_excludes_an_already_running_owner_session() {
         let filter = super::session_start_filter("owner-1");
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-1");
@@ -446,6 +445,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn selection_normalization_rejects_empty_duplicate_and_control_values() {
         assert!(normalized_unique(&[], 10, false).is_err());
         assert!(normalized_unique(&["EURUSD".into(), "eurusd".into()], 10, false).is_err());
