@@ -838,28 +838,41 @@ pub(crate) async fn global_scanner_status(
     let queued=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running","lifecycle":"QUEUED"}).await;
     let running=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running","lifecycle":"RUNNING"}).await;
     let failed=scanner_count(db,doc!{"node_type":"instrument_scanner","failure_count":{"$gt":0}}).await;
-    let stale=scanner_count(db,doc!{"node_type":"instrument_scanner",
+    let stale=scanner_count(db,doc!{"node_type":{"$in":["instrument_scanner","account_instrument_scanner"]},
         "$or":[
             {"lifecycle":"RUNNING","lease_expires_at_ms":{"$lte":now}},
             {"lifecycle":"LEASED","lease_expires_at_ms":{"$lte":now}}
         ]}).await;
     let managers=scanner_count(db,doc!{"node_type":"market_manager","desired_state":"running"}).await;
+    let account_managers=scanner_count(db,doc!{"node_type":"account_market_manager","desired_state":"running"}).await;
+    let account_total=scanner_count(db,doc!{"node_type":"account_instrument_scanner","desired_state":"running",
+        "lifecycle":{"$ne":"DELISTED"}}).await;
+    let account_fresh=scanner_count(db,doc!{"node_type":"account_instrument_scanner","desired_state":"running",
+        "market_data_fresh":true}).await;
+    let account_failed=scanner_count(db,doc!{"node_type":"account_instrument_scanner","failure_count":{"$gt":0}}).await;
     let discovered=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running",
         "last_event_ts_ms":{"$gt":0}}).await;
     let fresh=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running","market_data_fresh":true}).await;
     let stale_or_invalid=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running",
         "last_scan_status":"stale_or_invalid_market_data"}).await;
+    let root=db.collection::<Document>("global_market_scanners")
+        .find_one(doc!{"scanner_id":ROOT_ID},None).await.ok().flatten();
+    let root_running=root.as_ref().and_then(|value|value.get_str("lifecycle").ok())==Some("RUNNING");
     axum::Json(serde_json::json!({
         "service":"qoin-global-market-scanner",
         "root_id":ROOT_ID,
-        "status":if managers==4 {"discovering"} else {"initializing"},
-        "managers":managers,"workers_configured":global_concurrency(),
+        "status":if root_running && managers==4 {"running"} else {"initializing"},
+        "managers":managers,"account_managers":account_managers,
+        "workers_configured":global_concurrency(),
         "lease_ms":lease_ms(),"scan_interval_ms":scan_interval_ms(),"instruments_registered":total,
+        "account_instruments_registered":account_total,
         "queued":queued,"running":running,"with_failures":failed,
+        "account_instruments_fresh":account_fresh,"account_instruments_with_failures":account_failed,
         "expired_leases":stale,"with_any_historical_market_data":discovered,
         "with_fresh_market_data":fresh,"with_stale_or_invalid_market_data":stale_or_invalid,
         "market_event_freshness_limit_ms":max_market_event_age_ms(),
         "coverage_ratio":if total>0 {fresh as f64/total as f64} else {0.0},
+        "account_coverage_ratio":if account_total>0 {account_fresh as f64/account_total as f64} else {0.0},
         "observed_at_ms":chrono::Utc::now().timestamp_millis()
     }))
 }
