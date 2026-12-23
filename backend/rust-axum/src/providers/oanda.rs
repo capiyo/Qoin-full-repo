@@ -490,7 +490,7 @@ impl BrokerAdapter for OandaBrokerAdapter {
 
 #[cfg(test)]
 mod tests {
-    use super::{decimal_precision_tick, parse_oanda_quote, split_oanda_symbol, valid_oanda_symbol};
+    use super::{decimal_precision_tick, parse_oanda_quote, split_oanda_symbol, valid_oanda_symbol, OandaBrokerAdapter};
     use rust_decimal::Decimal;
 
     #[test]
@@ -502,6 +502,19 @@ mod tests {
         assert_eq!(decimal_precision_tick(5), Some(Decimal::new(1, 5)));
         assert_eq!(decimal_precision_tick(3), Some(Decimal::new(1, 3)));
         assert_eq!(decimal_precision_tick(13), None);
+    }
+
+    #[test]
+    fn oanda_environment_urls_are_allowlisted() {
+        assert_eq!(
+            OandaBrokerAdapter::base_url("practice").unwrap(),
+            "https://api-fxpractice.oanda.com"
+        );
+        assert_eq!(
+            OandaBrokerAdapter::base_url("live").unwrap(),
+            "https://api-fxtrade.oanda.com"
+        );
+        assert!(OandaBrokerAdapter::base_url("https://attacker.example").is_err());
     }
 
     #[test]
