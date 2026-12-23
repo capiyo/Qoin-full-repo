@@ -838,7 +838,7 @@ mod account_stream_tests {
     fn ctrader_order_receipt_rejects_wrong_account_order_or_missing_idempotency_key() {
         let valid = serde_json::json!({
             "ctidTraderAccountId": 42,
-            "order": {"orderId": 9001, "clientOrderId": "qoin-order-1", "orderStatus": 2, "utcLastUpdateTimestamp": 1_700_000_000_000}
+            "order": {"orderId": 9001, "clientOrderId": "qoin-order-1", "orderStatus": 2, "utcLastUpdateTimestamp": 1_700_000_000_000_i64}
         });
         let receipt = super::ctrader_order_receipt(&valid, "42", 9001).unwrap();
         assert_eq!(receipt.status, "filled");
