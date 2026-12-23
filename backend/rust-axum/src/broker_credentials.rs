@@ -285,11 +285,12 @@ pub(crate) fn validate_provider_account_snapshot(
             let actual=data.get("id").and_then(serde_json::Value::as_str).unwrap_or_default();
             if actual!=expected_account_id { return Err("Alpaca account identity does not match the submitted account ID".into()); }
             if data.get("status").and_then(serde_json::Value::as_str)!=Some("ACTIVE")
-                || data.get("trading_blocked").and_then(serde_json::Value::as_bool)!=Some(false)
                 || data.get("account_blocked").and_then(serde_json::Value::as_bool)!=Some(false)
             {
-                return Err("Alpaca account is not active and enabled for trading".into());
+                return Err("Alpaca account is not active or is blocked".into());
             }
+            // Credential linking proves account identity/read access. A
+            // trading_blocked account can still be useful for market data.
             Ok(())
         }
         "oanda" => {
@@ -376,6 +377,10 @@ mod tests {
             "id":"alpaca-1","status":"ACTIVE","trading_blocked":true,"account_blocked":false
         });
         assert!(validate_provider_account_snapshot("alpaca","alpaca-1",&blocked_alpaca).is_err());
+        let read_only_alpaca=serde_json::json!({
+            "id":"alpaca-1","status":"ACTIVE","trading_blocked":true,"account_blocked":false
+        });
+        assert!(validate_provider_account_snapshot("alpaca","alpaca-1",&read_only_alpaca).is_ok());
         let read_only_usdm=serde_json::json!({"canTrade":false,"assets":[]});
         let trading_usdm=serde_json::json!({"canTrade":true,"assets":[]});
         let invalid_usdm=serde_json::json!({"assets":[]});
