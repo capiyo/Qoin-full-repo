@@ -56,6 +56,12 @@ The following changes were committed directly to `master`:
 
 These are targeted integration/build corrections, not evidence that the corresponding subsystems are complete.
 
+## Owner-scoped provider discovery persistence on 2026-12-23
+
+- `6c66ce65` — successful broker-adapter instrument discovery now upserts raw discovered symbols into `broker_account_instruments`, keyed by exact owner, broker, account and native symbol. A unique compound index makes retries idempotent.
+- Raw symbols are deliberately marked `metadata_status=PENDING`; they are not promoted into `market_instrument_definitions` or treated as scanner-ready instruments until validated provider-native contract metadata is resolved. Discovery is account-scoped and rechecks the market-data purpose selection and verified account before provider calls.
+- Added identity-filter regression coverage for cross-owner and cross-account isolation. CI is pending for this commit.
+
 ## Provider-coverage accuracy correction on 2026-12-23
 
 - `e4531839` — correct the runtime broker catalogue's crypto Spot coverage contract. Repository inspection found no Coinbase Advanced Trade or Kraken provider implementation modules in the Rust backend; those entries are scaffolds, not connected canonical live feeds. The runtime catalogue now counts only Binance Spot as implemented and lists Coinbase/Kraken as candidates. A catalogue regression test enforces this distinction.
