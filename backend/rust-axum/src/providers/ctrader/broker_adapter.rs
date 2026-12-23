@@ -670,6 +670,7 @@ mod account_stream_tests {
         assert!(!capabilities.account_snapshots);
         assert!(!capabilities.market_orders);
         assert!(!capabilities.native_protective_orders);
+        assert!(!capabilities.amend_orders);
         assert!(!capabilities.market_orders);
         assert!(!capabilities.live_entry_conformance_gaps(true).is_empty());
     }
