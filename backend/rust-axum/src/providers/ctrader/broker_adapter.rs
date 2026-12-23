@@ -666,13 +666,57 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             .map_err(|_|ContractError::InvalidOrder("cTrader stop-loss cannot be represented".into()))?);}
         if let Some(value)=take_profit{payload["takeProfit"]=serde_json::Value::from(value.to_string().parse::<f64>()
             .map_err(|_|ContractError::InvalidOrder("cTrader take-profit cannot be represented".into()))?);}
+        // Reserve a durable, account-scoped mutation record before crossing the
+        // broker boundary. The deterministic _id provides an atomic uniqueness
+        // constraint without depending on a separately provisioned index.
+        if owner_uid.trim().is_empty() || owner_uid.len() > 256 {
+            return Err(ContractError::InvalidAccount("cTrader amendment requires a bounded owner identity".into()));
+        }
+        let mutation_id=format!("ctrader-amend:{}:{}:{}:{}:{}",owner_uid.len(),owner_uid,account_id.len(),account_id,idempotency_key);
+        let mutations=self.database.collection::<mongodb::bson::Document>("broker_order_mutations");
+        let reservation=mongodb::bson::doc!{
+            "_id":&mutation_id,"owner_uid":owner_uid,"broker_id":"ctrader",
+            "account_id":account_id,"operation":"amend_pending_order",
+            "broker_order_id":broker_order_id,"client_order_id":&current_receipt.client_order_id,
+            "price":price.map(|value|value.to_string()),
+            "stop_loss":stop_loss.map(|value|value.to_string()),
+            "take_profit":take_profit.map(|value|value.to_string()),
+            "status":"reserved","created_at_ms":chrono::Utc::now().timestamp_millis()
+        };
+        if let Err(insert_error)=mutations.insert_one(reservation,None).await {
+            let existing=mutations.find_one(mongodb::bson::doc!{"_id":&mutation_id},None).await
+                .map_err(|_|ContractError::Broker("cTrader amendment idempotency reservation lookup failed".into()))?;
+            let Some(existing)=existing else {
+                return Err(ContractError::Broker(format!("cTrader amendment idempotency reservation failed: {insert_error}")));
+            };
+            let same_request=existing.get_str("owner_uid").ok()==Some(owner_uid)
+                &&existing.get_str("account_id").ok()==Some(account_id)
+                &&existing.get_str("broker_order_id").ok()==Some(broker_order_id)
+                &&existing.get_str("operation").ok()==Some("amend_pending_order")
+                &&existing.get_str("price").ok()==price.map(|value|value.to_string()).as_deref()
+                &&existing.get_str("stop_loss").ok()==stop_loss.map(|value|value.to_string()).as_deref()
+                &&existing.get_str("take_profit").ok()==take_profit.map(|value|value.to_string()).as_deref();
+            if !same_request {
+                return Err(ContractError::InvalidOrder("cTrader idempotency key was already used for a different amendment request".into()));
+            }
+            if let Ok(stored)=existing.get_document("receipt") {
+                return mongodb::bson::from_document::<BrokerOrderReceipt>(stored.clone())
+                    .map_err(|_|ContractError::Broker("stored cTrader amendment receipt is malformed".into()));
+            }
+            return Err(ContractError::ExistingOrder("cTrader amendment with this idempotency key is already reserved or has an ambiguous broker result; reconcile order details before any retry".into()));
+        }
         let response=crate::broker_oauth::ctrader_trade_request(
             &self.database,&self.http_client,owner_uid,account_id,2109,payload,2126,
-        ).await.map_err(|_|ContractError::Broker("cTrader order amendment failed or returned an ambiguous execution result; reconcile order details before retrying".into()))?;
+        ).await.map_err(|_|ContractError::Broker("cTrader order amendment failed or returned an ambiguous execution result; durable reservation retained for reconciliation".into()))?;
         let receipt=ctrader_order_receipt(&response,account_id,order_id)?;
         if receipt.client_order_id!=current_receipt.client_order_id||receipt.status!="accepted"{
-            return Err(ContractError::Broker("cTrader amendment response did not confirm the same accepted pending order; reconcile broker state".into()));
+            return Err(ContractError::Broker("cTrader amendment response did not confirm the same accepted pending order; durable reservation retained for reconciliation".into()));
         }
+        let stored_receipt=mongodb::bson::to_document(&receipt)
+            .map_err(|_|ContractError::Broker("cTrader amendment receipt could not be serialized".into()))?;
+        mutations.update_one(mongodb::bson::doc!{"_id":&mutation_id},
+            mongodb::bson::doc!{"$set":{"status":"confirmed","receipt":stored_receipt,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None)
+            .await.map_err(|_|ContractError::Broker("cTrader amendment succeeded but durable receipt persistence failed; reconcile broker state before retrying".into()))?;
         Ok(receipt)
     }
 
