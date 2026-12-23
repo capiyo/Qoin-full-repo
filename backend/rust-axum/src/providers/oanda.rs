@@ -41,13 +41,20 @@ pub struct OandaBrokerAdapter {
 }
 
 impl OandaBrokerAdapter {
-    pub fn new(database: Database, http_client: Client) -> Self {
-        Self {
+    pub fn new(database: Database) -> Result<Self, ContractError> {
+        let http_client = Client::builder()
+            .https_only(true)
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| ContractError::Broker("secure OANDA HTTP client could not be initialized".into()))?;
+        Ok(Self {
             database,
             http_client,
             instruments: Arc::new(RwLock::new(HashMap::new())),
             quotes: Arc::new(RwLock::new(HashMap::new())),
-        }
+        })
     }
 
     fn base_url(environment: &str) -> Result<&'static str, ContractError> {
