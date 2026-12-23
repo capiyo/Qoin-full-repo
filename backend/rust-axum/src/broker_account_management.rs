@@ -28,6 +28,96 @@ fn snapshot_is_current_and_matches(
         && !account_id.trim().is_empty()
 }
 
+async fn verify_market_data_only(
+    state: &AppState,
+    registered: &std::sync::Arc<dyn crate::broker_contract::BrokerAdapter>,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    mapping: &mongodb::bson::Document,
+) -> (StatusCode, Json<serde_json::Value>) {
+    if let Err(error) = registered.authorize_market_data_account(
+        owner_uid, account_id, &state.broker_environment, &state.database,
+    ).await {
+        tracing::warn!(broker_id, account_id, error=%error,
+            "provider market-data-only authorization failed");
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"provider did not authorize market-data access for this owner/account"
+        })));
+    }
+    let adapter = match registered.account_scoped_adapter(owner_uid, account_id, &state.database).await {
+        Ok(Some(scoped)) => scoped,
+        Ok(None) => registered.clone(),
+        Err(error) => {
+            tracing::warn!(broker_id, account_id, error=%error,
+                "market-data-only owner-scoped adapter unavailable");
+            return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+                "error":"owner-scoped market-data credentials could not be verified"
+            })));
+        }
+    };
+    let symbols = match adapter.discover_instruments(owner_uid, account_id).await {
+        Ok(values) => normalize_discovered_instrument_symbols(values),
+        Err(error) => {
+            tracing::warn!(broker_id, account_id, error=%error,
+                "provider market-data-only instrument discovery failed");
+            return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({
+                "error":"provider market-data authorization succeeded but instrument discovery failed"
+            })));
+        }
+    };
+    if symbols.is_empty() {
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({
+            "error":"provider returned no eligible instruments for market-data access"
+        })));
+    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let update = state.broker_accounts.update_one(
+        doc! {
+            "owner_uid": owner_uid,
+            "broker_id": broker_id,
+            "account_id": account_id,
+            "status": { "$in": ["active", "pending_verification"] }
+        },
+        doc! { "$set": {
+            "market_data_verified": true,
+            "market_data_verified_at_ms": now_ms,
+            "market_data_instrument_count": symbols.len() as i64,
+            "market_data_catalogue_refreshed_at_ms": now_ms,
+            "market_data_verification_source": "owner_scoped_provider_adapter",
+            "updated_at": DateTime::now()
+        }},
+        None,
+    ).await;
+    match update {
+        Ok(result) if result.matched_count == 1 => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "verified":true,
+                "verification_scope":"market_data",
+                "account_verified":false,
+                "trading_enabled":false,
+                "broker_id":broker_id,
+                "account_id":account_id,
+                "account_name":mapping.get_str("account_name").unwrap_or(account_id),
+                "status":mapping.get_str("status").unwrap_or("pending_verification"),
+                "market_data_instrument_count":symbols.len(),
+                "message":"Market-data access verified independently. Trading, funding and withdrawal eligibility remain unverified and disabled until their separate provider checks pass."
+            }))
+        ),
+        Ok(_) => (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"broker account mapping changed during market-data verification; retry"
+        }))),
+        Err(error) => {
+            tracing::error!(%error, owner_uid, broker_id, account_id,
+                "market-data verification state could not be persisted");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"market-data verification could not be saved"
+            })))
+        }
+    }
+}
+
 pub(crate) async fn verify(
     State(state): State<AppState>,
     Path((raw_broker_id, raw_account_id)): Path<(String, String)>,
@@ -78,9 +168,11 @@ pub(crate) async fn verify(
     if let Err(error) = registered.authorize_account(
         &owner_uid, account_id, &state.broker_environment, &state.database
     ).await {
-        tracing::warn!(broker_id=%broker_id, account_id=%account_id, error=%error,
-            "provider rejected broker account verification");
-        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"provider authorization for this owner/account could not be verified"})));
+        tracing::info!(broker_id=%broker_id, account_id=%account_id, error=%error,
+            "trading authorization unavailable; attempting independent market-data verification");
+        return verify_market_data_only(
+            &state, &registered, &owner_uid, &broker_id, account_id, &mapping,
+        ).await;
     }
 
     let adapter = match registered.account_scoped_adapter(&owner_uid, account_id, &state.database).await {
@@ -94,6 +186,13 @@ pub(crate) async fn verify(
     };
     let snapshot = match adapter.account_snapshot(&owner_uid, account_id).await {
         Ok(snapshot) => snapshot,
+        Err(crate::broker_contract::ContractError::Unsupported(_)) => {
+            tracing::info!(broker_id=%broker_id, account_id=%account_id,
+                "provider does not expose financial snapshots; verifying market-data scope independently");
+            return verify_market_data_only(
+                &state, &registered, &owner_uid, &broker_id, account_id, &mapping,
+            ).await;
+        }
         Err(error) => {
             tracing::warn!(broker_id=%broker_id, account_id=%account_id, error=%error,
                 "broker account snapshot verification failed");
