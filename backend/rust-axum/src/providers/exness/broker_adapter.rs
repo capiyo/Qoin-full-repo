@@ -504,8 +504,9 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     async fn stop_quote_streams(&self, owner_uid: &str, account_id: &str)
         -> Result<(), ContractError>
     {
-        self.client(owner_uid, account_id).await?.stop_tick_stream().await
-            .map_err(ContractError::Broker)
+        crate::exness_api::ExnessApiClient::stop_tick_stream_for_owner_account(
+            owner_uid, account_id,
+        ).await.map_err(ContractError::Broker)
     }
 
     async fn required_margin_account_currency(
