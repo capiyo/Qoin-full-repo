@@ -108,6 +108,24 @@ impl IgBrokerAdapter {
         self.get_for_account(owner_uid, account_id, &format!("/markets/{epic}"), "4", &[]).await
     }
 
+    fn position_unrealized_pnl(
+        side:OrderSide,entry:Decimal,mark:Decimal,quantity:Decimal,
+        contract_multiplier:Decimal,currency_conversion:Decimal,
+    )->Result<Decimal,ContractError>{
+        if entry<=Decimal::ZERO||mark<=Decimal::ZERO||quantity<=Decimal::ZERO
+            ||contract_multiplier<=Decimal::ZERO||currency_conversion<=Decimal::ZERO{
+            return Err(ContractError::InvalidAccount("IG position P&L inputs must be positive".into()));
+        }
+        let price_delta=match side{
+            OrderSide::Buy=>mark.checked_sub(entry),
+            OrderSide::Sell=>entry.checked_sub(mark),
+        }.ok_or_else(||ContractError::Broker("IG position P&L price arithmetic overflow".into()))?;
+        price_delta.checked_mul(quantity)
+            .and_then(|value|value.checked_mul(contract_multiplier))
+            .and_then(|value|value.checked_mul(currency_conversion))
+            .ok_or_else(||ContractError::Broker("IG position P&L arithmetic overflow".into()))
+    }
+
     fn parse_price(value:Option<&serde_json::Value>)->Option<Decimal>{
         value.and_then(|value|{
             value.as_str().and_then(|text|Decimal::from_str(text).ok())
@@ -655,15 +673,10 @@ impl BrokerAdapter for IgBrokerAdapter {
                 return Err(ContractError::Unsupported("IG position currency differs from normalized quote currency; refusing an unverified P&L conversion".into()));
             }
             let mark_price=match side{OrderSide::Buy=>bid,OrderSide::Sell=>ask};
-            let price_delta=match side{
-                OrderSide::Buy=>mark_price.checked_sub(entry_price),
-                OrderSide::Sell=>entry_price.checked_sub(mark_price),
-            }.ok_or_else(||ContractError::Broker("IG position P&L price arithmetic overflow".into()))?;
-            let notional_delta=price_delta.checked_mul(quantity)
-                .and_then(|value|value.checked_mul(spec.contract_multiplier))
-                .ok_or_else(||ContractError::Broker("IG position P&L quantity arithmetic overflow".into()))?;
-            let unrealized_pnl=notional_delta.checked_mul(spec.price_currency_to_account_rate)
-                .ok_or_else(||ContractError::Broker("IG position P&L currency conversion overflow".into()))?;
+            let unrealized_pnl=Self::position_unrealized_pnl(
+                side,entry_price,mark_price,quantity,spec.contract_multiplier,
+                spec.price_currency_to_account_rate,
+            )?;
             let stop_loss=Self::parse_price(position.get("stopLevel")).filter(|value|*value>Decimal::ZERO);
             let take_profit=Self::parse_price(position.get("limitLevel")).filter(|value|*value>Decimal::ZERO);
             let snapshot=BrokerPositionSnapshot{
@@ -814,6 +827,26 @@ mod stream_tests {
         assert!(!capabilities.live_entry_conformance_gaps(true).is_empty());
     }
 
+
+    #[test]
+    fn ig_position_pnl_uses_executable_side_of_market_and_account_conversion(){
+        let d=|value:&str|Decimal::from_str(value).unwrap();
+        let long=IgBrokerAdapter::position_unrealized_pnl(
+            OrderSide::Buy,d("1.1000"),d("1.1010"),d("1000"),d("1"),d("0.9"),
+        ).unwrap();
+        let short=IgBrokerAdapter::position_unrealized_pnl(
+            OrderSide::Sell,d("1.1000"),d("1.0990"),d("1000"),d("1"),d("0.9"),
+        ).unwrap();
+        assert_eq!(long,d("0.9000"));
+        assert_eq!(short,d("0.9000"));
+        let losing_long=IgBrokerAdapter::position_unrealized_pnl(
+            OrderSide::Buy,d("1.1000"),d("1.0990"),d("1000"),d("1"),d("0.9"),
+        ).unwrap();
+        assert_eq!(losing_long,d("-0.9000"));
+        assert!(IgBrokerAdapter::position_unrealized_pnl(
+            OrderSide::Buy,d("0"),d("1"),d("1"),d("1"),d("1"),
+        ).is_err());
+    }
 
     #[test]
     fn ig_catalogue_asset_classes_match_supported_contract_normalization() {
