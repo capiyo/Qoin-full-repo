@@ -1616,7 +1616,7 @@ async fn connect_oanda_credentials(
             Ok(Some(existing)) if existing.get_str("owner_uid").ok() != Some(owner.as_str()) => {
                 return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"OANDA account is already linked to another Qoin user"})));
             }
-            Ok(Some(existing)) if existing.get_str("environment").ok().is_some_and(|value| value != environment) => {
+            Ok(Some(existing)) if existing.get_str("environment").ok().is_some_and(|value| value != environment.as_str()) => {
                 return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"OANDA account is already linked under a different environment"})));
             }
             Ok(_) => {},
