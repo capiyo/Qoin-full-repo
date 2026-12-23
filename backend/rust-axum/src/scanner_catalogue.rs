@@ -69,6 +69,19 @@ fn shared_provider_gate_initial_state() -> Document {
     }
 }
 
+fn shared_provider_gate_failure_update(previous_failures:i64,now:i64,error:&str)->Document {
+    let failures=previous_failures.saturating_add(1);
+    let circuit_open=failures>=5;
+    doc!{"$set":{
+        "failure_count":if circuit_open {0_i64} else {failures},
+        "circuit_open_until_ms":if circuit_open {now+60_000_i64} else {0_i64},
+        "last_error":error,
+        "last_error_at_ms":now,
+        "lease_owner":mongodb::bson::Bson::Null,
+        "lease_expires_at_ms":0_i64,
+    }}
+}
+
 async fn acquire_shared_provider_gate(db:&Database,provider:&str,interval_ms:i64)->Result<String,String>{
     let now=chrono::Utc::now().timestamp_millis();
     let owner=format!("{}:{}:{}",std::process::id(),now,rand::random::<u64>());
@@ -106,19 +119,9 @@ async fn finish_shared_provider_gate(db:&Database,provider:&str,owner:&str,resul
             // the failure count, circuit state and lease release in one fenced write.
             let previous_failures=gates.find_one(doc!{"_id":provider,"lease_owner":owner},None).await
                 .ok().flatten().and_then(|state|state.get_i64("failure_count").ok()).unwrap_or(0);
-            let failures=previous_failures.saturating_add(1);
-            let circuit_open=failures>=5;
-            let now=chrono::Utc::now().timestamp_millis();
-            let mut set=doc!{
-                "failure_count":if circuit_open {0_i64} else {failures},
-                "last_error":error,
-                "last_error_at_ms":now,
-                "lease_owner":mongodb::bson::Bson::Null,
-                "lease_expires_at_ms":0_i64,
-            };
-            if circuit_open { set.insert("circuit_open_until_ms",now+60_000_i64); }
-            let _=gates.update_one(doc!{"_id":provider,"lease_owner":owner},
-                doc!{"$set":set},None).await;
+            let update=shared_provider_gate_failure_update(
+                previous_failures,chrono::Utc::now().timestamp_millis(),&error);
+            let _=gates.update_one(doc!{"_id":provider,"lease_owner":owner},update,None).await;
         }
     }
 }
@@ -679,5 +682,20 @@ mod tests {
         assert_eq!(initial.get_i64("next_allowed_at_ms").unwrap_or(-1), 0);
         assert_eq!(initial.get_i64("lease_expires_at_ms").unwrap_or(-1), 0);
         assert!(initial.get("lease_owner").is_some_and(|value| value == &mongodb::bson::Bson::Null));
+    }
+
+    #[test]
+    fn shared_provider_gate_opens_after_five_consecutive_failures() {
+        let fourth=shared_provider_gate_failure_update(3,1_000,"provider error");
+        let fourth_set=fourth.get_document("$set").expect("set update");
+        assert_eq!(fourth_set.get_i64("failure_count").unwrap_or(-1),4);
+        assert_eq!(fourth_set.get_i64("circuit_open_until_ms").unwrap_or(-1),0);
+
+        let fifth=shared_provider_gate_failure_update(4,1_000,"provider error");
+        let fifth_set=fifth.get_document("$set").expect("set update");
+        assert_eq!(fifth_set.get_i64("failure_count").unwrap_or(-1),0);
+        assert_eq!(fifth_set.get_i64("circuit_open_until_ms").unwrap_or(-1),61_000);
+        assert_eq!(fifth_set.get_str("last_error"),Ok("provider error"));
+        assert!(fifth_set.get("lease_owner").is_some_and(|value|value==&mongodb::bson::Bson::Null));
     }
 }
