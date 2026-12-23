@@ -457,6 +457,12 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
     if symbols.is_empty() {
         tracing::debug!(owner_uid, broker_id, account_id,
             "selected broker account returned an empty instrument catalogue");
+        if let Err(error)=crate::scanner_hierarchy::reconcile_account_instrument_children(
+            &state.database,owner_uid,broker_id,account_id,&[],
+        ).await {
+            tracing::warn!(owner_uid,broker_id,account_id,error=%error,
+                "empty account catalogue could not retire prior scanner children");
+        }
         return (0, 0);
     }
     let instruments_bson = mongodb::bson::to_bson(&symbols)
