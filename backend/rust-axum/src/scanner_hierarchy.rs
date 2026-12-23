@@ -135,7 +135,7 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
         if symbol.trim().is_empty() || venue.trim().is_empty() { continue; }
         let manager = MarketManager::from_definition(&definition);
         let provider = definition.get_str("provider_id").or_else(|_|definition.get_str("broker_id")).unwrap_or("canonical").to_ascii_lowercase();
-        if !active_brokers.contains(&provider) { continue; }
+        if !active_brokers.contains(&provider) || !global_scanner_uses_public_feed(&provider) { continue; }
         let dedupe = format!("{provider}|{instrument}|{CONFIG_VERSION}");
         let child_id = format!("global-{}",hex::encode(sha2::Sha256::digest(dedupe.as_bytes())));
         let parent_id = format!("qoin-market-manager-{}",manager.key());
