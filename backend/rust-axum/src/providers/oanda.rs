@@ -205,8 +205,9 @@ impl OandaBrokerAdapter {
         }
         let (base, quote) = split_oanda_symbol(instrument_id)
             .ok_or_else(|| ContractError::InvalidInstrument("OANDA currency instrument must be BASE_QUOTE".into()))?;
-        let pip_location = metadata.get("pipLocation").and_then(Value::as_i64)
-            .ok_or_else(|| ContractError::Broker("OANDA instrument omitted pipLocation".into()))?;
+        let display_precision = metadata.get("displayPrecision").and_then(Value::as_i64)
+            .filter(|value| (0..=12).contains(value))
+            .ok_or_else(|| ContractError::Broker("OANDA instrument displayPrecision is invalid".into()))?;
         let trade_precision = metadata.get("tradeUnitsPrecision").and_then(Value::as_i64)
             .filter(|value| (0..=12).contains(value))
             .ok_or_else(|| ContractError::Broker("OANDA instrument tradeUnitsPrecision is invalid".into()))?;
@@ -214,8 +215,9 @@ impl OandaBrokerAdapter {
             .and_then(json_decimal)
             .filter(|value| *value > Decimal::ZERO)
             .ok_or_else(|| ContractError::Broker("OANDA instrument minimumTradeSize is invalid".into()))?;
-        let tick_size = decimal_power_of_ten(pip_location)
-            .ok_or_else(|| ContractError::Broker("OANDA instrument pipLocation is outside supported precision".into()))?;
+        // displayPrecision is the minimum quoted price increment; pipLocation
+        // describes a larger trading pip and must not be used as the tick size.
+        let tick_size = Decimal::new(1, display_precision as u32);
         let quantity_step = Decimal::new(1, trade_precision as u32);
         let key = Self::cache_key(&session.owner_uid, &session.account_id, instrument_id);
         let cached_snapshot = self.quotes.read().await.get(&key).cloned()
