@@ -59,6 +59,16 @@ fn gates() -> &'static HashMap<&'static str, ProviderGate> {
 
 // Shared MongoDB lease for providers whose catalogue requests must be paced across
 // every Qoin API replica. Expired leases are reclaimable; completion is fenced by owner.
+fn shared_provider_gate_initial_state() -> Document {
+    doc! {
+        "failure_count": 0_i64,
+        "circuit_open_until_ms": 0_i64,
+        "next_allowed_at_ms": 0_i64,
+        "lease_owner": mongodb::bson::Bson::Null,
+        "lease_expires_at_ms": 0_i64,
+    }
+}
+
 async fn acquire_shared_provider_gate(db:&Database,provider:&str,interval_ms:i64)->Result<String,String>{
     let now=chrono::Utc::now().timestamp_millis();
     let owner=format!("{}:{}:{}",std::process::id(),now,rand::random::<u64>());
@@ -69,7 +79,7 @@ async fn acquire_shared_provider_gate(db:&Database,provider:&str,interval_ms:i64
             "$or":[{"lease_expires_at_ms":{"$lte":now}},{"lease_owner":mongodb::bson::Bson::Null},{"lease_owner":{"$exists":false}}]},
         doc!{"$set":{"provider_id":provider,"lease_owner":&owner,
             "lease_expires_at_ms":now+30_000_i64,"next_allowed_at_ms":now+interval_ms},
-            "$setOnInsert":{"failure_count":0_i64,"circuit_open_until_ms":0_i64}},
+            "$setOnInsert":shared_provider_gate_initial_state()},
         mongodb::options::FindOneAndUpdateOptions::builder().upsert(true)
             .return_document(mongodb::options::ReturnDocument::After).build()
     ).await;
@@ -98,7 +108,7 @@ async fn finish_shared_provider_gate(db:&Database,provider:&str,owner:&str,resul
                     "lease_owner":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
             if let Ok(Some(state))=gates.find_one(doc!{"_id":provider},None).await {
                 if state.get_i64("failure_count").unwrap_or(0)>=5 {
-                    let _=gates.update_one(doc!{"_id":provider},
+                    let _=gates.update_one(doc!{"_id":provider,"lease_owner":owner},
                         doc!{"$set":{"failure_count":0_i64,
                             "circuit_open_until_ms":chrono::Utc::now().timestamp_millis()+60_000_i64}},None).await;
                 }
@@ -653,5 +663,15 @@ mod tests {
         let all = gates();
         assert_eq!(all.len(), 6);
         assert!(all.values().all(|gate| gate.semaphore.available_permits() == 1));
+    }
+
+    #[test]
+    fn shared_provider_gate_upsert_initializes_every_filter_field() {
+        let initial = shared_provider_gate_initial_state();
+        assert_eq!(initial.get_i64("failure_count"), Ok(0));
+        assert_eq!(initial.get_i64("circuit_open_until_ms"), Ok(0));
+        assert_eq!(initial.get_i64("next_allowed_at_ms"), Ok(0));
+        assert_eq!(initial.get_i64("lease_expires_at_ms"), Ok(0));
+        assert!(initial.get("lease_owner").is_some_and(|value| value == &mongodb::bson::Bson::Null));
     }
 }
