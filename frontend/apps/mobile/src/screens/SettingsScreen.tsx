@@ -26,7 +26,9 @@ export function SettingsScreen() {
   const [accounts, setAccounts] = useState<Array<{
     account_id: string; broker_id: string; account_name: string; account_type: string;
     base_currency: string; status: string; trading_enabled: boolean;
-    account_verified?: boolean; provider_account_healthy?: boolean; environment?: string;
+    account_verified?: boolean; market_data_verified?: boolean;
+    market_data_verified_at_ms?: number; market_data_instrument_count?: number;
+    provider_account_healthy?: boolean; environment?: string;
   }>>([]);
   const [discoveryStatus, setDiscoveryStatus] = useState("");
   const [purposeSelections, setPurposeSelections] = useState<Record<QoinBrokerAccountPurpose, string[]>>({
@@ -168,8 +170,11 @@ export function SettingsScreen() {
       const brokerResult = await getQoinBrokerAccounts();
       setAccounts(brokerResult.items);
       setDiscoveryStatus(result.verified
-        ? (result.trading_enabled ? "Provider account verified. Scanner selection remains subject to funding and risk gates."
-          : "Provider account verified, but the broker reports trading disabled.")
+        ? (result.verification_scope === "market_data"
+          ? "Read-only market-data access verified. Scanner data is available; trading remains unverified and disabled."
+          : result.trading_enabled
+            ? "Provider account verified. Scanner selection remains subject to funding and risk gates."
+            : "Provider account verified, but the broker reports trading disabled.")
         : "Provider account verification did not pass. Live trading remains locked.");
     } catch (error) {
       setDiscoveryStatus(error instanceof Error ? error.message : "Provider account verification failed; live trading remains locked.");
@@ -427,12 +432,18 @@ export function SettingsScreen() {
         ] as const).map(([purpose, label]) => (
           <View key={purpose}>
             <Text style={styles.label}>{label}</Text>
-            {accounts.filter(account => account.status === "active" && account.account_verified === true
-              && account.provider_account_healthy === true
-              && (["market_data", "backtest_data", "portfolio_reporting"].includes(purpose)
-                || account.account_type === "live")
-              && (purpose !== "live_trading" || account.trading_enabled))
-              .map(account => {
+            {accounts.filter(account => {
+              const fullyVerified = account.status === "active" && account.account_verified === true
+                && account.provider_account_healthy === true;
+              const readOnlyVerified = account.market_data_verified === true
+                && (account.status === "active" || account.status === "pending_verification");
+              const purposeVerified = purpose === "market_data"
+                ? fullyVerified || readOnlyVerified
+                : fullyVerified;
+              return purposeVerified
+                && (!["live_trading", "funding", "withdrawal"].includes(purpose) || account.account_type === "live")
+                && (purpose !== "live_trading" || account.trading_enabled);
+            }).map(account => {
                 const key = account.broker_id + ":" + account.account_id;
                 return <View key={key} style={styles.row}>
                   <View style={styles.accountText}>
