@@ -624,10 +624,8 @@ async fn run_selected_broker_account_market_data(state: AppState) {
         // and provider-native catalogue refresh succeeded. A stale market_data flag
         // cannot keep a revoked OAuth/credential stream alive.
         let active_accounts = results.iter()
-            .filter(|(_, _, _, discovered, _)| *discovered > 0)
-            .map(|(owner_uid, broker_id, account_id, _, _)| (
-                owner_uid.clone(), broker_id.clone(), account_id.clone(),
-            ))
+            .filter(|result| result.3 > 0)
+            .map(|result| (result.0.clone(), result.1.clone(), result.2.clone()))
             .collect::<HashSet<_>>();
 
         // Stop local provider streams for accounts no longer selected, no longer
