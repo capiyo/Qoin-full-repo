@@ -798,7 +798,20 @@ pub(crate) async fn account_is_selected_for_purpose(
 
 #[cfg(test)]
 mod purpose_account_selection_filter_tests {
-    use super::purpose_account_selection_filter;
+    use super::{discovered_instrument_filter, purpose_account_selection_filter};
+
+    #[test]
+    fn discovered_instrument_identity_is_exact_owner_and_subaccount_scoped() {
+        let filter = discovered_instrument_filter("owner-a", "ig", "account-7", "CS.D.EURUSD.MINI.IP");
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+        assert_eq!(filter.get_str("broker_id").unwrap(), "ig");
+        assert_eq!(filter.get_str("account_id").unwrap(), "account-7");
+        assert_eq!(filter.get_str("native_symbol").unwrap(), "CS.D.EURUSD.MINI.IP");
+        let other_owner = discovered_instrument_filter("owner-b", "ig", "account-7", "CS.D.EURUSD.MINI.IP");
+        assert_ne!(filter, other_owner);
+        let other_account = discovered_instrument_filter("owner-a", "ig", "account-8", "CS.D.EURUSD.MINI.IP");
+        assert_ne!(filter, other_account);
+    }
 
     #[test]
     fn purpose_selection_filter_is_owner_purpose_and_exact_subaccount_scoped() {
@@ -824,6 +837,69 @@ fn normalize_discovered_instrument_symbols(symbols: Vec<String>) -> Vec<String> 
         .filter(|symbol| seen.insert(symbol.clone()))
         .take(1_000)
         .collect()
+}
+
+fn discovered_instrument_filter(
+    owner_uid: &str, broker_id: &str, account_id: &str, native_symbol: &str,
+) -> mongodb::bson::Document {
+    doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+        "native_symbol": native_symbol,
+    }
+}
+
+/// Persist the provider's successful account-scoped discovery without promoting
+/// raw symbols into the canonical engine instrument master. Metadata remains
+/// explicitly pending until the adapter supplies a validated InstrumentSpec.
+async fn persist_discovered_instrument_symbols(
+    database: &mongodb::Database,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    symbols: &[String],
+) -> Result<usize, String> {
+    let collection = database.collection::<mongodb::bson::Document>("broker_account_instruments");
+    collection.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "native_symbol": 1 })
+            .options(mongodb::options::IndexOptions::builder()
+                .unique(true)
+                .name(String::from("uq_owner_broker_account_native_symbol"))
+                .build())
+            .build(),
+        None,
+    ).await.map_err(|error| format!("account instrument catalogue index unavailable: {error}"))?;
+
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let mut persisted = 0usize;
+    for symbol in symbols {
+        let filter = discovered_instrument_filter(owner_uid, broker_id, account_id, symbol);
+        collection.update_one(
+            filter,
+            doc! {
+                "$set": {
+                    "catalogue_status": "DISCOVERED",
+                    "metadata_status": "PENDING",
+                    "last_discovered_at_ms": now_ms,
+                    "source": "account_scoped_provider_adapter",
+                },
+                "$setOnInsert": {
+                    "owner_uid": owner_uid,
+                    "broker_id": broker_id,
+                    "account_id": account_id,
+                    "native_symbol": symbol,
+                    "first_discovered_at_ms": now_ms,
+                }
+            },
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+        ).await.map_err(|error| format!(
+            "account instrument catalogue persistence failed for {broker_id}/{account_id}/{symbol}: {error}"
+        ))?;
+        persisted += 1;
+    }
+    Ok(persisted)
 }
 
 /// Provider-neutral, owner-scoped instrument discovery for a verified linked account.
@@ -930,6 +1006,18 @@ pub(crate) async fn discover_instruments(
     };
 
     let count = symbols.len();
+    let persisted_count = match persist_discovered_instrument_symbols(
+        &state.database, &owner_uid, &broker_id, account_id, &symbols,
+    ).await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(%error, owner_uid=%owner_uid, broker_id=%broker_id, account_id,
+                "account-scoped discovered instrument inventory could not be persisted");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"provider instruments were discovered but their account-scoped catalogue could not be persisted"
+            })));
+        }
+    };
     (
         StatusCode::OK,
         Json(serde_json::json!({
@@ -937,7 +1025,10 @@ pub(crate) async fn discover_instruments(
             "account_id":account_id,
             "instruments":symbols,
             "count":count,
-            "message":"Provider-neutral instrument inventory retrieved for the verified linked account."
+            "persisted_count":persisted_count,
+            "catalogue":"broker_account_instruments",
+            "metadata_status":"PENDING",
+            "message":"Provider instrument inventory was retrieved and persisted for this verified owner/account. Raw discovery does not imply canonical market metadata or execution readiness."
         }))
     )
 }
