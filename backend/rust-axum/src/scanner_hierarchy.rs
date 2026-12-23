@@ -140,24 +140,36 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
         let child_id = format!("global-{}",hex::encode(sha2::Sha256::digest(dedupe.as_bytes())));
         let parent_id = format!("qoin-market-manager-{}",manager.key());
         let category = definition.get_str("market_class").or_else(|_|definition.get_str("asset_class")).unwrap_or("other");
-        let result = scanners.update_one(doc!{"dedupe_key":&dedupe},doc!{"$setOnInsert":{
-            "scanner_id":&child_id,"dedupe_key":&dedupe,"parent_scanner_id":&parent_id,
-            "node_type":"instrument_scanner","market_category":category,"provider_id":provider,
-            "canonical_instrument_id":&instrument,"native_symbol":symbol,"venue_id":venue,
-            "capabilities":definition.get("capabilities").cloned().unwrap_or(mongodb::bson::Bson::Array(vec![])),
-            "lifecycle":"QUEUED","desired_state":"running","worker_assignment":mongodb::bson::Bson::Null,
-            "lease_owner":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
-            "heartbeat_at_ms":0_i64,"generation":0_i64,"last_successful_scan_ms":0_i64,
-            "restart_count":0_i64,"failure_count":0_i64,"created_at_ms":now,
-            "config_version":CONFIG_VERSION
-        }},UpdateOptions::builder().upsert(true).build()).await?;
+        let capabilities=definition.get("capabilities").cloned()
+            .unwrap_or(mongodb::bson::Bson::Array(vec![]));
+        let result = scanners.update_one(doc!{"dedupe_key":&dedupe},doc!{
+            "$set":{
+                // Refresh mutable instrument metadata on every reconciliation. A
+                // venue rename or contract metadata update must not leave a child
+                // permanently bound to its original catalogue snapshot.
+                "parent_scanner_id":&parent_id,"market_category":category,"provider_id":provider,
+                "canonical_instrument_id":&instrument,"native_symbol":symbol,"venue_id":venue,
+                "capabilities":capabilities,"desired_state":"running",
+                "instrument_definition_updated_at_ms":now
+            },
+            "$setOnInsert":{
+                "scanner_id":&child_id,"dedupe_key":&dedupe,
+                "node_type":"instrument_scanner","lifecycle":"QUEUED",
+                "worker_assignment":mongodb::bson::Bson::Null,
+                "lease_owner":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
+                "heartbeat_at_ms":0_i64,"generation":0_i64,"last_successful_scan_ms":0_i64,
+                "restart_count":0_i64,"failure_count":0_i64,"created_at_ms":now,
+                "config_version":CONFIG_VERSION
+            }
+        },UpdateOptions::builder().upsert(true).build()).await?;
         if result.upserted_id.is_some(){created+=1;}
-        // Reconnecting a stopped broker reactivates its scanner nodes.
-        scanners.update_one(doc!{"dedupe_key":&dedupe,"node_type":"instrument_scanner","lifecycle":"STOPPED"},
+        // A relisted instrument or reconnected provider gets a fresh queued child.
+        // Never steal a currently running lease during ordinary reconciliation.
+        scanners.update_one(doc!{"dedupe_key":&dedupe,"node_type":"instrument_scanner",
+            "lifecycle":{"$in":["STOPPED","DELISTED"]}},
             doc!{"$set":{"desired_state":"running","lifecycle":"QUEUED","next_scan_at_ms":now,
-                "stopped_reason":mongodb::bson::Bson::Null}},None).await?;
-        scanners.update_one(doc!{"dedupe_key":&dedupe,"node_type":"instrument_scanner"},
-            doc!{"$set":{"desired_state":"running"}},None).await?;
+                "lease_owner":mongodb::bson::Bson::Null,"worker_assignment":mongodb::bson::Bson::Null,
+                "lease_expires_at_ms":0_i64,"stopped_reason":mongodb::bson::Bson::Null}},None).await?;
         seen+=1;
     }
     Ok((seen,created))
@@ -629,17 +641,23 @@ pub(crate) async fn global_scanner_status(
     axum::extract::State(state): axum::extract::State<crate::models::AppState>,
 ) -> axum::Json<serde_json::Value> {
     let db=&state.database;
-    let total=scanner_count(db,doc!{"node_type":"instrument_scanner"}).await;
-    let queued=scanner_count(db,doc!{"node_type":"instrument_scanner","lifecycle":"QUEUED"}).await;
-    let running=scanner_count(db,doc!{"node_type":"instrument_scanner","lifecycle":"RUNNING"}).await;
+    let now=chrono::Utc::now().timestamp_millis();
+    let total=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running",
+        "lifecycle":{"$ne":"DELISTED"}}).await;
+    let queued=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running","lifecycle":"QUEUED"}).await;
+    let running=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running","lifecycle":"RUNNING"}).await;
     let failed=scanner_count(db,doc!{"node_type":"instrument_scanner","failure_count":{"$gt":0}}).await;
-    let stale=scanner_count(db,doc!{"node_type":"instrument_scanner","lifecycle":"RUNNING",
-        "lease_expires_at_ms":{"$lte":chrono::Utc::now().timestamp_millis()}}).await;
-    let managers=scanner_count(db,doc!{"node_type":"market_manager"}).await;
-    let discovered=scanner_count(db,doc!{"node_type":"instrument_scanner",
+    let stale=scanner_count(db,doc!{"node_type":"instrument_scanner",
+        "$or":[
+            {"lifecycle":"RUNNING","lease_expires_at_ms":{"$lte":now}},
+            {"lifecycle":"LEASED","lease_expires_at_ms":{"$lte":now}}
+        ]}).await;
+    let managers=scanner_count(db,doc!{"node_type":"market_manager","desired_state":"running"}).await;
+    let discovered=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running",
         "last_event_ts_ms":{"$gt":0}}).await;
-    let fresh=scanner_count(db,doc!{"node_type":"instrument_scanner","market_data_fresh":true}).await;
-    let stale_or_invalid=scanner_count(db,doc!{"node_type":"instrument_scanner","last_scan_status":"stale_or_invalid_market_data"}).await;
+    let fresh=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running","market_data_fresh":true}).await;
+    let stale_or_invalid=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running",
+        "last_scan_status":"stale_or_invalid_market_data"}).await;
     axum::Json(serde_json::json!({
         "service":"qoin-global-market-scanner",
         "root_id":ROOT_ID,
