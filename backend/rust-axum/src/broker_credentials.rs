@@ -273,10 +273,12 @@ pub(crate) fn validate_provider_account_snapshot(
     let data = snapshot.get("payload").or_else(||snapshot.get("data")).unwrap_or(snapshot);
     match provider_id {
         "binance_usdm" => {
-            if data.get("canTrade").and_then(serde_json::Value::as_bool)==Some(true) {
+            if data.get("canTrade").and_then(serde_json::Value::as_bool).is_some() {
+                // A valid read-only futures key may return canTrade=false. The
+                // connection is valid for market data, not live order dispatch.
                 Ok(())
             } else {
-                Err("Binance USD-M API key lacks futures trading permission".into())
+                Err("Binance USD-M API key did not return an account permission snapshot".into())
             }
         }
         "alpaca" => {
@@ -376,6 +378,12 @@ mod tests {
             "id":"alpaca-1","status":"ACTIVE","trading_blocked":true,"account_blocked":false
         });
         assert!(validate_provider_account_snapshot("alpaca","alpaca-1",&blocked_alpaca).is_err());
+        let read_only_usdm=serde_json::json!({"canTrade":false,"assets":[]});
+        let trading_usdm=serde_json::json!({"canTrade":true,"assets":[]});
+        let invalid_usdm=serde_json::json!({"assets":[]});
+        assert!(validate_provider_account_snapshot("binance_usdm","account-1",&read_only_usdm).is_ok());
+        assert!(validate_provider_account_snapshot("binance_usdm","account-1",&trading_usdm).is_ok());
+        assert!(validate_provider_account_snapshot("binance_usdm","account-1",&invalid_usdm).is_err());
         assert!(validate_provider_account_snapshot(
             "binance_usdm","acct",&serde_json::json!({"canTrade":false})
         ).is_err());
