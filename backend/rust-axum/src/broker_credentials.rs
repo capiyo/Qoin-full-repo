@@ -2,9 +2,10 @@
 //! Browser-side hybrid encryption uses RSA-OAEP(SHA-256) to wrap a random AES-256-GCM key.
 //! Only the server private key can open the envelope. MongoDB stores the original envelope,
 //! never plaintext credentials. The private key is supplied only through the deployment secret store.
-use aes_gcm::{aead::{Aead, KeyInit}, Aes256Gcm, Nonce};
+use aes_gcm::{aead::{Aead, AeadCore, KeyInit}, Aes256Gcm, Nonce};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use rsa::{pkcs8::{DecodePrivateKey, EncodePublicKey, LineEnding}, Oaep, RsaPrivateKey};
+use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use zeroize::Zeroize;
@@ -111,8 +112,51 @@ pub(crate) fn public_key_pem() -> Result<String, String> {
         .map_err(|_| "credential encryption public key could not be prepared".into())
 }
 
+/// Native clients without a WebCrypto implementation submit credentials only over
+/// HTTPS. The server immediately seals the payload with the same RSA-OAEP/AES-GCM
+/// envelope used by browser clients; only the envelope is persisted.
+pub(crate) fn encrypt_provider_credentials(
+    payload: &UserBrokerCredentials,
+) -> Result<SealedCredentialEnvelope, String> {
+    let private = private_key()?;
+    let mut rng = OsRng;
+    let mut aes_key = Aes256Gcm::generate_key(&mut rng);
+    let nonce = Aes256Gcm::generate_nonce(&mut rng);
+    let cipher = Aes256Gcm::new(&aes_key);
+    let mut plaintext = serde_json::to_vec(payload)
+        .map_err(|_| "broker credential payload could not be encoded".to_owned())?;
+    let encrypted = cipher.encrypt(&nonce, plaintext.as_ref());
+    plaintext.zeroize();
+    let ciphertext = encrypted
+        .map_err(|_| "broker credentials could not be encrypted".to_owned())?;
+    let wrapped_result = private.to_public_key().encrypt(
+        &mut rng,
+        Oaep::new::<Sha256>(),
+        aes_key.as_slice(),
+    );
+    aes_key.as_mut_slice().zeroize();
+    let mut wrapped_key = wrapped_result
+        .map_err(|_| "broker credential encryption key could not be wrapped".to_owned())?;
+    let envelope = SealedCredentialEnvelope {
+        version: 1,
+        wrapped_key: STANDARD.encode(&wrapped_key),
+        nonce: STANDARD.encode(nonce.as_slice()),
+        ciphertext: STANDARD.encode(&ciphertext),
+    };
+    wrapped_key.zeroize();
+    Ok(envelope)
+}
+
 pub(crate) fn decrypt_provider_credentials(
     envelope: &SealedCredentialEnvelope,
+) -> Result<UserBrokerCredentials, String> {
+    let private = private_key()?;
+    decrypt_provider_credentials_with_key(envelope, &private)
+}
+
+fn decrypt_provider_credentials_with_key(
+    envelope: &SealedCredentialEnvelope,
+    private: &RsaPrivateKey,
 ) -> Result<UserBrokerCredentials, String> {
     if envelope.version != 1 || envelope.wrapped_key.len() > 2048
         || envelope.nonce.len() > 64 || envelope.ciphertext.len() > 32_768 {
@@ -125,9 +169,9 @@ pub(crate) fn decrypt_provider_credentials(
     let ciphertext = STANDARD.decode(&envelope.ciphertext)
         .map_err(|_| "encrypted credential envelope is invalid".to_string())?;
     if nonce_bytes.len() != 12 || ciphertext.is_empty() || ciphertext.len() > 24_000 {
+        wrapped_key.zeroize();
         return Err("encrypted credential envelope is invalid".into());
     }
-    let private = private_key()?;
     let decrypted_key = private.decrypt(Oaep::new::<Sha256>(), &wrapped_key);
     wrapped_key.zeroize();
     let mut aes_key = decrypted_key
