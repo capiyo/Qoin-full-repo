@@ -322,6 +322,27 @@ fn scanner_lease_owner_filter(
     }
 }
 
+/// Claim only this owner's current generation. A new process may reclaim an
+/// expired lease after restart; a live lease held by another worker is exclusive.
+fn scanner_lease_claim_filter(
+    owner_uid: &str,
+    generation: i64,
+    worker_id: &str,
+    now_ms: i64,
+) -> Document {
+    doc! {
+        "owner_uid": owner_uid,
+        "generation": generation,
+        "desired_state": "running",
+        "execution_enabled": true,
+        "execution_mode": "live",
+        "$or": [
+            { "lease_expires_at_ms": { "$lte": now_ms } },
+            { "lease_owner": worker_id }
+        ]
+    }
+}
+
 async fn scanner_lease_is_owned(
     controls: &Collection<Document>,
     owner_uid: &str,
@@ -1137,17 +1158,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     ).await;
                     continue;
                 }
-                let lease_filter = doc! {
-                    "owner_uid": &owner_uid,
-                    "generation": generation,
-                    "desired_state": "running",
-                    "execution_enabled": true,
-                    "execution_mode": "live",
-                    "$or": [
-                        { "lease_expires_at_ms": { "$lte": now_ms } },
-                        { "lease_owner": &worker_id }
-                    ]
-                };
+                let lease_filter = scanner_lease_claim_filter(&owner_uid, generation, &worker_id, now_ms);
                 let lease_update = doc! { "$set": {
                     "lease_owner": &worker_id,
                     "lease_generation": generation,
@@ -2534,6 +2545,24 @@ mod bounded_scanner_worker_tests {
 #[cfg(test)]
 mod scanner_live_dispatch_gate_tests {
     use super::*;
+
+    #[test]
+    fn restarted_worker_can_reclaim_only_an_expired_owner_generation() {
+        let now = 1_800_000_000_000_i64;
+        let filter = scanner_lease_claim_filter("owner-7", 12, "worker-new", now);
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-7");
+        assert_eq!(filter.get_i64("generation").unwrap(), 12);
+        assert_eq!(filter.get_str("desired_state").unwrap(), "running");
+        assert_eq!(filter.get_bool("execution_enabled").unwrap(), true);
+        assert_eq!(filter.get_str("execution_mode").unwrap(), "live");
+        let alternatives = filter.get_array("$or").unwrap();
+        assert_eq!(alternatives.len(), 2);
+        assert_eq!(alternatives[0].as_document().unwrap()
+            .get_document("lease_expires_at_ms").unwrap().get_i64("$lte").unwrap(), now);
+        assert_eq!(alternatives[1].as_document().unwrap()
+            .get_str("lease_owner").unwrap(), "worker-new");
+        assert!(filter.get_i64("lease_generation").is_err());
+    }
 
     #[test]
     fn all_owner_scanners_append_attempts_to_the_same_decision_record() {
