@@ -286,6 +286,11 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         if !matches!(account_status.to_ascii_lowercase().as_str(), "active" | "enabled" | "open") {
             return Err(ContractError::InvalidAccount("Exness account is not in an active trading state".into()));
         }
+        let trade_mode = Self::direct_text(settings, &["trade_mode", "trading_status"])
+            .unwrap_or_default().to_ascii_lowercase();
+        if !matches!(trade_mode.as_str(), "full" | "enabled" | "active" | "trade" | "real" | "demo") {
+            return Err(ContractError::InvalidAccount("Exness provider account does not currently permit trading".into()));
+        }
         Ok(())
     }
 
