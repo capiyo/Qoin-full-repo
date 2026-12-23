@@ -9,7 +9,7 @@ use crate::broker_contract::{
 };
 use async_trait::async_trait;
 use rust_decimal::Decimal;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, str::FromStr, sync::Arc};
 
 type CTraderQuoteCache = Arc<tokio::sync::RwLock<HashMap<(String,String,String),BrokerQuote>>>;
 struct CTraderStreamTask {
