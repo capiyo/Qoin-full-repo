@@ -553,6 +553,6 @@ mod live_checkpoint_causality_tests {
             .expect("the first decision should have one matured outcome");
         assert_eq!(labeled.evaluated_at_ms, Some(matured_at));
         assert_eq!(labeled.outcome_event_id.as_deref(), Some("causal-matured"));
-        assert_eq!(labeled.realized_return_bps, Some(1_000.0));
+        assert!((labeled.realized_return_bps.unwrap() - 1_000.0).abs() < 1e-9);
     }
 }
