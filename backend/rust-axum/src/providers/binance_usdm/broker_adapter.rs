@@ -156,16 +156,9 @@ impl BinanceUsdmBrokerAdapter {
         }))
     }
 
-    async fn authorize_market_data(&self, owner_uid: &str, account_id: &str) -> Result<String, ContractError> {
-        let configured = self.credentials.credentials("binance_usdm")
-            .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M credentials are not configured".into()))?;
-        if owner_uid.trim().is_empty() || configured.account_ids().len() != 1
-            || !self.credentials.account_authorized("binance_usdm", account_id)
-        {
-            return Err(ContractError::InvalidAccount(
-                "Binance USD-M requires one uniquely allowlisted account ID for its API-key pair".into(),
-            ));
-        }
+    async fn account_currency_for_market_data(
+        &self, owner_uid: &str, account_id: &str,
+    ) -> Result<String, ContractError> {
         let account_type = if self.config.is_testnet() { "testnet" } else { "live" };
         let accounts = self.database.collection::<mongodb::bson::Document>("broker_accounts");
         let linked = accounts.find_one(mongodb::bson::doc! {
@@ -194,6 +187,20 @@ impl BinanceUsdmBrokerAdapter {
                 "Binance USD-M valuation currency must be USDT, USDC or BUSD".into(),
             ));
         }
+        Ok(currency)
+    }
+
+    async fn authorize_market_data(&self, owner_uid: &str, account_id: &str) -> Result<String, ContractError> {
+        let configured = self.credentials.credentials("binance_usdm")
+            .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M credentials are not configured".into()))?;
+        if owner_uid.trim().is_empty() || configured.account_ids().len() != 1
+            || !self.credentials.account_authorized("binance_usdm", account_id)
+        {
+            return Err(ContractError::InvalidAccount(
+                "Binance USD-M requires one uniquely allowlisted account ID for its API-key pair".into(),
+            ));
+        }
+        let currency = self.account_currency_for_market_data(owner_uid, account_id).await?;
         let account = self.signed_get("/fapi/v2/account", vec![]).await?;
         if !Self::market_data_permission_snapshot_is_valid(&account) {
             return Err(ContractError::InvalidAccount(
@@ -764,7 +771,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
     }
 
     async fn discover_instruments(&self, owner_uid: &str, account_id: &str) -> Result<Vec<String>, ContractError> {
-        self.authorize_market_data(owner_uid, account_id).await?;
+        self.account_currency_for_market_data(owner_uid, account_id).await?;
         let payload = self.public_get("/fapi/v1/exchangeInfo", vec![]).await?;
         let symbols = payload.get("symbols").and_then(Value::as_array)
             .ok_or_else(|| ContractError::Broker("Binance USD-M exchangeInfo omitted symbols".into()))?;
@@ -851,7 +858,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         account_id: &str,
         instrument_id: &str,
     ) -> Result<InstrumentSpec, ContractError> {
-        let currency = self.authorize_market_data(owner_uid, account_id).await?;
+        let currency = self.account_currency_for_market_data(owner_uid, account_id).await?;
         let symbol = Self::symbol(instrument_id)?;
         let payload = self.public_get("/fapi/v1/exchangeInfo", vec![
             ("symbol".into(), symbol.clone()),
@@ -891,7 +898,6 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         account_id: &str,
         instrument_id: &str,
     ) -> Result<BrokerQuote, ContractError> {
-        self.authorize_market_data(owner_uid, account_id).await?;
         let symbol = Self::symbol(instrument_id)?;
         let payload = self.public_get("/fapi/v1/ticker/bookTicker", vec![
             ("symbol".into(), symbol.clone()),
