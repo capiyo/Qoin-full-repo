@@ -119,6 +119,13 @@ pub(crate) fn encrypt_provider_credentials(
     payload: &UserBrokerCredentials,
 ) -> Result<SealedCredentialEnvelope, String> {
     let private = private_key()?;
+    encrypt_provider_credentials_with_key(&private, payload)
+}
+
+fn encrypt_provider_credentials_with_key(
+    private: &RsaPrivateKey,
+    payload: &UserBrokerCredentials,
+) -> Result<SealedCredentialEnvelope, String> {
     let mut rng = OsRng;
     let mut aes_key = Aes256Gcm::generate_key(&mut rng);
     let nonce = Aes256Gcm::generate_nonce(&mut rng);
@@ -375,6 +382,24 @@ pub(crate) fn validate_envelope_shape(envelope: &SealedCredentialEnvelope) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_credential_sealing_round_trips_through_the_browser_envelope_format() {
+        let mut rng = OsRng;
+        let private = RsaPrivateKey::new(&mut rng, 2048).expect("test RSA key");
+        let credentials = serde_json::from_str::<UserBrokerCredentials>(
+            r#"{"api_key":"native-key","api_secret":"native-secret","account_id":"account-1","environment":"testnet"}"#
+        ).expect("valid native credential payload");
+        let envelope = encrypt_provider_credentials_with_key(&private, &credentials)
+            .expect("seal native credentials");
+        assert!(validate_envelope_shape(&envelope).is_ok());
+        let opened = decrypt_provider_credentials_with_key(&envelope, &private)
+            .expect("open native credential envelope");
+        assert_eq!(opened.api_key, "native-key");
+        assert_eq!(opened.api_secret, "native-secret");
+        assert_eq!(opened.account_id, "account-1");
+        assert_eq!(opened.environment, "testnet");
+    }
 
     #[test]
     fn rejects_unsupported_or_oversized_envelopes() {
