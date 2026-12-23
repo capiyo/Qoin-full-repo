@@ -48,6 +48,21 @@ fn max_market_event_age_ms() -> i64 {
     env::var("QOIN_GLOBAL_SCANNER_MAX_EVENT_AGE_MS").ok()
         .and_then(|v| v.parse::<i64>().ok()).unwrap_or(30_000).clamp(1_000, 3_600_000)
 }
+
+/// Stable identity makes child birth idempotent across supervisor replicas and
+/// restarts while keeping equal native symbols on different venues independent.
+fn child_scanner_identity(provider: &str, instrument: &str) -> Option<(String, String)> {
+    let provider=provider.trim().to_ascii_lowercase();
+    let instrument=instrument.trim();
+    if provider.is_empty() || instrument.is_empty() { return None; }
+    let dedupe=format!("{provider}|{instrument}|{CONFIG_VERSION}");
+    let id=format!("global-{}",hex::encode(sha2::Sha256::digest(dedupe.as_bytes())));
+    Some((dedupe,id))
+}
+
+fn child_lifecycle_is_reactivatable(lifecycle: &str) -> bool {
+    matches!(lifecycle, "STOPPED" | "DELISTED")
+}
 fn market_event_freshness(event_ts_ms:i64,price:Option<f64>,now_ms:i64,max_age_ms:i64)->(bool,i64,bool){
     let age=if event_ts_ms>0 {now_ms.saturating_sub(event_ts_ms)} else {i64::MAX};
     let valid_price=price.is_some_and(|value|value.is_finite() && value>0.0);
@@ -91,19 +106,24 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
         "worker_assignment":mongodb::bson::Bson::Null,
         "lease_expires_at_ms":0_i64, "stopped_reason":"no_active_verified_broker_account"
     }}, None).await?;
-    scanners.update_one(doc!{"scanner_id":ROOT_ID}, doc!{"$setOnInsert":{
-        "scanner_id":ROOT_ID,"parent_scanner_id":mongodb::bson::Bson::Null,
-        "node_type":"global_supervisor","market_category":"all","lifecycle":"DISCOVERING",
-        "desired_state":"running","created_at_ms":now,"config_version":CONFIG_VERSION
-    }}, UpdateOptions::builder().upsert(true).build()).await?;
+    scanners.update_one(doc!{"scanner_id":ROOT_ID}, doc!{
+        "$set":{"lifecycle":"RUNNING","desired_state":"running","last_reconciled_at_ms":now},
+        "$setOnInsert":{
+            "scanner_id":ROOT_ID,"parent_scanner_id":mongodb::bson::Bson::Null,
+            "node_type":"global_supervisor","market_category":"all",
+            "created_at_ms":now,"config_version":CONFIG_VERSION
+        }
+    }, UpdateOptions::builder().upsert(true).build()).await?;
     let managers = [MarketManager::Forex,MarketManager::Stocks,MarketManager::Derivatives,MarketManager::Other];
     for manager in managers {
         let id = format!("qoin-market-manager-{}",manager.key());
-        scanners.update_one(doc!{"scanner_id":&id},doc!{"$setOnInsert":{
-            "scanner_id":&id,"parent_scanner_id":ROOT_ID,"node_type":"market_manager",
-            "market_category":manager.key(),"lifecycle":"DISCOVERING","desired_state":"running",
-            "created_at_ms":now,"config_version":CONFIG_VERSION
-        }},UpdateOptions::builder().upsert(true).build()).await?;
+        scanners.update_one(doc!{"scanner_id":&id},doc!{
+            "$set":{"lifecycle":"RUNNING","desired_state":"running","last_reconciled_at_ms":now},
+            "$setOnInsert":{
+                "scanner_id":&id,"parent_scanner_id":ROOT_ID,"node_type":"market_manager",
+                "market_category":manager.key(),"created_at_ms":now,"config_version":CONFIG_VERSION
+            }
+        },UpdateOptions::builder().upsert(true).build()).await?;
     }
 
     // This is the same canonical registry populated by validated provider ingestion.
@@ -136,8 +156,10 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
         let manager = MarketManager::from_definition(&definition);
         let provider = definition.get_str("provider_id").or_else(|_|definition.get_str("broker_id")).unwrap_or("canonical").to_ascii_lowercase();
         if !active_brokers.contains(&provider) || !global_scanner_uses_public_feed(&provider) { continue; }
-        let dedupe = format!("{provider}|{instrument}|{CONFIG_VERSION}");
-        let child_id = format!("global-{}",hex::encode(sha2::Sha256::digest(dedupe.as_bytes())));
+        let (dedupe,child_id)=match child_scanner_identity(&provider,&instrument) {
+            Some(identity)=>identity,
+            None=>continue,
+        };
         let parent_id = format!("qoin-market-manager-{}",manager.key());
         let category = definition.get_str("market_class").or_else(|_|definition.get_str("asset_class")).unwrap_or("other");
         let capabilities=definition.get("capabilities").cloned()
@@ -783,6 +805,26 @@ mod tests {
         invalid_price["price"] = serde_json::json!("NaN");
         assert!(parse_binance_public_trade("binance_spot", "binance_spot", "BTCUSDT", &invalid_price, now).is_none());
         assert!(parse_binance_public_trade("oanda", "oanda", "EUR_USD", &valid, now).is_none());
+    }
+
+    #[test]
+    fn child_birth_identity_is_stable_and_provider_scoped() {
+        let first=child_scanner_identity("BINANCE_SPOT","binance_spot:BTCUSDT").unwrap();
+        let repeated=child_scanner_identity("binance_spot","binance_spot:BTCUSDT").unwrap();
+        let other_provider=child_scanner_identity("binance_usdm","binance_usdm:BTCUSDT").unwrap();
+        assert_eq!(first,repeated);
+        assert_ne!(first.0,other_provider.0);
+        assert_ne!(first.1,other_provider.1);
+        assert!(child_scanner_identity(" ","BTCUSDT").is_none());
+        assert!(child_scanner_identity("binance_spot"," ").is_none());
+    }
+
+    #[test]
+    fn stopped_and_delisted_children_can_be_reborn_but_active_leases_are_not_reset() {
+        assert!(child_lifecycle_is_reactivatable("STOPPED"));
+        assert!(child_lifecycle_is_reactivatable("DELISTED"));
+        assert!(!child_lifecycle_is_reactivatable("RUNNING"));
+        assert!(!child_lifecycle_is_reactivatable("QUEUED"));
     }
 
     #[test] fn classifies_all_required_manager_families() {
