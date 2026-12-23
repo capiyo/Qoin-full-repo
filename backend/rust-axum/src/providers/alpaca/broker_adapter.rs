@@ -349,6 +349,19 @@ impl AlpacaBrokerAdapter {
     }
 }
 
+fn alpaca_account_allows_market_data(account: &Value, account_id: &str) -> bool {
+    SelfText::matches_account_identity(account, account_id)
+        && account.get("status").and_then(Value::as_str) == Some("ACTIVE")
+        && account.get("account_blocked").and_then(Value::as_bool) != Some(true)
+}
+
+struct SelfText;
+impl SelfText {
+    fn matches_account_identity(account: &Value, account_id: &str) -> bool {
+        account.get("id").and_then(Value::as_str) == Some(account_id)
+    }
+}
+
 #[async_trait]
 impl BrokerAdapter for AlpacaBrokerAdapter {
     fn broker_id(&self) -> &'static str { "alpaca" }
@@ -374,6 +387,30 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
         {
             return Err(ContractError::InvalidAccount("Alpaca account snapshot is not active and trade-enabled".into()));
         }
+        Ok(())
+    }
+
+    async fn authorize_market_data_account(
+        &self, owner_uid: &str, account_id: &str,
+        _environment: &BrokerEnvironment, database: &Database,
+    ) -> Result<(), ContractError> {
+        let mapping = database.collection::<Document>("broker_accounts").find_one(doc! {
+            "owner_uid": owner_uid,
+            "broker_id": "alpaca",
+            "account_id": account_id,
+            "status": { "$in": ["active", "pending_verification"] }
+        }, None).await.map_err(|_| ContractError::Broker("Alpaca market-data account mapping lookup failed".into()))?
+            .ok_or_else(|| ContractError::InvalidAccount("Alpaca account is not linked to this owner".into()))?;
+        let session = self.session(owner_uid, account_id).await?;
+        if mapping.get_str("environment").ok() != Some(session.environment.as_str()) {
+            return Err(ContractError::InvalidAccount("Alpaca credential environment does not match the linked account".into()));
+        }
+        let account = self.account(&session).await?;
+        if !alpaca_account_allows_market_data(&account, account_id) {
+            return Err(ContractError::InvalidAccount("Alpaca account is not active or is blocked for market-data access".into()));
+        }
+        // trading_blocked may be true on a read-only account; that does not grant
+        // or imply any ability to submit orders.
         Ok(())
     }
 
@@ -885,5 +922,30 @@ mod tests {
             "current_price":"101","unrealized_pl":"2"
         });
         assert!(AlpacaBrokerAdapter::position(account_id,&unknown_side,None).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod alpaca_market_data_authorization_tests {
+    use super::alpaca_account_allows_market_data;
+
+    #[test]
+    fn read_only_alpaca_account_can_supply_market_data_without_trading_permission() {
+        let account = serde_json::json!({
+            "id":"paper-account-1",
+            "status":"ACTIVE",
+            "trading_blocked":true,
+            "account_blocked":false
+        });
+        assert!(alpaca_account_allows_market_data(&account, "paper-account-1"));
+        assert!(!alpaca_account_allows_market_data(&account, "other-account"));
+        let blocked = serde_json::json!({
+            "id":"paper-account-1",
+            "status":"ACTIVE",
+            "trading_blocked":false,
+            "account_blocked":true
+        });
+        assert!(!alpaca_account_allows_market_data(&blocked, "paper-account-1"));
     }
 }
