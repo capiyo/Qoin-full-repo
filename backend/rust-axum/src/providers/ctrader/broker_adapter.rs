@@ -92,7 +92,10 @@ fn ctrader_verified_capabilities() -> BrokerCapabilities {
         position_reconciliation: true,
         order_reconciliation: true,
         cancel_orders: true,
-        amend_orders: true,
+        // The adapter validates an idempotency key but does not yet own a durable
+        // mutation ledger. Do not advertise amendments until that reservation is
+        // enforced at the broker boundary.
+        amend_orders: false,
         ..BrokerCapabilities::default()
     }
 }
@@ -739,7 +742,7 @@ mod account_stream_tests {
         assert!(capabilities.position_reconciliation);
         assert!(capabilities.order_reconciliation);
         assert!(capabilities.cancel_orders);
-        assert!(capabilities.amend_orders);
+        assert!(!capabilities.amend_orders);
         assert!(!capabilities.account_snapshots);
         assert!(!capabilities.market_orders);
         assert!(!capabilities.native_protective_orders);
