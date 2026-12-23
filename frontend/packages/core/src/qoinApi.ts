@@ -924,7 +924,11 @@ export function disconnectQoinBrokerAccount(
 export async function connectQoinBrokerAccount(
   brokerId: string,
   input: Record<string, string>,
-): Promise<{connected:boolean;broker_id:string;account_id:string;account_name:string;account_type:string;environment?:string;message:string}> {
+): Promise<{
+  connected:boolean; broker_id:string; account_id:string; account_name:string;
+  account_type:string; environment?:string; trading_enabled?:boolean;
+  verification_scope?:"full_account"|"market_data"; message:string;
+}> {
   if (!/^[a-z0-9_]{1,48}$/.test(brokerId)) throw new Error("Select a supported broker.");
   if (!globalThis.crypto?.subtle || !globalThis.crypto.getRandomValues) {
     throw new Error("This browser does not support secure broker credential encryption.");
