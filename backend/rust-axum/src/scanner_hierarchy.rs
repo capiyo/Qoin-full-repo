@@ -549,7 +549,33 @@ async fn child_worker(db:Database,state:crate::AppState,owner:String) {
             Ok(Some(child))=>{
                 let id=child.get_str("scanner_id").unwrap_or_default().to_owned();
                 let generation=child.get_i64("generation").unwrap_or_default();
-                match scan_child(&db,&state,&child,&owner,generation).await {
+                // Keep long provider requests inside the durable lease. The heartbeat
+                // is fenced by scanner ID, worker ID and generation, so an old task
+                // cannot extend a replacement worker's lease.
+                let heartbeat_db=db.clone();
+                let heartbeat_id=id.clone();
+                let heartbeat_owner=owner.clone();
+                let heartbeat_task=tokio::spawn(async move {
+                    let cadence=Duration::from_millis((lease_ms()/3).max(1_000) as u64);
+                    let mut ticker=tokio::time::interval(cadence);
+                    ticker.tick().await;
+                    loop {
+                        ticker.tick().await;
+                        let now=chrono::Utc::now().timestamp_millis();
+                        match heartbeat(&heartbeat_db,&heartbeat_id,&heartbeat_owner,generation,now).await {
+                            Ok(true)=>{},
+                            Ok(false)=>break,
+                            Err(error)=>{
+                                tracing::warn!(%error,scanner_id=%heartbeat_id,
+                                    "child scanner lease heartbeat failed; stopping heartbeat");
+                                break;
+                            }
+                        }
+                    }
+                });
+                let scan_result=scan_child(&db,&state,&child,&owner,generation).await;
+                heartbeat_task.abort();
+                match scan_result {
                     Ok(true)=>{
                         let _=db.collection::<Document>("global_market_scanners").update_one(
                             doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation,"lifecycle":"RUNNING"},
@@ -558,11 +584,20 @@ async fn child_worker(db:Database,state:crate::AppState,owner:String) {
                                 "last_successful_scan_ms":chrono::Utc::now().timestamp_millis(),
                                 "next_scan_at_ms":chrono::Utc::now().timestamp_millis()+scan_interval_ms()}},None).await;
                     }
-                    Ok(false)=>{},
+                    Ok(false)=>{
+                        // Release only if this exact generation still owns the child.
+                        // A revoked provider or stolen lease makes this a harmless no-op.
+                        let now=chrono::Utc::now().timestamp_millis();
+                        let _=db.collection::<Document>("global_market_scanners").update_one(
+                            doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation,"lifecycle":"RUNNING"},
+                            doc!{"$set":{"lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
+                                "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
+                                "next_scan_at_ms":now+2_000_i64}},None).await;
+                    }
                     Err(error)=>{
                         tracing::warn!(%error,scanner_id=%id,"global child scan failed");
                         let _=db.collection::<Document>("global_market_scanners").update_one(
-                            doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation},
+                            doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation,"lifecycle":"RUNNING"},
                             doc!{"$set":{"lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
                                 "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
                                 "last_error":error.to_string(),"last_error_at_ms":chrono::Utc::now().timestamp_millis(),
@@ -620,7 +655,19 @@ pub(crate) async fn global_scanner_status(
     }))
 }
 
-/// Starts the global supervisor. Discovery is durable and continues with no users or clients.
+async fn refresh_public_catalogues(db: &Database) {
+    for (provider, result) in crate::scanner_catalogue::discover_public_catalogues(db).await {
+        match result {
+            Ok(count) => tracing::info!(provider=%provider, instruments=count, "provider-native catalogue refreshed"),
+            Err(error) => tracing::warn!(provider=%provider, %error, "provider-native catalogue refresh unavailable"),
+        }
+    }
+}
+
+/// Starts the global supervisor. Catalogue polling and child birth are deliberately
+/// separate loops: every newly persisted canonical instrument is materialized into
+/// a child within the short reconciliation interval, without waiting for the next
+/// provider catalogue refresh. Discovery remains durable and client-independent.
 pub(crate) fn start(state: crate::AppState) {
     tokio::spawn(async move {
         let db=state.database.clone();
@@ -631,21 +678,42 @@ pub(crate) fn start(state: crate::AppState) {
             }
         }
         run_child_workers(db.clone(),state.clone()).await;
-        let interval = env::var("QOIN_GLOBAL_SCANNER_DISCOVERY_INTERVAL_SECS").ok()
+
+        let discovery_interval = env::var("QOIN_GLOBAL_SCANNER_DISCOVERY_INTERVAL_SECS").ok()
             .and_then(|v|v.parse::<u64>().ok()).unwrap_or(60).clamp(5,3600);
-        loop {
-            for (provider, result) in crate::scanner_catalogue::discover_public_catalogues(&db).await {
-                match result {
-                    Ok(count) => tracing::info!(provider=%provider, instruments=count, "provider-native catalogue refreshed"),
-                    Err(error) => tracing::warn!(provider=%provider, %error, "provider-native catalogue refresh unavailable"),
-                }
+        let reconcile_interval_ms = env::var("QOIN_GLOBAL_SCANNER_RECONCILE_INTERVAL_MS").ok()
+            .and_then(|v|v.parse::<u64>().ok()).unwrap_or(2_000).clamp(250,30_000);
+
+        // Populate the catalogue before the first hierarchy pass so existing
+        // instruments receive child scanners during startup.
+        refresh_public_catalogues(&db).await;
+        match reconcile_universe(&db).await {
+            Ok((seen,created)) => tracing::info!(seen,created,worker_capacity=global_concurrency(),
+                lease_ms=lease_ms(),"initial global scanner hierarchy reconciled"),
+            Err(error)=>tracing::warn!(%error,"initial global scanner universe reconciliation failed"),
+        }
+
+        let discovery_db=db.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(discovery_interval)).await;
+                refresh_public_catalogues(&discovery_db).await;
             }
+        });
+
+        // Reconcile frequently so instruments inserted by any validated provider
+        // adapter are born into the hierarchy promptly, not only at catalogue poll.
+        loop {
             match reconcile_universe(&db).await {
-                Ok((seen,created)) => tracing::info!(seen,created,worker_capacity=global_concurrency(),
-                    lease_ms=lease_ms(),"global scanner hierarchy reconciled"),
+                Ok((seen,created)) => {
+                    if created>0 {
+                        tracing::info!(seen,created,worker_capacity=global_concurrency(),
+                            "new instrument child scanners born");
+                    }
+                }
                 Err(error)=>tracing::warn!(%error,"global scanner universe reconciliation failed"),
             }
-            tokio::time::sleep(Duration::from_secs(interval)).await;
+            tokio::time::sleep(Duration::from_millis(reconcile_interval_ms)).await;
         }
     });
 }
