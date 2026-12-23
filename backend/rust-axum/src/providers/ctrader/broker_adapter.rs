@@ -677,13 +677,20 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         let order_id=broker_order_id.parse::<i64>()
             .ok().filter(|value|*value>0)
             .ok_or_else(||ContractError::InvalidOrder("cTrader broker order ID must be a positive integer".into()))?;
-        let current=self.order_status(owner_uid,account_id,broker_order_id).await?;
+        let current_details=self.market_request(owner_uid,account_id,2181,
+            serde_json::json!({"ctidTraderAccountId":account_id.parse::<u64>().map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?,"orderId":order_id}),2182,None).await?;
+        let current=ctrader_order_receipt(&current_details,account_id,order_id)?;
         match current.status.as_str(){
             "cancelled"=>return Ok(current),
             "accepted"=>{},
             "filled"=>return Err(ContractError::ExistingOrder("cTrader order is already filled and cannot be cancelled".into())),
             "rejected"|"expired"=>return Err(ContractError::ExistingOrder(format!("cTrader order is already {}",current.status))),
             _=>return Err(ContractError::Broker("cTrader order has an unsupported state for cancellation".into())),
+        }
+        let order_type=current_details.get("order").and_then(|order|CTraderBrokerAdapter::integer(order.get("orderType")))
+            .ok_or_else(||ContractError::Broker("cTrader order detail omitted order type".into()))?;
+        if !matches!(order_type,2|3|6){
+            return Err(ContractError::Unsupported("cTrader cancellation is restricted to pending limit, stop and stop-limit orders".into()));
         }
         let account_numeric=account_id.parse::<u64>()
             .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
