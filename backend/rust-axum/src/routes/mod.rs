@@ -262,7 +262,7 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
             return (0, 0);
         }
     };
-    if let Err(error) = registered.authorize_account(
+    if let Err(error) = registered.authorize_market_data_account(
         owner_uid, account_id, &state.broker_environment, &state.database,
     ).await {
         tracing::debug!(owner_uid, broker_id, account_id, error=%error,
