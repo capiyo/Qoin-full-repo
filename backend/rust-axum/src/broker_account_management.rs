@@ -636,7 +636,10 @@ fn purpose_account_eligibility_filter(
         // account snapshot or dealing permission. Existing fully verified
         // accounts remain eligible for backward compatibility.
         filter.insert("$or", vec![
-            doc! { "market_data_verified": true },
+            doc! {
+                "market_data_verified": true,
+                "status": { "$in": ["active", "pending_verification"] }
+            },
             doc! {
                 "status": "active",
                 "account_verified": true,
@@ -1019,7 +1022,7 @@ pub(crate) async fn discover_instruments(
         "broker_id": &broker_id,
         "account_id": account_id,
         "$or": [
-            { "market_data_verified": true },
+            { "market_data_verified": true, "status": { "$in": ["active", "pending_verification"] } },
             { "status": "active", "account_verified": true, "provider_account_healthy": true }
         ]
     }, None).await {
