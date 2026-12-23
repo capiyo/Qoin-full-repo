@@ -81,7 +81,7 @@ export function MarketCoveragePanel() {
             <View style={styles.scannerStat}><Text style={styles.scannerValue}>{scanner.workers_configured.toLocaleString()}</Text><Text style={styles.scannerLabel}>Worker capacity</Text></View>
           </View>
           <Text style={styles.scannerMeta}>
-            Public coverage {(scanner.coverage_ratio * 100).toFixed(1)}% · account coverage {(scanner.account_coverage_ratio * 100).toFixed(1)}% · queue {scanner.queued} · failures {scanner.with_failures + scanner.account_instruments_with_failures}
+            Public coverage {(scanner.coverage_ratio * 100).toFixed(1)}% · account coverage {(scanner.account_coverage_ratio * 100).toFixed(1)}% · account children running {scanner.account_instruments_running} · queue {scanner.queued} · failures {scanner.with_failures + scanner.account_instruments_with_failures}
           </Text>
         </View>
       ) : scannerError ? <Text style={styles.message}>{scannerError}</Text> : null}
