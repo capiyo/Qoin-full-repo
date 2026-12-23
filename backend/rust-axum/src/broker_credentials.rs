@@ -306,13 +306,11 @@ pub(crate) fn validate_provider_account_snapshot(
             if actual!=expected_account_id { return Err("Exness account identity does not match the submitted account ID".into()); }
             let status=["account_status","status"].iter().find_map(|key|settings.get(*key).or_else(||data.get(*key)).and_then(serde_json::Value::as_str))
                 .unwrap_or_default().to_ascii_lowercase();
-            let mode=["trade_mode","trading_status"].iter().find_map(|key|settings.get(*key).or_else(||data.get(*key)).and_then(serde_json::Value::as_str))
-                .unwrap_or_default().to_ascii_lowercase();
-            if !matches!(status.as_str(),"active"|"enabled"|"open")
-                || !matches!(mode.as_str(),"full"|"enabled"|"active"|"trade"|"real"|"demo")
-            {
-                return Err("Exness account is not active and trade-enabled".into());
+            if !matches!(status.as_str(),"active"|"enabled"|"open") {
+                return Err("Exness account is not active".into());
             }
+            // Credential linking proves owner/account identity and read access.
+            // Trading permission is verified separately by the broker adapter.
             Ok(())
         }
         _ => Err("provider account snapshot validation is not implemented".into()),
@@ -384,6 +382,11 @@ mod tests {
         assert!(validate_provider_account_snapshot("binance_usdm","account-1",&read_only_usdm).is_ok());
         assert!(validate_provider_account_snapshot("binance_usdm","account-1",&trading_usdm).is_ok());
         assert!(validate_provider_account_snapshot("binance_usdm","account-1",&invalid_usdm).is_err());
+        let exness_read_only=serde_json::json!({
+            "account_id":"12345",
+            "settings":{"account_status":"active","trade_mode":"view-only"}
+        });
+        assert!(validate_provider_account_snapshot("exness","12345",&exness_read_only).is_ok());
         assert!(validate_provider_account_snapshot(
             "binance_usdm","acct",&serde_json::json!({"canTrade":false})
         ).is_err());
