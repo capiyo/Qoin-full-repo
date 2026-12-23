@@ -74,19 +74,21 @@ async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     // Older deployments may already contain root/manager nodes created before
     // those records were assigned dedupe keys; MongoDB's unique single-field
     // index permits only one missing/null key.
-    let missing_key=doc!{"$or":[
-        {"dedupe_key":{"$exists":false}},
-        {"dedupe_key":mongodb::bson::Bson::Null}
-    ]};
     scanners.update_one(
-        doc!{"scanner_id":ROOT_ID,"node_type":"global_supervisor","$or":missing_key.get_array("$or").cloned().unwrap_or_default()},
+        doc!{"scanner_id":ROOT_ID,"node_type":"global_supervisor","$or":[
+            {"dedupe_key":{"$exists":false}},
+            {"dedupe_key":mongodb::bson::Bson::Null}
+        ]},
         doc!{"$set":{"dedupe_key":format!("root|{ROOT_ID}|{CONFIG_VERSION}")}},None
     ).await?;
     for manager in [MarketManager::Forex,MarketManager::Stocks,MarketManager::Derivatives,MarketManager::Other] {
         let id=format!("qoin-market-manager-{}",manager.key());
         let dedupe=format!("manager|{}|{CONFIG_VERSION}",manager.key());
         scanners.update_one(
-            doc!{"scanner_id":&id,"node_type":"market_manager","$or":missing_key.get_array("$or").cloned().unwrap_or_default()},
+            doc!{"scanner_id":&id,"node_type":"market_manager","$or":[
+                {"dedupe_key":{"$exists":false}},
+                {"dedupe_key":mongodb::bson::Bson::Null}
+            ]},
             doc!{"$set":{"dedupe_key":dedupe}},None
         ).await?;
     }
