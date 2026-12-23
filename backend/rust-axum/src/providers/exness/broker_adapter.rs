@@ -289,6 +289,34 @@ impl BrokerAdapter for ExnessBrokerAdapter {
         Ok(())
     }
 
+    async fn authorize_market_data_account(
+        &self, owner_uid: &str, account_id: &str,
+        _environment: &crate::broker_env::BrokerEnvironment,
+        database: &Database,
+    ) -> Result<(), ContractError> {
+        let mapping = database.collection::<Document>("broker_accounts").find_one(doc! {
+            "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
+            "status": "active", "account_verified": true, "provider_account_healthy": true
+        }, None).await.map_err(|_| ContractError::Broker("Exness market-data account mapping lookup failed".into()))?;
+        if mapping.is_none() {
+            return Err(ContractError::InvalidAccount("Exness account is not active, verified and healthy for this Qoin owner".into()));
+        }
+        let client = self.client(owner_uid, account_id).await?;
+        let account = client.get_account_details().await.map_err(ContractError::Broker)?;
+        let account_data = Self::data(&account);
+        let settings = account_data.get("settings").unwrap_or(account_data);
+        let remote_account_id = Self::direct_text(account_data, &["account_id", "accountId", "id"])
+            .or_else(|| Self::direct_text(settings, &["account_id", "accountId", "id"]));
+        if remote_account_id.as_deref() != Some(account_id) {
+            return Err(ContractError::InvalidAccount("Exness market-data account identity does not match the owner-linked account".into()));
+        }
+        let account_status = Self::direct_text(settings, &["account_status", "status"]).unwrap_or_default();
+        if !matches!(account_status.to_ascii_lowercase().as_str(), "active" | "enabled" | "open") {
+            return Err(ContractError::InvalidAccount("Exness account is not active for market data".into()));
+        }
+        Ok(())
+    }
+
     /// Enumerate this owner's already-linked Exness accounts and re-verify each
     /// against the provider. This is linked-account inventory, not native discovery
     /// of arbitrary accounts outside the credential vault.
