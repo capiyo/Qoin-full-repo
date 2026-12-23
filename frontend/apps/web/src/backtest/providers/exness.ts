@@ -9,7 +9,7 @@ export const exnessHistoricalBacktestAdapter: HistoricalBacktestAdapter = {
   }),
   sessionRequest: input => ({provider:"exness",request:{
     account_id:input.accountId!,instrument:input.instrument,asset_class:"forex",
-    timeframe:input.exnessTimeframe,from_ms:input.fromMs,to_ms:input.toMs,
+    timeframe:input.timeframe ?? "M1",from_ms:input.fromMs,to_ms:input.toMs,
     max_events:input.maxEvents,window_minutes:input.windowMinutes,
   }}),
 };
