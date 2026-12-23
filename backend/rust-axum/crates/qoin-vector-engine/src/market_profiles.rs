@@ -351,7 +351,12 @@ pub fn profile_variables(profile: MarketProfile) -> &'static [VariableDefinition
 /// decide which coordinates are genuinely available for a given instrument.
 pub fn all_market_variables() -> Vec<VariableDefinition> {
     let mut variables = std::collections::BTreeMap::new();
-    for profile in [MarketProfile::Forex, MarketProfile::Stocks, MarketProfile::Derivatives, MarketProfile::CryptoSpot] {
+    for profile in [
+        MarketProfile::Forex,
+        MarketProfile::Stocks,
+        MarketProfile::Derivatives,
+        MarketProfile::CryptoSpot,
+    ] {
         for definition in profile_variables(profile) {
             variables.entry(definition.key).or_insert(*definition);
         }
@@ -442,7 +447,9 @@ impl std::fmt::Display for MarketMechanicsError {
             Self::InvalidIdentity => write!(f, "instrument and venue identifiers are required"),
             Self::InvalidTimestamp => write!(f, "snapshot timestamps are invalid or non-causal"),
             Self::InvalidConfig => write!(f, "market mechanics configuration is invalid"),
-            Self::InvalidVariableDefinition(key) => write!(f, "invalid or duplicate market variable definition: {key}"),
+            Self::InvalidVariableDefinition(key) => {
+                write!(f, "invalid or duplicate market variable definition: {key}")
+            }
             Self::UnknownVariable(key) => {
                 write!(f, "variable is not part of selected market profile: {key}")
             }
@@ -539,26 +546,45 @@ pub fn evaluate_market_snapshot_with_variables(
             || definition.directional_weight.abs() > 1.0
             || !definition_keys.insert(definition.key)
         {
-            return Err(MarketMechanicsError::InvalidVariableDefinition(definition.key.to_owned()));
+            return Err(MarketMechanicsError::InvalidVariableDefinition(
+                definition.key.to_owned(),
+            ));
         }
     }
     let mut supplied = std::collections::BTreeMap::new();
     for observation in &snapshot.variables {
-        if !definitions.iter().any(|definition| definition.key == observation.key) {
-            return Err(MarketMechanicsError::UnknownVariable(observation.key.clone()));
+        if !definitions
+            .iter()
+            .any(|definition| definition.key == observation.key)
+        {
+            return Err(MarketMechanicsError::UnknownVariable(
+                observation.key.clone(),
+            ));
         }
-        if supplied.insert(observation.key.as_str(), observation).is_some() {
-            return Err(MarketMechanicsError::DuplicateVariable(observation.key.clone()));
+        if supplied
+            .insert(observation.key.as_str(), observation)
+            .is_some()
+        {
+            return Err(MarketMechanicsError::DuplicateVariable(
+                observation.key.clone(),
+            ));
         }
         if !observation.quality.is_finite()
             || !(0.0..=1.0).contains(&observation.quality)
-            || observation.value.is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
+            || observation
+                .value
+                .is_some_and(|value| !value.is_finite() || !(-1.0..=1.0).contains(&value))
         {
-            return Err(MarketMechanicsError::InvalidObservation(observation.key.clone()));
+            return Err(MarketMechanicsError::InvalidObservation(
+                observation.key.clone(),
+            ));
         }
     }
 
-    let names = definitions.iter().map(|item| item.key.to_string()).collect::<Vec<_>>();
+    let names = definitions
+        .iter()
+        .map(|item| item.key.to_string())
+        .collect::<Vec<_>>();
     let mut values = vec![None; variable_count];
     let mut qualities = vec![0.0; variable_count];
     let mut unavailable = Vec::new();
@@ -581,27 +607,47 @@ pub fn evaluate_market_snapshot_with_variables(
             .filter(|index| values[*index].is_some())
             .collect::<Vec<_>>();
         for row in 0..variable_count {
-            let Some(row_value) = values[row] else { continue };
-            let scores = active_indices.iter()
+            let Some(row_value) = values[row] else {
+                continue;
+            };
+            let scores = active_indices
+                .iter()
                 .map(|column| row_value * values[*column].unwrap_or_default())
                 .collect::<Vec<_>>();
             let weights = softmax(&scores);
             for (offset, column) in active_indices.iter().enumerate() {
                 attention[row][*column] = weights[offset];
             }
-            attended[row] = row_value + active_indices.iter()
-                .map(|column| attention[row][*column] * values[*column].unwrap_or_default())
-                .sum::<f64>();
+            attended[row] = row_value
+                + active_indices
+                    .iter()
+                    .map(|column| attention[row][*column] * values[*column].unwrap_or_default())
+                    .sum::<f64>();
         }
     }
 
-    let weighted = definitions.iter().enumerate().map(|(index, definition)| {
-        attended[index] * definition.directional_weight * qualities[index]
-    }).collect::<Vec<_>>();
-    let labels = definitions.iter().map(|definition| definition.label.to_string()).collect::<Vec<_>>();
-    let availability_statuses = values.iter().map(|value| {
-        if value.is_some() { "available" } else { "unavailable" }.to_string()
-    }).collect::<Vec<_>>();
+    let weighted = definitions
+        .iter()
+        .enumerate()
+        .map(|(index, definition)| {
+            attended[index] * definition.directional_weight * qualities[index]
+        })
+        .collect::<Vec<_>>();
+    let labels = definitions
+        .iter()
+        .map(|definition| definition.label.to_string())
+        .collect::<Vec<_>>();
+    let availability_statuses = values
+        .iter()
+        .map(|value| {
+            if value.is_some() {
+                "available"
+            } else {
+                "unavailable"
+            }
+            .to_string()
+        })
+        .collect::<Vec<_>>();
     let interaction = config.interaction_strength
         * (0..variable_count)
             .flat_map(|left| (left + 1..variable_count).map(move |right| (left, right)))
@@ -609,9 +655,19 @@ pub fn evaluate_market_snapshot_with_variables(
             .map(|(left, right)| attended[left] * attended[right] * 0.5)
             .sum::<f64>();
     let score = (weighted.iter().sum::<f64>() + interaction).clamp(-1.0, 1.0);
-    let observed_norm = attended.iter().map(|value| value * value).sum::<f64>().sqrt();
-    let weight_norm = definitions.iter().map(|item| item.directional_weight.powi(2)).sum::<f64>().sqrt();
-    let dot = definitions.iter().enumerate()
+    let observed_norm = attended
+        .iter()
+        .map(|value| value * value)
+        .sum::<f64>()
+        .sqrt();
+    let weight_norm = definitions
+        .iter()
+        .map(|item| item.directional_weight.powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let dot = definitions
+        .iter()
+        .enumerate()
         .map(|(index, item)| attended[index] * item.directional_weight * qualities[index])
         .sum::<f64>();
     let alignment = if observed_norm <= f64::EPSILON || weight_norm <= f64::EPSILON {
@@ -622,17 +678,34 @@ pub fn evaluate_market_snapshot_with_variables(
 
     let spread_ok = snapshot.spread_bps.is_some_and(|value| {
         value.is_finite() && value >= 0.0 && value <= config.maximum_spread_bps
-    }) && snapshot.spread_age_ms.is_some_and(|age| age >= 0 && age <= config.maximum_spread_age_ms);
+    }) && snapshot
+        .spread_age_ms
+        .is_some_and(|age| age >= 0 && age <= config.maximum_spread_age_ms);
     let (decision, rationale) = if coverage < 1.0 || coverage < config.minimum_coverage {
-        ("WAIT", "insufficient observed market-variable coverage; missing sources were not imputed")
+        (
+            "WAIT",
+            "insufficient observed market-variable coverage; missing sources were not imputed",
+        )
     } else if !spread_ok {
-        ("WAIT", "spread evidence is missing, stale, or outside the configured market-quality limit")
+        (
+            "WAIT",
+            "spread evidence is missing, stale, or outside the configured market-quality limit",
+        )
     } else if score >= config.signal_threshold && alignment > 0.0 {
-        ("BUY", "market-variable vector passed coverage, spread, score and alignment gates")
+        (
+            "BUY",
+            "market-variable vector passed coverage, spread, score and alignment gates",
+        )
     } else if score <= -config.signal_threshold && alignment < 0.0 {
-        ("SELL", "market-variable vector passed coverage, spread, score and alignment gates")
+        (
+            "SELL",
+            "market-variable vector passed coverage, spread, score and alignment gates",
+        )
     } else {
-        ("NEUTRAL", "market-variable vector did not clear the directional decision threshold")
+        (
+            "NEUTRAL",
+            "market-variable vector did not clear the directional decision threshold",
+        )
     };
 
     Ok(MarketMechanicsDecision {
@@ -699,12 +772,21 @@ mod tests {
         ];
         let input = snapshot(MarketProfile::Forex);
         assert!(matches!(
-            evaluate_market_snapshot_with_variables(&input, &duplicate, &MarketMechanicsConfig::default()),
+            evaluate_market_snapshot_with_variables(
+                &input,
+                &duplicate,
+                &MarketMechanicsConfig::default()
+            ),
             Err(MarketMechanicsError::InvalidVariableDefinition(_))
         ));
-        let oversized = vec![profile_variables(MarketProfile::Forex)[0]; MAX_MARKET_MECHANICS_VARIABLES + 1];
+        let oversized =
+            vec![profile_variables(MarketProfile::Forex)[0]; MAX_MARKET_MECHANICS_VARIABLES + 1];
         assert_eq!(
-            evaluate_market_snapshot_with_variables(&input, &oversized, &MarketMechanicsConfig::default()),
+            evaluate_market_snapshot_with_variables(
+                &input,
+                &oversized,
+                &MarketMechanicsConfig::default()
+            ),
             Err(MarketMechanicsError::InvalidConfig)
         );
     }
@@ -715,13 +797,27 @@ mod tests {
         definitions.push(VariableDefinition {
             key: "cross_asset_risk_pressure",
             label: "Cross-Asset Risk Pressure",
-            feeders: ["equity index flow", "bond yield move", "credit spread", "commodity flow", "currency basket", "volatility index"],
+            feeders: [
+                "equity index flow",
+                "bond yield move",
+                "credit spread",
+                "commodity flow",
+                "currency basket",
+                "volatility index",
+            ],
             directional_weight: 0.11,
         });
         definitions.push(VariableDefinition {
             key: "central_bank_surprise",
             label: "Central Bank Surprise",
-            feeders: ["policy decision", "statement repricing", "rate futures", "yield curve", "forward guidance", "swap spread"],
+            feeders: [
+                "policy decision",
+                "statement repricing",
+                "rate futures",
+                "yield curve",
+                "forward guidance",
+                "swap spread",
+            ],
             directional_weight: 0.13,
         });
         let mut input = snapshot(MarketProfile::Forex);
@@ -739,7 +835,8 @@ mod tests {
             &input,
             &definitions,
             &MarketMechanicsConfig::default(),
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(result.feature_names.len(), 9);
         assert_eq!(result.attention.len(), 9);
         assert!(result.attention.iter().all(|row| row.len() == 9));
@@ -750,7 +847,10 @@ mod tests {
     #[test]
     fn complete_cross_market_catalogue_contains_twenty_unique_factor_definitions() {
         let variables = all_market_variables();
-        let keys = variables.iter().map(|item| item.key).collect::<std::collections::BTreeSet<_>>();
+        let keys = variables
+            .iter()
+            .map(|item| item.key)
+            .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(variables.len(), 20);
         assert_eq!(keys.len(), 20);
         assert!(keys.contains("realized_volatility"));
@@ -774,16 +874,25 @@ mod tests {
 
     #[test]
     fn crypto_spot_profile_uses_observed_trade_flow_and_realized_volatility() {
-        let definitions=profile_variables(MarketProfile::CryptoSpot);
-        assert_eq!(definitions.iter().map(|item|item.key).collect::<Vec<_>>(),
-            vec!["order_flow_imbalance","realized_volatility"]);
-        let result=evaluate_market_snapshot(
+        let definitions = profile_variables(MarketProfile::CryptoSpot);
+        assert_eq!(
+            definitions.iter().map(|item| item.key).collect::<Vec<_>>(),
+            vec!["order_flow_imbalance", "realized_volatility"]
+        );
+        let result = evaluate_market_snapshot(
             &snapshot(MarketProfile::CryptoSpot),
             &MarketMechanicsConfig::default(),
-        ).unwrap();
-        assert_eq!(result.attention.len(),2);
-        assert!(result.attention.iter().all(|row|row.len()==2));
-        assert_eq!(result.feature_names,vec!["order_flow_imbalance".to_owned(),"realized_volatility".to_owned()]);
+        )
+        .unwrap();
+        assert_eq!(result.attention.len(), 2);
+        assert!(result.attention.iter().all(|row| row.len() == 2));
+        assert_eq!(
+            result.feature_names,
+            vec![
+                "order_flow_imbalance".to_owned(),
+                "realized_volatility".to_owned()
+            ]
+        );
     }
 
     #[test]
