@@ -955,7 +955,6 @@ fn adaptive_profile_definitions(
         qoin_vector_engine::MarketProfile::Stocks => "stocks",
         qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
         qoin_vector_engine::MarketProfile::CryptoSpot => "crypto_spot",
-        qoin_vector_engine::MarketProfile::CryptoSpot => "crypto_spot",
     };
     let provider_keys = crate::providers::adaptive_feature_keys(venue_id, market_type);
     // Start with the full cross-market catalogue, then prefer the selected
@@ -999,6 +998,7 @@ pub(crate) fn adaptive_schema_for_profile(
         qoin_vector_engine::MarketProfile::Forex => "forex",
         qoin_vector_engine::MarketProfile::Stocks => "stocks",
         qoin_vector_engine::MarketProfile::Derivatives => "derivatives",
+        qoin_vector_engine::MarketProfile::CryptoSpot => "crypto_spot",
     };
     // Query the complete factor catalogue against the adapter's live
     // capability contract. This is intentionally not profile_variables(),
