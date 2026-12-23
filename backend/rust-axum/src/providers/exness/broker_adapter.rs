@@ -296,10 +296,10 @@ impl BrokerAdapter for ExnessBrokerAdapter {
     ) -> Result<(), ContractError> {
         let mapping = database.collection::<Document>("broker_accounts").find_one(doc! {
             "owner_uid": owner_uid, "broker_id": "exness", "account_id": account_id,
-            "status": "active", "account_verified": true, "provider_account_healthy": true
+            "status": { "$in": ["active", "pending_verification"] }
         }, None).await.map_err(|_| ContractError::Broker("Exness market-data account mapping lookup failed".into()))?;
         if mapping.is_none() {
-            return Err(ContractError::InvalidAccount("Exness account is not active, verified and healthy for this Qoin owner".into()));
+            return Err(ContractError::InvalidAccount("Exness account is not linked to this Qoin owner".into()));
         }
         let client = self.client(owner_uid, account_id).await?;
         let account = client.get_account_details().await.map_err(ContractError::Broker)?;
