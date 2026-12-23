@@ -49,6 +49,83 @@ pub(crate) fn broker_quote_is_fresh_at(observed_at_ms: i64, now_ms: i64) -> bool
 /// Validate a broker account's native contract and submit its fresh quote to the
 /// same canonical instrument registry and state-paced ingestion path used by
 /// exchange streams. This is read-only market data; it never dispatches orders.
+fn broker_quote_market_definition(
+    broker_id: &str,
+    spec: &crate::broker_contract::InstrumentSpec,
+) -> Option<crate::market_instrument::InstrumentDefinition> {
+    use crate::broker_contract::AssetClass;
+    use crate::market_instrument::{InstrumentDefinition, MarketClass};
+
+    if spec.validate().is_err()
+        || !spec.broker_id.eq_ignore_ascii_case(broker_id)
+        || spec.venue_id.trim().is_empty()
+        || spec.venue_id.len() > 64
+        || broker_id.trim().is_empty()
+        || broker_id.len() > 64
+    {
+        return None;
+    }
+    let instrument_id = format!("broker:{}:{}", broker_id, spec.instrument_id);
+    let native_symbol = format!("{}_{}", spec.broker_symbol, broker_id.to_ascii_uppercase());
+    if native_symbol.len() > 96 { return None; }
+
+    let mut definition = match spec.asset_class {
+        AssetClass::Derivative => {
+            // Derivatives are accepted only when the provider supplied and the
+            // execution contract validated a complete canonical definition.
+            let mut definition = spec.derivative_definition.clone()?;
+            definition.instrument_id = instrument_id;
+            definition.venue_id = spec.venue_id.clone();
+            definition.native_symbol = native_symbol;
+            if let Some(underlying) = definition.underlying_instrument_id.as_mut() {
+                *underlying = format!("broker:{}:{}", broker_id, underlying);
+            }
+            definition
+        }
+        AssetClass::Other => return None,
+        asset_class => {
+            let market_class = match asset_class {
+                AssetClass::Forex => MarketClass::Forex,
+                AssetClass::Equity => MarketClass::Equity,
+                AssetClass::Etf => MarketClass::Etf,
+                AssetClass::Commodity => MarketClass::Commodity,
+                AssetClass::Index => MarketClass::Index,
+                AssetClass::FixedIncome => MarketClass::FixedIncome,
+                AssetClass::Crypto => MarketClass::CryptoSpot,
+                AssetClass::Derivative | AssetClass::Other => return None,
+            };
+            InstrumentDefinition {
+                instrument_id,
+                market_class,
+                venue_id: spec.venue_id.clone(),
+                native_symbol,
+                underlying_instrument_id: None,
+                base_currency: spec.base_currency.clone(),
+                quote_currency: spec.quote_currency.clone(),
+                settlement_currency: spec.settlement_currency.clone(),
+                contract_multiplier: spec.contract_multiplier,
+                tick_size: spec.tick_size,
+                quantity_step: spec.quantity_step,
+                expiry_ts_ms: None,
+                strike_price: None,
+                option_right: None,
+                settlement_type: None,
+                exercise_style: None,
+                margin_currency: None,
+                inverse: false,
+                contract_value: None,
+                funding_interval_ms: None,
+                last_trade_ts_ms: None,
+                delivery_ts_ms: None,
+            }
+        }
+    };
+    if definition.validate().is_err() { return None; }
+    // Keep venue and broker identity tied to the provider-native adapter.
+    definition.venue_id = spec.venue_id.clone();
+    Some(definition)
+}
+
 async fn ingest_broker_account_quote_into_engine(
     state: &AppState,
     broker_id: &str,
@@ -56,57 +133,19 @@ async fn ingest_broker_account_quote_into_engine(
     quote: &crate::broker_contract::BrokerQuote,
 ) -> bool {
     use axum::response::IntoResponse as _;
-    let market_class = match spec.asset_class {
-        crate::broker_contract::AssetClass::Forex => crate::market_instrument::MarketClass::Forex,
-        crate::broker_contract::AssetClass::Equity => crate::market_instrument::MarketClass::Equity,
-        crate::broker_contract::AssetClass::Etf => crate::market_instrument::MarketClass::Etf,
-        crate::broker_contract::AssetClass::Commodity => crate::market_instrument::MarketClass::Commodity,
-        crate::broker_contract::AssetClass::Index => crate::market_instrument::MarketClass::Index,
-        crate::broker_contract::AssetClass::FixedIncome => crate::market_instrument::MarketClass::FixedIncome,
-        crate::broker_contract::AssetClass::Crypto => crate::market_instrument::MarketClass::CryptoSpot,
-        // Do not guess derivative terms or relabel unclassified contracts.
-        crate::broker_contract::AssetClass::Derivative | crate::broker_contract::AssetClass::Other => return false,
-    };
     let now_ms = chrono::Utc::now().timestamp_millis();
     if !broker_quote_is_fresh_at(quote.observed_at_ms, now_ms)
-        || spec.validate().is_err()
-        || !spec.broker_id.eq_ignore_ascii_case(broker_id)
-        || spec.venue_id.trim().is_empty()
-        || spec.venue_id.len() > 64
-        || !quote.broker_id.eq_ignore_ascii_case(broker_id)
+        || quote.broker_id.eq_ignore_ascii_case(broker_id) == false
         || quote.instrument_id != spec.instrument_id
         || quote.bid <= Decimal::ZERO
         || quote.ask < quote.bid
     {
         return false;
     }
-    let native_symbol = format!("{}_{}", spec.broker_symbol, broker_id.to_ascii_uppercase());
-    if native_symbol.len() > 96 { return false; }
-    let definition = crate::market_instrument::InstrumentDefinition {
-        instrument_id: format!("broker:{}:{}", broker_id, spec.instrument_id),
-        market_class,
-        venue_id: spec.venue_id.clone(),
-        native_symbol: native_symbol.clone(),
-        underlying_instrument_id: None,
-        base_currency: spec.base_currency.clone(),
-        quote_currency: spec.quote_currency.clone(),
-        settlement_currency: spec.settlement_currency.clone(),
-        contract_multiplier: spec.contract_multiplier,
-        tick_size: spec.tick_size,
-        quantity_step: spec.quantity_step,
-        expiry_ts_ms: None,
-        strike_price: None,
-        option_right: None,
-        settlement_type: None,
-        exercise_style: None,
-        margin_currency: None,
-        inverse: false,
-        contract_value: None,
-        funding_interval_ms: None,
-        last_trade_ts_ms: None,
-        delivery_ts_ms: None,
+    let Some(definition) = broker_quote_market_definition(broker_id, spec) else {
+        return false;
     };
-    if definition.validate().is_err() { return false; }
+    let native_symbol = definition.native_symbol.clone();
 
     let token = match env::var("QOIN_LEDGER_MAINTENANCE_TOKEN") {
         Ok(value) if value.len() >= 32 && !value.trim().is_empty() => value,
@@ -160,6 +199,82 @@ async fn ingest_broker_account_quote_into_engine(
     };
     canonical_broker_quote_ingestion_accepted(status, &body)
 }
+
+#[cfg(test)]
+mod broker_quote_market_definition_tests {
+    use super::broker_quote_market_definition;
+    use crate::broker_contract::{AssetClass, InstrumentSpec, QuantityUnit};
+    use crate::market_instrument::{InstrumentDefinition, MarketClass};
+    use rust_decimal::Decimal;
+
+    fn perpetual_spec() -> InstrumentSpec {
+        let terms = InstrumentDefinition {
+            instrument_id: "BTCUSDT".into(),
+            market_class: MarketClass::PerpetualSwap,
+            venue_id: "binance_usdm".into(),
+            native_symbol: "BTCUSDT".into(),
+            underlying_instrument_id: Some("BTC".into()),
+            base_currency: Some("BTC".into()),
+            quote_currency: "USDT".into(),
+            settlement_currency: "USDT".into(),
+            contract_multiplier: Decimal::ONE,
+            tick_size: Decimal::new(1, 1),
+            quantity_step: Decimal::new(1, 3),
+            expiry_ts_ms: None,
+            strike_price: None,
+            option_right: None,
+            settlement_type: None,
+            exercise_style: None,
+            margin_currency: Some("USDT".into()),
+            inverse: false,
+            contract_value: None,
+            funding_interval_ms: Some(28_800_000),
+            last_trade_ts_ms: None,
+            delivery_ts_ms: None,
+        };
+        InstrumentSpec {
+            instrument_id: "BTCUSDT".into(),
+            broker_id: "binance_usdm".into(),
+            venue_id: "binance_usdm".into(),
+            broker_symbol: "BTCUSDT".into(),
+            asset_class: AssetClass::Derivative,
+            base_currency: Some("BTC".into()),
+            quote_currency: "USDT".into(),
+            settlement_currency: "USDT".into(),
+            quantity_unit: QuantityUnit::Contracts,
+            contract_multiplier: Decimal::ONE,
+            tick_size: Decimal::new(1, 1),
+            quantity_step: Decimal::new(1, 3),
+            minimum_quantity: Decimal::new(1, 3),
+            minimum_notional: None,
+            price_currency_to_account_rate: Decimal::ONE,
+            conversion_rate_observed_at_ms: 1_700_000_000_000,
+            derivative_definition: Some(terms),
+        }
+    }
+
+    #[test]
+    fn provider_derivative_contract_terms_survive_canonical_market_ingestion() {
+        let spec = perpetual_spec();
+        let definition = broker_quote_market_definition("binance_usdm", &spec)
+            .expect("complete derivative terms should be accepted");
+        assert_eq!(definition.market_class, MarketClass::PerpetualSwap);
+        assert_eq!(definition.instrument_id, "broker:binance_usdm:BTCUSDT");
+        assert_eq!(definition.native_symbol, "BTCUSDT_BINANCE_USDM");
+        assert_eq!(definition.margin_currency.as_deref(), Some("USDT"));
+        assert_eq!(definition.funding_interval_ms, Some(28_800_000));
+        assert_eq!(definition.underlying_instrument_id.as_deref(), Some("broker:binance_usdm:BTC"));
+        assert!(definition.validate().is_ok());
+    }
+
+    #[test]
+    fn derivative_without_complete_contract_terms_is_not_ingested() {
+        let mut spec = perpetual_spec();
+        spec.derivative_definition = None;
+        assert!(broker_quote_market_definition("binance_usdm", &spec).is_none());
+    }
+}
+
 
 fn canonical_broker_quote_ingestion_accepted(
     http_status: axum::http::StatusCode,
