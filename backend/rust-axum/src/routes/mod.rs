@@ -612,7 +612,7 @@ async fn run_selected_broker_account_market_data(state: AppState) {
         let catalogues = state.database.collection::<Document>("broker_account_instrument_catalogues");
         let catalogue_options = FindOptions::builder()
             .projection(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1 })
-            .limit(5_000)
+            .batch_size(200)
             .build();
         match catalogues.find(doc! {}, Some(catalogue_options)).await {
             Ok(mut cursor) => {
