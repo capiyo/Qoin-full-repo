@@ -37,6 +37,17 @@ pub struct IgBrokerAdapter {
     streams: Arc<tokio::sync::Mutex<HashMap<(String,String),IgStreamTask>>>,
 }
 
+fn ig_verified_capabilities() -> BrokerCapabilities {
+    // IG currently has account-scoped discovery, validated specs and quotes only.
+    // Keep all execution, valuation and reconciliation gates closed until their
+    // native endpoints and lifecycle semantics are implemented and verified.
+    BrokerCapabilities {
+        instrument_discovery: true,
+        instrument_specifications: true,
+        ..BrokerCapabilities::default()
+    }
+}
+
 impl IgBrokerAdapter {
     pub fn new(database: mongodb::Database, http_client: reqwest::Client) -> Self {
         Self {
@@ -564,15 +575,7 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
 
     async fn capabilities(&self, _owner_uid:&str, _account_id:&str, _instrument_id:&str) -> Result<BrokerCapabilities,ContractError> {
-        // IG exposes account-scoped instrument discovery, validated market
-        // specifications and quotes. No execution or valuation capability is
-        // advertised until its native margin/protection/reconciliation contract
-        // has been implemented and certified.
-        Ok(BrokerCapabilities {
-            instrument_discovery: true,
-            instrument_specifications: true,
-            ..BrokerCapabilities::default()
-        })
+        Ok(ig_verified_capabilities())
     }
     async fn account_snapshot(&self, _owner_uid:&str, _account_id:&str) -> Result<BrokerAccountSnapshot,ContractError> {
         Err(ContractError::Unsupported("IG account valuation and margin snapshot normalization is not yet implemented".into()))
@@ -702,6 +705,22 @@ impl BrokerAdapter for IgBrokerAdapter {
 #[cfg(test)]
 mod stream_tests {
     use super::*;
+
+    #[test]
+    fn ig_capabilities_never_claim_unimplemented_live_execution() {
+        let capabilities = ig_verified_capabilities();
+        assert!(capabilities.instrument_discovery);
+        assert!(capabilities.instrument_specifications);
+        assert!(!capabilities.account_snapshots);
+        assert!(!capabilities.market_orders);
+        assert!(!capabilities.native_protective_orders);
+        assert!(!capabilities.cancel_orders);
+        assert!(!capabilities.position_inventory);
+        assert!(!capabilities.order_reconciliation);
+        assert!(!capabilities.position_reconciliation);
+        assert!(!capabilities.live_entry_conformance_gaps(true).is_empty());
+    }
+
 
     #[test]
     fn ig_stream_endpoint_requires_secure_provider_host() {
