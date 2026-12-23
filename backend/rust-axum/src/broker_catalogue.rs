@@ -123,8 +123,9 @@ pub fn catalogue() -> Value {
                 "limitations": "The connected perpetual-swap market data is crypto USD-M only. Backtest execution is a 1x long/short cash-equivalent proxy, not a full exchange margin/liquidation model; no FX, equity or commodity perpetual market is implied."
             },
             "crypto_spot": {
-                "implemented_sources": ["binance_spot", "coinbase_advanced_trade", "kraken_spot"],
-                "limitations": "Binance Spot has an on-demand historical aggregate-trade backtest adapter. Coinbase and Kraken entries describe existing live trade feeds, not an equivalent historical import; full level-2 history is not available."
+                "implemented_sources": ["binance_spot"],
+                "candidate_sources": ["coinbase_advanced_trade", "kraken_spot"],
+                "limitations": "Binance Spot is the only provider with a connected native live scanner snapshot and historical aggregate-trade adapter. Coinbase Advanced Trade and Kraken remain catalogue/scaffold entries without connected canonical ingestion; they are not counted as live market-data coverage."
             },
             "crypto_derivatives": {
                 "implemented_sources": ["binance_usdm"],
@@ -228,6 +229,11 @@ mod tests {
         assert_eq!(value["market_data_coverage"]["fixed_income"]["implemented_sources"].as_array().unwrap().len(), 0);
         assert_eq!(value["market_data_coverage"]["options"]["implemented_sources"].as_array().unwrap().len(), 0);
         assert_eq!(value["market_data_coverage"]["crypto_derivatives"]["implemented_sources"][0], "binance_usdm");
+        assert_eq!(value["market_data_coverage"]["crypto_spot"]["implemented_sources"], serde_json::json!(["binance_spot"]));
+        for candidate in ["coinbase_advanced_trade", "kraken_spot"] {
+            assert!(value["market_data_coverage"]["crypto_spot"]["candidate_sources"]
+                .as_array().unwrap().iter().any(|source| source == candidate));
+        }
         assert_eq!(value["derivatives_research"]["market_data_connected"], false);
         assert_eq!(value["derivatives_research"]["execution_authorized"], false);
         assert_eq!(value["max_selected"], 20);
