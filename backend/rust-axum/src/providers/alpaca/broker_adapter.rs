@@ -350,16 +350,9 @@ impl AlpacaBrokerAdapter {
 }
 
 fn alpaca_account_allows_market_data(account: &Value, account_id: &str) -> bool {
-    SelfText::matches_account_identity(account, account_id)
+    account.get("id").and_then(Value::as_str) == Some(account_id)
         && account.get("status").and_then(Value::as_str) == Some("ACTIVE")
         && account.get("account_blocked").and_then(Value::as_bool) != Some(true)
-}
-
-struct SelfText;
-impl SelfText {
-    fn matches_account_identity(account: &Value, account_id: &str) -> bool {
-        account.get("id").and_then(Value::as_str) == Some(account_id)
-    }
 }
 
 #[async_trait]
