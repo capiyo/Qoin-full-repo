@@ -170,7 +170,7 @@ pub(crate) async fn verify(
 
     let adapter = match registered.account_scoped_adapter(&owner_uid, account_id, &state.database).await {
         Ok(Some(scoped)) => scoped,
-        Ok(None) => registered,
+        Ok(None) => registered.clone(),
         Err(error) => {
             tracing::warn!(broker_id=%broker_id, account_id=%account_id, error=%error,
                 "owner-scoped broker adapter could not be created");
@@ -937,7 +937,7 @@ pub(crate) async fn account_is_selected_for_purpose(
 
 #[cfg(test)]
 mod purpose_account_selection_filter_tests {
-    use super::{purpose_account_eligibility_filter, purpose_account_selection_filter};
+    use super::{market_data_only_account_update, purpose_account_eligibility_filter, purpose_account_selection_filter};
 
     #[test]
     fn market_data_selection_accepts_independent_read_only_verification() {
