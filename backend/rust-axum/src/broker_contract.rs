@@ -1297,6 +1297,19 @@ pub trait BrokerAdapter: Send + Sync {
         }
     }
 
+    /// Verify permission to read market data for this exact owner/account.
+    /// Providers with separate view/trade scopes override this independently;
+    /// the default preserves existing adapter authorization behavior.
+    async fn authorize_market_data_account(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        environment: &BrokerEnvironment,
+        database: &mongodb::Database,
+    ) -> Result<(), ContractError> {
+        self.authorize_account(owner_uid, account_id, environment, database).await
+    }
+
     /// Return a short-lived adapter bound to the exact owner's encrypted account
     /// credentials. Providers without per-user credentials keep their registered
     /// adapter and return None.
