@@ -8272,7 +8272,6 @@ pub(crate) async fn spawn_binance_spot_market_stream(
                                 .map(|providers|providers.contains("binance_spot")).unwrap_or(false);
                             if !still_selected {
                                 tracing::info!("Binance Spot market-data selection revoked; closing public stream");
-                                let _=socket.close(None).await;
                                 break;
                             }
                         }
