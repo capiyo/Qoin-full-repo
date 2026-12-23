@@ -832,6 +832,14 @@ mod account_stream_tests {
             "orderType":3,"stopPrice":1.25,"stopLoss":1.1,"takeProfit":1.4
         });
         assert!(!super::ctrader_mutation_matches_order(&mutation,&wrong_type));
+
+        // Decimal JSON values such as 1.1 must compare by their serialized
+        // decimal representation, not the binary f64 expansion.
+        let fractional=mongodb::bson::doc!{"price":"1.1"};
+        let fractional_order=serde_json::json!({
+            "orderType":2,"limitPrice":1.1
+        });
+        assert!(super::ctrader_mutation_matches_order(&fractional,&fractional_order));
     }
 
     #[test]
