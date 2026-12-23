@@ -894,7 +894,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
 
     async fn latest_quote(
         &self,
-        owner_uid: &str,
+        _owner_uid: &str,
         account_id: &str,
         instrument_id: &str,
     ) -> Result<BrokerQuote, ContractError> {
@@ -1601,6 +1601,7 @@ mod tests {
         assert!(!BinanceUsdmBrokerAdapter::market_data_permission_snapshot_is_valid(&missing));
     }
 
+    #[test]
     fn exchange_info_normalizes_tick_step_and_minimum_notional() {
         let market = serde_json::json!({
             "status": "TRADING",
