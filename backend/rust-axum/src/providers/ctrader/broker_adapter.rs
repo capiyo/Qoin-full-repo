@@ -84,7 +84,7 @@ fn ctrader_order_receipt(
 fn ctrader_verified_capabilities() -> BrokerCapabilities {
     // Position reconciliation is verified by open_positions(): it checks account
     // identity, duplicate/orphan P&L rows, position identity and quote freshness.
-    // Trading and account valuation remain disabled until independently verified.
+    // Entry execution and account valuation remain disabled until independently verified.
     BrokerCapabilities {
         instrument_discovery: true,
         instrument_specifications: true,
