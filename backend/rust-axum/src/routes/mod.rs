@@ -4,6 +4,7 @@ use crate::handlers::*;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
+#[cfg(test)]
 fn is_legacy_checkpoint_ttl_index(index: &Document) -> bool {
     index.get_document("key").ok()
         .is_some_and(|keys| keys.contains_key("expires_at"))
