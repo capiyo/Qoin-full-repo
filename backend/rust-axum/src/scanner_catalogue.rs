@@ -474,9 +474,25 @@ fn decimal_increment(value:Option<&str>)->Option<Decimal>{
     value.and_then(|raw|Decimal::from_str(raw).ok()).filter(|number|*number>Decimal::ZERO)
 }
 
-async fn persist_provider_instrument(db:&Database, provider:&str, source:&str, instrument:&str,
-    symbol:&str, name:&str, market_class:&str, venue:&str, now:i64, extra:Document)
-    -> Result<(),String> {
+struct ProviderInstrumentRecord<'a> {
+    provider: &'a str,
+    source: &'a str,
+    instrument: &'a str,
+    symbol: &'a str,
+    name: &'a str,
+    market_class: &'a str,
+    venue: &'a str,
+    now: i64,
+    extra: Document,
+}
+
+async fn persist_provider_instrument(
+    db: &Database,
+    record: ProviderInstrumentRecord<'_>,
+) -> Result<(), String> {
+    let ProviderInstrumentRecord {
+        provider, source, instrument, symbol, name, market_class, venue, now, extra,
+    } = record;
     let mut fields=doc!{"provider_id":provider,"broker_id":provider,"instrument_id":instrument,
         "market_class":market_class,"asset_class":market_class,"venue_id":venue,"venue":venue,
         "native_symbol":symbol,"symbol":symbol,"display_name":name,"catalogue_status":"TRADING",
@@ -533,7 +549,10 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
             "adaptive_mechanics_status":"option_contract_and_quote_feature_pipeline_incomplete"};
         if let Some(value)=strike {extra.insert("strike_price",value);}
         if let Some(value)=item.get("unit").and_then(|v|v.as_f64()).filter(|v|v.is_finite()) {extra.insert("contract_unit",value);}
-        persist_provider_instrument(db,provider,source,&id,symbol,symbol,"options","binance_options",now,extra).await?;
+        persist_provider_instrument(db, ProviderInstrumentRecord {
+            provider, source, instrument: &id, symbol, name: symbol,
+            market_class: "options", venue: "binance_options", now, extra,
+        }).await?;
         count+=1;
     }
     reconcile_provider_generation(db,provider,source,now,count).await?;
@@ -580,7 +599,10 @@ async fn discover_alpaca_stocks(db:&Database, client:&reqwest::Client)->Result<u
         } else {
             let mut metadata=extra;
             metadata.insert("adaptive_mechanics_status","awaiting_provider_price_and_quantity_increments");
-            persist_provider_instrument(db,"alpaca",source,&id,&asset.symbol,&asset.name,"equity","alpaca",now,metadata).await?;
+            persist_provider_instrument(db, ProviderInstrumentRecord {
+                provider: "alpaca", source, instrument: &id, symbol: &asset.symbol,
+                name: &asset.name, market_class: "equity", venue: "alpaca", now, extra: metadata,
+            }).await?;
         }
         count+=1;
     }
@@ -632,7 +654,10 @@ async fn discover_oanda_forex(db:&Database, client:&reqwest::Client)->Result<usi
             persist_canonical_instrument(db,"oanda",source,&item.name,definition,now,extra).await?;
         } else {
             extra.insert("adaptive_mechanics_status","provider_precision_metadata_unavailable");
-            persist_provider_instrument(db,"oanda",source,&id,&item.name,&item.name,"forex","oanda",now,extra).await?;
+            persist_provider_instrument(db, ProviderInstrumentRecord {
+                provider: "oanda", source, instrument: &id, symbol: &item.name,
+                name: &item.name, market_class: "forex", venue: "oanda", now, extra,
+            }).await?;
         }
         count+=1;
     }
