@@ -242,6 +242,55 @@ fn global_scanner_uses_public_feed(provider: &str) -> bool {
     matches!(provider, "binance_spot" | "binance_usdm" | "binance_coinm")
 }
 
+fn parse_binance_public_trade(
+    provider: &str,
+    venue: &str,
+    symbol: &str,
+    trade: &serde_json::Value,
+    now_ms: i64,
+) -> Option<crate::MarketEvent> {
+    if !global_scanner_uses_public_feed(provider)
+        || venue.trim().is_empty()
+        || symbol.trim().is_empty()
+        || now_ms <= 0
+    {
+        return None;
+    }
+    let trade_id = trade.get("id")?.as_i64()
+        .map(|value| value.to_string())
+        .or_else(|| trade.get("id")?.as_str().map(str::to_owned))?;
+    let price = trade.get("price")?.as_str()?.parse::<f64>().ok()?;
+    let size = trade.get("qty")?.as_str()?.parse::<f64>().ok()?;
+    let timestamp = trade.get("time")?.as_i64()?;
+    let buyer_is_maker = trade.get("isBuyerMaker")?.as_bool()?;
+    if trade_id.is_empty()
+        || timestamp <= 0
+        || timestamp > now_ms
+        || now_ms.saturating_sub(timestamp) > max_market_event_age_ms()
+        || !price.is_finite() || price <= 0.0
+        || !size.is_finite() || size <= 0.0
+    {
+        return None;
+    }
+    Some(crate::MarketEvent {
+        event_id: format!("global_scan_00_trade:{provider}:{symbol}:{trade_id}"),
+        venue: venue.to_owned(),
+        symbol: symbol.to_owned(),
+        event_type: "trade".to_owned(),
+        ts_ms: timestamp,
+        price: Some(price),
+        size: Some(size),
+        side: Some(if buyer_is_maker { "sell" } else { "buy" }.to_owned()),
+        bid: None,
+        ask: None,
+        bid_size: None,
+        ask_size: None,
+        funding_rate: None,
+        open_interest: None,
+        liquidation_side: None,
+    })
+}
+
 async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document)
     -> Result<Option<(String,i64,Option<f64>)>,String> {
     let provider=child.get_str("provider_id").unwrap_or_default();
@@ -291,23 +340,9 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     let venue=child.get_str("venue_id").unwrap_or(provider).to_owned();
     let mut events=Vec::<crate::MarketEvent>::new();
 
-    if let Some(trade)=trades.as_array().and_then(|values|values.first()) {
-        let trade_id=trade.get("id").map(|value|value.to_string()).unwrap_or_default();
-        let price=trade.get("price").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
-        let size=trade.get("qty").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
-        let timestamp=trade.get("time").and_then(|value|value.as_i64()).unwrap_or_default();
-        let buyer_is_maker=trade.get("isBuyerMaker").and_then(|value|value.as_bool()).unwrap_or(false);
-        if !trade_id.is_empty() && timestamp>0 && timestamp<=now
-            && now.saturating_sub(timestamp)<=max_market_event_age_ms()
-            && price.is_some_and(|value|value.is_finite() && value>0.0)
-            && size.is_some_and(|value|value.is_finite() && value>0.0) {
-            events.push(crate::MarketEvent{
-                event_id:format!("global_scan_00_trade:{provider}:{symbol}:{trade_id}"),
-                venue:venue.clone(),symbol:symbol.to_owned(),event_type:"trade".to_owned(),
-                ts_ms:timestamp,price,size,side:Some(if buyer_is_maker{"sell"}else{"buy"}.to_owned()),
-                bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,
-                open_interest:None,liquidation_side:None,
-            });
+    if let Some(trade) = trades.as_array().and_then(|values| values.first()) {
+        if let Some(event) = parse_binance_public_trade(provider, &venue, symbol, trade, now) {
+            events.push(event);
         }
     }
 
@@ -619,6 +654,44 @@ mod tests {
             assert!(!global_scanner_uses_public_feed(provider), "{provider} must use owner-scoped credentials");
         }
     }
+    #[test]
+    fn public_trade_adapter_rejects_stale_future_and_malformed_provider_data() {
+        let now = 1_000_000_i64;
+        let valid = serde_json::json!({
+            "id": 42,
+            "price": "100.5",
+            "qty": "0.25",
+            "time": now - 100,
+            "isBuyerMaker": false
+        });
+        let event = parse_binance_public_trade("binance_spot", "binance_spot", "BTCUSDT", &valid, now)
+            .expect("valid provider trade should become a canonical market event");
+        assert_eq!(event.event_id, "global_scan_00_trade:binance_spot:BTCUSDT:42");
+        assert_eq!(event.event_type, "trade");
+        assert_eq!(event.price, Some(100.5));
+        assert_eq!(event.size, Some(0.25));
+        assert_eq!(event.side.as_deref(), Some("buy"));
+        let maker = serde_json::json!({
+            "id": "43", "price": "100.5", "qty": "0.25",
+            "time": now - 100, "isBuyerMaker": true
+        });
+        assert_eq!(
+            parse_binance_public_trade("binance_usdm", "binance_usdm", "BTCUSDT", &maker, now)
+                .and_then(|event| event.side),
+            Some("sell".to_owned())
+        );
+        let mut stale = valid.clone();
+        stale["time"] = serde_json::json!(now - max_market_event_age_ms() - 1);
+        assert!(parse_binance_public_trade("binance_spot", "binance_spot", "BTCUSDT", &stale, now).is_none());
+        let mut future = valid.clone();
+        future["time"] = serde_json::json!(now + 1);
+        assert!(parse_binance_public_trade("binance_spot", "binance_spot", "BTCUSDT", &future, now).is_none());
+        let mut invalid_price = valid.clone();
+        invalid_price["price"] = serde_json::json!("NaN");
+        assert!(parse_binance_public_trade("binance_spot", "binance_spot", "BTCUSDT", &invalid_price, now).is_none());
+        assert!(parse_binance_public_trade("oanda", "oanda", "EUR_USD", &valid, now).is_none());
+    }
+
     #[test] fn classifies_all_required_manager_families() {
         for value in ["forex","FX"] { assert_eq!(MarketManager::from_definition(&doc!{"market_class":value}),MarketManager::Forex); }
         for value in ["equity","stock","etf"] { assert_eq!(MarketManager::from_definition(&doc!{"market_class":value}),MarketManager::Stocks); }
