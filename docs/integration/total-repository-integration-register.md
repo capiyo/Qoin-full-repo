@@ -191,3 +191,9 @@ The following changes are prepared for one direct-to-`master` integration commit
 
 - `342027b9f738bc5552d80e487cd1d99e8a45218c` — extracted the Binance Spot/USD-M/COIN-M trade payload validation into a deterministic parser used by the live global scanner before canonical event submission. It validates provider eligibility, trade identity, price/size, side, timestamp bounds and maximum event age; malformed, stale, future-dated and credentialed-provider payloads are rejected. Added regression tests for valid buyer/maker side mapping and all rejection cases. This remains sandbox-free parsing coverage: no real provider order or account operation is performed.
 - **Status: IMPLEMENTED — NOT VERIFIED.** Awaiting exact-commit GitHub Actions results.
+
+
+## Concurrent live-session start serialization — 2026-12-23
+
+- `bf641b040e93077b7d022dcbe7e92b4b6c885267` — changed the durable live-session start write to an atomic owner-scoped predicate that excludes an already-running session. The unique MongoDB owner index makes concurrent upserts mutually exclusive; a racing request that loses to an already-running session now returns HTTP 409 instead of receiving a second accepted start. Added a unit regression test for the atomic filter. A follow-up test-attribute correction is in `e152ca8a55e3bfdc075aaf2509f1be05f760512e`.
+- **Status: IMPLEMENTED — NOT VERIFIED.** Requires exact-commit Rust and MongoDB integration CI; no multi-request race test against a live MongoDB replica set has yet been evidenced.
