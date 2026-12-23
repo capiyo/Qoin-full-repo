@@ -102,17 +102,23 @@ async fn finish_shared_provider_gate(db:&Database,provider:&str,owner:&str,resul
                     "$unset":{"last_error":""}},None).await;
         }
         Err(error)=>{
+            // Read the counter while this worker still owns the lease, then commit
+            // the failure count, circuit state and lease release in one fenced write.
+            let previous_failures=gates.find_one(doc!{"_id":provider,"lease_owner":owner},None).await
+                .ok().flatten().and_then(|state|state.get_i64("failure_count").ok()).unwrap_or(0);
+            let failures=previous_failures.saturating_add(1);
+            let circuit_open=failures>=5;
+            let now=chrono::Utc::now().timestamp_millis();
+            let mut set=doc!{
+                "failure_count":if circuit_open {0_i64} else {failures},
+                "last_error":error,
+                "last_error_at_ms":now,
+                "lease_owner":mongodb::bson::Bson::Null,
+                "lease_expires_at_ms":0_i64,
+            };
+            if circuit_open { set.insert("circuit_open_until_ms",now+60_000_i64); }
             let _=gates.update_one(doc!{"_id":provider,"lease_owner":owner},
-                doc!{"$inc":{"failure_count":1_i64},"$set":{"last_error":error,
-                    "last_error_at_ms":chrono::Utc::now().timestamp_millis(),
-                    "lease_owner":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
-            if let Ok(Some(state))=gates.find_one(doc!{"_id":provider},None).await {
-                if state.get_i64("failure_count").unwrap_or(0)>=5 {
-                    let _=gates.update_one(doc!{"_id":provider,"lease_owner":owner},
-                        doc!{"$set":{"failure_count":0_i64,
-                            "circuit_open_until_ms":chrono::Utc::now().timestamp_millis()+60_000_i64}},None).await;
-                }
-            }
+                doc!{"$set":set},None).await;
         }
     }
 }
