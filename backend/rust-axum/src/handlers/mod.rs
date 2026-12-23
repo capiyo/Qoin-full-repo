@@ -448,9 +448,11 @@ pub(crate) fn stream_enabled(name: &str, default: bool) -> bool {
 }
 
 pub(crate) fn live_execution_release_approved() -> bool {
-    let approved = stream_enabled("QOIN_LIVE_EXECUTION_APPROVED", true);
-    let confirmed = stream_enabled("QOIN_LIVE_TRADING_CONFIRM", true);
-    let mode = env::var("QOIN_TRADING_MODE").unwrap_or_else(|_| "live".to_owned());
+    // Live execution must be explicitly enabled in the deployment secret store.
+    // Missing variables and an unspecified trading mode are always non-live.
+    let approved = stream_enabled("QOIN_LIVE_EXECUTION_APPROVED", false);
+    let confirmed = stream_enabled("QOIN_LIVE_TRADING_CONFIRM", false);
+    let mode = env::var("QOIN_TRADING_MODE").unwrap_or_else(|_| "paper".to_owned());
     approved && confirmed && mode.trim().eq_ignore_ascii_case("live")
 }
 
