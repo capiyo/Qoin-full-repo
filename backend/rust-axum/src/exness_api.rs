@@ -1478,10 +1478,63 @@ pub(crate) struct ProviderCredentialConnectRequest {
     sealed_credentials: crate::broker_credentials::SealedCredentialEnvelope,
 }
 
+#[derive(Deserialize)]
+pub(crate) struct NativeProviderCredentialConnectRequest {
+    credentials: crate::broker_credentials::UserBrokerCredentials,
+}
+
 pub(crate) async fn get_provider_credential_catalogue() -> impl IntoResponse {
     (StatusCode::OK, Json(serde_json::json!({
         "providers": crate::providers::credential_descriptors()
     })))
+}
+
+/// Native mobile clients may not expose WebCrypto RSA-OAEP/AES-GCM. This
+/// HTTPS-only entry point immediately seals the in-memory payload into the same
+/// envelope used by browsers; the existing provider validation/storage flow is reused.
+pub(crate) async fn connect_provider_credentials_native(
+    State(state): State<crate::models::AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(provider_id): axum::extract::Path<String>,
+    Json(request): Json<NativeProviderCredentialConnectRequest>,
+) -> axum::response::Response {
+    if !cfg!(debug_assertions) {
+        let forwarded_https = headers.get("x-forwarded-proto")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https"));
+        if !forwarded_https {
+            return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+                "error":"native broker credentials may only be submitted over HTTPS"
+            }))).into_response();
+        }
+    }
+    let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
+        Ok(uid) => uid,
+        Err(_) => return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({
+            "error":"valid Qoin sign-in is required"
+        }))).into_response(),
+    };
+    if ensure_user_record(&state.users, &owner_uid).await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"Qoin account is unavailable"
+        }))).into_response();
+    }
+    let provider_id = provider_id.trim().to_ascii_lowercase();
+    if let Err(error) = crate::broker_credentials::validate_provider_payload(&provider_id, &request.credentials) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error}))).into_response();
+    }
+    let sealed_credentials = match crate::broker_credentials::encrypt_provider_credentials(&request.credentials) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":"secure broker credential storage is not configured"
+        }))).into_response(),
+    };
+    connect_provider_credentials(
+        State(state),
+        headers,
+        axum::extract::Path(provider_id),
+        Json(ProviderCredentialConnectRequest { sealed_credentials }),
+    ).await
 }
 
 /// One descriptor-routed credential endpoint. Existing provider-specific handlers remain
