@@ -767,7 +767,7 @@ pub(crate) async fn put_purpose_account_selection(
         let account = match state.broker_accounts.find_one(filter, None).await {
             Ok(Some(account)) => account,
             Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-                "error":"Every selected account must be active, verified, healthy and owned by this user; live trading additionally requires a live trading-enabled account.",
+                "error":"Every selected account must satisfy this purpose's owner-scoped verification requirements; live trading additionally requires a fully verified live trading-enabled account.",
                 "broker_id":broker_id,
                 "account_id":account_id,
                 "purpose":purpose
