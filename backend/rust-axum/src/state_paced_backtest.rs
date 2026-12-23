@@ -125,7 +125,10 @@ pub(crate) fn market_profile_for_definition(
         MarketClass::Equity | MarketClass::Etf => Ok(qoin_vector_engine::MarketProfile::Stocks),
         MarketClass::CryptoSpot => Ok(qoin_vector_engine::MarketProfile::CryptoSpot),
         class if class.is_derivative() => Ok(qoin_vector_engine::MarketProfile::Derivatives),
-        _ => Err("canonical instrument class has no registered live adaptive mechanics profile".to_owned()),
+        _ => Err(
+            "canonical instrument class has no registered live adaptive mechanics profile"
+                .to_owned(),
+        ),
     }
 }
 
@@ -847,7 +850,7 @@ pub(crate) fn build_market_profile_snapshot(
                         }
                         _ => None,
                     }
-                },
+                }
                 "open_interest_change" => state
                     .last_open_interest_change_ts_ms
                     .filter(|timestamp| {
@@ -968,8 +971,13 @@ fn adaptive_profile_definitions(
         catalogue_by_key.insert(definition.key, *definition);
     }
     let catalogue = catalogue_by_key.into_values().collect::<Vec<_>>();
-    let unknown_keys = provider_keys.iter()
-        .filter(|key| !catalogue.iter().any(|definition| definition.key == key.as_str()))
+    let unknown_keys = provider_keys
+        .iter()
+        .filter(|key| {
+            !catalogue
+                .iter()
+                .any(|definition| definition.key == key.as_str())
+        })
         .cloned()
         .collect::<Vec<_>>();
     if !unknown_keys.is_empty() {
@@ -1009,7 +1017,10 @@ pub(crate) fn adaptive_schema_for_profile(
         instrument_id: instrument_id.to_owned(),
         venue_id: venue_id.to_owned(),
         market_type: market_type.to_owned(),
-        supported_variable_keys: selected_refs.iter().map(|item| item.key.to_owned()).collect(),
+        supported_variable_keys: selected_refs
+            .iter()
+            .map(|item| item.key.to_owned())
+            .collect(),
     };
     // The exact provider, instrument and feature identify the source. The same
     // identity is attached to every observation and checked by the learner.
@@ -1105,7 +1116,10 @@ pub(crate) fn adaptive_profile_window(
     // provider contract. Ignore undeclared observations rather than widening
     // the schema from incidental payload data.
     adaptive_snapshot.variables.retain(|observation| {
-        schema.variables.iter().any(|definition| definition.key == observation.key)
+        schema
+            .variables
+            .iter()
+            .any(|definition| definition.key == observation.key)
     });
     if adaptive_snapshot.instrument_id != schema.instrument_id
         || adaptive_snapshot.venue_id != schema.venue_id
@@ -1181,13 +1195,19 @@ fn decision_from_boundary(
             .map_err(|error| format!("adaptive backtest feature extraction failed: {error}"))?;
             let mut snapshot = adaptive_snapshot_from_market_snapshot(market_snapshot)?;
             snapshot.variables.retain(|observation| {
-                schema.variables.iter().any(|definition| definition.key == observation.key)
+                schema
+                    .variables
+                    .iter()
+                    .any(|definition| definition.key == observation.key)
             });
             // Backtest owns an isolated learner. Mature only after the historical
             // stream has advanced beyond the sample horizon and an actual price exists.
             let label_observation = crate::adaptive_mechanics::causal_forward_price_observation(
-                event.price, event.ts_ms,
-                rolling_state.last_price, rolling_state.last_price_ts_ms, 30_000,
+                event.price,
+                event.ts_ms,
+                rolling_state.last_price,
+                rolling_state.last_price_ts_ms,
+                30_000,
             );
             if let Some((label_price, label_available_at_ms)) = label_observation {
                 relationships
@@ -1282,7 +1302,8 @@ fn decision_from_boundary(
             // The label is not applied until a future historical event reaches its horizon.
             let reference_price = event.price.or_else(|| {
                 rolling_state.last_price.filter(|price| {
-                    price.is_finite() && *price > 0.0
+                    price.is_finite()
+                        && *price > 0.0
                         && rolling_state.last_price_ts_ms.is_some_and(|timestamp| {
                             timestamp <= event.ts_ms
                                 && event.ts_ms.saturating_sub(timestamp) <= 30_000
@@ -2900,33 +2921,37 @@ mod tests {
             "currency_risk_pressure",
             "equity_order_flow",
         ];
-        crate::providers::register_adaptive_capabilities(
-            provider,
-            &["forex"],
-            &features,
-        ).unwrap();
+        crate::providers::register_adaptive_capabilities(provider, &["forex"], &features).unwrap();
         let schema = adaptive_schema_for_profile(
             qoin_vector_engine::MarketProfile::Forex,
             "fixture:EURUSD",
             provider,
             "EURUSD",
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(schema.variables.len(), 8);
 
-        let event = synthetic_fixture_events(
-            "EURUSD", provider, ADAPTIVE_WINDOW_DURATION_MS, 1, 2,
-        ).into_iter().next().unwrap();
+        let event = synthetic_fixture_events("EURUSD", provider, ADAPTIVE_WINDOW_DURATION_MS, 1, 2)
+            .into_iter()
+            .next()
+            .unwrap();
         let snapshot = build_market_profile_snapshot(
-            &event, &SymbolState::default(),
+            &event,
+            &SymbolState::default(),
             qoin_vector_engine::MarketProfile::Forex,
-            "fixture:EURUSD", provider,
-        ).unwrap();
+            "fixture:EURUSD",
+            provider,
+        )
+        .unwrap();
         assert_eq!(snapshot.variables.len(), 8);
         let decision = evaluate_market_profile_state(
-            &event, &SymbolState::default(),
+            &event,
+            &SymbolState::default(),
             qoin_vector_engine::MarketProfile::Forex,
-            "fixture:EURUSD", provider,
-        ).unwrap();
+            "fixture:EURUSD",
+            provider,
+        )
+        .unwrap();
         assert_eq!(decision.feature_names.len(), 8);
         assert_eq!(decision.attention.len(), 8);
         assert!(decision.attention.iter().all(|row| row.len() == 8));
@@ -2939,13 +2964,15 @@ mod tests {
             "unknown-feature-test-provider",
             &["forex"],
             &["provider_private_factor_not_in_engine_catalogue"],
-        ).unwrap();
+        )
+        .unwrap();
         let error = adaptive_schema_for_profile(
             qoin_vector_engine::MarketProfile::Forex,
             "fx:EURUSD",
             "unknown-feature-test-provider",
             "EURUSD",
-        ).unwrap_err();
+        )
+        .unwrap_err();
         assert!(error.contains("without engine definitions"));
         assert!(error.contains("provider_private_factor_not_in_engine_catalogue"));
     }
@@ -2975,12 +3002,19 @@ mod tests {
         .unwrap();
         assert_eq!(forex.variables.len(), 3);
         assert_eq!(stocks.variables.len(), 1);
-        let stock_volatility_prior = qoin_vector_engine::profile_variables(
-            qoin_vector_engine::MarketProfile::Stocks,
-        ).iter().find(|item| item.key == "realized_volatility").unwrap().directional_weight;
+        let stock_volatility_prior =
+            qoin_vector_engine::profile_variables(qoin_vector_engine::MarketProfile::Stocks)
+                .iter()
+                .find(|item| item.key == "realized_volatility")
+                .unwrap()
+                .directional_weight;
         assert_eq!(
-            stocks.variables.iter().find(|item| item.key == "realized_volatility")
-                .unwrap().prior_directional_weight,
+            stocks
+                .variables
+                .iter()
+                .find(|item| item.key == "realized_volatility")
+                .unwrap()
+                .prior_directional_weight,
             stock_volatility_prior,
         );
         assert_eq!(derivatives.variables.len(), 3);
@@ -2996,19 +3030,31 @@ mod tests {
         .unwrap();
         assert_eq!(expanded.variables.len(), 20);
         let fixture_event = synthetic_fixture_events(
-            "EURUSD", "synthetic_fixture", ADAPTIVE_WINDOW_DURATION_MS, 1, 2,
-        ).into_iter().next().unwrap();
+            "EURUSD",
+            "synthetic_fixture",
+            ADAPTIVE_WINDOW_DURATION_MS,
+            1,
+            2,
+        )
+        .into_iter()
+        .next()
+        .unwrap();
         let fixture_snapshot = build_market_profile_snapshot(
             &fixture_event,
             &SymbolState::default(),
             qoin_vector_engine::MarketProfile::Forex,
             "fixture:EURUSD",
             "synthetic_fixture",
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(fixture_snapshot.variables.len(), 20);
         assert_eq!(
-            fixture_snapshot.variables.iter().map(|item| item.key.as_str())
-                .collect::<std::collections::BTreeSet<_>>().len(),
+            fixture_snapshot
+                .variables
+                .iter()
+                .map(|item| item.key.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
             20,
         );
         let expanded_decision = evaluate_market_profile_state(
@@ -3017,26 +3063,29 @@ mod tests {
             qoin_vector_engine::MarketProfile::Forex,
             "fixture:EURUSD",
             "synthetic_fixture",
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(expanded_decision.feature_names.len(), 20);
         assert_eq!(expanded_decision.attention.len(), 20);
-        assert!(expanded_decision.attention.iter().all(|row| row.len() == 20));
+        assert!(expanded_decision
+            .attention
+            .iter()
+            .all(|row| row.len() == 20));
         assert_eq!(expanded_decision.decision, "WAIT");
-        assert!(
-            !derivatives.variables.iter().any(|item| matches!(
-                item.key.as_str(),
-                "liquidation_pressure"
-                    | "options_implied_volatility"
-                    | "put_call_pressure"
-                    | "futures_basis_carry"
-            ))
-        );
+        assert!(!derivatives.variables.iter().any(|item| matches!(
+            item.key.as_str(),
+            "liquidation_pressure"
+                | "options_implied_volatility"
+                | "put_call_pressure"
+                | "futures_basis_carry"
+        )));
         let unimplemented_provider = adaptive_schema_for_profile(
             qoin_vector_engine::MarketProfile::Derivatives,
             "future:ES",
             "cme",
             "ES",
-        ).unwrap();
+        )
+        .unwrap();
         assert!(unimplemented_provider.variables.is_empty());
         assert_ne!(
             forex
@@ -3150,8 +3199,7 @@ mod tests {
         let mut constrained_source =
             HistoricalWindowSource::new(constrained_events, BacktestDataMode::Proxy).unwrap();
         constrained_source.metadata.instrument_id = Some("fx:EURUSD".to_owned());
-        constrained_source.metadata.market_profile =
-            Some(qoin_vector_engine::MarketProfile::Forex);
+        constrained_source.metadata.market_profile = Some(qoin_vector_engine::MarketProfile::Forex);
         let mut constrained_config = StatePacedConfig::default();
         constrained_config.ring_capacity = 1;
         constrained_config.min_valid_windows = 1;
@@ -3508,7 +3556,6 @@ mod next_window_label_tests {
     }
 }
 
-
 #[cfg(test)]
 mod adaptive_provider_schema_tests {
     use super::adaptive_schema_for_profile;
@@ -3520,15 +3567,21 @@ mod adaptive_provider_schema_tests {
             "adaptive_schema_test_provider",
             &["forex"],
             &["session_momentum", "rate_differential"],
-        ).unwrap();
+        )
+        .unwrap();
 
         let schema = adaptive_schema_for_profile(
             MarketProfile::Forex,
             "canonical:EURUSD",
             "adaptive_schema_test_provider",
             "EURUSD",
-        ).unwrap();
-        let keys = schema.variables.iter().map(|item| item.key.as_str()).collect::<Vec<_>>();
+        )
+        .unwrap();
+        let keys = schema
+            .variables
+            .iter()
+            .map(|item| item.key.as_str())
+            .collect::<Vec<_>>();
         assert_eq!(keys, vec!["rate_differential", "session_momentum"]);
         assert!(schema.variables.iter().all(|item| {
             item.source.contains("adaptive_schema_test_provider")
@@ -3543,10 +3596,11 @@ mod adaptive_provider_schema_tests {
             "canonical:EURUSD",
             "unregistered_adaptive_provider",
             "EURUSD",
-        ).unwrap_err().contains("no provider-supported variables"));
+        )
+        .unwrap_err()
+        .contains("no provider-supported variables"));
     }
 }
-
 
 #[cfg(test)]
 mod provider_adaptive_schema_tests {
@@ -3555,26 +3609,64 @@ mod provider_adaptive_schema_tests {
 
     #[test]
     fn public_provider_live_schemas_match_their_declared_feature_feeders() {
-        let forex=adaptive_schema_for_profile(MarketProfile::Forex,"oanda:EUR_USD","oanda","EUR_USD")
-            .expect("OANDA exposes its validated quote-derived Forex features");
-        assert_eq!(forex.variables.iter().map(|item|item.key.as_str()).collect::<Vec<_>>(),
-            vec!["liquidity_spread","realized_volatility"]);
+        let forex =
+            adaptive_schema_for_profile(MarketProfile::Forex, "oanda:EUR_USD", "oanda", "EUR_USD")
+                .expect("OANDA exposes its validated quote-derived Forex features");
+        assert_eq!(
+            forex
+                .variables
+                .iter()
+                .map(|item| item.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["liquidity_spread", "realized_volatility"]
+        );
 
-        let stocks=adaptive_schema_for_profile(MarketProfile::Stocks,"alpaca:AAPL","alpaca","AAPL")
-            .expect("Alpaca exposes its completed-bar volatility feature");
-        assert_eq!(stocks.variables.iter().map(|item|item.key.as_str()).collect::<Vec<_>>(),
-            vec!["realized_volatility"]);
+        let stocks =
+            adaptive_schema_for_profile(MarketProfile::Stocks, "alpaca:AAPL", "alpaca", "AAPL")
+                .expect("Alpaca exposes its completed-bar volatility feature");
+        assert_eq!(
+            stocks
+                .variables
+                .iter()
+                .map(|item| item.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["realized_volatility"]
+        );
 
-        let derivatives=adaptive_schema_for_profile(
-            MarketProfile::Derivatives,"binance_usdm:BTCUSDT","binance_usdm","BTCUSDT",
-        ).expect("Binance USD-M exposes trade, funding and open-interest features");
-        assert_eq!(derivatives.variables.iter().map(|item|item.key.as_str()).collect::<Vec<_>>(),
-            vec!["derivative_order_flow","funding_pressure","open_interest_change"]);
+        let derivatives = adaptive_schema_for_profile(
+            MarketProfile::Derivatives,
+            "binance_usdm:BTCUSDT",
+            "binance_usdm",
+            "BTCUSDT",
+        )
+        .expect("Binance USD-M exposes trade, funding and open-interest features");
+        assert_eq!(
+            derivatives
+                .variables
+                .iter()
+                .map(|item| item.key.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "derivative_order_flow",
+                "funding_pressure",
+                "open_interest_change"
+            ]
+        );
 
-        let crypto=adaptive_schema_for_profile(
-            MarketProfile::CryptoSpot,"binance_spot:BTCUSDT","binance_spot","BTCUSDT",
-        ).expect("Binance Spot exposes signed trade flow and realized volatility");
-        assert_eq!(crypto.variables.iter().map(|item|item.key.as_str()).collect::<Vec<_>>(),
-            vec!["order_flow_imbalance","realized_volatility"]);
+        let crypto = adaptive_schema_for_profile(
+            MarketProfile::CryptoSpot,
+            "binance_spot:BTCUSDT",
+            "binance_spot",
+            "BTCUSDT",
+        )
+        .expect("Binance Spot exposes signed trade flow and realized volatility");
+        assert_eq!(
+            crypto
+                .variables
+                .iter()
+                .map(|item| item.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["order_flow_imbalance", "realized_volatility"]
+        );
     }
 }
