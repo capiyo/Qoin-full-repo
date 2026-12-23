@@ -8318,10 +8318,16 @@ pub(crate) async fn spawn_binance_spot_market_stream(
                 let mut catalogue_refresh=tokio::time::interval(Duration::from_secs(60));
                 catalogue_refresh.tick().await;
                 let mut trade_tasks=tokio::task::JoinSet::new();
-                match load_binance_spot_trade_symbols(&database).await {
-                    Ok(symbols)=>spawn_binance_spot_trade_tasks(&mut trade_tasks,&axum_addr,symbols),
-                    Err(error)=>tracing::warn!(%error,"Binance Spot trade subscriptions could not load canonical symbols"),
-                }
+                let mut active_symbols=match load_binance_spot_trade_symbols(&database).await {
+                    Ok(symbols)=>symbols,
+                    Err(error)=>{
+                        tracing::warn!(%error,"Binance Spot trade subscriptions could not load canonical symbols");
+                        Vec::new()
+                    }
+                };
+                spawn_binance_spot_trade_tasks(&mut trade_tasks,&axum_addr,active_symbols.clone());
+                let mut active_symbol_set=active_symbols.iter().cloned().collect::<std::collections::HashSet<_>>();
+                let event_semaphore=Arc::new(tokio::sync::Semaphore::new(32));
                 loop {
                     tokio::select! {
                         message=socket.next()=>{
@@ -8343,7 +8349,18 @@ pub(crate) async fn spawn_binance_spot_market_stream(
                             };
                             let received_at=chrono::Utc::now().timestamp_millis();
                             if let Some(event)=parse_binance_spot_book_ticker(&payload,received_at) {
-                                submit_market_event(&client,&endpoint,&event,"binance_spot").await;
+                                if active_symbol_set.contains(&event.symbol) {
+                                    let permit=match event_semaphore.clone().acquire_owned().await {
+                                        Ok(value)=>value,
+                                        Err(_)=>break,
+                                    };
+                                    let event_client=client.clone();
+                                    let event_endpoint=endpoint.clone();
+                                    tokio::spawn(async move {
+                                        let _permit=permit;
+                                        submit_market_event(&event_client,&event_endpoint,&event,"binance_spot").await;
+                                    });
+                                }
                             }
                         }
                         _=authorization_check.tick()=>{
@@ -8359,7 +8376,10 @@ pub(crate) async fn spawn_binance_spot_market_stream(
                                 Ok(symbols)=>{
                                     trade_tasks.abort_all();
                                     while trade_tasks.join_next().await.is_some() {}
-                                    spawn_binance_spot_trade_tasks(&mut trade_tasks,&axum_addr,symbols);
+                                    active_symbols=symbols;
+                                    active_symbol_set=active_symbols.iter().cloned()
+                                        .collect::<std::collections::HashSet<_>>();
+                                    spawn_binance_spot_trade_tasks(&mut trade_tasks,&axum_addr,active_symbols.clone());
                                 }
                                 Err(error)=>tracing::warn!(%error,
                                     "Binance Spot trade subscriptions retain their last valid catalogue"),
