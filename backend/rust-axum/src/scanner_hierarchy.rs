@@ -104,8 +104,10 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
         "worker_assignment":mongodb::bson::Bson::Null,
         "lease_expires_at_ms":0_i64, "stopped_reason":"no_active_verified_broker_account"
     }}, None).await?;
+    let root_dedupe=format!("root|{ROOT_ID}|{CONFIG_VERSION}");
     scanners.update_one(doc!{"scanner_id":ROOT_ID}, doc!{
-        "$set":{"lifecycle":"RUNNING","desired_state":"running","last_reconciled_at_ms":now},
+        "$set":{"dedupe_key":&root_dedupe,"lifecycle":"RUNNING","desired_state":"running",
+            "last_reconciled_at_ms":now},
         "$setOnInsert":{
             "scanner_id":ROOT_ID,"parent_scanner_id":mongodb::bson::Bson::Null,
             "node_type":"global_supervisor","market_category":"all",
@@ -115,8 +117,10 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
     let managers = [MarketManager::Forex,MarketManager::Stocks,MarketManager::Derivatives,MarketManager::Other];
     for manager in managers {
         let id = format!("qoin-market-manager-{}",manager.key());
+        let manager_dedupe=format!("manager|{}|{CONFIG_VERSION}",manager.key());
         scanners.update_one(doc!{"scanner_id":&id},doc!{
-            "$set":{"lifecycle":"RUNNING","desired_state":"running","last_reconciled_at_ms":now},
+            "$set":{"dedupe_key":&manager_dedupe,"lifecycle":"RUNNING",
+                "desired_state":"running","last_reconciled_at_ms":now},
             "$setOnInsert":{
                 "scanner_id":&id,"parent_scanner_id":ROOT_ID,"node_type":"market_manager",
                 "market_category":manager.key(),"created_at_ms":now,"config_version":CONFIG_VERSION
@@ -708,11 +712,15 @@ pub(crate) async fn reconcile_account_instrument_children(
     let manager_dedupe=format!("account|{owner}|{broker}|{account}|{CONFIG_VERSION}");
     let manager_id=format!("account-manager-{}",hex::encode(sha2::Sha256::digest(manager_dedupe.as_bytes())));
     let scanners=db.collection::<Document>("global_market_scanners");
-    scanners.update_one(doc!{"scanner_id":ROOT_ID},doc!{"$setOnInsert":{
-        "scanner_id":ROOT_ID,"parent_scanner_id":mongodb::bson::Bson::Null,
-        "node_type":"global_supervisor","market_category":"all","lifecycle":"RUNNING",
-        "desired_state":"running","created_at_ms":now,"config_version":CONFIG_VERSION
-    }},UpdateOptions::builder().upsert(true).build()).await.map_err(|error|error.to_string())?;
+    let root_dedupe=format!("root|{ROOT_ID}|{CONFIG_VERSION}");
+    scanners.update_one(doc!{"scanner_id":ROOT_ID},doc!{
+        "$set":{"dedupe_key":&root_dedupe,"lifecycle":"RUNNING","desired_state":"running"},
+        "$setOnInsert":{
+            "scanner_id":ROOT_ID,"parent_scanner_id":mongodb::bson::Bson::Null,
+            "node_type":"global_supervisor","market_category":"all",
+            "created_at_ms":now,"config_version":CONFIG_VERSION
+        }
+    },UpdateOptions::builder().upsert(true).build()).await.map_err(|error|error.to_string())?;
     scanners.update_one(doc!{"scanner_id":&manager_id},doc!{
         "$set":{"lifecycle":"RUNNING","desired_state":"running","last_reconciled_at_ms":now},
         "$setOnInsert":{
