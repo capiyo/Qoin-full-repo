@@ -166,7 +166,11 @@ export function SettingsScreen() {
         ? { environment: selectedCredentialProvider.environments[0] } : {});
       setCredentialStatus("Connected " + result.account_name + " · " + result.account_type.toUpperCase()
         + ". Credentials were encrypted before persistence. Provider verification and account-purpose selection remain separate.");
-      await refreshCredentialConnections();
+      try {
+        await refreshCredentialConnections();
+      } catch {
+        setCredentialStatus(current => current + " The credential connection is saved; account inventory refresh is pending.");
+      }
       try {
         const verification = await verifyQoinBrokerAccount(result.broker_id, result.account_id);
         setCredentialStatus(current => current + (verification.verification_scope === "market_data"
@@ -179,6 +183,8 @@ export function SettingsScreen() {
         setCredentialStatus(current => current + " Provider verification is still pending; live trading remains locked.");
       }
     } catch (error) {
+      setCredentialValues(selectedCredentialProvider.environments.length
+        ? { environment: selectedCredentialProvider.environments[0] } : {});
       setCredentialStatus(error instanceof Error ? error.message : "Broker credentials could not be connected.");
     } finally {
       setCredentialBusy(false);

@@ -18,7 +18,8 @@ pub fn catalogue() -> Value {
         ("kucoin","KuCoin","exchange","crypto","REST + WebSocket","adapter_scaffolded",true),
         ("deribit","Deribit","exchange","crypto_derivatives","REST + WebSocket","adapter_scaffolded",true),
         ("hyperliquid","Hyperliquid","exchange","crypto_perpetuals","JSON-RPC + WebSocket","adapter_scaffolded",true),
-        ("oanda","OANDA","forex_broker","forex_cfds","REST v20 + streaming","adapter_scaffolded",true),
+        ("oanda","OANDA","forex_broker","forex_cfds","REST v20 + streaming","read_only_market_data_available_execution_pending",true),
+        ("alpaca","Alpaca","stock_broker","equities","REST account API + historical OHLCV bars","historical_bars_available_execution_pending",true),
         ("ig","IG","forex_broker","forex_cfds","REST session-v3 OAuth tokens + account API","session_v3_adapter_available_execution_pending",true),
         ("fxcm","FXCM","forex_broker","forex_cfds","REST/streaming SDK; account eligibility required","adapter_scaffolded",true),
         ("capital_com","Capital.com","forex_broker","forex_cfds","REST + WebSocket","adapter_scaffolded",true),
@@ -27,7 +28,7 @@ pub fn catalogue() -> Value {
         ("ctrader","cTrader Open API","forex_broker","forex_cfds","OAuth 2.0 authorization + JSON WebSocket account discovery; execution adapter not yet implemented","oauth_account_discovery_available",true),
         ("forex_com","FOREX.com","forex_broker","forex_cfds","REST API; regional eligibility required","adapter_scaffolded",true),
         ("cmc_markets","CMC Markets","forex_broker","forex_cfds","REST API; account eligibility required","adapter_scaffolded",true),
-        ("exness","Exness","forex_broker","forex_cfds","Native signed Exness Trader API; eligible Exness Terminal accounts only; execution capability remains limited and is not yet registered in the generic broker runtime","native_api_limited",false),
+        ("exness","Exness","forex_broker","forex_cfds","Native signed Exness Trader API; eligible Exness Terminal accounts only; execution capability remains limited and is not yet registered in the generic broker runtime","native_api_limited",true),
     ];
     let items: Vec<Value> = providers.iter().map(|(id,name,kind,assets,api,status,selectable)| json!({
         "id": id, "name": name, "provider_kind": kind, "asset_classes": assets,
@@ -45,6 +46,7 @@ pub fn catalogue() -> Value {
             "deribit" => "https://docs.deribit.com/",
             "hyperliquid" => "https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api",
             "oanda" => "https://developer.oanda.com/rest-live-v20/introduction/",
+            "alpaca" => "https://docs.alpaca.markets/docs/getting-started",
             "ig" => "https://labs.ig.com/",
             "fxcm" => "https://fxcm-api.readthedocs.io/",
             "capital_com" => "https://open-api.capital.com/",
@@ -59,7 +61,11 @@ pub fn catalogue() -> Value {
         "execution_ready": false,
         "adapter_registered": false,
         "connection_note": if *id == "exness" {
-            "No terminal bridge is used. A native broker API must be verified and implemented before this provider can be connected."
+            "Owner-scoped Trader API credentials, account validation and instrument discovery are implemented. Native market-data access is available; generic live execution remains fail-closed pending full conformance."
+        } else if *id == "oanda" {
+            "Owner-scoped personal-token connection, account validation, instrument discovery and read-only v20 pricing are implemented. Live execution is not enabled."
+        } else if *id == "alpaca" {
+            "Owner-scoped API-key connection, account verification and historical OHLCV bars are implemented. Live execution remains fail-closed pending native execution conformance."
         } else if *id == "ig" {
             "Official IG session-v3 token connection, encrypted token refresh, account discovery and owner-scoped authorization are implemented. Trading remains fail-closed pending native market, margin, protection and reconciliation conformance."
         } else if *id == "ctrader" {

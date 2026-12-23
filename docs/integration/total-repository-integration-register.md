@@ -1,6 +1,6 @@
 # Qoin total repository integration register
 
-**Baseline date:** 2026-12-23\n**Latest inspected master before this update:** `922f123547bee586ea98ced002d78c0c0aab09fd`  
+**Baseline date:** 2026-12-23\n**Latest inspected master before this integration batch:** `fa74cd075d1cd1aa0addbd75db83fb03b4f1293b`  
 **Working branch:** `master`  
 **Repository:** `capiyo/Qoin-full-repo`  
 **Register status:** Initial baseline; not a completion certification.
@@ -148,3 +148,17 @@ The failing test and lint evidence drove these direct-to-`master` corrections:
 **Verification state:** these remediation commits are implemented but not yet verified by a completed CI run on the latest inspected master SHA. The production smoke run also identified an external deployment configuration blocker: the Render environment must keep the live release gate disabled until the product is approved, and must provide the required ledger maintenance token before market-event ingestion can be declared ready. No live order or money movement was performed.
 
 The full repository remains **PARTIAL**. Provider execution conformance, scanner ingestion coverage, adaptive live/backtest parity, persistent live-session recovery, financial settlement reconciliation, and cross-client integration are not certified complete.
+
+
+## Mobile credentials, dynamic Mechanics and Binance Spot replay — implementation batch
+
+The following changes are prepared for one direct-to-`master` integration commit:
+
+- Native mobile credential flow: React Native Settings provides provider selection, descriptor-driven credential fields, environment selection, active connection status and disconnect controls. The native API endpoint authenticates the owner, enforces HTTPS in production, validates the descriptor and seals the payload into the existing RSA-OAEP/AES-GCM envelope before the shared provider-specific verification/persistence flow.
+- Credential security: native envelope encryption has a round-trip regression test; credential payload fields are zeroized on drop; a separate development-only insecure transport override is disabled by default.
+- Binance Spot historical backtesting: a provider-specific frontend adapter is added for the existing backend aggregate-trade stream and cash-spot simulator, and the provider is exposed for backtest selection without claiming live execution support.
+- Dynamic Mechanics UI: feature names, feature-space labels, contribution rows and attention matrix dimensions are derived from the returned decision schema rather than a fixed seven-variable list.
+- Broker directory: the navbar lists only supported user credential or session connection flows; unsupported scaffolds are no longer presented as connectable. Alpaca is included in the broker catalogue, and OANDA/Exness status notes reflect their actual read-only/account capabilities without granting live execution.
+- Deployment consistency: Netlify deployment, live workspace checks, web environment examples and Render deployment documentation use `https://qoin-full-repo.onrender.com`; canonical web origin is `https://qoin.co.ke`.
+
+**Verification:** implementation is not marked VERIFIED until the React Native, React web, Desktop, Rust engine, live workspace, broker integration, production smoke and deployment workflows complete successfully for the resulting master commit. The preceding CI runs were cancelled by subsequent master commits and must not be counted as passing.

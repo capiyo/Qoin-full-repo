@@ -65,3 +65,14 @@ The live Exness API client loads the encrypted record only for the matching sign
 - **Pepperstone and IC Markets:** these are connected through cTrader Open API. Qoin's cTrader application client ID/secret are deployment-owned secrets (`QOIN_CTRADER_CLIENT_ID`, `QOIN_CTRADER_CLIENT_SECRET`); the end user authorizes their cTrader ID through the official consent screen. Configure `QOIN_CTRADER_REDIRECT_URI` to the registered HTTPS callback and optionally `QOIN_CTRADER_ENVIRONMENT` to `live` or `demo`. cTrader's `brokerTitleShort` is retained on discovered accounts to distinguish the broker. Do not ask users for cTrader application secrets.
 
 All newly linked OANDA accounts remain unverified and trading-disabled until the native account verification and broker-adapter gates pass. OAuth consent or successful credential validation alone never enables live orders.
+
+
+## Native mobile credential entry
+
+React Native runtimes may not provide the browser WebCrypto RSA-OAEP/AES-GCM APIs used by the web form. Mobile clients therefore use the authenticated `POST /api/v1/broker-credentials/:broker_id/native` endpoint.
+
+- The native endpoint accepts credentials only over HTTPS in production. The trusted Render reverse proxy must set `X-Forwarded-Proto: https`. In debug builds, insecure local testing is opt-in through `QOIN_ALLOW_INSECURE_NATIVE_CREDENTIALS=true`; it is disabled by default.
+- The endpoint authenticates the Qoin owner, validates the provider descriptor and required fields, then immediately seals the in-memory payload with the same RSA-OAEP-256 + AES-256-GCM envelope format.
+- The existing provider-specific verification and persistence path is reused. MongoDB receives only the sealed envelope; no plaintext credential field is persisted.
+- Native request secrets are held only for the request lifetime and the credential payload's drop handler zeroizes its fields. Request bodies and credential values must never be logged.
+- This native transport does not grant account permissions. Provider verification, market-data access, trading permission, purpose selection and live release gates remain independent.

@@ -1498,15 +1498,16 @@ pub(crate) async fn connect_provider_credentials_native(
     axum::extract::Path(provider_id): axum::extract::Path<String>,
     Json(request): Json<NativeProviderCredentialConnectRequest>,
 ) -> axum::response::Response {
-    if !cfg!(debug_assertions) {
-        let forwarded_https = headers.get("x-forwarded-proto")
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| value.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https"));
-        if !forwarded_https {
-            return (StatusCode::FORBIDDEN, Json(serde_json::json!({
-                "error":"native broker credentials may only be submitted over HTTPS"
-            }))).into_response();
-        }
+    let forwarded_https = headers.get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https"));
+    let allow_insecure_development = cfg!(debug_assertions)
+        && std::env::var("QOIN_ALLOW_INSECURE_NATIVE_CREDENTIALS")
+            .is_ok_and(|value| value.eq_ignore_ascii_case("true"));
+    if !forwarded_https && !allow_insecure_development {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":"native broker credentials may only be submitted over HTTPS"
+        }))).into_response();
     }
     let owner_uid = match qoin_uid_from_headers(state.identity_verifier.as_ref(), &headers).await {
         Ok(uid) => uid,

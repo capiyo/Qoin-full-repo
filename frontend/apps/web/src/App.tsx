@@ -1024,7 +1024,7 @@ function InstrumentCard({ backtesting = false, item, onOpen, live, onDiscuss, so
   </>;
 }
 const BROKER_DIRECTORY_PREVIEW = [
-  { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"user_credentials_available", detail:"Connect an owner-scoped API key for spot market data. Historical replay adapter and live execution conformance remain separate gates.", selectable:true },
+  { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"user_credentials_available", detail:"Connect an owner-scoped API key for spot market data. Provider-native historical cash-spot replay is available; live execution remains disabled until conformance is verified.", selectable:true },
   { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"user_credentials_available", detail:"Connect an owner-scoped API key for perpetual derivatives. Live dispatch remains separately release-gated.", selectable:true },
   { id:"exness", name:"Exness", category:"Forex broker", status:"user_credentials_available", detail:"Connect your Trader API credentials. Provider verification, account purpose and live release gates remain independent.", selectable:true },
   { id:"alpaca", name:"Alpaca", category:"Stock broker", status:"user_credentials_available", detail:"Connect your Alpaca API key and account ID. Paper and live environments are selected explicitly.", selectable:true },
@@ -1042,7 +1042,7 @@ export function BrokerCollectionPanel() {
   const [accountsError,setAccountsError]=useState("");
   useEffect(()=>{
     let active=true;
-    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,category:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:broker.execution_status,detail:broker.note,selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status})));}).catch(()=>undefined);
+    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,category:broker.provider_kind==="exchange"?"Crypto exchange":broker.provider_kind==="stock_broker"?"Stock broker":"Forex broker",status:broker.execution_status,detail:broker.note,selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status})));}).catch(()=>undefined);
     void getQoinBrokerAccounts().then((result)=>{if(active)setAccounts(result.items);}).catch((error)=>{if(active)setAccountsError(error instanceof Error?error.message:"Connected broker accounts could not be loaded.");});
     try {
       const raw=window.localStorage.getItem("qoin:broker-routing-preferences");

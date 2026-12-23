@@ -126,16 +126,21 @@ fn encrypt_provider_credentials_with_key(
     private: &RsaPrivateKey,
     payload: &UserBrokerCredentials,
 ) -> Result<SealedCredentialEnvelope, String> {
+    let mut plaintext = serde_json::to_vec(payload)
+        .map_err(|_| "broker credential payload could not be encoded".to_owned())?;
     let mut rng = OsRng;
     let mut aes_key = Aes256Gcm::generate_key(&mut rng);
     let nonce = Aes256Gcm::generate_nonce(&mut rng);
     let cipher = Aes256Gcm::new(&aes_key);
-    let mut plaintext = serde_json::to_vec(payload)
-        .map_err(|_| "broker credential payload could not be encoded".to_owned())?;
     let encrypted = cipher.encrypt(&nonce, plaintext.as_ref());
     plaintext.zeroize();
-    let ciphertext = encrypted
-        .map_err(|_| "broker credentials could not be encrypted".to_owned())?;
+    let ciphertext = match encrypted {
+        Ok(value) => value,
+        Err(_) => {
+            aes_key.as_mut_slice().zeroize();
+            return Err("broker credentials could not be encrypted".into());
+        }
+    };
     let wrapped_result = private.to_public_key().encrypt(
         &mut rng,
         Oaep::new::<Sha256>(),
