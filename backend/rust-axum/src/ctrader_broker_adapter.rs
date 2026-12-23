@@ -276,6 +276,39 @@ impl BrokerAdapter for CTraderBrokerAdapter {
         Ok(())
     }
 
+    async fn stop_quote_streams(
+        &self, owner_uid:&str, account_id:&str,
+    )->Result<(),ContractError>{
+        let key = owner_uid.to_owned();
+        let mut streams = self.streams.lock().await;
+        let should_remove = if let Some(existing) = streams.get_mut(&key) {
+            existing.desired.remove(account_id);
+            if existing.desired.is_empty() {
+                true
+            } else {
+                let desired = existing.desired.iter()
+                    .map(|(account, (symbols, updated_at_ms))|
+                        (account.clone(), symbols.clone(), *updated_at_ms))
+                    .collect::<Vec<_>>();
+                existing.symbols.send_replace(desired);
+                false
+            }
+        } else {
+            false
+        };
+        if should_remove {
+            if let Some(previous) = streams.remove(&key) {
+                previous.stream.abort();
+                previous.consumer.abort();
+            }
+        }
+        drop(streams);
+        self.quote_cache.write().await.retain(|(owner, account, _), _|
+            owner != owner_uid || account != account_id
+        );
+        Ok(())
+    }
+
     async fn instrument_spec(&self,owner_uid:&str,account_id:&str,instrument_id:&str)->Result<InstrumentSpec,ContractError>{
         let symbol_id=instrument_id.parse::<i64>()
             .map_err(|_|ContractError::InvalidInstrument("cTrader instrument key must be its native symbol ID".into()))?;
