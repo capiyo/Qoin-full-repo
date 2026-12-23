@@ -214,6 +214,6 @@ pub(crate) async fn methods(
         "account_currency": linked.get_str("base_currency").ok(),
         "methods": methods,
         "wallet_settlement_supported": false,
-        "message": "Available provider methods do not imply Funspot wallet settlement; transfers require separate verified reconciliation."
+        "message": "Available provider methods do not imply Qoin wallet settlement; transfers require separate verified reconciliation."
     })))
 }

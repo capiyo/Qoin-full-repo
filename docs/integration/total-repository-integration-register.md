@@ -208,3 +208,16 @@ These changes were committed directly to `master` in `92a1018bc24930547dd43e258f
 - Added a regression test proving that market-data provider activation requires an exact owner/account selection and cannot inherit another user's account or a different purpose selection.
 - Commit: `5b748193ff3cd4f76f9275fa1ece68183e19d0cc` (global catalogue activation now intersects explicit market-data purpose selections with exact eligible owner/account records; the account-scoped quote worker uses encrypted per-account provider adapters).
 - **Status: IMPLEMENTED — NOT VERIFIED.** GitHub returned no push workflow runs for this exact commit at inspection time. This does not certify full provider-native coverage or live execution.
+
+
+## Latest scanner catalogue coordination — 2026-12-23
+
+- Shared provider catalogue leases now have MongoDB-backed initialization, lease fencing, circuit-breaker transition coverage and atomic lease release. Commits: `5c2074023d`, `7679ac9002`, `c78f5610cb`, `3cc06c9943`, `162e258337`.
+- These changes complement the market-data-purpose selection gate and public-feed-only global scanner. Their workflow runs are queued; they are not yet marked VERIFIED.
+
+## Five-provider account UX and Binance Spot backtest ledger correction — staged
+
+- Navbar broker connection choices are aligned to the five user-managed credential providers: Binance Spot, Binance USD-M, Exness, Alpaca and OANDA. IG's separate session-v3 path is not mixed into this five-provider credential catalogue.
+- Broker funding and withdrawal messages use the canonical Qoin product name. This is a label correction only; provider-backed transfer submission and settlement reconciliation remain BLOCKED/NOT IMPLEMENTED for providers without verified rails.
+- The backtest ledger now records the Binance Spot frontend adapter and CryptoSpot cash-replay path. Shared execution simulator item 4 remains unchecked because provider-handler-path regression tests and verified account-specific fee/margin assumptions are still outstanding.
+- **Status: IMPLEMENTED — NOT VERIFIED** until the corresponding React web, Rust, broker integration and production smoke workflows pass on the final master commit.

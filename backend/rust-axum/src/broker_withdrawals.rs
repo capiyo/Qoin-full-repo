@@ -1,7 +1,7 @@
 //! Owner-scoped broker withdrawal intents.
 //!
 //! This module records a withdrawal request only. It never calls a provider,
-//! debits a broker account, or credits the Funspot wallet. Settlement must be
+//! debits a broker account, or credits the Qoin wallet. Settlement must be
 //! implemented by a verified provider rail and reconciled before wallet credit.
 use axum::{extract::{Path, State}, http::{HeaderMap, StatusCode}, Json};
 use mongodb::{bson::{doc, DateTime, Document}, options::IndexOptions};
@@ -150,7 +150,7 @@ pub(crate) async fn create(
         "withdrawal": record,
         "reused": false,
         "withdrawal_mode": "manual_required",
-        "message": "No funds have moved and no Funspot wallet credit has been made. Complete the withdrawal through the provider's official channel; credit requires independently verified settlement."
+        "message": "No funds have moved and no Qoin wallet credit has been made. Complete the withdrawal through the provider's official channel; credit requires independently verified settlement."
     })))
 }
 
@@ -224,6 +224,6 @@ pub(crate) async fn methods(
         "account_currency": linked.get_str("base_currency").ok(),
         "methods": methods,
         "wallet_settlement_supported": false,
-        "message": "Available provider methods do not imply Funspot wallet settlement; wallet credit requires independently verified settlement and reconciliation."
+        "message": "Available provider methods do not imply Qoin wallet settlement; wallet credit requires independently verified settlement and reconciliation."
     })))
 }

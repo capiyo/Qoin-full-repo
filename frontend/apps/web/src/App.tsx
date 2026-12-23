@@ -11,7 +11,6 @@ import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
 import BrokerCredentialConnect from "./components/BrokerCredentialConnect";
-import BrokerOAuthConnect from "./components/BrokerOAuthConnect";
 import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -1029,7 +1028,6 @@ const BROKER_DIRECTORY_PREVIEW = [
   { id:"exness", name:"Exness", category:"Forex broker", status:"user_credentials_available", detail:"Connect your Trader API credentials. Provider verification, account purpose and live release gates remain independent.", selectable:true },
   { id:"alpaca", name:"Alpaca", category:"Stock broker", status:"user_credentials_available", detail:"Connect your Alpaca API key and account ID. Paper and live environments are selected explicitly.", selectable:true },
   { id:"oanda", name:"OANDA", category:"Forex broker", status:"user_credentials_available", detail:"Connect an OANDA personal token for the selected practice or live environment. Read-only access does not grant trading.", selectable:true },
-  { id:"ig", name:"IG", category:"Multi-asset broker", status:"credential_connection_available", detail:"Connect with IG session-v3 credentials. Discovered accounts still require independent verification.", selectable:true },
 ] as const;
 export function BrokerCollectionPanel() {
   const [directory,setDirectory]=useState<Array<{id:string;name:string;category:string;status:string;detail:string;selectable:boolean;minimumDeposit?:string;fundingStatus?:string}>>([...BROKER_DIRECTORY_PREVIEW]);
@@ -2074,15 +2072,10 @@ export default function App() {
               <strong>{BROKER_DIRECTORY_PREVIEW.find(item => item.id === expandedHeaderBrokerId)?.name || expandedHeaderBrokerId} · Connect</strong>
               <button type="button" className="broker-select" onClick={() => setExpandedHeaderBrokerId(null)}>Close</button>
             </div>
-            {expandedHeaderBrokerId === "ig"
-              ? <BrokerOAuthConnect compact initialBrokerId={expandedHeaderBrokerId} onConnected={() => {
-                  setExpandedHeaderBrokerId(null);
-                  void getQoinBrokerAccounts().then(result => setHeaderBrokerAccounts(result.items)).catch(() => undefined);
-                }} />
-              : <BrokerCredentialConnect compact initialProviderId={expandedHeaderBrokerId} onConnected={() => {
-                  setExpandedHeaderBrokerId(null);
-                  void getQoinBrokerAccounts().then(result => setHeaderBrokerAccounts(result.items)).catch(() => undefined);
-                }} />}
+            <BrokerCredentialConnect compact initialProviderId={expandedHeaderBrokerId} onConnected={() => {
+              setExpandedHeaderBrokerId(null);
+              void getQoinBrokerAccounts().then(result => setHeaderBrokerAccounts(result.items)).catch(() => undefined);
+            }} />
           </div> : null}
         </nav>
           <label className="qoin-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
