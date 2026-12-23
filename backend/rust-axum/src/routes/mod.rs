@@ -254,11 +254,29 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
     broker_id: &str,
     account_id: &str,
 ) -> (usize, usize) {
-    let adapter = match state.broker_registry.resolve(broker_id) {
+    let registered = match state.broker_registry.resolve(broker_id) {
         Ok(adapter) => adapter,
         Err(error) => {
             tracing::debug!(owner_uid, broker_id, account_id, error=%error,
                 "account instrument discovery skipped: adapter unavailable");
+            return (0, 0);
+        }
+    };
+    if let Err(error) = registered.authorize_account(
+        owner_uid, account_id, &state.broker_environment, &state.database,
+    ).await {
+        tracing::debug!(owner_uid, broker_id, account_id, error=%error,
+            "account instrument discovery skipped: provider authorization failed");
+        return (0, 0);
+    }
+    let adapter = match registered.account_scoped_adapter(
+        owner_uid, account_id, &state.database,
+    ).await {
+        Ok(Some(scoped)) => scoped,
+        Ok(None) => registered,
+        Err(error) => {
+            tracing::warn!(owner_uid, broker_id, account_id, error=%error,
+                "account instrument discovery skipped: owner-scoped adapter unavailable");
             return (0, 0);
         }
     };
