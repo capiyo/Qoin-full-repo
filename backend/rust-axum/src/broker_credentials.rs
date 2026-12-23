@@ -373,14 +373,14 @@ mod tests {
         });
         assert!(validate_provider_account_snapshot("alpaca","alpaca-1",&valid_alpaca).is_ok());
         assert!(validate_provider_account_snapshot("alpaca","other",&valid_alpaca).is_err());
-        let blocked_alpaca=serde_json::json!({
-            "id":"alpaca-1","status":"ACTIVE","trading_blocked":true,"account_blocked":false
-        });
-        assert!(validate_provider_account_snapshot("alpaca","alpaca-1",&blocked_alpaca).is_err());
         let read_only_alpaca=serde_json::json!({
             "id":"alpaca-1","status":"ACTIVE","trading_blocked":true,"account_blocked":false
         });
         assert!(validate_provider_account_snapshot("alpaca","alpaca-1",&read_only_alpaca).is_ok());
+        let blocked_alpaca=serde_json::json!({
+            "id":"alpaca-1","status":"ACTIVE","trading_blocked":false,"account_blocked":true
+        });
+        assert!(validate_provider_account_snapshot("alpaca","alpaca-1",&blocked_alpaca).is_err());
         let read_only_usdm=serde_json::json!({"canTrade":false,"assets":[]});
         let trading_usdm=serde_json::json!({"canTrade":true,"assets":[]});
         let invalid_usdm=serde_json::json!({"assets":[]});
