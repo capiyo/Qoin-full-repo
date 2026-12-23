@@ -495,3 +495,64 @@ mod bson_checkpoint_tests {
         assert_eq!(restored, state);
     }
 }
+
+#[cfg(test)]
+mod live_checkpoint_causality_tests {
+    use super::*;
+    use qoin_market_space::MarketFeature;
+
+    fn test_vector(id: &str, event_time_ms: i64, available_at_ms: i64) -> MarketVector {
+        let mut vector = MarketVector::new(
+            id, "test_venue", "TEST-USD", "1m", event_time_ms, available_at_ms,
+        ).expect("valid causal test vector");
+        vector.set_value(MarketFeature::OrderFlowImbalance, Some(0.4), 1.0)
+            .expect("valid order-flow feature");
+        vector.set_value(MarketFeature::LiquidityConcentration, Some(-0.2), 1.0)
+            .expect("valid liquidity feature");
+        vector
+    }
+
+    #[test]
+    fn checkpoint_memory_labels_only_after_the_complete_forward_horizon() {
+        let config = adaptive_config().expect("valid runtime adaptive config");
+        let start_ms = 1_700_000_000_000_i64;
+        let horizon_ms = config.label_horizon_ms;
+        let mut cached_state = None;
+
+        let first = test_vector("causal-first", start_ms, start_ms + 1);
+        update_adaptive_state_memory(
+            &mut cached_state, &first, "decision-first", Some(100.0), true, 0.2,
+        ).expect("first live observation should initialize the checkpoint");
+        assert_eq!(cached_state.as_ref().unwrap().pending_outcomes.len(), 1);
+        assert!(cached_state.as_ref().unwrap().labeled_batch.is_empty());
+
+        if horizon_ms > 1 {
+            let before_horizon = start_ms + horizon_ms - 1;
+            let premature = test_vector(
+                "causal-before-horizon", before_horizon, before_horizon + 1,
+            );
+            update_adaptive_state_memory(
+                &mut cached_state, &premature, "decision-before-horizon",
+                Some(105.0), true, 0.3,
+            ).expect("pre-horizon observation should be accepted without labeling");
+            let state = cached_state.as_ref().unwrap();
+            assert!(state.pending_outcomes.iter().any(|sample| sample.decision_id == "decision-first"));
+            assert!(state.labeled_batch.is_empty(), "a forward outcome must not be consumed before its full horizon");
+        }
+
+        let matured_at = start_ms + horizon_ms;
+        let matured = test_vector("causal-matured", matured_at, matured_at + 1);
+        update_adaptive_state_memory(
+            &mut cached_state, &matured, "decision-matured", Some(110.0), true, 0.4,
+        ).expect("matured observation should label the prior decision");
+
+        let state = cached_state.as_ref().unwrap();
+        assert!(!state.pending_outcomes.iter().any(|sample| sample.decision_id == "decision-first"));
+        let labeled = state.labeled_batch.iter()
+            .find(|sample| sample.decision_id == "decision-first")
+            .expect("the first decision should have one matured outcome");
+        assert_eq!(labeled.evaluated_at_ms, Some(matured_at));
+        assert_eq!(labeled.outcome_event_id.as_deref(), Some("causal-matured"));
+        assert_eq!(labeled.realized_return_bps, Some(1_000.0));
+    }
+}
