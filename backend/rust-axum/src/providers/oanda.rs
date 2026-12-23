@@ -93,6 +93,7 @@ impl OandaBrokerAdapter {
             .ok_or_else(|| ContractError::InvalidAccount("OANDA account is not linked to this owner".into()))?;
         let account_currency = mapping.get_str("account_currency")
             .or_else(|_| mapping.get_str("currency"))
+            .or_else(|_| mapping.get_str("base_currency"))
             .map(str::to_ascii_uppercase)
             .map_err(|_| ContractError::InvalidAccount("OANDA account currency has not been verified".into()))?;
         if account_currency.len() < 3 || account_currency.len() > 12
