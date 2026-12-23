@@ -10,7 +10,6 @@ use mongodb::{
     Database,
 };
 use std::{env, time::Duration};
-use futures_util::TryStreamExt;
 use sha2::Digest;
 
 const ROOT_ID: &str = "qoin-global-market-scanner-v1";
@@ -59,15 +58,15 @@ fn market_event_freshness(event_ts_ms:i64,price:Option<f64>,now_ms:i64,max_age_m
 async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     let scanners = db.collection::<Document>("global_market_scanners");
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"scanner_id":1})
-        .options(IndexOptions::builder().unique(true).name("uq_global_scanner_id".into()).build()).build(), None).await?;
+        .options(IndexOptions::builder().unique(true).name(String::from("uq_global_scanner_id")).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"dedupe_key":1})
-        .options(IndexOptions::builder().unique(true).name("uq_global_scanner_dedupe".into()).build()).build(), None).await?;
+        .options(IndexOptions::builder().unique(true).name(String::from("uq_global_scanner_dedupe")).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"lifecycle":1,"next_scan_at_ms":1,"lease_expires_at_ms":1,"priority":-1})
-        .options(IndexOptions::builder().name("global_scanner_claim_queue".into()).build()).build(), None).await?;
+        .options(IndexOptions::builder().name(String::from("global_scanner_claim_queue")).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"parent_scanner_id":1,"lifecycle":1})
-        .options(IndexOptions::builder().name("global_scanner_children".into()).build()).build(), None).await?;
+        .options(IndexOptions::builder().name(String::from("global_scanner_children")).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"node_type":1,"market_data_fresh":1})
-        .options(IndexOptions::builder().name("global_scanner_market_data_freshness".into()).build()).build(),None).await?;
+        .options(IndexOptions::builder().name(String::from("global_scanner_market_data_freshness")).build()).build(),None).await?;
     db.collection::<Document>("global_market_discovery_runs")
         .create_index(mongodb::IndexModel::builder().keys(doc!{"provider_id":1,"completed_at_ms":-1}).build(),None).await?;
     Ok(())
