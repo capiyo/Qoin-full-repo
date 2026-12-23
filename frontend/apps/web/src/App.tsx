@@ -456,7 +456,6 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   const [brokerAccountsError,setBrokerAccountsError]=useState("");
   const [accountId,setAccountId]=useState("");
   const [backtestDataAccountKeys,setBacktestDataAccountKeys]=useState<string[]>([]);
-  const [marketDataAccountKeys,setMarketDataAccountKeys]=useState<string[]>([]);
   const [windowMinutes,setWindowMinutes]=useState(5);
   const [durationMinutes,setDurationMinutes]=useState(60);
   const [timeframe,setTimeframe]=useState<HistoricalBacktestTimeframe>("M1");
@@ -517,22 +516,19 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   },[sourceProvider]);
   useEffect(()=>{let active=true;getQoinBrokerAccounts().then(value=>{if(active)setBrokerAccounts(value.items.filter(account=>account.status==="active"));}).catch(error=>{if(active)setBrokerAccountsError(error instanceof Error?error.message:"Linked broker accounts unavailable.");});return()=>{active=false;};},[]);
   useEffect(()=>{
-    if(!qoinUser){setBacktestDataAccountKeys([]);setMarketDataAccountKeys([]);return;}
+    if(!authenticated){setBacktestDataAccountKeys([]);return;}
     let active=true;
     const refresh=async()=>{try{
       const result=await getQoinBrokerAccountPurposeSelections();
       const backtestKeys=(result.items.find(item=>item.purpose==="backtest_data")?.accounts??[])
         .map(account=>account.broker_id+":"+account.account_id);
-      const marketKeys=(result.items.find(item=>item.purpose==="market_data")?.accounts??[])
-        .map(account=>account.broker_id+":"+account.account_id);
       if(active){
         setBacktestDataAccountKeys(previous=>previous.join("|")===backtestKeys.join("|")?previous:backtestKeys);
-        setMarketDataAccountKeys(previous=>previous.join("|")===marketKeys.join("|")?previous:marketKeys);
       }
-    }catch{if(active){setBacktestDataAccountKeys([]);setMarketDataAccountKeys([]);}}};
+    }catch{if(active)setBacktestDataAccountKeys([]);}};
     void refresh();const timer=window.setInterval(()=>void refresh(),15000);
     return()=>{active=false;window.clearInterval(timer);};
-  },[qoinUser?.uid]);
+  },[authenticated]);
   useEffect(()=>{
     const eligible=brokerAccounts.filter(account=>account.broker_id===sourceProvider
       && account.status==="active" && account.account_verified===true
@@ -1379,6 +1375,7 @@ export default function App() {
     market_data: [], backtest_data: [], live_trading: [], funding: [], withdrawal: [], portfolio_reporting: [],
   });
   const [purposeSelectionStatus, setPurposeSelectionStatus] = useState<Record<string, string>>({});
+  const marketDataAccountKeys = purposeSelections.market_data;
   const [, setNotificationsOpen] = useState(false);
   const previousActionRef = useRef<Record<string, string>>({});
   const notifiedEventIdsRef = useRef<Set<string>>(new Set());
