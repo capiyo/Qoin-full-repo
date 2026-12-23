@@ -36,6 +36,51 @@ fn ctrader_stream_tasks_live(stream_finished: bool, consumer_finished: bool) -> 
     !stream_finished && !consumer_finished
 }
 
+fn ctrader_order_receipt(
+    response: &serde_json::Value,
+    account_id: &str,
+    requested_order_id: i64,
+) -> Result<BrokerOrderReceipt, ContractError> {
+    let expected_account = account_id.parse::<u64>()
+        .map_err(|_| ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+    if CTraderBrokerAdapter::unsigned(response.get("ctidTraderAccountId")) != Some(expected_account) {
+        return Err(ContractError::InvalidAccount("cTrader order detail response account does not match selected account".into()));
+    }
+    let order = response.get("order")
+        .ok_or_else(|| ContractError::Broker("cTrader order detail response omitted order".into()))?;
+    let order_id = CTraderBrokerAdapter::integer(order.get("orderId"))
+        .filter(|value| *value > 0)
+        .ok_or_else(|| ContractError::Broker("cTrader order detail response omitted a valid order ID".into()))?;
+    if order_id != requested_order_id {
+        return Err(ContractError::InvalidOrder("cTrader returned a different order than requested".into()));
+    }
+    let client_order_id = order.get("clientOrderId").and_then(serde_json::Value::as_str)
+        .filter(|value| !value.trim().is_empty() && value.len() <= 50)
+        .ok_or_else(|| ContractError::Broker("cTrader order detail omitted the client order id required for reconciliation".into()))?;
+    let status_code = CTraderBrokerAdapter::integer(order.get("orderStatus"))
+        .ok_or_else(|| ContractError::Broker("cTrader order detail omitted order status".into()))?;
+    let status = match status_code {
+        1 => "accepted",
+        2 => "filled",
+        3 => "rejected",
+        4 => "expired",
+        5 => "cancelled",
+        _ => return Err(ContractError::Broker("cTrader returned an unknown order status".into())),
+    };
+    let accepted_at_ms = CTraderBrokerAdapter::integer(order.get("utcLastUpdateTimestamp"))
+        .filter(|value| *value > 0)
+        .ok_or_else(|| ContractError::Broker("cTrader order detail omitted a valid update timestamp".into()))?;
+    Ok(BrokerOrderReceipt {
+        broker_id: "ctrader".into(),
+        account_id: account_id.into(),
+        client_order_id: client_order_id.into(),
+        broker_order_id: order_id.to_string(),
+        status: status.into(),
+        accepted_at_ms,
+        raw_status: Some(status_code.to_string()),
+    })
+}
+
 fn ctrader_verified_capabilities() -> BrokerCapabilities {
     // Position reconciliation is verified by open_positions(): it checks account
     // identity, duplicate/orphan P&L rows, position identity and quote freshness.
@@ -45,6 +90,7 @@ fn ctrader_verified_capabilities() -> BrokerCapabilities {
         instrument_specifications: true,
         position_inventory: true,
         position_reconciliation: true,
+        order_reconciliation: true,
         ..BrokerCapabilities::default()
     }
 }
@@ -549,10 +595,17 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     }
 
     async fn submit_order(&self,_owner_uid:&str,_order:NormalizedOrder,_protective_stop_price:Option<Decimal>)->Result<BrokerOrderReceipt,ContractError>{
-        Err(ContractError::Unsupported("cTrader order submission is disabled until native protection and reconciliation are verified".into()))
+        Err(ContractError::Unsupported("cTrader order submission remains disabled until native attached protection, durable idempotency and execution recovery are implemented".into()))
     }
-    async fn order_status(&self,_owner_uid:&str,_account_id:&str,_broker_order_id:&str)->Result<BrokerOrderReceipt,ContractError>{
-        Err(ContractError::Unsupported("cTrader order reconciliation is not yet implemented".into()))
+    async fn order_status(&self,owner_uid:&str,account_id:&str,broker_order_id:&str)->Result<BrokerOrderReceipt,ContractError>{
+        let order_id=broker_order_id.parse::<i64>()
+            .ok().filter(|value|*value>0)
+            .ok_or_else(||ContractError::InvalidOrder("cTrader broker order ID must be a positive integer".into()))?;
+        let account_numeric=account_id.parse::<u64>()
+            .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let response=self.market_request(owner_uid,account_id,2181,
+            serde_json::json!({"ctidTraderAccountId":account_numeric,"orderId":order_id}),2182,None).await?;
+        ctrader_order_receipt(&response,account_id,order_id)
     }
     async fn cancel_order(&self,_owner_uid:&str,_account_id:&str,_broker_order_id:&str)->Result<BrokerOrderReceipt,ContractError>{
         Err(ContractError::Unsupported("cTrader order cancellation is not yet implemented".into()))
@@ -565,17 +618,37 @@ mod account_stream_tests {
     use std::collections::HashMap;
 
     #[test]
+    fn ctrader_order_receipt_rejects_wrong_account_order_or_missing_idempotency_key() {
+        let valid = serde_json::json!({
+            "ctidTraderAccountId": 42,
+            "order": {"orderId": 9001, "clientOrderId": "qoin-order-1", "orderStatus": 2, "utcLastUpdateTimestamp": 1_700_000_000_000}
+        });
+        let receipt = super::ctrader_order_receipt(&valid, "42", 9001).unwrap();
+        assert_eq!(receipt.status, "filled");
+        assert_eq!(receipt.client_order_id, "qoin-order-1");
+        assert_eq!(receipt.broker_order_id, "9001");
+        assert!(super::ctrader_order_receipt(&valid, "43", 9001).is_err());
+        assert!(super::ctrader_order_receipt(&valid, "42", 9002).is_err());
+        let without_client_id = serde_json::json!({
+            "ctidTraderAccountId": 42,
+            "order": {"orderId": 9001, "orderStatus": 2, "utcLastUpdateTimestamp": 1_700_000_000_000}
+        });
+        assert!(super::ctrader_order_receipt(&without_client_id, "42", 9001).is_err());
+    }
+
+    #[test]
     fn ctrader_capabilities_expose_verified_inventory_but_not_live_entry() {
         let capabilities = ctrader_verified_capabilities();
         assert!(capabilities.instrument_discovery);
         assert!(capabilities.instrument_specifications);
         assert!(capabilities.position_inventory);
         assert!(capabilities.position_reconciliation);
+        assert!(capabilities.order_reconciliation);
         assert!(!capabilities.account_snapshots);
         assert!(!capabilities.market_orders);
         assert!(!capabilities.native_protective_orders);
         assert!(!capabilities.cancel_orders);
-        assert!(!capabilities.order_reconciliation);
+        assert!(!capabilities.market_orders);
         assert!(!capabilities.live_entry_conformance_gaps(true).is_empty());
     }
 
