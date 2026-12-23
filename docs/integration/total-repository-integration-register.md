@@ -56,6 +56,11 @@ The following changes were committed directly to `master`:
 
 These are targeted integration/build corrections, not evidence that the corresponding subsystems are complete.
 
+## Provider-coverage accuracy correction on 2026-12-23
+
+- `e4531839` — correct the runtime broker catalogue's crypto Spot coverage contract. Repository inspection found no Coinbase Advanced Trade or Kraken provider implementation modules in the Rust backend; those entries are scaffolds, not connected canonical live feeds. The runtime catalogue now counts only Binance Spot as implemented and lists Coinbase/Kraken as candidates. A catalogue regression test enforces this distinction.
+- This is a reporting correction, not an adapter implementation. Coinbase and Kraken remain NOT IMPLEMENTED for canonical ingestion.
+
 ## CI failure fixes on 2026-12-23
 
 The workflow for `0b404f13` exposed concrete failures; these are being corrected on master:
