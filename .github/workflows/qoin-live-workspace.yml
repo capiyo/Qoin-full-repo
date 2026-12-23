@@ -80,8 +80,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      QOIN_WEB_URL: https://qoiny.netlify.app
-      QOIN_API_URL: https://qoin-gateway.onrender.com
+      QOIN_WEB_URL: https://qoin.co.ke
+      QOIN_API_URL: https://qoin-full-repo.onrender.com
     steps:
       - uses: actions/checkout@v4
       - name: Verify production web, gateway, authentication and CORS
