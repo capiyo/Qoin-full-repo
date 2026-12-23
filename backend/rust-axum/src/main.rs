@@ -71,8 +71,6 @@ mod broker_env;
 #[allow(dead_code)] // Legacy Exness credential aliases remain for encrypted-record compatibility during provider-neutral migration.
 mod broker_credentials;
 mod broker_oauth;
-mod ig_broker_adapter;
-mod ctrader_broker_adapter;
 mod broker_env_api;
 mod exness_api;
 #[allow(dead_code)] // Equal-allocation primitives remain retained until atomic multi-account dispatch and reconciliation are enabled.

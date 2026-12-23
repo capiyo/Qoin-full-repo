@@ -2107,10 +2107,10 @@ pub(crate) async fn run(){
     // IG and cTrader authenticate against owner-scoped OAuth grants in MongoDB.
     // Register their stateless resolvers unconditionally; deployment environment
     // credentials are not a prerequisite for a normal user connecting their account.
-    broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
+    broker_registry.register(Arc::new(crate::providers::ig::IgBrokerAdapter::new(
         db.clone(), http_client.clone()
     ))).expect("IG broker adapter registration must be unique");
-    broker_registry.register(Arc::new(crate::ctrader_broker_adapter::CTraderBrokerAdapter::new(
+    broker_registry.register(Arc::new(crate::providers::ctrader::CTraderBrokerAdapter::new(
         db.clone(), http_client.clone()
     ))).expect("cTrader broker adapter registration must be unique");
     let (stream, _) = broadcast::channel(4096);
