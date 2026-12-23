@@ -2114,7 +2114,7 @@ pub(crate) async fn connect_binance_spot_credentials(
         "updated_at":now
     };
     if accounts.update_one(
-        doc!{"broker_id":"binance_spot","account_id":&account_id},
+        doc!{"owner_uid":&owner_uid,"broker_id":"binance_spot","account_id":&account_id},
         doc!{"$set":account_record},
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
     ).await.is_err() {
