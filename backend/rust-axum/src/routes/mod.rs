@@ -605,10 +605,33 @@ async fn run_selected_broker_account_market_data(state: AppState) {
             }
         }
 
-        // Stop local provider streams for accounts no longer selected or eligible.
-        // The catalogue is owner/account scoped; shutdown is safe even after a
-        // credential is revoked and never contacts the provider's trading API.
-        let active_accounts = eligible.iter().cloned().collect::<HashSet<_>>();
+        use futures_util::StreamExt;
+        let results = futures_util::stream::iter(eligible)
+            .map(|(owner_uid, broker_id, account_id)| {
+                let state = state.clone();
+                async move {
+                    let (discovered, fresh) = refresh_broker_account_instrument_quotes(
+                        &state, &owner_uid, &broker_id, &account_id,
+                    ).await;
+                    (owner_uid, broker_id, account_id, discovered, fresh)
+                }
+            })
+            .buffer_unordered(4)
+            .collect::<Vec<_>>()
+            .await;
+
+        // Keep streams only for accounts whose current owner-scoped authorization
+        // and provider-native catalogue refresh succeeded. A stale market_data flag
+        // cannot keep a revoked OAuth/credential stream alive.
+        let active_accounts = results.iter()
+            .filter(|(_, _, _, discovered, _)| *discovered > 0)
+            .map(|(owner_uid, broker_id, account_id, _, _)| (
+                owner_uid.clone(), broker_id.clone(), account_id.clone(),
+            ))
+            .collect::<HashSet<_>>();
+
+        // Stop local provider streams for accounts no longer selected, no longer
+        // eligible, or no longer authorized by their provider.
         let catalogues = state.database.collection::<Document>("broker_account_instrument_catalogues");
         let catalogue_options = FindOptions::builder()
             .projection(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1 })
@@ -645,23 +668,8 @@ async fn run_selected_broker_account_market_data(state: AppState) {
             }
             Err(error) => tracing::warn!(%error, "prior broker market-data stream inventory unavailable"),
         }
-
-        use futures_util::StreamExt;
-        let results = futures_util::stream::iter(eligible)
-            .map(|(owner_uid, broker_id, account_id)| {
-                let state = state.clone();
-                async move {
-                    let (discovered, fresh) = refresh_broker_account_instrument_quotes(
-                        &state, &owner_uid, &broker_id, &account_id,
-                    ).await;
-                    (broker_id, account_id, discovered, fresh)
-                }
-            })
-            .buffer_unordered(4)
-            .collect::<Vec<_>>()
-            .await;
-        for (broker_id, account_id, discovered, fresh) in results {
-            tracing::info!(broker_id, account_id, discovered, fresh,
+        for (owner_uid, broker_id, account_id, discovered, fresh) in results {
+            tracing::info!(owner_uid, broker_id, account_id, discovered, fresh,
                 "selected broker account market-data refresh completed");
         }
         tokio::time::sleep(Duration::from_secs(30)).await;
