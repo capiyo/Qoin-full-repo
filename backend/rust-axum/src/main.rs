@@ -20,7 +20,7 @@ use tokio_tungstenite::connect_async;
 use tower_http::trace::TraceLayer;
 
 mod asset_universe;
-#[allow(dead_code, unused_imports)] // Shadow adaptive replay remains isolated until its causal ingestion hook is enabled.
+#[allow(dead_code, unused_imports)] // Live checkpoint learning is invoked by handlers::ingest; append-only ledger replay remains opt-in.
 mod adaptive_learning;
 mod edge_lifecycle;
 pub mod adaptive_mechanics;
@@ -46,7 +46,7 @@ mod backtest_replay_api;
 
 mod backtest_sessions;
 mod research_statistics;
-#[allow(dead_code)] // Step 6 retains the durable relation ledger until causal outcome labels are wired to ingestion.
+#[allow(dead_code)] // Legacy append-only relation-ledger writes remain opt-in; live adaptive state is checkpointed with the ingestion session.
 mod set_ledger;
 #[cfg(test)]
 mod order_safety;
