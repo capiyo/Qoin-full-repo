@@ -273,7 +273,27 @@ async fn submit_global_market_event(
 /// requiring user credentials are refreshed by the owner/account-scoped worker;
 /// deployment-wide broker secrets must never be used as a user's market-data grant.
 fn global_scanner_uses_public_feed(provider: &str) -> bool {
-    matches!(provider, "binance_spot" | "binance_usdm" | "binance_coinm")
+    matches!(provider, "binance_spot" | "binance_usdm" | "binance_coinm" | "binance_options")
+}
+
+/// Reuse the canonical in-memory market state fed by provider WebSocket streams.
+/// This avoids issuing one REST request per child when a provider already has a
+/// live stream subscription for the same instrument.
+fn latest_stream_observation(
+    state: &crate::AppState,
+    venue: &str,
+    symbol: &str,
+) -> Option<(String, i64, Option<f64>)> {
+    let key=crate::handlers::venue_state_key(venue,symbol);
+    let memory=state.memory.read().ok()?;
+    let snapshot=memory.get(&key)?;
+    let timestamp=snapshot.last_price_ts_ms.or(snapshot.last_event_ts_ms)?;
+    let price=snapshot.last_price.filter(|value|value.is_finite() && *value>0.0)?;
+    if timestamp<=0 { return None; }
+    let event_id=snapshot.last_event_id.clone()
+        .filter(|value|!value.is_empty())
+        .unwrap_or_else(||format!("shared_stream:{venue}:{symbol}:{timestamp}"));
+    Some((event_id,timestamp,Some(price)))
 }
 
 async fn active_global_public_provider_ids(
@@ -500,10 +520,15 @@ async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner
         return Ok(false);
     }
     if !heartbeat(db,id,owner,generation,now).await? { return Ok(false); }
-    let provider_event=match ingest_public_provider_snapshot(state,child).await {
-        Ok(Some(value))=>Some(value),
-        Ok(None)=>None,
-        Err(error)=>{tracing::debug!(scanner_id=%id,%error,"global provider snapshot unavailable; retaining last validated event");None}
+    let provider_event=if let Some(observation)=latest_stream_observation(state,venue,symbol) {
+        Some(observation)
+    } else {
+        match ingest_public_provider_snapshot(state,child).await {
+            Ok(Some(value))=>Some(value),
+            Ok(None)=>None,
+            Err(error)=>{tracing::debug!(scanner_id=%id,%error,
+                "global provider snapshot unavailable; retaining last validated event");None}
+        }
     }.or_else(||{
         // Raw market_events are intentionally not retained by the shared engine.
         // Reuse the scanner's last accepted provider observation until its
@@ -765,6 +790,7 @@ mod tests {
         assert!(global_scanner_uses_public_feed("binance_spot"));
         assert!(global_scanner_uses_public_feed("binance_usdm"));
         assert!(global_scanner_uses_public_feed("binance_coinm"));
+        assert!(global_scanner_uses_public_feed("binance_options"));
         for provider in ["oanda", "alpaca", "exness", "ig", "ctrader"] {
             assert!(!global_scanner_uses_public_feed(provider), "{provider} must use owner-scoped credentials");
         }
