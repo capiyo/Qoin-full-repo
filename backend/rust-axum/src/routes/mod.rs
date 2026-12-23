@@ -1539,8 +1539,10 @@ pub(crate) async fn run(){
     let mut legacy_checkpoint_ttl_indexes = Vec::new();
     while let Some(index) = checkpoint_indexes.try_next().await
         .expect("read state-paced checkpoint index metadata") {
-        if is_legacy_checkpoint_ttl_index(&index) {
-            if let Ok(name) = index.get_str("name") {
+        if index.keys.contains_key("expires_at")
+            && index.options.as_ref().is_some_and(|options| options.expire_after.is_some())
+        {
+            if let Some(name) = index.options.as_ref().and_then(|options| options.name.as_deref()) {
                 legacy_checkpoint_ttl_indexes.push(name.to_owned());
             }
         }
