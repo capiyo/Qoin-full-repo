@@ -1,0 +1,76 @@
+# Qoin total repository integration register
+
+**Baseline date:** 2026-12-23  
+**Working branch:** `master`  
+**Repository:** `capiyo/Qoin-full-repo`  
+**Register status:** Initial baseline; not a completion certification.
+
+This register is deliberately conservative. A module is not COMPLETE because its source file, route, adapter interface, catalogue entry, UI control, or deployment exists. COMPLETE requires a verified end-to-end path and passing relevant CI/integration evidence.
+
+## End-to-end dependency chain
+
+`Provider capability discovery → canonical instrument identity → market-data ingestion → canonical observations → scanner workers → adaptive features and relationships → signal generation → risk evaluation → owner/account selection → broker execution → verified fills → position/accounting reconciliation → outcome learning`
+
+The chain is currently **PARTIAL**. Several individual modules exist, but the repository has not yet demonstrated the entire chain end to end for every supported provider, market and account.
+
+## Subsystem register
+
+| Subsystem | Main implementation areas | Dependencies connected | Consumers connected | Tests/evidence | Status |
+|---|---|---|---|---|---|
+| Rust Axum API and domain services | `backend/rust-axum/src/main.rs`, `handlers/`, `routes/` | Core routes and services exist; full domain integration remains to be proven | Web/mobile API coverage incomplete | Rust CI was failing on compile errors in the 2026-12-22 run; fixes committed 2026-12-23; latest CI pending | PARTIAL |
+| C++ Drogon services | `backend/` Drogon gateway and service modules | Service contracts and runtime dependency need full verification | Cross-service consumers need end-to-end tests | Latest workflow pending | PARTIAL |
+| Canonical instruments and provider catalogue | `market_instrument.rs`, `scanner_catalogue.rs`, `providers/` | Binance Spot/USD-M/COIN-M and selected other catalogues exist; options and broader broker coverage incomplete | Scanner and adaptive capability consumers need full coverage proof | Catalogue compile fixes committed; CI pending | PARTIAL |
+| Canonical market-data ingestion | `providers/`, `scanner_hierarchy.rs`, `scanner_worker.rs` | Several provider feeds and scanner observation paths exist; universal quote ingestion and freshness guarantees unproven | Charts, adaptive engine, risk and execution need one verified canonical source | Scanner and provider tests need broader integration coverage | PARTIAL |
+| Global scanner and child workers | `scanner_hierarchy.rs`, `scanner_worker.rs`, `scanner_catalogue.rs` | Hierarchy, claims, leases and fencing exist; complete provider ingestion and multi-instance recovery still need proof | Adaptive engine and account execution must consume scanner outputs consistently | Recovery/concurrency/provider-coverage matrix incomplete | PARTIAL |
+| Adaptive mechanics and outcome learning | `adaptive_mechanics.rs`, `adaptive_learning.rs`, `providers/mod.rs` | Dynamic schemas, pairwise relationships, temporal calibration and matured directional labels exist; production causal ingestion and durable outcome wiring remain incomplete | Live scanner, signals and backtests need identical integrated processing | Migration compile fix committed; CI pending; parity/OOS validation remains | PARTIAL |
+| Signal and decision pipeline | `state_paced_backtest.rs`, market mechanics and signal handlers | Decision components exist; universal live ingestion-to-signal lifecycle not proven | Risk and execution consumers require end-to-end lineage | Engine and integration CI pending | PARTIAL |
+| Risk and position management | Risk, live execution and position modules | Preflight and position components exist; complete provider-native contract/quote coverage and reconciled fill flow remain | Broker execution and portfolio valuation require proof | End-to-end multi-account tests incomplete | PARTIAL |
+| Broker credentials and account selection | `broker_credentials.rs`, `broker_account_management.rs`, frontend broker connect components | Encrypted credentials and purpose-specific selection exist; adapter capability and account-scoped dispatch coverage incomplete | Scanner, backtest, execution and reporting consumers need complete purpose enforcement | Broker CI pending; account management compile fixes committed | PARTIAL |
+| Broker adapters and execution | `broker_contract.rs`, `broker_catalogue.rs`, `live_execution.rs` | Authorization and execution lifecycle scaffolding exist; multiple provider adapters remain explicitly non-execution-ready | Verified fills, positions and accounting are not yet universal | Adapter conformance and real provider sandbox tests incomplete | PARTIAL |
+| Multi-account allocation and fan-out | Allocation and fan-out paths in backend | Account selection exists; atomic all-child preflight, ordered fan-out and reconciliation still need completion | Parent/child order and aggregate exposure paths need proof | Multi-account partial-fill/recovery matrix incomplete | PARTIAL |
+| Backtesting and replay | `state_paced_backtest.rs`, `backtest_execution.rs`, `backtest_sessions.rs`, replay APIs | Streaming and state-paced simulation exist; full provider-neutral execution model and live parity remain incomplete | Adaptive engine, UI replay and reports need consistent price semantics | Causality tests exist; all-market execution realism and parity remain | PARTIAL |
+| Funding, withdrawals and accounting | `broker_funding.rs`, `broker_withdrawals.rs`, `execution_accounting.rs` | Intent and verification records exist; provider-native money movement and settlement reconciliation are not established | Wallet, balances and portfolio reporting need verified settlement sources | Interrupted-transfer and ledger recovery tests incomplete | PARTIAL |
+| Web application | `frontend/apps/web/` | API and account workflows exist; complete feature-to-backend and shared-state coverage not proven | Several workflows need integration verification | TypeScript fixes committed; web CI pending | PARTIAL |
+| React Native | `frontend/apps/mobile/` | App and API workflows exist; parity and native lifecycle coverage incomplete | Same supported domain workflows as web remain to be verified | Scanner lifecycle type fix committed; mobile CI pending | PARTIAL |
+| Tauri desktop | Desktop app and workflows | Desktop shell exists; web build and native packaging must both pass | Same backend contracts as web/mobile need proof | Latest desktop CI not yet confirmed green | PARTIAL |
+| MongoDB persistence and recovery | Domain collections, indexes, migrations and repository code | MongoDB is authoritative; collection ownership, migration safety and crash recovery need a full inventory | All services must use consistent owner-scoped records | MongoDB integration and multi-instance recovery tests incomplete | PARTIAL |
+| Authentication, authorization and secrets | Identity verifier, account ownership and credential modules | User auth and owner-scoped checks exist; every route, secret and provider flow requires systematic verification | All clients and background jobs | Security audit and negative authorization matrix incomplete | PARTIAL |
+| CI, deployment and production operations | `.github/workflows/`, deployment configuration | Deploy workflows exist; deployment success is not application correctness | All runtime targets | New workflows triggered for the 2026-12-23 commits; queued/pending at register creation | PARTIAL |
+
+## Confirmed implementation increments on 2026-12-23
+
+The following changes were committed directly to `master`:
+
+- `2783b83d` — preserve broker capability evidence identifier across MongoDB writes; correct account purpose string matching and fail-closed error response typing.
+- `41b23ec7` — include Crypto Spot in the market mechanics profile catalogue.
+- `0c4556e3` — persist the validated selected-account scope in scanner control state.
+- `98080b19` — read checkpoint TTL metadata from MongoDB `IndexModel` fields.
+- `fa1894b9` — configure scanner index names through `IndexOptions`.
+- `0569d48f` — correct mutability in adaptive schema migration test.
+- `d716ec8d` — handle Crypto Spot in adaptive backtest schema mapping.
+- `151f3721` — convert provider-native JSON metadata into BSON and persist catalogue counts using BSON-compatible integer values.
+- `290b6148` — move market-data account selection to the owning application scope and make the backtest panel use its authenticated prop.
+- `b55cb4e2` — use the canonical historical timeframe field in the Exness adapter.
+- `980f556e` — initialize every supported broker account purpose in the credential connection UI.
+- `2065e075` — align mobile scanner stopping state with its declared lifecycle union.
+
+These are targeted integration/build corrections, not evidence that the corresponding subsystems are complete.
+
+## Verification rules
+
+1. Record the exact commit SHA tested by each workflow.
+2. Do not transfer a passing result from an older SHA to a newer commit.
+3. A cancelled or queued workflow is not a pass.
+4. A successful deploy is not proof that all clients or backend services compile.
+5. A provider is operational only when its supported capabilities are exercised against a real or provider-approved sandbox endpoint.
+6. A financial workflow is complete only after verified provider status and ledger reconciliation.
+7. Mark a row COMPLETE only after its full dependency path and downstream consumers pass integration tests.
+8. Update this register after each coherent implementation increment; keep unresolved gaps visible.
+
+## Current completion verdict
+
+**TOTAL REPOSITORY INTEGRATION: PARTIAL — NOT COMPLETE.**
+
+The first implementation increment has addressed known Rust and frontend compile blockers from the previous CI evidence. New workflows have been triggered for the latest commits. Their results must be inspected before any build-fix claim is upgraded to verified.
+
+The largest remaining integration work is canonical provider ingestion across all supported instruments, scanner-to-adaptive causal processing, live/backtest parity, broker-native execution conformance, multi-account dispatch/reconciliation, and complete financial settlement/accounting recovery.
