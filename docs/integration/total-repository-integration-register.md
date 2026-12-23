@@ -56,11 +56,13 @@ The following changes were committed directly to `master`:
 
 These are targeted integration/build corrections, not evidence that the corresponding subsystems are complete.
 
-## Owner-scoped provider discovery persistence on 2026-12-23
+## Selected-account market-data worker integration on 2026-12-23
 
-- `6c66ce65` — successful broker-adapter instrument discovery now upserts raw discovered symbols into `broker_account_instruments`, keyed by exact owner, broker, account and native symbol. A unique compound index makes retries idempotent.
-- Raw symbols are deliberately marked `metadata_status=PENDING`; they are not promoted into `market_instrument_definitions` or treated as scanner-ready instruments until validated provider-native contract metadata is resolved. Discovery is account-scoped and rechecks the market-data purpose selection and verified account before provider calls.
-- Added identity-filter regression coverage for cross-owner and cross-account isolation. CI is pending for this commit.
+- `2ae409b3` — connected the existing `refresh_broker_account_instrument_quotes` pipeline to a distributed leased worker. It now enumerates only durable `market_data` purpose selections, validates each exact owner/broker/account against active, verified and healthy broker-account records, and refreshes up to four accounts concurrently.
+- The existing pipeline persists owner/account-scoped catalogues and quotes, resolves validated `InstrumentSpec` data, uses provider-native quote batches/streams where available, and sends accepted observations through canonical engine ingestion. Freshness and coverage are tracked per account.
+- Added tests proving non-market-data purposes, disabled selections, malformed account references and duplicate entries do not become worker subscriptions.
+- A short-lived duplicate catalogue implementation in `6c66ce65` was removed by `65959d9b` after repository inspection found the existing authoritative `broker_account_instrument_catalogues` and `broker_account_market_quotes` pipeline. No parallel catalogue collection remains.
+- This worker still depends on a provider having a registered account-scoped adapter and valid credentials; unsupported adapters are skipped, not reported as fresh.
 
 ## Provider-coverage accuracy correction on 2026-12-23
 
