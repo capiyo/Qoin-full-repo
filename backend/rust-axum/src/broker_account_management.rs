@@ -79,14 +79,25 @@ async fn verify_market_data_only(
             "account_id": account_id,
             "status": { "$in": ["active", "pending_verification"] }
         },
-        doc! { "$set": {
-            "market_data_verified": true,
-            "market_data_verified_at_ms": now_ms,
-            "market_data_instrument_count": symbols.len() as i64,
-            "market_data_catalogue_refreshed_at_ms": now_ms,
-            "market_data_verification_source": "owner_scoped_provider_adapter",
-            "updated_at": DateTime::now()
-        }},
+        doc! {
+            "$set": {
+                "market_data_verified": true,
+                "market_data_verified_at_ms": now_ms,
+                "market_data_instrument_count": symbols.len() as i64,
+                "market_data_catalogue_refreshed_at_ms": now_ms,
+                "market_data_verification_source": "owner_scoped_provider_adapter",
+                // A read-only verification revokes stale full-account authority.
+                "account_verified": false,
+                "provider_account_healthy": false,
+                "trading_enabled": false,
+                "updated_at": DateTime::now()
+            },
+            "$unset": {
+                "account_verified_at": "",
+                "account_verified_at_ms": "",
+                "provider_snapshot_observed_at_ms": ""
+            }
+        },
         None,
     ).await;
     match update {
