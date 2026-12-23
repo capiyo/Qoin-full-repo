@@ -633,6 +633,23 @@ impl ExnessApiClient {
         self.ensure_tick_streams(&[instrument.to_owned()]).await
     }
 
+    /// Stop the account's native quote stream after market-data access is deselected.
+    /// This removes only the exact owner/account task and its in-memory quote cache.
+    pub async fn stop_tick_stream(&self) -> Result<(), String> {
+        let owner_uid = self.tick_persistence.as_ref()
+            .map(|(_, owner)| owner.as_str())
+            .ok_or_else(|| "Exness tick stream shutdown requires authenticated owner scope".to_string())?;
+        let key = format!("{}:{}", owner_uid, self.account_id);
+        let streams = EXNESS_TICK_STREAMS.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Some(previous) = streams.lock().await.remove(&key) {
+            previous.task.abort();
+        }
+        let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+        cache.write().map_err(|_| "Exness tick cache lock is poisoned")?
+            .retain(|(owner, account, _), _| owner != owner_uid || account != &self.account_id);
+        Ok(())
+    }
+
     /// Reconcile one account's complete desired symbol set onto a single
     /// provider WebSocket. A newly discovered symbol replaces the old socket
     /// with the union, so subscriptions grow dynamically without per-symbol
