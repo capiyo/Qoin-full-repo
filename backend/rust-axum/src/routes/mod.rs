@@ -204,7 +204,7 @@ async fn ingest_broker_account_quote_into_engine(
 mod broker_quote_market_definition_tests {
     use super::broker_quote_market_definition;
     use crate::broker_contract::{AssetClass, InstrumentSpec, QuantityUnit};
-    use crate::market_instrument::{InstrumentDefinition, MarketClass};
+    use crate::market_instrument::{InstrumentDefinition, MarketClass, SettlementType};
     use rust_decimal::Decimal;
 
     fn perpetual_spec() -> InstrumentSpec {
@@ -223,7 +223,7 @@ mod broker_quote_market_definition_tests {
             expiry_ts_ms: None,
             strike_price: None,
             option_right: None,
-            settlement_type: None,
+            settlement_type: Some(SettlementType::Cash),
             exercise_style: None,
             margin_currency: Some("USDT".into()),
             inverse: false,
