@@ -17,7 +17,7 @@ use tokio::sync::RwLock;
 #[derive(Clone)]
 struct OandaSession {
     owner_uid: String,
-    token: String,
+    token: Zeroizing<String>,
     base_url: String,
     account_id: String,
     account_currency: String,
@@ -100,7 +100,7 @@ impl OandaBrokerAdapter {
             || !account_currency.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err(ContractError::InvalidAccount("OANDA account currency is invalid".into()));
         }
-        Ok(OandaSession { owner_uid: owner_uid.to_owned(), token, base_url, account_id: account_id.to_owned(), account_currency })
+        Ok(OandaSession { owner_uid: owner_uid.to_owned(), token: Zeroizing::new(token), base_url, account_id: account_id.to_owned(), account_currency })
     }
 
     async fn get_json(
@@ -112,7 +112,7 @@ impl OandaBrokerAdapter {
         let response = tokio::time::timeout(
             Duration::from_secs(10),
             self.http_client.get(format!("{}{}", session.base_url, path))
-                .bearer_auth(&session.token)
+                .bearer_auth(session.token.as_str())
                 .header("Accept", "application/json")
                 .send(),
         ).await.map_err(|_| ContractError::Broker("OANDA market-data request timed out".into()))?
@@ -132,7 +132,7 @@ impl OandaBrokerAdapter {
         let (token, base_url) = self.credentials(owner_uid, account_id).await?;
         let session = OandaSession {
             owner_uid: owner_uid.to_owned(),
-            token, base_url, account_id: account_id.to_owned(), account_currency: String::new(),
+            token: Zeroizing::new(token), base_url, account_id: account_id.to_owned(), account_currency: String::new(),
         };
         let payload = self.get_json(&session, &format!("/v3/accounts/{}/summary", account_id)).await?;
         let account = payload.get("account")
