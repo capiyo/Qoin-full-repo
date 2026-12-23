@@ -8266,7 +8266,12 @@ async fn spawn_binance_spot_trade_chunk(axum_addr: String, symbols: Vec<String>)
                             continue;
                         }
                     };
-                    if let Some(event)=parse_binance_derivatives_message(&envelope,"binance_spot") {
+                    if let Some(mut event)=parse_binance_derivatives_message(&envelope,"binance_spot") {
+                        // The all-market book stream has receive-time timestamps.
+                        // Normalize Spot trade observations to the same local clock
+                        // so a later-arriving exchange event cannot be discarded as
+                        // older than a more recently received book update.
+                        event.ts_ms=chrono::Utc::now().timestamp_millis();
                         submit_market_event(&client,&endpoint,&event,"binance_spot").await;
                     }
                 }
