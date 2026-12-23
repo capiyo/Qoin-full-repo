@@ -88,7 +88,7 @@ fn ctrader_mutation_matches_order(
     let Some(order_type)=CTraderBrokerAdapter::integer(order.get("orderType")) else{return false;};
     let decimal_field=|value:Option<&serde_json::Value>| -> Option<Decimal> {
         value.and_then(|raw|raw.as_str().and_then(|text|Decimal::from_str(text).ok())
-            .or_else(||raw.as_f64().and_then(Decimal::from_f64_retain)))
+            .or_else(||raw.as_number().and_then(|number|Decimal::from_str(&number.to_string()).ok())))
     };
     for (key, field) in [
         ("price", if order_type==2 {"limitPrice"} else if order_type==3 {"stopPrice"} else {""}),
