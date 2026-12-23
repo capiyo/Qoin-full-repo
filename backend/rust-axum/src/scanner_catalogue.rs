@@ -695,7 +695,7 @@ mod tests {
         let fifth_set=fifth.get_document("$set").expect("set update");
         assert_eq!(fifth_set.get_i64("failure_count").unwrap_or(-1),0);
         assert_eq!(fifth_set.get_i64("circuit_open_until_ms").unwrap_or(-1),61_000);
-        assert_eq!(fifth_set.get_str("last_error"),Ok("provider error"));
+        assert_eq!(fifth_set.get_str("last_error").unwrap_or_default(),"provider error");
         assert!(fifth_set.get("lease_owner").is_some_and(|value|value==&mongodb::bson::Bson::Null));
     }
 }
