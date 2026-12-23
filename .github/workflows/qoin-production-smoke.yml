@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      QOIN_WEB_URL: https://qoiny.netlify.app
+      QOIN_WEB_URL: https://qoin.co.ke
       QOIN_API_URL: https://qoin-full-repo.onrender.com
     steps:
       - name: Check out master
