@@ -576,7 +576,8 @@ export type QoinGlobalScannerStatus = {
   service: string; root_id: string; status: string; managers: number; account_managers: number;
   workers_configured: number; lease_ms: number; scan_interval_ms: number;
   instruments_registered: number; account_instruments_registered: number;
-  queued: number; running: number; with_failures: number; expired_leases: number;
+  account_instruments_running: number; queued: number; running: number;
+  with_failures: number; expired_leases: number;
   with_any_historical_market_data: number; with_fresh_market_data: number;
   with_stale_or_invalid_market_data: number; market_event_freshness_limit_ms: number;
   account_instruments_fresh: number; account_instruments_with_failures: number;
