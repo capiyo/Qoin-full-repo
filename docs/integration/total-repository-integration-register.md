@@ -56,6 +56,15 @@ The following changes were committed directly to `master`:
 
 These are targeted integration/build corrections, not evidence that the corresponding subsystems are complete.
 
+## CI failure fixes on 2026-12-23
+
+The workflow for `0b404f13` exposed concrete failures; these are being corrected on master:
+
+- `b99ef873` — replace ambiguous MongoDB `IndexOptions::name(...into())` inference with explicit `String::from` values in the global scanner index definitions, and remove an unused stream-trait import.
+- `740cb9cf` — remove a duplicate `CryptoSpot` match arm and make the adaptive schema market-type mapping exhaustive for Crypto Spot.
+- `b7e459ff` — use the canonical historical `timeframe` field in the Exness web backtest adapter instead of the removed `exnessTimeframe` field.
+- The React Native and Drogon jobs passed on `0b404f13`; web and Rust jobs failed with the above compile/type errors. The fixes require fresh CI on the new master head before being considered verified.
+
 ## Additional implementation increment on 2026-12-23
 
 - `b3f16500` — add a regression test proving the live checkpoint learner does not label a decision before its configured forward horizon and records the matured event and realized return afterward.
