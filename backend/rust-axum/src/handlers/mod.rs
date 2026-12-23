@@ -9557,8 +9557,8 @@ pub(crate) async fn start_scanner(
         "execution_mode":"live",
         "scanner_version":"multi-asset-v1"
     };
-    if let Some(account_ids) = selected_account_ids {
-        scanner_set_fields.insert("selected_account_ids", account_ids);
+    if !selected_account_ids.is_empty() {
+        scanner_set_fields.insert("selected_account_ids", selected_account_ids);
     }
     let update = doc!{"$set": scanner_set_fields, "$setOnInsert":{
         "created_at_ms":now_ms,
