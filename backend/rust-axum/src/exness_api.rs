@@ -1748,7 +1748,7 @@ async fn connect_alpaca_credentials(
         "credential_connection":"owner_encrypted", "updated_at":now
     };
     if state.broker_accounts.update_one(
-        doc!{"broker_id":"alpaca","account_id":&account_id},
+        doc!{"owner_uid":&owner_uid,"broker_id":"alpaca","account_id":&account_id},
         doc!{"$set":account_record},
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
     ).await.is_err() {
@@ -1884,7 +1884,7 @@ async fn connect_binance_usdm_credentials(
         "credential_connection":"owner_encrypted", "updated_at":now
     };
     if state.broker_accounts.update_one(
-        doc!{"broker_id":"binance_usdm","account_id":&account_id},
+        doc!{"owner_uid":&owner_uid,"broker_id":"binance_usdm","account_id":&account_id},
         doc!{"$set":account_record},
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
     ).await.is_err() {
@@ -1964,7 +1964,7 @@ pub(crate) async fn connect_exness_credentials(
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
         return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"encrypted broker credentials could not be saved"})));
     }
-    let prior_mapping=match state.broker_accounts.find_one(doc!{"broker_id":"exness","account_id":&account_id},None).await {
+    let prior_mapping=match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},None).await {
         Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Exness account ownership lookup failed"}))),
     };
     if prior_mapping.as_ref().is_some_and(|record|record.get_str("owner_uid").ok().is_some_and(|uid|uid!=owner_uid)) {
