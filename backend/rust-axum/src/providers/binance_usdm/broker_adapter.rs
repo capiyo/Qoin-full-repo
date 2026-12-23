@@ -684,7 +684,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             let environment = connection.get_str("environment").map_err(|_| ContractError::InvalidAccount(
                 "Binance USD-M linked connection omitted its account environment".into()
             ))?.to_owned();
-            let scoped = self.account_scoped_adapter(owner_uid, &account_id, database).await?
+            let scoped = self.scoped_adapter(owner_uid, &account_id, database).await?
                 .ok_or_else(|| ContractError::InvalidAccount(
                     "Binance USD-M linked account could not resolve its owner-scoped adapter".into()
                 ))?;
