@@ -550,7 +550,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const scannerStale = scannerSnapshot?.status === "stale";
   const scannerStarting = scannerSnapshot?.desired_state === "running" && !marketScanning && !scannerStale;
   const scannerRecovering = scannerSnapshot?.desired_state === "running" && scannerStale;
-  const scannerStopping = scannerSnapshot?.desired_state === "stopped" && (scannerSnapshot?.status === "stop_requested" || scannerSnapshot?.status === "stopping");
+  const scannerStopping = scannerSnapshot?.desired_state === "stopped" && (scannerSnapshot?.status === "stop_requested");
   const toggleMarketScanner = async () => {
     if (!qoinUser) { onAuthRequested(); return; }
     if (scannerBusy) return;
