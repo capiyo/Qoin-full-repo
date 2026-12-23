@@ -234,7 +234,7 @@ impl BinanceUsdmBrokerAdapter {
         let owner_count = accounts.count_documents(mongodb::bson::doc! {
             "broker_id": "binance_usdm",
             "account_id": account_id,
-            "account_type": "live",
+            "account_type": account_type,
             "status": "active",
             "trading_enabled": true
         }, None).await
