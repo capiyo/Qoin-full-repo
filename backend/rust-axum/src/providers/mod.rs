@@ -40,7 +40,12 @@ fn adaptive_capability_registry(
     > = std::sync::OnceLock::new();
     REGISTRY.get_or_init(|| {
         let mut registrations = std::collections::BTreeMap::new();
-        let builtins: &[(&str, &[&str], fn() -> &'static [&'static str])] = &[
+        type BuiltinAdaptiveRegistration = (
+            &'static str,
+            &'static [&'static str],
+            fn() -> &'static [&'static str],
+        );
+        let builtins: &[BuiltinAdaptiveRegistration] = &[
             ("exness", &["forex"], exness::adaptive_feature_keys),
             ("alpaca", &["stocks"], alpaca::adaptive_feature_keys),
             ("oanda", &["forex"], oanda_adaptive_feature_keys),
