@@ -2317,6 +2317,23 @@ pub(crate) async fn run(){
             tracing::info!("Binance USD-M public market stream disabled by configuration");
         }
 
+        // The all-market Spot book-ticker feed is selection-gated inside the
+        // worker and automatically includes newly listed symbols without a static list.
+        if stream_enabled("QOIN_BINANCE_SPOT_STREAM_ENABLED", true) {
+            let provider_state=state.clone();
+            let stream_state=state.clone();
+            let worker_addr=internal_addr.clone();
+            tokio::spawn(run_leased_market_provider_worker(
+                provider_state,"binance-spot-all-market",move || {
+                    let address=worker_addr.clone();
+                    let database=stream_state.database.clone();
+                    async move { spawn_binance_spot_market_stream(address,database).await; }
+                }
+            ));
+        } else {
+            tracing::info!("Binance Spot all-market stream disabled by configuration");
+        }
+
         // Discover COIN-M contracts from the same live Binance exchange catalogue
         // used to register instrument identities; do not invent a static symbol list.
         if stream_enabled("QOIN_BINANCE_COINM_STREAM_ENABLED", true) {
