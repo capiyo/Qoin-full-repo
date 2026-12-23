@@ -52,6 +52,9 @@ fn normalize_account_keys(values: &[String]) -> Result<Vec<String>, StatusCode> 
     let mut seen = HashSet::new();
     let mut output = Vec::with_capacity(values.len());
     for value in values {
+        // Check the original key before trim/split so control characters cannot
+        // disappear at component boundaries.
+        if value.chars().any(char::is_control) { return Err(StatusCode::BAD_REQUEST); }
         let (broker, account) = value.trim().split_once(':').ok_or(StatusCode::BAD_REQUEST)?;
         let broker = broker.trim().to_ascii_lowercase();
         let account = account.trim();
@@ -420,5 +423,7 @@ mod tests {
         assert_eq!(normalized_unique(&[" eurusd ".into()], 10, true).unwrap(), vec!["EURUSD"]);
         assert_eq!(super::normalize_account_keys(&["Broker-A:AccountABC".into()]).unwrap(), vec!["broker-a:AccountABC"]);
         assert!(super::normalize_account_keys(&["broker-a:AccountABC".into(), "BROKER-A:AccountABC".into()]).is_err());
+        assert!(super::normalize_account_keys(&["broker-a\\n:AccountABC".into()]).is_err());
+        assert!(super::normalize_account_keys(&["broker-a:AccountABC\\n".into()]).is_err());
     }
 }
