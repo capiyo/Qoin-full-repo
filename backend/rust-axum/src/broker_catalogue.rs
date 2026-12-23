@@ -116,9 +116,9 @@ pub fn catalogue() -> Value {
                 "limitations": "The connected market-data feed is crypto USD-M only. Its backtest uses a 1x long/short cash-equivalent execution proxy; maintenance margin, liquidation, contract-specific collateral and other listed futures are not modeled."
             },
             "options": {
-                "implemented_sources": [],
+                "implemented_sources": ["binance_options"],
                 "candidate_sources": ["deribit", "databento", "exchange_authorized_feeds"],
-                "limitations": "Options valuation research primitives exist; live options chains, greeks feeds and historical options data are not connected."
+                "limitations": "Public Binance Options catalogue, trade, ticker and book streams are available when a Binance market-data account is selected. Full historical options coverage, complete Greeks/volatility surfaces and live options execution are not implied."
             },
             "forwards": {
                 "implemented_sources": [],
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(coinm["selectable"], false);
         assert_eq!(value["market_data_coverage"]["perpetual_swaps"]["implemented_sources"][0], "binance_usdm");
         assert_eq!(value["market_data_coverage"]["fixed_income"]["implemented_sources"].as_array().unwrap().len(), 0);
-        assert_eq!(value["market_data_coverage"]["options"]["implemented_sources"].as_array().unwrap().len(), 0);
+        assert_eq!(value["market_data_coverage"]["options"]["implemented_sources"], serde_json::json!(["binance_options"]));
         assert_eq!(value["market_data_coverage"]["crypto_derivatives"]["implemented_sources"][0], "binance_usdm");
         assert_eq!(value["market_data_coverage"]["crypto_spot"]["implemented_sources"], serde_json::json!(["binance_spot"]));
         for candidate in ["coinbase_advanced_trade", "kraken_spot"] {
