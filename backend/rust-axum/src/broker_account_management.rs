@@ -623,6 +623,40 @@ fn purpose_requires_trading_enabled(purpose: &str) -> bool {
     purpose == "live_trading"
 }
 
+fn purpose_account_eligibility_filter(
+    owner_uid: &str, broker_id: &str, account_id: &str, purpose: &str,
+) -> mongodb::bson::Document {
+    let mut filter = doc! {
+        "owner_uid": owner_uid,
+        "broker_id": broker_id,
+        "account_id": account_id,
+    };
+    if purpose == "market_data" {
+        // Read-only market data can be authorized independently of a financial
+        // account snapshot or dealing permission. Existing fully verified
+        // accounts remain eligible for backward compatibility.
+        filter.insert("$or", vec![
+            doc! { "market_data_verified": true },
+            doc! {
+                "status": "active",
+                "account_verified": true,
+                "provider_account_healthy": true
+            }
+        ]);
+    } else {
+        filter.insert("status", "active");
+        filter.insert("account_verified", true);
+        filter.insert("provider_account_healthy", true);
+    }
+    if purpose_requires_live_account(purpose) {
+        filter.insert("account_type", "live");
+    }
+    if purpose_requires_trading_enabled(purpose) {
+        filter.insert("trading_enabled", true);
+    }
+    filter
+}
+
 /// Changing a protected account scope increments the scanner generation even
 /// when the scanner is already stopping or appears idle. Any in-flight worker
 /// holding the previous generation loses authority at its next pre-dispatch
@@ -727,20 +761,9 @@ pub(crate) async fn put_purpose_account_selection(
     for requested in &input.accounts {
         let broker_id = requested.broker_id.trim().to_ascii_lowercase();
         let account_id = requested.account_id.trim();
-        let mut filter = doc! {
-            "owner_uid":&owner_uid,
-            "broker_id":&broker_id,
-            "account_id":account_id,
-            "status":"active",
-            "account_verified":true,
-            "provider_account_healthy":true
-        };
-        if purpose_requires_live_account(&purpose) {
-            filter.insert("account_type", "live");
-        }
-        if purpose_requires_trading_enabled(&purpose) {
-            filter.insert("trading_enabled", true);
-        }
+        let filter = purpose_account_eligibility_filter(
+            &owner_uid, &broker_id, account_id, &purpose,
+        );
         let account = match state.broker_accounts.find_one(filter, None).await {
             Ok(Some(account)) => account,
             Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
@@ -897,7 +920,29 @@ pub(crate) async fn account_is_selected_for_purpose(
 
 #[cfg(test)]
 mod purpose_account_selection_filter_tests {
-    use super::purpose_account_selection_filter;
+    use super::{purpose_account_eligibility_filter, purpose_account_selection_filter};
+
+    #[test]
+    fn market_data_selection_accepts_independent_read_only_verification() {
+        let filter = purpose_account_eligibility_filter("owner-a", "ig", "acct-1", "market_data");
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-a");
+        assert!(!filter.contains_key("account_verified"));
+        assert!(!filter.contains_key("trading_enabled"));
+        let alternatives = filter.get_array("$or").unwrap();
+        assert_eq!(alternatives.len(), 2);
+        assert_eq!(alternatives[0].as_document().unwrap().get_bool("market_data_verified").unwrap(), true);
+        assert_eq!(alternatives[1].as_document().unwrap().get_bool("account_verified").unwrap(), true);
+    }
+
+    #[test]
+    fn live_trading_selection_keeps_full_financial_and_live_gates() {
+        let filter = purpose_account_eligibility_filter("owner-a", "ig", "acct-1", "live_trading");
+        assert_eq!(filter.get_str("status").unwrap(), "active");
+        assert_eq!(filter.get_bool("account_verified").unwrap(), true);
+        assert_eq!(filter.get_bool("provider_account_healthy").unwrap(), true);
+        assert_eq!(filter.get_str("account_type").unwrap(), "live");
+        assert_eq!(filter.get_bool("trading_enabled").unwrap(), true);
+    }
 
     #[test]
     fn purpose_selection_filter_is_owner_purpose_and_exact_subaccount_scoped() {
