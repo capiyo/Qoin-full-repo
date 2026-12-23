@@ -199,11 +199,12 @@ These changes were committed directly to `master` in `92a1018bc24930547dd43e258f
 - **Status: IMPLEMENTED — NOT VERIFIED.** Requires exact-commit Rust and MongoDB integration CI; no multi-request race test against a live MongoDB replica set has yet been evidenced.
 
 
-## Market-data purpose and credential-scoped catalogue hardening — staged for direct master integration
+## Market-data purpose and credential-scoped catalogue hardening — committed to master
 
 - `scanner_catalogue::active_broker_ids` intersects exact `(owner_uid, broker_id, account_id)` mappings with eligible account records and configured `market_data` purpose selections. A connected account without an explicit market-data purpose selection cannot activate scanner catalogue discovery.
 - The shared `selected_market_data_account_refs` parser is reused by both the owner-scoped scanner worker and global catalogue eligibility. It rejects malformed owner/account identities and prevents cross-owner account selection.
 - Public global catalogue discovery is restricted to unauthenticated Binance Spot, USD-M, COIN-M and options catalogues. Deployment-wide `ALPACA_API_KEY`, `ALPACA_API_SECRET`, `OANDA_ACCESS_TOKEN` and `OANDA_ACCOUNT_ID` are no longer used for catalogue discovery.
 - Alpaca and OANDA catalogue/quote refresh remains in the owner/account-scoped provider worker, using that account's encrypted credentials. The global scanner worker is filtered to public Binance feeds only.
 - Added a regression test proving that market-data provider activation requires an exact owner/account selection and cannot inherit another user's account or a different purpose selection.
-- **Status: IMPLEMENTED — NOT VERIFIED** once committed; exact-commit Rust workspace, engine, broker integration and scanner tests must pass. This does not certify full provider-native coverage or live execution.
+- Commit: `5b748193ff3cd4f76f9275fa1ece68183e19d0cc` (global catalogue activation now intersects explicit market-data purpose selections with exact eligible owner/account records; the account-scoped quote worker uses encrypted per-account provider adapters).
+- **Status: IMPLEMENTED — NOT VERIFIED.** GitHub returned no push workflow runs for this exact commit at inspection time. This does not certify full provider-native coverage or live execution.
