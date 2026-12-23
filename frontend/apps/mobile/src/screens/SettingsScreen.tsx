@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, View, Switch, StyleSheet } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, View, Switch, StyleSheet, TextInput } from "react-native";
 import { Text } from "../components/Typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "../theme";
 import {
   getQoinBrokerAccounts,
   getQoinBrokerAccountPurposeSelections,
+  getQoinProviderCredentialCatalogue,
+  getQoinBrokerCredentialConnections,
+  connectQoinBrokerAccountNative,
+  disconnectQoinBrokerAccount,
   putQoinBrokerAccountPurposeSelection,
   discoverQoinBrokerAccounts,
   verifyQoinBrokerAccount,
@@ -17,6 +21,8 @@ import {
   type QoinTradingSession,
   type QoinTradingPreferences,
   type QoinBrokerAccountPurpose,
+  type QoinProviderCredentialDescriptor,
+  type QoinBrokerCredentialConnection,
 } from "@qoin/core";
 
 export function SettingsScreen() {
@@ -42,6 +48,12 @@ export function SettingsScreen() {
   const [liveSession, setLiveSession] = useState<QoinTradingSession | null>(null);
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionMessage, setSessionMessage] = useState("Checking backend trading session…");
+  const [credentialProviders, setCredentialProviders] = useState<QoinProviderCredentialDescriptor[]>([]);
+  const [credentialConnections, setCredentialConnections] = useState<QoinBrokerCredentialConnection[]>([]);
+  const [credentialProviderId, setCredentialProviderId] = useState("");
+  const [credentialValues, setCredentialValues] = useState<Record<string, string>>({});
+  const [credentialBusy, setCredentialBusy] = useState(false);
+  const [credentialStatus, setCredentialStatus] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -106,6 +118,85 @@ export function SettingsScreen() {
     const timer = setInterval(() => { void refresh(); }, 5000);
     return () => { active = false; clearInterval(timer); };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getQoinProviderCredentialCatalogue().then(result => {
+      if (!active) return;
+      setCredentialProviders(result.providers);
+      const first = result.providers[0];
+      if (first) {
+        setCredentialProviderId(first.provider_id);
+        setCredentialValues(first.environments.length ? { environment: first.environments[0] } : {});
+      }
+    }).catch(error => {
+      if (active) setCredentialStatus(error instanceof Error ? error.message : "Broker credential catalogue is unavailable.");
+    });
+    void getQoinBrokerCredentialConnections().then(result => {
+      if (active) setCredentialConnections(result.connections.filter(item => item.status === "active"));
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  const selectedCredentialProvider = useMemo(
+    () => credentialProviders.find(provider => provider.provider_id === credentialProviderId),
+    [credentialProviders, credentialProviderId],
+  );
+
+  function updateCredentialValue(key: string, value: string) {
+    setCredentialValues(current => ({ ...current, [key]: value }));
+  }
+
+  async function refreshCredentialConnections() {
+    const [connectionsResult, accountsResult] = await Promise.all([
+      getQoinBrokerCredentialConnections(),
+      getQoinBrokerAccounts(),
+    ]);
+    setCredentialConnections(connectionsResult.connections.filter(item => item.status === "active"));
+    setAccounts(accountsResult.items);
+  }
+
+  async function connectMobileBroker() {
+    if (!selectedCredentialProvider) return;
+    setCredentialBusy(true);
+    setCredentialStatus("Sending credentials over the authenticated HTTPS connection for immediate server-side sealing…");
+    try {
+      const result = await connectQoinBrokerAccountNative(selectedCredentialProvider.provider_id, credentialValues);
+      setCredentialValues(selectedCredentialProvider.environments.length
+        ? { environment: selectedCredentialProvider.environments[0] } : {});
+      setCredentialStatus("Connected " + result.account_name + " · " + result.account_type.toUpperCase()
+        + ". Credentials were encrypted before persistence. Provider verification and account-purpose selection remain separate.");
+      await refreshCredentialConnections();
+      try {
+        const verification = await verifyQoinBrokerAccount(result.broker_id, result.account_id);
+        setCredentialStatus(current => current + (verification.verification_scope === "market_data"
+          ? " Read-only market-data access verified; live trading remains disabled."
+          : verification.trading_enabled
+            ? " Provider account verified; live trading remains subject to purpose, risk and release gates."
+            : " Provider reports trading disabled."));
+        await refreshCredentialConnections();
+      } catch {
+        setCredentialStatus(current => current + " Provider verification is still pending; live trading remains locked.");
+      }
+    } catch (error) {
+      setCredentialStatus(error instanceof Error ? error.message : "Broker credentials could not be connected.");
+    } finally {
+      setCredentialBusy(false);
+    }
+  }
+
+  async function disconnectMobileBroker(connection: QoinBrokerCredentialConnection) {
+    setCredentialBusy(true);
+    try {
+      await disconnectQoinBrokerAccount(connection.broker_id, connection.account_id);
+      await refreshCredentialConnections();
+      setCredentialStatus(connection.broker_id + " account disconnected and its trading authority revoked.");
+    } catch (error) {
+      setCredentialStatus(error instanceof Error ? error.message : "Broker account could not be disconnected.");
+    } finally {
+      setCredentialBusy(false);
+    }
+  }
 
   async function startLiveSession() {
     if (!preferences) return;
@@ -292,6 +383,87 @@ export function SettingsScreen() {
     <SafeAreaView style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.title}>Settings</Text>
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Connect a broker account</Text>
+        <Text style={styles.hint}>Enter credentials for your own provider account. Native credentials are sent only over HTTPS and immediately sealed by Qoin before encrypted storage. They are never added to deployment environment variables.</Text>
+        <View style={styles.row}>
+          <View style={styles.accountText}>
+            <Text style={styles.label}>Provider</Text>
+            <Text style={styles.hint}>{selectedCredentialProvider?.display_name ?? "Loading supported providers…"}</Text>
+          </View>
+        </View>
+        {credentialProviders.map(provider => (
+          <Pressable key={provider.provider_id} disabled={credentialBusy}
+            onPress={() => {
+              setCredentialProviderId(provider.provider_id);
+              setCredentialValues(provider.environments.length ? { environment: provider.environments[0] } : {});
+              setCredentialStatus("");
+            }}
+            style={({ pressed }) => [styles.row, pressed && { opacity: 0.75 }]}>
+            <View style={styles.accountText}>
+              <Text style={styles.label}>{provider.display_name}</Text>
+              <Text style={styles.hint}>{provider.provider_id === credentialProviderId ? "Selected provider" : "Tap to select"}</Text>
+            </View>
+            {provider.provider_id === credentialProviderId ? <Text style={styles.connectedText}>Selected</Text> : null}
+          </Pressable>
+        ))}
+        {selectedCredentialProvider?.environments.length ? (
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Environment</Text>
+            <View style={styles.environmentRow}>
+              {selectedCredentialProvider.environments.map(environment => (
+                <Pressable key={environment} disabled={credentialBusy}
+                  onPress={() => updateCredentialValue("environment", environment)}
+                  style={[styles.environmentChoice, credentialValues.environment === environment && styles.environmentChoiceActive]}>
+                  <Text style={styles.environmentChoiceText}>{environment.toUpperCase()}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
+        {selectedCredentialProvider?.fields.map(field => (
+          <View key={field.key} style={styles.fieldGroup}>
+            <Text style={styles.label}>{field.label}{field.required ? " *" : ""}</Text>
+            <TextInput
+              value={credentialValues[field.key] ?? ""}
+              onChangeText={value => updateCredentialValue(field.key, value)}
+              placeholder={field.label}
+              placeholderTextColor={colors.textMuted}
+              secureTextEntry={field.secret || field.input_type === "password"}
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!credentialBusy}
+              style={styles.credentialInput}
+            />
+          </View>
+        ))}
+        <Pressable accessibilityRole="button" disabled={credentialBusy || !selectedCredentialProvider
+          || selectedCredentialProvider.fields.some(field => field.required && !credentialValues[field.key]?.trim())}
+          onPress={() => void connectMobileBroker()}
+          style={({ pressed }) => [styles.saveButton, pressed && styles.saveButtonPressed,
+            (credentialBusy || !selectedCredentialProvider
+              || selectedCredentialProvider.fields.some(field => field.required && !credentialValues[field.key]?.trim())) && styles.saveButtonDisabled]}>
+          {credentialBusy ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Encrypt & connect broker</Text>}
+        </Pressable>
+        {credentialStatus ? <Text style={styles.hint}>{credentialStatus}</Text> : null}
+        {credentialConnections.length ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Connected broker credentials</Text>
+            {credentialConnections.map(connection => (
+              <View key={connection.broker_id + ":" + connection.account_id} style={styles.row}>
+                <View style={styles.accountText}>
+                  <Text style={styles.label}>{connection.broker_id.toUpperCase()}</Text>
+                  <Text style={styles.hint}>{connection.account_id} · encrypted connection active</Text>
+                </View>
+                <Pressable accessibilityRole="button" disabled={credentialBusy}
+                  onPress={() => void disconnectMobileBroker(connection)}>
+                  <Text style={styles.emergencyText}>Disconnect</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
       <View style={styles.card}>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
@@ -487,4 +659,11 @@ const styles = StyleSheet.create({
   emergencyText: { color: "#F04438", fontSize: 12, fontWeight: "700", marginTop: 6 },
   label: { color: colors.textPrimary, fontWeight: "600", fontSize: 14 },
   hint: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
+  connectedText: { color: "#F0B90B", fontSize: 12, fontWeight: "700" },
+  fieldGroup: { marginTop: 12 },
+  credentialInput: { marginTop: 6, minHeight: 46, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 12, color: colors.textPrimary, backgroundColor: colors.bgSecondary },
+  environmentRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  environmentChoice: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12 },
+  environmentChoiceActive: { borderColor: colors.accentCyan, backgroundColor: colors.bgSecondary },
+  environmentChoiceText: { color: colors.textPrimary, fontSize: 12, fontWeight: "700" },
 });
