@@ -182,6 +182,42 @@ fn canonical_broker_quote_ingestion_accepted(
 }
 
 #[cfg(test)]
+mod selected_market_data_account_tests {
+    use super::selected_market_data_account_refs;
+    use mongodb::bson::doc;
+
+    #[test]
+    fn worker_selection_is_exactly_market_data_and_owner_scoped() {
+        let selection = doc! {
+            "owner_uid": "owner-a",
+            "purpose": "market_data",
+            "configured": true,
+            "accounts": [
+                {"broker_id":"IG","account_id":"acct-1"},
+                {"broker_id":"ctrader","account_id":"acct-2"},
+                {"broker_id":"ctrader","account_id":"acct-2"},
+                {"broker_id":"", "account_id":"invalid"},
+            ]
+        };
+        let refs = selected_market_data_account_refs(&selection);
+        assert_eq!(refs, vec![
+            ("owner-a".to_owned(), "ig".to_owned(), "acct-1".to_owned()),
+            ("owner-a".to_owned(), "ctrader".to_owned(), "acct-2".to_owned()),
+        ]);
+        let funding = doc! {
+            "owner_uid":"owner-a","purpose":"funding","configured":true,
+            "accounts":[{"broker_id":"ig","account_id":"acct-1"}]
+        };
+        assert!(selected_market_data_account_refs(&funding).is_empty());
+        let disabled = doc! {
+            "owner_uid":"owner-a","purpose":"market_data","configured":false,
+            "accounts":[{"broker_id":"ig","account_id":"acct-1"}]
+        };
+        assert!(selected_market_data_account_refs(&disabled).is_empty());
+    }
+}
+
+#[cfg(test)]
 mod broker_quote_ingestion_response_tests {
     use super::canonical_broker_quote_ingestion_accepted;
     use axum::http::StatusCode;
@@ -471,6 +507,105 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
             error=%error, "broker account quote coverage diagnostics could not be persisted");
     }
     (symbols.len(), quote_count)
+}
+
+/// Extract only exact market-data selections. This is the durable user intent
+/// boundary for the account-scoped scanner; other purposes never start quote IO.
+fn selected_market_data_account_refs(
+    selection: &Document,
+) -> Vec<(String, String, String)> {
+    if selection.get_str("purpose").ok() != Some("market_data")
+        || selection.get_bool("configured").ok() != Some(true) {
+        return Vec::new();
+    }
+    let Some(owner_uid) = selection.get_str("owner_uid").ok()
+        .filter(|value| !value.trim().is_empty() && value.len() <= 256) else {
+        return Vec::new();
+    };
+    let Some(accounts) = selection.get_array("accounts").ok() else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    accounts.iter().filter_map(|value| {
+        let account = value.as_document()?;
+        let broker_id = account.get_str("broker_id").ok()?.trim().to_ascii_lowercase();
+        let account_id = account.get_str("account_id").ok()?.trim().to_owned();
+        if broker_id.is_empty() || broker_id.len() > 64
+            || !broker_id.bytes().all(|byte| byte.is_ascii_lowercase()
+                || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+            || account_id.is_empty() || account_id.len() > 256
+            || account_id.chars().any(char::is_control) {
+            return None;
+        }
+        let identity = (owner_uid.to_owned(), broker_id.clone(), account_id.clone());
+        seen.insert(identity.clone()).then_some(identity)
+    }).collect()
+}
+
+/// Durable account-scoped market-data worker. It follows only accounts explicitly
+/// selected for market_data and revalidates active/verified/healthy state before
+/// any provider request. No credentials are read for funding or execution purposes.
+async fn run_selected_broker_account_market_data(state: AppState) {
+    let selections = state.database.collection::<Document>("broker_account_purpose_selections");
+    let accounts = state.database.collection::<Document>("broker_accounts");
+    loop {
+        let mut selected = Vec::new();
+        match selections.find(doc! { "purpose": "market_data", "configured": true }, None).await {
+            Ok(mut cursor) => {
+                use futures_util::TryStreamExt;
+                loop {
+                    match cursor.try_next().await {
+                        Ok(Some(document)) => selected.extend(selected_market_data_account_refs(&document)),
+                        Ok(None) => break,
+                        Err(error) => {
+                            tracing::warn!(%error, "selected market-data account scan could not read all selections");
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(%error, "selected market-data account selections unavailable"),
+        }
+        selected.sort();
+        selected.dedup();
+
+        let mut eligible = Vec::new();
+        for (owner_uid, broker_id, account_id) in selected {
+            match accounts.find_one(doc! {
+                "owner_uid": &owner_uid,
+                "broker_id": &broker_id,
+                "account_id": &account_id,
+                "status": "active",
+                "account_verified": true,
+                "provider_account_healthy": true,
+            }, None).await {
+                Ok(Some(_)) => eligible.push((owner_uid, broker_id, account_id)),
+                Ok(None) => {},
+                Err(error) => tracing::warn!(%error, broker_id, account_id,
+                    "market-data account eligibility revalidation failed; account scan skipped"),
+            }
+        }
+
+        use futures_util::StreamExt;
+        let results = futures_util::stream::iter(eligible)
+            .map(|(owner_uid, broker_id, account_id)| {
+                let state = state.clone();
+                async move {
+                    let (discovered, fresh) = refresh_broker_account_instrument_quotes(
+                        &state, &owner_uid, &broker_id, &account_id,
+                    ).await;
+                    (broker_id, account_id, discovered, fresh)
+                }
+            })
+            .buffer_unordered(4)
+            .collect::<Vec<_>>()
+            .await;
+        for (broker_id, account_id, discovered, fresh) in results {
+            tracing::info!(broker_id, account_id, discovered, fresh,
+                "selected broker account market-data refresh completed");
+        }
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    }
 }
 
 
@@ -1933,6 +2068,18 @@ pub(crate) async fn run(){
                 spawn_registry_market_stream(address, RegistryStreamProvider::Finnhub).await;
             }
         }));
+
+        // Activate the existing owner-scoped adapter catalogue/quote pipeline.
+        // Its MongoDB lease prevents duplicate refresh workers across replicas.
+        let account_market_state = state.clone();
+        tokio::spawn(run_leased_market_provider_worker(
+            account_market_state.clone(),
+            "selected-broker-account-market-data",
+            move || {
+                let worker_state = account_market_state.clone();
+                async move { run_selected_broker_account_market_data(worker_state).await; }
+            },
+        ));
     } else {
         tracing::error!("live market streams not started: QOIN_LEDGER_MAINTENANCE_TOKEN must be a non-empty secret of at least 32 characters");
     }
