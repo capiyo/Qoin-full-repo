@@ -8219,6 +8219,77 @@ fn parse_binance_spot_book_ticker(
     })
 }
 
+async fn load_binance_spot_trade_symbols(database: &mongodb::Database) -> Result<Vec<String>, String> {
+    let collection=database.collection::<Document>("market_instrument_definitions");
+    let options=FindOptions::builder().projection(doc!{"native_symbol":1}).batch_size(500).build();
+    let mut cursor=collection.find(doc!{"provider_id":"binance_spot","catalogue_status":"TRADING"},
+        Some(options)).await.map_err(|error|error.to_string())?;
+    let mut symbols=std::collections::HashSet::new();
+    while let Some(document)=cursor.try_next().await.map_err(|error|error.to_string())? {
+        let Some(symbol)=document.get_str("native_symbol").ok().map(str::trim)
+            .filter(|value|!value.is_empty() && value.len()<=64
+                && value.chars().all(|ch|ch.is_ascii_alphanumeric())) else { continue; };
+        symbols.insert(symbol.to_ascii_uppercase());
+    }
+    let mut result=symbols.into_iter().collect::<Vec<_>>();
+    result.sort();
+    Ok(result)
+}
+
+async fn spawn_binance_spot_trade_chunk(axum_addr: String, symbols: Vec<String>) {
+    if symbols.is_empty(){return;}
+    let streams=symbols.iter().map(|symbol|format!("{}@trade",symbol.to_ascii_lowercase()))
+        .collect::<Vec<_>>().join("/");
+    let url=format!("wss://stream.binance.com:9443/stream?streams={streams}");
+    let client=reqwest::Client::new();
+    let endpoint=format!("http://{axum_addr}/internal/events");
+    let mut backoff=1_u64;
+    loop {
+        match connect_async(&url).await {
+            Ok((mut socket,_))=>{
+                tracing::info!(symbols=symbols.len(),"connected to Binance Spot instrument trade chunk");
+                backoff=1;
+                while let Some(message)=socket.next().await {
+                    let message=match message {
+                        Ok(value)=>value,
+                        Err(error)=>{
+                            tracing::warn!(error=%error,"Binance Spot trade chunk disconnected");
+                            break;
+                        }
+                    };
+                    let text=match message.to_text(){Ok(value)=>value,Err(_)=>continue};
+                    let envelope:serde_json::Value=match serde_json::from_str(text) {
+                        Ok(value)=>value,
+                        Err(error)=>{
+                            tracing::debug!(error=%error,"invalid Binance Spot trade JSON");
+                            continue;
+                        }
+                    };
+                    if let Some(event)=parse_binance_derivatives_message(&envelope,"binance_spot") {
+                        submit_market_event(&client,&endpoint,&event,"binance_spot").await;
+                    }
+                }
+            }
+            Err(error)=>tracing::warn!(error=%error,retry_seconds=backoff,
+                "Binance Spot trade chunk connection failed"),
+        }
+        tokio::time::sleep(Duration::from_secs(backoff)).await;
+        backoff=(backoff*2).min(30);
+    }
+}
+
+fn spawn_binance_spot_trade_tasks(
+    tasks: &mut tokio::task::JoinSet<()>,
+    axum_addr: &str,
+    symbols: Vec<String>,
+) {
+    for chunk in symbols.chunks(400) {
+        let address=axum_addr.to_owned();
+        let chunk=chunk.to_vec();
+        tasks.spawn(async move { spawn_binance_spot_trade_chunk(address,chunk).await; });
+    }
+}
+
 /// One public all-market book-ticker stream covers newly listed Spot symbols
 /// automatically. It runs only while at least one owner has explicitly selected
 /// a healthy Binance Spot account for market_data.
@@ -8243,6 +8314,13 @@ pub(crate) async fn spawn_binance_spot_market_stream(
                 backoff=1;
                 let mut authorization_check=tokio::time::interval(Duration::from_secs(5));
                 authorization_check.tick().await;
+                let mut catalogue_refresh=tokio::time::interval(Duration::from_secs(60));
+                catalogue_refresh.tick().await;
+                let mut trade_tasks=tokio::task::JoinSet::new();
+                match load_binance_spot_trade_symbols(&database).await {
+                    Ok(symbols)=>spawn_binance_spot_trade_tasks(&mut trade_tasks,&axum_addr,symbols),
+                    Err(error)=>tracing::warn!(%error,"Binance Spot trade subscriptions could not load canonical symbols"),
+                }
                 loop {
                     tokio::select! {
                         message=socket.next()=>{
@@ -8272,6 +8350,23 @@ pub(crate) async fn spawn_binance_spot_market_stream(
                                 .map(|providers|providers.contains("binance_spot")).unwrap_or(false);
                             if !still_selected {
                                 tracing::info!("Binance Spot market-data selection revoked; closing public stream");
+                                break;
+                            }
+                        }
+                        _=catalogue_refresh.tick()=>{
+                            match load_binance_spot_trade_symbols(&database).await {
+                                Ok(symbols)=>{
+                                    trade_tasks.abort_all();
+                                    while trade_tasks.join_next().await.is_some() {}
+                                    spawn_binance_spot_trade_tasks(&mut trade_tasks,&axum_addr,symbols);
+                                }
+                                Err(error)=>tracing::warn!(%error,
+                                    "Binance Spot trade subscriptions retain their last valid catalogue"),
+                            }
+                        }
+                        result=trade_tasks.join_next(), if !trade_tasks.is_empty()=>{
+                            if let Some(Err(error))=result {
+                                tracing::warn!(%error,"Binance Spot trade subscription task failed");
                                 break;
                             }
                         }
