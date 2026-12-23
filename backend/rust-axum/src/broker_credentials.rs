@@ -392,9 +392,11 @@ mod tests {
             "settings":{"account_status":"active","trade_mode":"view-only"}
         });
         assert!(validate_provider_account_snapshot("exness","12345",&exness_read_only).is_ok());
+        // A read-only USD-M key is valid for market-data purposes. It must
+        // remain ineligible for live trading through the separate permission gate.
         assert!(validate_provider_account_snapshot(
             "binance_usdm","acct",&serde_json::json!({"canTrade":false})
-        ).is_err());
+        ).is_ok());
         assert!(validate_provider_account_snapshot(
             "exness","10001",&serde_json::json!({"account_id":"10001","status":"active","trade_mode":"demo"})
         ).is_ok());
