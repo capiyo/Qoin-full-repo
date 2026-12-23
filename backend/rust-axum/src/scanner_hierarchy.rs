@@ -862,12 +862,15 @@ pub(crate) async fn global_scanner_status(
     let account_managers=scanner_count(db,doc!{"node_type":"account_market_manager","desired_state":"running"}).await;
     let account_total=scanner_count(db,doc!{"node_type":"account_instrument_scanner","desired_state":"running",
         "lifecycle":{"$ne":"DELISTED"}}).await;
+    let freshness_cutoff=now.saturating_sub(max_market_event_age_ms());
     let account_fresh=scanner_count(db,doc!{"node_type":"account_instrument_scanner","desired_state":"running",
-        "market_data_fresh":true}).await;
+        "market_data_fresh":true,"last_successful_scan_ms":{"$gte":freshness_cutoff}}).await;
     let account_failed=scanner_count(db,doc!{"node_type":"account_instrument_scanner","failure_count":{"$gt":0}}).await;
+    let account_stale=account_total.saturating_sub(account_fresh);
     let discovered=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running",
         "last_event_ts_ms":{"$gt":0}}).await;
-    let fresh=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running","market_data_fresh":true}).await;
+    let fresh=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running",
+        "market_data_fresh":true,"last_scan_at_ms":{"$gte":freshness_cutoff}}).await;
     let stale_or_invalid=scanner_count(db,doc!{"node_type":"instrument_scanner","desired_state":"running",
         "last_scan_status":"stale_or_invalid_market_data"}).await;
     let root=db.collection::<Document>("global_market_scanners")
@@ -882,7 +885,8 @@ pub(crate) async fn global_scanner_status(
         "lease_ms":lease_ms(),"scan_interval_ms":scan_interval_ms(),"instruments_registered":total,
         "account_instruments_registered":account_total,
         "queued":queued,"running":running,"with_failures":failed,
-        "account_instruments_fresh":account_fresh,"account_instruments_with_failures":account_failed,
+        "account_instruments_fresh":account_fresh,"account_instruments_stale":account_stale,
+        "account_instruments_with_failures":account_failed,
         "expired_leases":stale,"with_any_historical_market_data":discovered,
         "with_fresh_market_data":fresh,"with_stale_or_invalid_market_data":stale_or_invalid,
         "market_event_freshness_limit_ms":max_market_event_age_ms(),
