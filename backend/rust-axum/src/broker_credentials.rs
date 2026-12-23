@@ -180,7 +180,7 @@ pub(crate) async fn load_user_credentials(
             "owner_uid": owner_uid,
             "broker_id": broker_id,
             "account_id": account_id,
-            "status": "active",
+            "status": { "$in": ["active", "pending_verification"] },
         },
         None,
     ).await.map_err(|_| "broker account ownership lookup is unavailable".to_string())?
@@ -190,7 +190,7 @@ pub(crate) async fn load_user_credentials(
         mongodb::bson::doc! {
             "broker_id": broker_id,
             "account_id": account_id,
-            "status": "active",
+            "status": { "$in": ["active", "pending_verification"] },
         },
         None,
     ).await.map_err(|_| "broker account ownership check is unavailable".to_string())?;
