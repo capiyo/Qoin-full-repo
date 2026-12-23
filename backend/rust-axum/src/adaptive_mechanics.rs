@@ -2206,7 +2206,7 @@ mod tests {
             enabled: true,
         }).collect::<Vec<_>>();
         let new_schema = discover_adaptive_schema(&new_metadata, &capabilities).unwrap();
-        let migrated = old_state.migrate_to_schema(&old_schema, &new_schema).unwrap();
+        let mut migrated = old_state.migrate_to_schema(&old_schema, &new_schema).unwrap();
 
         assert_eq!(migrated.variable_keys, new_schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>());
         assert_eq!(migrated.observations, old_state.observations);
