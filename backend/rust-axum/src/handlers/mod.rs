@@ -8220,6 +8220,7 @@ fn parse_binance_spot_book_ticker(
 }
 
 async fn load_binance_spot_trade_symbols(database: &mongodb::Database) -> Result<Vec<String>, String> {
+    use futures_util::TryStreamExt;
     let collection=database.collection::<Document>("market_instrument_definitions");
     let options=FindOptions::builder().projection(doc!{"native_symbol":1}).batch_size(500).build();
     let mut cursor=collection.find(doc!{"provider_id":"binance_spot","catalogue_status":"TRADING"},
@@ -8383,7 +8384,7 @@ pub(crate) async fn spawn_binance_spot_market_stream(
 
 #[cfg(test)]
 mod binance_spot_all_market_stream_tests {
-    use super::parse_binance_spot_book_ticker;
+    use super::{parse_binance_spot_book_ticker,parse_binance_derivatives_message};
     use serde_json::json;
 
     #[test]
@@ -8398,6 +8399,20 @@ mod binance_spot_all_market_stream_tests {
         assert_eq!(event.bid,Some(65000.0));
         assert_eq!(event.ask,Some(65001.0));
         assert_eq!(event.bid_size,Some(1.25));
+    }
+
+    #[test]
+    fn spot_trade_stream_events_feed_the_same_canonical_engine() {
+        let event=parse_binance_derivatives_message(&json!({
+            "stream":"btcusdt@trade",
+            "data":{"e":"trade","E":1_800_000_000_000_i64,"s":"BTCUSDT",
+                "t":987654,"p":"65000.5","q":"0.01","m":true}
+        }),"binance_spot").expect("valid Binance Spot trade event");
+        assert_eq!(event.venue,"binance_spot");
+        assert_eq!(event.symbol,"BTCUSDT");
+        assert_eq!(event.event_type,"trade");
+        assert_eq!(event.price,Some(65000.5));
+        assert_eq!(event.side.as_deref(),Some("sell"));
     }
 
     #[test]
