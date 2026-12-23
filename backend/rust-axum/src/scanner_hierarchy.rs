@@ -926,6 +926,8 @@ pub(crate) async fn global_scanner_status(
     let account_managers=scanner_count(db,doc!{"node_type":"account_market_manager","desired_state":"running"}).await;
     let account_total=scanner_count(db,doc!{"node_type":"account_instrument_scanner","desired_state":"running",
         "lifecycle":{"$ne":"DELISTED"}}).await;
+    let account_running=scanner_count(db,doc!{"node_type":"account_instrument_scanner",
+        "desired_state":"running","lifecycle":"RUNNING","lease_expires_at_ms":{"$gt":now}}).await;
     let freshness_cutoff=now.saturating_sub(max_market_event_age_ms());
     let account_fresh=scanner_count(db,doc!{"node_type":"account_instrument_scanner","desired_state":"running",
         "market_data_fresh":true,"last_successful_scan_ms":{"$gte":freshness_cutoff}}).await;
@@ -948,6 +950,7 @@ pub(crate) async fn global_scanner_status(
         "workers_configured":global_concurrency(),
         "lease_ms":lease_ms(),"scan_interval_ms":scan_interval_ms(),"instruments_registered":total,
         "account_instruments_registered":account_total,
+        "account_instruments_running":account_running,
         "queued":queued,"running":running,"with_failures":failed,
         "account_instruments_fresh":account_fresh,"account_instruments_stale":account_stale,
         "account_instruments_with_failures":account_failed,
