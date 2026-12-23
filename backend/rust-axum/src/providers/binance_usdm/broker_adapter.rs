@@ -727,7 +727,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
 
     async fn authorize_market_data_account(
         &self, owner_uid: &str, account_id: &str,
-        _environment: &BrokerEnvironment, database: &Database,
+        _environment: &BrokerEnvironment, database: &mongodb::Database,
     ) -> Result<(), ContractError> {
         let scoped = self.scoped_adapter(owner_uid, account_id, database).await?
             .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M owner-scoped credentials are not linked".into()))?;
@@ -1570,7 +1570,6 @@ mod tests {
         assert_eq!(BinanceUsdmBrokerAdapter::position_side(OrderSide::Buy, true), "SHORT");
     }
 
-    #[test]
     #[test]
     fn read_only_binance_account_permission_snapshot_is_valid_for_market_data_only() {
         let read_only = serde_json::json!({"canTrade":false});
