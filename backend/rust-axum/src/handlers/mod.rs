@@ -8197,6 +8197,129 @@ async fn spawn_binance_futures_chunks(
     }
 }
 
+fn parse_binance_spot_book_ticker(
+    payload: &serde_json::Value,
+    received_at_ms: i64,
+) -> Option<MarketEvent> {
+    let symbol=payload.get("s").and_then(|value|value.as_str())?
+        .trim().to_ascii_uppercase();
+    let bid=stream_number(payload.get("b"))?;
+    let ask=stream_number(payload.get("a"))?;
+    let bid_size=stream_number(payload.get("B"))?;
+    let ask_size=stream_number(payload.get("A"))?;
+    if symbol.is_empty() || bid<=0.0 || ask<bid || received_at_ms<=0 { return None; }
+    let update_id=payload.get("u").map(|value|value.to_string())
+        .unwrap_or_else(||received_at_ms.to_string());
+    Some(MarketEvent {
+        event_id:format!("spot_book:{symbol}:{update_id}"),
+        venue:"binance_spot".into(),symbol,event_type:"book".into(),
+        ts_ms:received_at_ms,price:Some((bid+ask)/2.0),size:None,side:None,
+        bid:Some(bid),ask:Some(ask),bid_size,ask_size,
+        funding_rate:None,open_interest:None,liquidation_side:None,
+    })
+}
+
+/// One public all-market book-ticker stream covers newly listed Spot symbols
+/// automatically. It runs only while at least one owner has explicitly selected
+/// a healthy Binance Spot account for market_data.
+pub(crate) async fn spawn_binance_spot_market_stream(
+    axum_addr: String,
+    database: mongodb::Database,
+) {
+    let client=reqwest::Client::new();
+    let endpoint=format!("http://{axum_addr}/internal/events");
+    let url="wss://stream.binance.com:9443/ws/!bookTicker";
+    let mut backoff=1_u64;
+    loop {
+        let active=crate::scanner_catalogue::active_broker_ids(&database).await
+            .map(|providers|providers.contains("binance_spot")).unwrap_or(false);
+        if !active {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            continue;
+        }
+        match connect_async(url).await {
+            Ok((mut socket,_))=>{
+                tracing::info!("connected to Binance Spot all-market book-ticker stream");
+                backoff=1;
+                let mut authorization_check=tokio::time::interval(Duration::from_secs(5));
+                authorization_check.tick().await;
+                loop {
+                    tokio::select! {
+                        message=socket.next()=>{
+                            let Some(message)=message else { break; };
+                            let message=match message {
+                                Ok(value)=>value,
+                                Err(error)=>{
+                                    tracing::warn!(error=%error,"Binance Spot all-market stream disconnected");
+                                    break;
+                                }
+                            };
+                            let text=match message.to_text(){Ok(value)=>value,Err(_)=>continue};
+                            let payload:serde_json::Value=match serde_json::from_str(text){
+                                Ok(value)=>value,
+                                Err(error)=>{
+                                    tracing::debug!(error=%error,"invalid Binance Spot book-ticker JSON");
+                                    continue;
+                                }
+                            };
+                            let received_at=chrono::Utc::now().timestamp_millis();
+                            if let Some(event)=parse_binance_spot_book_ticker(&payload,received_at) {
+                                submit_market_event(&client,&endpoint,&event,"binance_spot").await;
+                            }
+                        }
+                        _=authorization_check.tick()=>{
+                            let still_selected=crate::scanner_catalogue::active_broker_ids(&database).await
+                                .map(|providers|providers.contains("binance_spot")).unwrap_or(false);
+                            if !still_selected {
+                                tracing::info!("Binance Spot market-data selection revoked; closing public stream");
+                                let _=socket.close(None).await;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            Err(error)=>tracing::warn!(error=%error,retry_seconds=backoff,
+                "Binance Spot all-market stream connection failed"),
+        }
+        tokio::time::sleep(Duration::from_secs(backoff)).await;
+        backoff=(backoff*2).min(30);
+    }
+}
+
+#[cfg(test)]
+mod binance_spot_all_market_stream_tests {
+    use super::parse_binance_spot_book_ticker;
+    use serde_json::json;
+
+    #[test]
+    fn spot_all_market_book_ticker_becomes_a_timestamped_canonical_quote() {
+        let event=parse_binance_spot_book_ticker(&json!({
+            "u":123456,"s":"BTCUSDT","b":"65000.0","B":"1.25","a":"65001.0","A":"2.5"
+        }),1_800_000_000_000).expect("valid all-market book ticker");
+        assert_eq!(event.venue,"binance_spot");
+        assert_eq!(event.symbol,"BTCUSDT");
+        assert_eq!(event.event_type,"book");
+        assert_eq!(event.price,Some(65000.5));
+        assert_eq!(event.bid,Some(65000.0));
+        assert_eq!(event.ask,Some(65001.0));
+        assert_eq!(event.bid_size,Some(1.25));
+    }
+
+    #[test]
+    fn spot_all_market_book_ticker_rejects_invalid_prices_and_symbols() {
+        assert!(parse_binance_spot_book_ticker(&json!({
+            "s":"BTCUSDT","b":"0","B":"1","a":"1","A":"1"
+        }),1_800_000_000_000).is_none());
+        assert!(parse_binance_spot_book_ticker(&json!({
+            "s":"BTCUSDT","b":"2","B":"1","a":"1","A":"1"
+        }),1_800_000_000_000).is_none());
+        assert!(parse_binance_spot_book_ticker(&json!({
+            "s":"","b":"2","B":"1","a":"3","A":"1"
+        }),1_800_000_000_000).is_none());
+    }
+}
+
 pub(crate) async fn spawn_binance_stream(axum_addr: String, symbols: Vec<String>) {
     spawn_binance_futures_chunks(
         axum_addr, symbols, "binance_usdm", "wss://fstream.binance.com", "binance_usdm",
