@@ -130,7 +130,25 @@ function loadCardModes(): Record<string, InstrumentMode> {
 
 type QoinNotification = { id: string; symbol: string; title: string; body: string; kind: "signal" | "liquidation"; createdAt: number; read: boolean; details: string };
 
-const QOIN_FEATURE_SHORT_NAMES = ["OFI", "LQTY", "VOL", "FUND", "OIΔ", "LIQ", "BASIS"] as const;
+const QOIN_FEATURE_SHORT_NAMES: Record<string, string> = {
+  order_flow_imbalance: "OFI", liquidity_imbalance: "LQTY", volatility: "VOL",
+  funding_pressure: "FUND", open_interest_change: "OIΔ", liquidation_pressure: "LIQ", basis: "BASIS",
+  liquidity_spread: "SPREAD", realized_volatility: "RVOL", rate_differential: "RATE",
+  macro_divergence: "MACRO", session_momentum: "SESSION", currency_risk_pressure: "FX RISK",
+  equity_order_flow: "EQ FLOW", market_depth_liquidity: "DEPTH", earnings_revisions: "EARN",
+  valuation_pressure: "VALUE", sector_relative_strength: "SECTOR", institutional_short_flow: "SHORT",
+  options_implied_volatility: "IV", put_call_pressure: "P/C", futures_basis_carry: "CARRY",
+  derivative_order_flow: "DERIV",
+};
+function shortFeatureName(name: string): string {
+  return QOIN_FEATURE_SHORT_NAMES[name] || name.replaceAll("_", " ").slice(0, 8).toUpperCase();
+}
+function featureNamesForDecision(decision: QoinVectorDecision | null): string[] {
+  const declared = decision?.feature_names?.filter(name => typeof name === "string" && name.trim().length > 0) || [];
+  if (declared.length) return declared;
+  const observed = Object.keys(decision?.features || {});
+  return observed.length ? observed : [...QOIN_FEATURE_NAMES];
+}
 const QOIN_FEATURE_EXPLANATIONS: Record<string, string> = {
   order_flow_imbalance: "Whether recent trades show more aggressive buying or selling.",
   liquidity_imbalance: "Whether more visible orders are waiting on the buy side or sell side.",
@@ -235,33 +253,34 @@ function VectorMap({ decision, history }: { decision: QoinVectorDecision | null;
 }
 
 function FeatureSpace({ decision }: { decision: QoinVectorDecision | null }) {
-  const labels = QOIN_FEATURE_SHORT_NAMES;
-  const rawValues = QOIN_FEATURE_NAMES.map((name) => decision?.features?.[name]);
+  const names = featureNamesForDecision(decision);
+  const labels = names.map(shortFeatureName);
+  const rawValues = names.map((name) => decision?.features?.[name]);
   const values = rawValues.map((value) => value == null ? null : Math.max(-1, Math.min(1, value / 3)));
   const coordinates = values.map((value, index) => {
     if (value == null) return null;
-    const angle = (-Math.PI / 2) + index * (Math.PI * 2 / labels.length);
+    const angle = (-Math.PI / 2) + index * (Math.PI * 2 / Math.max(1, labels.length));
     const radius = 18 + value * 14;
     return [50 + Math.cos(angle) * radius, 50 + Math.sin(angle) * radius] as const;
   });
-  const completeProfile = coordinates.every((point) => point !== null);
+  const completeProfile = coordinates.length > 0 && coordinates.every((point) => point !== null);
   const polygon = coordinates.filter((point): point is readonly [number, number] => point !== null).map((point) => point.join(",")).join(" ");
   return <section className="feature-space-panel">
-    <div className="attention-heading"><strong>Seven-force feature space</strong><span>Normalized engine inputs · not a learned embedding</span></div>
-    <svg viewBox="0 0 100 100" role="img" aria-label="Seven-force normalized feature profile">
+    <div className="attention-heading"><strong>Adaptive feature space</strong><span>{names.length} provider-supported inputs · not a learned embedding</span></div>
+    <svg viewBox="0 0 100 100" role="img" aria-label={"Adaptive normalized feature profile with " + names.length + " dimensions"}>
       {[14, 24, 34].map((radius) => <polygon key={radius} points={labels.map((_, i) => {
-        const angle = -Math.PI / 2 + i * (Math.PI * 2 / labels.length);
+        const angle = -Math.PI / 2 + i * (Math.PI * 2 / Math.max(1, labels.length));
         return (50 + Math.cos(angle) * radius) + "," + (50 + Math.sin(angle) * radius);
       }).join(" ")} fill="none" stroke="rgba(132,142,156,.14)" strokeWidth=".5" />)}
       {labels.map((label, i) => {
-        const angle = -Math.PI / 2 + i * (Math.PI * 2 / labels.length);
-        return <g key={label}><line x1="50" y1="50" x2={50 + Math.cos(angle) * 35} y2={50 + Math.sin(angle) * 35} stroke="rgba(132,142,156,.14)" strokeWidth=".5" /><text x={50 + Math.cos(angle) * 43} y={50 + Math.sin(angle) * 43} textAnchor="middle" dominantBaseline="middle" fill="#848E9C" fontSize="4.5">{label}</text></g>;
+        const angle = -Math.PI / 2 + i * (Math.PI * 2 / Math.max(1, labels.length));
+        return <g key={names[i]}><line x1="50" y1="50" x2={50 + Math.cos(angle) * 35} y2={50 + Math.sin(angle) * 35} stroke="rgba(132,142,156,.14)" strokeWidth=".5" /><text x={50 + Math.cos(angle) * 43} y={50 + Math.sin(angle) * 43} textAnchor="middle" dominantBaseline="middle" fill="#848E9C" fontSize="4.5">{label}</text></g>;
       })}
-      {completeProfile && <><polygon points={polygon} fill="#F0B90B" fillOpacity=".16" stroke="#F0B90B" strokeWidth="1.2" />{coordinates.map((point,i) => point ? <circle key={labels[i]} cx={point[0]} cy={point[1]} r="1.8" fill="#F0B90B" /> : null)}</>}
+      {completeProfile && <><polygon points={polygon} fill="#F0B90B" fillOpacity=".16" stroke="#F0B90B" strokeWidth="1.2" />{coordinates.map((point,i) => point ? <circle key={names[i]} cx={point[0]} cy={point[1]} r="1.8" fill="#F0B90B" /> : null)}</>}
       {!completeProfile && <text x="50" y="52" textAnchor="middle" fill="#848E9C" fontSize="5">{decision ? "INCOMPLETE INPUTS" : "NO FEATURE VECTOR"}</text>}
     </svg>
-    <div className="feature-space-values">{labels.map((label,index) => <span key={label} title={explainQoinFeature(QOIN_FEATURE_NAMES[index])}>{label} <strong>{rawValues[index]?.toFixed(3) ?? "—"}</strong></span>)}</div>
-    <p className="disclaimer">OFI = trade buying/selling pressure · LQTY = visible order-book balance · VOL = price movement range · FUND = derivatives funding · OIΔ = change in open positions · LIQ = forced liquidations · BASIS = spot/derivatives price gap. Missing inputs stay blank.</p>
+    <div className="feature-space-values">{labels.map((label,index) => <span key={names[index]} title={explainQoinFeature(names[index])}>{label} <strong>{rawValues[index]?.toFixed(3) ?? "—"}</strong></span>)}</div>
+    <p className="disclaimer">The feature catalogue is discovered from each provider and market. Only available observations are shown; missing inputs remain blank and are never fabricated.</p>
   </section>;
 }
 
@@ -946,7 +965,7 @@ function InstrumentCard({ backtesting = false, item, onOpen, live, onDiscuss, so
         </div>
 
         <div className="market-card-activity">
-          <span>7 variables · 7 × 7 measurements</span>
+          <span>{live?.decision?.feature_names?.length || Object.keys(live?.decision?.features || {}).length || "Adaptive"} adaptive features · {live?.decision?.attention?.length || "—"} × {live?.decision?.attention?.length || "—"} attention</span>
           <span>{comments.length ? comments.length + (comments.length === 1 ? " comment" : " comments") : "Market discussion"}</span>
         </div>
 
@@ -1005,7 +1024,7 @@ function InstrumentCard({ backtesting = false, item, onOpen, live, onDiscuss, so
   </>;
 }
 const BROKER_DIRECTORY_PREVIEW = [
-  { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"decision_profile_pending", detail:"Historical aggregate-trade ingestion exists, but backtesting is disabled until the live CryptoSpot seven-variable decision profile is implemented.", selectable:false },
+  { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"decision_profile_pending", detail:"Historical aggregate-trade ingestion exists and the CryptoSpot feature profile is supported; a verified provider-specific replay adapter is still required.", selectable:false },
   { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"historical_backtest_proxy_available", detail:"On-demand perpetual-swap trades, funding, mark price and recent open interest; unit-multiplier, quote-settled 1x cash-equivalent simulation only, without dated-future expiry or exchange margin/liquidation.", selectable:true },
   { id:"binance_coinm", name:"Binance COIN-M", category:"Crypto exchange", status:"inverse_execution_pending", detail:"Historical ingestion exists; inverse-contract settlement and verified contract metadata are still required before backtesting.", selectable:false },
   { id:"coinbase_advanced_trade", name:"Coinbase Advanced Trade", category:"Crypto exchange", status:"adapter_pending", detail:"Advanced Trade REST/WebSocket; Qoin adapter pending.", selectable:true },
@@ -2462,7 +2481,7 @@ export default function App() {
             <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} assetClass={selected.market} contractType={selected.contractType} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onOpenMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length)setHistoricalMechanicsFrames(frames);}} />
             <DerivativesResearchPanel key={selected.symbol} initialSpot={marketState?.last_price} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to use derivatives research.")} />
           </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : mechanicsTab === "history" ? <div className="mechanics-set-view"><ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></div> : mechanicsTab === "vector" ? <>
-          <div className="vector-intro"><div><strong>Vector space</strong><p>Actual seven-force engine features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
+          <div className="vector-intro"><div><strong>Vector space</strong><p>Actual provider-discovered adaptive features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
           <div className="vector-intro"><div><strong>Resultant decision space</strong><p>Persisted bullish and bearish decision-vector trajectory.</p></div></div>
           <VectorMap decision={vector} history={vectorHistory} />
           <FeatureSpace decision={vector} />
@@ -2497,7 +2516,7 @@ export default function App() {
                 <div><span>Bearish component</span><strong>{vector.decision_vector?.[1].toFixed(3) ?? "—"}</strong></div>
               </div>
               <div className="dimension-list">
-                {QOIN_FEATURE_NAMES.map((name, index) => {
+                {featureNamesForDecision(vector).map((name, index) => {
                   const raw = vector.features?.[name];
                   const attended = vector.attended_features?.[index];
                   const weights = vector.attention?.[index] ?? [];
@@ -2511,7 +2530,7 @@ export default function App() {
               </div>
               <section className="contribution-panel">
                 <div className="attention-heading"><strong>Feature contribution ledger</strong><span>Coefficient × attended feature</span></div>
-                {QOIN_FEATURE_NAMES.map((name,index) => {
+                {featureNamesForDecision(vector).map((name,index) => {
                   const attended = vector.attended_features?.[index];
                   const trace = vector.feature_trace?.find((item) => item.name === name);
                   const bullishWeight = trace?.bullish_weight;
@@ -2526,15 +2545,15 @@ export default function App() {
               </section>
               <DecisionTracePanel decision={vector} />
 
-              <section className="attention-panel" aria-label="Seven by seven attention weight matrix">
+              <section className="attention-panel" aria-label={featureNamesForDecision(vector).length + " by " + featureNamesForDecision(vector).length + " adaptive attention weight matrix"}>
                 <div className="attention-heading"><strong>Attention matrix</strong><span>Each row shows how one feature attends to the others</span></div>
                 <div className="attention-grid">
                   <span className="attention-corner" />
-                  {QOIN_FEATURE_SHORT_NAMES.map((name) => <span className="attention-axis" key={`col-${name}`}>{name}</span>)}
-                  {QOIN_FEATURE_NAMES.map((rowName, rowIndex) => (
+                  {featureNamesForDecision(vector).map((name) => <span className="attention-axis" key={`col-${name}`}>{shortFeatureName(name)}</span>)}
+                  {featureNamesForDecision(vector).map((rowName, rowIndex) => (
                     <Fragment key={rowName}>
-                      <span className="attention-axis attention-row-label">{QOIN_FEATURE_SHORT_NAMES[rowIndex]}</span>
-                      {QOIN_FEATURE_NAMES.map((columnName, columnIndex) => {
+                      <span className="attention-axis attention-row-label">{shortFeatureName(rowName)}</span>
+                      {featureNamesForDecision(vector).map((columnName, columnIndex) => {
                         const weight = vector.attention?.[rowIndex]?.[columnIndex];
                         return <span
                           className="attention-cell"
