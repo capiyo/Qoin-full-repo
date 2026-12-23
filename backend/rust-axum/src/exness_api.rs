@@ -634,20 +634,30 @@ impl ExnessApiClient {
     }
 
     /// Stop the account's native quote stream after market-data access is deselected.
-    /// This removes only the exact owner/account task and its in-memory quote cache.
-    pub async fn stop_tick_stream(&self) -> Result<(), String> {
-        let owner_uid = self.tick_persistence.as_ref()
-            .map(|(_, owner)| owner.as_str())
-            .ok_or_else(|| "Exness tick stream shutdown requires authenticated owner scope".to_string())?;
-        let key = format!("{}:{}", owner_uid, self.account_id);
+    /// This static form also works after credentials are revoked, so shutdown never
+    /// depends on being able to construct a new authenticated provider client.
+    pub async fn stop_tick_stream_for_owner_account(
+        owner_uid: &str, account_id: &str,
+    ) -> Result<(), String> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
+            return Err("Exness tick stream shutdown requires owner and account identity".into());
+        }
+        let key = format!("{}:{}", owner_uid, account_id);
         let streams = EXNESS_TICK_STREAMS.get_or_init(|| Mutex::new(HashMap::new()));
         if let Some(previous) = streams.lock().await.remove(&key) {
             previous.task.abort();
         }
         let cache = EXNESS_TICK_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
         cache.write().map_err(|_| "Exness tick cache lock is poisoned")?
-            .retain(|(owner, account, _), _| owner != owner_uid || account != &self.account_id);
+            .retain(|(owner, account, _), _| owner != owner_uid || account != account_id);
         Ok(())
+    }
+
+    pub async fn stop_tick_stream(&self) -> Result<(), String> {
+        let owner_uid = self.tick_persistence.as_ref()
+            .map(|(_, owner)| owner.as_str())
+            .ok_or_else(|| "Exness tick stream shutdown requires authenticated owner scope".to_string())?;
+        Self::stop_tick_stream_for_owner_account(owner_uid, &self.account_id).await
     }
 
     /// Reconcile one account's complete desired symbol set onto a single
