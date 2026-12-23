@@ -1348,6 +1348,14 @@ pub trait BrokerAdapter: Send + Sync {
     ) -> Result<(), ContractError> {
         Err(ContractError::Unsupported("account-scoped live quote subscriptions are not implemented by this adapter".into()))
     }
+
+    /// Stop local provider subscriptions when an owner removes this account from
+    /// the market-data selection or the linked account becomes ineligible.
+    async fn stop_quote_streams(
+        &self, _owner_uid: &str, _account_id: &str,
+    ) -> Result<(), ContractError> {
+        Ok(())
+    }
     /// Current provider-published commission terms for this exact account and
     /// instrument. Adapters without a trustworthy schedule return None.
     async fn commission_schedule(
