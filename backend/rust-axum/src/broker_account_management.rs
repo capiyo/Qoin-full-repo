@@ -79,25 +79,7 @@ async fn verify_market_data_only(
             "account_id": account_id,
             "status": { "$in": ["active", "pending_verification"] }
         },
-        doc! {
-            "$set": {
-                "market_data_verified": true,
-                "market_data_verified_at_ms": now_ms,
-                "market_data_instrument_count": symbols.len() as i64,
-                "market_data_catalogue_refreshed_at_ms": now_ms,
-                "market_data_verification_source": "owner_scoped_provider_adapter",
-                // A read-only verification revokes stale full-account authority.
-                "account_verified": false,
-                "provider_account_healthy": false,
-                "trading_enabled": false,
-                "updated_at": DateTime::now()
-            },
-            "$unset": {
-                "account_verified_at": "",
-                "account_verified_at_ms": "",
-                "provider_snapshot_observed_at_ms": ""
-            }
-        },
+        market_data_only_account_update(now_ms, symbols.len()),
         None,
     ).await;
     match update {
@@ -281,6 +263,27 @@ pub(crate) async fn verify(
             tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id, account_id=%account_id,
                 "verified broker account state could not be persisted");
             (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"verified broker account state could not be saved"})))
+        }
+    }
+}
+
+fn market_data_only_account_update(now_ms: i64, instrument_count: usize) -> Document {
+    doc! {
+        "$set": {
+            "market_data_verified": true,
+            "market_data_verified_at_ms": now_ms,
+            "market_data_instrument_count": instrument_count as i64,
+            "market_data_catalogue_refreshed_at_ms": now_ms,
+            "market_data_verification_source": "owner_scoped_provider_adapter",
+            "account_verified": false,
+            "provider_account_healthy": false,
+            "trading_enabled": false,
+            "updated_at": DateTime::now()
+        },
+        "$unset": {
+            "account_verified_at": "",
+            "account_verified_at_ms": "",
+            "provider_snapshot_observed_at_ms": ""
         }
     }
 }
@@ -956,6 +959,20 @@ mod purpose_account_selection_filter_tests {
         assert_eq!(filter.get_bool("provider_account_healthy").unwrap(), true);
         assert_eq!(filter.get_str("account_type").unwrap(), "live");
         assert_eq!(filter.get_bool("trading_enabled").unwrap(), true);
+    }
+
+    #[test]
+    fn read_only_market_data_verification_revokes_stale_live_authority() {
+        let update = market_data_only_account_update(1_700_000_000_000, 12);
+        let set = update.get_document("$set").unwrap();
+        assert_eq!(set.get_bool("market_data_verified").unwrap(), true);
+        assert_eq!(set.get_bool("account_verified").unwrap(), false);
+        assert_eq!(set.get_bool("provider_account_healthy").unwrap(), false);
+        assert_eq!(set.get_bool("trading_enabled").unwrap(), false);
+        assert_eq!(set.get_i64("market_data_instrument_count").unwrap(), 12);
+        let unset = update.get_document("$unset").unwrap();
+        assert!(unset.contains_key("account_verified_at"));
+        assert!(unset.contains_key("provider_snapshot_observed_at_ms"));
     }
 
     #[test]
