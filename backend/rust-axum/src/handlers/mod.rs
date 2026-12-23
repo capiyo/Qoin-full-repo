@@ -8221,7 +8221,7 @@ fn parse_binance_spot_book_ticker(
         event_id:format!("spot_stream:{:020}:{symbol}:book:{update_id}",next_binance_spot_stream_sequence()),
         venue:"binance_spot".into(),symbol,event_type:"book".into(),
         ts_ms:received_at_ms,price:Some((bid+ask)/2.0),size:None,side:None,
-        bid:Some(bid),ask:Some(ask),bid_size,ask_size,
+        bid:Some(bid),ask:Some(ask),bid_size:Some(bid_size),ask_size:Some(ask_size),
         funding_rate:None,open_interest:None,liquidation_side:None,
     })
 }
