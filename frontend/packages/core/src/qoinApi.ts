@@ -628,6 +628,9 @@ export type QoinBrokerAccount = {
   trading_enabled: boolean;
   account_verified?: boolean;
   account_verified_at_ms?: number;
+  market_data_verified?: boolean;
+  market_data_verified_at_ms?: number;
+  market_data_instrument_count?: number;
   provider_account_healthy?: boolean;
   oauth_authorized?: boolean;
   selected_for_scanner?: boolean;
@@ -681,9 +684,12 @@ export function getQoinBrokerAccounts(): Promise<{ items: QoinBrokerAccount[] }>
 
 /** Verifies one owner-linked broker account against a fresh provider-native account snapshot. */
 export function verifyQoinBrokerAccount(brokerId: string, accountId: string): Promise<{
-  verified: boolean; broker_id: string; account_id: string; status: string; trading_enabled: boolean;
-  account_currency: string; balance: string | null; equity: string; available_margin: string;
-  gross_exposure: string; open_positions: number; pending_orders: number; observed_at_ms: number; message: string;
+  verified: boolean; verification_scope?: "full_account" | "market_data";
+  account_verified?: boolean; broker_id: string; account_id: string; status: string;
+  trading_enabled: boolean; account_currency?: string; balance?: string | null;
+  equity?: string; available_margin?: string; gross_exposure?: string;
+  open_positions?: number; pending_orders?: number; observed_at_ms?: number;
+  market_data_instrument_count?: number; message: string;
 }> {
   if (!/^[a-z0-9_-]{1,64}$/.test(brokerId) || !accountId.trim() || accountId.length > 256) {
     throw new Error("Invalid broker account identity");
