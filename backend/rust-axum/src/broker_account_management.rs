@@ -896,7 +896,7 @@ pub(crate) async fn discover_instruments(
             "detail":error.to_string()
         }))),
     };
-    if let Err(error) = registered.authorize_account(
+    if let Err(error) = registered.authorize_market_data_account(
         &owner_uid, account_id, &state.broker_environment, &state.database
     ).await {
         tracing::warn!(broker_id=%broker_id, account_id=%account_id, error=%error,
