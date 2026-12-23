@@ -1937,14 +1937,13 @@ pub(crate) async fn run(){
     // each request must load an active owner/account envelope before signing.
     // Deployment-only providers remain conditional on their configured secrets.
     let broker_registry = broker_contract::BrokerRegistry::default();
-    if crate::providers::is_configured("binance_spot", &broker_environment) {
-        if let Ok(adapter) = crate::binance_spot_broker_adapter::BinanceSpotBrokerAdapter::new(
-            db.clone(), broker_environment.clone()
-        ) {
-            broker_registry.register(Arc::new(adapter))
-                .expect("Binance Spot adapter registration must be unique");
-        }
-    }
+    // Binance Spot resolves each user's encrypted API key from MongoDB;
+    // no deployment-wide API key is required to register its read-only adapter.
+    let binance_spot_adapter = crate::binance_spot_broker_adapter::BinanceSpotBrokerAdapter::new(
+        db.clone(), Arc::new(broker_environment.clone())
+    ).expect("Binance Spot adapter must initialize");
+    broker_registry.register(Arc::new(binance_spot_adapter))
+        .expect("Binance Spot adapter registration must be unique");
     let binance_usdm_adapter = crate::providers::binance_usdm::broker_adapter::BinanceUsdmBrokerAdapter::new_registry(
         db.clone(), broker_environment.clone()
     ).expect("Binance USD-M registry adapter must initialize");
