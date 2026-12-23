@@ -241,6 +241,12 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
     let generation = chrono::Utc::now().timestamp_millis();
     let mut count = 0usize;
     for item in catalogue.symbols.into_iter().filter(|s| s.status == "TRADING") {
+        let onboard_date_bson = item.onboard_date.as_ref()
+            .and_then(|value| mongodb::bson::to_bson(value).ok())
+            .unwrap_or(mongodb::bson::Bson::Null);
+        let contract_size_bson = item.contract_size.as_ref()
+            .and_then(|value| mongodb::bson::to_bson(value).ok())
+            .unwrap_or(mongodb::bson::Bson::Null);
         if item.symbol.trim().is_empty() || item.base_asset.trim().is_empty() || item.quote_asset.trim().is_empty() { continue; }
         let derivative = provider != "binance_spot";
         let perpetual = matches!(provider,"binance_usdm"|"binance_coinm")
@@ -273,7 +279,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                     last_trade_ts_ms:None,delivery_ts_ms:None,
                 };
                 let extra=doc!{
-                    "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
+                    "contract_type":item.contract_type,"onboard_date_ms":onboard_date_bson.clone(),
                     "catalogue_generation":generation,"catalogue_seen_at_ms":now,
                     "catalogue_status":"TRADING"
                 };
@@ -319,7 +325,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                         "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
                         "delivery_date_ms":expiry,"catalogue_generation":generation,
                         "catalogue_seen_at_ms":now,"catalogue_status":"TRADING",
-                        "contract_size":item.contract_size
+                        "contract_size":contract_size_bson.clone()
                     };
                     persist_canonical_instrument(db,provider,"provider_native_exchange_info",&item.symbol,
                         definition,now,extra).await?;
@@ -397,7 +403,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
     collection.update_many(doc!{"provider_id":provider,"catalogue_source":"provider_native_exchange_info","catalogue_seen_at_ms":{"$lt":generation},"catalogue_status":"TRADING"}, doc!{"$set":{"catalogue_status":"DELISTED","delisted_at_ms":generation,"catalogue_generation":generation}}, None).await.map_err(|e| e.to_string())?;
     db.collection::<Document>("global_market_discovery_runs").insert_one(doc!{
         "provider_id":provider,"completed_at_ms":chrono::Utc::now().timestamp_millis(), "catalogue_generation":generation,
-        "status":"success","instruments_returned":count,"catalogue_endpoint":url
+        "status":"success","instruments_returned":i64::try_from(count).unwrap_or(i64::MAX),"catalogue_endpoint":url
     },None).await.map_err(|e|e.to_string())?;
     Ok(count)
 }
@@ -492,7 +498,7 @@ async fn reconcile_provider_generation(db:&Database, provider:&str, source:&str,
     ).await.map_err(|e|e.to_string())?;
     db.collection::<Document>("global_market_discovery_runs").insert_one(doc!{
         "provider_id":provider,"catalogue_source":source,"catalogue_generation":generation,
-        "completed_at_ms":chrono::Utc::now().timestamp_millis(),"status":"success","instruments_returned":count
+        "completed_at_ms":chrono::Utc::now().timestamp_millis(),"status":"success","instruments_returned":i64::try_from(count).unwrap_or(i64::MAX)
     },None).await.map_err(|e|e.to_string())?;
     Ok(())
 }
