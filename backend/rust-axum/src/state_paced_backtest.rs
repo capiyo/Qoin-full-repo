@@ -1012,6 +1012,11 @@ pub(crate) fn adaptive_schema_for_profile(
     // capability contract. This is intentionally not profile_variables(),
     // whose legacy V1 profiles contain exactly seven coordinates.
     let selected = adaptive_profile_definitions(profile, venue_id)?;
+    if selected.is_empty() {
+        return Err(format!(
+            "provider {venue_id} has no registered adaptive features for market type {market_type}"
+        ));
+    }
     let selected_refs = selected.iter().collect::<Vec<_>>();
     let metadata = InstrumentFeatureMetadata {
         instrument_id: instrument_id.to_owned(),
@@ -2617,7 +2622,7 @@ mod tests {
             result.profile,
             qoin_vector_engine::MarketProfile::Derivatives
         );
-        assert!((result.coverage - 4.0 / 7.0).abs() < 1e-12);
+        assert!((result.coverage - 4.0 / 8.0).abs() < 1e-12);
         assert_eq!(result.decision, "WAIT");
         assert_eq!(
             result
@@ -2631,14 +2636,14 @@ mod tests {
                 "futures_basis_carry"
             ]
         );
-        assert!(result.attention.iter().all(|row| row.len() == 7));
+        assert!(result.attention.iter().all(|row| row.len() == 8));
         assert!(result
             .attention
             .iter()
             .flatten()
             .all(|weight| weight.is_finite()));
-        assert_eq!(result.feature_names.len(), 7);
-        assert_eq!(result.directional_contributions.len(), 7);
+        assert_eq!(result.feature_names.len(), 8);
+        assert_eq!(result.directional_contributions.len(), 8);
     }
 
     fn synthetic_events(window_count: usize) -> Vec<MarketEvent> {
@@ -2741,10 +2746,10 @@ mod tests {
                 qoin_vector_engine::MarketProfile::Derivatives,
             );
         }
-        assert!(market_profile_for_definition(&test_instrument_definition(
-            MarketClass::CryptoSpot
-        ))
-        .is_err());
+        assert_eq!(
+            market_profile_for_definition(&test_instrument_definition(MarketClass::CryptoSpot)).unwrap(),
+            qoin_vector_engine::MarketProfile::CryptoSpot,
+        );
         assert!(
             market_profile_for_definition(&test_instrument_definition(MarketClass::Index)).is_err()
         );
@@ -3339,7 +3344,7 @@ mod tests {
         )
         .expect("profile evaluation should return a fail-closed decision");
         assert_eq!(decision["decision"], "WAIT");
-        assert!((decision["coverage"].as_f64().unwrap() - (2.0 / 7.0)).abs() < 1e-12);
+        assert!((decision["coverage"].as_f64().unwrap() - (2.0 / 8.0)).abs() < 1e-12);
         assert_eq!(
             decision["unavailable_features"].as_array().unwrap().len(),
             5
