@@ -36,6 +36,19 @@ fn ctrader_stream_tasks_live(stream_finished: bool, consumer_finished: bool) -> 
     !stream_finished && !consumer_finished
 }
 
+fn ctrader_verified_capabilities() -> BrokerCapabilities {
+    // Position reconciliation is verified by open_positions(): it checks account
+    // identity, duplicate/orphan P&L rows, position identity and quote freshness.
+    // Trading and account valuation remain disabled until independently verified.
+    BrokerCapabilities {
+        instrument_discovery: true,
+        instrument_specifications: true,
+        position_inventory: true,
+        position_reconciliation: true,
+        ..BrokerCapabilities::default()
+    }
+}
+
 pub struct CTraderBrokerAdapter {
     database: mongodb::Database,
     http_client: reqwest::Client,
@@ -197,19 +210,7 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     }
 
     async fn capabilities(&self,_owner_uid:&str,_account_id:&str,_instrument_id:&str)->Result<BrokerCapabilities,ContractError>{
-        // cTrader exposes account-scoped instrument discovery, validated
-        // specifications, quotes and open-position inventory. Order execution,
-        // valuation and margin remain explicitly unavailable.
-        Ok(BrokerCapabilities {
-            instrument_discovery: true,
-            instrument_specifications: true,
-            position_inventory: true,
-            // open_positions() cross-checks the broker reconciliation inventory
-            // against per-position unrealized P&L and rejects missing, duplicate,
-            // or orphaned rows before returning a snapshot.
-            position_reconciliation: true,
-            ..BrokerCapabilities::default()
-        })
+        Ok(ctrader_verified_capabilities())
     }
     async fn account_snapshot(&self,_owner_uid:&str,_account_id:&str)->Result<BrokerAccountSnapshot,ContractError>{
         Err(ContractError::Unsupported("cTrader account snapshot and margin normalization are not yet implemented".into()))
@@ -560,8 +561,23 @@ impl BrokerAdapter for CTraderBrokerAdapter {
 
 #[cfg(test)]
 mod account_stream_tests {
-    use super::{reconcile_ctrader_account_subscriptions, ctrader_stream_tasks_live};
+    use super::{reconcile_ctrader_account_subscriptions, ctrader_stream_tasks_live, ctrader_verified_capabilities};
     use std::collections::HashMap;
+
+    #[test]
+    fn ctrader_capabilities_expose_verified_inventory_but_not_live_entry() {
+        let capabilities = ctrader_verified_capabilities();
+        assert!(capabilities.instrument_discovery);
+        assert!(capabilities.instrument_specifications);
+        assert!(capabilities.position_inventory);
+        assert!(capabilities.position_reconciliation);
+        assert!(!capabilities.account_snapshots);
+        assert!(!capabilities.market_orders);
+        assert!(!capabilities.native_protective_orders);
+        assert!(!capabilities.cancel_orders);
+        assert!(!capabilities.order_reconciliation);
+        assert!(!capabilities.live_entry_conformance_gaps(true).is_empty());
+    }
 
     #[test]
     fn ctrader_subscriptions_update_and_expire_per_account_without_cross_talk() {
