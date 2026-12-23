@@ -1609,7 +1609,7 @@ async fn connect_oanda_credentials(
     let mut linked = Vec::new();
     for account in accounts {
         let id = account.get("id").and_then(Value::as_str).unwrap_or_default();
-        if id != requested_account_id || id.is_empty() || id.len() > 128 { continue; }
+        if id != requested_account_id.as_str() || id.is_empty() || id.len() > 128 { continue; }
         let prior = match state.broker_accounts.find_one(doc!{"broker_id":"oanda","account_id":id},None).await {
             Ok(value) => value,
             Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"OANDA account ownership lookup failed"}))),
