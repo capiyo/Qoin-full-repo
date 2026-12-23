@@ -401,11 +401,11 @@ impl BrokerAdapter for IgBrokerAdapter {
         let linked = database.collection::<mongodb::bson::Document>("broker_accounts")
             .find_one(doc! {
                 "owner_uid": owner_uid, "broker_id": "ig", "account_id": account_id,
-                "status": "active", "account_verified": true,
-                "provider_account_healthy": true, "oauth_authorized": true
+                "status": { "$in": ["active", "pending_verification"] },
+                "oauth_authorized": true
             }, None).await.map_err(|_| ContractError::Broker("IG market-data owner/account mapping lookup failed".into()))?;
         if linked.is_none() {
-            return Err(ContractError::InvalidAccount("IG account is not linked, verified and healthy for this Qoin owner".into()));
+            return Err(ContractError::InvalidAccount("IG account is not linked to this Qoin owner or its OAuth grant is unavailable".into()));
         }
         // Read-only account authorization intentionally does not require dealingEnabled.
         let token = self.oauth_access_token(owner_uid, &self.database, &self.http_client).await?;
