@@ -16,6 +16,7 @@ use tokio::sync::RwLock;
 
 #[derive(Clone)]
 struct OandaSession {
+    owner_uid: String,
     token: String,
     base_url: String,
     account_id: String,
@@ -91,7 +92,7 @@ impl OandaBrokerAdapter {
             || !account_currency.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err(ContractError::InvalidAccount("OANDA account currency is invalid".into()));
         }
-        Ok(OandaSession { token, base_url, account_id: account_id.to_owned(), account_currency })
+        Ok(OandaSession { owner_uid: owner_uid.to_owned(), token, base_url, account_id: account_id.to_owned(), account_currency })
     }
 
     async fn get_json(
@@ -122,6 +123,7 @@ impl OandaBrokerAdapter {
     ) -> Result<(String, String, String), ContractError> {
         let (token, base_url) = self.credentials(owner_uid, account_id).await?;
         let session = OandaSession {
+            owner_uid: owner_uid.to_owned(),
             token, base_url, account_id: account_id.to_owned(), account_currency: String::new(),
         };
         let payload = self.get_json(&session, &format!("/v3/accounts/{}/summary", account_id)).await?;
@@ -215,7 +217,7 @@ impl OandaBrokerAdapter {
         let tick_size = decimal_power_of_ten(pip_location)
             .ok_or_else(|| ContractError::Broker("OANDA instrument pipLocation is outside supported precision".into()))?;
         let quantity_step = Decimal::new(1, trade_precision as u32);
-        let key = Self::cache_key(&session.account_id, &session.account_id, instrument_id);
+        let key = Self::cache_key(&session.owner_uid, &session.account_id, instrument_id);
         let cached_snapshot = self.quotes.read().await.get(&key).cloned()
             .filter(|value| chrono::Utc::now().timestamp_millis().saturating_sub(value.observed_at_ms) <= 30_000);
         let snapshot = match cached_snapshot {
