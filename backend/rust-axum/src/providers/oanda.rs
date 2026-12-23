@@ -1,15 +1,15 @@
 //! Owner-scoped, read-only OANDA v20 market-data adapter.
 //! This adapter deliberately exposes no order, funding, withdrawal or position authority.
 use crate::broker_contract::{
-    AssetClass, BrokerAdapter, BrokerCapabilities, BrokerCommissionSchedule,
-    BrokerOrderReceipt, BrokerQuote, ContractError, InstrumentSpec, NormalizedOrder,
+    AssetClass, BrokerAdapter, BrokerOrderReceipt, BrokerQuote, ContractError,
+    InstrumentSpec, NormalizedOrder,
 };
 use crate::broker_credentials::load_user_credentials;
 use crate::broker_env::BrokerEnvironment;
 use async_trait::async_trait;
 use mongodb::{bson::{doc, Document}, Database};
 use reqwest::Client;
-use rust_decimal::Decimal;
+use rust_decimal::{prelude::FromPrimitive, Decimal};
 use serde_json::Value;
 use std::{collections::HashMap, str::FromStr, sync::Arc, time::Duration};
 use tokio::sync::RwLock;
@@ -215,7 +215,13 @@ impl OandaBrokerAdapter {
         let tick_size = decimal_power_of_ten(pip_location)
             .ok_or_else(|| ContractError::Broker("OANDA instrument pipLocation is outside supported precision".into()))?;
         let quantity_step = Decimal::new(1, trade_precision as u32);
-        let snapshot = self.pricing_snapshot(session, instrument_id).await?;
+        let key = Self::cache_key(&session.account_id, &session.account_id, instrument_id);
+        let cached_snapshot = self.quotes.read().await.get(&key).cloned()
+            .filter(|value| chrono::Utc::now().timestamp_millis().saturating_sub(value.observed_at_ms) <= 30_000);
+        let snapshot = match cached_snapshot {
+            Some(value) => value,
+            None => self.pricing_snapshot(session, instrument_id).await?,
+        };
         let conversion = if quote.eq_ignore_ascii_case(&session.account_currency) {
             Decimal::ONE
         } else {
@@ -269,7 +275,7 @@ fn decimal_power_of_ten(exponent: i64) -> Option<Decimal> {
         Some(Decimal::new(1, scale))
     } else {
         if exponent > 18 { return None; }
-        Decimal::from(10u64.checked_pow(exponent as u32)?).into()
+        Some(Decimal::from(10u64.checked_pow(exponent as u32)?))
     }
 }
 
