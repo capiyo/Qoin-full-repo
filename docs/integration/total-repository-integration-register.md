@@ -172,3 +172,10 @@ The following changes are prepared for one direct-to-`master` integration commit
 - **Status: IMPLEMENTED — NOT VERIFIED.** Exact-commit GitHub Actions results must pass before upgrading this correction. The broader account-scoped adapter coverage and provider-native end-to-end ingestion remain PARTIAL.
 
 - `8cd5623876d8f2acf3f463c22cfcf1ab0d5f26cb` — tightened global universe reconciliation so it materializes global child scanners only for the same supported public-feed providers. Credentialed brokers are no longer represented by idle global child workers; their scanner activity must come from owner/account-scoped ingestion. This keeps global scanner counts from implying provider coverage that the global worker cannot actually deliver.
+
+
+## Persistent live-session restart recovery regression — 2026-12-23
+
+- `19635bfb5a8ea05fa2c0840452f1ed38fb157788` — extracted the scanner's MongoDB lease-claim predicate into a single helper used by the production worker and added a regression test for restart recovery. The claim is owner- and generation-scoped, requires desired state `running`, execution enabled and live mode, and allows takeover only after the previous lease expires (or renewal by the same worker). An unexpired lease owned by another worker is not eligible for takeover.
+- Existing startup wiring launches the trading-session status reconciler and scanner worker from the Axum service; the session's desired state is durable in MongoDB, not held by the mobile process.
+- **Status: IMPLEMENTED — NOT VERIFIED.** This test validates the query contract, not a multi-process MongoDB crash/restart integration scenario. Full concurrent-user and process-restart integration evidence remains outstanding.
