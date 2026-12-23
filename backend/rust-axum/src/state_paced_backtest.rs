@@ -3205,9 +3205,11 @@ mod tests {
             HistoricalWindowSource::new(constrained_events, BacktestDataMode::Proxy).unwrap();
         constrained_source.metadata.instrument_id = Some("fx:EURUSD".to_owned());
         constrained_source.metadata.market_profile = Some(qoin_vector_engine::MarketProfile::Forex);
-        let mut constrained_config = StatePacedConfig::default();
-        constrained_config.ring_capacity = 1;
-        constrained_config.min_valid_windows = 1;
+        let constrained_config = StatePacedConfig {
+            ring_capacity: 1,
+            min_valid_windows: 1,
+            ..StatePacedConfig::default()
+        };
         let constrained = run_state_paced_backtest(
             &mut constrained_source,
             &constrained_config,
