@@ -1762,6 +1762,7 @@ mod tests {
         ));
     }
 
+    #[test]
     fn evidence_readiness_becomes_ready_from_stable_independent_relationship_evidence() {
         let (schema, _) = fixture();
         let learner = readiness_learner(&schema, 24);
