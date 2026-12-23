@@ -1793,16 +1793,15 @@ pub(crate) async fn run(){
     let alpaca_adapter = crate::providers::alpaca::broker_adapter::AlpacaBrokerAdapter::new(db.clone());
     broker_registry.register(Arc::new(alpaca_adapter))
         .expect("Alpaca adapter registration must be unique");
-    if crate::providers::is_configured("ig", &broker_environment) {
-        broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
-            db.clone(), http_client.clone()
-        ))).expect("IG broker adapter registration must be unique");
-    }
-    if crate::providers::is_configured("ctrader", &broker_environment) {
-        broker_registry.register(Arc::new(crate::ctrader_broker_adapter::CTraderBrokerAdapter::new(
-            db.clone(), http_client.clone()
-        ))).expect("cTrader broker adapter registration must be unique");
-    }
+    // IG and cTrader authenticate against owner-scoped OAuth grants in MongoDB.
+    // Register their stateless resolvers unconditionally; deployment environment
+    // credentials are not a prerequisite for a normal user connecting their account.
+    broker_registry.register(Arc::new(crate::ig_broker_adapter::IgBrokerAdapter::new(
+        db.clone(), http_client.clone()
+    ))).expect("IG broker adapter registration must be unique");
+    broker_registry.register(Arc::new(crate::ctrader_broker_adapter::CTraderBrokerAdapter::new(
+        db.clone(), http_client.clone()
+    ))).expect("cTrader broker adapter registration must be unique");
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
         stream, database: db.clone(), events,dataset_manifests,backtest_sessions,backtest_jobs,backtest_runs,backtest_fills,set_ledger_records,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
