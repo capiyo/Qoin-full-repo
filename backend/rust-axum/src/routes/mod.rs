@@ -135,7 +135,7 @@ async fn ingest_broker_account_quote_into_engine(
     use axum::response::IntoResponse as _;
     let now_ms = chrono::Utc::now().timestamp_millis();
     if !broker_quote_is_fresh_at(quote.observed_at_ms, now_ms)
-        || quote.broker_id.eq_ignore_ascii_case(broker_id) == false
+        || !quote.broker_id.eq_ignore_ascii_case(broker_id)
         || quote.instrument_id != spec.instrument_id
         || quote.bid <= Decimal::ZERO
         || quote.ask < quote.bid
