@@ -65,9 +65,9 @@ async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"lifecycle":1,"next_scan_at_ms":1,"lease_expires_at_ms":1,"priority":-1})
         .options(IndexOptions::builder().name("global_scanner_claim_queue".into()).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"parent_scanner_id":1,"lifecycle":1})
-        .name("global_scanner_children".into()).build(), None).await?;
+        .options(IndexOptions::builder().name("global_scanner_children".into()).build()).build(), None).await?;
     scanners.create_index(mongodb::IndexModel::builder().keys(doc!{"node_type":1,"market_data_fresh":1})
-        .name("global_scanner_market_data_freshness".into()).build(),None).await?;
+        .options(IndexOptions::builder().name("global_scanner_market_data_freshness".into()).build()).build(),None).await?;
     db.collection::<Document>("global_market_discovery_runs")
         .create_index(mongodb::IndexModel::builder().keys(doc!{"provider_id":1,"completed_at_ms":-1}).build(),None).await?;
     Ok(())
