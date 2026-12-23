@@ -59,6 +59,7 @@ These are targeted integration/build corrections, not evidence that the correspo
 ## Selected-account market-data worker integration on 2026-12-23
 
 - `2ae409b3` — connected the existing `refresh_broker_account_instrument_quotes` pipeline to a distributed leased worker. It now enumerates only durable `market_data` purpose selections, validates each exact owner/broker/account against active, verified and healthy broker-account records, and refreshes up to four accounts concurrently.
+- `98ec1396` — the refresh pipeline now also calls the registered adapter's account authorization check and resolves its exact owner-scoped adapter before discovery, quote retrieval or stream setup; credential scope is not inferred from a globally registered adapter.
 - The existing pipeline persists owner/account-scoped catalogues and quotes, resolves validated `InstrumentSpec` data, uses provider-native quote batches/streams where available, and sends accepted observations through canonical engine ingestion. Freshness and coverage are tracked per account.
 - Added tests proving non-market-data purposes, disabled selections, malformed account references and duplicate entries do not become worker subscriptions.
 - A short-lived duplicate catalogue implementation in `6c66ce65` was removed by `65959d9b` after repository inspection found the existing authoritative `broker_account_instrument_catalogues` and `broker_account_market_quotes` pipeline. No parallel catalogue collection remains.
