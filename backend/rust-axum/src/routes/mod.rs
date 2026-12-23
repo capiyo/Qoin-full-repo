@@ -802,6 +802,35 @@ async fn run_selected_broker_account_market_data(state: AppState) {
                                         account_id=%identity.2, error=%error,
                                         "deselected broker quote stream shutdown was incomplete");
                                 }
+                                // Revoking market_data selection also retires that
+                                // account's scanner children. A child from a previously
+                                // selected account must never remain claimable.
+                                let scanner_nodes=state.database.collection::<Document>("global_market_scanners");
+                                if let Err(error)=scanner_nodes.update_many(
+                                    doc!{"node_type":"account_instrument_scanner",
+                                        "owner_uid":&identity.0,"broker_id":&identity.1,
+                                        "account_id":&identity.2,"desired_state":"running"},
+                                    doc!{"$set":{"desired_state":"stopped","lifecycle":"STOPPED",
+                                        "stopped_reason":"market_data_account_no_longer_selected_or_eligible",
+                                        "lease_owner":mongodb::bson::Bson::Null,
+                                        "worker_assignment":mongodb::bson::Bson::Null,
+                                        "lease_expires_at_ms":0_i64}},None
+                                ).await {
+                                    tracing::warn!(owner_uid=%identity.0,broker_id=%identity.1,
+                                        account_id=%identity.2,error=%error,
+                                        "deselected account scanner children could not be stopped");
+                                }
+                                if let Err(error)=scanner_nodes.update_one(
+                                    doc!{"node_type":"account_market_manager",
+                                        "owner_uid":&identity.0,"broker_id":&identity.1,
+                                        "account_id":&identity.2},
+                                    doc!{"$set":{"desired_state":"stopped","lifecycle":"STOPPED",
+                                        "stopped_at_ms":chrono::Utc::now().timestamp_millis()}},None
+                                ).await {
+                                    tracing::debug!(owner_uid=%identity.0,broker_id=%identity.1,
+                                        account_id=%identity.2,error=%error,
+                                        "deselected account scanner manager could not be stopped");
+                                }
                             }
                         }
                         Ok(None) => break,
