@@ -322,7 +322,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                         funding_interval_ms:None,last_trade_ts_ms:None,delivery_ts_ms:Some(expiry),
                     };
                     let extra=doc!{
-                        "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
+                        "contract_type":item.contract_type,"onboard_date_ms":onboard_date_bson.clone(),
                         "delivery_date_ms":expiry,"catalogue_generation":generation,
                         "catalogue_seen_at_ms":now,"catalogue_status":"TRADING",
                         "contract_size":contract_size_bson.clone()
@@ -369,11 +369,11 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                     last_trade_ts_ms:None,delivery_ts_ms:None,
                 };
                 let extra=doc!{
-                    "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
+                    "contract_type":item.contract_type,"onboard_date_ms":onboard_date_bson.clone(),
                     "delivery_date_ms":item.delivery_date,"catalogue_generation":generation,
                     "catalogue_seen_at_ms":now,"catalogue_status":"TRADING",
                     "funding_interval_source":if item.funding_interval_hours.is_some() {"provider_metadata"} else {"Binance default 8h"},
-                    "contract_size":item.contract_size
+                    "contract_size":contract_size_bson.clone()
                 };
                 persist_canonical_instrument(db,provider,"provider_native_exchange_info",&item.symbol,
                     definition,now,extra).await?;
@@ -391,7 +391,7 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
                 "base_currency":&item.base_asset,"quote_currency":&item.quote_asset,
                 "tick_size":tick,"quantity_step":step,
                 "adaptive_mechanics_status":"canonical_contract_metadata_incomplete",
-                "contract_type":item.contract_type,"onboard_date_ms":item.onboard_date,
+                "contract_type":item.contract_type,"onboard_date_ms":onboard_date_bson.clone(),
                 "delivery_date_ms":item.delivery_date,"catalogue_status":"TRADING",
                 "catalogue_source":"provider_native_exchange_info","catalogue_seen_at_ms":now,
                 "catalogue_generation":generation
