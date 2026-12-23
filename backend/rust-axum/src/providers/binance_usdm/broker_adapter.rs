@@ -105,6 +105,53 @@ impl BinanceUsdmBrokerAdapter {
         }
     }
 
+    async fn authorize_market_data(&self, owner_uid: &str, account_id: &str) -> Result<String, ContractError> {
+        let configured = self.credentials.credentials("binance_usdm")
+            .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M credentials are not configured".into()))?;
+        if owner_uid.trim().is_empty() || configured.account_ids().len() != 1
+            || !self.credentials.account_authorized("binance_usdm", account_id)
+        {
+            return Err(ContractError::InvalidAccount(
+                "Binance USD-M requires one uniquely allowlisted account ID for its API-key pair".into(),
+            ));
+        }
+        let account_type = if self.config.is_testnet() { "testnet" } else { "live" };
+        let accounts = self.database.collection::<mongodb::bson::Document>("broker_accounts");
+        let linked = accounts.find_one(mongodb::bson::doc! {
+            "owner_uid": owner_uid, "broker_id": "binance_usdm", "account_id": account_id,
+            "account_type": account_type, "status": { "$in": ["active", "pending_verification"] }
+        }, None).await
+            .map_err(|_| ContractError::Broker("Binance USD-M market-data owner/account mapping lookup failed".into()))?
+            .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M account is not linked to this owner".into()))?;
+        let owner_count = accounts.count_documents(mongodb::bson::doc! {
+            "broker_id": "binance_usdm", "account_id": account_id, "account_type": account_type,
+            "status": { "$in": ["active", "pending_verification"] }
+        }, None).await
+            .map_err(|_| ContractError::Broker("Binance USD-M market-data ownership check failed".into()))?;
+        if owner_count != 1 {
+            return Err(ContractError::InvalidAccount(
+                "Binance USD-M account is mapped to multiple owners; refusing shared-key market-data access".into(),
+            ));
+        }
+        let currency = linked.get_str("base_currency")
+            .or_else(|_| linked.get_str("account_currency"))
+            .or_else(|_| linked.get_str("currency"))
+            .map(str::to_ascii_uppercase)
+            .unwrap_or_else(|_| "USDT".to_owned());
+        if !matches!(currency.as_str(), "USDT" | "USDC" | "BUSD") {
+            return Err(ContractError::Unsupported(
+                "Binance USD-M valuation currency must be USDT, USDC or BUSD".into(),
+            ));
+        }
+        let account = self.signed_get("/fapi/v2/account", vec![]).await?;
+        if account.get("canTrade").and_then(Value::as_bool).is_none() {
+            return Err(ContractError::InvalidAccount(
+                "Binance USD-M API key did not return a valid account permission snapshot".into(),
+            ));
+        }
+        Ok(currency)
+    }
+
     async fn authorize_account(&self, owner_uid: &str, account_id: &str) -> Result<String, ContractError> {
         let configured = self.credentials.credentials("binance_usdm")
             .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M credentials are not configured".into()))?;
@@ -672,6 +719,13 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         Ok(discovered)
     }
 
+    async fn authorize_market_data_account(
+        &self, owner_uid: &str, account_id: &str,
+        _environment: &BrokerEnvironment, _database: &Database,
+    ) -> Result<(), ContractError> {
+        self.authorize_market_data(owner_uid, account_id).await.map(|_| ())
+    }
+
     async fn capabilities(
         &self,
         owner_uid: &str,
@@ -709,7 +763,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
     }
 
     async fn discover_instruments(&self, owner_uid: &str, account_id: &str) -> Result<Vec<String>, ContractError> {
-        self.authorize_account(owner_uid, account_id).await?;
+        self.authorize_market_data(owner_uid, account_id).await?;
         let payload = self.public_get("/fapi/v1/exchangeInfo", vec![]).await?;
         let symbols = payload.get("symbols").and_then(Value::as_array)
             .ok_or_else(|| ContractError::Broker("Binance USD-M exchangeInfo omitted symbols".into()))?;
@@ -796,7 +850,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         account_id: &str,
         instrument_id: &str,
     ) -> Result<InstrumentSpec, ContractError> {
-        let currency = self.authorize_account(owner_uid, account_id).await?;
+        let currency = self.authorize_market_data(owner_uid, account_id).await?;
         let symbol = Self::symbol(instrument_id)?;
         let payload = self.public_get("/fapi/v1/exchangeInfo", vec![
             ("symbol".into(), symbol.clone()),
@@ -836,7 +890,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         account_id: &str,
         instrument_id: &str,
     ) -> Result<BrokerQuote, ContractError> {
-        self.authorize_account(owner_uid, account_id).await?;
+        self.authorize_market_data(owner_uid, account_id).await?;
         let symbol = Self::symbol(instrument_id)?;
         let payload = self.public_get("/fapi/v1/ticker/bookTicker", vec![
             ("symbol".into(), symbol.clone()),
