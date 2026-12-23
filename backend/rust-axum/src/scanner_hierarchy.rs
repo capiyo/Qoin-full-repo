@@ -769,6 +769,16 @@ pub(crate) async fn reconcile_account_instrument_children(
         }
     },UpdateOptions::builder().upsert(true).build()).await.map_err(|error|error.to_string())?;
 
+    // Recover account children whose bounded quote task died before recording
+    // its result. The old worker is fenced by its expired lease owner.
+    scanners.update_many(doc!{"parent_scanner_id":&manager_id,
+        "node_type":"account_instrument_scanner","desired_state":"running",
+        "lifecycle":{"$in":["RUNNING","LEASED"]},"lease_expires_at_ms":{"$lte":now}},
+        doc!{"$set":{"lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
+            "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
+            "next_scan_at_ms":now,"recovery_reason":"account_child_lease_expired"}},None)
+        .await.map_err(|error|error.to_string())?;
+
     let mut normalized=Vec::new();
     let mut unique=std::collections::HashSet::new();
     for instrument in instruments {
