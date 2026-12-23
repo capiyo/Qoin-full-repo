@@ -14,7 +14,6 @@ use serde_json::Value;
 use std::{collections::HashMap, str::FromStr, sync::Arc, time::Duration};
 use tokio::sync::RwLock;
 
-#[derive(Clone)]
 struct OandaSession {
     owner_uid: String,
     token: Zeroizing<String>,
