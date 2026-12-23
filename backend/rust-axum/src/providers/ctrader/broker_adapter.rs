@@ -689,13 +689,16 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             let Some(existing)=existing else {
                 return Err(ContractError::Broker(format!("cTrader amendment idempotency reservation failed: {insert_error}")));
             };
+            let expected_price=price.map(|value|value.to_string());
+            let expected_stop_loss=stop_loss.map(|value|value.to_string());
+            let expected_take_profit=take_profit.map(|value|value.to_string());
             let same_request=existing.get_str("owner_uid").ok()==Some(owner_uid)
                 &&existing.get_str("account_id").ok()==Some(account_id)
                 &&existing.get_str("broker_order_id").ok()==Some(broker_order_id)
                 &&existing.get_str("operation").ok()==Some("amend_pending_order")
-                &&existing.get_str("price").ok()==price.map(|value|value.to_string()).as_deref()
-                &&existing.get_str("stop_loss").ok()==stop_loss.map(|value|value.to_string()).as_deref()
-                &&existing.get_str("take_profit").ok()==take_profit.map(|value|value.to_string()).as_deref();
+                &&existing.get_str("price").ok()==expected_price.as_deref()
+                &&existing.get_str("stop_loss").ok()==expected_stop_loss.as_deref()
+                &&existing.get_str("take_profit").ok()==expected_take_profit.as_deref();
             if !same_request {
                 return Err(ContractError::InvalidOrder("cTrader idempotency key was already used for a different amendment request".into()));
             }
