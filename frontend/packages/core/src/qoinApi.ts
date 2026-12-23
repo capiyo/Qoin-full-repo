@@ -963,6 +963,27 @@ export async function connectQoinBrokerAccount(
   });
 }
 
+/**
+ * Native mobile credential entry. The HTTPS API seals the request immediately
+ * into the same encrypted envelope used by browser clients before persistence.
+ * This avoids relying on incomplete WebCrypto support in React Native runtimes.
+ */
+export function connectQoinBrokerAccountNative(
+  brokerId: string,
+  input: Record<string, string>,
+): Promise<{
+  connected: boolean; broker_id: string; account_id: string; account_name: string;
+  account_type: string; environment?: string; trading_enabled?: boolean;
+  verification_scope?:"full_account"|"market_data"; message:string;
+}> {
+  if (!/^[a-z0-9_]{1,48}$/.test(brokerId)) throw new Error("Select a supported broker.");
+  return authenticatedQoinRequest("/api/v1/broker-credentials/" + encodeURIComponent(brokerId) + "/native", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ credentials: input }),
+  });
+}
+
 export function disconnectQoinExnessAccount(): Promise<{ connected: boolean; broker_id: "exness" }> {
   return authenticatedQoinRequest("/api/v1/broker-credentials/exness/disconnect", { method: "POST" });
 }
