@@ -1283,10 +1283,31 @@ mod tests {
         let client = mongodb::Client::with_uri_str("mongodb://127.0.0.1:27017")
             .await.expect("MongoDB client construction");
         let base_url: &'static str = Box::leak(base_url.into_boxed_str());
+        let database = client.database("binance_usdm_mock_test");
+        // The production adapter correctly refuses to use an account that is not
+        // linked to the requesting owner. Seed that exact owner-scoped mapping in
+        // the mock test database so these HTTP tests exercise the venue protocol,
+        // not an unrelated missing-link rejection.
+        database.collection::<mongodb::bson::Document>("broker_accounts")
+            .update_one(
+                mongodb::bson::doc! {
+                    "owner_uid": "test-owner",
+                    "broker_id": "binance_usdm",
+                    "account_id": "test-account",
+                    "account_type": "testnet"
+                },
+                mongodb::bson::doc! { "$set": {
+                    "status": "active",
+                    "base_currency": "USDT"
+                }},
+                Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+            )
+            .await
+            .expect("seed owner-scoped Binance USD-M mock account");
         BinanceUsdmBrokerAdapter {
             http: reqwest::Client::builder().timeout(Duration::from_secs(3))
                 .build().expect("test HTTP client"),
-            database: client.database("binance_usdm_mock_test"),
+            database,
             credentials: Arc::new(BrokerEnvironment::with_api_credentials_for_test("binance_usdm", "mock-api-key", "mock-api-secret", "test-account")),
             config: Config {
                 environment: crate::providers::binance_usdm::config::Environment::Testnet,
