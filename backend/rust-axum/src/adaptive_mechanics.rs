@@ -563,8 +563,7 @@ impl AdaptiveRelationshipState {
             || !reference_price.is_finite() || reference_price <= 0.0
             || !snapshot.spread_bps.is_some_and(|spread| spread.is_finite() && spread >= 0.0)
             || !snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
-            || horizon_ms < ADAPTIVE_WINDOW_DURATION_MS
-            || horizon_ms > 24 * 60 * 60 * 1_000
+            || !(ADAPTIVE_WINDOW_DURATION_MS..=24 * 60 * 60 * 1_000).contains(&horizon_ms)
             || self.pending_directional_outcomes.iter().any(|sample| sample.decision_ts_ms == snapshot.event_time_cutoff_ms)
         {
             return Err("directional decision identity, price, horizon or duplicate guard is invalid");
