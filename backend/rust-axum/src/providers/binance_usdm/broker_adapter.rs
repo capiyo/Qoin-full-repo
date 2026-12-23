@@ -105,6 +105,10 @@ impl BinanceUsdmBrokerAdapter {
         }
     }
 
+    fn market_data_permission_snapshot_is_valid(account: &Value) -> bool {
+        account.get("canTrade").and_then(Value::as_bool).is_some()
+    }
+
     async fn authorize_market_data(&self, owner_uid: &str, account_id: &str) -> Result<String, ContractError> {
         let configured = self.credentials.credentials("binance_usdm")
             .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M credentials are not configured".into()))?;
@@ -144,7 +148,7 @@ impl BinanceUsdmBrokerAdapter {
             ));
         }
         let account = self.signed_get("/fapi/v2/account", vec![]).await?;
-        if account.get("canTrade").and_then(Value::as_bool).is_none() {
+        if !Self::market_data_permission_snapshot_is_valid(&account) {
             return Err(ContractError::InvalidAccount(
                 "Binance USD-M API key did not return a valid account permission snapshot".into(),
             ));
@@ -1564,6 +1568,16 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn read_only_binance_account_permission_snapshot_is_valid_for_market_data_only() {
+        let read_only = serde_json::json!({"canTrade":false});
+        let trading = serde_json::json!({"canTrade":true});
+        let missing = serde_json::json!({"accountType":"PERPETUAL"});
+        assert!(BinanceUsdmBrokerAdapter::market_data_permission_snapshot_is_valid(&read_only));
+        assert!(BinanceUsdmBrokerAdapter::market_data_permission_snapshot_is_valid(&trading));
+        assert!(!BinanceUsdmBrokerAdapter::market_data_permission_snapshot_is_valid(&missing));
+    }
+
     fn exchange_info_normalizes_tick_step_and_minimum_notional() {
         let market = serde_json::json!({
             "status": "TRADING",
