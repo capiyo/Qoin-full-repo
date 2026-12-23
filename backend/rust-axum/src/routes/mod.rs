@@ -373,6 +373,21 @@ mod broker_quote_ingestion_response_tests {
     }
 }
 
+async fn account_is_selected_for_market_data(
+    db: &mongodb::Database,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+) -> Result<bool, String> {
+    let selection=db.collection::<Document>("broker_account_purpose_selections")
+        .find_one(doc!{"owner_uid":owner_uid,"purpose":"market_data","configured":true},None)
+        .await.map_err(|error|error.to_string())?;
+    let Some(selection)=selection else { return Ok(false); };
+    Ok(selected_market_data_account_refs(&selection).iter().any(|(owner,broker,account)| {
+        owner==owner_uid && broker.eq_ignore_ascii_case(broker_id) && account==account_id
+    }))
+}
+
 /// Refresh the selected broker account's own instrument catalogue and quote cache.
 /// Catalogue identity is scoped by owner + broker + account; quotes are never shared
 /// between users or accounts. This is market-data work only and cannot submit orders.
@@ -382,6 +397,21 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
     broker_id: &str,
     account_id: &str,
 ) -> (usize, usize) {
+    match account_is_selected_for_market_data(
+        &state.database,owner_uid,broker_id,account_id,
+    ).await {
+        Ok(true)=>{},
+        Ok(false)=>{
+            tracing::debug!(owner_uid,broker_id,account_id,
+                "account market-data refresh denied: exact account is not selected for market_data");
+            return (0,0);
+        }
+        Err(error)=>{
+            tracing::warn!(owner_uid,broker_id,account_id,error=%error,
+                "account market-data refresh denied: purpose selection could not be verified");
+            return (0,0);
+        }
+    }
     let registered = match state.broker_registry.resolve(broker_id) {
         Ok(adapter) => adapter,
         Err(error) => {
