@@ -225,7 +225,11 @@ impl OandaBrokerAdapter {
             .filter(|value| chrono::Utc::now().timestamp_millis().saturating_sub(value.observed_at_ms) <= 30_000);
         let snapshot = match cached_snapshot {
             Some(value) => value,
-            None => self.pricing_snapshot(session, instrument_id).await?,
+            None => {
+                let value = self.pricing_snapshot(session, instrument_id).await?;
+                self.quotes.write().await.insert(key, value.clone());
+                value
+            }
         };
         let conversion = if quote.eq_ignore_ascii_case(&session.account_currency) {
             Decimal::ONE
