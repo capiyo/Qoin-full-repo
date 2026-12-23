@@ -605,6 +605,47 @@ async fn run_selected_broker_account_market_data(state: AppState) {
             }
         }
 
+        // Stop local provider streams for accounts no longer selected or eligible.
+        // The catalogue is owner/account scoped; shutdown is safe even after a
+        // credential is revoked and never contacts the provider's trading API.
+        let active_accounts = eligible.iter().cloned().collect::<HashSet<_>>();
+        let catalogues = state.database.collection::<Document>("broker_account_instrument_catalogues");
+        let catalogue_options = FindOptions::builder()
+            .projection(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1 })
+            .limit(5_000)
+            .build();
+        match catalogues.find(doc! {}, Some(catalogue_options)).await {
+            Ok(mut cursor) => {
+                use futures_util::TryStreamExt;
+                loop {
+                    match cursor.try_next().await {
+                        Ok(Some(document)) => {
+                            let identity = (
+                                document.get_str("owner_uid").unwrap_or_default().to_owned(),
+                                document.get_str("broker_id").unwrap_or_default().to_owned(),
+                                document.get_str("account_id").unwrap_or_default().to_owned(),
+                            );
+                            if identity.0.is_empty() || identity.1.is_empty() || identity.2.is_empty()
+                                || active_accounts.contains(&identity) { continue; }
+                            if let Ok(adapter) = state.broker_registry.resolve(&identity.1) {
+                                if let Err(error) = adapter.stop_quote_streams(&identity.0, &identity.2).await {
+                                    tracing::debug!(owner_uid=%identity.0, broker_id=%identity.1,
+                                        account_id=%identity.2, error=%error,
+                                        "deselected broker quote stream shutdown was incomplete");
+                                }
+                            }
+                        }
+                        Ok(None) => break,
+                        Err(error) => {
+                            tracing::warn!(%error, "prior broker market-data stream inventory could not be read");
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(%error, "prior broker market-data stream inventory unavailable"),
+        }
+
         use futures_util::StreamExt;
         let results = futures_util::stream::iter(eligible)
             .map(|(owner_uid, broker_id, account_id)| {
