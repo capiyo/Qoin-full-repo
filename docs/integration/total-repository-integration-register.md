@@ -1,6 +1,6 @@
 # Qoin total repository integration register
 
-**Baseline date:** 2026-12-23  
+**Baseline date:** 2026-12-23\n**Latest inspected master before this update:** `a1ac2f1789e1198a63161cab635b05c62364d1fe`  
 **Working branch:** `master`  
 **Repository:** `capiyo/Qoin-full-repo`  
 **Register status:** Initial baseline; not a completion certification.
@@ -22,7 +22,7 @@ The chain is currently **PARTIAL**. Several individual modules exist, but the re
 | Canonical instruments and provider catalogue | `market_instrument.rs`, `scanner_catalogue.rs`, `providers/` | Binance Spot/USD-M/COIN-M and selected other catalogues exist; options and broader broker coverage incomplete | Scanner and adaptive capability consumers need full coverage proof | Catalogue compile fixes committed; CI pending | PARTIAL |
 | Canonical market-data ingestion | `providers/`, `scanner_hierarchy.rs`, `scanner_worker.rs` | Several provider feeds and scanner observation paths exist; universal quote ingestion and freshness guarantees unproven | Charts, adaptive engine, risk and execution need one verified canonical source | Scanner and provider tests need broader integration coverage | PARTIAL |
 | Global scanner and child workers | `scanner_hierarchy.rs`, `scanner_worker.rs`, `scanner_catalogue.rs` | Hierarchy, claims, leases and fencing exist; complete provider ingestion and multi-instance recovery still need proof | Adaptive engine and account execution must consume scanner outputs consistently | Recovery/concurrency/provider-coverage matrix incomplete | PARTIAL |
-| Adaptive mechanics and outcome learning | `adaptive_mechanics.rs`, `adaptive_learning.rs`, `providers/mod.rs` | Dynamic schemas, pairwise relationships, temporal calibration and matured directional labels exist; production causal ingestion and durable outcome wiring remain incomplete | Live scanner, signals and backtests need identical integrated processing | Migration compile fix committed; CI pending; parity/OOS validation remains | PARTIAL |
+| Adaptive mechanics and outcome learning | `adaptive_mechanics.rs`, `adaptive_learning.rs`, `market_vector.rs`, `handlers/mod.rs`, `state_paced.rs` | Live `handlers::ingest` builds and persists canonical market vectors, invokes the V2 checkpoint-memory learner at committed window boundaries, and stores its state in the per-instrument session checkpoint; dynamic Adaptive Mechanics also supplies the live directional decision. The legacy append-only relation-ledger replay remains opt-in; online matured labels are shadow evidence only and parameter fitting remains offline walk-forward | Live scanner reaches canonical ingestion; live decisions consume Adaptive Mechanics; V2 learned weights are not promoted into order authority. Full live/backtest parity and durable ledger recovery remain incomplete | Added a live checkpoint causal-horizon regression test in `adaptive_learning.rs`; CI for the new commits is pending | PARTIAL |
 | Signal and decision pipeline | `state_paced_backtest.rs`, market mechanics and signal handlers | Decision components exist; universal live ingestion-to-signal lifecycle not proven | Risk and execution consumers require end-to-end lineage | Engine and integration CI pending | PARTIAL |
 | Risk and position management | Risk, live execution and position modules | Preflight and position components exist; complete provider-native contract/quote coverage and reconciled fill flow remain | Broker execution and portfolio valuation require proof | End-to-end multi-account tests incomplete | PARTIAL |
 | Broker credentials and account selection | `broker_credentials.rs`, `broker_account_management.rs`, frontend broker connect components | Encrypted credentials and purpose-specific selection exist; adapter capability and account-scoped dispatch coverage incomplete | Scanner, backtest, execution and reporting consumers need complete purpose enforcement | Broker CI pending; account management compile fixes committed | PARTIAL |
@@ -55,6 +55,12 @@ The following changes were committed directly to `master`:
 - `2065e075` — align mobile scanner stopping state with its declared lifecycle union.
 
 These are targeted integration/build corrections, not evidence that the corresponding subsystems are complete.
+
+## Additional implementation increment on 2026-12-23
+
+- `b3f16500` — add a regression test proving the live checkpoint learner does not label a decision before its configured forward horizon and records the matured event and realized return afterward.
+- `c4372b76` — correct module comments: `handlers::ingest` already invokes the checkpoint-memory learner; only the legacy append-only relation-ledger replay remains opt-in.
+- These commits do not certify online weight promotion, append-only ledger recovery, live/backtest parity, or trading readiness. CI must be checked against the current master head.
 
 ## Verification rules
 
