@@ -35,8 +35,11 @@ fn normalized_unique(values: &[String], maximum: usize, uppercase: bool) -> Resu
     let mut seen = HashSet::new();
     let mut output = Vec::with_capacity(values.len());
     for value in values {
+        // Reject control characters before trimming: trim() would otherwise erase
+        // leading/trailing newlines and allow ambiguous account/instrument input.
+        if value.chars().any(char::is_control) { return Err(StatusCode::BAD_REQUEST); }
         let item = if uppercase { value.trim().to_ascii_uppercase() } else { value.trim().to_ascii_lowercase() };
-        if item.is_empty() || item.len() > 128 || item.chars().any(char::is_control) || !seen.insert(item.clone()) {
+        if item.is_empty() || item.len() > 128 || !seen.insert(item.clone()) {
             return Err(StatusCode::BAD_REQUEST);
         }
         output.push(item);
