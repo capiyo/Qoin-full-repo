@@ -78,7 +78,7 @@ export default function MarketCoveragePanel() {
         <article className="qoin-market-coverage-item"><strong>{scanner.account_instruments_fresh.toLocaleString()} / {scanner.account_instruments_registered.toLocaleString()}</strong><p>Account children with fresh data</p></article>
       </div> : null}
       {scannerError ? <p className="qoin-market-coverage-message">{scannerError}</p> : null}
-      {scanner ? <small>Public fresh coverage {(scanner.coverage_ratio * 100).toFixed(1)}% · account fresh coverage {(scanner.account_coverage_ratio * 100).toFixed(1)}% · queue {scanner.queued} · stale/invalid {scanner.with_stale_or_invalid_market_data} · public failures {scanner.with_failures} · account failures {scanner.account_instruments_with_failures} · expired leases {scanner.expired_leases} · freshness limit {Math.round(scanner.market_event_freshness_limit_ms / 1000)}s · refreshed {new Date(scanner.observed_at_ms).toLocaleTimeString()}</small> : null}
+      {scanner ? <small>Public fresh coverage {(scanner.coverage_ratio * 100).toFixed(1)}% · account fresh coverage {(scanner.account_coverage_ratio * 100).toFixed(1)}% · account children running {scanner.account_instruments_running} · queue {scanner.queued} · stale/invalid {scanner.with_stale_or_invalid_market_data} · public failures {scanner.with_failures} · account failures {scanner.account_instruments_with_failures} · expired leases {scanner.expired_leases} · freshness limit {Math.round(scanner.market_event_freshness_limit_ms / 1000)}s · refreshed {new Date(scanner.observed_at_ms).toLocaleTimeString()}</small> : null}
     </section>
     {catalogue ? <>
       <div className="qoin-market-coverage-grid">
