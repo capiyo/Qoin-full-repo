@@ -855,10 +855,16 @@ pub(crate) async fn claim_account_instrument_scanner_child(
     let result=db.collection::<Document>("global_market_scanners").update_one(
         doc!{"dedupe_key":&dedupe,"node_type":"account_instrument_scanner",
             "owner_uid":owner,"broker_id":&broker,"account_id":account,"desired_state":"running",
-            "$or":[
-                {"lifecycle":"QUEUED"},
-                {"lifecycle":"RUNNING","lease_expires_at_ms":{"$lte":now}},
-                {"lifecycle":"LEASED","lease_expires_at_ms":{"$lte":now}}
+            "$and":[
+                {"$or":[
+                    {"lifecycle":"QUEUED"},
+                    {"lifecycle":"RUNNING","lease_expires_at_ms":{"$lte":now}},
+                    {"lifecycle":"LEASED","lease_expires_at_ms":{"$lte":now}}
+                ]},
+                {"$or":[
+                    {"next_scan_at_ms":{"$lte":now}},
+                    {"next_scan_at_ms":{"$exists":false}}
+                ]}
             ]},
         doc!{"$set":{
             "lifecycle":"RUNNING","lease_owner":worker_id,"worker_assignment":worker_id,
