@@ -359,7 +359,7 @@ pub(crate) async fn capabilities(
             "idempotency_guaranteed": idempotency_guaranteed,
             "adapter_bundle_version": adapter_bundle_version,
             "contract_version": contract_version,
-            "discovery_evidence_id": evidence,
+            "discovery_evidence_id": evidence.clone(),
             "discovery_method": "BrokerAdapter::capabilities",
             "observed_at_ms": now_ms,
             "updated_at": DateTime::now()
@@ -664,7 +664,7 @@ pub(crate) async fn put_purpose_account_selection(
     }
 
     let now_ms = chrono::Utc::now().timestamp_millis();
-    if matches!(purpose, "live_trading" | "market_data") {
+    if matches!(purpose.as_str(), "live_trading" | "market_data") {
         // Changing live execution or market-data account scope invalidates the
         // active scanner generation. Stop first so no worker continues with stale scope.
         let controls = state.database.collection::<mongodb::bson::Document>("scanner_controls");
@@ -860,9 +860,13 @@ pub(crate) async fn discover_instruments(
         Ok(false) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
             "error":"instrument discovery requires this account to be selected for market_data"
         }))),
-        Err(status) => return (status, Json(serde_json::json!({
-            "error":"market_data account selection could not be revalidated"
-        }))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id, account_id,
+                "market_data account selection revalidation failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":"market_data account selection could not be revalidated"
+            })));
+        },
     }
 
     match state.broker_accounts.find_one(doc!{
