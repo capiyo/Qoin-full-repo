@@ -893,7 +893,7 @@ pub(crate) async fn record_account_instrument_scan_result(
     let mut fields=doc!{
         "lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
         "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
-        "heartbeat_at_ms":now,"next_scan_at_ms":now+30_000_i64,
+        "heartbeat_at_ms":now,"next_scan_at_ms":now+25_000_i64,
         "last_scan_at_ms":now,
         "last_scan_status":if fresh {"fresh_market_data_ingested"} else {"quote_unavailable_or_engine_rejected"},
         "market_data_fresh":fresh
