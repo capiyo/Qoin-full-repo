@@ -84,6 +84,7 @@ impl OandaBrokerAdapter {
         &self, owner_uid: &str, account_id: &str,
     ) -> Result<OandaSession, ContractError> {
         let (token, base_url) = self.credentials(owner_uid, account_id).await?;
+        let token = Zeroizing::new(token);
         let mapping = self.database.collection::<Document>("broker_accounts").find_one(doc! {
             "owner_uid": owner_uid,
             "broker_id": "oanda",
@@ -100,7 +101,7 @@ impl OandaBrokerAdapter {
             || !account_currency.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err(ContractError::InvalidAccount("OANDA account currency is invalid".into()));
         }
-        Ok(OandaSession { owner_uid: owner_uid.to_owned(), token: Zeroizing::new(token), base_url, account_id: account_id.to_owned(), account_currency })
+        Ok(OandaSession { owner_uid: owner_uid.to_owned(), token, base_url, account_id: account_id.to_owned(), account_currency })
     }
 
     async fn get_json(
