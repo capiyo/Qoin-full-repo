@@ -681,20 +681,33 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                 .ok_or_else(|| ContractError::InvalidAccount(
                     "Binance USD-M linked account could not resolve its owner-scoped adapter".into()
                 ))?;
-            let snapshot = scoped.account_snapshot(owner_uid, &account_id).await?;
-            snapshot.validate()?;
-            if !snapshot.broker_id.eq_ignore_ascii_case("binance_usdm")
-                || snapshot.account_id != account_id
-            {
-                return Err(ContractError::InvalidAccount(
-                    "Binance USD-M account snapshot does not match the linked account".into()
+            // Account discovery is read-only. A view-only API key may enumerate
+            // its markets without being treated as an execution-enabled account.
+            scoped.authorize_market_data(owner_uid, &account_id).await?;
+            let instruments = scoped.discover_instruments(owner_uid, &account_id).await?;
+            if instruments.is_empty() {
+                return Err(ContractError::Unsupported(
+                    "Binance USD-M account returned no discoverable market instruments".into()
                 ));
             }
+            let mapping = database.collection::<mongodb::bson::Document>("broker_accounts")
+                .find_one(mongodb::bson::doc! {
+                    "owner_uid": owner_uid, "broker_id": "binance_usdm",
+                    "account_id": &account_id, "status": { "$in": ["active", "pending_verification"] }
+                }, None).await.map_err(|_| ContractError::Broker(
+                    "Binance USD-M account currency lookup failed".into()
+                ))?.ok_or_else(|| ContractError::InvalidAccount(
+                    "Binance USD-M account mapping is no longer active".into()
+                ))?;
+            let account_currency = mapping.get_str("base_currency")
+                .or_else(|_| mapping.get_str("account_currency"))
+                .or_else(|_| mapping.get_str("currency"))
+                .unwrap_or("USDT").to_owned();
             let account = DiscoveredBrokerAccount {
                 broker_id: "binance_usdm".into(),
                 account_id,
                 display_name: None,
-                account_currency: Some(snapshot.account_currency),
+                account_currency: Some(account_currency),
                 environment,
             };
             account.validate("binance_usdm")?;
