@@ -874,6 +874,31 @@ pub(crate) async fn claim_account_instrument_scanner_child(
     Ok(result.modified_count==1)
 }
 
+/// Revalidate the exact child lease after provider IO and before persisting a
+/// quote into shared engine state. Revocation or lease replacement fails closed.
+pub(crate) async fn account_instrument_child_lease_is_owned(
+    db: &Database,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    instrument: &str,
+    worker_id: &str,
+) -> Result<bool, String> {
+    let owner=owner_uid.trim();
+    let broker=broker_id.trim().to_ascii_lowercase();
+    let account=account_id.trim();
+    let symbol=instrument.trim();
+    let dedupe=format!("account|{owner}|{broker}|{account}|{symbol}|{CONFIG_VERSION}");
+    let now=chrono::Utc::now().timestamp_millis();
+    let owned=db.collection::<Document>("global_market_scanners").find_one(
+        doc!{"dedupe_key":dedupe,"node_type":"account_instrument_scanner",
+            "owner_uid":owner,"broker_id":&broker,"account_id":account,
+            "desired_state":"running","lifecycle":"RUNNING","lease_owner":worker_id,
+            "lease_expires_at_ms":{"$gt":now}},None
+    ).await.map_err(|error|error.to_string())?;
+    Ok(owned.is_some())
+}
+
 /// Persist the result of the account worker's bounded per-instrument quote task.
 pub(crate) async fn record_account_instrument_scan_result(
     db: &Database,
