@@ -197,7 +197,15 @@ impl BrokerAdapter for CTraderBrokerAdapter {
     }
 
     async fn capabilities(&self,_owner_uid:&str,_account_id:&str,_instrument_id:&str)->Result<BrokerCapabilities,ContractError>{
-        Err(ContractError::Unsupported("cTrader execution remains disabled until native order, margin, protection and reconciliation conformance is complete".into()))
+        // cTrader exposes account-scoped instrument discovery, validated
+        // specifications, quotes and open-position inventory. Order execution,
+        // valuation and margin remain explicitly unavailable.
+        Ok(BrokerCapabilities {
+            instrument_discovery: true,
+            instrument_specifications: true,
+            position_inventory: true,
+            ..BrokerCapabilities::default()
+        })
     }
     async fn account_snapshot(&self,_owner_uid:&str,_account_id:&str)->Result<BrokerAccountSnapshot,ContractError>{
         Err(ContractError::Unsupported("cTrader account snapshot and margin normalization are not yet implemented".into()))

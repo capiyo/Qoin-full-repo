@@ -564,7 +564,15 @@ impl BrokerAdapter for IgBrokerAdapter {
     }
 
     async fn capabilities(&self, _owner_uid:&str, _account_id:&str, _instrument_id:&str) -> Result<BrokerCapabilities,ContractError> {
-        Err(ContractError::Unsupported("IG live execution remains disabled until native instrument, margin, protective-order and reconciliation conformance is complete".into()))
+        // IG exposes account-scoped instrument discovery, validated market
+        // specifications and quotes. No execution or valuation capability is
+        // advertised until its native margin/protection/reconciliation contract
+        // has been implemented and certified.
+        Ok(BrokerCapabilities {
+            instrument_discovery: true,
+            instrument_specifications: true,
+            ..BrokerCapabilities::default()
+        })
     }
     async fn account_snapshot(&self, _owner_uid:&str, _account_id:&str) -> Result<BrokerAccountSnapshot,ContractError> {
         Err(ContractError::Unsupported("IG account valuation and margin snapshot normalization is not yet implemented".into()))
