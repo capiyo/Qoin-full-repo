@@ -1024,35 +1024,13 @@ function InstrumentCard({ backtesting = false, item, onOpen, live, onDiscuss, so
   </>;
 }
 const BROKER_DIRECTORY_PREVIEW = [
-  { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"decision_profile_pending", detail:"Historical aggregate-trade ingestion exists and the CryptoSpot feature profile is supported; a verified provider-specific replay adapter is still required.", selectable:false },
-  { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"historical_backtest_proxy_available", detail:"On-demand perpetual-swap trades, funding, mark price and recent open interest; unit-multiplier, quote-settled 1x cash-equivalent simulation only, without dated-future expiry or exchange margin/liquidation.", selectable:true },
-  { id:"binance_coinm", name:"Binance COIN-M", category:"Crypto exchange", status:"inverse_execution_pending", detail:"Historical ingestion exists; inverse-contract settlement and verified contract metadata are still required before backtesting.", selectable:false },
-  { id:"coinbase_advanced_trade", name:"Coinbase Advanced Trade", category:"Crypto exchange", status:"adapter_pending", detail:"Advanced Trade REST/WebSocket; Qoin adapter pending.", selectable:true },
-  { id:"kraken_spot", name:"Kraken Spot", category:"Crypto exchange", status:"adapter_pending", detail:"Spot REST/WebSocket; Qoin adapter pending.", selectable:true },
-  { id:"bybit", name:"Bybit", category:"Crypto exchange", status:"adapter_pending", detail:"V5 REST/WebSocket; Qoin adapter pending.", selectable:true },
-  { id:"okx", name:"OKX", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Qoin adapter pending.", selectable:true },
-  { id:"bitget", name:"Bitget", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Qoin adapter pending.", selectable:true },
-  { id:"gate_io", name:"Gate.io", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Qoin adapter pending.", selectable:true },
-  { id:"kucoin", name:"KuCoin", category:"Crypto exchange", status:"adapter_pending", detail:"REST/WebSocket; Qoin adapter pending.", selectable:true },
-  { id:"deribit", name:"Deribit", category:"Crypto exchange", status:"adapter_pending", detail:"Crypto derivatives API; Qoin adapter pending.", selectable:true },
-  { id:"hyperliquid", name:"Hyperliquid", category:"Crypto exchange", status:"adapter_pending", detail:"Wallet authorization and exchange adapter pending.", selectable:true },
-  { id:"oanda", name:"OANDA", category:"Forex broker", status:"adapter_pending", detail:"v20 REST/streaming; Qoin execution adapter pending.", selectable:true },
-  { id:"ig", name:"IG", category:"Forex broker", status:"adapter_pending", detail:"REST/streaming API; account eligibility and adapter pending.", selectable:true },
-  { id:"fxcm", name:"FXCM", category:"Forex broker", status:"adapter_pending", detail:"Trading API/ForexConnect; account eligibility and adapter pending.", selectable:true },
-  { id:"capital_com", name:"Capital.com", category:"Forex broker", status:"adapter_pending", detail:"REST/WebSocket API; Qoin adapter pending.", selectable:true },
-  { id:"deriv", name:"Deriv", category:"Forex broker", status:"adapter_pending", detail:"OAuth/WebSocket API; account authorization and adapter pending.", selectable:true },
-  { id:"xtb", name:"XTB", category:"Forex broker", status:"adapter_pending", detail:"xAPI availability and account access must be confirmed.", selectable:true },
-  { id:"pepperstone", name:"Pepperstone", category:"Forex broker", status:"adapter_pending", detail:"cTrader Open API route; broker account authorization and Qoin adapter pending.", selectable:true },
-  { id:"ic_markets", name:"IC Markets", category:"Forex broker", status:"adapter_pending", detail:"cTrader Open API route; broker account authorization and Qoin adapter pending.", selectable:true },
-  { id:"forex_com", name:"FOREX.com", category:"Forex broker", status:"adapter_pending", detail:"REST API; regional eligibility and Qoin adapter pending.", selectable:true },
-  { id:"cmc_markets", name:"CMC Markets", category:"Forex broker", status:"adapter_pending", detail:"API access and account eligibility must be confirmed.", selectable:true },
-  { id:"hfm", name:"HFM", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"No account minimum stated for Cent/Premium; payment rail unconfirmed", fundingStatus:"payment_minimum_unconfirmed" },
-  { id:"xm", name:"XM", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"$5 (published estimate)", fundingStatus:"above_kes_200_target" },
-  { id:"exness", name:"Exness", category:"Forex broker", status:"native_order_adapter_available", detail:"Native signed Trader API supports market positions and asynchronous operation reconciliation; live dispatch remains release-gated.", selectable:true, minimumDeposit:"$10 (published estimate)", fundingStatus:"above_kes_200_target" },
-  { id:"fxpesa", name:"FXPesa", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"Around $10 (published estimate)", fundingStatus:"above_kes_200_target" },
-  { id:"fxtm", name:"FXTM", category:"Forex broker", status:"adapter_pending", detail:"Direct trading API adapter is not implemented; account and execution conformance remain unverified.", selectable:true, minimumDeposit:"$30 (published estimate)", fundingStatus:"above_kes_200_target" },
+  { id:"binance_spot", name:"Binance Spot", category:"Crypto exchange", status:"user_credentials_available", detail:"Connect an owner-scoped API key for spot market data. Historical replay adapter and live execution conformance remain separate gates.", selectable:true },
+  { id:"binance_usdm", name:"Binance USD-M", category:"Crypto exchange", status:"user_credentials_available", detail:"Connect an owner-scoped API key for perpetual derivatives. Live dispatch remains separately release-gated.", selectable:true },
+  { id:"exness", name:"Exness", category:"Forex broker", status:"user_credentials_available", detail:"Connect your Trader API credentials. Provider verification, account purpose and live release gates remain independent.", selectable:true },
+  { id:"alpaca", name:"Alpaca", category:"Stock broker", status:"user_credentials_available", detail:"Connect your Alpaca API key and account ID. Paper and live environments are selected explicitly.", selectable:true },
+  { id:"oanda", name:"OANDA", category:"Forex broker", status:"user_credentials_available", detail:"Connect an OANDA personal token for the selected practice or live environment. Read-only access does not grant trading.", selectable:true },
+  { id:"ig", name:"IG", category:"Multi-asset broker", status:"credential_connection_available", detail:"Connect with IG session-v3 credentials. Discovered accounts still require independent verification.", selectable:true },
 ] as const;
-
 export function BrokerCollectionPanel() {
   const [directory,setDirectory]=useState<Array<{id:string;name:string;category:string;status:string;detail:string;selectable:boolean;minimumDeposit?:string;fundingStatus?:string}>>([...BROKER_DIRECTORY_PREVIEW]);
   const [selected,setSelected]=useState<string[]>([]);
@@ -2096,7 +2074,7 @@ export default function App() {
               <strong>{BROKER_DIRECTORY_PREVIEW.find(item => item.id === expandedHeaderBrokerId)?.name || expandedHeaderBrokerId} · Connect</strong>
               <button type="button" className="broker-select" onClick={() => setExpandedHeaderBrokerId(null)}>Close</button>
             </div>
-            {["ig","pepperstone","ic_markets","ctrader"].includes(expandedHeaderBrokerId)
+            {expandedHeaderBrokerId === "ig"
               ? <BrokerOAuthConnect compact initialBrokerId={expandedHeaderBrokerId} onConnected={() => {
                   setExpandedHeaderBrokerId(null);
                   void getQoinBrokerAccounts().then(result => setHeaderBrokerAccounts(result.items)).catch(() => undefined);
