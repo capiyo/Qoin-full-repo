@@ -69,6 +69,15 @@ fn normalize_account_keys(values: &[String]) -> Result<Vec<String>, StatusCode> 
     Ok(output)
 }
 
+/// Atomic owner-scoped start guard. The unique owner index makes a racing
+/// upsert fail rather than allowing two requests to advance the same live session.
+fn session_start_filter(owner_uid: &str) -> Document {
+    doc! {
+        "owner_uid": owner_uid,
+        "desired_state": { "$ne": "running" }
+    }
+}
+
 pub(crate) fn spawn_status_reconciler(state: AppState) {
     tokio::spawn(async move {
         let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
@@ -249,7 +258,7 @@ pub(crate) async fn start(
     let phase_count = phase_durations.len() as i64;
     let total_duration_minutes = phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>();
     let result = controls.find_one_and_update(
-        doc! { "owner_uid": &uid },
+        session_start_filter(&uid),
         doc! {
             "$set": {
                 "owner_uid": &uid,
@@ -281,10 +290,21 @@ pub(crate) async fn start(
             .upsert(true)
             .return_document(mongodb::options::ReturnDocument::After)
             .build()),
-    ).await.map_err(|error| {
-        tracing::error!(error=%error, owner_uid=%uid, "durable scanner session start failed");
-        StatusCode::SERVICE_UNAVAILABLE
-    })?.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    ).await;
+    let result = match result {
+        Ok(Some(document)) => document,
+        Ok(None) => return Err(StatusCode::CONFLICT),
+        Err(error) => {
+            // A concurrent request may have won the unique owner-scoped upsert.
+            // Report a state conflict rather than falsely acknowledging a second start.
+            let already_running = controls.find_one(
+                doc! { "owner_uid": &uid, "desired_state": "running" }, None,
+            ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.is_some();
+            if already_running { return Err(StatusCode::CONFLICT); }
+            tracing::error!(error=%error, owner_uid=%uid, "durable scanner session start failed");
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
+    };
 
     Ok(Json(serde_json::json!({
         "session": {
@@ -416,6 +436,16 @@ mod tests {
     use super::normalized_unique;
 
     #[test]
+    #[test]
+    fn concurrent_start_filter_excludes_an_already_running_owner_session() {
+        let filter = super::session_start_filter("owner-1");
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-1");
+        assert_eq!(
+            filter.get_document("desired_state").unwrap().get_str("$ne").unwrap(),
+            "running"
+        );
+    }
+
     fn selection_normalization_rejects_empty_duplicate_and_control_values() {
         assert!(normalized_unique(&[], 10, false).is_err());
         assert!(normalized_unique(&["EURUSD".into(), "eurusd".into()], 10, false).is_err());
