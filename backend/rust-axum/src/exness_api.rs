@@ -1584,6 +1584,7 @@ async fn connect_oanda_credentials(
     if accounts.is_empty() {
         return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"OANDA token has no accessible v20 accounts"})));
     }
+    let requested_account_id = payload.account_id.trim().to_owned();
     let fingerprint = hex::encode(Sha256::digest(payload.api_token.as_bytes()));
     let account_type = if environment == "practice" { "demo" } else { "live" };
     let envelope = match mongodb::bson::to_document(&sealed) {
@@ -1595,7 +1596,7 @@ async fn connect_oanda_credentials(
     let mut linked = Vec::new();
     for account in accounts {
         let id = account.get("id").and_then(Value::as_str).unwrap_or_default();
-        if id.is_empty() || id.len() > 128 { continue; }
+        if id != requested_account_id || id.is_empty() || id.len() > 128 { continue; }
         let prior = match state.broker_accounts.find_one(doc!{"broker_id":"oanda","account_id":id},None).await {
             Ok(value) => value,
             Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"OANDA account ownership lookup failed"}))),
@@ -1632,7 +1633,7 @@ async fn connect_oanda_credentials(
         linked.push(serde_json::json!({"account_id":id,"account_name":name,"currency":currency}));
     }
     if linked.is_empty() {
-        return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"error":"OANDA returned no usable account identifiers"})));
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"OANDA token does not grant the explicitly selected account ID"})));
     }
     (StatusCode::OK, Json(serde_json::json!({"connected":true,"broker_id":"oanda","account_id":linked[0]["account_id"],
         "account_name":linked[0]["account_name"],"account_type":account_type,"environment":environment,"accounts":linked,
