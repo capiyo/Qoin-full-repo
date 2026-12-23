@@ -270,7 +270,7 @@ pub static PROVIDERS: &[ProviderDescriptor] = &[
 /// Provider-neutral historical replay entry point. The provider identifier is
 /// removed before deserializing the provider-specific request, so adapters retain
 /// their existing strict request contracts and validation.
-pub async fn run_backtest(
+pub(crate) async fn run_backtest(
     axum::extract::State(state): axum::extract::State<crate::models::AppState>,
     headers: axum::http::HeaderMap,
     axum::Json(mut input): axum::Json<serde_json::Value>,
