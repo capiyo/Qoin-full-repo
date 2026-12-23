@@ -185,3 +185,9 @@ The following changes are prepared for one direct-to-`master` integration commit
 
 - `de9a5ebb9b7e5434d31ef4fdf561f67c889ce4ed` — normalized the owner UID at the durable market-data selection boundary before building owner/broker/account identities. Empty, oversized, and control-character-containing owner IDs are rejected. Added regression coverage for whitespace-normalized owner IDs, broker/account normalization, and newline-bearing owner-ID rejection. The normalized identity is then used by the existing account-scoped catalogue/quote worker, which revalidates broker-account eligibility and provider market-data authorization before provider I/O and sends accepted quotes to canonical engine ingestion.
 - **Status: IMPLEMENTED — NOT VERIFIED.** Exact-commit GitHub Actions results are pending; provider-by-provider live adapter evidence remains separate.
+
+
+## Provider-native public trade parsing and regression coverage — 2026-12-23
+
+- `342027b9f738bc5552d80e487cd1d99e8a45218c` — extracted the Binance Spot/USD-M/COIN-M trade payload validation into a deterministic parser used by the live global scanner before canonical event submission. It validates provider eligibility, trade identity, price/size, side, timestamp bounds and maximum event age; malformed, stale, future-dated and credentialed-provider payloads are rejected. Added regression tests for valid buyer/maker side mapping and all rejection cases. This remains sandbox-free parsing coverage: no real provider order or account operation is performed.
+- **Status: IMPLEMENTED — NOT VERIFIED.** Awaiting exact-commit GitHub Actions results.
