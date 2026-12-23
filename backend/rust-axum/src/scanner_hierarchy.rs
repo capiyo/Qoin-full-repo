@@ -686,6 +686,136 @@ async fn run_child_workers(db:Database,state:crate::AppState) {
 }
 
 
+/// Materialize owner/account-scoped children for every instrument returned by a
+/// broker account that the user explicitly selected for market_data. These children
+/// are processed by the existing bounded account quote worker, never by the public
+/// feed worker and never with another user's credentials.
+pub(crate) async fn reconcile_account_instrument_children(
+    db: &Database,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    instruments: &[String],
+) -> Result<usize, String> {
+    if owner_uid.trim().is_empty() || broker_id.trim().is_empty() || account_id.trim().is_empty() {
+        return Err("account scanner identity is incomplete".to_owned());
+    }
+    ensure_indexes(db).await.map_err(|error|error.to_string())?;
+    let owner=owner_uid.trim();
+    let broker=broker_id.trim().to_ascii_lowercase();
+    let account=account_id.trim();
+    let now=chrono::Utc::now().timestamp_millis();
+    let manager_dedupe=format!("account|{owner}|{broker}|{account}|{CONFIG_VERSION}");
+    let manager_id=format!("account-manager-{}",hex::encode(sha2::Sha256::digest(manager_dedupe.as_bytes())));
+    let scanners=db.collection::<Document>("global_market_scanners");
+    scanners.update_one(doc!{"scanner_id":ROOT_ID},doc!{"$setOnInsert":{
+        "scanner_id":ROOT_ID,"parent_scanner_id":mongodb::bson::Bson::Null,
+        "node_type":"global_supervisor","market_category":"all","lifecycle":"RUNNING",
+        "desired_state":"running","created_at_ms":now,"config_version":CONFIG_VERSION
+    }},UpdateOptions::builder().upsert(true).build()).await.map_err(|error|error.to_string())?;
+    scanners.update_one(doc!{"scanner_id":&manager_id},doc!{
+        "$set":{"lifecycle":"RUNNING","desired_state":"running","last_reconciled_at_ms":now},
+        "$setOnInsert":{
+            "scanner_id":&manager_id,"dedupe_key":&manager_dedupe,
+            "parent_scanner_id":ROOT_ID,"node_type":"account_market_manager",
+            "market_category":"account","owner_uid":owner,"provider_id":&broker,
+            "broker_id":&broker,"account_id":account,"created_at_ms":now,
+            "config_version":CONFIG_VERSION
+        }
+    },UpdateOptions::builder().upsert(true).build()).await.map_err(|error|error.to_string())?;
+
+    let mut normalized=Vec::new();
+    let mut unique=std::collections::HashSet::new();
+    for instrument in instruments {
+        let symbol=instrument.trim();
+        if symbol.is_empty() || symbol.len()>128 || symbol.chars().any(char::is_control)
+            || !unique.insert(symbol.to_ascii_uppercase()) { continue; }
+        normalized.push(symbol.to_owned());
+    }
+    let mut created=0usize;
+    for symbol in &normalized {
+        let dedupe=format!("account|{owner}|{broker}|{account}|{symbol}|{CONFIG_VERSION}");
+        let child_id=format!("account-child-{}",hex::encode(sha2::Sha256::digest(dedupe.as_bytes())));
+        let result=scanners.update_one(doc!{"dedupe_key":&dedupe},doc!{
+            "$set":{
+                "parent_scanner_id":&manager_id,"owner_uid":owner,"provider_id":&broker,
+                "broker_id":&broker,"account_id":account,"native_symbol":symbol,
+                "desired_state":"running","catalogue_seen_at_ms":now
+            },
+            "$setOnInsert":{
+                "scanner_id":&child_id,"dedupe_key":&dedupe,
+                "node_type":"account_instrument_scanner","market_category":"account",
+                "instrument_id":format!("{broker}:{symbol}"),"lifecycle":"QUEUED",
+                "worker_assignment":mongodb::bson::Bson::Null,
+                "lease_owner":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
+                "heartbeat_at_ms":0_i64,"generation":0_i64,"scan_count":0_i64,
+                "failure_count":0_i64,"created_at_ms":now,"config_version":CONFIG_VERSION
+            }
+        },UpdateOptions::builder().upsert(true).build()).await.map_err(|error|error.to_string())?;
+        if result.upserted_id.is_some(){created+=1;}
+        scanners.update_one(doc!{"dedupe_key":&dedupe,"node_type":"account_instrument_scanner",
+            "lifecycle":{"$in":REACTIVATABLE_CHILD_LIFECYCLES.to_vec()}},
+            doc!{"$set":{"lifecycle":"QUEUED","desired_state":"running","next_scan_at_ms":now,
+                "lease_owner":mongodb::bson::Bson::Null,"worker_assignment":mongodb::bson::Bson::Null,
+                "lease_expires_at_ms":0_i64,"stopped_reason":mongodb::bson::Bson::Null}},None)
+            .await.map_err(|error|error.to_string())?;
+    }
+
+    let stale_filter=if normalized.is_empty() {
+        doc!{"parent_scanner_id":&manager_id,"node_type":"account_instrument_scanner","desired_state":"running"}
+    } else {
+        doc!{"parent_scanner_id":&manager_id,"node_type":"account_instrument_scanner",
+            "desired_state":"running","native_symbol":{"$nin":normalized.clone()}}
+    };
+    scanners.update_many(stale_filter,doc!{"$set":{
+        "desired_state":"stopped","lifecycle":"STOPPED",
+        "stopped_reason":"instrument_not_in_current_account_catalogue",
+        "lease_owner":mongodb::bson::Bson::Null,"worker_assignment":mongodb::bson::Bson::Null,
+        "lease_expires_at_ms":0_i64
+    }},None).await.map_err(|error|error.to_string())?;
+    Ok(created)
+}
+
+/// Persist the result of the account worker's bounded per-instrument quote task.
+pub(crate) async fn record_account_instrument_scan_result(
+    db: &Database,
+    owner_uid: &str,
+    broker_id: &str,
+    account_id: &str,
+    instrument: &str,
+    fresh: bool,
+) -> Result<(), String> {
+    let owner=owner_uid.trim();
+    let broker=broker_id.trim().to_ascii_lowercase();
+    let account=account_id.trim();
+    let symbol=instrument.trim();
+    let dedupe=format!("account|{owner}|{broker}|{account}|{symbol}|{CONFIG_VERSION}");
+    let now=chrono::Utc::now().timestamp_millis();
+    let mut fields=doc!{
+        "last_scan_at_ms":now,
+        "last_scan_status":if fresh {"fresh_market_data_ingested"} else {"quote_unavailable_or_engine_rejected"},
+        "market_data_fresh":fresh
+    };
+    if fresh {
+        fields.insert("last_successful_scan_ms",now);
+        fields.insert("last_event_ts_ms",now);
+    }
+    let mut update=doc!{"$set":fields,"$inc":{"scan_count":1_i64}};
+    if !fresh {
+        update.get_document_mut("$inc").map_err(|error|error.to_string())?
+            .insert("failure_count",1_i64);
+    }
+    let result=db.collection::<Document>("global_market_scanners").update_one(
+        doc!{"dedupe_key":dedupe,"node_type":"account_instrument_scanner",
+            "owner_uid":owner,"broker_id":&broker,"account_id":account,"desired_state":"running"},
+        update,None
+    ).await.map_err(|error|error.to_string())?;
+    if result.matched_count==0 {
+        return Err("account scanner child disappeared or was revoked before result persistence".to_owned());
+    }
+    Ok(())
+}
+
 async fn scanner_count(db:&Database, filter:Document)->u64 {
     db.collection::<Document>("global_market_scanners").count_documents(filter,None).await.unwrap_or(0)
 }
