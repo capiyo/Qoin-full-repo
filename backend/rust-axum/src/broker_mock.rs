@@ -297,11 +297,12 @@ mod tests {
         let configured = unconfigured.configured_brokers().expect("unconfigured registry");
         assert!(configured.is_empty());
         assert!(!configured.iter().any(|broker| matches!(broker.as_str(), "binance_usdm" | "exness" | "alpaca")));
-        // Provider descriptors and adapters may be live-ready, but an unconfigured
-        // registry never acquires credentials or registers providers implicitly.
-        assert!(crate::providers::descriptor("binance_usdm").is_some_and(|provider| provider.live_ready));
-        assert!(crate::providers::descriptor("exness").is_some_and(|provider| provider.live_ready));
-        assert!(crate::providers::descriptor("alpaca").is_some_and(|provider| provider.live_ready));
+        // Static descriptors and concrete adapters never certify live execution
+        // conformance. An unconfigured registry remains empty and every provider
+        // remains blocked until owner-scoped conformance evidence is persisted.
+        assert!(crate::providers::descriptor("binance_usdm").is_some_and(|provider| !provider.live_ready));
+        assert!(crate::providers::descriptor("exness").is_some_and(|provider| !provider.live_ready));
+        assert!(crate::providers::descriptor("alpaca").is_some_and(|provider| !provider.live_ready));
     }
 
     #[tokio::test]
