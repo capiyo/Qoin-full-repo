@@ -35,7 +35,7 @@ export default function BrokerCredentialConnect({ onConnected, compact = false, 
   const [financialMethods, setFinancialMethods] = useState<Record<string, { funding?: QoinBrokerFinancialMethodsResponse; withdrawals?: QoinBrokerFinancialMethodsResponse; error?: string }>>({});
   const [brokerAccounts, setBrokerAccounts] = useState<QoinBrokerAccount[]>([]);
   const [purposeSelections, setPurposeSelections] = useState<Record<QoinBrokerAccountPurpose, string[]>>({
-    live_trading: [], backtest_data: [], funding: [], withdrawal: [],
+    live_trading: [], backtest_data: [], market_data: [], portfolio_reporting: [], funding: [], withdrawal: [],
   });
 
   useEffect(() => {
