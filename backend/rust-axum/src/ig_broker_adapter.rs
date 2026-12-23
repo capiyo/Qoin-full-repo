@@ -390,6 +390,49 @@ impl BrokerAdapter for IgBrokerAdapter {
         Ok(())
     }
 
+    async fn authorize_market_data_account(
+        &self, owner_uid: &str, account_id: &str,
+        _environment: &crate::broker_env::BrokerEnvironment,
+        database: &mongodb::Database,
+    ) -> Result<(), ContractError> {
+        if owner_uid.trim().is_empty() || account_id.trim().is_empty() {
+            return Err(ContractError::InvalidAccount("verified owner and IG account are required".into()));
+        }
+        let linked = database.collection::<mongodb::bson::Document>("broker_accounts")
+            .find_one(doc! {
+                "owner_uid": owner_uid, "broker_id": "ig", "account_id": account_id,
+                "status": "active", "account_verified": true,
+                "provider_account_healthy": true, "oauth_authorized": true
+            }, None).await.map_err(|_| ContractError::Broker("IG market-data owner/account mapping lookup failed".into()))?;
+        if linked.is_none() {
+            return Err(ContractError::InvalidAccount("IG account is not linked, verified and healthy for this Qoin owner".into()));
+        }
+        // Read-only account authorization intentionally does not require dealingEnabled.
+        let token = self.oauth_access_token(owner_uid, &self.database, &self.http_client).await?;
+        let (api_key, base) = crate::broker_oauth::ig_session_api_context(&self.database, owner_uid)
+            .await.map_err(|_| ContractError::InvalidAccount("IG session requires reconnection".into()))?;
+        let response = self.http_client.get(format!("{}/accounts", base.trim_end_matches('/')))
+            .header("X-IG-API-KEY", api_key)
+            .header("Authorization", format!("Bearer {}", token))
+            .header("Version", "1")
+            .header("Accept", "application/json; charset=UTF-8")
+            .send().await.map_err(|_| ContractError::Broker("IG market-data account authorization request failed".into()))?;
+        if !response.status().is_success() {
+            return Err(ContractError::InvalidAccount("IG rejected the current market-data session".into()));
+        }
+        let payload: serde_json::Value = response.json().await
+            .map_err(|_| ContractError::Broker("IG returned malformed market-data account data".into()))?;
+        let accounts = payload.get("accounts").and_then(serde_json::Value::as_array)
+            .ok_or_else(|| ContractError::Broker("IG account response omitted accounts".into()))?;
+        if accounts.iter().any(|account|
+            account.get("accountId").and_then(serde_json::Value::as_str) == Some(account_id)
+        ) {
+            Ok(())
+        } else {
+            Err(ContractError::InvalidAccount("IG account is not visible to this owner's OAuth grant".into()))
+        }
+    }
+
     async fn discover_instruments(&self, owner_uid: &str, account_id: &str)
         -> Result<Vec<String>, ContractError> {
         let categories = self.get_for_account(owner_uid, account_id, "/categories", "1", &[]).await?;
