@@ -91,6 +91,7 @@ fn ctrader_verified_capabilities() -> BrokerCapabilities {
         position_inventory: true,
         position_reconciliation: true,
         order_reconciliation: true,
+        cancel_orders: true,
         ..BrokerCapabilities::default()
     }
 }
@@ -607,8 +608,29 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             serde_json::json!({"ctidTraderAccountId":account_numeric,"orderId":order_id}),2182,None).await?;
         ctrader_order_receipt(&response,account_id,order_id)
     }
-    async fn cancel_order(&self,_owner_uid:&str,_account_id:&str,_broker_order_id:&str)->Result<BrokerOrderReceipt,ContractError>{
-        Err(ContractError::Unsupported("cTrader order cancellation is not yet implemented".into()))
+    async fn cancel_order(&self,owner_uid:&str,account_id:&str,broker_order_id:&str)->Result<BrokerOrderReceipt,ContractError>{
+        let order_id=broker_order_id.parse::<i64>()
+            .ok().filter(|value|*value>0)
+            .ok_or_else(||ContractError::InvalidOrder("cTrader broker order ID must be a positive integer".into()))?;
+        let current=self.order_status(owner_uid,account_id,broker_order_id).await?;
+        match current.status.as_str(){
+            "cancelled"=>return Ok(current),
+            "accepted"=>{},
+            "filled"=>return Err(ContractError::ExistingOrder("cTrader order is already filled and cannot be cancelled".into())),
+            "rejected"|"expired"=>return Err(ContractError::ExistingOrder(format!("cTrader order is already {}",current.status))),
+            _=>return Err(ContractError::Broker("cTrader order has an unsupported state for cancellation".into())),
+        }
+        let account_numeric=account_id.parse::<u64>()
+            .map_err(|_|ContractError::InvalidAccount("cTrader account ID must be numeric".into()))?;
+        let response=crate::broker_oauth::ctrader_trade_request(
+            &self.database,&self.http_client,owner_uid,account_id,2108,
+            serde_json::json!({"ctidTraderAccountId":account_numeric,"orderId":order_id}),2126,
+        ).await.map_err(|_|ContractError::Broker("cTrader order cancellation request failed or returned an ambiguous execution result; reconcile order status before retrying".into()))?;
+        let receipt=ctrader_order_receipt(&response,account_id,order_id)?;
+        if receipt.status!="cancelled"{
+            return Err(ContractError::Broker("cTrader cancellation response did not confirm a cancelled order; reconcile broker status".into()));
+        }
+        Ok(receipt)
     }
 }
 
@@ -644,10 +666,10 @@ mod account_stream_tests {
         assert!(capabilities.position_inventory);
         assert!(capabilities.position_reconciliation);
         assert!(capabilities.order_reconciliation);
+        assert!(capabilities.cancel_orders);
         assert!(!capabilities.account_snapshots);
         assert!(!capabilities.market_orders);
         assert!(!capabilities.native_protective_orders);
-        assert!(!capabilities.cancel_orders);
         assert!(!capabilities.market_orders);
         assert!(!capabilities.live_entry_conformance_gaps(true).is_empty());
     }
