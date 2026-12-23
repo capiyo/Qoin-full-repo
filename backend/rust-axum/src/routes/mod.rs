@@ -319,6 +319,19 @@ mod selected_market_data_account_tests {
             ("owner-a".to_owned(), "ig".to_owned(), "acct-1".to_owned()),
             ("owner-a".to_owned(), "ctrader".to_owned(), "acct-2".to_owned()),
         ]);
+        let padded_owner = doc! {
+            "owner_uid":"  owner-a  ","purpose":"market_data","configured":true,
+            "accounts":[{"broker_id":" IG ","account_id":" acct-3 "}]
+        };
+        assert_eq!(
+            selected_market_data_account_refs(&padded_owner),
+            vec![("owner-a".to_owned(), "ig".to_owned(), "acct-3".to_owned())]
+        );
+        let invalid_owner = doc! {
+            "owner_uid":"owner-a\\nattacker","purpose":"market_data","configured":true,
+            "accounts":[{"broker_id":"ig","account_id":"acct-4"}]
+        };
+        assert!(selected_market_data_account_refs(&invalid_owner).is_empty());
         let funding = doc! {
             "owner_uid":"owner-a","purpose":"funding","configured":true,
             "accounts":[{"broker_id":"ig","account_id":"acct-1"}]
@@ -652,7 +665,9 @@ fn selected_market_data_account_refs(
         return Vec::new();
     }
     let Some(owner_uid) = selection.get_str("owner_uid").ok()
-        .filter(|value| !value.trim().is_empty() && value.len() <= 256) else {
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= 256
+            && !value.chars().any(char::is_control)) else {
         return Vec::new();
     };
     let Some(accounts) = selection.get_array("accounts").ok() else {
