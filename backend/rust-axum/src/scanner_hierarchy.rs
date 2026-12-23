@@ -306,11 +306,26 @@ fn latest_stream_observation(
     stream_observation_from_snapshot(venue,symbol,snapshot)
 }
 
+fn global_public_provider_ids(
+    selected: &std::collections::HashSet<String>,
+) -> std::collections::HashSet<String> {
+    let mut providers=selected.iter()
+        .filter(|provider|global_scanner_uses_public_feed(provider))
+        .cloned().collect::<std::collections::HashSet<_>>();
+    // Binance Options is a public market-data venue under the same connected
+    // Binance relationship; it is not a separate credential/account selector.
+    if selected.iter().any(|provider|matches!(provider.as_str(),
+        "binance_spot"|"binance_usdm"|"binance_coinm")) {
+        providers.insert("binance_options".to_owned());
+    }
+    providers
+}
+
 async fn active_global_public_provider_ids(
     db: &Database,
 ) -> mongodb::error::Result<std::collections::HashSet<String>> {
     let selected = crate::scanner_catalogue::active_broker_ids(db).await?;
-    Ok(selected.into_iter().filter(|provider| global_scanner_uses_public_feed(provider)).collect())
+    Ok(global_public_provider_ids(&selected))
 }
 
 fn parse_binance_public_trade(
@@ -952,6 +967,16 @@ mod tests {
             assert!(!global_scanner_uses_public_feed(provider), "{provider} must use owner-scoped credentials");
         }
     }
+    #[test]
+    fn options_children_follow_an_explicitly_selected_binance_market_data_account() {
+        let selected=std::collections::HashSet::from(["binance_usdm".to_owned()]);
+        let providers=global_public_provider_ids(&selected);
+        assert!(providers.contains("binance_usdm"));
+        assert!(providers.contains("binance_options"));
+        let no_binance=global_public_provider_ids(&std::collections::HashSet::from(["alpaca".to_owned()]));
+        assert!(no_binance.is_empty());
+    }
+
     #[test]
     fn public_trade_adapter_rejects_stale_future_and_malformed_provider_data() {
         let now = 1_000_000_i64;
