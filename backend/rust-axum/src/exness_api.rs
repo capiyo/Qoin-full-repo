@@ -1965,10 +1965,10 @@ pub(crate) async fn connect_exness_credentials(
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await.is_err(){
         return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"encrypted broker credentials could not be saved"})));
     }
-    let prior_mapping=match state.broker_accounts.find_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},None).await {
+    let prior_mapping=match state.broker_accounts.find_one(doc!{"broker_id":"exness","account_id":&account_id},None).await {
         Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Exness account ownership lookup failed"}))),
     };
-    if prior_mapping.as_ref().is_some_and(|record|record.get_str("owner_uid").ok().is_some_and(|uid|uid!=owner_uid)) {
+    if prior_mapping.as_ref().is_some_and(|record|record.get_str("owner_uid").ok()!=Some(owner_uid.as_str())) {
         let _=connections.update_one(doc!{"owner_uid":&owner_uid,"broker_id":"exness","account_id":&account_id},
             doc!{"$set":{"status":"revoked","updated_at":mongodb::bson::DateTime::now()}},None).await;
         return(StatusCode::CONFLICT,Json(serde_json::json!({"error":"this Exness account is already linked to a different Qoin user"})));
