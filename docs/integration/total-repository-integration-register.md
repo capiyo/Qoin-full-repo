@@ -1,6 +1,6 @@
 # Qoin total repository integration register
 
-**Baseline date:** 2026-12-23\n**Latest inspected master before this update:** `a1ac2f1789e1198a63161cab635b05c62364d1fe`  
+**Baseline date:** 2026-12-23\n**Latest inspected master before this update:** `922f123547bee586ea98ced002d78c0c0aab09fd`  
 **Working branch:** `master`  
 **Repository:** `capiyo/Qoin-full-repo`  
 **Register status:** Initial baseline; not a completion certification.
@@ -117,3 +117,34 @@ The workflow for `0b404f13` exposed concrete failures; these are being corrected
 The first implementation increment has addressed known Rust and frontend compile blockers from the previous CI evidence. New workflows have been triggered for the latest commits. Their results must be inspected before any build-fix claim is upgraded to verified.
 
 The largest remaining integration work is canonical provider ingestion across all supported instruments, scanner-to-adaptive causal processing, live/backtest parity, broker-native execution conformance, multi-account dispatch/reconciliation, and complete financial settlement/accounting recovery.
+
+
+## CI-driven regression remediation — 2026-12-23
+
+The first fully inspected multi-workflow result for commit `60d82448a96f5f4b69f5ba10662d0e442cb2da86` was not green:
+
+- `Qoin live workspace checks`: Rust Clippy failed; Rust tests were skipped after lint failure.
+- `Qoin Rust workspace`: Clippy failed; tests were skipped.
+- `Qoin engine checks` and `Broker integration verification`: 711 passed, 19 failed, 6 ignored.
+- `Qoin production smoke verification`: web returned HTTP 200 and the configured API eventually returned HTTP 200, but production reported `live_execution_approved=true` and market-event ingestion was not ready because `QOIN_LEDGER_MAINTENANCE_TOKEN` was not configured.
+- Retired-reference, vector-engine quality, Axum/Drogon MongoDB integration, container build and React Native checks passed on that SHA.
+
+The failing test and lint evidence drove these direct-to-`master` corrections:
+
+- `51584231` — reject raw control characters before trimming trading-session selections.
+- `72241f1b` — use floating-point tolerance for realized-return regression evidence.
+- `1dfa5442` — compare adaptive queue snapshots safely when a deliberately corrupt NaN sample is present.
+- `931fa874` — fail closed when an adapter advertises no adaptive variables; update dynamic feature-dimension and Crypto Spot profile expectations.
+- `d1cf3c5b` — align the Binance USD-M credential test with valid read-only market-data permission.
+- `bfb08a0b` — remove retired Pepperstone and IC Markets bridge aliases from the provider catalogue.
+- `f07379ee` — seed an owner-scoped testnet account mapping in Binance USD-M HTTP adapter tests; production owner checks remain enforced.
+- `ebebfd56` — point production smoke verification at the canonical `https://qoin.co.ke` web domain.
+- `f189ddde` — mark the adaptive evidence-readiness regression as an executable test.
+- `368762ee`, `6b448bc9`, `22498f51`, `2dd8fc51`, `49dc513a`, `a42a778b` — resolve reported Rust Clippy findings through a named capability type, boolean simplification, declarative test configuration, assertion cleanup, catalogue-record grouping and inclusive horizon validation.
+- `232044c1` — correct mock-registry assertions so static descriptors do not claim live conformance readiness.
+- `6c35b57e` — make live execution release approval fail closed when deployment variables are absent; the production environment still requires explicit review of its configured values.
+- `922f1235` — correct the adaptive backtest warm-up assertion so the first decision may report one observation while later decisions must report cumulative observations despite a one-window compatibility ring.
+
+**Verification state:** these remediation commits are implemented but not yet verified by a completed CI run on the latest inspected master SHA. The production smoke run also identified an external deployment configuration blocker: the Render environment must keep the live release gate disabled until the product is approved, and must provide the required ledger maintenance token before market-event ingestion can be declared ready. No live order or money movement was performed.
+
+The full repository remains **PARTIAL**. Provider execution conformance, scanner ingestion coverage, adaptive live/backtest parity, persistent live-session recovery, financial settlement reconciliation, and cross-client integration are not certified complete.
