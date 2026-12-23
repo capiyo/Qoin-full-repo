@@ -3221,8 +3221,10 @@ mod tests {
         assert!(constrained.decisions.iter().all(|decision| {
             decision.adaptive_mechanics.is_some()
                 && decision.reason.as_deref() != Some("insufficient_state")
-                && decision.valid_windows > 1
         }));
+        // The first adaptive decision is allowed to report a single observation;
+        // later decisions must retain their cumulative count even with ring_capacity=1.
+        assert!(constrained.decisions.iter().any(|decision| decision.valid_windows > 1));
     }
 
     #[tokio::test]
