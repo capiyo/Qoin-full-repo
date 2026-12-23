@@ -629,7 +629,11 @@ pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Re
     if active.contains("binance_coinm") {
         results.push(("binance_coinm".to_owned(), discover_one(db, "binance_coinm", &client).await));
     }
-    if active.contains("binance_options") {
+    // Options are a public Binance market-data venue, not a separate
+    // credential selector. Discover them whenever the user has selected any
+    // Binance market-data account; the hierarchy still uses the same public feed.
+    if active.iter().any(|provider|matches!(provider.as_str(),
+        "binance_spot"|"binance_usdm"|"binance_coinm"|"binance_options")) {
         results.push(("binance_options".to_owned(), discover_binance_options(db, &client).await));
     }
     results
