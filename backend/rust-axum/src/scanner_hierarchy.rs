@@ -77,7 +77,7 @@ async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
 async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)> {
     let scanners = db.collection::<Document>("global_market_scanners");
     let now = chrono::Utc::now().timestamp_millis();
-    let active_brokers = crate::scanner_catalogue::active_broker_ids(db).await?;
+    let active_brokers = active_global_public_provider_ids(db).await?;
     // Stop provider scanners when their last eligible Qoin account is disconnected.
     let inactive_filter = if active_brokers.is_empty() {
         doc! { "node_type":"instrument_scanner", "desired_state":"running" }
@@ -242,6 +242,13 @@ fn global_scanner_uses_public_feed(provider: &str) -> bool {
     matches!(provider, "binance_spot" | "binance_usdm" | "binance_coinm")
 }
 
+async fn active_global_public_provider_ids(
+    db: &Database,
+) -> mongodb::error::Result<std::collections::HashSet<String>> {
+    let selected = crate::scanner_catalogue::active_broker_ids(db).await?;
+    Ok(selected.into_iter().filter(|provider| global_scanner_uses_public_feed(provider)).collect())
+}
+
 fn parse_binance_public_trade(
     provider: &str,
     venue: &str,
@@ -296,7 +303,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     let provider=child.get_str("provider_id").unwrap_or_default();
     let symbol=child.get_str("native_symbol").unwrap_or_default();
     let valid_symbol=symbol.bytes().all(|byte|byte.is_ascii_alphanumeric()
-        || byte==b'_' || byte==b'-' || (provider=="alpaca" && byte==b'.'));
+        || byte==b'_' || byte==b'-');
     if symbol.is_empty() || !valid_symbol { return Ok(None); }
     if !global_scanner_uses_public_feed(provider) {
         return Ok(None);
@@ -443,7 +450,7 @@ async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner
     let now=chrono::Utc::now().timestamp_millis();
     if id.is_empty() || venue.is_empty() || symbol.is_empty() { return Ok(false); }
     let provider = child.get_str("provider_id").unwrap_or_default().to_ascii_lowercase();
-    let active_brokers = crate::scanner_catalogue::active_broker_ids(db).await?;
+    let active_brokers = active_global_public_provider_ids(db).await?;
     if provider.is_empty() || !active_brokers.contains(&provider) {
         // A broker can be disconnected after a worker claims its child. Fence
         // that generation and stop it before any provider request is issued.
@@ -524,7 +531,7 @@ async fn child_worker(db:Database,state:crate::AppState,owner:String) {
         // every 750ms claim cycle. Each worker refreshes its allow-list every
         // five seconds; scan_child independently revalidates before provider IO.
         if now.saturating_sub(broker_inventory_refreshed_at_ms) >= 5_000 {
-            match crate::scanner_catalogue::active_broker_ids(&db).await {
+            match active_global_public_provider_ids(&db).await {
                 Ok(ids) => {
                     active_provider_ids = ids.into_iter().collect();
                     broker_inventory_refreshed_at_ms = now;

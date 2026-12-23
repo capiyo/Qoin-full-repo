@@ -4,7 +4,7 @@
 use mongodb::{bson::{doc, Document}, Database};
 use serde::Deserialize;
 use rust_decimal::Decimal;
-use std::{collections::HashMap, str::FromStr, sync::{Arc, OnceLock}, time::Duration};
+use std::{collections::{HashMap, HashSet}, str::FromStr, sync::{Arc, OnceLock}, time::Duration};
 use tokio::sync::{Mutex, Semaphore};
 
 #[derive(Debug, Deserialize)]
@@ -409,31 +409,6 @@ async fn discover_one(db: &Database, provider: &'static str, client: &reqwest::C
 }
 
 
-#[derive(Debug, Deserialize)]
-struct AlpacaAsset {
-    id: String,
-    symbol: String,
-    name: String,
-    status: String,
-    class: String,
-    exchange: Option<String>,
-    tradable: Option<bool>,
-    fractionable: Option<bool>,
-    #[serde(default)] min_trade_increment: Option<String>,
-    #[serde(default)] price_increment: Option<String>,
-}
-#[derive(Debug, Deserialize)]
-struct OandaInstrument {
-    name: String,
-    #[serde(rename = "type")]
-    instrument_type: String,
-    display_name: Option<String>,
-    pip_location: Option<i32>,
-    trade_units_precision: Option<i32>,
-}
-#[derive(Debug, Deserialize)]
-struct OandaCatalogue { instruments: Vec<OandaInstrument> }
-
 async fn persist_canonical_instrument(
     db:&Database, provider:&str, source:&str, name:&str,
     definition:crate::market_instrument::InstrumentDefinition, now:i64, extra:Document,
@@ -559,134 +534,61 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
     Ok(count)
 }
 
-/// Alpaca's authenticated Assets catalogue. Only tradable US-equity assets are
-/// counted; a missing key pair is reported as unavailable, never as zero coverage.
-async fn discover_alpaca_stocks(db:&Database, client:&reqwest::Client)->Result<usize,String>{
-    let key=std::env::var("ALPACA_API_KEY").map_err(|_|"ALPACA_API_KEY is not configured".to_owned())?;
-    let secret=std::env::var("ALPACA_API_SECRET").map_err(|_|"ALPACA_API_SECRET is not configured".to_owned())?;
-    let base=std::env::var("ALPACA_TRADING_BASE_URL").unwrap_or_else(|_|"https://api.alpaca.markets".to_owned());
-    let url=format!("{}/v2/assets?status=active&asset_class=us_equity",base.trim_end_matches('/'));
-    let gate_owner=acquire_shared_provider_gate(db,"alpaca_stocks",5_000).await?;
-    let assets_result=async {
-        let response=client.get(&url).header("APCA-API-KEY-ID",key).header("APCA-API-SECRET-KEY",secret)
-            .timeout(Duration::from_secs(20)).send().await.map_err(|e|e.to_string())?;
-        if !response.status().is_success(){return Err(format!("Alpaca HTTP {}",response.status()));}
-        response.json::<Vec<AlpacaAsset>>().await.map_err(|e|e.to_string())
-    }.await;
-    finish_shared_provider_gate(db,"alpaca_stocks",&gate_owner,assets_result.as_ref().map(|_|()).map_err(|e|e.clone())).await;
-    let assets=assets_result?;
-    if assets.is_empty(){return Err("Alpaca catalogue returned zero assets; refusing destructive reconciliation".to_owned());}
-    let now=chrono::Utc::now().timestamp_millis(); let source="alpaca_assets_v2"; let mut count=0;
-    for asset in assets.into_iter().filter(|a|a.status=="active" && a.tradable.unwrap_or(false) && a.class=="us_equity"){
-        if asset.symbol.is_empty(){continue;}
-        let venue=asset.exchange.clone().unwrap_or_else(||"alpaca".to_owned());
-        let id=format!("alpaca:{}",asset.id);
-        let extra=doc!{"provider_asset_id":asset.id,"exchange":&venue,
-            "fractionable":asset.fractionable.unwrap_or(false),"catalogue_status":"TRADING"};
-        let tick=decimal_increment(asset.price_increment.as_deref());
-        let step=decimal_increment(asset.min_trade_increment.as_deref());
-        if let (Some(tick_size),Some(quantity_step))=(tick,step) {
-            let definition=crate::market_instrument::InstrumentDefinition {
-                instrument_id:id.clone(),market_class:crate::market_instrument::MarketClass::Equity,
-                venue_id:"alpaca".to_owned(),native_symbol:asset.symbol.clone(),
-                underlying_instrument_id:None,base_currency:None,quote_currency:"USD".to_owned(),
-                settlement_currency:"USD".to_owned(),contract_multiplier:Decimal::ONE,
-                tick_size,quantity_step,expiry_ts_ms:None,strike_price:None,option_right:None,
-                settlement_type:None,exercise_style:None,margin_currency:None,inverse:false,
-                contract_value:None,funding_interval_ms:None,last_trade_ts_ms:None,delivery_ts_ms:None,
-            };
-            persist_canonical_instrument(db,"alpaca",source,&asset.name,definition,now,extra).await?;
-        } else {
-            let mut metadata=extra;
-            metadata.insert("adaptive_mechanics_status","awaiting_provider_price_and_quantity_increments");
-            persist_provider_instrument(db, ProviderInstrumentRecord {
-                provider: "alpaca", source, instrument: &id, symbol: &asset.symbol,
-                name: &asset.name, market_class: "equity", venue: "alpaca", now, extra: metadata,
-            }).await?;
-        }
-        count+=1;
-    }
-    reconcile_provider_generation(db,"alpaca",source,now,count).await?;
-    Ok(count)
-}
-
-/// OANDA's account-scoped instrument catalogue. The account is used only to
-/// enumerate public pricing instruments; no trading operation is invoked.
-async fn discover_oanda_forex(db:&Database, client:&reqwest::Client)->Result<usize,String>{
-    let token=std::env::var("OANDA_ACCESS_TOKEN").map_err(|_|"OANDA_ACCESS_TOKEN is not configured".to_owned())?;
-    let account=std::env::var("OANDA_ACCOUNT_ID").map_err(|_|"OANDA_ACCOUNT_ID is not configured".to_owned())?;
-    let base=std::env::var("OANDA_API_BASE_URL").unwrap_or_else(|_|"https://api-fxtrade.oanda.com".to_owned());
-    let url=format!("{}/v3/accounts/{}/instruments",base.trim_end_matches('/'),account);
-    let gate_owner=acquire_shared_provider_gate(db,"oanda_forex",5_000).await?;
-    let catalogue_result=async {
-        let response=client.get(&url).bearer_auth(token).timeout(Duration::from_secs(20))
-            .send().await.map_err(|e|e.to_string())?;
-        if !response.status().is_success(){return Err(format!("OANDA HTTP {}",response.status()));}
-        response.json::<OandaCatalogue>().await.map_err(|e|e.to_string())
-    }.await;
-    finish_shared_provider_gate(db,"oanda_forex",&gate_owner,catalogue_result.as_ref().map(|_|()).map_err(|e|e.clone())).await;
-    let catalogue=catalogue_result?;
-    if catalogue.instruments.is_empty(){return Err("OANDA catalogue returned zero instruments; refusing destructive reconciliation".to_owned());}
-    let now=chrono::Utc::now().timestamp_millis(); let source="oanda_v3_account_instruments"; let mut count=0;
-    for item in catalogue.instruments.into_iter().filter(|i|i.instrument_type=="CURRENCY"){
-        if item.name.trim().is_empty(){continue;}
-        let id=format!("oanda:{}",item.name);
-        let mut extra=doc!{"catalogue_status":"TRADING"};
-        if let Some(value)=item.display_name.clone() { extra.insert("display_name",value); }
-        if let Some(value)=item.pip_location { extra.insert("pip_location",value); }
-        if let Some(value)=item.trade_units_precision { extra.insert("trade_units_precision",value); }
-        let currencies=item.name.split('_').collect::<Vec<_>>();
-        let tick=item.pip_location.filter(|value|(-12..=0).contains(value))
-            .map(|value|Decimal::new(1,value.unsigned_abs()));
-        let step=item.trade_units_precision.filter(|value|(0..=12).contains(value))
-            .map(|value|Decimal::new(1,value as u32));
-        if let ([base,quote],Some(tick_size),Some(quantity_step))=(currencies.as_slice(),tick,step) {
-            let definition=crate::market_instrument::InstrumentDefinition {
-                instrument_id:id.clone(),market_class:crate::market_instrument::MarketClass::Forex,
-                venue_id:"oanda".to_owned(),native_symbol:item.name.clone(),
-                underlying_instrument_id:None,base_currency:Some((*base).to_owned()),
-                quote_currency:(*quote).to_owned(),settlement_currency:(*quote).to_owned(),
-                contract_multiplier:Decimal::ONE,tick_size,quantity_step,expiry_ts_ms:None,
-                strike_price:None,option_right:None,settlement_type:None,exercise_style:None,
-                margin_currency:None,inverse:false,contract_value:None,funding_interval_ms:None,
-                last_trade_ts_ms:None,delivery_ts_ms:None,
-            };
-            persist_canonical_instrument(db,"oanda",source,&item.name,definition,now,extra).await?;
-        } else {
-            extra.insert("adaptive_mechanics_status","provider_precision_metadata_unavailable");
-            persist_provider_instrument(db, ProviderInstrumentRecord {
-                provider: "oanda", source, instrument: &id, symbol: &item.name,
-                name: &item.name, market_class: "forex", venue: "oanda", now, extra,
-            }).await?;
-        }
-        count+=1;
-    }
-    reconcile_provider_generation(db,"oanda",source,now,count).await?;
-    Ok(count)
-}
-
-/// Refresh all currently implemented public catalogues. Providers that require
-/// credentials or lack a concrete catalogue adapter remain explicitly unsupported.
+/// Refresh public catalogues that do not require user credentials. OANDA and Alpaca
+/// catalogues and quotes are refreshed by owner-scoped workers using each selected
+/// account's encrypted credentials; deployment-wide broker secrets are never used.
 /// Brokers currently used by at least one owner. The global market scanner
 /// operates on the union of connected, verified and healthy accounts; it never
 /// rotates through providers that no Qoin user has connected.
-pub(crate) async fn active_broker_ids(db: &Database) -> mongodb::error::Result<std::collections::HashSet<String>> {
-    use futures_util::TryStreamExt;
-    let mut cursor = db.collection::<Document>("broker_accounts").find(doc! {
-        "status": "active",
-        "account_verified": true,
-        "provider_account_healthy": true,
-        "broker_id": { "$type": "string" }
-    }, Some(mongodb::options::FindOptions::builder().projection(doc! { "broker_id": 1 }).build()))
-      .await?;
-    let mut ids = std::collections::HashSet::new();
-    while let Some(account) = cursor.try_next().await? {
-        if let Ok(id) = account.get_str("broker_id") {
-            let normalized = id.trim().to_ascii_lowercase();
-            if !normalized.is_empty() { ids.insert(normalized); }
+/// Intersect explicit market-data purpose selections with eligible owner-scoped
+/// account records. A connected account alone is never scanner authorization.
+fn selected_market_data_provider_ids(
+    selections: &[Document],
+    eligible_accounts: &HashSet<(String, String, String)>,
+) -> HashSet<String> {
+    let mut providers = HashSet::new();
+    for selection in selections {
+        for (owner, broker, account_id) in crate::routes::selected_market_data_account_refs(selection) {
+            if eligible_accounts.contains(&(owner, broker.clone(), account_id)) {
+                providers.insert(broker);
+            }
         }
     }
-    Ok(ids)
+    providers
+}
+
+pub(crate) async fn active_broker_ids(db: &Database) -> mongodb::error::Result<HashSet<String>> {
+    use futures_util::TryStreamExt;
+    let mut account_cursor = db.collection::<Document>("broker_accounts").find(doc! {
+        "owner_uid": { "$type": "string" },
+        "broker_id": { "$type": "string" },
+        "account_id": { "$type": "string" },
+        "$or": [
+            { "market_data_verified": true, "status": { "$in": ["active", "pending_verification"] } },
+            { "status": "active", "account_verified": true, "provider_account_healthy": true }
+        ]
+    }, Some(mongodb::options::FindOptions::builder()
+        .projection(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1 }).build())).await?;
+    let mut eligible_accounts = HashSet::new();
+    while let Some(account) = account_cursor.try_next().await? {
+        let owner = account.get_str("owner_uid").unwrap_or_default().trim();
+        let broker = account.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+        let account_id = account.get_str("account_id").unwrap_or_default().trim();
+        if !owner.is_empty() && !broker.is_empty() && !account_id.is_empty() {
+            eligible_accounts.insert((owner.to_owned(), broker, account_id.to_owned()));
+        }
+    }
+
+    let mut selection_cursor = db.collection::<Document>("broker_account_purpose_selections").find(
+        doc! { "purpose": "market_data", "configured": true },
+        Some(mongodb::options::FindOptions::builder()
+            .projection(doc! { "owner_uid": 1, "purpose": 1, "configured": 1, "accounts": 1 }).build())
+    ).await?;
+    let mut selections = Vec::new();
+    while let Some(selection) = selection_cursor.try_next().await? {
+        selections.push(selection);
+    }
+    Ok(selected_market_data_provider_ids(&selections, &eligible_accounts))
 }
 
 pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Result<usize, String>)> {
@@ -711,12 +613,6 @@ pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Re
     if active.contains("binance_options") {
         results.push(("binance_options".to_owned(), discover_binance_options(db, &client).await));
     }
-    if active.contains("alpaca") {
-        results.push(("alpaca_stocks".to_owned(), discover_alpaca_stocks(db, &client).await));
-    }
-    if active.contains("oanda") {
-        results.push(("oanda_forex".to_owned(), discover_oanda_forex(db, &client).await));
-    }
     results
 }
 
@@ -731,6 +627,27 @@ mod tests {
         assert!(endpoint("exness").is_none());
         assert!(endpoint("alpaca").is_none());
     }
+    #[test]
+    fn global_catalogue_scanning_requires_exact_market_data_account_selection() {
+        let eligible = HashSet::from([
+            ("owner-a".to_owned(), "oanda".to_owned(), "acct-a".to_owned()),
+            ("owner-b".to_owned(), "alpaca".to_owned(), "acct-b".to_owned()),
+            ("owner-c".to_owned(), "binance_spot".to_owned(), "spot-c".to_owned()),
+        ]);
+        let selections = vec![
+            doc! { "owner_uid":"owner-a", "purpose":"market_data", "configured":true,
+                "accounts":[{"broker_id":"oanda","account_id":"acct-a"}] },
+            doc! { "owner_uid":"owner-b", "purpose":"live_trading", "configured":true,
+                "accounts":[{"broker_id":"alpaca","account_id":"acct-b"}] },
+            doc! { "owner_uid":"owner-c", "purpose":"market_data", "configured":true,
+                "accounts":[{"broker_id":"binance_spot","account_id":"another-account"}] },
+        ];
+        assert_eq!(
+            selected_market_data_provider_ids(&selections, &eligible),
+            HashSet::from(["oanda".to_owned()]),
+        );
+    }
+
     #[test]
     fn provider_gates_are_independent_and_bounded() {
         let all = gates();

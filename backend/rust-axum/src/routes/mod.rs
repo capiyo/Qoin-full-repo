@@ -657,7 +657,7 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
 
 /// Extract only exact market-data selections. This is the durable user intent
 /// boundary for the account-scoped scanner; other purposes never start quote IO.
-fn selected_market_data_account_refs(
+pub(crate) fn selected_market_data_account_refs(
     selection: &Document,
 ) -> Vec<(String, String, String)> {
     if selection.get_str("purpose").ok() != Some("market_data")

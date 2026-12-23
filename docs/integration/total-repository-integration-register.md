@@ -1,6 +1,6 @@
 # Qoin total repository integration register
 
-**Baseline date:** 2026-12-23\n**Latest inspected master before this integration batch:** `fa74cd075d1cd1aa0addbd75db83fb03b4f1293b`  
+**Baseline date:** 2026-12-23\n**Latest inspected master before the next scanner-scope commit:** `62fa3fb72cde73ea403f360902c6ec045503dd36`  
 **Working branch:** `master`  
 **Repository:** `capiyo/Qoin-full-repo`  
 **Register status:** Initial baseline; not a completion certification.
@@ -152,7 +152,7 @@ The full repository remains **PARTIAL**. Provider execution conformance, scanner
 
 ## Mobile credentials, dynamic Mechanics and Binance Spot replay — implementation batch
 
-The following changes are prepared for one direct-to-`master` integration commit:
+These changes were committed directly to `master` in `92a1018bc24930547dd43e258f262f2b24559603`:
 
 - Native mobile credential flow: React Native Settings provides provider selection, descriptor-driven credential fields, environment selection, active connection status and disconnect controls. The native API endpoint authenticates the owner, enforces HTTPS in production, validates the descriptor and seals the payload into the existing RSA-OAEP/AES-GCM envelope before the shared provider-specific verification/persistence flow.
 - Credential security: native envelope encryption has a round-trip regression test; credential payload fields are zeroized on drop; a separate development-only insecure transport override is disabled by default.
@@ -161,7 +161,7 @@ The following changes are prepared for one direct-to-`master` integration commit
 - Broker directory: the navbar lists only supported user credential or session connection flows; unsupported scaffolds are no longer presented as connectable. Alpaca is included in the broker catalogue, and OANDA/Exness status notes reflect their actual read-only/account capabilities without granting live execution.
 - Deployment consistency: Netlify deployment, live workspace checks, web environment examples and Render deployment documentation use `https://qoin-full-repo.onrender.com`; canonical web origin is `https://qoin.co.ke`.
 
-**Verification:** implementation is not marked VERIFIED until the React Native, React web, Desktop, Rust engine, live workspace, broker integration, production smoke and deployment workflows complete successfully for the resulting master commit. The preceding CI runs were cancelled by subsequent master commits and must not be counted as passing.
+**Status: IMPLEMENTED — NOT VERIFIED.** The exact-commit workflows for `92a1018` were cancelled by subsequent master commits. Current master has queued workflow runs; no relevant workflow is counted as passing until the final integration commit's jobs complete successfully.
 
 
 ## Owner-scoped global scanner credential correction — 2026-12-23
@@ -197,3 +197,13 @@ The following changes are prepared for one direct-to-`master` integration commit
 
 - `bf641b040e93077b7d022dcbe7e92b4b6c885267` — changed the durable live-session start write to an atomic owner-scoped predicate that excludes an already-running session. The unique MongoDB owner index makes concurrent upserts mutually exclusive; a racing request that loses to an already-running session now returns HTTP 409 instead of receiving a second accepted start. Added a unit regression test for the atomic filter. A follow-up test-attribute correction is in `e152ca8a55e3bfdc075aaf2509f1be05f760512e`.
 - **Status: IMPLEMENTED — NOT VERIFIED.** Requires exact-commit Rust and MongoDB integration CI; no multi-request race test against a live MongoDB replica set has yet been evidenced.
+
+
+## Market-data purpose and credential-scoped catalogue hardening — staged for direct master integration
+
+- `scanner_catalogue::active_broker_ids` intersects exact `(owner_uid, broker_id, account_id)` mappings with eligible account records and configured `market_data` purpose selections. A connected account without an explicit market-data purpose selection cannot activate scanner catalogue discovery.
+- The shared `selected_market_data_account_refs` parser is reused by both the owner-scoped scanner worker and global catalogue eligibility. It rejects malformed owner/account identities and prevents cross-owner account selection.
+- Public global catalogue discovery is restricted to unauthenticated Binance Spot, USD-M, COIN-M and options catalogues. Deployment-wide `ALPACA_API_KEY`, `ALPACA_API_SECRET`, `OANDA_ACCESS_TOKEN` and `OANDA_ACCOUNT_ID` are no longer used for catalogue discovery.
+- Alpaca and OANDA catalogue/quote refresh remains in the owner/account-scoped provider worker, using that account's encrypted credentials. The global scanner worker is filtered to public Binance feeds only.
+- Added a regression test proving that market-data provider activation requires an exact owner/account selection and cannot inherit another user's account or a different purpose selection.
+- **Status: IMPLEMENTED — NOT VERIFIED** once committed; exact-commit Rust workspace, engine, broker integration and scanner tests must pass. This does not certify full provider-native coverage or live execution.
