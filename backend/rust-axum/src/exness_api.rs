@@ -1877,11 +1877,12 @@ async fn connect_binance_usdm_credentials(
     ).await.is_err() {
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"encrypted Binance USD-M credentials could not be saved"})));
     }
+    let trading_enabled = account.get("canTrade").and_then(Value::as_bool) == Some(true);
     let account_record = doc! {
         "owner_uid":&owner_uid, "broker_id":"binance_usdm", "account_id":&account_id,
         "account_name":"Binance USD-M", "account_type":account_type,
         "base_currency":"USDT", "environment":payload.environment.to_ascii_lowercase(),
-        "status":"active", "trading_enabled":true,
+        "status":"active", "trading_enabled":trading_enabled,
         "credential_connection":"owner_encrypted", "updated_at":now
     };
     if state.broker_accounts.update_one(
@@ -1898,8 +1899,13 @@ async fn connect_binance_usdm_credentials(
     (StatusCode::OK, Json(serde_json::json!({
         "connected":true, "broker_id":"binance_usdm", "account_id":account_id,
         "account_name":"Binance USD-M", "account_type":account_type,
-        "environment":account_type, "trading_enabled":true,
-        "message":"Binance USD-M credentials were verified against the selected environment and stored encrypted."
+        "environment":account_type, "trading_enabled":trading_enabled,
+        "verification_scope":if trading_enabled { "full_account" } else { "market_data" },
+        "message":if trading_enabled {
+            "Binance USD-M credentials were verified with trading permission and stored encrypted."
+        } else {
+            "Binance USD-M credentials were verified for read-only market data; live trading remains disabled."
+        }
     })))
 }
 
