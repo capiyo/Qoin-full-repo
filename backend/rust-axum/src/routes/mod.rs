@@ -594,7 +594,7 @@ async fn run_selected_broker_account_market_data(state: AppState) {
                 "broker_id": &broker_id,
                 "account_id": &account_id,
                 "$or": [
-                    { "market_data_verified": true },
+                    { "market_data_verified": true, "status": { "$in": ["active", "pending_verification"] } },
                     { "status": "active", "account_verified": true, "provider_account_healthy": true }
                 ]
             }, None).await {
