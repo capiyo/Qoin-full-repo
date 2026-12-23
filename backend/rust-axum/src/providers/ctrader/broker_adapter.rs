@@ -856,7 +856,7 @@ mod account_stream_tests {
         assert!(super::ctrader_order_receipt(&valid, "42", 9002).is_err());
         let without_client_id = serde_json::json!({
             "ctidTraderAccountId": 42,
-            "order": {"orderId": 9001, "orderStatus": 2, "utcLastUpdateTimestamp": 1_700_000_000_000}
+            "order": {"orderId": 9001, "orderStatus": 2, "utcLastUpdateTimestamp": 1_700_000_000_000_i64}
         });
         assert!(super::ctrader_order_receipt(&without_client_id, "42", 9001).is_err());
     }
