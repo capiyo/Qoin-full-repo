@@ -179,3 +179,9 @@ The following changes are prepared for one direct-to-`master` integration commit
 - `19635bfb5a8ea05fa2c0840452f1ed38fb157788` — extracted the scanner's MongoDB lease-claim predicate into a single helper used by the production worker and added a regression test for restart recovery. The claim is owner- and generation-scoped, requires desired state `running`, execution enabled and live mode, and allows takeover only after the previous lease expires (or renewal by the same worker). An unexpired lease owned by another worker is not eligible for takeover.
 - Existing startup wiring launches the trading-session status reconciler and scanner worker from the Axum service; the session's desired state is durable in MongoDB, not held by the mobile process.
 - **Status: IMPLEMENTED — NOT VERIFIED.** This test validates the query contract, not a multi-process MongoDB crash/restart integration scenario. Full concurrent-user and process-restart integration evidence remains outstanding.
+
+
+## Account-scoped market-data selection normalization — 2026-12-23
+
+- `de9a5ebb9b7e5434d31ef4fdf561f67c889ce4ed` — normalized the owner UID at the durable market-data selection boundary before building owner/broker/account identities. Empty, oversized, and control-character-containing owner IDs are rejected. Added regression coverage for whitespace-normalized owner IDs, broker/account normalization, and newline-bearing owner-ID rejection. The normalized identity is then used by the existing account-scoped catalogue/quote worker, which revalidates broker-account eligibility and provider market-data authorization before provider I/O and sends accepted quotes to canonical engine ingestion.
+- **Status: IMPLEMENTED — NOT VERIFIED.** Exact-commit GitHub Actions results are pending; provider-by-provider live adapter evidence remains separate.
