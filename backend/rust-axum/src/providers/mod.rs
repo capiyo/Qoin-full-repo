@@ -13,6 +13,7 @@ pub mod alpaca;
 pub mod exness;
 pub mod binance_spot;
 pub mod binance_coinm;
+pub mod oanda;
 
 /// Runtime capability contract exposed by a concrete provider adapter.
 /// The adapter owns the feature list; market profiles cannot manufacture data
