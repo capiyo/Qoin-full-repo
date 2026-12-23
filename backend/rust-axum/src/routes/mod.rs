@@ -1956,6 +1956,11 @@ pub(crate) async fn run(){
     let alpaca_adapter = crate::providers::alpaca::broker_adapter::AlpacaBrokerAdapter::new(db.clone());
     broker_registry.register(Arc::new(alpaca_adapter))
         .expect("Alpaca adapter registration must be unique");
+    // OANDA uses per-user encrypted API tokens and is intentionally read-only
+    // until its native execution, margin and reconciliation contract is complete.
+    let oanda_adapter = crate::providers::oanda::OandaBrokerAdapter::new(db.clone(), http_client.clone());
+    broker_registry.register(Arc::new(oanda_adapter))
+        .expect("OANDA adapter registration must be unique");
     // IG and cTrader authenticate against owner-scoped OAuth grants in MongoDB.
     // Register their stateless resolvers unconditionally; deployment environment
     // credentials are not a prerequisite for a normal user connecting their account.
