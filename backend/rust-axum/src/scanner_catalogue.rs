@@ -668,10 +668,10 @@ mod tests {
     #[test]
     fn shared_provider_gate_upsert_initializes_every_filter_field() {
         let initial = shared_provider_gate_initial_state();
-        assert_eq!(initial.get_i64("failure_count"), Ok(0));
-        assert_eq!(initial.get_i64("circuit_open_until_ms"), Ok(0));
-        assert_eq!(initial.get_i64("next_allowed_at_ms"), Ok(0));
-        assert_eq!(initial.get_i64("lease_expires_at_ms"), Ok(0));
+        assert_eq!(initial.get_i64("failure_count").unwrap_or(-1), 0);
+        assert_eq!(initial.get_i64("circuit_open_until_ms").unwrap_or(-1), 0);
+        assert_eq!(initial.get_i64("next_allowed_at_ms").unwrap_or(-1), 0);
+        assert_eq!(initial.get_i64("lease_expires_at_ms").unwrap_or(-1), 0);
         assert!(initial.get("lease_owner").is_some_and(|value| value == &mongodb::bson::Bson::Null));
     }
 }
