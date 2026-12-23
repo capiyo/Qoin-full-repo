@@ -109,6 +109,53 @@ impl BinanceUsdmBrokerAdapter {
         account.get("canTrade").and_then(Value::as_bool).is_some()
     }
 
+    async fn scoped_adapter(
+        &self, owner_uid: &str, account_id: &str, database: &mongodb::Database,
+    ) -> Result<Option<Self>, ContractError> {
+        let connections = database.collection::<mongodb::bson::Document>("broker_connections");
+        let linked = connections.find_one(mongodb::bson::doc! {
+            "owner_uid": owner_uid, "broker_id": "binance_usdm",
+            "account_id": account_id, "status": "active"
+        }, None).await.map_err(|_| ContractError::Broker(
+            "Binance USD-M owner credential connection lookup failed".into()
+        ))?;
+        if linked.is_none() { return Ok(None); }
+        let mut payload = crate::broker_credentials::load_user_credentials(
+            database, owner_uid, "binance_usdm", account_id,
+        ).await.map_err(ContractError::InvalidAccount)?;
+        if payload.account_id != account_id {
+            return Err(ContractError::InvalidAccount(
+                "Binance USD-M encrypted credentials do not authorize this account".into()
+            ));
+        }
+        let stored_environment = linked.as_ref().and_then(|record| record.get_str("environment").ok())
+            .unwrap_or_default();
+        if !stored_environment.eq_ignore_ascii_case(&payload.environment) {
+            return Err(ContractError::InvalidAccount(
+                "Binance USD-M credential environment does not match its linked account record".into()
+            ));
+        }
+        let config = crate::providers::binance_usdm::config::Config::for_user_environment(
+            &payload.environment
+        ).map_err(ContractError::InvalidAccount)?;
+        let credentials = BrokerEnvironment::from_user_api_credentials(
+            "binance_usdm",
+            payload.api_key.clone(),
+            payload.api_secret.clone(),
+            payload.account_id.clone(),
+        ).map_err(ContractError::InvalidAccount)?;
+        payload.api_key.zeroize();
+        payload.api_secret.zeroize();
+        payload.account_id.zeroize();
+        Ok(Some(Self {
+            http: self.http.clone(),
+            database: database.clone(),
+            credentials: Arc::new(credentials),
+            config,
+            clock_offset_ms: AtomicI64::new(self.clock_offset_ms.load(Ordering::Relaxed)),
+        }))
+    }
+
     async fn authorize_market_data(&self, owner_uid: &str, account_id: &str) -> Result<String, ContractError> {
         let configured = self.credentials.credentials("binance_usdm")
             .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M credentials are not configured".into()))?;
@@ -621,51 +668,8 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
         account_id: &str,
         database: &mongodb::Database,
     ) -> Result<Option<Arc<dyn BrokerAdapter>>, ContractError> {
-        let connections = database.collection::<mongodb::bson::Document>("broker_connections");
-        let linked = connections.find_one(mongodb::bson::doc! {
-            "owner_uid": owner_uid, "broker_id": "binance_usdm",
-            "account_id": account_id, "status": "active"
-        }, None).await.map_err(|_| ContractError::Broker(
-            "Binance USD-M owner credential connection lookup failed".into()
-        ))?;
-        if linked.is_none() {
-            return Ok(None);
-        }
-        let mut payload = crate::broker_credentials::load_user_credentials(
-            database, owner_uid, "binance_usdm", account_id,
-        ).await.map_err(ContractError::InvalidAccount)?;
-        if payload.account_id != account_id {
-            return Err(ContractError::InvalidAccount(
-                "Binance USD-M encrypted credentials do not authorize this account".into()
-            ));
-        }
-        let stored_environment = linked.as_ref().and_then(|record| record.get_str("environment").ok())
-            .unwrap_or_default();
-        if !stored_environment.eq_ignore_ascii_case(&payload.environment) {
-            return Err(ContractError::InvalidAccount(
-                "Binance USD-M credential environment does not match its linked account record".into()
-            ));
-        }
-        let config = crate::providers::binance_usdm::config::Config::for_user_environment(
-            &payload.environment
-        ).map_err(ContractError::InvalidAccount)?;
-        let credentials = BrokerEnvironment::from_user_api_credentials(
-            "binance_usdm",
-            payload.api_key.clone(),
-            payload.api_secret.clone(),
-            payload.account_id.clone(),
-        ).map_err(ContractError::InvalidAccount)?;
-        payload.api_key.zeroize();
-        payload.api_secret.zeroize();
-        payload.account_id.zeroize();
-        let scoped = BinanceUsdmBrokerAdapter {
-            http: self.http.clone(),
-            database: database.clone(),
-            credentials: Arc::new(credentials),
-            config,
-            clock_offset_ms: AtomicI64::new(self.clock_offset_ms.load(Ordering::Relaxed)),
-        };
-        Ok(Some(Arc::new(scoped)))
+        Ok(self.scoped_adapter(owner_uid, account_id, database).await?
+            .map(|adapter| Arc::new(adapter) as Arc<dyn BrokerAdapter>))
     }
 
     async fn discover_accounts(
@@ -725,9 +729,11 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
 
     async fn authorize_market_data_account(
         &self, owner_uid: &str, account_id: &str,
-        _environment: &BrokerEnvironment, _database: &Database,
+        _environment: &BrokerEnvironment, database: &Database,
     ) -> Result<(), ContractError> {
-        self.authorize_market_data(owner_uid, account_id).await.map(|_| ())
+        let scoped = self.scoped_adapter(owner_uid, account_id, database).await?
+            .ok_or_else(|| ContractError::InvalidAccount("Binance USD-M owner-scoped credentials are not linked".into()))?;
+        scoped.authorize_market_data(owner_uid, account_id).await.map(|_| ())
     }
 
     async fn capabilities(
