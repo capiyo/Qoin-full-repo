@@ -2553,7 +2553,7 @@ mod scanner_live_dispatch_gate_tests {
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-7");
         assert_eq!(filter.get_i64("generation").unwrap(), 12);
         assert_eq!(filter.get_str("desired_state").unwrap(), "running");
-        assert_eq!(filter.get_bool("execution_enabled").unwrap(), true);
+        assert!(filter.get_bool("execution_enabled").unwrap());
         assert_eq!(filter.get_str("execution_mode").unwrap(), "live");
         let alternatives = filter.get_array("$or").unwrap();
         assert_eq!(alternatives.len(), 2);
