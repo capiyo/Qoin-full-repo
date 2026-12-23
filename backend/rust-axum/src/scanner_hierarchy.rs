@@ -1180,8 +1180,8 @@ mod tests {
         assert_eq!(market_event_freshness(now-1_000,Some(12.5),now,30_000).0,true);
         assert_eq!(market_event_freshness(now-31_000,Some(12.5),now,30_000).0,false);
         assert_eq!(market_event_freshness(now+10_000,Some(12.5),now,30_000).0,false);
-        assert_eq!(market_event_freshness(now,Some(f64::NAN),now,30_000).0,false);
-        assert_eq!(market_event_freshness(now,Some(0.0),now,30_000).0,false);
-        assert_eq!(market_event_freshness(0,Some(12.5),now,30_000).0,false);
+        assert!(!market_event_freshness(now,Some(f64::NAN),now,30_000).0);
+        assert!(!market_event_freshness(now,Some(0.0),now,30_000).0);
+        assert!(!market_event_freshness(0,Some(12.5),now,30_000).0);
     }
 }
