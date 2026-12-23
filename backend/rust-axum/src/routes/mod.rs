@@ -570,7 +570,7 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
             let account = account.clone();
             async move {
                 let observed_now = chrono::Utc::now().timestamp_millis();
-                let worker_id=format!("account-child:{}:{}:{}:{}:{}",
+                let worker_id=format!("account-child:{}:{}:{}:{}:{}:{}",
                     std::process::id(),observed_now,owner,broker,account,symbol);
                 let claimed=match crate::scanner_hierarchy::claim_account_instrument_scanner_child(
                     &state.database,&owner,&broker,&account,&symbol,&worker_id,
