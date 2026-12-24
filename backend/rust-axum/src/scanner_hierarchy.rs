@@ -370,7 +370,15 @@ fn parse_binance_public_trade(
     let price = trade.get("price")?.as_str()?.parse::<f64>().ok()?;
     let size = trade.get("qty")?.as_str()?.parse::<f64>().ok()?;
     let timestamp = trade.get("time")?.as_i64()?;
-    let buyer_is_maker = trade.get("isBuyerMaker")?.as_bool()?;
+    let side = if provider == "binance_options" {
+        match trade.get("side")?.as_i64()? {
+            1 => "buy",
+            -1 => "sell",
+            _ => return None,
+        }
+    } else {
+        if trade.get("isBuyerMaker")?.as_bool()? { "sell" } else { "buy" }
+    };
     if trade_id.is_empty()
         || timestamp <= 0
         || timestamp > now_ms
@@ -388,7 +396,7 @@ fn parse_binance_public_trade(
         ts_ms: timestamp,
         price: Some(price),
         size: Some(size),
-        side: Some(if buyer_is_maker { "sell" } else { "buy" }.to_owned()),
+        side: Some(side.to_owned()),
         bid: None,
         ask: None,
         bid_size: None,
@@ -417,7 +425,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         "binance_spot"=>("https://api.binance.com","/api/v3/trades","/api/v3/ticker/bookTicker"),
         "binance_usdm"=>("https://fapi.binance.com","/fapi/v1/trades","/fapi/v1/ticker/bookTicker"),
         "binance_coinm"=>("https://dapi.binance.com","/dapi/v1/trades","/dapi/v1/ticker/bookTicker"),
-        "binance_options"=>("https://eapi.binance.com","/eapi/v1/trades","/eapi/v1/ticker"),
+        "binance_options"=>("https://eapi.binance.com","/eapi/v1/trades","/eapi/v1/depth"),
         _=>return Ok(None),
     };
     let _token_headers=global_ingestion_headers()?;
@@ -507,16 +515,36 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         }
     }
 
-    let bid=book.get("bidPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
-    let ask=book.get("askPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
-    let bid_size=book.get("bidQty").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
-    let ask_size=book.get("askQty").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok());
+    let (bid,ask,bid_size,ask_size,book_timestamp)=if provider=="binance_options" {
+        let best_level=|name:&str,highest:bool| -> Option<(f64,f64)> {
+            let levels=book.get(name)?.as_array()?;
+            levels.iter().filter_map(|level| {
+                let pair=level.as_array()?;
+                let price=pair.first()?.as_str()?.parse::<f64>().ok()?;
+                let quantity=pair.get(1)?.as_str()?.parse::<f64>().ok()?;
+                (price.is_finite() && price>0.0 && quantity.is_finite() && quantity>=0.0)
+                    .then_some((price,quantity))
+            }).reduce(|best,next|if (highest && next.0>best.0)||(!highest && next.0<best.0){next}else{best})
+        };
+        let bid=best_level("bids",true);
+        let ask=best_level("asks",false);
+        (bid.map(|value|value.0),ask.map(|value|value.0),
+            bid.map(|value|value.1),ask.map(|value|value.1),
+            book.get("T").and_then(|value|value.as_i64()).unwrap_or_default())
+    } else {
+        (book.get("bidPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok()),
+         book.get("askPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok()),
+         book.get("bidQty").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok()),
+         book.get("askQty").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok()),now)
+    };
     if let (Some(bid),Some(ask))=(bid,ask) {
-        if bid.is_finite() && ask.is_finite() && bid>0.0 && ask>=bid {
+        if bid.is_finite() && ask.is_finite() && bid>0.0 && ask>=bid
+            && book_timestamp>0 && book_timestamp<=now
+            && now.saturating_sub(book_timestamp)<=max_market_event_age_ms() {
             let midpoint=bid+(ask-bid)/2.0;
             events.push(crate::MarketEvent{
-                event_id:format!("global_scan_30_book:{provider}:{symbol}:{now}"),
-                venue,symbol:symbol.to_owned(),event_type:"book".to_owned(),ts_ms:now,
+                event_id:format!("global_scan_30_book:{provider}:{symbol}:{book_timestamp}"),
+                venue,symbol:symbol.to_owned(),event_type:"book".to_owned(),ts_ms:book_timestamp,
                 price:Some(midpoint),size:None,side:None,bid:Some(bid),ask:Some(ask),
                 bid_size:bid_size.filter(|value|value.is_finite() && *value>=0.0),
                 ask_size:ask_size.filter(|value|value.is_finite() && *value>=0.0),
@@ -1099,7 +1127,7 @@ mod tests {
             "price": "125.5",
             "qty": "2",
             "time": now-250,
-            "isBuyerMaker": false
+            "side": 1
         });
         let event=parse_binance_public_trade(
             "binance_options","binance_options","BTC-260626-100000-C",&trade,now
@@ -1109,6 +1137,11 @@ mod tests {
         assert_eq!(event.price,Some(125.5));
         assert_eq!(event.size,Some(2.0));
         assert_eq!(event.side.as_deref(),Some("buy"));
+        let mut seller=trade.clone();
+        seller["side"]=serde_json::json!(-1);
+        assert_eq!(parse_binance_public_trade(
+            "binance_options","binance_options","BTC-260626-100000-C",&seller,now
+        ).and_then(|event|event.side),Some("sell".to_owned()));
         let mut stale=trade.clone();
         stale["time"]=serde_json::json!(now-max_market_event_age_ms()-1);
         assert!(parse_binance_public_trade(
