@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
+    "qoin:assets": "node ../../../scripts/sync-qoin-icons.mjs",
+    "dev": "pnpm qoin:assets && vite --host 0.0.0.0",
+    "build": "pnpm qoin:assets && tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test:backtest-ui": "tsx --test src/backtest/backtestUiModel.test.mjs src/backtest/backtestMountedComponents.test.tsx ../../packages/core/tests/mechanics.test.mjs"
   },
