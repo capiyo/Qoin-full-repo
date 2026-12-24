@@ -417,6 +417,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         "binance_spot"=>("https://api.binance.com","/api/v3/trades","/api/v3/ticker/bookTicker"),
         "binance_usdm"=>("https://fapi.binance.com","/fapi/v1/trades","/fapi/v1/ticker/bookTicker"),
         "binance_coinm"=>("https://dapi.binance.com","/dapi/v1/trades","/dapi/v1/ticker/bookTicker"),
+        "binance_options"=>("https://eapi.binance.com","/eapi/v1/trades","/eapi/v1/ticker"),
         _=>return Ok(None),
     };
     let _token_headers=global_ingestion_headers()?;
@@ -1087,6 +1088,32 @@ mod tests {
         assert!(providers.contains("binance_options"));
         let no_binance=global_public_provider_ids(&std::collections::HashSet::from(["alpaca".to_owned()]));
         assert!(no_binance.is_empty());
+    }
+
+    #[test]
+    #[test]
+    fn options_trade_adapter_accepts_fresh_provider_native_contract_trades() {
+        let now=1_000_000_i64;
+        let trade=serde_json::json!({
+            "id": 991,
+            "price": "125.5",
+            "qty": "2",
+            "time": now-250,
+            "isBuyerMaker": false
+        });
+        let event=parse_binance_public_trade(
+            "binance_options","binance_options","BTC-260626-100000-C",&trade,now
+        ).expect("fresh Binance option trade should enter canonical ingestion");
+        assert_eq!(event.venue,"binance_options");
+        assert_eq!(event.symbol,"BTC-260626-100000-C");
+        assert_eq!(event.price,Some(125.5));
+        assert_eq!(event.size,Some(2.0));
+        assert_eq!(event.side.as_deref(),Some("buy"));
+        let mut stale=trade.clone();
+        stale["time"]=serde_json::json!(now-max_market_event_age_ms()-1);
+        assert!(parse_binance_public_trade(
+            "binance_options","binance_options","BTC-260626-100000-C",&stale,now
+        ).is_none());
     }
 
     #[test]
