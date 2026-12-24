@@ -315,7 +315,10 @@ fn stream_observation_from_snapshot(
     symbol: &str,
     snapshot: &crate::models::SymbolState,
 ) -> Option<(String, i64, Option<f64>)> {
-    let timestamp=snapshot.last_price_ts_ms.or(snapshot.last_event_ts_ms)?;
+    // A present-but-zero price timestamp is not a usable observation. Fall
+    // back to the event timestamp instead of letting Some(0) mask valid data.
+    let timestamp=snapshot.last_price_ts_ms.filter(|value|*value>0)
+        .or_else(||snapshot.last_event_ts_ms.filter(|value|*value>0))?;
     let price=snapshot.last_price.filter(|value|value.is_finite() && *value>0.0)?;
     if timestamp<=0 { return None; }
     let event_id=snapshot.last_event_id.clone()
@@ -1286,8 +1289,17 @@ mod tests {
         );
         let no_price=crate::models::SymbolState { last_price:None, ..snapshot.clone() };
         assert!(stream_observation_from_snapshot("binance_usdm","BTCUSDT",&no_price).is_none());
-        let no_timestamp=crate::models::SymbolState { last_price_ts_ms:None,last_event_ts_ms:None,..snapshot };
+        let no_timestamp=crate::models::SymbolState { last_price_ts_ms:None,last_event_ts_ms:None,..snapshot.clone() };
         assert!(stream_observation_from_snapshot("binance_usdm","BTCUSDT",&no_timestamp).is_none());
+        let zero_price_timestamp=crate::models::SymbolState {
+            last_price_ts_ms:Some(0),last_event_ts_ms:Some(12_000),
+            last_price:Some(126.0),last_event_id:Some("event-fallback".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            stream_observation_from_snapshot("binance_usdm","BTCUSDT",&zero_price_timestamp),
+            Some(("event-fallback".into(),12_000,Some(126.0)))
+        );
     }
 
     #[test] fn classifies_all_required_manager_families() {
