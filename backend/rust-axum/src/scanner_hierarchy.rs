@@ -1034,6 +1034,13 @@ pub(crate) async fn global_scanner_status(
         "lifecycle":{"$ne":"DELISTED"}}).await;
     let account_running=scanner_count(db,doc!{"node_type":"account_instrument_scanner",
         "desired_state":"running","lifecycle":"RUNNING","lease_expires_at_ms":{"$gt":now}}).await;
+    let account_queued=scanner_count(db,doc!{"node_type":"account_instrument_scanner",
+        "desired_state":"running","lifecycle":"QUEUED"}).await;
+    let account_retry_waiting=scanner_count(db,doc!{"node_type":"account_instrument_scanner",
+        "desired_state":"running","failure_count":{"$gt":0},"next_scan_at_ms":{"$gt":now}}).await;
+    let account_expired_leases=scanner_count(db,doc!{"node_type":"account_instrument_scanner",
+        "desired_state":"running","lifecycle":{"$in":["RUNNING","LEASED"]},
+        "lease_expires_at_ms":{"$lte":now}}).await;
     let freshness_cutoff=now.saturating_sub(max_market_event_age_ms());
     let account_fresh=scanner_count(db,doc!{"node_type":"account_instrument_scanner","desired_state":"running",
         "market_data_fresh":true,"last_successful_scan_ms":{"$gte":freshness_cutoff}}).await;
@@ -1056,7 +1063,10 @@ pub(crate) async fn global_scanner_status(
         "workers_configured":global_concurrency(),
         "lease_ms":lease_ms(),"scan_interval_ms":scan_interval_ms(),"instruments_registered":total,
         "account_instruments_registered":account_total,
+        "account_instruments_queued":account_queued,
         "account_instruments_running":account_running,
+        "account_instruments_retry_waiting":account_retry_waiting,
+        "account_instruments_expired_leases":account_expired_leases,
         "queued":queued,"running":running,"with_failures":failed,
         "account_instruments_fresh":account_fresh,"account_instruments_stale":account_stale,
         "account_instruments_with_failures":account_failed,
