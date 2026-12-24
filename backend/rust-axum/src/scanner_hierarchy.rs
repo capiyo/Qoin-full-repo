@@ -417,6 +417,26 @@ fn parse_binance_public_trade(
     })
 }
 
+/// Parse Binance EAPI depth snapshots without trusting provider array order.
+/// Binance returns bid/ask levels as [price, quantity] string pairs.
+fn parse_binance_options_book(book:&serde_json::Value)->(Option<f64>,Option<f64>,Option<f64>,Option<f64>,i64){
+    let best_level=|name:&str,highest:bool| -> Option<(f64,f64)> {
+        let levels=book.get(name)?.as_array()?;
+        levels.iter().filter_map(|level| {
+            let pair=level.as_array()?;
+            let price=pair.first()?.as_str()?.parse::<f64>().ok()?;
+            let quantity=pair.get(1)?.as_str()?.parse::<f64>().ok()?;
+            (price.is_finite() && price>0.0 && quantity.is_finite() && quantity>=0.0)
+                .then_some((price,quantity))
+        }).reduce(|best,next|if (highest && next.0>best.0)||(!highest && next.0<best.0){next}else{best})
+    };
+    let bid=best_level("bids",true);
+    let ask=best_level("asks",false);
+    (bid.map(|value|value.0),ask.map(|value|value.0),
+        bid.map(|value|value.1),ask.map(|value|value.1),
+        book.get("T").and_then(|value|value.as_i64()).unwrap_or_default())
+}
+
 async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document)
     -> Result<Option<(String,i64,Option<f64>)>,String> {
     let provider=child.get_str("provider_id").unwrap_or_default();
@@ -526,21 +546,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     }
 
     let (bid,ask,bid_size,ask_size,book_timestamp)=if provider=="binance_options" {
-        let best_level=|name:&str,highest:bool| -> Option<(f64,f64)> {
-            let levels=book.get(name)?.as_array()?;
-            levels.iter().filter_map(|level| {
-                let pair=level.as_array()?;
-                let price=pair.first()?.as_str()?.parse::<f64>().ok()?;
-                let quantity=pair.get(1)?.as_str()?.parse::<f64>().ok()?;
-                (price.is_finite() && price>0.0 && quantity.is_finite() && quantity>=0.0)
-                    .then_some((price,quantity))
-            }).reduce(|best,next|if (highest && next.0>best.0)||(!highest && next.0<best.0){next}else{best})
-        };
-        let bid=best_level("bids",true);
-        let ask=best_level("asks",false);
-        (bid.map(|value|value.0),ask.map(|value|value.0),
-            bid.map(|value|value.1),ask.map(|value|value.1),
-            book.get("T").and_then(|value|value.as_i64()).unwrap_or_default())
+        parse_binance_options_book(&book)
     } else {
         (book.get("bidPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok()),
          book.get("askPrice").and_then(|value|value.as_str()).and_then(|value|value.parse::<f64>().ok()),
@@ -1172,6 +1178,27 @@ mod tests {
         assert!(providers.contains("binance_options"));
         let no_binance=global_public_provider_ids(&std::collections::HashSet::from(["alpaca".to_owned()]));
         assert!(no_binance.is_empty());
+    }
+
+    #[test]
+    fn options_depth_adapter_selects_best_valid_levels_and_preserves_timestamp() {
+        let book=serde_json::json!({
+            "T": 1_000_000_i64,
+            "bids": [["10.0","2.5"],["11.0","1.25"],["NaN","4"],["9.0","-1"]],
+            "asks": [["13.0","3.0"],["12.0","0.75"],["0","9"],["14.0","inf"]]
+        });
+        let (bid,ask,bid_size,ask_size,timestamp)=parse_binance_options_book(&book);
+        assert_eq!(bid,Some(11.0));
+        assert_eq!(ask,Some(12.0));
+        assert_eq!(bid_size,Some(1.25));
+        assert_eq!(ask_size,Some(0.75));
+        assert_eq!(timestamp,1_000_000);
+    }
+
+    #[test]
+    fn options_depth_adapter_rejects_missing_or_malformed_levels() {
+        let book=serde_json::json!({"T":0,"bids":[["bad","1"]],"asks":[["12","bad"]]});
+        assert_eq!(parse_binance_options_book(&book),(None,None,None,None,0));
     }
 
     #[test]
