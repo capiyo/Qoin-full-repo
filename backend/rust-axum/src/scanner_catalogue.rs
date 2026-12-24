@@ -537,15 +537,26 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
     let payload=payload_result?;
     let symbols=payload.get("optionSymbols").and_then(|v|v.as_array()).ok_or_else(||"Binance options response missing optionSymbols".to_owned())?;
     if symbols.is_empty(){return Err("Binance options catalogue returned zero symbols; refusing destructive reconciliation".to_owned());}
-    let now=chrono::Utc::now().timestamp_millis();let source="binance_eapi_exchange_info";let mut count=0usize;
+    let now=chrono::Utc::now().timestamp_millis();let source="binance_eapi_exchange_info";
+    let mut count=0usize;let mut expired_count=0usize;let mut malformed_count=0usize;
     for item in symbols {
-        let Some(symbol)=item.get("symbol").and_then(|v|v.as_str()).filter(|value|crate::providers::binance_options::valid_native_symbol(value)) else {continue;};
+        let Some(symbol)=item.get("symbol").and_then(|v|v.as_str()).filter(|value|crate::providers::binance_options::valid_native_symbol(value)) else {
+            malformed_count+=1;
+            continue;
+        };
         let underlying=item.get("underlying").and_then(|v|v.as_str()).unwrap_or_default();
         let quote=item.get("quoteAsset").and_then(|v|v.as_str()).unwrap_or_default();
-        let expiry=item.get("expiryDate").and_then(|v|v.as_i64()).unwrap_or(0);
-        // Expired contracts are omitted from this generation; reconciliation
-        // then retires their previously active canonical scanner children.
-        if expiry <= now { continue; }
+        let Some(expiry)=item.get("expiryDate").and_then(|v|v.as_i64()).filter(|value|*value>0) else {
+            malformed_count+=1;
+            continue;
+        };
+        // Explicitly expired native contracts are safe to retire. A malformed
+        // response is not: never reconcile a partial/invalid catalogue as if
+        // omitted instruments had genuinely expired.
+        if expiry <= now {
+            expired_count+=1;
+            continue;
+        }
         let quote_valid=crate::providers::binance_options::valid_asset_code(quote);
         let underlying_base=item.get("underlyingAsset").and_then(|value|value.as_str())
             .map(str::trim).filter(|value|crate::providers::binance_options::valid_asset_code(value));
@@ -602,6 +613,14 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
             }).await?;
         }
         count+=1;
+    }
+    if malformed_count>0 {
+        return Err(format!(
+            "Binance options catalogue contained {malformed_count} malformed contract records; refusing generation reconciliation"
+        ));
+    }
+    if count==0 && expired_count==0 {
+        return Err("Binance options catalogue contained no valid active or explicitly expired contracts; refusing generation reconciliation".to_owned());
     }
     reconcile_provider_generation(db,provider,source,now,count).await?;
     Ok(count)
