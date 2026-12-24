@@ -592,7 +592,6 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
                 symbol,instrument_id,mut extra,definition,
             } => {
                 if let Some(definition)=definition {
-                    extra.insert("adaptive_mechanics_status","canonical_option_terms_validated_quote_pipeline_pending");
                     persist_canonical_instrument(
                         db,provider,source,&symbol,definition,now,extra,
                     ).await?;
