@@ -508,6 +508,43 @@ async fn persist_provider_instrument(
     Ok(())
 }
 
+/// Persist an incomplete Options listing without leaving stale canonical
+/// contract fields from an earlier, previously valid catalogue generation.
+async fn persist_incomplete_binance_option(
+    db:&Database,
+    provider:&str,
+    source:&str,
+    instrument:&str,
+    symbol:&str,
+    now:i64,
+    extra:Document,
+)->Result<(),String>{
+    let mut fields=doc!{
+        "provider_id":provider,"broker_id":provider,"instrument_id":instrument,
+        "market_class":"options","asset_class":"options",
+        "venue_id":"binance_options","venue":"binance_options",
+        "native_symbol":symbol,"symbol":symbol,"display_name":symbol,
+        "catalogue_status":"TRADING","catalogue_source":source,
+        "catalogue_seen_at_ms":now,
+        "adaptive_mechanics_status":"option_contract_terms_incomplete_not_engine_ready"
+    };
+    for (key,value) in extra { fields.insert(key,value); }
+    let unset=doc!{
+        "underlying_instrument_id":"","base_currency":"","settlement_currency":"",
+        "contract_multiplier":"","tick_size":"","quantity_step":"",
+        "expiry_ts_ms":"","option_right":"","settlement_type":"",
+        "exercise_style":"","margin_currency":"","inverse":"",
+        "contract_value":"","funding_interval_ms":"","last_trade_ts_ms":"",
+        "delivery_ts_ms":""
+    };
+    db.collection::<Document>("market_instrument_definitions").update_one(
+        doc!{"provider_id":provider,"instrument_id":instrument},
+        doc!{"$set":fields,"$unset":unset,"$setOnInsert":{"created_at_ms":now}},
+        mongodb::options::UpdateOptions::builder().upsert(true).build()
+    ).await.map_err(|error|error.to_string())?;
+    Ok(())
+}
+
 async fn reconcile_provider_generation(db:&Database, provider:&str, source:&str, generation:i64, count:usize)
     -> Result<(),String> {
     db.collection::<Document>("market_instrument_definitions").update_many(
@@ -610,11 +647,9 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
             extra.insert("adaptive_mechanics_status","canonical_option_terms_validated_quote_pipeline_pending");
             persist_canonical_instrument(db,provider,source,symbol,definition,now,extra).await?;
         } else {
-            extra.insert("adaptive_mechanics_status","option_contract_terms_incomplete_not_engine_ready");
-            persist_provider_instrument(db, ProviderInstrumentRecord {
-                provider, source, instrument: &id, symbol, name: symbol,
-                market_class: "options", venue: "binance_options", now, extra,
-            }).await?;
+            persist_incomplete_binance_option(
+                db,provider,source,&id,symbol,now,extra,
+            ).await?;
         }
         count+=1;
     }
