@@ -528,15 +528,19 @@ async fn persist_incomplete_binance_option(
         "catalogue_seen_at_ms":now,
         "adaptive_mechanics_status":"option_contract_terms_incomplete_not_engine_ready"
     };
+    let has_strike=extra.contains_key("strike_price");
     for (key,value) in extra { fields.insert(key,value); }
-    let unset=doc!{
+    let mut unset=doc!{
         "underlying_instrument_id":"","base_currency":"","settlement_currency":"",
         "contract_multiplier":"","tick_size":"","quantity_step":"",
-        "expiry_ts_ms":"","option_right":"","settlement_type":"",
-        "exercise_style":"","margin_currency":"","inverse":"",
-        "contract_value":"","funding_interval_ms":"","last_trade_ts_ms":"",
-        "delivery_ts_ms":""
+        "settlement_type":"","exercise_style":"","margin_currency":"",
+        "inverse":"","contract_value":"","funding_interval_ms":"",
+        "last_trade_ts_ms":"","delivery_ts_ms":""
     };
+    // Expiry and option right are retained as catalogue metadata above. A
+    // missing strike must explicitly clear any value from an older canonical
+    // definition; otherwise keep the current native strike string.
+    if !has_strike { unset.insert("strike_price",""); }
     db.collection::<Document>("market_instrument_definitions").update_one(
         doc!{"provider_id":provider,"instrument_id":instrument},
         doc!{"$set":fields,"$unset":unset,"$setOnInsert":{"created_at_ms":now}},
