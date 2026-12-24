@@ -435,7 +435,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         "binance_spot"=>("https://api.binance.com","/api/v3/trades","/api/v3/ticker/bookTicker"),
         "binance_usdm"=>("https://fapi.binance.com","/fapi/v1/trades","/fapi/v1/ticker/bookTicker"),
         "binance_coinm"=>("https://dapi.binance.com","/dapi/v1/trades","/dapi/v1/ticker/bookTicker"),
-        "binance_options"=>("https://eapi.binance.com","/eapi/v1/trades","/eapi/v1/depth"),
+        "binance_options"=>crate::providers::binance_options::market_data_endpoints(),
         _=>return Ok(None),
     };
     let _token_headers=global_ingestion_headers()?;
