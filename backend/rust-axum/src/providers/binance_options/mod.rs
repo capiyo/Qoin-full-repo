@@ -259,6 +259,66 @@ pub fn parse_catalogue_entry(
     CatalogueEntry::Active{symbol:symbol.to_owned(),instrument_id,extra,definition}
 }
 
+#[cfg(test)]
+mod catalogue_tests {
+    use super::{parse_catalogue_entry,CatalogueEntry};
+
+    fn valid_contract()->serde_json::Value{
+        serde_json::json!({
+            "symbol":"BTC-260626-100000-C",
+            "underlying":"BTCUSDT",
+            "underlyingAsset":"BTC",
+            "quoteAsset":"USDT",
+            "expiryDate":2_000_000_i64,
+            "strikePrice":"100000.12500000001",
+            "side":"CALL",
+            "unit":"0.001250",
+            "filters":[
+                {"filterType":"PRICE_FILTER","tickSize":"0.1"},
+                {"filterType":"LOT_SIZE","stepSize":"0.01"}
+            ]
+        })
+    }
+
+    #[test]
+    fn native_catalogue_contract_is_normalized_with_exact_terms(){
+        let parsed=parse_catalogue_entry(&valid_contract(),1_000_000);
+        let CatalogueEntry::Active{symbol,instrument_id,extra,definition}=parsed else {
+            panic!("valid native contract should be active");
+        };
+        assert_eq!(symbol,"BTC-260626-100000-C");
+        assert_eq!(instrument_id,"binance_options:BTC-260626-100000-C");
+        assert_eq!(extra.get_str("strike_price").unwrap(),"100000.12500000001");
+        assert_eq!(extra.get_str("contract_unit").unwrap(),"0.001250");
+        let definition=definition.expect("complete terms must produce canonical definition");
+        assert_eq!(definition.strike_price.unwrap().to_string(),"100000.12500000001");
+        assert_eq!(definition.contract_multiplier.to_string(),"0.001250");
+    }
+
+    #[test]
+    fn incomplete_native_catalogue_contract_remains_discoverable_not_canonical(){
+        let mut item=valid_contract();
+        item["filters"]=serde_json::json!([]);
+        let CatalogueEntry::Active{definition,..}=parse_catalogue_entry(&item,1_000_000) else {
+            panic!("valid but incomplete contract should remain active");
+        };
+        assert!(definition.is_none());
+    }
+
+    #[test]
+    fn expired_or_malformed_native_catalogue_entries_are_not_promoted(){
+        let mut expired=valid_contract();
+        expired["expiryDate"]=serde_json::json!(999_999_i64);
+        assert!(matches!(parse_catalogue_entry(&expired,1_000_000),CatalogueEntry::Expired));
+        let mut malformed=valid_contract();
+        malformed["symbol"]=serde_json::json!("BTC/USDT");
+        assert!(matches!(parse_catalogue_entry(&malformed,1_000_000),CatalogueEntry::Malformed));
+        let mut missing_expiry=valid_contract();
+        missing_expiry.as_object_mut().unwrap().remove("expiryDate");
+        assert!(matches!(parse_catalogue_entry(&missing_expiry,1_000_000),CatalogueEntry::Malformed));
+    }
+}
+
 pub fn positive_decimal_value(value:Option<&serde_json::Value>)->Option<rust_decimal::Decimal>{
     value.and_then(|raw|raw.as_str().map(str::to_owned)
         .or_else(||raw.as_f64().map(|number|number.to_string())))
