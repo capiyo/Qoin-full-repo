@@ -541,8 +541,15 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
     for item in symbols {
         let Some(symbol)=item.get("symbol").and_then(|v|v.as_str()).filter(|v|!v.is_empty()) else {continue;};
         let underlying=item.get("underlying").and_then(|v|v.as_str()).unwrap_or_default();
-        let quote=item.get("quoteAsset").and_then(|v|v.as_str()).unwrap_or("USDT");
+        let quote=item.get("quoteAsset").and_then(|v|v.as_str()).unwrap_or_default();
         let expiry=item.get("expiryDate").and_then(|v|v.as_i64()).unwrap_or(0);
+        // Expired contracts are omitted from this generation; reconciliation
+        // then retires their previously active canonical scanner children.
+        if expiry <= now { continue; }
+        let quote_valid=(3..=12).contains(&quote.len())
+            && quote.bytes().all(|byte|byte.is_ascii_alphanumeric());
+        let underlying_base=item.get("underlyingAsset").and_then(|value|value.as_str())
+            .map(str::trim).filter(|value|!value.is_empty());
         // Keep native decimal strings exact; f64 round-tripping can alter an option strike.
         let strike_decimal=positive_decimal_value(item.get("strikePrice"));
         let strike=strike_decimal.map(|value|value.to_string());
@@ -571,10 +578,8 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
         };
         let tick_size=filter_increment("PRICE_FILTER","tickSize");
         let quantity_step=filter_increment("LOT_SIZE","stepSize");
-        if let (Some(right),Some(strike_price),Some(tick_size),Some(quantity_step),Some(contract_multiplier))=
-            (option_right,strike_decimal,tick_size,quantity_step,contract_multiplier) {
-            let underlying_base=item.get("underlyingAsset").and_then(|value|value.as_str())
-                .filter(|value|!value.trim().is_empty()).unwrap_or(underlying);
+        if let (Some(right),Some(strike_price),Some(tick_size),Some(quantity_step),Some(contract_multiplier),Some(underlying_base),true)=
+            (option_right,strike_decimal,tick_size,quantity_step,contract_multiplier,underlying_base,quote_valid) {
             let definition=crate::market_instrument::InstrumentDefinition {
                 instrument_id:id.clone(),
                 market_class:crate::market_instrument::MarketClass::Option,
