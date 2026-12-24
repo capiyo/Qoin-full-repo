@@ -7,3 +7,6 @@ pub mod historical_stream;
 pub fn adaptive_feature_keys() -> &'static [&'static str] {
     &["order_flow_imbalance", "realized_volatility"]
 }
+
+pub mod broker_adapter;
+pub use broker_adapter::BinanceSpotBrokerAdapter;
