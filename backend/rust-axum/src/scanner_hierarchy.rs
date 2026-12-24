@@ -49,6 +49,13 @@ fn max_market_event_age_ms() -> i64 {
         .and_then(|v| v.parse::<i64>().ok()).unwrap_or(30_000).clamp(1_000, 3_600_000)
 }
 
+/// Exponential retry prevents a failing provider/instrument from monopolizing
+/// scanner capacity. The claimed child stores consecutive failures; cap at 60s.
+fn child_failure_retry_delay_ms(consecutive_failures:i64)->i64 {
+    let exponent=consecutive_failures.saturating_sub(1).clamp(0,5) as u32;
+    2_000_i64.saturating_mul(1_i64 << exponent).min(60_000)
+}
+
 /// Stable identity makes child birth idempotent across supervisor replicas and
 /// restarts while keeping equal native symbols on different venues independent.
 fn child_scanner_identity(provider: &str, instrument: &str) -> Option<(String, String)> {
@@ -731,12 +738,15 @@ async fn child_worker(db:Database,state:crate::AppState,owner:String) {
                     }
                     Err(error)=>{
                         tracing::warn!(%error,scanner_id=%id,"global child scan failed");
+                        let failed_attempt=child.get_i64("failure_count").unwrap_or(0).saturating_add(1);
+                        let retry_at=chrono::Utc::now().timestamp_millis()
+                            .saturating_add(child_failure_retry_delay_ms(failed_attempt));
                         let _=db.collection::<Document>("global_market_scanners").update_one(
                             doc!{"scanner_id":&id,"lease_owner":&owner,"generation":generation,"lifecycle":"RUNNING"},
                             doc!{"$set":{"lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
                                 "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
                                 "last_error":error.to_string(),"last_error_at_ms":chrono::Utc::now().timestamp_millis(),
-                                "next_scan_at_ms":chrono::Utc::now().timestamp_millis()+2_000_i64},
+                                "next_scan_at_ms":retry_at},
                                 "$inc":{"failure_count":1_i64}},None).await;
                     }
                 }
@@ -1119,7 +1129,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn options_trade_adapter_accepts_fresh_provider_native_contract_trades() {
         let now=1_000_000_i64;
         let trade=serde_json::json!({
@@ -1205,6 +1214,18 @@ mod tests {
         assert!(REACTIVATABLE_CHILD_LIFECYCLES.contains(&"DELISTED"));
         assert!(!REACTIVATABLE_CHILD_LIFECYCLES.contains(&"RUNNING"));
         assert!(!REACTIVATABLE_CHILD_LIFECYCLES.contains(&"QUEUED"));
+    }
+
+    #[test]
+    fn child_failure_backoff_grows_exponentially_and_is_bounded() {
+        assert_eq!(child_failure_retry_delay_ms(0),2_000);
+        assert_eq!(child_failure_retry_delay_ms(1),2_000);
+        assert_eq!(child_failure_retry_delay_ms(2),4_000);
+        assert_eq!(child_failure_retry_delay_ms(3),8_000);
+        assert_eq!(child_failure_retry_delay_ms(4),16_000);
+        assert_eq!(child_failure_retry_delay_ms(5),32_000);
+        assert_eq!(child_failure_retry_delay_ms(6),60_000);
+        assert_eq!(child_failure_retry_delay_ms(100),60_000);
     }
 
     #[test]
