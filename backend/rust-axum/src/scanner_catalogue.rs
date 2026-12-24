@@ -468,12 +468,6 @@ fn decimal_increment(value:Option<&str>)->Option<Decimal>{
     value.and_then(|raw|Decimal::from_str(raw).ok()).filter(|number|*number>Decimal::ZERO)
 }
 
-fn positive_decimal_value(value:Option<&serde_json::Value>)->Option<Decimal>{
-    value.and_then(|raw|raw.as_str().map(str::to_owned)
-        .or_else(||raw.as_f64().map(|number|number.to_string())))
-        .and_then(|raw|Decimal::from_str(&raw).ok())
-        .filter(|number|*number>Decimal::ZERO)
-}
 
 
 struct ProviderInstrumentRecord<'a> {
@@ -608,7 +602,7 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
         let underlying_base=item.get("underlyingAsset").and_then(|value|value.as_str())
             .map(str::trim).filter(|value|crate::providers::binance_options::valid_asset_code(value));
         // Keep native decimal strings exact; f64 round-tripping can alter an option strike.
-        let strike_decimal=positive_decimal_value(item.get("strikePrice"));
+        let strike_decimal=crate::providers::binance_options::positive_decimal_value(item.get("strikePrice"));
         let strike=strike_decimal.map(|value|value.to_string());
         let side=item.get("side").and_then(|v|v.as_str()).unwrap_or("UNKNOWN");
         let id=format!("{}:{}",provider,symbol);
@@ -765,17 +759,6 @@ mod tests {
         assert!(super::binance_options_generation_is_reconcilable(0,4,0));
     }
 
-    #[test]
-    fn option_contract_decimal_fields_preserve_native_string_precision() {
-        let strike=serde_json::json!("12345.67890123456789");
-        let parsed=positive_decimal_value(Some(&strike)).expect("positive strike");
-        assert_eq!(parsed.to_string(),"12345.67890123456789");
-        let unit=serde_json::json!("0.001250");
-        assert_eq!(positive_decimal_value(Some(&unit)).unwrap().to_string(),"0.001250");
-        for invalid in [serde_json::json!("0"),serde_json::json!("-1"),serde_json::json!("NaN"),serde_json::json!(null)] {
-            assert!(positive_decimal_value(Some(&invalid)).is_none());
-        }
-    }
 
     use super::*;
     #[test]
