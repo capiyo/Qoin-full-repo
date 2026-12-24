@@ -38,3 +38,23 @@ mod tests {
         assert!(!valid_asset_code("BTC USDT"));
     }
 }
+/// Parse the native EAPI depth payload, retaining only finite positive
+/// price/quantity levels and the exchange event timestamp.
+pub fn parse_depth_book(book:&serde_json::Value)->(Option<f64>,Option<f64>,Option<f64>,Option<f64>,i64){
+    let best_level=|name:&str,highest:bool| -> Option<(f64,f64)> {
+        let levels=book.get(name)?.as_array()?;
+        levels.iter().filter_map(|level| {
+            let pair=level.as_array()?;
+            let price=pair.first()?.as_str()?.parse::<f64>().ok()?;
+            let quantity=pair.get(1)?.as_str()?.parse::<f64>().ok()?;
+            (price.is_finite() && price>0.0 && quantity.is_finite() && quantity>0.0)
+                .then_some((price,quantity))
+        }).reduce(|best,next|if (highest && next.0>best.0)||(!highest && next.0<best.0){next}else{best})
+    };
+    let bid=best_level("bids",true);
+    let ask=best_level("asks",false);
+    (bid.map(|value|value.0),ask.map(|value|value.0),
+        bid.map(|value|value.1),ask.map(|value|value.1),
+        book.get("T").and_then(|value|value.as_i64()).unwrap_or_default())
+}
+
