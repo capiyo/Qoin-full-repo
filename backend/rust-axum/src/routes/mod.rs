@@ -640,18 +640,6 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                     ).await;
                     return (symbol,false);
                 }
-                let lease_owned=match crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
-                    &state.database,&owner,&broker,&account,&symbol,&worker_id,
-                ).await {
-                    Ok(value)=>value,
-                    Err(error)=>{
-                        tracing::debug!(owner_uid=%owner,broker_id=%broker,account_id=%account,
-                            instrument=%symbol,error=%error,
-                            "account child lease revalidation failed; quote ingestion denied");
-                        false
-                    }
-                };
-                if !lease_owned { return (symbol,false); }
                 let Ok(quote_document) = mongodb::bson::to_document(&quote) else {
                     let _=crate::scanner_hierarchy::record_account_instrument_scan_result(
                         &state.database,&owner,&broker,&account,&symbol,&worker_id,false,
@@ -664,6 +652,21 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                     ).await;
                     return (symbol,false);
                 };
+                // Revalidate after all provider IO and serialization, immediately
+                // before the shared quote-cache write. A worker whose lease was
+                // replaced while processing must not publish into engine state.
+                let lease_owned=match crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
+                    &state.database,&owner,&broker,&account,&symbol,&worker_id,
+                ).await {
+                    Ok(value)=>value,
+                    Err(error)=>{
+                        tracing::debug!(owner_uid=%owner,broker_id=%broker,account_id=%account,
+                            instrument=%symbol,error=%error,
+                            "account child lease revalidation failed; quote ingestion denied");
+                        false
+                    }
+                };
+                if !lease_owned { return (symbol,false); }
                 let engine_symbol = format!("{}_{}", spec.broker_symbol, broker.to_ascii_uppercase());
                 let update = doc! {
                     "$set": {
