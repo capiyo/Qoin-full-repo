@@ -130,6 +130,24 @@ mod trade_tests {
     use super::parse_trade;
 
     #[test]
+    fn native_trade_parser_rejects_invalid_side_future_time_and_non_native_symbol() {
+        let now=1_000_000_i64;
+        let valid=serde_json::json!({
+            "id":992,"price":"125.5","qty":"2","time":now-10,"side":1
+        });
+        let mut invalid_side=valid.clone();
+        invalid_side["side"]=serde_json::json!(0);
+        assert!(parse_trade("binance_options","BTC-260626-100000-C",&invalid_side,now,30_000).is_none());
+        let mut future=valid.clone();
+        future["time"]=serde_json::json!(now+1);
+        assert!(parse_trade("binance_options","BTC-260626-100000-C",&future,now,30_000).is_none());
+        assert!(parse_trade("binance_options","BTC/USDT",&valid,now,30_000).is_none());
+        let mut invalid_price=valid.clone();
+        invalid_price["price"]=serde_json::json!("NaN");
+        assert!(parse_trade("binance_options","BTC-260626-100000-C",&invalid_price,now,30_000).is_none());
+    }
+
+    #[test]
     fn native_trade_parser_accepts_only_valid_fresh_option_trades() {
         let now=1_000_000_i64;
         let trade=serde_json::json!({
