@@ -108,3 +108,12 @@ Validated opportunity promotion now persists the compact adaptive edge lifecycle
 ## Verification status
 
 The most recent completed full Rust test execution before the latest checkpoint and live-dispatch changes reported 626 passed, 14 failed and 6 ignored. The adaptive relationship test was corrected to isolate relationship coupling from the independent learned/live feature blend, and the state-paced fixture was corrected to expect all 14 completed windows. The remaining failures included broker execution, inverse-contract, broker catalogue, portfolio-risk, account-routing and execution-lifecycle tests; these are not being masked by changing risk assertions. Latest verification for the subsequent fixes is pending and no full-suite pass is claimed.
+
+
+## Binance Options capability contract — implementation update
+
+The Binance Options provider now owns its native EAPI endpoint contract, catalogue normalization, exact decimal parsing, trade parsing and depth-book parsing. The global catalogue and child scanner delegate to this provider module rather than interpreting Options-specific fields inline.
+
+The provider advertises only the currently declared adaptive features: `derivative_order_flow`, `liquidity_spread`, and `realized_volatility`. It does not advertise implied volatility, put/call pressure, or chain-derived features without validated feeders. Native option contracts are promoted to canonical instrument definitions only when the underlying, quote asset, expiry, strike, option right, contract unit, price tick and quantity step are valid. Incomplete records remain discoverable but are explicitly marked not engine-ready, and the hierarchy does not create or retain a running instrument child for them.
+
+The current canonical status still records `quote_pipeline_pending`. Provider parsing and capability registration do not prove that the complete quote-to-Mechanics pipeline is production-ready. Exact-head Rust and integration workflows are pending; no test pass or live readiness is claimed.
