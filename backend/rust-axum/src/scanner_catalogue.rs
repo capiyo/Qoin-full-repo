@@ -569,8 +569,8 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
             .filter(|value|*value>Decimal::ZERO);
         if let (Some(right),Some(strike_price),Some(tick_size),Some(quantity_step))=
             (option_right,strike_decimal,tick_size,quantity_step) {
-            let underlying_base=underlying.split(|ch:char|!ch.is_ascii_alphanumeric())
-                .next().filter(|value|!value.is_empty()).unwrap_or(underlying);
+            let underlying_base=item.get("underlyingAsset").and_then(|value|value.as_str())
+                .filter(|value|!value.trim().is_empty()).unwrap_or(underlying);
             let definition=crate::market_instrument::InstrumentDefinition {
                 instrument_id:id.clone(),
                 market_class:crate::market_instrument::MarketClass::Option,
