@@ -993,10 +993,14 @@ pub(crate) async fn record_account_instrument_scan_result(
     } else {
         doc!{"$set":fields,"$inc":{"scan_count":1_i64}}
     };
+    // Re-read wall time immediately before the conditional write. Reusing the
+    // pre-read timestamp here could let a slow database round trip persist after
+    // the lease actually expired, weakening the fencing check.
+    let persist_now=chrono::Utc::now().timestamp_millis();
     let result=scanners.update_one(
         doc!{"dedupe_key":dedupe,"node_type":"account_instrument_scanner",
             "owner_uid":owner,"broker_id":&broker,"account_id":account,"desired_state":"running",
-            "lifecycle":"RUNNING","lease_owner":worker_id,"lease_expires_at_ms":{"$gt":now}},
+            "lifecycle":"RUNNING","lease_owner":worker_id,"lease_expires_at_ms":{"$gt":persist_now}},
         update,None
     ).await.map_err(|error|error.to_string())?;
     if result.matched_count==0 {
