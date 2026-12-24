@@ -468,6 +468,14 @@ fn decimal_increment(value:Option<&str>)->Option<Decimal>{
     value.and_then(|raw|Decimal::from_str(raw).ok()).filter(|number|*number>Decimal::ZERO)
 }
 
+fn positive_decimal_value(value:Option<&serde_json::Value>)->Option<Decimal>{
+    value.and_then(|raw|raw.as_str().map(str::to_owned)
+        .or_else(||raw.as_f64().map(|number|number.to_string())))
+        .and_then(|raw|Decimal::from_str(&raw).ok())
+        .filter(|number|*number>Decimal::ZERO)
+}
+
+
 struct ProviderInstrumentRecord<'a> {
     provider: &'a str,
     source: &'a str,
@@ -535,13 +543,15 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
         let underlying=item.get("underlying").and_then(|v|v.as_str()).unwrap_or_default();
         let quote=item.get("quoteAsset").and_then(|v|v.as_str()).unwrap_or("USDT");
         let expiry=item.get("expiryDate").and_then(|v|v.as_i64()).unwrap_or(0);
-        let strike=item.get("strikePrice").and_then(|v|v.as_str()).and_then(|v|v.parse::<f64>().ok()).filter(|v|v.is_finite());
+        // Keep native decimal strings exact; f64 round-tripping can alter an option strike.
+        let strike_decimal=positive_decimal_value(item.get("strikePrice"));
+        let strike=strike_decimal.map(|value|value.to_string());
         let side=item.get("side").and_then(|v|v.as_str()).unwrap_or("UNKNOWN");
         let id=format!("{}:{}",provider,symbol);
         let mut extra=doc!{"underlying":underlying,"quote_currency":quote,"expiry_ts_ms":expiry,
             "option_right":side,"catalogue_status":"TRADING",
             "adaptive_mechanics_status":"option_contract_terms_validated_quote_pipeline_pending"};
-        if let Some(value)=strike {extra.insert("strike_price",value);}
+        if let Some(value)=&strike {extra.insert("strike_price",value.clone());}
         let contract_multiplier=decimal_field(item.get("unit"));
         if let Some(value)=contract_multiplier {extra.insert("contract_unit",value.to_string());}
 
@@ -553,12 +563,7 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
             "PUT"=>Some(crate::market_instrument::OptionRight::Put),
             _=>None,
         };
-        let decimal_field=|value:Option<&serde_json::Value>|->Option<Decimal>{
-            value.and_then(|raw|raw.as_str().map(str::to_owned)
-                .or_else(||raw.as_f64().map(|number|number.to_string())))
-                .and_then(|raw|Decimal::from_str(&raw).ok())
-                .filter(|number|*number>Decimal::ZERO)
-        };
+        let decimal_field=positive_decimal_value;
         let filters=item.get("filters").and_then(|value|value.as_array());
         let filter_increment=|kind:&str,field:&str|->Option<Decimal>{
             filters?.iter().find(|filter|filter.get("filterType").and_then(|v|v.as_str())==Some(kind))
@@ -566,8 +571,6 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
         };
         let tick_size=filter_increment("PRICE_FILTER","tickSize");
         let quantity_step=filter_increment("LOT_SIZE","stepSize");
-        let strike_decimal=strike.and_then(|value|Decimal::from_str(&value.to_string()).ok())
-            .filter(|value|*value>Decimal::ZERO);
         if let (Some(right),Some(strike_price),Some(tick_size),Some(quantity_step),Some(contract_multiplier))=
             (option_right,strike_decimal,tick_size,quantity_step,contract_multiplier) {
             let underlying_base=item.get("underlyingAsset").and_then(|value|value.as_str())
@@ -688,6 +691,20 @@ pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Re
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn option_contract_decimal_fields_preserve_native_string_precision() {
+        let strike=serde_json::json!("12345.67890123456789");
+        let parsed=positive_decimal_value(Some(&strike)).expect("positive strike");
+        assert_eq!(parsed.to_string(),"12345.67890123456789");
+        let unit=serde_json::json!("0.001250");
+        assert_eq!(positive_decimal_value(Some(&unit)).unwrap().to_string(),"0.001250");
+        for invalid in [serde_json::json!("0"),serde_json::json!("-1"),serde_json::json!("NaN"),serde_json::json!(null)] {
+            assert!(positive_decimal_value(Some(&invalid)).is_none());
+        }
+    }
+
     use super::*;
     #[test]
     fn only_real_public_catalogue_adapters_are_enabled() {
