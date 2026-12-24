@@ -58,6 +58,11 @@ fn child_failure_retry_delay_ms(consecutive_failures:i64)->i64 {
 
 /// Stable identity makes child birth idempotent across supervisor replicas and
 /// restarts while keeping equal native symbols on different venues independent.
+fn canonical_definition_is_scanner_eligible(definition:&Document)->bool{
+    definition.get_str("adaptive_mechanics_status").ok()
+        !=Some("option_contract_terms_incomplete_not_engine_ready")
+}
+
 fn child_scanner_identity(provider: &str, instrument: &str) -> Option<(String, String)> {
     let provider=provider.trim().to_ascii_lowercase();
     let instrument=instrument.trim();
@@ -171,6 +176,18 @@ async fn reconcile_universe(db: &Database) -> mongodb::error::Result<(u64, u64)>
     use futures_util::TryStreamExt;
     while let Some(definition) = cursor.try_next().await? {
         let instrument = match definition.get_str("instrument_id") { Ok(v) if !v.trim().is_empty()=>v.to_owned(), _=>continue };
+        if !canonical_definition_is_scanner_eligible(&definition) {
+            let provider=definition.get_str("provider_id").or_else(|_|definition.get_str("broker_id")).unwrap_or("canonical").to_ascii_lowercase();
+            if let Some((dedupe,_))=child_scanner_identity(&provider,&instrument) {
+                scanners.update_one(doc!{"dedupe_key":&dedupe,"node_type":"instrument_scanner"},
+                    doc!{"$set":{"desired_state":"stopped","lifecycle":"STOPPED",
+                        "stopped_reason":"instrument_definition_not_engine_ready",
+                        "lease_owner":mongodb::bson::Bson::Null,
+                        "worker_assignment":mongodb::bson::Bson::Null,
+                        "lease_expires_at_ms":0_i64}},None).await?;
+            }
+            continue;
+        }
         if definition.get_str("catalogue_status").ok() == Some("DELISTED") {
             let provider = definition.get_str("provider_id").or_else(|_|definition.get_str("broker_id")).unwrap_or("canonical");
             let dedupe = format!("{provider}|{instrument}|{CONFIG_VERSION}");
@@ -1196,6 +1213,20 @@ mod tests {
         invalid_price["price"] = serde_json::json!("NaN");
         assert!(parse_binance_public_trade("binance_spot", "binance_spot", "BTCUSDT", &invalid_price, now).is_none());
         assert!(parse_binance_public_trade("oanda", "oanda", "EUR_USD", &valid, now).is_none());
+    }
+
+    #[test]
+    fn incomplete_option_definitions_cannot_birth_or_keep_running_scanner_children() {
+        let incomplete=doc!{
+            "adaptive_mechanics_status":"option_contract_terms_incomplete_not_engine_ready"
+        };
+        let canonical=doc!{
+            "adaptive_mechanics_status":"canonical_option_terms_validated_quote_pipeline_pending"
+        };
+        let other_provider=doc!{"provider_id":"alpaca"};
+        assert!(!canonical_definition_is_scanner_eligible(&incomplete));
+        assert!(canonical_definition_is_scanner_eligible(&canonical));
+        assert!(canonical_definition_is_scanner_eligible(&other_provider));
     }
 
     #[test]
