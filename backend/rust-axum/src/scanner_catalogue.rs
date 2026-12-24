@@ -542,7 +542,8 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
             "option_right":side,"catalogue_status":"TRADING",
             "adaptive_mechanics_status":"option_contract_terms_validated_quote_pipeline_pending"};
         if let Some(value)=strike {extra.insert("strike_price",value);}
-        if let Some(value)=item.get("unit").and_then(|v|v.as_f64()).filter(|v|v.is_finite() && *v>0.0) {extra.insert("contract_unit",value);}
+        let contract_multiplier=decimal_field(item.get("unit"));
+        if let Some(value)=contract_multiplier {extra.insert("contract_unit",value.to_string());}
 
         // Promote only contracts with complete native terms and increments to
         // the canonical instrument master. Incomplete provider records remain
@@ -567,8 +568,8 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
         let quantity_step=filter_increment("LOT_SIZE","stepSize");
         let strike_decimal=strike.and_then(|value|Decimal::from_str(&value.to_string()).ok())
             .filter(|value|*value>Decimal::ZERO);
-        if let (Some(right),Some(strike_price),Some(tick_size),Some(quantity_step))=
-            (option_right,strike_decimal,tick_size,quantity_step) {
+        if let (Some(right),Some(strike_price),Some(tick_size),Some(quantity_step),Some(contract_multiplier))=
+            (option_right,strike_decimal,tick_size,quantity_step,contract_multiplier) {
             let underlying_base=item.get("underlyingAsset").and_then(|value|value.as_str())
                 .filter(|value|!value.trim().is_empty()).unwrap_or(underlying);
             let definition=crate::market_instrument::InstrumentDefinition {
@@ -577,7 +578,7 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
                 venue_id:provider.to_owned(),native_symbol:symbol.to_owned(),
                 underlying_instrument_id:Some(format!("underlying:{underlying_base}")),
                 base_currency:None,quote_currency:quote.to_owned(),settlement_currency:quote.to_owned(),
-                contract_multiplier:Decimal::ONE,tick_size,quantity_step,expiry_ts_ms:Some(expiry),
+                contract_multiplier,tick_size,quantity_step,expiry_ts_ms:Some(expiry),
                 strike_price:Some(strike_price),option_right:Some(right),
                 settlement_type:Some(crate::market_instrument::SettlementType::Cash),
                 exercise_style:Some(crate::market_instrument::OptionExerciseStyle::European),
