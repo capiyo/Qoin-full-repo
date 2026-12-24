@@ -691,8 +691,6 @@ pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Re
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn option_contract_decimal_fields_preserve_native_string_precision() {
         let strike=serde_json::json!("12345.67890123456789");
