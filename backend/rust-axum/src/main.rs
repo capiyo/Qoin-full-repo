@@ -30,9 +30,8 @@ pub(crate) mod state_paced_backtest;
 mod legacy_write_guards;
 #[allow(dead_code)] // Preview/deprecated lifecycle states remain part of the public algorithm catalogue contract.
 mod algorithm_catalogue;
-// These isolated policy/model suites have no production call site. Keep them compiled in tests
-// so their regression coverage remains active without shipping unused runtime code.
-#[cfg(test)]
+// Retain the policy and safety modules in production builds as well as tests. Module inclusion
+// does not register an execution route or grant an adapter live-order authority.
 mod algorithm_entitlements;
 mod edge_strategy;
 #[allow(unused_imports)] // Replay fixtures and alternate vector models are imported only by the isolated backtest regression suite.
@@ -48,7 +47,6 @@ mod backtest_sessions;
 mod research_statistics;
 #[allow(dead_code)] // Legacy append-only relation-ledger writes remain opt-in; live adaptive state is checkpointed with the ingestion session.
 mod set_ledger;
-#[cfg(test)]
 mod order_safety;
 mod execution_lifecycle;
 #[allow(dead_code)] // Verified-fill journal recovery remains retained while the live dispatcher integration is completed.
@@ -57,11 +55,9 @@ mod execution_accounting;
 mod broker_contract;
 pub mod providers;
 #[allow(dead_code)] // Fail-closed, non-registered provider placeholders keep unsupported catalogue entries explicitly non-ready.
-#[cfg(test)]
 mod broker_adapter_skeleton;
 #[allow(dead_code, unused_imports)] // Native futures wallet/REST support remains available for the provider adapter conformance rollout.
 mod binance_futures_rest;
-#[cfg(test)]
 mod broker_mock;
 mod broker_catalogue;
 mod qoin_identity;
@@ -77,19 +73,15 @@ mod broker_allocation;
 #[allow(dead_code)] // Multi-account cost/risk planner remains retained until its all-child preflight is connected to live dispatch.
 mod broker_allocation_policy;
 #[allow(dead_code)] // Retained parent/child lifecycle and recovery model for the ordered live fan-out reconciliation work.
-#[cfg(test)]
 mod broker_fanout;
 mod market_data_quality;
 #[allow(dead_code, unused_imports)] // Bounded historical backfill controls remain retained for the scheduled backfill worker integration.
 mod market_data_backfill;
-#[cfg(test)]
 mod binance_coinm_contract;
-#[cfg(test)]
 mod binance_usdm_contract;
 mod market_data_health;
 
 #[allow(dead_code)] // Research-only cross-instrument evaluation model reserved for Step 13; it has no order authority.
-#[cfg(test)]
 mod v2_evaluation;
 mod paper_session;
 mod operating_cycle;
