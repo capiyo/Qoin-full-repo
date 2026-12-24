@@ -267,6 +267,10 @@ pub fn parse_catalogue_entry(
             funding_interval_ms:None,last_trade_ts_ms:None,delivery_ts_ms:None,
         })
     } else { None };
+    if definition.is_some() {
+        extra.insert("adaptive_mechanics_status",
+            "canonical_option_terms_validated_quote_pipeline_pending");
+    }
     CatalogueEntry::Active{symbol:symbol.to_owned(),instrument_id,extra,definition}
 }
 
@@ -301,6 +305,8 @@ mod catalogue_tests {
         assert_eq!(instrument_id,"binance_options:BTC-260626-100000-C");
         assert_eq!(extra.get_str("strike_price").unwrap(),"100000.12500000001");
         assert_eq!(extra.get_str("contract_unit").unwrap(),"0.001250");
+        assert_eq!(extra.get_str("adaptive_mechanics_status").unwrap(),
+            "canonical_option_terms_validated_quote_pipeline_pending");
         let definition=definition.expect("complete terms must produce canonical definition");
         assert_eq!(definition.strike_price.unwrap().to_string(),"100000.12500000001");
         assert_eq!(definition.contract_multiplier.to_string(),"0.001250");
