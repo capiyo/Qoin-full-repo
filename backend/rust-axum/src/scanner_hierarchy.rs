@@ -414,8 +414,8 @@ fn parse_binance_public_trade(
     })
 }
 
-/// Parse Binance EAPI depth snapshots without trusting provider array order.
-/// Binance returns bid/ask levels as [price, quantity] string pairs.
+/// Ingest canonical public-provider snapshots. Provider-native parsing and
+/// endpoint contracts live in each provider module.
 
 async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document)
     -> Result<Option<(String,i64,Option<f64>)>,String> {
