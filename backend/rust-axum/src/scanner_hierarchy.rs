@@ -724,7 +724,9 @@ async fn child_worker(db:Database,state:crate::AppState,owner:String) {
                             doc!{"$set":{"lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
                                 "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
                                 "last_successful_scan_ms":chrono::Utc::now().timestamp_millis(),
-                                "next_scan_at_ms":chrono::Utc::now().timestamp_millis()+scan_interval_ms()}},None).await;
+                                "failure_count":0_i64,
+                                "next_scan_at_ms":chrono::Utc::now().timestamp_millis()+scan_interval_ms()},
+                                "$unset":{"last_error":"","last_error_at_ms":""}},None).await;
                     }
                     Ok(false)=>{
                         // Release only if this exact generation still owns the child.
