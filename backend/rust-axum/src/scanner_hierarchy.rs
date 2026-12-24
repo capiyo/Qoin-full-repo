@@ -1224,6 +1224,7 @@ mod tests {
             "adaptive_mechanics_status":"option_contract_terms_incomplete_not_engine_ready"
         };
         let canonical=doc!{
+            "market_class":"option",
             "adaptive_mechanics_status":"canonical_option_terms_validated_quote_pipeline_pending"
         };
         let other_provider=doc!{"provider_id":"alpaca"};
