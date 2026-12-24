@@ -688,6 +688,26 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                 ).await.is_ok();
                 let mut engine_accepted=false;
                 if stored {
+                    // The cache write can itself take long enough for a child
+                    // lease to expire or be replaced. Recheck ownership again
+                    // before publishing this quote into the shared vector engine.
+                    let engine_lease_owned=match crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
+                        &state.database,&owner,&broker,&account,&symbol,&worker_id,
+                    ).await {
+                        Ok(value)=>value,
+                        Err(error)=>{
+                            tracing::debug!(owner_uid=%owner,broker_id=%broker,account_id=%account,
+                                instrument=%symbol,error=%error,
+                                "account child lease revalidation failed before engine ingestion");
+                            false
+                        }
+                    };
+                    if !engine_lease_owned {
+                        tracing::debug!(owner_uid=%owner,broker_id=%broker,account_id=%account,
+                            instrument=%symbol,
+                            "cached account quote was not published because the child lease was lost");
+                        return (symbol,false);
+                    }
                     engine_accepted=ingest_broker_account_quote_into_engine(
                         &state,&broker,&spec,&quote,
                     ).await;
