@@ -2106,7 +2106,7 @@ pub(crate) async fn run(){
     let broker_registry = broker_contract::BrokerRegistry::default();
     // Binance Spot resolves each user's encrypted API key from MongoDB;
     // no deployment-wide API key is required to register its read-only adapter.
-    let binance_spot_adapter = crate::binance_spot_broker_adapter::BinanceSpotBrokerAdapter::new(
+    let binance_spot_adapter = crate::providers::binance_spot::BinanceSpotBrokerAdapter::new(
         db.clone(), broker_environment.clone()
     ).expect("Binance Spot adapter must initialize");
     broker_registry.register(Arc::new(binance_spot_adapter))
