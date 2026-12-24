@@ -9,6 +9,7 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0E11",
+    "icon": "./assets/qoin.png",
     "splash": {
       "backgroundColor": "#0B0E11"
     },
@@ -19,6 +20,7 @@
     "android": {
       "package": "com.tech.Funzy",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/qoin.png",
         "backgroundColor": "#0B0E11"
       }
     },
