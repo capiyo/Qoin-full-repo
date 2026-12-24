@@ -1221,6 +1221,7 @@ mod tests {
     #[test]
     fn incomplete_option_definitions_cannot_birth_or_keep_running_scanner_children() {
         let incomplete=doc!{
+            "market_class":"options",
             "adaptive_mechanics_status":"option_contract_terms_incomplete_not_engine_ready"
         };
         let canonical=doc!{
