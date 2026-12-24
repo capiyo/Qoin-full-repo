@@ -3673,6 +3673,18 @@ mod provider_adaptive_schema_tests {
             "BTCUSDT",
         )
         .expect("Binance Spot exposes signed trade flow and realized volatility");
+
+        let options = adaptive_schema_for_profile(
+            MarketProfile::Derivatives,
+            "binance_options:BTC-260626-100000-C",
+            "binance_options",
+            "BTC-260626-100000-C",
+        )
+        .expect("Binance Options exposes its native trade and order-book features");
+        assert_eq!(
+            options.variables.iter().map(|item| item.key.as_str()).collect::<Vec<_>>(),
+            vec!["derivative_order_flow", "liquidity_spread", "realized_volatility"]
+        );
         assert_eq!(
             crypto
                 .variables
