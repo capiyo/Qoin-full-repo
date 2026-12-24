@@ -524,6 +524,10 @@ async fn reconcile_provider_generation(db:&Database, provider:&str, source:&str,
 
 /// Binance European options catalogue. The full native option identity and
 /// contract terms are retained; options are not flattened into spot symbols.
+fn binance_options_generation_is_reconcilable(active:usize,expired:usize,malformed:usize)->bool{
+    malformed==0 && (active>0 || expired>0)
+}
+
 async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<usize,String>{
     let url="https://eapi.binance.com/eapi/v1/exchangeInfo";
     let provider="binance_options";
@@ -614,13 +618,10 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
         }
         count+=1;
     }
-    if malformed_count>0 {
+    if !binance_options_generation_is_reconcilable(count,expired_count,malformed_count) {
         return Err(format!(
-            "Binance options catalogue contained {malformed_count} malformed contract records; refusing generation reconciliation"
+            "Binance options catalogue generation is incomplete (active={count}, expired={expired_count}, malformed={malformed_count}); refusing generation reconciliation"
         ));
-    }
-    if count==0 && expired_count==0 {
-        return Err("Binance options catalogue contained no valid active or explicitly expired contracts; refusing generation reconciliation".to_owned());
     }
     reconcile_provider_generation(db,provider,source,now,count).await?;
     Ok(count)
@@ -714,6 +715,15 @@ pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Re
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn malformed_options_catalogue_never_authorizes_generation_retirement() {
+        assert!(!super::binance_options_generation_is_reconcilable(0,0,1));
+        assert!(!super::binance_options_generation_is_reconcilable(3,2,1));
+        assert!(!super::binance_options_generation_is_reconcilable(0,0,0));
+        assert!(super::binance_options_generation_is_reconcilable(3,0,0));
+        assert!(super::binance_options_generation_is_reconcilable(0,4,0));
+    }
+
     #[test]
     fn option_contract_decimal_fields_preserve_native_string_precision() {
         let strike=serde_json::json!("12345.67890123456789");
