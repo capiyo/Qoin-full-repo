@@ -529,6 +529,7 @@ async fn persist_incomplete_binance_option(
         "adaptive_mechanics_status":"option_contract_terms_incomplete_not_engine_ready"
     };
     let has_strike=extra.contains_key("strike_price");
+    let has_contract_unit=extra.contains_key("contract_unit");
     for (key,value) in extra { fields.insert(key,value); }
     let mut unset=doc!{
         "underlying_instrument_id":"","base_currency":"","settlement_currency":"",
@@ -541,6 +542,7 @@ async fn persist_incomplete_binance_option(
     // missing strike must explicitly clear any value from an older canonical
     // definition; otherwise keep the current native strike string.
     if !has_strike { unset.insert("strike_price",""); }
+    if !has_contract_unit { unset.insert("contract_unit",""); }
     db.collection::<Document>("market_instrument_definitions").update_one(
         doc!{"provider_id":provider,"instrument_id":instrument},
         doc!{"$set":fields,"$unset":unset,"$setOnInsert":{"created_at_ms":now}},
