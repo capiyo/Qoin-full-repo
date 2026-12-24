@@ -475,6 +475,16 @@ fn positive_decimal_value(value:Option<&serde_json::Value>)->Option<Decimal>{
         .filter(|number|*number>Decimal::ZERO)
 }
 
+fn valid_binance_option_symbol(value:&str)->bool{
+    !value.is_empty() && value.len()<=96
+        && value.bytes().all(|byte|byte.is_ascii_alphanumeric() || matches!(byte,b'_'|b'-'))
+}
+
+fn valid_binance_option_asset_code(value:&str)->bool{
+    (2..=12).contains(&value.len())
+        && value.bytes().all(|byte|byte.is_ascii_alphanumeric())
+}
+
 
 struct ProviderInstrumentRecord<'a> {
     provider: &'a str,
@@ -539,17 +549,16 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
     if symbols.is_empty(){return Err("Binance options catalogue returned zero symbols; refusing destructive reconciliation".to_owned());}
     let now=chrono::Utc::now().timestamp_millis();let source="binance_eapi_exchange_info";let mut count=0usize;
     for item in symbols {
-        let Some(symbol)=item.get("symbol").and_then(|v|v.as_str()).filter(|v|!v.is_empty()) else {continue;};
+        let Some(symbol)=item.get("symbol").and_then(|v|v.as_str()).filter(|value|valid_binance_option_symbol(value)) else {continue;};
         let underlying=item.get("underlying").and_then(|v|v.as_str()).unwrap_or_default();
         let quote=item.get("quoteAsset").and_then(|v|v.as_str()).unwrap_or_default();
         let expiry=item.get("expiryDate").and_then(|v|v.as_i64()).unwrap_or(0);
         // Expired contracts are omitted from this generation; reconciliation
         // then retires their previously active canonical scanner children.
         if expiry <= now { continue; }
-        let quote_valid=(3..=12).contains(&quote.len())
-            && quote.bytes().all(|byte|byte.is_ascii_alphanumeric());
+        let quote_valid=valid_binance_option_asset_code(quote);
         let underlying_base=item.get("underlyingAsset").and_then(|value|value.as_str())
-            .map(str::trim).filter(|value|!value.is_empty());
+            .map(str::trim).filter(|value|valid_binance_option_asset_code(value));
         // Keep native decimal strings exact; f64 round-tripping can alter an option strike.
         let strike_decimal=positive_decimal_value(item.get("strikePrice"));
         let strike=strike_decimal.map(|value|value.to_string());
@@ -696,6 +705,20 @@ pub(crate) async fn discover_public_catalogues(db: &Database) -> Vec<(String, Re
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn binance_option_catalogue_rejects_malformed_native_identifiers() {
+        assert!(valid_binance_option_symbol("BTC-260626-100000-C"));
+        assert!(valid_binance_option_symbol("ETH_USDT-260626-3000-P"));
+        assert!(!valid_binance_option_symbol(""));
+        assert!(!valid_binance_option_symbol("BTC/USDT"));
+        assert!(!valid_binance_option_symbol("BTC USDT"));
+        assert!(valid_binance_option_asset_code("BTC"));
+        assert!(valid_binance_option_asset_code("USDT"));
+        assert!(!valid_binance_option_asset_code(""));
+        assert!(!valid_binance_option_asset_code("BTC/USD"));
+        assert!(!valid_binance_option_asset_code("BTC USDT"));
+    }
+
     #[test]
     fn option_contract_decimal_fields_preserve_native_string_precision() {
         let strike=serde_json::json!("12345.67890123456789");
