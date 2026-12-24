@@ -3618,7 +3618,7 @@ mod adaptive_provider_schema_tests {
 #[cfg(test)]
 mod provider_adaptive_schema_tests {
     use super::{adaptive_profile_window, adaptive_schema_for_profile};
-    use crate::MarketEvent;
+    use crate::{adaptive_mechanics::AdaptiveRelationshipState, MarketEvent};
     use qoin_vector_engine::{MarketMechanicsSnapshot, MarketProfile, VariableObservation};
 
     #[test]
@@ -3661,6 +3661,19 @@ mod provider_adaptive_schema_tests {
         assert!(window.variables.iter().all(|item|
             item.event_time_ms<=timestamp && item.available_at_ms<=timestamp
         ));
+
+        // Exercise the same learner-side validation used by live evaluation,
+        // including exact per-feature source provenance and the causal cutoff.
+        let mut learner=AdaptiveRelationshipState::new(&schema)
+            .expect("provider schema must initialize its adaptive learner");
+        learner.observe_window(&schema,&window)
+            .expect("native option observations must pass learner validation");
+
+        let mut future_window=window.clone();
+        future_window.variables[0].event_time_ms=timestamp+1;
+        let mut isolated_learner=AdaptiveRelationshipState::new(&schema)
+            .expect("provider schema must initialize an isolated learner");
+        assert!(isolated_learner.observe_window(&schema,&future_window).is_err());
     }
 
     #[test]
