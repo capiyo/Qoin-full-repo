@@ -59,7 +59,6 @@ pub mod providers;
 #[allow(dead_code)] // Fail-closed, non-registered provider placeholders keep unsupported catalogue entries explicitly non-ready.
 #[cfg(test)]
 mod broker_adapter_skeleton;
-mod binance_spot_broker_adapter;
 #[allow(dead_code, unused_imports)] // Native futures wallet/REST support remains available for the provider adapter conformance rollout.
 mod binance_futures_rest;
 #[cfg(test)]
