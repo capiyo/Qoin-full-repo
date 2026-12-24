@@ -37,7 +37,7 @@ fn normalized_unique(values: &[String], maximum: usize, uppercase: bool) -> Resu
     for value in values {
         // Reject control characters before trimming: trim() would otherwise erase
         // leading/trailing newlines and allow ambiguous account/instrument input.
-        if value.chars().any(|character| character.is_control() || character == '\\\\') { return Err(StatusCode::BAD_REQUEST); }
+        if value.chars().any(|character| character.is_control() || character == '\\') { return Err(StatusCode::BAD_REQUEST); }
         let item = if uppercase { value.trim().to_ascii_uppercase() } else { value.trim().to_ascii_lowercase() };
         if item.is_empty() || item.len() > 128 || !seen.insert(item.clone()) {
             return Err(StatusCode::BAD_REQUEST);
