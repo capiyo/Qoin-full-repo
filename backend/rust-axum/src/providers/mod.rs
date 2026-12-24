@@ -13,6 +13,7 @@ pub mod alpaca;
 pub mod exness;
 pub mod binance_spot;
 pub mod binance_coinm;
+pub mod binance_options;
 pub mod oanda;
 pub mod ig;
 pub mod ctrader;
@@ -53,6 +54,7 @@ fn adaptive_capability_registry(
             ("oanda", &["forex"], oanda_adaptive_feature_keys),
             ("binance_usdm", &["derivatives"], binance_usdm::adaptive_feature_keys),
             ("binance_coinm", &["derivatives"], binance_coinm::adaptive_feature_keys),
+            ("binance_options", &["derivatives"], binance_options::adaptive_feature_keys),
             ("binance_spot", &["crypto", "crypto_spot"], binance_spot::adaptive_feature_keys),
         ];
         for (provider_id, market_types, feature_keys) in builtins {
