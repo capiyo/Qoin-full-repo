@@ -136,3 +136,10 @@ When a forward price reaches a pending label's horizon, the live path:
 The historical state-paced backtest passes the same originating edge identity into the same learner method, preserving decision/label identity across live and replay. Persistence of live labels is independently durable in MongoDB; historical replay remains isolated to its backtest state/result.
 
 Source: `adaptive_mechanics.rs::PendingDirectionalOutcome` and `record_directional_decision`; `handlers/mod.rs` causal maturation and Mongo outcome write/read-back; `routes/mod.rs` unique outcome index; `state_paced_backtest.rs` replay call. The exact master Actions result remains the verification authority; this entry does not claim those workflows passed.
+
+
+## Binance Options native ingestion — implementation update
+
+The Binance Options adapter owns its EAPI catalogue parser, endpoint contract, exact positive-decimal parser, signed-trade parser and depth-book parser. Scanner catalogue and hierarchy code delegate to those provider functions. Catalogue reconciliation refuses malformed generations; incomplete terms are retained as non-canonical provider records and do not receive active instrument children. Added provider tests cover exact strike/unit precision, malformed and expired catalogue entries, invalid contract terms, stale/future trades and invalid depth levels.
+
+This is source-level implementation evidence only. The canonical status remains `quote_pipeline_pending`; full live quote-to-adaptive-window integration and exact-head CI are not yet verified. Do not treat this ledger entry as production readiness or a completed broker conformance result.
