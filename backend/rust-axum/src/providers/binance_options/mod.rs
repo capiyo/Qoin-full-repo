@@ -58,3 +58,30 @@ pub fn parse_depth_book(book:&serde_json::Value)->(Option<f64>,Option<f64>,Optio
         book.get("T").and_then(|value|value.as_i64()).unwrap_or_default())
 }
 
+
+#[cfg(test)]
+mod depth_tests {
+    use super::parse_depth_book;
+
+    #[test]
+    fn options_depth_adapter_selects_best_valid_levels_and_preserves_timestamp() {
+        let book=serde_json::json!({
+            "T": 1_000_000_i64,
+            "bids": [["10.0","2.5"],["11.0","1.25"],["12.0","0"],["NaN","4"],["9.0","-1"]],
+            "asks": [["13.0","3.0"],["12.0","0.75"],["0","9"],["14.0","inf"]]
+        });
+        let (bid,ask,bid_size,ask_size,timestamp)=parse_depth_book(&book);
+        assert_eq!(bid,Some(11.0));
+        assert_eq!(ask,Some(12.0));
+        assert_eq!(bid_size,Some(1.25));
+        assert_eq!(ask_size,Some(0.75));
+        assert_eq!(timestamp,1_000_000);
+    }
+
+    #[test]
+    fn options_depth_adapter_rejects_missing_or_malformed_levels() {
+        let book=serde_json::json!({"T":0,"bids":[["bad","1"]],"asks":[["12","bad"]]});
+        assert_eq!(parse_depth_book(&book),(None,None,None,None,0));
+    }
+
+}
