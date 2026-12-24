@@ -4,9 +4,10 @@
   "private": true,
   "main": "index.js",
   "scripts": {
-    "start": "expo start",
-    "android": "expo run:android",
-    "ios": "expo run:ios",
+    "qoin:assets": "node ../../../scripts/sync-qoin-icons.mjs",
+    "start": "pnpm qoin:assets && expo start",
+    "android": "pnpm qoin:assets && expo run:android",
+    "ios": "pnpm qoin:assets && expo run:ios",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
