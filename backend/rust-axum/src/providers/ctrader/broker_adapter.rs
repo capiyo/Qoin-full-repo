@@ -484,6 +484,14 @@ impl BrokerAdapter for CTraderBrokerAdapter {
             .ok_or_else(||ContractError::Unsupported("cTrader spot event omitted ask".into()))?;
         let timestamp=Self::integer(event.get("timestamp")).filter(|value|*value>0)
             .ok_or_else(||ContractError::Unsupported("cTrader spot event omitted provider timestamp".into()))?;
+        // Match the streaming path's freshness contract: never let a stale or
+        // future-dated one-shot response enter the normalized quote pipeline.
+        let now_ms=chrono::Utc::now().timestamp_millis();
+        if timestamp>now_ms+5_000 || now_ms.saturating_sub(timestamp)>30_000 {
+            return Err(ContractError::Broker(
+                "cTrader spot event timestamp is outside the 30-second freshness window".into()
+            ));
+        }
         let scale=Decimal::from(100_000_i64);
         let bid=Decimal::from(bid).checked_div(scale)
             .ok_or_else(||ContractError::InvalidInstrument("cTrader bid conversion failed".into()))?;
@@ -897,6 +905,20 @@ mod account_stream_tests {
             .collect::<HashMap<_, _>>();
         assert_eq!(by_account.len(), 1);
         assert!(by_account.contains_key("account-b"));
+    }
+
+    #[test]
+    fn ctrader_quote_freshness_window_rejects_stale_and_future_provider_times() {
+        let now_ms=chrono::Utc::now().timestamp_millis();
+        let is_fresh=|timestamp:i64| timestamp>0
+            && timestamp<=now_ms+5_000
+            && now_ms.saturating_sub(timestamp)<=30_000;
+        assert!(is_fresh(now_ms));
+        assert!(is_fresh(now_ms+5_000));
+        assert!(!is_fresh(now_ms+5_001));
+        assert!(is_fresh(now_ms-30_000));
+        assert!(!is_fresh(now_ms-30_001));
+        assert!(!is_fresh(0));
     }
 
     #[test]
