@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "qoin:assets": "node ../../../scripts/sync-qoin-icons.mjs",
-    "tauri:dev": "pnpm qoin:assets && tauri dev",
-    "tauri:build": "pnpm qoin:assets && pnpm tauri:icons && tauri build",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "tauri:icons": "tauri icon ../../assets/qoin.png --output src-tauri/icons"
   },
   "devDependencies": {
