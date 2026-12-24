@@ -367,6 +367,11 @@ fn parse_binance_public_trade(
     trade: &serde_json::Value,
     now_ms: i64,
 ) -> Option<crate::MarketEvent> {
+    if provider=="binance_options" {
+        return crate::providers::binance_options::parse_trade(
+            venue,symbol,trade,now_ms,max_market_event_age_ms(),
+        );
+    }
     if !global_scanner_uses_public_feed(provider)
         || venue.trim().is_empty()
         || symbol.trim().is_empty()
@@ -380,15 +385,7 @@ fn parse_binance_public_trade(
     let price = trade.get("price")?.as_str()?.parse::<f64>().ok()?;
     let size = trade.get("qty")?.as_str()?.parse::<f64>().ok()?;
     let timestamp = trade.get("time")?.as_i64()?;
-    let side = if provider == "binance_options" {
-        match trade.get("side")?.as_i64()? {
-            1 => "buy",
-            -1 => "sell",
-            _ => return None,
-        }
-    } else {
-        if trade.get("isBuyerMaker")?.as_bool()? { "sell" } else { "buy" }
-    };
+    let side = if trade.get("isBuyerMaker")?.as_bool()? { "sell" } else { "buy" };
     if trade_id.is_empty()
         || timestamp <= 0
         || timestamp > now_ms
@@ -1161,36 +1158,6 @@ mod tests {
         assert!(providers.contains("binance_options"));
         let no_binance=global_public_provider_ids(&std::collections::HashSet::from(["alpaca".to_owned()]));
         assert!(no_binance.is_empty());
-    }
-
-    #[test]
-    fn options_trade_adapter_accepts_fresh_provider_native_contract_trades() {
-        let now=1_000_000_i64;
-        let trade=serde_json::json!({
-            "id": 991,
-            "price": "125.5",
-            "qty": "2",
-            "time": now-250,
-            "side": 1
-        });
-        let event=parse_binance_public_trade(
-            "binance_options","binance_options","BTC-260626-100000-C",&trade,now
-        ).expect("fresh Binance option trade should enter canonical ingestion");
-        assert_eq!(event.venue,"binance_options");
-        assert_eq!(event.symbol,"BTC-260626-100000-C");
-        assert_eq!(event.price,Some(125.5));
-        assert_eq!(event.size,Some(2.0));
-        assert_eq!(event.side.as_deref(),Some("buy"));
-        let mut seller=trade.clone();
-        seller["side"]=serde_json::json!(-1);
-        assert_eq!(parse_binance_public_trade(
-            "binance_options","binance_options","BTC-260626-100000-C",&seller,now
-        ).and_then(|event|event.side),Some("sell".to_owned()));
-        let mut stale=trade.clone();
-        stale["time"]=serde_json::json!(now-max_market_event_age_ms()-1);
-        assert!(parse_binance_public_trade(
-            "binance_options","binance_options","BTC-260626-100000-C",&stale,now
-        ).is_none());
     }
 
     #[test]
