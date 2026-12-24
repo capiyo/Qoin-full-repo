@@ -233,7 +233,7 @@ pub fn parse_catalogue_entry(
     let mut extra=doc!{
         "underlying":underlying,"quote_currency":quote,"expiry_ts_ms":expiry,
         "option_right":side,"catalogue_status":"TRADING",
-        "adaptive_mechanics_status":"option_contract_terms_validated_quote_pipeline_pending"
+        "adaptive_mechanics_status":"option_contract_terms_incomplete_not_engine_ready"
     };
     if let Some(value)=&strike {extra.insert("strike_price",value.clone());}
     let contract_multiplier=positive_decimal_value(item.get("unit"));
@@ -314,6 +314,17 @@ mod catalogue_tests {
             panic!("valid but incomplete contract should remain active");
         };
         assert!(definition.is_none());
+    }
+
+    #[test]
+    fn incomplete_contract_carries_explicit_not_engine_ready_status(){
+        let mut item=valid_contract();
+        item["filters"]=serde_json::json!([]);
+        let CatalogueEntry::Active{extra,..}=parse_catalogue_entry(&item,1_000_000) else {
+            panic!("valid but incomplete contract should remain active");
+        };
+        assert_eq!(extra.get_str("adaptive_mechanics_status").unwrap(),
+            "option_contract_terms_incomplete_not_engine_ready");
     }
 
     #[test]
