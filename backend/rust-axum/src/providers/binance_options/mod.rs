@@ -86,6 +86,11 @@ mod depth_tests {
 
 }
 
+/// Public EAPI endpoints used by the global market-data scanner.
+pub fn market_data_endpoints()->(&'static str,&'static str,&'static str){
+    ("https://eapi.binance.com","/eapi/v1/trades","/eapi/v1/depth")
+}
+
 /// Convert one native EAPI option trade into the shared canonical event
 /// model. EAPI encodes aggressor side as 1 (buy) or -1 (sell).
 pub fn parse_trade(
