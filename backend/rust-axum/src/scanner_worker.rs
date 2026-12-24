@@ -95,6 +95,19 @@ mod scanner_account_filter_tests {
     }
 
     #[test]
+    fn market_data_filter_preserves_exact_broker_subaccount_selection() {
+        let brokers=vec!["broker-a".to_owned(),"broker-b".to_owned()];
+        let keys=vec!["broker-b:read-only-7".to_owned()];
+        let filter=super::scanner_market_data_account_filter("owner-a",&brokers,Some(&keys)).unwrap();
+        let clauses=filter.get_array("$or").unwrap();
+        assert_eq!(clauses.len(),1);
+        let selected=clauses[0].as_document().unwrap();
+        assert_eq!(selected.get_str("broker_id").unwrap(),"broker-b");
+        assert_eq!(selected.get_str("account_id").unwrap(),"read-only-7");
+        assert!(!filter.contains_key("trading_enabled"));
+    }
+
+    #[test]
     fn scanner_never_selects_demo_paper_testnet_or_unverified_accounts() {
         let brokers = vec!["binance_usdm".to_owned(), "alpaca".to_owned(), "exness".to_owned()];
         let filter = scanner_account_filter("owner-a", &brokers, None).unwrap();
