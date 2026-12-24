@@ -540,13 +540,59 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
         let id=format!("{}:{}",provider,symbol);
         let mut extra=doc!{"underlying":underlying,"quote_currency":quote,"expiry_ts_ms":expiry,
             "option_right":side,"catalogue_status":"TRADING",
-            "adaptive_mechanics_status":"option_contract_and_quote_feature_pipeline_incomplete"};
+            "adaptive_mechanics_status":"option_contract_terms_validated_quote_pipeline_pending"};
         if let Some(value)=strike {extra.insert("strike_price",value);}
-        if let Some(value)=item.get("unit").and_then(|v|v.as_f64()).filter(|v|v.is_finite()) {extra.insert("contract_unit",value);}
-        persist_provider_instrument(db, ProviderInstrumentRecord {
-            provider, source, instrument: &id, symbol, name: symbol,
-            market_class: "options", venue: "binance_options", now, extra,
-        }).await?;
+        if let Some(value)=item.get("unit").and_then(|v|v.as_f64()).filter(|v|v.is_finite() && *v>0.0) {extra.insert("contract_unit",value);}
+
+        // Promote only contracts with complete native terms and increments to
+        // the canonical instrument master. Incomplete provider records remain
+        // discoverable, but cannot masquerade as engine-ready options.
+        let option_right=match side {
+            "CALL"=>Some(crate::market_instrument::OptionRight::Call),
+            "PUT"=>Some(crate::market_instrument::OptionRight::Put),
+            _=>None,
+        };
+        let decimal_field=|value:Option<&serde_json::Value>|->Option<Decimal>{
+            value.and_then(|raw|raw.as_str().map(str::to_owned)
+                .or_else(||raw.as_f64().map(|number|number.to_string())))
+                .and_then(|raw|Decimal::from_str(&raw).ok())
+                .filter(|number|*number>Decimal::ZERO)
+        };
+        let filters=item.get("filters").and_then(|value|value.as_array());
+        let filter_increment=|kind:&str,field:&str|->Option<Decimal>{
+            filters?.iter().find(|filter|filter.get("filterType").and_then(|v|v.as_str())==Some(kind))
+                .and_then(|filter|decimal_field(filter.get(field)))
+        };
+        let tick_size=filter_increment("PRICE_FILTER","tickSize");
+        let quantity_step=filter_increment("LOT_SIZE","stepSize");
+        let strike_decimal=strike.and_then(|value|Decimal::from_str(&value.to_string()).ok())
+            .filter(|value|*value>Decimal::ZERO);
+        if let (Some(right),Some(strike_price),Some(tick_size),Some(quantity_step))=
+            (option_right,strike_decimal,tick_size,quantity_step) {
+            let underlying_base=underlying.split(|ch:char|!ch.is_ascii_alphanumeric())
+                .next().filter(|value|!value.is_empty()).unwrap_or(underlying);
+            let definition=crate::market_instrument::InstrumentDefinition {
+                instrument_id:id.clone(),
+                market_class:crate::market_instrument::MarketClass::Option,
+                venue_id:provider.to_owned(),native_symbol:symbol.to_owned(),
+                underlying_instrument_id:Some(format!("underlying:{underlying_base}")),
+                base_currency:None,quote_currency:quote.to_owned(),settlement_currency:quote.to_owned(),
+                contract_multiplier:Decimal::ONE,tick_size,quantity_step,expiry_ts_ms:Some(expiry),
+                strike_price:Some(strike_price),option_right:Some(right),
+                settlement_type:Some(crate::market_instrument::SettlementType::Cash),
+                exercise_style:Some(crate::market_instrument::OptionExerciseStyle::European),
+                margin_currency:Some(quote.to_owned()),inverse:false,contract_value:None,
+                funding_interval_ms:None,last_trade_ts_ms:None,delivery_ts_ms:None,
+            };
+            extra.insert("adaptive_mechanics_status","canonical_option_terms_validated_quote_pipeline_pending");
+            persist_canonical_instrument(db,provider,source,symbol,definition,now,extra).await?;
+        } else {
+            extra.insert("adaptive_mechanics_status","option_contract_terms_incomplete_not_engine_ready");
+            persist_provider_instrument(db, ProviderInstrumentRecord {
+                provider, source, instrument: &id, symbol, name: symbol,
+                market_class: "options", venue: "binance_options", now, extra,
+            }).await?;
+        }
         count+=1;
     }
     reconcile_provider_generation(db,provider,source,now,count).await?;
