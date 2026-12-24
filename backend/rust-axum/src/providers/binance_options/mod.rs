@@ -134,8 +134,8 @@ mod trade_tests {
             "time": now-250,
             "side": 1
         });
-        let event=parse_binance_public_trade(
-            "binance_options","binance_options","BTC-260626-100000-C",&trade,now
+        let event=parse_trade(
+            "binance_options","BTC-260626-100000-C",&trade,now,30_000
         ).expect("fresh Binance option trade should enter canonical ingestion");
         assert_eq!(event.venue,"binance_options");
         assert_eq!(event.symbol,"BTC-260626-100000-C");
@@ -144,13 +144,13 @@ mod trade_tests {
         assert_eq!(event.side.as_deref(),Some("buy"));
         let mut seller=trade.clone();
         seller["side"]=serde_json::json!(-1);
-        assert_eq!(parse_binance_public_trade(
-            "binance_options","binance_options","BTC-260626-100000-C",&seller,now
+        assert_eq!(parse_trade(
+            "binance_options","BTC-260626-100000-C",&seller,now,30_000
         ).and_then(|event|event.side),Some("sell".to_owned()));
         let mut stale=trade.clone();
-        stale["time"]=serde_json::json!(now-max_market_event_age_ms()-1);
-        assert!(parse_binance_public_trade(
-            "binance_options","binance_options","BTC-260626-100000-C",&stale,now
+        stale["time"]=serde_json::json!(now-30_001);
+        assert!(parse_trade(
+            "binance_options","BTC-260626-100000-C",&stale,now,30_000
         ).is_none());
     }
 
