@@ -984,12 +984,15 @@ pub(crate) async fn record_account_instrument_scan_result(
     if fresh {
         fields.insert("last_successful_scan_ms",now);
         fields.insert("last_event_ts_ms",now);
-        fields.insert("last_error",mongodb::bson::Bson::Null);
     } else {
         fields.insert("last_error","account quote unavailable or engine rejected market data");
         fields.insert("last_error_at_ms",now);
     }
-    let update=doc!{"$set":fields,"$inc":{"scan_count":1_i64}};
+    let update=if fresh {
+        doc!{"$set":fields,"$unset":{"last_error":"","last_error_at_ms":""},"$inc":{"scan_count":1_i64}}
+    } else {
+        doc!{"$set":fields,"$inc":{"scan_count":1_i64}}
+    };
     let result=scanners.update_one(
         doc!{"dedupe_key":dedupe,"node_type":"account_instrument_scanner",
             "owner_uid":owner,"broker_id":&broker,"account_id":account,"desired_state":"running",
@@ -1125,17 +1128,16 @@ pub(crate) fn start(state: crate::AppState) {
     });
 }
 
-#[test]
-fn account_child_retry_delay_is_bounded_and_resets_after_success() {
-    assert_eq!(account_child_retry_delay_ms(1),5_000);
-    assert_eq!(account_child_retry_delay_ms(2),10_000);
-    assert_eq!(account_child_retry_delay_ms(3),20_000);
-    assert_eq!(account_child_retry_delay_ms(100),300_000);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn account_child_retry_delay_is_bounded_and_resets_after_success() {
+        assert_eq!(account_child_retry_delay_ms(1),5_000);
+        assert_eq!(account_child_retry_delay_ms(2),10_000);
+        assert_eq!(account_child_retry_delay_ms(3),20_000);
+        assert_eq!(account_child_retry_delay_ms(100),300_000);
+    }
     #[test] fn global_scanner_never_uses_deployment_credentials_for_user_brokers() {
         assert!(global_scanner_uses_public_feed("binance_spot"));
         assert!(global_scanner_uses_public_feed("binance_usdm"));
