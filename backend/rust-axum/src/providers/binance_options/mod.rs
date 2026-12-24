@@ -100,7 +100,7 @@ pub fn parse_trade(
     now_ms:i64,
     max_age_ms:i64,
 )->Option<crate::MarketEvent>{
-    if venue.trim().is_empty() || !valid_native_symbol(symbol) || now_ms<=0 || max_age_ms<=0 {
+    if venue!="binance_options" || !valid_native_symbol(symbol) || now_ms<=0 || max_age_ms<=0 {
         return None;
     }
     let trade_id=trade.get("id")?.as_i64().map(|value|value.to_string())
@@ -142,6 +142,7 @@ mod trade_tests {
         future["time"]=serde_json::json!(now+1);
         assert!(parse_trade("binance_options","BTC-260626-100000-C",&future,now,30_000).is_none());
         assert!(parse_trade("binance_options","BTC/USDT",&valid,now,30_000).is_none());
+        assert!(parse_trade("binance_spot","BTC-260626-100000-C",&valid,now,30_000).is_none());
         let mut invalid_price=valid.clone();
         invalid_price["price"]=serde_json::json!("NaN");
         assert!(parse_trade("binance_options","BTC-260626-100000-C",&invalid_price,now,30_000).is_none());
