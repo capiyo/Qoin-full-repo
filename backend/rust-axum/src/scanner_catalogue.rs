@@ -581,77 +581,29 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
     let now=chrono::Utc::now().timestamp_millis();let source="binance_eapi_exchange_info";
     let mut count=0usize;let mut expired_count=0usize;let mut malformed_count=0usize;
     for item in symbols {
-        let Some(symbol)=item.get("symbol").and_then(|v|v.as_str()).filter(|value|crate::providers::binance_options::valid_native_symbol(value)) else {
-            malformed_count+=1;
-            continue;
-        };
-        let underlying=item.get("underlying").and_then(|v|v.as_str()).unwrap_or_default();
-        let quote=item.get("quoteAsset").and_then(|v|v.as_str()).unwrap_or_default();
-        let Some(expiry)=item.get("expiryDate").and_then(|v|v.as_i64()).filter(|value|*value>0) else {
-            malformed_count+=1;
-            continue;
-        };
-        // Explicitly expired native contracts are safe to retire. A malformed
-        // response is not: never reconcile a partial/invalid catalogue as if
-        // omitted instruments had genuinely expired.
-        if expiry <= now {
-            expired_count+=1;
-            continue;
+        match crate::providers::binance_options::parse_catalogue_entry(item,now) {
+            crate::providers::binance_options::CatalogueEntry::Malformed => {
+                malformed_count+=1;
+            }
+            crate::providers::binance_options::CatalogueEntry::Expired => {
+                expired_count+=1;
+            }
+            crate::providers::binance_options::CatalogueEntry::Active {
+                symbol,instrument_id,mut extra,definition,
+            } => {
+                if let Some(definition)=definition {
+                    extra.insert("adaptive_mechanics_status","canonical_option_terms_validated_quote_pipeline_pending");
+                    persist_canonical_instrument(
+                        db,provider,source,&symbol,definition,now,extra,
+                    ).await?;
+                } else {
+                    persist_incomplete_binance_option(
+                        db,provider,source,&instrument_id,&symbol,now,extra,
+                    ).await?;
+                }
+                count+=1;
+            }
         }
-        let quote_valid=crate::providers::binance_options::valid_asset_code(quote);
-        let underlying_base=item.get("underlyingAsset").and_then(|value|value.as_str())
-            .map(str::trim).filter(|value|crate::providers::binance_options::valid_asset_code(value));
-        // Keep native decimal strings exact; f64 round-tripping can alter an option strike.
-        let strike_decimal=crate::providers::binance_options::positive_decimal_value(item.get("strikePrice"));
-        let strike=strike_decimal.map(|value|value.to_string());
-        let side=item.get("side").and_then(|v|v.as_str()).unwrap_or("UNKNOWN");
-        let id=format!("{}:{}",provider,symbol);
-        let mut extra=doc!{"underlying":underlying,"quote_currency":quote,"expiry_ts_ms":expiry,
-            "option_right":side,"catalogue_status":"TRADING",
-            "adaptive_mechanics_status":"option_contract_terms_validated_quote_pipeline_pending"};
-        if let Some(value)=&strike {extra.insert("strike_price",value.clone());}
-        let contract_multiplier=decimal_field(item.get("unit"));
-        if let Some(value)=contract_multiplier {extra.insert("contract_unit",value.to_string());}
-
-        // Promote only contracts with complete native terms and increments to
-        // the canonical instrument master. Incomplete provider records remain
-        // discoverable, but cannot masquerade as engine-ready options.
-        let option_right=match side {
-            "CALL"=>Some(crate::market_instrument::OptionRight::Call),
-            "PUT"=>Some(crate::market_instrument::OptionRight::Put),
-            _=>None,
-        };
-        let decimal_field=positive_decimal_value;
-        let filters=item.get("filters").and_then(|value|value.as_array());
-        let filter_increment=|kind:&str,field:&str|->Option<Decimal>{
-            filters?.iter().find(|filter|filter.get("filterType").and_then(|v|v.as_str())==Some(kind))
-                .and_then(|filter|decimal_field(filter.get(field)))
-        };
-        let tick_size=filter_increment("PRICE_FILTER","tickSize");
-        let quantity_step=filter_increment("LOT_SIZE","stepSize");
-        if let (Some(right),Some(strike_price),Some(tick_size),Some(quantity_step),Some(contract_multiplier),Some(underlying_base),true)=
-            (option_right,strike_decimal,tick_size,quantity_step,contract_multiplier,underlying_base,quote_valid) {
-            let definition=crate::market_instrument::InstrumentDefinition {
-                instrument_id:id.clone(),
-                market_class:crate::market_instrument::MarketClass::Option,
-                venue_id:provider.to_owned(),native_symbol:symbol.to_owned(),
-                underlying_instrument_id:Some(format!("underlying:{underlying_base}")),
-                base_currency:None,quote_currency:quote.to_owned(),settlement_currency:quote.to_owned(),
-                contract_multiplier,tick_size,quantity_step,expiry_ts_ms:Some(expiry),
-                strike_price:Some(strike_price),option_right:Some(right),
-                settlement_type:Some(crate::market_instrument::SettlementType::Cash),
-                exercise_style:Some(crate::market_instrument::OptionExerciseStyle::European),
-                margin_currency:Some(quote.to_owned()),inverse:false,contract_value:None,
-                funding_interval_ms:None,last_trade_ts_ms:None,delivery_ts_ms:None,
-            };
-            extra.insert("adaptive_mechanics_status","canonical_option_terms_validated_quote_pipeline_pending");
-            persist_canonical_instrument(db,provider,source,symbol,definition,now,extra).await?;
-        } else {
-            persist_incomplete_binance_option(
-                db,provider,source,&id,symbol,now,extra,
-            ).await?;
-        }
-        count+=1;
     }
     if !binance_options_generation_is_reconcilable(count,expired_count,malformed_count) {
         return Err(format!(
