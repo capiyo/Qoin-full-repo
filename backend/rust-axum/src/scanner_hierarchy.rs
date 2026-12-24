@@ -426,7 +426,7 @@ fn parse_binance_options_book(book:&serde_json::Value)->(Option<f64>,Option<f64>
             let pair=level.as_array()?;
             let price=pair.first()?.as_str()?.parse::<f64>().ok()?;
             let quantity=pair.get(1)?.as_str()?.parse::<f64>().ok()?;
-            (price.is_finite() && price>0.0 && quantity.is_finite() && quantity>=0.0)
+            (price.is_finite() && price>0.0 && quantity.is_finite() && quantity>0.0)
                 .then_some((price,quantity))
         }).reduce(|best,next|if (highest && next.0>best.0)||(!highest && next.0<best.0){next}else{best})
     };
@@ -1184,7 +1184,7 @@ mod tests {
     fn options_depth_adapter_selects_best_valid_levels_and_preserves_timestamp() {
         let book=serde_json::json!({
             "T": 1_000_000_i64,
-            "bids": [["10.0","2.5"],["11.0","1.25"],["NaN","4"],["9.0","-1"]],
+            "bids": [["10.0","2.5"],["11.0","1.25"],["12.0","0"],["NaN","4"],["9.0","-1"]],
             "asks": [["13.0","3.0"],["12.0","0.75"],["0","9"],["14.0","inf"]]
         });
         let (bid,ask,bid_size,ask_size,timestamp)=parse_binance_options_book(&book);
