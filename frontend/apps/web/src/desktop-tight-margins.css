@@ -122,3 +122,32 @@ body > [data-modal-zone="archive"] > .qoin-history-sheet > .qoin-history-sheet-c
     padding-left: 10px !important;
   }
 }
+
+
+/* Center the Profile content within its existing rail; leave workspace
+   columns and the Profile-to-Archive spacing unchanged. */
+@media (min-width: 1100px) {
+  html[data-qoin-platform="desktop"] #root .qoin-workspace > .desktop-profile-column {
+    align-items: center !important;
+  }
+
+  html[data-qoin-platform="desktop"] #root .desktop-profile-identity {
+    justify-content: center !important;
+    align-items: center !important;
+  }
+
+  html[data-qoin-platform="desktop"] #root .desktop-profile-copy {
+    align-items: center !important;
+    text-align: center !important;
+  }
+
+  html[data-qoin-platform="desktop"] #root .desktop-profile-details {
+    text-align: center !important;
+  }
+
+  html[data-qoin-platform="desktop"] #root .desktop-profile-details > div {
+    justify-content: center !important;
+    align-items: center !important;
+    text-align: center !important;
+  }
+}
