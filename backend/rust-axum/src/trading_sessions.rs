@@ -54,7 +54,7 @@ fn normalize_account_keys(values: &[String]) -> Result<Vec<String>, StatusCode> 
     for value in values {
         // Check the original key before trim/split so control characters cannot
         // disappear at component boundaries.
-        if value.chars().any(char::is_control) { return Err(StatusCode::BAD_REQUEST); }
+        if value.chars().any(|character| character.is_control() || character == '\\') { return Err(StatusCode::BAD_REQUEST); }
         let (broker, account) = value.trim().split_once(':').ok_or(StatusCode::BAD_REQUEST)?;
         let broker = broker.trim().to_ascii_lowercase();
         let account = account.trim();
