@@ -85,3 +85,73 @@ mod depth_tests {
     }
 
 }
+
+/// Convert one native EAPI option trade into the shared canonical event
+/// model. EAPI encodes aggressor side as 1 (buy) or -1 (sell).
+pub fn parse_trade(
+    venue:&str,
+    symbol:&str,
+    trade:&serde_json::Value,
+    now_ms:i64,
+    max_age_ms:i64,
+)->Option<crate::MarketEvent>{
+    if venue.trim().is_empty() || !valid_native_symbol(symbol) || now_ms<=0 || max_age_ms<=0 {
+        return None;
+    }
+    let trade_id=trade.get("id")?.as_i64().map(|value|value.to_string())
+        .or_else(||trade.get("id")?.as_str().map(str::to_owned))?;
+    let price=trade.get("price")?.as_str()?.parse::<f64>().ok()?;
+    let size=trade.get("qty")?.as_str()?.parse::<f64>().ok()?;
+    let timestamp=trade.get("time")?.as_i64()?;
+    let side=match trade.get("side")?.as_i64()? {
+        1=>"buy",-1=>"sell",_=>return None,
+    };
+    if trade_id.is_empty() || timestamp<=0 || timestamp>now_ms
+        || now_ms.saturating_sub(timestamp)>max_age_ms
+        || !price.is_finite() || price<=0.0 || !size.is_finite() || size<=0.0 {
+        return None;
+    }
+    Some(crate::MarketEvent{
+        event_id:format!("global_scan_00_trade:binance_options:{symbol}:{trade_id}"),
+        venue:venue.to_owned(),symbol:symbol.to_owned(),event_type:"trade".to_owned(),
+        ts_ms:timestamp,price:Some(price),size:Some(size),side:Some(side.to_owned()),
+        bid:None,ask:None,bid_size:None,ask_size:None,funding_rate:None,
+        open_interest:None,liquidation_side:None,
+    })
+}
+
+#[cfg(test)]
+mod trade_tests {
+    use super::parse_trade;
+
+    #[test]
+    fn native_trade_parser_accepts_only_valid_fresh_option_trades() {
+        let now=1_000_000_i64;
+        let trade=serde_json::json!({
+            "id": 991,
+            "price": "125.5",
+            "qty": "2",
+            "time": now-250,
+            "side": 1
+        });
+        let event=parse_binance_public_trade(
+            "binance_options","binance_options","BTC-260626-100000-C",&trade,now
+        ).expect("fresh Binance option trade should enter canonical ingestion");
+        assert_eq!(event.venue,"binance_options");
+        assert_eq!(event.symbol,"BTC-260626-100000-C");
+        assert_eq!(event.price,Some(125.5));
+        assert_eq!(event.size,Some(2.0));
+        assert_eq!(event.side.as_deref(),Some("buy"));
+        let mut seller=trade.clone();
+        seller["side"]=serde_json::json!(-1);
+        assert_eq!(parse_binance_public_trade(
+            "binance_options","binance_options","BTC-260626-100000-C",&seller,now
+        ).and_then(|event|event.side),Some("sell".to_owned()));
+        let mut stale=trade.clone();
+        stale["time"]=serde_json::json!(now-max_market_event_age_ms()-1);
+        assert!(parse_binance_public_trade(
+            "binance_options","binance_options","BTC-260626-100000-C",&stale,now
+        ).is_none());
+    }
+
+}
