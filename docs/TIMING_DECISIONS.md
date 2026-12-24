@@ -780,3 +780,8 @@ Pending directional learner samples now preserve their originating `edge_id` and
 The live path snapshots due samples before calling the shared causal learner. It writes each matured result to MongoDB collection `adaptive_directional_outcomes` under a unique deterministic decision ID, reads it back to detect conflicting replays, and updates the exact `adaptive_edge_observations` record identified by `edge_id` and decision timestamp. The edge update must match exactly one record. Any write/read-back/match failure returns a retryable service error before the updated learner checkpoint is committed. The unique decision index is created during startup.
 
 The state-paced historical backtest supplies the same edge ID to `record_directional_decision`, so replay labels retain the same identity semantics while remaining isolated to the backtest learner and result. This advances Step 6 but does not by itself prove full replay parity or all outcome quality/expiry states; those still require exact-head test evidence.
+
+
+### Binance Options scanner ingestion — implementation update
+
+The provider-owned EAPI adapter now normalizes native option catalogue entries, preserves strike and contract-unit decimal strings, parses signed trades and top-of-book levels, and rejects malformed/future/stale trade observations. The global scanner delegates provider-specific parsing to `providers/binance_options`. Incomplete contract terms cannot create or retain an active instrument child. These changes improve ingestion correctness; they do not change the adaptive engine's event-time cutoff or establish quote-to-Mechanics readiness. Canonical option records remain marked `quote_pipeline_pending` until the full quote pipeline is verified. Exact-head CI is pending.
