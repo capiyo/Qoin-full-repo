@@ -940,6 +940,11 @@ pub(crate) async fn account_instrument_child_lease_is_owned(
     Ok(owned.is_some())
 }
 
+fn account_child_retry_delay_ms(consecutive_failures:i64)->i64 {
+    let exponent=consecutive_failures.saturating_sub(1).clamp(0,6) as u32;
+    5_000_i64.saturating_mul(1_i64 << exponent).min(300_000)
+}
+
 /// Persist the result of the account worker's bounded per-instrument quote task.
 pub(crate) async fn record_account_instrument_scan_result(
     db: &Database,
@@ -956,24 +961,36 @@ pub(crate) async fn record_account_instrument_scan_result(
     let symbol=instrument.trim();
     let dedupe=format!("account|{owner}|{broker}|{account}|{symbol}|{CONFIG_VERSION}");
     let now=chrono::Utc::now().timestamp_millis();
+    // The worker owns this exact lease, so read its current failure streak before
+    // scheduling the next attempt. A successful ingest clears the streak; repeated
+    // misses back off without permanently starving an account instrument.
+    let scanners=db.collection::<Document>("global_market_scanners");
+    let current=scanners.find_one(doc!{"dedupe_key":&dedupe,"node_type":"account_instrument_scanner",
+        "owner_uid":owner,"broker_id":&broker,"account_id":account,"desired_state":"running",
+        "lifecycle":"RUNNING","lease_owner":worker_id,"lease_expires_at_ms":{"$gt":now}},None)
+        .await.map_err(|error|error.to_string())?;
+    let current=current.ok_or_else(||"account scanner child lease expired before result scheduling".to_owned())?;
+    let failures=current.get_i64("failure_count").unwrap_or(0);
+    let next_failures=if fresh {0} else {failures.saturating_add(1)};
+    let retry_delay_ms=if fresh {25_000_i64} else {account_child_retry_delay_ms(next_failures)};
     let mut fields=doc!{
         "lifecycle":"QUEUED","lease_owner":mongodb::bson::Bson::Null,
         "worker_assignment":mongodb::bson::Bson::Null,"lease_expires_at_ms":0_i64,
-        "heartbeat_at_ms":now,"next_scan_at_ms":now+25_000_i64,
+        "heartbeat_at_ms":now,"next_scan_at_ms":now+retry_delay_ms,
         "last_scan_at_ms":now,
         "last_scan_status":if fresh {"fresh_market_data_ingested"} else {"quote_unavailable_or_engine_rejected"},
-        "market_data_fresh":fresh
+        "market_data_fresh":fresh,"failure_count":next_failures
     };
     if fresh {
         fields.insert("last_successful_scan_ms",now);
         fields.insert("last_event_ts_ms",now);
+        fields.insert("last_error",mongodb::bson::Bson::Null);
+    } else {
+        fields.insert("last_error","account quote unavailable or engine rejected market data");
+        fields.insert("last_error_at_ms",now);
     }
-    let mut update=doc!{"$set":fields,"$inc":{"scan_count":1_i64}};
-    if !fresh {
-        update.get_document_mut("$inc").map_err(|error|error.to_string())?
-            .insert("failure_count",1_i64);
-    }
-    let result=db.collection::<Document>("global_market_scanners").update_one(
+    let update=doc!{"$set":fields,"$inc":{"scan_count":1_i64}};
+    let result=scanners.update_one(
         doc!{"dedupe_key":dedupe,"node_type":"account_instrument_scanner",
             "owner_uid":owner,"broker_id":&broker,"account_id":account,"desired_state":"running",
             "lifecycle":"RUNNING","lease_owner":worker_id,"lease_expires_at_ms":{"$gt":now}},
@@ -1106,6 +1123,14 @@ pub(crate) fn start(state: crate::AppState) {
             tokio::time::sleep(Duration::from_millis(reconcile_interval_ms)).await;
         }
     });
+}
+
+#[test]
+fn account_child_retry_delay_is_bounded_and_resets_after_success() {
+    assert_eq!(account_child_retry_delay_ms(1),5_000);
+    assert_eq!(account_child_retry_delay_ms(2),10_000);
+    assert_eq!(account_child_retry_delay_ms(3),20_000);
+    assert_eq!(account_child_retry_delay_ms(100),300_000);
 }
 
 #[cfg(test)]
