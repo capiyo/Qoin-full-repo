@@ -22,7 +22,18 @@ pub fn valid_asset_code(value:&str)->bool{
 
 #[cfg(test)]
 mod tests {
-    use super::{valid_asset_code,valid_native_symbol};
+    use super::{adaptive_feature_keys,market_data_endpoints,valid_asset_code,valid_native_symbol};
+
+    #[test]
+    fn provider_advertises_only_implemented_adaptive_features_and_native_endpoints(){
+        assert_eq!(adaptive_feature_keys(),&[
+            "derivative_order_flow","liquidity_spread","realized_volatility"
+        ]);
+        let (base,trades,depth)=market_data_endpoints();
+        assert_eq!(base,"https://eapi.binance.com");
+        assert_eq!(trades,"/eapi/v1/trades");
+        assert_eq!(depth,"/eapi/v1/depth");
+    }
 
     #[test]
     fn native_option_identifiers_reject_display_pairs_and_unsafe_symbols() {
