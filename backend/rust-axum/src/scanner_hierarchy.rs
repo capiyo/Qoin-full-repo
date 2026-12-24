@@ -59,8 +59,11 @@ fn child_failure_retry_delay_ms(consecutive_failures:i64)->i64 {
 /// Stable identity makes child birth idempotent across supervisor replicas and
 /// restarts while keeping equal native symbols on different venues independent.
 fn canonical_definition_is_scanner_eligible(definition:&Document)->bool{
+    let is_option=definition.get_str("market_class").ok()==Some("options")
+        || definition.get_str("asset_class").ok()==Some("options");
+    if !is_option { return true; }
     definition.get_str("adaptive_mechanics_status").ok()
-        !=Some("option_contract_terms_incomplete_not_engine_ready")
+        ==Some("canonical_option_terms_validated_quote_pipeline_pending")
 }
 
 fn child_scanner_identity(provider: &str, instrument: &str) -> Option<(String, String)> {
@@ -1224,9 +1227,13 @@ mod tests {
             "adaptive_mechanics_status":"canonical_option_terms_validated_quote_pipeline_pending"
         };
         let other_provider=doc!{"provider_id":"alpaca"};
+        let unknown_option_state=doc!{
+            "market_class":"options","adaptive_mechanics_status":"unrecognized_state"
+        };
         assert!(!canonical_definition_is_scanner_eligible(&incomplete));
         assert!(canonical_definition_is_scanner_eligible(&canonical));
         assert!(canonical_definition_is_scanner_eligible(&other_provider));
+        assert!(!canonical_definition_is_scanner_eligible(&unknown_option_state));
     }
 
     #[test]
