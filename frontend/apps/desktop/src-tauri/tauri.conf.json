@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.tech.funzy",
   "build": {
-    "beforeDevCommand": "pnpm --filter @qoin/react-web dev",
+    "beforeDevCommand": "pnpm --filter @qoin/desktop tauri:icons && pnpm --filter @qoin/react-web dev",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "pnpm --filter @qoin/react-web build",
+    "beforeBuildCommand": "pnpm --filter @qoin/desktop tauri:icons && pnpm --filter @qoin/react-web build",
     "frontendDist": "../../web/dist"
   },
   "app": {
