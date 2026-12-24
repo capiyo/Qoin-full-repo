@@ -46,6 +46,19 @@ fn scanner_account_filter(
     Ok(filter)
 }
 
+/// Market-data discovery is permissioned independently from live trading.
+/// Keep the same owner, verified-account and exact selected-subaccount boundaries,
+/// but do not require trading_enabled: read-only accounts must still feed the engine.
+fn scanner_market_data_account_filter(
+    owner_uid: &str,
+    selected_broker_ids: &[String],
+    selected_account_keys: Option<&[String]>,
+) -> Result<Document, &'static str> {
+    let mut filter=scanner_account_filter(owner_uid,selected_broker_ids,selected_account_keys)?;
+    filter.remove("trading_enabled");
+    Ok(filter)
+}
+
 #[cfg(test)]
 mod scanner_account_filter_tests {
     use super::scanner_account_filter;
@@ -68,6 +81,17 @@ mod scanner_account_filter_tests {
         assert_eq!(filter.get_str("account_type").unwrap(), "live");
         assert!(filter.get_bool("account_verified").unwrap());
         assert!(filter.get_bool("provider_account_healthy").unwrap());
+    }
+
+    #[test]
+    fn market_data_filter_allows_verified_read_only_accounts_without_trade_permission() {
+        let brokers=vec!["alpaca".to_owned()];
+        let filter=super::scanner_market_data_account_filter("owner-a",&brokers,None).unwrap();
+        assert_eq!(filter.get_str("owner_uid").unwrap(),"owner-a");
+        assert_eq!(filter.get_str("account_type").unwrap(),"live");
+        assert!(filter.get_bool("account_verified").unwrap());
+        assert!(filter.get_bool("provider_account_healthy").unwrap());
+        assert!(!filter.contains_key("trading_enabled"));
     }
 
     #[test]
@@ -1252,6 +1276,36 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
+                // Read-only market-data accounts are a separate purpose from accounts
+                // authorized for live trading. Include them in discovery/quote ingestion,
+                // while keeping the trading-only list for dispatch and opportunity checks.
+                let market_data_filter=match scanner_market_data_account_filter(
+                    &owner_uid,&selected_broker_ids,selected_account_ids.as_deref(),
+                ) {
+                    Ok(filter)=>filter,
+                    Err(error)=>{
+                        tracing::warn!(owner_uid=%owner_uid,error,"scanner market-data account selection rejected");
+                        continue;
+                    }
+                };
+                let market_data_cursor=match state.broker_accounts.find(
+                    market_data_filter,Some(FindOptions::builder().limit(100).build()),
+                ).await {
+                    Ok(cursor)=>cursor,
+                    Err(error)=>{
+                        tracing::warn!(error=%error,owner_uid=%owner_uid,
+                            "scanner could not load owner market-data accounts");
+                        continue;
+                    }
+                };
+                let market_data_account_documents:Vec<Document>=match market_data_cursor.try_collect().await {
+                    Ok(documents)=>documents,
+                    Err(error)=>{
+                        tracing::warn!(error=%error,owner_uid=%owner_uid,
+                            "scanner market-data account cursor failed");
+                        continue;
+                    }
+                };
                 dispatch_state_paced_decisions_for_owner(
                     &state,
                     &controls,
@@ -1267,7 +1321,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                 // selected owner/broker/account. Bound cross-account concurrency so a
                 // slow provider cannot serialize every selected account, while still
                 // respecting each adapter's own provider-side limits.
-                let discovery_jobs = owner_account_documents.iter().filter_map(|document| {
+                let discovery_jobs = market_data_account_documents.iter().filter_map(|document| {
                     let broker_id = document.get_str("broker_id").ok()?.trim().to_ascii_lowercase();
                     let account_id = document.get_str("account_id").ok()?.trim().to_owned();
                     if broker_id.is_empty() || account_id.is_empty() { return None; }
@@ -1307,7 +1361,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                 // candidate join source; avoid one Mongo query per signal/account.
                 let account_quotes: Collection<Document> =
                     state.database.collection("broker_account_market_quotes");
-                let selected_accounts=owner_account_documents.iter().filter_map(|document|{
+                let selected_accounts=market_data_account_documents.iter().filter_map(|document|{
                     let broker=document.get_str("broker_id").ok()?.trim().to_ascii_lowercase();
                     let account=document.get_str("account_id").ok()?.trim().to_owned();
                     if broker.is_empty()||account.is_empty(){None}else{Some((broker,account))}
