@@ -306,6 +306,24 @@ mod catalogue_tests {
     }
 
     #[test]
+    fn invalid_native_contract_terms_never_receive_a_canonical_definition(){
+        for (field,value) in [
+            ("quoteAsset",serde_json::json!("USDT/USD")),
+            ("underlyingAsset",serde_json::json!("BTC/USD")),
+            ("side",serde_json::json!("UNKNOWN")),
+            ("strikePrice",serde_json::json!("0")),
+            ("unit",serde_json::json!("0")),
+        ] {
+            let mut item=valid_contract();
+            item[field]=value;
+            let CatalogueEntry::Active{definition,..}=parse_catalogue_entry(&item,1_000_000) else {
+                panic!("valid active symbol should remain discoverable");
+            };
+            assert!(definition.is_none(),"invalid {field} must not be canonical");
+        }
+    }
+
+    #[test]
     fn expired_or_malformed_native_catalogue_entries_are_not_promoted(){
         let mut expired=valid_contract();
         expired["expiryDate"]=serde_json::json!(999_999_i64);
