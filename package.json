@@ -6,6 +6,7 @@
     "frontend/packages/*"
   ],
   "scripts": {
+    "sync:icons": "node scripts/sync-qoin-icons.mjs",
     "dev:web": "pnpm --filter @qoin/react-web dev",
     "dev:mobile": "pnpm --filter @qoin/mobile start",
     "dev:desktop": "pnpm --filter @qoin/desktop tauri:dev",
