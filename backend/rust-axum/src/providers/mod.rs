@@ -563,6 +563,13 @@ mod adaptive_capability_registry_tests {
             .iter().any(|key| key == "session_momentum"));
         assert!(adaptive_feature_keys("binance_usdm", "derivatives")
             .iter().any(|key| key == "funding_pressure"));
+        let options=adaptive_feature_keys("binance_options","derivatives");
+        assert_eq!(options,vec![
+            "derivative_order_flow".to_owned(),
+            "liquidity_spread".to_owned(),
+            "realized_volatility".to_owned(),
+        ]);
+        assert!(adaptive_feature_keys("binance_options","forex").is_empty());
         let oanda=adaptive_feature_keys("oanda","forex");
         assert_eq!(oanda,vec!["liquidity_spread".to_owned(),"realized_volatility".to_owned()]);
         assert!(adaptive_feature_keys("oanda","stocks").is_empty());
