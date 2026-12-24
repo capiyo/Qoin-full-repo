@@ -179,11 +179,11 @@ mod trade_tests {
 
 }
 
-pub fn positive_decimal_value(value:Option<&serde_json::Value>)->Option<Decimal>{
+pub fn positive_decimal_value(value:Option<&serde_json::Value>)->Option<rust_decimal::Decimal>{
     value.and_then(|raw|raw.as_str().map(str::to_owned)
         .or_else(||raw.as_f64().map(|number|number.to_string())))
-        .and_then(|raw|Decimal::from_str(&raw).ok())
-        .filter(|number|*number>Decimal::ZERO)
+        .and_then(|raw|rust_decimal::Decimal::from_str(&raw).ok())
+        .filter(|number|*number>rust_decimal::Decimal::ZERO)
 }
 
 #[cfg(test)]
