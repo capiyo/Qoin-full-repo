@@ -3617,8 +3617,51 @@ mod adaptive_provider_schema_tests {
 
 #[cfg(test)]
 mod provider_adaptive_schema_tests {
-    use super::adaptive_schema_for_profile;
-    use qoin_vector_engine::MarketProfile;
+    use super::{adaptive_profile_window, adaptive_schema_for_profile};
+    use crate::MarketEvent;
+    use qoin_vector_engine::{MarketMechanicsSnapshot, MarketProfile, VariableObservation};
+
+    #[test]
+    fn binance_options_live_window_uses_only_its_declared_causal_features() {
+        let timestamp=1_000_000_i64;
+        let symbol="BTC-260626-100000-C";
+        let instrument_id=format!("binance_options:{symbol}");
+        let venue="binance_options";
+        let observation=|key:&str,source:String| VariableObservation {
+            key:key.to_owned(),value:Some(0.25),quality:1.0,source:Some(source),
+            event_time_ms:Some(timestamp-10),available_at_ms:Some(timestamp-5),
+        };
+        let snapshot=MarketMechanicsSnapshot {
+            profile:MarketProfile::Derivatives,
+            instrument_id:instrument_id.clone(),venue_id:venue.to_owned(),
+            event_time_cutoff_ms:timestamp,
+            variables:vec![
+                observation("derivative_order_flow",format!("state_paced_rolling:{venue}:{symbol}:derivative_order_flow")),
+                observation("liquidity_spread",format!("provider_adapter:{venue}:{symbol}:spread_bps")),
+                observation("realized_volatility",format!("state_paced_rolling:{venue}:{symbol}:realized_volatility")),
+                observation("funding_pressure",format!("state_paced_rolling:{venue}:{symbol}:funding_pressure")),
+            ],
+            spread_bps:Some(12.0),spread_age_ms:Some(5),
+        };
+        let event=MarketEvent {
+            event_id:"options-adaptive-window-test".to_owned(),venue:venue.to_owned(),
+            symbol:symbol.to_owned(),event_type:"book".to_owned(),ts_ms:timestamp,
+            price:Some(100.0),size:None,side:None,bid:Some(99.0),ask:Some(101.0),
+            bid_size:Some(2.0),ask_size:Some(3.0),funding_rate:None,open_interest:None,
+            liquidation_side:None,
+        };
+        let (schema,window)=adaptive_profile_window(
+            &event,&snapshot,MarketProfile::Derivatives,&instrument_id,venue,
+        ).expect("canonical Binance Options snapshot must enter its adaptive window");
+        assert_eq!(schema.variables.len(),3);
+        assert_eq!(window.variables.len(),3);
+        assert!(window.variables.iter().all(|item|
+            schema.variables.iter().any(|definition|definition.key==item.key)
+        ));
+        assert!(window.variables.iter().all(|item|
+            item.event_time_ms<=timestamp && item.available_at_ms<=timestamp
+        ));
+    }
 
     #[test]
     fn public_provider_live_schemas_match_their_declared_feature_feeders() {
