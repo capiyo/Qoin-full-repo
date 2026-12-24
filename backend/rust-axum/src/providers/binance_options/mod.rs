@@ -338,8 +338,9 @@ mod catalogue_tests {
 }
 
 pub fn positive_decimal_value(value:Option<&serde_json::Value>)->Option<rust_decimal::Decimal>{
-    value.and_then(|raw|raw.as_str().map(str::to_owned)
-        .or_else(||raw.as_f64().map(|number|number.to_string())))
+    // EAPI decimal contract fields are native decimal strings. Reject JSON
+    // numbers rather than round-tripping through f64 and silently changing scale.
+    value.and_then(|raw|raw.as_str().map(str::to_owned))
         .and_then(|raw|rust_decimal::Decimal::from_str(&raw).ok())
         .filter(|number|*number>rust_decimal::Decimal::ZERO)
 }
@@ -354,7 +355,7 @@ mod decimal_tests {
         assert_eq!(parsed.to_string(),"12345.67890123456789");
         let unit=serde_json::json!("0.001250");
         assert_eq!(positive_decimal_value(Some(&unit)).unwrap().to_string(),"0.001250");
-        for invalid in [serde_json::json!("0"),serde_json::json!("-1"),serde_json::json!("NaN"),serde_json::json!(null)] {
+        for invalid in [serde_json::json!("0"),serde_json::json!("-1"),serde_json::json!("NaN"),serde_json::json!(null),serde_json::json!(123.45)] {
             assert!(positive_decimal_value(Some(&invalid)).is_none());
         }
     }
