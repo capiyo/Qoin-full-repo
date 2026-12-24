@@ -1,6 +1,6 @@
 # Qoin broker adapter capability matrix
 
-Last source inspection: 2026-12-24. This is an implementation-status record, not a certification of production readiness.
+Last source inspection: 2026-12-24. This is an implementation-status record, not a certification of production readiness. The Binance Spot adapter ownership refactor was committed as `d416be185e72840c89b8fbc8b04f90e928ec75e0`.
 
 ## Status rules
 
@@ -17,7 +17,7 @@ Last source inspection: 2026-12-24. This is an implementation-status record, not
 |---|---|---|---|
 | Exness | Yes | Owner-scoped adapter and signed API client; execution and account lifecycle code exists. | Must verify full provider-side order/fill/position lifecycle and sandbox evidence; do not infer readiness from adapter presence. |
 | Binance USD-M | Yes | Dedicated broker adapter registered; historical stream and futures REST support also exist. | Must verify account-scoped credentials, entry protection, order lifecycle, margin and reconciliation against provider sandbox. |
-| Binance Spot | Yes | Account-scoped catalogue and public ticker streaming adapter. Its module comments explicitly keep trading, valuation snapshots, protective orders and reconciliation fail-closed. | No live trading readiness; account valuation and complete order lifecycle remain to be implemented and verified. Adapter source currently resides at `src/binance_spot_broker_adapter.rs`, outside the provider directory. |
+| Binance Spot | Yes | Account-scoped catalogue and public ticker streaming adapter. Its module comments explicitly keep trading, valuation snapshots, protective orders and reconciliation fail-closed. | No live trading readiness; account valuation and complete order lifecycle remain to be implemented and verified. Adapter implementation has now been moved to `src/providers/binance_spot/broker_adapter.rs`; the former root path is a compatibility re-export only. |
 | Binance COIN-M | No | Historical provider/configuration and contract-normalization code exist. | No COIN-M `BrokerAdapter` registration was found in runtime startup; historical support is not live account/execution support. |
 | Alpaca | Yes | Owner-scoped broker adapter and historical market-data integration exist. | Verify all supported order types, protection, fills, account snapshots and reconciliation with paper/sandbox evidence. |
 | IG | Yes | OAuth-backed account-scoped discovery, instrument metadata, quote streaming and position inventory/reconciliation are implemented. | `submit_order`, `order_status`, `cancel_order`, margin and authoritative account snapshot return Unsupported; live entry is not ready. |
