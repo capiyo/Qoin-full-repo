@@ -27,9 +27,9 @@ if (-not (Test-Path $DesktopDir)) {
     Stop-Build "Tauri desktop project was not found at $DesktopDir"
 }
 
-$AppIcon = Join-Path $RepoRoot "frontend\assets\iconia.webp"
+$AppIcon = Join-Path $RepoRoot "frontend\assets\qoin.png"
 if (-not (Test-Path $AppIcon)) {
-    Stop-Build "The Qoin source icon was not found at $AppIcon"
+    Stop-Build "The canonical Qoin PNG was not found at $AppIcon"
 }
 
 $Branch = (& git -C $RepoRoot branch --show-current 2>$null)
@@ -68,7 +68,7 @@ try {
         Stop-Build "pnpm install failed."
     }
 
-    Write-Host "`nGenerating installer icons from the real Qoin app icon..." -ForegroundColor Yellow
+    Write-Host "`nSynchronizing Qoin web/mobile assets and generating installer icons from frontend\assets\qoin.png..." -ForegroundColor Yellow
     & pnpm --filter @qoin/desktop tauri:icons
     if ($LASTEXITCODE -ne 0) {
         Stop-Build "Tauri icon generation failed."
