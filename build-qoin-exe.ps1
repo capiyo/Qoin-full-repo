@@ -43,6 +43,23 @@ if (-not $SkipPullLatest) {
     }
 }
 
+$RetiredIconName = "icon" + "ia.webp"
+$RetiredIconPath = Join-Path $RepoRoot ("frontend\assets\" + $RetiredIconName)
+if (Test-Path $RetiredIconPath) {
+    Stop-Build "Retired icon source still exists: $RetiredIconPath. Remove it and pull master again."
+}
+$RetiredReferences = @(& git -C $RepoRoot grep -n -i -e $RetiredIconName -- . 2>$null)
+if ($LASTEXITCODE -eq 0 -and $RetiredReferences.Count -gt 0) {
+    Stop-Build ("Retired icon source is still referenced in tracked files: " + ($RetiredReferences -join [Environment]::NewLine))
+}
+if ($LASTEXITCODE -gt 1) {
+    Stop-Build "Could not verify that the retired icon source is absent from the repository."
+}
+$DesktopPackage = Get-Content (Join-Path $DesktopDir "package.json") -Raw | ConvertFrom-Json
+if ($DesktopPackage.scripts.'tauri:icons' -notmatch 'tauri icon ../../assets/qoin\.png') {
+    Stop-Build "Desktop icon generation is not configured to use the canonical frontend/assets/qoin.png."
+}
+
 $AppIcon = Join-Path $RepoRoot "frontend\assets\qoin.png"
 if (-not (Test-Path $AppIcon)) {
     Stop-Build "The canonical Qoin PNG was not found at $AppIcon after updating master."
