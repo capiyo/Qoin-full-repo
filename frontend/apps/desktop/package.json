@@ -6,7 +6,7 @@
     "qoin:assets": "node ../../../scripts/sync-qoin-icons.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "tauri:icons": "tauri icon ../../assets/qoin.png --output src-tauri/icons"
+    "tauri:icons": "pnpm qoin:assets && tauri icon ../../assets/qoin.png --output src-tauri/icons"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"
