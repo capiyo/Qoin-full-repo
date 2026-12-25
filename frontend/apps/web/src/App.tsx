@@ -1,3 +1,4 @@
+import qoinBrandIcon from "../../../assets/qoin.png";
 import "./firebase";
 import { signInWithGoogle } from "./firebase";
 import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
@@ -2107,7 +2108,7 @@ export default function App() {
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
           <div className="qoin-auth-sheet-handle" aria-hidden="true" />
           <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={cancelAuthenticationPrompt}>×</button>
-          <img className="qoin-auth-brand" src="/qoin.png" alt="" aria-hidden="true" />
+          <img className="qoin-auth-brand" src={qoinBrandIcon} alt="Qoin" />
           <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
           <h2 id="qoin-auth-title">Welcome to Qoin</h2>
           <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
