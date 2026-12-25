@@ -8,12 +8,12 @@
   "theme_color": "#0b0e11",
   "icons": [
     {
-      "src": "/qoin.png",
+      "src": "/qoin.png?v=20261225",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "/qoin.png",
+      "src": "/qoin.png?v=20261225",
       "sizes": "512x512",
       "type": "image/png"
     }
