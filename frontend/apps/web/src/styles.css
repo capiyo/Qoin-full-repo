@@ -3408,7 +3408,6 @@ html, body, #root {
 
 
 /* Qoin login: replace remaining blue auth accents with Binance yellow. */
-.auth-dialog .qoin-auth-brand,
 .auth-dialog .qoin-email-auth-button,
 .auth-dialog button[type="submit"] {
   background: #F0B90B !important;
@@ -3416,8 +3415,16 @@ html, body, #root {
   color: #0B0E11 !important;
 }
 .auth-dialog .qoin-auth-brand {
-  display: grid;
-  place-items: center;
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  object-fit: contain;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 .auth-dialog input:focus,
 .auth-dialog input:focus-visible {
