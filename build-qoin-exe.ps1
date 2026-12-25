@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [switch]$PullLatest
+    [switch]$SkipPullLatest
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,11 +27,6 @@ if (-not (Test-Path $DesktopDir)) {
     Stop-Build "Tauri desktop project was not found at $DesktopDir"
 }
 
-$AppIcon = Join-Path $RepoRoot "frontend\assets\qoin.png"
-if (-not (Test-Path $AppIcon)) {
-    Stop-Build "The canonical Qoin PNG was not found at $AppIcon"
-}
-
 $Branch = (& git -C $RepoRoot branch --show-current 2>$null)
 if ($LASTEXITCODE -ne 0) {
     Stop-Build "Git is required, and this folder must be a Git checkout."
@@ -40,12 +35,17 @@ if ($Branch.Trim() -ne "master") {
     Stop-Build "This build script only builds master. Current branch: $Branch"
 }
 
-if ($PullLatest) {
-    Write-Host "`nUpdating master..." -ForegroundColor Yellow
+if (-not $SkipPullLatest) {
+    Write-Host "`nUpdating master before building..." -ForegroundColor Yellow
     & git -C $RepoRoot pull --ff-only origin master
     if ($LASTEXITCODE -ne 0) {
-        Stop-Build "Could not fast-forward master. Resolve the Git state, then run the script again."
+        Stop-Build "Could not fast-forward master. Preserve or resolve local changes, then run the script again."
     }
+}
+
+$AppIcon = Join-Path $RepoRoot "frontend\assets\qoin.png"
+if (-not (Test-Path $AppIcon)) {
+    Stop-Build "The canonical Qoin PNG was not found at $AppIcon after updating master."
 }
 
 foreach ($Command in @("node", "pnpm", "cargo", "rustc")) {
