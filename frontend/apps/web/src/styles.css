@@ -3421,10 +3421,12 @@ html, body, #root {
   margin: 0 auto 18px;
   padding: 0;
   border: 0;
-  border-radius: 14px;
+  border-radius: 0;
   object-fit: contain;
-  background: transparent !important;
+  background: none !important;
+  background-color: transparent !important;
   box-shadow: none !important;
+  filter: none !important;
 }
 .auth-dialog input:focus,
 .auth-dialog input:focus-visible {
@@ -3433,8 +3435,10 @@ html, body, #root {
   box-shadow: 0 0 0 2px rgba(240,185,11,.16) !important;
 }
 .auth-dialog .auth-gate-mark {
-  background: #F0B90B !important;
-  color: #0B0E11 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #F0B90B !important;
+  box-shadow: none !important;
 }
 
 
