@@ -14,7 +14,7 @@ import { CandleChart } from "./CandleChart";
 import { OrderTicket } from "./OrderTicket";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; onSwitchMode?: (mode: "live" | "backtest") => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; marketProfile?: "forex" | "stocks" | "derivatives"; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; onSwitchMode?: (mode: "live" | "backtest") => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -164,7 +164,7 @@ function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:Q
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,marketState,streamStatus,mode,demo=false,symbol,title,historicalReplay=false,replayFrames=[],onBack}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,marketProfile:instrumentProfile,mode,demo=false,symbol,title,historicalReplay=false,replayFrames=[],onBack}:Props){
   const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const nowMs=Date.now();
   const stale=!demo&&!historicalReplay&&(streamStatus!=="live"||!marketState?.last_event_ts_ms||marketState.last_event_ts_ms>nowMs+5_000||nowMs-marketState.last_event_ts_ms>120_000);
@@ -194,7 +194,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     return()=>{active=false;};
   },[chartOpen,symbol]);
 
-  const mechanicsProfile=mode==="Forex"?"forex":mode==="Stocks"?"stocks":mode==="Derivatives"?"derivatives":undefined;
+  const mechanicsProfile=instrumentProfile??(mode==="Forex"?"forex":mode==="Stocks"?"stocks":mode==="Derivatives"?"derivatives":undefined);
   const frame=useMemo(()=>buildMechanicsFrame(visibleDecision,mechanicsProfile),[visibleDecision,mechanicsProfile]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
