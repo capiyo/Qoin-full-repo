@@ -150,6 +150,11 @@ impl BrokerAdapter for BinanceCoinMAccountAdapter {
         Err(ContractError::Unsupported("Binance COIN-M account adapter is research-only; live trading authorization is not implemented".into()))
     }
 
+    async fn authorize_market_data_account(&self,owner_uid:&str,account_id:&str,_environment:&BrokerEnvironment,_database:&Database)->Result<(),ContractError>{
+        if owner_uid.trim().is_empty(){return Err(ContractError::InvalidAccount("verified owner identity is required".into()));}
+        self.require_account(account_id)
+    }
+
     async fn discover_instruments(&self,_owner_uid:&str,account_id:&str)->Result<Vec<String>,ContractError>{
         self.require_account(account_id)?;
         let payload=self.get_json(EXCHANGE_INFO_URL).await?;
