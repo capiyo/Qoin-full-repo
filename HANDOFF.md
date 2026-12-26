@@ -27,12 +27,12 @@
 ### Replay-local causal learning-window selector and warm-up gate
 - Removed the Backtest start path's read from `scanner_instrument_learning_windows`; Backtest no longer requires Scanner to be running or its records to exist.
 - In each instrument replay, the selector reads only the learner's completed prior windows before evaluating the current event/window. The current window is observed only after its decision is evaluated.
-- Uses the same selector thresholds as Scanner: 15 minutes at >=120 prior observations and >=0.95 data quality; 30 minutes at >=60 and >=0.90; otherwise 60 minutes.
+- Uses the same shared continuous evidence-strength selector as Scanner. Defaults are 5–15 minutes, configurable through `QOIN_LEARNING_WINDOW_MIN_MINUTES` and `QOIN_LEARNING_WINDOW_MAX_MINUTES`; the duration moves within those bounds based only on prior observation count and data quality.
 - Prior data quality is computed from prior learner diagonal observation counts divided by the prior completed-window count. No current/future event is used to choose the window.
 - The selected duration is wired into the actual provider-backed replay decision gate. Until both the selected elapsed duration and adaptive evidence-readiness are satisfied, the action is forced neutral and `edge_execution_eligible` is false.
 - Decision output records selected minutes, prior observation count, prior quality and warm-up completion.
 - Added unit tests for selector thresholds and elapsed-time gate, and strengthened provider replay regression assertions for pre-warm-up neutral behavior and post-warm-up completion.
-- **Limitation:** this remains cumulative full-prefix replay. The selector re-evaluates from the prior learner state at each decision window; deterministic disjoint multi-period test partitions are still not implemented.
+- The selector re-evaluates from the learner state accumulated strictly before each decision window. Autonomous sessions now partition the requested range into exactly three deterministic, half-open, non-overlapping periods; each period invokes a fresh replay and independent learner warm-up.
 
 ### Durable per-symbol recovery retained
 - Per-symbol result/failure records are stored under owner/session/checkpoint/symbol identity.
@@ -61,19 +61,19 @@ This status maps the nine work areas in the user's request and does not claim bu
 
 | Step | Status | Current state / remaining |
 |---|---|---|
-| 1. Inspect/build backend and frontend; fix failures | PARTIAL / UNTESTED | Source inspection and code edits only. Builds intentionally skipped. Existing 60-minute learning and five-minute window design preserved. |
+| 1. Inspect/build backend and frontend; fix failures | PARTIAL / UNTESTED | Source inspection and code edits only. Builds intentionally skipped. Adaptive per-instrument learning windows use configurable minimum/maximum bounds; five-minute decision windows remain fixed. |
 | 2. Separate supervised Scanner, Live and Backtest tasks | PARTIAL | Existing `TaskSupervisor`, durable owner controls and cooperative cancellation retained. Needs full race/integration coverage. |
 | 3. Scanner edge qualification and active watchlist | IMPLEMENTED IN SOURCE / UNTESTED | Owner/provider/edge-scoped pending samples, matured forward labels, verified spread/commission/slippage deductions, conservative after-cost lower-bound expectancy, 30-trade/3-pass floor, five active slots, queued revalidation, edge-loss removal and audit events are present. Needs integration verification. |
 | 4. Live starts Scanner and consumes eligible signals | PARTIAL | Live start ensures Scanner is on; Scanner remains non-executing and Live remains the sole broker dispatcher. Fresh-entry/expiry/price-movement and watchlist transition behavior still needs end-to-end proof. |
 | 5. Stop/disconnect/position lifecycle | PARTIAL | Existing controls stop new entries and preserve open-position management; disconnect is fail-closed and requires explicit restart. Partial-fill and broker-side protective-stop behavior still needs mocked integration evidence. |
 | 6. Execution feedback and confidence updates | MISSING / PARTIAL | Failure/cost feedback and batched outcome-trained confidence updates (batch 20, capped adjustment) are not fully integrated. |
-| 7. Autonomous multi-symbol Backtest | IMPLEMENTED IN SOURCE / UNTESTED | Serial same-provider symbol replay, per-symbol learner snapshots, progress, bounded results, durable per-symbol checkpoint recovery, and replay-local causal learning-window selection/gating written. Needs review/verification. |
+| 7. Autonomous multi-symbol Backtest | IMPLEMENTED IN SOURCE / UNTESTED | Serial same-provider symbol replay across three disjoint periods, fresh per-period learner warm-up, per-symbol/per-period durable checkpoints and recovery, and period-level instrument outcomes written. Needs focused causality/recovery review and verification. |
 | 8. Header controls and Archive results | PARTIAL / UNTESTED | Live 1.5-second hold, tap-to-stop, Backtest/Scanner controls, Backtest long-press details and instrument progress/result cards exist. Mounted pointer/fake-timer coverage remains. |
 | 9. Regression and integration tests | PARTIAL / UNTESTED | Unit tests written for task/gesture/edge/backtest behavior. Broker-disconnect Mongo/provider integration and structural Backtest/Live isolation tests remain. No tests were run. |
 
 ## Still unfinished — do not mark DONE
 
-1. **Deterministic disjoint multi-period replay:** replace cumulative full-prefix checkpoint evaluation with independent historical test periods for every instrument. Each period must choose its learning window from strictly earlier data, warm up only from its own pre-period prefix, persist `(owner, session, instrument, period)` results and snapshots, and recover without cross-period learner leakage.
+1. **Multi-period recovery audit:** verify interrupted period replay, lease-fenced recovery, per-symbol failures, and no cross-period learner/outcome leakage. The three-period partition and period-indexed result persistence are implemented in source; integration evidence is still absent.
 2. **Execution feedback:** update per-instrument cost estimates/pause on execution failures; apply closed-trade outcomes in batches of 20 with a bounded confidence adjustment; score signals Live did not take.
 3. **CPU isolation:** identify synchronous vector/relationship hot paths and move only CPU work to bounded blocking capacity; retain async Mongo/provider I/O and cancellation.
 4. **Live entry freshness and exits:** add explicit tests for fresh-entry-only behavior, expired/price-moved rejection, no late joins, partial fills, reduce-only exits after stop, and protective stops where provider-supported.
@@ -84,7 +84,7 @@ This status maps the nine work areas in the user's request and does not claim bu
 
 ## Exact next implementation step
 
-Implement deterministic disjoint multi-period replay for each discovered instrument. Each period must use a strictly earlier warm-up prefix to select and freeze its per-instrument learning window, exclude warm-up decisions/fills from period performance, isolate learner state between periods, and persist/recover durable period checkpoints without leaking observations across boundaries.
+Audit and harden recovery for the three independent periods, then implement the remaining execution-feedback path. Keep every edit and test UNTESTED; do not run builds/tests without authorization.
 
 Do not merge or deploy. Keep all broker-order tests mocked or demo-only. No real orders.
 
@@ -98,7 +98,7 @@ Do not merge or deploy. Keep all broker-order tests mocked or demo-only. No real
 - Scanner source also contains a five-active-slot watchlist, deterministic queued entries, revalidation against the latest engine edge identity/freshness and persisted qualification, transition audit events, and removal of invalid/expired/edge-lost entries. This is source-level status only; Mongo/provider integration behavior remains UNTESTED.
 - The existing historical strategy evidence loader also calculates conservative forward-return evidence from signal history and later market events, but it is used for risk preflight and does not populate the adaptive edge's `outcome_validation` record. Its output must not be mistaken for the missing producer.
 - Backtest's old Scanner-record lookup and first-phase maximum-window override have been removed. Existing request duration bounds and saved phase scheduling remain separate from the replay-local warm-up gate; the five-minute decision-window invariant remains.
-- Multi-period evaluation is not yet implemented. Current replay still advances cumulative full-prefix checkpoints; it does not run deterministic disjoint historical periods with independent warm-up per period and durable `(owner, session, instrument, period)` results.
+- Multi-period evaluation is now implemented in source: exactly three deterministic disjoint periods, fresh learner replay per period, period-scoped checkpoints, period-level instrument outcomes, and independent-schema validation. No runtime/recovery verification has been run.
 
 ### Required next implementation order
 
@@ -168,3 +168,24 @@ This handoff reflects source inspection and UNTESTED code edits only. No build o
 - Scanner opportunities API now returns no active items unless the owner's Scanner control is running with an unexpired lease; database lookup errors fail closed.
 - Independent Backtest period checkpoints now retain per-instrument result summaries alongside learner snapshots. A source test covers fresh learner observations with matching schema and rejects schema drift as carryover.
 - The Backtest implementation is therefore further along at source level, but its per-period warm-up/data boundaries, result aggregation and recovery still need an authorized verification pass. Do not treat source tests as executed.
+
+## Superseding continuation — bounded learning windows and disjoint periods (UNTESTED)
+
+- Current branch head before this handoff update: `61c282990bfe34dfeaede7d19eda20fe09c06f28`.
+- Added shared `learning_window` policy used by Scanner and provider-backed Backtest replay. Defaults: minimum 5 minutes, maximum 15 minutes. Deployments may set `QOIN_LEARNING_WINDOW_MIN_MINUTES` and `QOIN_LEARNING_WINDOW_MAX_MINUTES`; malformed bounds are normalized and the maximum can never fall below the minimum.
+- The selected duration is continuous within the configured bounds: prior evidence strength is based on completed observation count and data quality. Stronger prior evidence shortens the warm-up; sparse or invalid evidence uses the configured maximum. There is no fixed 60-minute learning fallback and no 15/30/60 lookup table.
+- Scanner persists the per-instrument duration, configured bounds, evidence observation count/quality, exclusive event-time cutoff and exact selection event ID. The consumer verifies the record belongs to that candidate and that its duration remains within configured bounds. Scanner cards can surface the stored `learning_window_minutes` and evidence fields; do not substitute a global duration.
+- Verified the edge evidence producer is present and wired: owner/provider/instrument/edge/generation/window-scoped samples are insert-once; outcomes mature only after the selected forward horizon against a later canonical trade; verified spread, commission and broker-reconciled slippage are deducted; conservative after-cost expectancy and consecutive checks are persisted and consumed by Scanner qualification. Missing costs remain unqualified. The existing 30-trade / three-consecutive-check floor remains fail-closed.
+- Autonomous Backtest now runs exactly three deterministic, disjoint, half-open historical periods for every selected instrument. The period schedule preserves total session duration; each period receives its own from/to range and starts a fresh replay learner. Period results include instrument outcomes, learner snapshots and period boundaries. Schema identity is compared across periods, but learned weights/observation counts are not carried forward. Durable symbol checkpoints are scoped by period index and existing worker lease.
+- Start rejects historical ranges that cannot provide each period with the configured maximum warm-up plus at least one five-minute decision window. Warm-up decisions remain non-executable until the replay gate and evidence readiness both pass.
+- Added pure tests for bounded evidence-strength selection, invalid bounds, three-period exact coverage, no overlap, minimum period count, fresh learner schema checks, and per-period instrument result persistence. All tests are written but NOT executed.
+- The one-hour rolling session-momentum feature and other source-freshness horizons are feature-specific inputs, not the learning-window/warm-up policy. The fixed 60-minute warm-up has been removed; the five-minute decision window remains intentionally fixed.
+
+### Still required
+
+1. Audit interruption/recovery at each period and symbol boundary, including stale lease fencing and durable failed-instrument records.
+2. Verify that provider range filters are inclusive/exclusive exactly as assumed and that no event at a period boundary is counted twice.
+3. Add mocked integration tests proving every instrument is replayed in all three periods, losing periods are retained, warm-up fills are excluded, and restart resumes the first incomplete period without cross-period learner leakage.
+4. Complete execution feedback (deduplicated matured closed-trade outcomes in batches of 20, capped confidence updates, and scoring of signals Live did not take), bounded CPU worker isolation, structural Backtest/Live isolation, mounted header gesture tests, and broker disconnect integration tests.
+
+No build, formatter, clippy, test command or runtime was run. No merge, deployment, Live arming or real broker orders. All commits remain UNTESTED.
