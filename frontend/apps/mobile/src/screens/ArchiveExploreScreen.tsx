@@ -314,6 +314,7 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
 
   const latest = session?.latest_result;
   const runId = latest?.run.run_id ?? "";
+  const diagnosticMetrics = (runSummary?.aggregate_metrics && typeof runSummary.aggregate_metrics === "object" ? (runSummary.aggregate_metrics as Record<string, unknown>).diagnostics : null) as Record<string, unknown> | null;
   const reloadReplay = async () => {
     if (!runId) return;
     setReplayBusy(true);
@@ -326,9 +327,9 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
         getQoinBacktestDecisions(runId, { limit: 100 }),
       ]);
       setRunSummary(summary);
-      setEquity((eq.items ?? []) as Array<Record<string, unknown>>);
-      setTrades((fill.items ?? []) as Array<Record<string, unknown>>);
-      setDecisions((decisionPage.items ?? []) as Array<Record<string, unknown>>);
+      setEquity((((eq as unknown as { points?: unknown[] }).points) ?? []) as Array<Record<string, unknown>>);
+      setTrades((((fill as unknown as { trades?: unknown[] }).trades) ?? []) as Array<Record<string, unknown>>);
+      setDecisions((((decisionPage as unknown as { decisions?: unknown[] }).decisions) ?? []) as Array<Record<string, unknown>>);
       setReplayCursors({ equity: eq.next_cursor, trades: fill.next_cursor, decisions: decisionPage.next_cursor });
       setReplayMore({ equity: eq.has_more, trades: fill.has_more, decisions: decisionPage.has_more });
     } catch (reason) {
@@ -346,7 +347,8 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
         : kind === "trades"
           ? await getQoinBacktestTrades(runId, { cursor: replayCursors.trades ?? undefined, limit: 100 })
           : await getQoinBacktestDecisions(runId, { cursor: replayCursors.decisions ?? undefined, limit: 100 });
-      const items = (page.items ?? []) as Array<Record<string, unknown>>;
+      const pageData = page as unknown as { points?: unknown[]; trades?: unknown[]; decisions?: unknown[] };
+      const items = ((kind === "equity" ? pageData.points : kind === "trades" ? pageData.trades : pageData.decisions) ?? []) as Array<Record<string, unknown>>;
       if (kind === "equity") setEquity(current => [...current, ...items]);
       else if (kind === "trades") setTrades(current => [...current, ...items]);
       else setDecisions(current => [...current, ...items]);
@@ -467,9 +469,10 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
         <Pressable disabled={replayBusy} onPress={() => void reloadReplay()}><Text style={styles.backtestRunText}>{replayBusy ? "Loading…" : "Refresh replay"}</Text></Pressable>
       </View>
       <Text style={styles.disclaimer}>Run {runId} · {latest.run.data_mode} data · simulated execution only · {latest.execution.orders_submitted ? "Unexpected order flag" : "orders_submitted=false"}</Text>
-      {runSummary ? <View style={styles.backtestMetrics}>
-        {(["sortino_ratio","calmar_ratio","average_win","average_loss","expectancy_per_exit_order","average_exposure_pct","turnover","cost_share_of_gross_pnl_pct","longest_drawdown_duration_ms","brier_score"] as const).map(key => <View key={key} style={styles.backtestMetric}><Text style={styles.engineLabel}>{key.replaceAll("_"," ")}</Text><Text style={styles.engineValue}>{typeof runSummary[key] === "number" ? Number(runSummary[key]).toFixed(3) : "—"}</Text></View>)}
+      {diagnosticMetrics ? <View style={styles.backtestMetrics}>
+        {(["sortino_ratio","calmar_ratio","average_win","average_loss","expectancy_per_exit_order","average_exposure_pct","turnover","cost_share_of_gross_pnl_pct","longest_drawdown_duration_ms","brier_score"] as const).map(key => <View key={key} style={styles.backtestMetric}><Text style={styles.engineLabel}>{key.replaceAll("_"," ")}</Text><Text style={styles.engineValue}>{typeof diagnosticMetrics[key] === "number" ? Number(diagnosticMetrics[key]).toFixed(3) : "—"}</Text></View>)}
       </View> : <Text style={styles.disclaimer}>No diagnostics summary returned yet.</Text>}
+      {diagnosticMetrics?.calibration_status ? <Text style={styles.disclaimer}>{String(diagnosticMetrics.calibration_status)}</Text> : null}
       <Text style={styles.engineLabel}>Equity replay · {equity.length} stored points</Text>
       {equity.slice(-24).map((point,index) => <View key={String(point.ts_ms ?? index)} style={styles.backtestFill}><Text style={styles.newsMeta}>{typeof point.ts_ms === "number" ? new Date(point.ts_ms).toLocaleString() : "—"}</Text><Text style={styles.engineValue}>Equity {String(point.equity ?? "—")} · Exposure {String(point.exposure_pct ?? "—")}%</Text></View>)}
       {replayMore.equity ? <Pressable disabled={replayBusy} onPress={() => void loadReplayMore("equity")}><Text style={styles.backtestRunText}>Load more equity</Text></Pressable> : null}
