@@ -369,7 +369,7 @@ pub fn positive_decimal_value(value:Option<&serde_json::Value>)->Option<rust_dec
     // EAPI decimal contract fields are native decimal strings. Reject JSON
     // numbers rather than round-tripping through f64 and silently changing scale.
     value.and_then(|raw|raw.as_str().map(str::to_owned))
-        .and_then(|raw|rust_decimal::Decimal::from_str(&raw).ok())
+        .and_then(|raw|<rust_decimal::Decimal as std::str::FromStr>::from_str(&raw).ok())
         .filter(|number|*number>rust_decimal::Decimal::ZERO)
 }
 
