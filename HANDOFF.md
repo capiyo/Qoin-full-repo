@@ -342,3 +342,10 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 - Queue promotion now rolls an activated slot back to `queued` if its transition audit cannot be persisted. Removal/demotion states remain non-entry-eligible even if audit persistence fails.
 - The next Scanner cycle may revalidate and retry after persistence recovers. This preserves the five-slot cap and fail-closed Live gate; the MongoDB failure interleavings remain untested.
 - No build, test command, formatter, clippy or runtime was run. No merge, deploy, Live arming or real broker orders. All commits remain UNTESTED.
+
+## Cost-producer self-validation — continuation (UNTESTED)
+
+- Branch head before this handoff update: `e1e847801c71ada01806bf8db6fc919e37b8cd6f`.
+- The persisted sample producer now re-runs the shared causal-cost validator itself, rather than relying only on its caller. It rejects missing account identity, missing spread/commission/slippage evidence, quote or commission timestamps beyond the decision synchronization allowance, and slippage evidence later than the decision.
+- This keeps the producer fail-closed if another call site is added or a caller accidentally bypasses the earlier Scanner preflight. Existing unit assertions cover the causal timestamp boundaries and incomplete-source cases.
+- No build, test command, formatter, clippy or runtime was run. No merge, deployment, Live arming or real broker orders. All commits remain UNTESTED.
