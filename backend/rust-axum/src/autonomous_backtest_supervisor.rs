@@ -62,42 +62,36 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"supervisor storage unavailable"}))).into_response();
     }
 
-    // Only account-scoped catalogues belonging to this owner are eligible.
-    // Each child is one provider/account/instrument and uses the same read-only
-    // provider replay dispatcher as individual backtests.
-    let catalogues: Collection<Document> = state.database.collection("broker_account_instrument_catalogues");
-    let mut cursor = match catalogues.find(doc!{"owner_uid":&owner},None).await {
-        Ok(c)=>c, Err(e)=>{
-            let _=jobs.update_one(doc!{"job_id":&id},doc!{"$set":{"status":"failed","error":"instrument catalogue unavailable","active_owner_uid":Bson::Null}},None).await;
-            tracing::error!(error=%e,"autonomous backtest instrument discovery failed");
-            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"provider instrument catalogues unavailable"}))).into_response();
-        }
+    // Discover from each real owner-linked account through its provider-native adapter.
+    // The old guessed catalogue collection is deliberately not used: the broker
+    // registry is the source of provider capability and instrument inventory.
+    let accounts:Collection<Document>=state.database.collection("broker_accounts");
+    let mut account_cursor=match accounts.find(doc!{"owner_uid":&owner,"status":"active","account_verified":true,"provider_account_healthy":true},None).await {
+        Ok(cursor)=>cursor,Err(error)=>{let _=jobs.update_one(doc!{"job_id":&id},doc!{"$set":{"status":"failed","error":"linked account discovery unavailable","active_owner_uid":Bson::Null}},None).await;tracing::error!(error=%error,"autonomous backtest account discovery failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"linked account discovery unavailable"}))).into_response();}
     };
-    let mut seen = std::collections::HashSet::new();
-    let mut docs = Vec::new();
-    while let Some(row)=match cursor.try_next().await { Ok(v)=>v,Err(e)=>{tracing::error!(error=%e,"catalogue cursor failed");break;} } {
-        let provider=row.get_str("broker_id").unwrap_or_default().to_ascii_lowercase();
-        let account=row.get_str("account_id").unwrap_or_default().to_owned();
-        if !crate::providers::descriptor(&provider).is_some_and(|d| d.historical) { continue; }
-        if account.is_empty() || !crate::broker_account_management::account_is_selected_for_purpose(&state.database,&owner,"backtest_data",&provider,&account).await.unwrap_or(false) { continue; }
-        if !matches!(state.broker_accounts.find_one(doc!{"owner_uid":&owner,"broker_id":&provider,"account_id":&account,"status":"active","account_verified":true,"provider_account_healthy":true},None).await,Ok(Some(_))) { continue; }
-        let instruments=row.get_array("instruments").ok().cloned().unwrap_or_default();
-        for item in instruments {
-            let symbol=item.as_str().unwrap_or_else(|| item.as_document().and_then(|inst|inst.get_str("symbol").or_else(|_|inst.get_str("native_symbol")).ok()).unwrap_or("")).trim();
-            if symbol.is_empty() || symbol.len()>128 {continue;}
-            let key=format!("{provider}:{account}:{symbol}");
-            if !seen.insert(key) {continue;}
-            let mut request=serde_json::Map::new();
-            request.insert("account_id".into(),serde_json::Value::String(account.clone()));
-            request.insert("symbol".into(),serde_json::Value::String(symbol.to_owned()));
-            request.insert("from_ms".into(),serde_json::Value::Number(input.from_ms.into()));
-            request.insert("to_ms".into(),serde_json::Value::Number(input.to_ms.into()));
-            docs.push(doc!{"job_id":&id,"owner_uid":&owner,"provider":&provider,"account_id":&account,
-                "instrument":symbol,"request":mongodb::bson::to_bson(&serde_json::Value::Object(request)).unwrap_or(Bson::Null),
-                "status":"queued","created_at_ms":now,"updated_at_ms":now,"attempt":0_i64,
-                "live_orders_submitted":false,"real_account_mutations":false});
+    let mut discovery_errors=Vec::<serde_json::Value>::new();
+    while let Some(account_doc)=match account_cursor.try_next().await {Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"reason":error.to_string()}));break;}} {
+        let provider=account_doc.get_str("broker_id").unwrap_or("").trim().to_ascii_lowercase();
+        let account=account_doc.get_str("account_id").unwrap_or("").trim().to_owned();
+        if account.is_empty() || !crate::providers::descriptor(&provider).is_some_and(|descriptor|descriptor.historical) {continue;}
+        match crate::broker_account_management::account_is_selected_for_purpose(&state.database,&owner,"backtest_data",&provider,&account).await {
+            Ok(true)=>{}, Ok(false)=>continue, Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("purpose selection could not be verified: {error}")}));continue;}
+        }
+        let registered=match state.broker_registry.resolve(&provider){Ok(adapter)=>adapter,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("provider adapter unavailable: {error}")}));continue;}};
+        if let Err(error)=registered.authorize_market_data_account(&owner,&account,&state.broker_environment,&state.database).await {
+            discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("provider authorization failed: {error}")}));continue;
+        }
+        let adapter=match registered.account_scoped_adapter(&owner,&account,&state.database).await {Ok(Some(scoped))=>scoped,Ok(None)=>registered,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("account adapter unavailable: {error}")}));continue;}};
+        let symbols=match adapter.discover_instruments(&owner,&account).await {Ok(values)=>values,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("native discovery failed: {error}")}));continue;}};
+        for symbol in symbols.into_iter().map(|value|value.trim().to_ascii_uppercase()).filter(|value|!value.is_empty()&&value.len()<=128&&!value.chars().any(char::is_control)) {
+            let key=format!("{provider}:{account}:{symbol}");if !seen.insert(key){continue;}
+            let instrument_field=if provider=="exness"{"instrument"}else{"symbol"};
+            let mut request=serde_json::Map::new();request.insert("account_id".into(),serde_json::Value::String(account.clone()));request.insert(instrument_field.into(),serde_json::Value::String(symbol.clone()));request.insert("from_ms".into(),serde_json::Value::Number(input.from_ms.into()));request.insert("to_ms".into(),serde_json::Value::Number(input.to_ms.into()));
+            if provider=="alpaca"{request.insert("timeframe".into(),serde_json::json!("1Min"));}
+            docs.push(doc!{"job_id":&id,"owner_uid":&owner,"provider":&provider,"account_id":&account,"instrument":&symbol,"request":mongodb::bson::to_bson(&serde_json::Value::Object(request)).unwrap_or(Bson::Null),"status":"queued","created_at_ms":now,"updated_at_ms":now,"attempt":0_i64,"fencing_token":0_i64,"lease_expires_at_ms":0_i64,"live_orders_submitted":false,"real_account_mutations":false});
         }
     }
+    let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner},doc!{"$set":{"discovery_errors":mongodb::bson::to_bson(&discovery_errors).unwrap_or(Bson::Null),"discovery_completed_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
     if docs.is_empty() {
         let _=jobs.update_one(doc!{"job_id":&id},doc!{"$set":{"status":"failed","error":"no eligible instruments found in selected healthy backtest_data accounts","active_owner_uid":Bson::Null,"updated_at_ms":now}},None).await;
         return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"no eligible instruments found in selected healthy backtest_data accounts"}))).into_response();
