@@ -1194,8 +1194,10 @@ fn build_final_session_context(
         "phases": phases,
         "periods": phases,
         "final_historical_range": {
-            "from_ms": latest_result.pointer("/run/from_ms").cloned().unwrap_or(serde_json::Value::Null),
-            "to_ms": latest_result.pointer("/run/to_ms").cloned().unwrap_or(serde_json::Value::Null)
+            "from_ms": checkpoints.first().and_then(|period| period.get("historical_from_ms")).cloned()
+                .or_else(|| latest_result.pointer("/run/from_ms").cloned()).unwrap_or(serde_json::Value::Null),
+            "to_ms": checkpoints.last().and_then(|period| period.get("historical_to_ms")).cloned()
+                .or_else(|| latest_result.pointer("/run/to_ms").cloned()).unwrap_or(serde_json::Value::Null)
         },
         "final_metrics": {
             "events_processed": latest_result.get("events_processed").cloned().unwrap_or(serde_json::Value::Null),
