@@ -227,8 +227,13 @@ impl BrokerAdapter for BinanceCoinMAccountAdapter {
 
 #[cfg(test)]
 mod tests{
- use super::eligible_coinm_symbols;
+ use super::{eligible_coinm_symbols,BinanceCoinMBrokerAdapter};
+ use crate::broker_contract::BrokerAdapter;
  use serde_json::json;
+ #[test]
+ fn registered_adapter_has_the_coinm_provider_identity(){
+  assert_eq!(BinanceCoinMBrokerAdapter::new().broker_id(),"binance_coinm");
+ }
  #[test]
  fn coinm_discovery_filters_status_contract_type_and_settlement_currency(){
   let payload=json!({"symbols":[
