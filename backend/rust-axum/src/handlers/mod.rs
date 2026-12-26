@@ -9601,6 +9601,10 @@ pub(crate) async fn get_scanner_opportunities(
         doc! {
             "owner_uid": &owner_uid,
             "status": "active",
+            "$or": [
+                { "strategy_version": { "$ne": "adaptive-mechanics-v1" } },
+                { "scanner_watchlist_state": "active", "scanner_watchlist_active": true }
+            ],
             "validation_state": "validated",
             "edge_validated": true,
             "cost_model_verified": true,
