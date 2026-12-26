@@ -16,6 +16,12 @@ use crate::{
 const EXCHANGE_INFO_URL: &str = "https://dapi.binance.com/dapi/v1/exchangeInfo";
 const PREMIUM_INDEX_URL: &str = "https://dapi.binance.com/dapi/v1/premiumIndex";
 
+fn eligible_coinm_symbols(payload:&serde_json::Value,account_currency:&str)->Result<Vec<String>,ContractError>{
+    let rows=payload.get("symbols").and_then(serde_json::Value::as_array).ok_or_else(||ContractError::Broker("Binance COIN-M exchangeInfo omitted symbols".into()))?;
+    let mut symbols=rows.iter().filter(|row|row.get("status").and_then(serde_json::Value::as_str)==Some("TRADING")&&row.get("contractType").and_then(serde_json::Value::as_str)==Some("PERPETUAL")&&row.get("marginAsset").and_then(serde_json::Value::as_str).is_some_and(|currency|currency.eq_ignore_ascii_case(account_currency))).filter_map(|row|row.get("symbol").and_then(serde_json::Value::as_str).map(str::to_owned)).collect::<Vec<_>>();
+    symbols.sort();symbols.dedup();Ok(symbols)
+}
+
 #[derive(Clone, Default)]
 pub struct BinanceCoinMBrokerAdapter;
 
@@ -147,14 +153,7 @@ impl BrokerAdapter for BinanceCoinMAccountAdapter {
     async fn discover_instruments(&self,_owner_uid:&str,account_id:&str)->Result<Vec<String>,ContractError>{
         self.require_account(account_id)?;
         let payload=self.get_json(EXCHANGE_INFO_URL).await?;
-        let rows=payload.get("symbols").and_then(serde_json::Value::as_array)
-            .ok_or_else(||ContractError::Broker("Binance COIN-M exchangeInfo omitted symbols".into()))?;
-        let mut symbols=rows.iter().filter(|row|
-            row.get("status").and_then(serde_json::Value::as_str)==Some("TRADING")
-            && row.get("contractType").and_then(serde_json::Value::as_str)==Some("PERPETUAL")
-            && row.get("marginAsset").and_then(serde_json::Value::as_str).is_some_and(|currency|currency.eq_ignore_ascii_case(&self.account_currency))
-        ).filter_map(|row|row.get("symbol").and_then(serde_json::Value::as_str).map(str::to_owned)).collect::<Vec<_>>();
-        symbols.sort();symbols.dedup();Ok(symbols)
+        eligible_coinm_symbols(&payload,&self.account_currency)
     }
 
     async fn instrument_spec(&self,_owner_uid:&str,account_id:&str,instrument_id:&str)->Result<InstrumentSpec,ContractError>{
@@ -217,4 +216,25 @@ impl BrokerAdapter for BinanceCoinMAccountAdapter {
     async fn cancel_order(&self,_owner_uid:&str,_account_id:&str,_broker_order_id:&str)->Result<BrokerOrderReceipt,ContractError>{
         Err(ContractError::Unsupported("Binance COIN-M live order cancellation is disabled".into()))
     }
+}
+
+#[cfg(test)]
+mod tests{
+ use super::eligible_coinm_symbols;
+ use serde_json::json;
+ #[test]
+ fn coinm_discovery_filters_status_contract_type_and_settlement_currency(){
+  let payload=json!({"symbols":[
+   {"symbol":"BTCUSD_PERP","status":"TRADING","contractType":"PERPETUAL","marginAsset":"BTC"},
+   {"symbol":"ETHUSD_PERP","status":"TRADING","contractType":"PERPETUAL","marginAsset":"ETH"},
+   {"symbol":"BTCUSD_240628","status":"TRADING","contractType":"CURRENT_QUARTER","marginAsset":"BTC"},
+   {"symbol":"BTCUSD_DEL","status":"DELIVERING","contractType":"PERPETUAL","marginAsset":"BTC"},
+   {"symbol":"BTCUSD_PERP","status":"TRADING","contractType":"PERPETUAL","marginAsset":"BTC"}
+  ]});
+  assert_eq!(eligible_coinm_symbols(&payload,"btc").unwrap(),vec!["BTCUSD_PERP"]);
+ }
+ #[test]
+ fn coinm_discovery_rejects_missing_native_catalogue(){
+  assert!(eligible_coinm_symbols(&json!({"symbols":null}),"BTC").is_err());
+ }
 }
