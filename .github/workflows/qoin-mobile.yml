@@ -58,6 +58,8 @@ jobs:
         run: pnpm exec tsc --project frontend/packages/core/tsconfig.json --noEmit
       - name: Typecheck React Native app
         run: pnpm --filter @qoin/mobile exec tsc --noEmit
+      - name: Verify mobile parity safety contracts
+        run: node --test frontend/apps/mobile/tests/*.test.mjs
       - name: Bundle the Android app with the shared Firebase registration
         env:
           EXPO_PUBLIC_QOIN_API_URL: https://qoin-full-repo.onrender.com
