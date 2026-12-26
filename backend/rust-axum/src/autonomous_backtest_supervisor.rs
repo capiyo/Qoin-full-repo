@@ -11,6 +11,11 @@ use axum::body::to_bytes;
 
 const DEFAULT_CHILD_CONCURRENCY: usize = 3;
 fn child_concurrency()->usize{std::env::var("QOIN_AUTONOMOUS_BACKTEST_CONCURRENCY").ok().and_then(|value|value.parse::<usize>().ok()).unwrap_or(DEFAULT_CHILD_CONCURRENCY).clamp(1,DEFAULT_CHILD_CONCURRENCY)}
+fn provider_min_interval_ms(provider:&str)->i64{
+    let suffix=provider.trim().to_ascii_uppercase().replace(|character:char|!character.is_ascii_alphanumeric(),"_");
+    let key=format!("QOIN_AUTONOMOUS_BACKTEST_{}_MIN_INTERVAL_MS",suffix);
+    std::env::var(key).ok().and_then(|value|value.parse::<i64>().ok()).unwrap_or(1_000).clamp(100,60_000)
+}
 const LEASE_MS: i64 = 90_000;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
@@ -227,9 +232,9 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 break;
             };
             let provider_leases:Collection<Document>=state.database.collection("autonomous_backtest_provider_leases");
-            let provider_lease=provider_leases.update_one(doc!{"_id":&provider,"$and":[{"$or":[{"lease_expires_at_ms":{"$lte":claim_now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},{"$or":[{"circuit_open_until_ms":{"$lte":claim_now}},{"circuit_open_until_ms":{"$exists":false}},{"circuit_open_until_ms":Bson::Null}]}]},doc!{"$set":{"lease_owner":&worker,"lease_token":token,"lease_expires_at_ms":claim_now+LEASE_MS,"updated_at_ms":claim_now}},Some(UpdateOptions::builder().upsert(true).build())).await;
+            let provider_lease=provider_leases.update_one(doc!{"_id":&provider,"$and":[{"$or":[{"lease_expires_at_ms":{"$lte":claim_now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},{"$or":[{"circuit_open_until_ms":{"$lte":claim_now}},{"circuit_open_until_ms":{"$exists":false}},{"circuit_open_until_ms":Bson::Null}]},{"$or":[{"next_allowed_at_ms":{"$lte":claim_now}},{"next_allowed_at_ms":{"$exists":false}},{"next_allowed_at_ms":Bson::Null}]}]},doc!{"$set":{"lease_owner":&worker,"lease_token":token,"lease_expires_at_ms":claim_now+LEASE_MS,"updated_at_ms":claim_now}},Some(UpdateOptions::builder().upsert(true).build())).await;
             if !matches!(provider_lease,Ok(ref result) if result.matched_count==1 || result.upserted_id.is_some()) {
-                let breaker=provider_leases.find_one(doc!{"_id":&provider},None).await.ok().flatten();let retry_at=breaker.and_then(|value|value.get_i64("circuit_open_until_ms").ok()).unwrap_or(claim_now+1_000).max(claim_now+1_000);
+                let breaker=provider_leases.find_one(doc!{"_id":&provider},None).await.ok().flatten();let retry_at=breaker.as_ref().map(|value|value.get_i64("circuit_open_until_ms").unwrap_or(0).max(value.get_i64("next_allowed_at_ms").unwrap_or(0)).max(value.get_i64("lease_expires_at_ms").unwrap_or(0))).unwrap_or(claim_now+1_000).max(claim_now+1_000);
                 let _=global_leases.update_one(doc!{"_id":&global_slot,"lease_owner":&worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
                 let _=children.update_one(doc!{"_id":child.get_object_id("_id").ok(),"lease_owner":&worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"queued","lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_attempt_at_ms":retry_at},"$inc":{"attempt":-1_i64}},None).await;
                 continue;
@@ -275,7 +280,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 if retry{fields.insert("next_attempt_at_ms",now+((1_i64<<attempt.min(5))*1_000));}else{fields.insert("finished_at_ms",now);}
                 let update=children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":fields},None).await;
                 if let Err(error)=update{tracing::error!(error=%error,job_id=%task_job,"autonomous child result persistence failed");}
-                let provider_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_provider_leases");let mut provider_release=doc!{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now};let provider_update=if success{provider_release.insert("failure_count",0_i64);provider_release.insert("circuit_open_until_ms",0_i64);provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":provider_release},None).await}else if retryable{provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":provider_release,"$inc":{"failure_count":1_i64}},None).await}else{provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":provider_release},None).await};if provider_update.is_ok()&&retryable{if let Ok(Some(state))=provider_leases.find_one(doc!{"_id":&provider},None).await{if state.get_i64("failure_count").unwrap_or(0)>=5{let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":Bson::Null},doc!{"$set":{"circuit_open_until_ms":now+30_000_i64}},None).await;}}}
+                let provider_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_provider_leases");let mut provider_release=doc!{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_allowed_at_ms":now+provider_min_interval_ms(&provider),"updated_at_ms":now};let provider_update=if success{provider_release.insert("failure_count",0_i64);provider_release.insert("circuit_open_until_ms",0_i64);provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":provider_release},None).await}else if retryable{provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":provider_release,"$inc":{"failure_count":1_i64}},None).await}else{provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":provider_release},None).await};if provider_update.is_ok()&&retryable{if let Ok(Some(state))=provider_leases.find_one(doc!{"_id":&provider},None).await{if state.get_i64("failure_count").unwrap_or(0)>=5{let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":Bson::Null},doc!{"$set":{"circuit_open_until_ms":now+30_000_i64}},None).await;}}}
                 let global_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_global_leases");let _=global_leases.update_one(doc!{"_id":&global_slot,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
                 task_provider
             });
@@ -395,6 +400,13 @@ mod tests {
     #[test]
     fn unsupported_provider_is_not_dispatched() {
         assert!(!crate::providers::descriptor("unknown-provider").is_some_and(|p| p.historical));
+    }
+
+    #[test]
+    fn provider_rate_limit_intervals_are_bounded(){
+        assert!((100..=60_000).contains(&provider_min_interval_ms("alpaca")));
+        assert!((100..=60_000).contains(&provider_min_interval_ms("binance_usdm")));
+        assert!((100..=60_000).contains(&provider_min_interval_ms("exness")));
     }
 
     #[test]
