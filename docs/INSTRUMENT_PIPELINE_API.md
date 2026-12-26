@@ -25,3 +25,5 @@ The state-paced dispatch worker independently requires `desired_state=running`, 
 ## Internal persistence contracts
 
 `instrument_pipeline.rs` defines versioned engine events, timing evidence, durable outbox delivery, validated Archive records, position-bound Live instructions, broker submission/confirmation transitions, deterministic execution identity and causal timing outcome records. These contracts currently have no standalone public route. They are backend persistence primitives and must not be represented as a public broker execution API.
+
+Scanner Start requires the `market_data` purpose selection. If an eligible `live_trading` purpose selection is also configured, its broker/account keys are stored separately and used only for owner-specific cost/risk validation and Archive promotion. It does not enable Live dispatch. The explicit Live session endpoint revalidates and activates that separate execution scope.
