@@ -111,6 +111,7 @@ mod scanner_worker;
 mod scanner_hierarchy;
 mod scanner_catalogue;
 mod trading_sessions;
+mod instrument_pipeline;
 pub(crate) use models::*;
 
 #[tokio::main]
