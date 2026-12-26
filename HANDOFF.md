@@ -326,3 +326,11 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 
 - Period recovery, provider boundary inclusivity, period-by-period failed-symbol retention, warm-up fill exclusion, and Scanner evidence maturation still need mocked integration verification.
 - Do not treat source presence as runtime proof. No build, formatter, clippy, test command or runtime was run. All commits remain UNTESTED. No merge, deployment or real broker orders.
+
+## Live dispatch freshness fence — continuation (UNTESTED)
+
+- Branch head before this handoff update: `9661490cc9d350ae9a3375ce77f892b795159ed0`.
+- Live BUY/SELL authorization now independently fetches the latest adaptive engine signal for the exact provider-scoped watchlist instrument and venue. It rejects the entry unless edge ID, generation, decision-eligible lifecycle, expiry/invalidation state and the 120-second signal freshness window still match the active slot.
+- This closes the gap where a previously active slot could remain in MongoDB between Scanner reconciliation cycles after the underlying engine edge had already changed. CLOSE remains exempt from the watchlist gate so exits are not blocked.
+- Existing unit coverage for latest edge identity/freshness is present; the new async database dispatch branch remains untested and requires a mocked MongoDB/Live integration test.
+- No build, test command, formatter, clippy or runtime was run. No merge, deploy, Live arming or real orders. All commits remain UNTESTED.
