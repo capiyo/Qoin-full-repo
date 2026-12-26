@@ -2339,3 +2339,24 @@ export async function commandQoinTradingSession(
     body: JSON.stringify({ command }),
   }, true);
 }
+
+export type QoinAutonomousBacktestChild = {
+  provider: string; account_id: string; instrument: string;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled" | string;
+  http_status?: number; error?: string;
+};
+export type QoinAutonomousBacktestJob = {
+  job_id: string; status: string; total: number; queued?: number; running?: number;
+  completed?: number; failed?: number; cancelled?: number; cancel_requested?: boolean;
+  live_orders_submitted: false; real_account_mutations?: false;
+  children: QoinAutonomousBacktestChild[];
+};
+export async function startQoinAutonomousBacktest(input: {from_ms:number;to_ms:number;duration_minutes?:number}):Promise<{job_id:string;status:string;total:number}> {
+  return authenticatedQoinRequest("/api/v1/backtest/autonomous",{method:"POST",body:JSON.stringify(input)});
+}
+export async function getQoinAutonomousBacktest(jobId:string):Promise<{job:Record<string,unknown>;children:QoinAutonomousBacktestChild[]}> {
+  return authenticatedQoinRequest("/api/v1/backtest/autonomous/"+encodeURIComponent(jobId));
+}
+export async function cancelQoinAutonomousBacktest(jobId:string):Promise<{job_id:string;status:string}> {
+  return authenticatedQoinRequest("/api/v1/backtest/autonomous/"+encodeURIComponent(jobId),{method:"DELETE"});
+}
