@@ -46,3 +46,15 @@ Wallet remains read-only on mobile and displays authenticated backend balance an
 - No deployment or release authorization is implied by this commit.
 - Never bypass owner/account checks, broker capability checks, funding confirmation, risk limits, protective-order requirements, idempotency, reconciliation or kill switches.
 - Code written but not run is UNTESTED. Record exact CI run IDs and passing job evidence when available.
+
+
+## Backtesting workflows
+
+- Archive instrument-card Backtest remains the individual workflow: exactly one selected instrument, persisted in `backtest_sessions`.
+- AppHeader Backtest is the separate autonomous market-wide workflow: a MongoDB parent job with provider/account/instrument child jobs. It does not navigate to Archive or select an instrument.
+- The autonomous API exposes start, owner-scoped history, status with child outcomes, and durable cancellation at `/api/v1/backtest/autonomous`.
+- Discovery now reads real linked accounts and provider-native `discover_instruments` adapters, gated by historical provider descriptors and the `backtest_data` account-purpose selection. Discovery failures are recorded rather than replaced with fabricated instruments.
+- Child execution uses bounded concurrency, provider-wide MongoDB leases, per-child fencing tokens and heartbeats, bounded retries for transient HTTP failures, persisted result payloads, and aggregate counters recalculated from child records.
+- Web/Tauri and mobile headers call the same autonomous API, restore job state from server history, poll progress, show child outcomes and expose cancellation.
+- Architecture details: `docs/AUTONOMOUS_MARKET_BACKTESTING.md`.
+- Verification remains pending for the exact commits until Rust tests, frontend checks, Android build and GitHub CI evidence are available. Do not describe this as production-verified based on source changes alone.
