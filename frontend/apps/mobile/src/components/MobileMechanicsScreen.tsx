@@ -5,7 +5,7 @@ import Svg, { Circle, Ellipse, G, Line, Path, Polygon, Rect, Text as SvgText } f
 import {
   buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
-  resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
+  resumeMechanicsMotion, selectMechanicsVector,
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
