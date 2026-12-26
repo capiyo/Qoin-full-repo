@@ -1,0 +1,55 @@
+# Qoin autonomous market-wide backtesting
+
+## Two separate workflows
+
+Qoin has two independent research workflows.
+
+1. **Individual Archive backtest** — the Archive card action starts or resumes a session for exactly one selected instrument. The existing `backtest_sessions` lifecycle, owner checks, selected `backtest_data` account checks, checkpoints, result persistence and cancellation remain authoritative.
+2. **Autonomous AppHeader backtest** — the AppHeader action starts a parent job through `POST /api/v1/backtest/autonomous`. The supervisor discovers eligible instruments and persists one child per provider/account/instrument. It does not navigate to Archive and does not use an arbitrary selected card.
+
+Neither workflow is a live-trading or scanner action.
+
+## Autonomous API
+
+- `POST /api/v1/backtest/autonomous` — create and discover a parent job.
+- `GET /api/v1/backtest/autonomous` — list the authenticated owner's recent parent jobs.
+- `GET /api/v1/backtest/autonomous/:job_id` — read the parent and child records.
+- `DELETE /api/v1/backtest/autonomous/:job_id` — persist a cancellation request.
+
+All reads and mutations are owner-scoped. The active-parent partial unique index prevents multiple active autonomous jobs for one owner.
+
+## Discovery and eligibility
+
+Discovery reads the authenticated owner's linked broker accounts from MongoDB and requires an active, verified, healthy account plus a durable `backtest_data` purpose selection. Provider eligibility comes from `providers::descriptor`; actual instrument names come from the provider's registered `BrokerAdapter::discover_instruments` implementation. The supervisor does not use a guessed catalogue collection or a hard-coded symbol universe.
+
+The provider replay dispatch registry currently advertises the five historical adapters: Alpaca, Exness, Binance USD-M, Binance Spot and Binance COIN-M. A provider/account that cannot authorize or enumerate its native instruments is recorded in `discovery_errors`; it is not silently populated with invented symbols.
+
+## Parent and child persistence
+
+Collections:
+
+- `autonomous_backtest_jobs` — owner, requested time range, lifecycle, cancellation, aggregate counters, discovery errors and provider breakdown.
+- `autonomous_backtest_children` — provider/account/instrument identity, replay request, lifecycle, attempt, lease, fencing token, HTTP outcome, result and error.
+- `autonomous_backtest_provider_leases` — distributed provider execution slots shared by backend instances.
+
+The child identity index prevents duplicate provider/account/instrument records within a parent. Aggregate counters are recalculated from persisted child states rather than blindly incremented, so retries do not double-count completion.
+
+## Execution and recovery
+
+The supervisor uses bounded concurrent child tasks. Each parent has a distributed lease and heartbeat. Each child is claimed atomically with an incremented fencing token, and each provider has a shared MongoDB lease so independent parent jobs and backend instances do not simultaneously dispatch through the same provider slot. Child and parent leases are renewed while work is active. A stale worker's result write is rejected unless its lease owner and fencing token still match.
+
+Transient HTTP failures (timeouts, rate limits and server errors) are retried at most twice after the initial attempt. Permanent authorization and request-validation failures are not retried indefinitely. A process restart is recovered by the startup recovery loop, which scans queued, running and cancelling parent jobs and attempts an atomic parent lease claim.
+
+Cancellation is durable. Queued children are marked cancelled; in-flight provider requests finish before the parent reaches a terminal state. The app is not required to remain connected for backend execution to continue.
+
+## Research-only boundary
+
+The supervisor dispatches only through the historical provider replay registry. It does not call live order-entry, funding, withdrawal, position mutation, scanner or live-session commands. Parent and child documents record `live_orders_submitted=false` and `real_account_mutations=false` for audit visibility. Those markers are not a substitute for regression tests.
+
+## Client integration
+
+The web/Tauri header starts the parent workflow, persists the most recent job ID locally for quick restoration, and polls the owner-scoped status API. It displays aggregate counters, child outcomes and cancellation. Mobile uses the same API contract, restores the latest job from server history, and polls status while the app is open. Closing the app does not cancel the server-owned job.
+
+## Verification
+
+Source-level implementation and unit tests are committed with the supervisor. Do not mark this workflow production-verified until Rust tests, frontend typechecks, the Android bundle/build, and GitHub CI have passed for the exact commit. Provider discovery coverage must be verified against real linked accounts for each provider; a descriptor or registered adapter alone is not evidence that every provider/account has a usable catalogue.
