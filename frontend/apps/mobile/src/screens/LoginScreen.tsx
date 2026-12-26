@@ -16,9 +16,15 @@ export function LoginScreen() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
+  // These are public OAuth client IDs. Keep committed fallbacks so release builds
+  // do not depend on a local .env file being loaded by the build script.
   const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
-    androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
-    webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    androidClientId:
+      process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ||
+      "661929781606-c3lj4r1ufg1350tdd8vsdlemois1j1cb.apps.googleusercontent.com",
+    webClientId:
+      process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
+      "661929781606-i8b8cvrbhig3sddfstupqmt0d9n5h4qf.apps.googleusercontent.com",
     iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
   });
   useEffect(() => {
