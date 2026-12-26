@@ -11,9 +11,10 @@ import {
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
 import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, getQoinAdaptiveTemporalHistory, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinTemporalCalibration, type QoinHistoricalCandles, type Candle } from "@qoin/core";
 import { CandleChart } from "./CandleChart";
+import { TradingViewChart } from "./TradingViewChart";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; marketProfile?: "forex" | "stocks" | "derivatives"; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; initialChartOpen?: boolean; onSwitchMode?: (mode: "live" | "backtest") => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; chartMarket?: string; marketProfile?: "forex" | "stocks" | "derivatives"; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; initialChartOpen?: boolean; onSwitchMode?: (mode: "live" | "backtest") => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -482,7 +483,7 @@ function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:Q
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,marketState,streamStatus,marketProfile:instrumentProfile,mode,demo=false,symbol,title,initialChartOpen=false,historicalReplay=false,replayFrames=[],onBack}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,chartMarket,marketProfile:instrumentProfile,mode,demo=false,symbol,title,initialChartOpen=false,historicalReplay=false,replayFrames=[],onBack}:Props){
   const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const nowMs=Date.now();
   const stale=!demo&&!historicalReplay&&(streamStatus!=="live"||!marketState?.last_event_ts_ms||marketState.last_event_ts_ms>nowMs+5_000||nowMs-marketState.last_event_ts_ms>120_000);
@@ -503,7 +504,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     ?? (visibleDecision?.vector_trace?.edge_lifecycle as NonNullable<QoinVectorDecision["edge_lifecycle"]>|undefined);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   useEffect(()=>{
-    if(!chartOpen)return;
+    if(!chartOpen || !historicalReplay){setChartLoading(false);return;}
     let active=true;
     setChartLoading(true);setChartError("");setChartCandles([]);setChartHistory(null);
     getQoinHistoricalCandles(symbol,undefined,"5m",undefined,undefined,50000)
@@ -511,7 +512,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       .catch(reason=>{if(active)setChartError(reason instanceof Error?reason.message:"Historical chart data unavailable");})
       .finally(()=>{if(active)setChartLoading(false);});
     return()=>{active=false;};
-  },[chartOpen,symbol]);
+  },[chartOpen,symbol,historicalReplay]);
 
   const mechanicsProfile=instrumentProfile??(mode==="Forex"?"forex":mode==="Stocks"?"stocks":mode==="Derivatives"?"derivatives":undefined);
   const frame=useMemo(()=>{
@@ -624,12 +625,12 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       <Pressable style={StyleSheet.absoluteFill} onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart"/>
       <View style={styles.chartSheet}>
         <View style={styles.chartHeader}>
-          <View><Text style={styles.chartEyebrow}>MARKET CHART · 5 MINUTE BARS</Text><Text style={styles.chartTitle}>{symbol}</Text></View>
+          <View><Text style={styles.chartEyebrow}>{historicalReplay ? "HISTORICAL MARKET CHART · 5 MINUTE BARS" : "LIVE MARKET CHART · TRADINGVIEW"}</Text><Text style={styles.chartTitle}>{symbol}</Text></View>
           <Pressable onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart" style={styles.chartClose}><Text style={styles.chartCloseText}>×</Text></Pressable>
         </View>
         <ScrollView style={styles.chartContent} contentContainerStyle={styles.chartContentInner} showsVerticalScrollIndicator={false}>
-          {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(240,width-32)} height={Math.max(420,Math.floor(height*0.76))}/>}
-          {chartHistory ? <Text style={styles.chartFootnote}>{chartHistory.event_count.toLocaleString()} source events · {chartHistory.bar_count.toLocaleString()} bars · {chartHistory.source} · {chartHistory.first_event_ts_ms ? new Date(chartHistory.first_event_ts_ms).toLocaleString() : "start unavailable"} – {chartHistory.last_event_ts_ms ? new Date(chartHistory.last_event_ts_ms).toLocaleString() : "end unavailable"}{chartHistory.truncated ? " · result capped at 50,000 events" : ""}</Text> : <Text style={styles.chartFootnote}>Historical market events · source data only</Text>}{chartHistory?.volume_note ? <Text style={styles.chartFootnote}>{chartHistory.volume_note}</Text> : null}
+          {!historicalReplay ? <TradingViewChart symbol={symbol} market={chartMarket ?? mode}/> : chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(240,width-32)} height={Math.max(420,Math.floor(height*0.76))}/>}
+          {historicalReplay ? chartHistory ? <Text style={styles.chartFootnote}>{chartHistory.event_count.toLocaleString()} source events · {chartHistory.bar_count.toLocaleString()} bars · {chartHistory.source} · {chartHistory.first_event_ts_ms ? new Date(chartHistory.first_event_ts_ms).toLocaleString() : "start unavailable"} – {chartHistory.last_event_ts_ms ? new Date(chartHistory.last_event_ts_ms).toLocaleString() : "end unavailable"}{chartHistory.truncated ? " · result capped at 50,000 events" : ""}</Text> : <Text style={styles.chartFootnote}>Historical market events · source data only</Text> : null}{historicalReplay && chartHistory?.volume_note ? <Text style={styles.chartFootnote}>{chartHistory.volume_note}</Text> : null}
         </ScrollView>
       </View>
     </View>:null}
