@@ -217,8 +217,10 @@ pub(crate) async fn start(
     let worker_headers = backtest_worker_headers(&state, &owner_uid);
     let worker_owner = owner_uid.clone();
     let worker_session = session_id.clone();
-    tokio::spawn(async move {
-        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, duration_ms, phase_durations_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token).await;
+    let task_key = format!("backtest:{worker_session}");
+    let task_supervisor = state.task_supervisor.clone();
+    let _started = task_supervisor.spawn(task_key, move |task_cancellation| async move {
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, duration_ms, phase_durations_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token, task_cancellation).await;
     });
     (StatusCode::ACCEPTED, Json(serde_json::json!({
         "session_id": session_id, "status":"queued", "duration_minutes":duration_minutes,
@@ -253,10 +255,13 @@ pub(crate) async fn cancel(
         doc!{"$set":{"cancel_requested":true,"cancel_requested_at_ms":now,"updated_at_ms":now}},
         None
     ).await {
-        Ok(result) if result.matched_count == 1 => (
-            StatusCode::ACCEPTED,
-            Json(serde_json::json!({"session_id":session_id,"status":"cancelling","cancel_requested":true}))
-        ),
+        Ok(result) if result.matched_count == 1 => {
+            let _ = state.task_supervisor.cancel(&format!("backtest:{session_id}"));
+            (
+                StatusCode::ACCEPTED,
+                Json(serde_json::json!({"session_id":session_id,"status":"cancelling","cancel_requested":true}))
+            )
+        },
         Ok(_) => match state.backtest_sessions.find_one(doc!{"session_id":session_id,"owner_uid":&owner_uid}, None).await {
             Ok(Some(document)) => (StatusCode::CONFLICT, Json(serde_json::json!({
                 "session_id":session_id,"status":document.get_str("status").unwrap_or("unknown"),
@@ -299,10 +304,22 @@ async fn finish_cancelled(state: &AppState, filter: &Document, lease_token: &str
     }
 }
 
-async fn wait_for_cancellation(state: &AppState, filter: &Document, lease_token: &str) {
+async fn wait_for_cancellation(
+    state: &AppState,
+    filter: &Document,
+    lease_token: &str,
+    task_cancellation: &mut tokio::sync::watch::Receiver<bool>,
+) {
     loop {
-        if cancellation_requested(state, filter, lease_token).await { return; }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if *task_cancellation.borrow()
+            || cancellation_requested(state, filter, lease_token).await
+        {
+            return;
+        }
+        tokio::select! {
+            _ = task_cancellation.changed() => return,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(500)) => {}
+        }
     }
 }
 
@@ -757,6 +774,7 @@ async fn run_session(
     completed_checkpoint: i64, started_at_ms: i64,
     mut checkpoints: Vec<serde_json::Value>, mut latest_result: serde_json::Value,
     worker_lease_token: String,
+    mut task_cancellation: tokio::sync::watch::Receiver<bool>,
 ) {
     let filter = session_filter(&session_id, &owner_uid);
     let heartbeat_state = state.clone();
@@ -808,7 +826,7 @@ async fn run_session(
         if due > now {
             tokio::select! {
                 _ = tokio::time::sleep(std::time::Duration::from_millis((due-now) as u64)) => {},
-                _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                _ = wait_for_cancellation(&state, &filter, &worker_lease_token, &mut task_cancellation) => {
                     finish_cancelled(&state, &filter, &worker_lease_token).await;
                     return;
                 }
@@ -845,7 +863,7 @@ async fn run_session(
             tokio::pin!(provider_future);
             attempt = tokio::select! {
                 result = &mut provider_future => result,
-                _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                _ = wait_for_cancellation(&state, &filter, &worker_lease_token, &mut task_cancellation) => {
                     finish_cancelled(&state, &filter, &worker_lease_token).await;
                     return;
                 }
@@ -854,7 +872,7 @@ async fn run_session(
             if retry < 2 {
                 tokio::select! {
                     _ = tokio::time::sleep(std::time::Duration::from_secs(2_u64.pow(retry))) => {},
-                    _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                    _ = wait_for_cancellation(&state, &filter, &worker_lease_token, &mut task_cancellation) => {
                         finish_cancelled(&state, &filter, &worker_lease_token).await;
                         return;
                     }
@@ -1104,8 +1122,10 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
             Ok(result) if result.modified_count==1 => {
                 let worker_state=state.clone();
                 let worker_headers=backtest_worker_headers(&state,&owner_uid);
-                tokio::spawn(async move {
-                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,duration_ms,phase_durations_ms,completed,started,checkpoints,latest_result,worker_lease_token).await;
+                let task_key = format!("backtest:{session_id}");
+                let task_supervisor = state.task_supervisor.clone();
+                let _started = task_supervisor.spawn(task_key, move |task_cancellation| async move {
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,duration_ms,phase_durations_ms,completed,started,checkpoints,latest_result,worker_lease_token,task_cancellation).await;
                 });
             }
             Ok(_) => {}
@@ -1115,10 +1135,15 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
 }
 
 pub(crate) fn spawn_recovery_worker(state: AppState) {
-    tokio::spawn(async move {
+    let task_supervisor = state.task_supervisor.clone();
+    let _started = task_supervisor.spawn("backtest-recovery", move |mut cancellation| async move {
         loop {
+            if *cancellation.borrow() { break; }
             resume_active_sessions(state.clone()).await;
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            tokio::select! {
+                _ = cancellation.changed() => break,
+                _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
+            }
         }
     });
 }
