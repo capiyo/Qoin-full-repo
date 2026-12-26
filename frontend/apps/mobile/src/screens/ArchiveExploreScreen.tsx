@@ -5,7 +5,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinHistoricalBacktestProviders, getQoinBrokerAccounts, getQoinBrokerAccountPurposeSelections, getQoinBacktestSessions, getQoinBacktestSession, startQoinBacktestSession, cancelQoinBacktestSession, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinBacktestSession, type QoinHistoricalBacktestProvider, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinHistoricalBacktestProviders, getQoinBrokerAccounts, getQoinBrokerAccountPurposeSelections, getQoinBacktestSessions, getQoinBacktestSession, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestRunSummary, getQoinBacktestEquity, getQoinBacktestTrades, getQoinBacktestDecisions, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinBacktestSession, type QoinHistoricalBacktestProvider, type QoinWalkForwardStatus, type QoinFeeSweepStatus, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -169,6 +169,25 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Loading supported historical providers…");
   const [error, setError] = useState("");
+  const [runSummary, setRunSummary] = useState<Record<string, unknown> | null>(null);
+  const [equity, setEquity] = useState<Array<Record<string, unknown>>>([]);
+  const [trades, setTrades] = useState<Array<Record<string, unknown>>>([]);
+  const [decisions, setDecisions] = useState<Array<Record<string, unknown>>>([]);
+  const [replayCursors, setReplayCursors] = useState<{equity:string|null;trades:string|null;decisions:string|null}>({equity:null,trades:null,decisions:null});
+  const [replayMore, setReplayMore] = useState<{equity:boolean;trades:boolean;decisions:boolean}>({equity:false,trades:false,decisions:false});
+  const [replayBusy, setReplayBusy] = useState(false);
+  const [trainDays, setTrainDays] = useState("30");
+  const [evaluateDays, setEvaluateDays] = useState("7");
+  const [stepDays, setStepDays] = useState("7");
+  const [holdoutDays, setHoldoutDays] = useState("7");
+  const [foldCount, setFoldCount] = useState("3");
+  const [carryState, setCarryState] = useState(false);
+  const [feeValues, setFeeValues] = useState("5,10,15,20");
+  const [walkForwardRunId, setWalkForwardRunId] = useState("");
+  const [walkForwardStatus, setWalkForwardStatus] = useState<QoinWalkForwardStatus | null>(null);
+  const [feeSweepRunId, setFeeSweepRunId] = useState("");
+  const [feeSweepStatus, setFeeSweepStatus] = useState<QoinFeeSweepStatus | null>(null);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
   const assetClass = backtestAssetClass(market, mode);
   const selectedProvider = providers.find(item => item.id === providerId) ?? null;
   const accountRequired = selectedProvider?.requires_account === true;
@@ -294,6 +313,116 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
   };
 
   const latest = session?.latest_result;
+  const runId = latest?.run.run_id ?? "";
+  const reloadReplay = async () => {
+    if (!runId) return;
+    setReplayBusy(true);
+    setError("");
+    try {
+      const [summary, eq, fill, decisionPage] = await Promise.all([
+        getQoinBacktestRunSummary(runId),
+        getQoinBacktestEquity(runId, { limit: 100 }),
+        getQoinBacktestTrades(runId, { limit: 100 }),
+        getQoinBacktestDecisions(runId, { limit: 100 }),
+      ]);
+      setRunSummary(summary);
+      setEquity((eq.items ?? []) as Array<Record<string, unknown>>);
+      setTrades((fill.items ?? []) as Array<Record<string, unknown>>);
+      setDecisions((decisionPage.items ?? []) as Array<Record<string, unknown>>);
+      setReplayCursors({ equity: eq.next_cursor, trades: fill.next_cursor, decisions: decisionPage.next_cursor });
+      setReplayMore({ equity: eq.has_more, trades: fill.has_more, decisions: decisionPage.has_more });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Persisted replay diagnostics are unavailable.");
+    } finally {
+      setReplayBusy(false);
+    }
+  };
+  const loadReplayMore = async (kind: "equity" | "trades" | "decisions") => {
+    if (!runId || !replayCursors[kind] || replayBusy) return;
+    setReplayBusy(true);
+    try {
+      const page = kind === "equity"
+        ? await getQoinBacktestEquity(runId, { cursor: replayCursors.equity ?? undefined, limit: 100 })
+        : kind === "trades"
+          ? await getQoinBacktestTrades(runId, { cursor: replayCursors.trades ?? undefined, limit: 100 })
+          : await getQoinBacktestDecisions(runId, { cursor: replayCursors.decisions ?? undefined, limit: 100 });
+      const items = (page.items ?? []) as Array<Record<string, unknown>>;
+      if (kind === "equity") setEquity(current => [...current, ...items]);
+      else if (kind === "trades") setTrades(current => [...current, ...items]);
+      else setDecisions(current => [...current, ...items]);
+      setReplayCursors(current => ({ ...current, [kind]: page.next_cursor }));
+      setReplayMore(current => ({ ...current, [kind]: page.has_more }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Replay page could not be loaded.");
+    } finally {
+      setReplayBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!runId) {
+      setRunSummary(null); setEquity([]); setTrades([]); setDecisions([]);
+      setReplayCursors({equity:null,trades:null,decisions:null});
+      setReplayMore({equity:false,trades:false,decisions:false});
+      return;
+    }
+    void reloadReplay();
+  }, [runId]);
+  useEffect(() => {
+    if (!walkForwardRunId) return;
+    let active = true;
+    const poll = async () => {
+      try { const value = await getQoinBacktestWalkForwardStatus(walkForwardRunId); if (active) setWalkForwardStatus(value); }
+      catch (reason) { if (active) setError(reason instanceof Error ? reason.message : "Walk-forward status unavailable."); }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 2500);
+    return () => { active = false; clearInterval(timer); };
+  }, [walkForwardRunId]);
+  useEffect(() => {
+    if (!feeSweepRunId) return;
+    let active = true;
+    const poll = async () => {
+      try { const value = await getQoinBacktestFeeSweepStatus(feeSweepRunId); if (active) setFeeSweepStatus(value); }
+      catch (reason) { if (active) setError(reason instanceof Error ? reason.message : "Fee-sweep status unavailable."); }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 2500);
+    return () => { active = false; clearInterval(timer); };
+  }, [feeSweepRunId]);
+  const runAnalysis = async (kind: "walk-forward" | "fee-sweep") => {
+    if (!authenticated) { onRequireAuth(); return; }
+    if (!latest || !runId || !session || !selectedProvider) { setError("Complete a simulated backtest before running additional analysis."); return; }
+    const startMs = Date.parse(from), endMs = Date.parse(to);
+    const train = Number(trainDays), evaluate = Number(evaluateDays), step = Number(stepDays), holdout = Number(holdoutDays), folds = Number(foldCount);
+    if (![startMs,endMs].every(Number.isFinite) || endMs <= startMs || ![train,evaluate,step,holdout,folds].every(Number.isInteger) || train < 1 || evaluate < 1 || step < 1 || holdout < 1 || folds < 2 || folds > 20) {
+      setError("Check the date range and chronological fold configuration."); return;
+    }
+    const holdoutStart = endMs - holdout * 86_400_000;
+    if (holdoutStart <= startMs) { setError("The hold-out period must leave an earlier in-sample period."); return; }
+    const request: Record<string, unknown> = { ...(session.request ?? {}), symbol, from_ms: startMs, to_ms: holdoutStart };
+    const feeThresholds = feeValues.split(",").map(value => Number(value.trim())).filter(value => Number.isFinite(value) && value >= 0 && value <= 500);
+    if (kind === "fee-sweep" && (!feeThresholds.length || feeThresholds.length > 20)) { setError("Enter between 1 and 20 fee values from 0 to 500 basis points."); return; }
+    setAnalysisBusy(true); setError("");
+    try {
+      if (kind === "walk-forward") {
+        const result = await startQoinBacktestWalkForward({
+          run_id: runId, provider: providerId, request, session_id: session.session_id,
+          config: { from_ms: startMs, to_ms: holdoutStart, train_ms: train * 86_400_000, evaluate_ms: evaluate * 86_400_000, step_ms: step * 86_400_000, holdout_ms: holdout * 86_400_000, folds, carry_state: carryState },
+        });
+        setWalkForwardRunId(result.run_id);
+        setWalkForwardStatus({ run_id: result.run_id, status: "queued" });
+      } else {
+        const result = await runQoinBacktestFeeSweep({
+          run_id: runId, provider: providerId, request, session_id: session.session_id,
+          config: { thresholds: feeThresholds, max_trials: feeThresholds.length }, holdout_start_ms: holdoutStart,
+        });
+        setFeeSweepRunId(result.run_id);
+        setFeeSweepStatus({ run_id: result.run_id, status: "queued" });
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Backtest analysis could not be started.");
+    } finally { setAnalysisBusy(false); }
+  };
   return <View style={styles.mobileBacktest}>
     <Text style={styles.attentionTitle}>Backtest · simulated only</Text>
     <Text style={styles.attentionCaption}>Selected instrument: {symbol} · {assetClass}. No live orders are submitted by this workflow.</Text>
@@ -332,6 +461,37 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
       </View>
       {latest.decisions.slice(-30).map((decision,index) => <View key={decision.decision_at_ms + ":" + index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Score {decision.score == null ? "—" : decision.score.toFixed(5)}</Text></View>)}
     </> : null}
+    {latest && runId ? <View style={{ gap: 8, marginTop: 10 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Text style={styles.attentionTitle}>Persisted replay & diagnostics</Text>
+        <Pressable disabled={replayBusy} onPress={() => void reloadReplay()}><Text style={styles.backtestRunText}>{replayBusy ? "Loading…" : "Refresh replay"}</Text></Pressable>
+      </View>
+      <Text style={styles.disclaimer}>Run {runId} · {latest.run.data_mode} data · simulated execution only · {latest.execution.orders_submitted ? "Unexpected order flag" : "orders_submitted=false"}</Text>
+      {runSummary ? <View style={styles.backtestMetrics}>
+        {(["sortino_ratio","calmar_ratio","average_win","average_loss","expectancy_per_exit_order","average_exposure_pct","turnover","cost_share_of_gross_pnl_pct","longest_drawdown_duration_ms","brier_score"] as const).map(key => <View key={key} style={styles.backtestMetric}><Text style={styles.engineLabel}>{key.replaceAll("_"," ")}</Text><Text style={styles.engineValue}>{typeof runSummary[key] === "number" ? Number(runSummary[key]).toFixed(3) : "—"}</Text></View>)}
+      </View> : <Text style={styles.disclaimer}>No diagnostics summary returned yet.</Text>}
+      <Text style={styles.engineLabel}>Equity replay · {equity.length} stored points</Text>
+      {equity.slice(-24).map((point,index) => <View key={String(point.ts_ms ?? index)} style={styles.backtestFill}><Text style={styles.newsMeta}>{typeof point.ts_ms === "number" ? new Date(point.ts_ms).toLocaleString() : "—"}</Text><Text style={styles.engineValue}>Equity {String(point.equity ?? "—")} · Exposure {String(point.exposure_pct ?? "—")}%</Text></View>)}
+      {replayMore.equity ? <Pressable disabled={replayBusy} onPress={() => void loadReplayMore("equity")}><Text style={styles.backtestRunText}>Load more equity</Text></Pressable> : null}
+      <Text style={styles.engineLabel}>Trade replay · {trades.length} fills</Text>
+      {trades.slice(-20).map((trade,index) => <View key={String(trade.order_id ?? trade.event_id ?? index)} style={styles.backtestFill}><Text style={styles.newsMeta}>{String(trade.action ?? trade.side ?? "—")} · {typeof trade.ts_ms === "number" ? new Date(trade.ts_ms).toLocaleString() : "—"}</Text><Text style={styles.engineValue}>Price {String(trade.price ?? "—")} · Quantity {String(trade.quantity ?? "—")} · P/L {String(trade.realized_pnl ?? "—")}</Text></View>)}
+      {replayMore.trades ? <Pressable disabled={replayBusy} onPress={() => void loadReplayMore("trades")}><Text style={styles.backtestRunText}>Load more trades</Text></Pressable> : null}
+      <Text style={styles.engineLabel}>Decision replay · {decisions.length} records</Text>
+      {decisions.slice(-20).map((decision,index) => <View key={String(decision.decision_event_id ?? decision.decision_at_ms ?? index)} style={styles.backtestFill}><Text style={styles.newsMeta}>{typeof decision.decision_at_ms === "number" ? new Date(decision.decision_at_ms).toLocaleString() : "—"} · {String(decision.action ?? "WAIT")}</Text><Text style={styles.engineValue}>Score {String(decision.score ?? "—")} · Warm-up {String(decision.warmup_complete ?? "—")} · Next window {String(decision.realized_next_window_direction ?? "pending")}</Text></View>)}
+      {replayMore.decisions ? <Pressable disabled={replayBusy} onPress={() => void loadReplayMore("decisions")}><Text style={styles.backtestRunText}>Load more decisions</Text></Pressable> : null}
+      <View style={{ gap: 6, marginTop: 8 }}>
+        <Text style={styles.attentionTitle}>Chronological walk-forward & fee sensitivity</Text>
+        <Text style={styles.disclaimer}>Training and fee trials use only the in-sample portion. The final hold-out remains separate and cannot authorize live promotion.</Text>
+        {[[ "Training days", trainDays, setTrainDays ], [ "Evaluation days", evaluateDays, setEvaluateDays ], [ "Step days", stepDays, setStepDays ], [ "Hold-out days", holdoutDays, setHoldoutDays ], [ "Fold count", foldCount, setFoldCount ]].map(([label,value,setter]) => <View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} keyboardType="number-pad" style={styles.backtestInput}/></View>)}
+        <Pressable accessibilityRole="button" onPress={() => setCarryState(value => !value)} style={{ paddingVertical: 6 }}><Text style={styles.engineValue}>Carry learner state across folds: {carryState ? "ON" : "OFF"}</Text></Pressable>
+        <Text style={styles.engineLabel}>Fee sweep values · basis points</Text>
+        <TextInput accessibilityLabel="Fee sweep values in basis points" value={feeValues} onChangeText={setFeeValues} autoCapitalize="none" style={styles.backtestInput}/>
+        <Pressable disabled={analysisBusy || !terminal} onPress={() => void runAnalysis("walk-forward")} style={[styles.backtestRun,(analysisBusy || !terminal)&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{analysisBusy ? "Working…" : "Run walk-forward validation"}</Text></Pressable>
+        {walkForwardStatus ? <View style={styles.backtestFill}><Text style={styles.engineValue}>Walk-forward · {walkForwardStatus.status} · {walkForwardStatus.progress?.completed_folds ?? 0}/{walkForwardStatus.progress?.total_folds ?? 0} folds</Text><Text selectable style={styles.newsMeta}>{JSON.stringify(walkForwardStatus.result ?? walkForwardStatus.error ?? {})}</Text></View> : null}
+        <Pressable disabled={analysisBusy || !terminal} onPress={() => void runAnalysis("fee-sweep")} style={[styles.backtestRun,(analysisBusy || !terminal)&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{analysisBusy ? "Working…" : "Run in-sample fee sweep"}</Text></Pressable>
+        {feeSweepStatus ? <View style={styles.backtestFill}><Text style={styles.engineValue}>Fee sweep · {feeSweepStatus.status} · {feeSweepStatus.progress?.completed_trials ?? 0}/{feeSweepStatus.progress?.total_trials ?? 0} trials</Text><Text style={styles.newsMeta}>Chosen fee: {String(feeSweepStatus.chosen_threshold ?? "—")} bps</Text></View> : null}
+      </View>
+    </View> : null}
     <View style={{ gap: 6, marginTop: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <Text style={styles.attentionTitle}>Backtest session history</Text>
