@@ -420,8 +420,9 @@ function buildBacktestMechanicsFrames(result: QoinStatePacedBacktestResult & { e
   }));
 }
 
-function BacktestPanel({symbol,venue,provider,assetClass,contractType,authenticated,onRequireAuth,onOpenMechanics,onBusyChange}:{
+function BacktestPanel({symbol,venue,provider,assetClass,contractType,authenticated,onRequireAuth,onOpenMechanics,onBusyChange,onSessionStatus}:{
   onBusyChange?:(busy:boolean)=>void;
+  onSessionStatus?:(status:QoinBacktestSession["status"])=>void;
   symbol:string;venue:string;provider:string;algorithmId:string;algorithmVersion:string;algorithmName:string;
   assetClass:string;contractType?:string;quoteCurrency:string;authenticated:boolean;onRequireAuth:()=>void;
    onOpenMechanics?:(result:QoinStatePacedBacktestResult & {execution?:QoinStatePacedExecutionSummary})=>void;
@@ -489,7 +490,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   useEffect(()=>{
     if(!session || !["queued","running","recovering"].includes(session.status))return;
     let active=true;
-    const poll=async()=>{try{const next=await getQoinBacktestSession(session.session_id);if(!active)return;setSession(next);if(next.latest_result)setResult(next.latest_result);if(next.status==="completed"){setBusy(false);setStatus("Backtest session completed. All configured historical checkpoints have been evaluated.");}else if(next.status==="cancelled"){setBusy(false);setStatus("Backtest cancelled. Completed checkpoints are retained; no live orders were submitted.");}else if(next.status==="failed"){setBusy(false);setSessionError(next.error||"Backtest session failed.");}}catch(error){if(active)setSessionError(error instanceof Error?error.message:"Backtest session status unavailable.");}};
+    const poll=async()=>{try{const next=await getQoinBacktestSession(session.session_id);if(!active)return;setSession(next);onSessionStatus?.(next.status);if(next.latest_result)setResult(next.latest_result);if(next.status==="completed"){setBusy(false);setStatus("Backtest session completed. All configured historical checkpoints have been evaluated.");}else if(next.status==="cancelled"){setBusy(false);setStatus("Backtest cancelled. Completed checkpoints are retained; no live orders were submitted.");}else if(next.status==="failed"){setBusy(false);setSessionError(next.error||"Backtest session failed.");}}catch(error){if(active)setSessionError(error instanceof Error?error.message:"Backtest session status unavailable.");}};
     void poll();const timer=window.setInterval(()=>void poll(),1500);
     return()=>{active=false;window.clearInterval(timer);};
   },[session?.session_id,session?.status]);
@@ -594,6 +595,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
       const startedSession=await startQoinBacktestSession(sessionRequest.provider,sessionRequest.request,durationMinutes);
       sessionStarted=true;
       setSessionError("");setSession(null);setResult(null);
+      onSessionStatus?.("queued");
       setSession({
         session_id:startedSession.session_id,provider:sessionRequest.provider,status:"queued",
         duration_minutes:startedSession.duration_minutes,duration_ms:startedSession.duration_ms,checkpoint_interval_ms:startedSession.checkpoint_interval_ms,
@@ -816,7 +818,7 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   </section>;
 }
 
-function InstrumentCard({ backtesting = false, item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onSwitchMode, onOpenMechanics, showValidatedOpportunity = false }: { backtesting?: boolean; item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; showValidatedOpportunity?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; onOpenMechanics?: (result:QoinStatePacedBacktestResult & {execution?:QoinStatePacedExecutionSummary})=>void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
+function InstrumentCard({ backtesting = false, backtestHistory = false, onBacktestStatus, item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onSwitchMode, onOpenMechanics, showValidatedOpportunity = false }: { backtesting?: boolean; backtestHistory?: boolean; onBacktestStatus?:(status:QoinBacktestSession["status"])=>void; item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; showValidatedOpportunity?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; onOpenMechanics?: (result:QoinStatePacedBacktestResult & {execution?:QoinStatePacedExecutionSummary})=>void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
   const price = live?.state?.last_price ?? live?.state?.mark_price ?? (item.demo ? item.demoPrice : undefined);
   const priceMetricLabel = live?.state?.last_price != null ? "Last price" : live?.state?.mark_price != null ? "Mark price" : "Last price";
   const action = live?.decision?.action;
@@ -970,8 +972,8 @@ function InstrumentCard({ backtesting = false, item, onOpen, live, onDiscuss, so
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); onSwitchMode ? onSwitchMode("live") : onOpen(); }}>
             <span aria-hidden="true">↗</span><small>Open Mechanics</small>
           </button>
-          <button type="button" className={"market-card-action" + (backtesting || panelBusy ? " is-backtesting" : "")} aria-label={backtesting || panelBusy ? "Backtest running for " + item.name : undefined} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>
-            <span aria-hidden="true">◷</span><small>Backtest</small>
+          <button type="button" className={"market-card-action" + (backtesting || panelBusy ? " is-backtesting" : "")} style={(backtesting || panelBusy) ? { color: "var(--fs-yellow, #f0b90b)" } : undefined} aria-label={backtesting || panelBusy ? "Backtest running for " + item.name : backtestHistory ? "View backtest history for " + item.name : "Start backtest for " + item.name} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>
+            <span aria-hidden="true">◷</span><small>{backtestHistory ? "History" : "Backtest"}</small>
           </button>
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setChartOpen(true); }} title="Open market chart" aria-label={"Open chart for " + item.name}>
             <span aria-hidden="true">▥</span><small>Chart</small>
@@ -999,7 +1001,7 @@ function InstrumentCard({ backtesting = false, item, onOpen, live, onDiscuss, so
           <button type="button" className="qoin-history-sheet-close" aria-label="Close backtest" onClick={() => setHistoryOpen(false)}>×</button>
         </header>
         <div className="qoin-history-sheet-content">
-          <BacktestPanel onBusyChange={setPanelBusy} symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} contractType={item.contractType} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onOpenMechanics={onOpenMechanics ? (result)=>{onOpenMechanics(result);setHistoryOpen(false);} : undefined} />
+          <BacktestPanel onBusyChange={setPanelBusy} onSessionStatus={onBacktestStatus} symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} contractType={item.contractType} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onOpenMechanics={onOpenMechanics ? (result)=>{onOpenMechanics(result);setHistoryOpen(false);} : undefined} />
         </div>
       </section>
     </div>, document.body) : null}
@@ -1317,22 +1319,45 @@ export default function App() {
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
-  const [backtestingSymbols, setBacktestingSymbols] = useState<string[]>([]);
+  const [backtestStatusBySymbol, setBacktestStatusBySymbol] = useState<Record<string,"running"|"history">>({});
+  const updateBacktestStatus = (item: Instrument, status: QoinBacktestSession["status"]) => {
+    const keys = [item.symbol, item.engineSymbol].map(value => value.toUpperCase());
+    setBacktestStatusBySymbol(previous => {
+      const next = { ...previous };
+      for (const key of keys) {
+        if (["queued","running","recovering"].includes(status)) next[key] = "running";
+        else if (status === "completed") next[key] = "history";
+        else if (status === "cancelled" || status === "failed") delete next[key];
+      }
+      return next;
+    });
+  };
   useEffect(() => {
-    if (!qoinUser) { setBacktestingSymbols([]); return; }
+    if (!qoinUser) { setBacktestStatusBySymbol({}); return; }
     let active = true;
     const poll = async () => {
       try {
         const session = await getActiveQoinBacktestSession();
-        const symbol = isQoinBacktestSessionActive(session) ? qoinBacktestSessionSymbol(session) : null;
-        if (active) setBacktestingSymbols(symbol ? [symbol] : []);
-      } catch { if (active) setBacktestingSymbols([]); }
+        const symbol = session ? qoinBacktestSessionSymbol(session) : null;
+        if (active && session && symbol) {
+          const status = session.status;
+          const normalized = symbol.toUpperCase();
+          setBacktestStatusBySymbol(previous => {
+            const next = { ...previous };
+            if (["queued","running","recovering"].includes(status)) next[normalized] = "running";
+            else if (status === "completed") next[normalized] = "history";
+            else if (status === "cancelled" || status === "failed") delete next[normalized];
+            return next;
+          });
+        }
+      } catch { /* Preserve last confirmed state on transient polling errors. */ }
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), 15000);
+    const timer = window.setInterval(() => void poll(), 5000);
     return () => { active = false; window.clearInterval(timer); };
   }, [qoinUser]);
-  const isBacktesting = (item: { symbol: string; engineSymbol: string }) => backtestingSymbols.includes(item.symbol.toUpperCase()) || backtestingSymbols.includes(item.engineSymbol.toUpperCase());
+  const isBacktesting = (item: { symbol: string; engineSymbol: string }) => [item.symbol,item.engineSymbol].some(value => backtestStatusBySymbol[value.toUpperCase()] === "running");
+  const hasBacktestHistory = (item: { symbol: string; engineSymbol: string }) => [item.symbol,item.engineSymbol].some(value => backtestStatusBySymbol[value.toUpperCase()] === "history");
   const selectedAlgorithmId = selected ? (algorithmBySymbol[selected.engineSymbol] === "qoin-measure-ledger-v2" ? "qoin-vector-baseline" : algorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
   const selectedAlgorithm = catalogue?.algorithms.find((item)=>item.algorithm_id===selectedAlgorithmId);
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
@@ -2287,7 +2312,7 @@ export default function App() {
       </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
-              {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard backtesting={isBacktesting(item)} key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onOpenMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length){setHistoricalMechanicsFrames(frames);switchInstrumentMode(item,"backtest");}}} />; })}</div> : <div className="empty-state" role="status"><strong>{registryLoading ? "Loading live instruments…" : "No live instruments are currently available."}</strong><p>{registryLoading ? "Qoin is retrieving the public market catalogue." : registryError || "The public instrument catalogue is temporarily unavailable. No sample instruments are shown."}</p></div>}
+              {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard backtesting={isBacktesting(item)} backtestHistory={hasBacktestHistory(item)} onBacktestStatus={(status)=>updateBacktestStatus(item,status)} key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onOpenMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length){setHistoricalMechanicsFrames(frames);switchInstrumentMode(item,"backtest");}}} />; })}</div> : <div className="empty-state" role="status"><strong>{registryLoading ? "Loading live instruments…" : "No live instruments are currently available."}</strong><p>{registryLoading ? "Qoin is retrieving the public market catalogue." : registryError || "The public instrument catalogue is temporarily unavailable. No sample instruments are shown."}</p></div>}
               {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
                 <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
                 {researchExperiments.map((item) => {
