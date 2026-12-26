@@ -9859,12 +9859,17 @@ pub(crate) async fn start_scanner(
             if broker_id.is_empty()||account_id.is_empty() {
                 return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"Saved Live account selection contains an invalid account key."})));
             }
-            let selected=crate::broker_account_management::account_is_selected_for_purpose(
+            let selected=match crate::broker_account_management::account_is_selected_for_purpose(
                 &s.database,&owner_uid,"live_trading",&broker_id,&account_id,
-            ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE);
-            if !matches!(selected,Ok(true)) {
-                return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"A selected Live account is no longer authorized for Live Trading."})));
-            }
+            ).await {
+                Ok(value)=>value,
+                Err(error)=>{
+                    tracing::error!(error=%error,owner_uid=%owner_uid,broker_id=%broker_id,
+                        "optional Live purpose selection revalidation failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Live purpose selection could not be revalidated"})));
+                }
+            };
+            if !selected { continue; }
             let eligible=match s.broker_accounts.find_one(doc!{
                 "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":&account_id,
                 "account_type":"live","status":"active","account_verified":true,
@@ -9879,7 +9884,9 @@ pub(crate) async fn start_scanner(
                 }
             };
             if !eligible {
-                return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"A selected Live account is no longer verified, healthy and trading-enabled."})));
+                tracing::warn!(owner_uid=%owner_uid,broker_id=%broker_id,account_id,
+                    "excluding stale or non-trading Live account from scanner validation scope");
+                continue;
             }
             if !selected_live_brokers.contains(&broker_id){selected_live_brokers.push(broker_id.clone());}
             selected_live_account_ids.push(format!("{broker_id}:{account_id}"));
