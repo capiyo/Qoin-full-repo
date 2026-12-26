@@ -745,9 +745,19 @@ async fn upsert_scanner_watchlist_entry(
     } else if status=="active" {
         if same_edge && previous_status=="active" {"qualified_edge_rechecked"} else {"qualified_edge_added_to_active_slots"}
     } else {"five_active_slots_full_edge_queued"};
-    write_scanner_watchlist_event(
+    if let Err(error)=write_scanner_watchlist_event(
         state,owner_uid,provider,instrument_id,&edge_id,generation,previous_status,status,reason,now_ms,
-    ).await?;
+    ).await {
+        // A missing transition audit or opportunity revocation must never
+        // leave an active entry slot. Pause the row; the next Scanner cycle
+        // can revalidate and retry after persistence recovers.
+        let _=watchlist.update_one(
+            doc!{"_id":&entry_id},
+            doc!{"$set":{"status":"paused","new_entries_allowed":false,
+                "pause_reason":"watchlist_transition_audit_failed","updated_at_ms":now_ms}},None
+        ).await;
+        return Err(error);
+    }
     Ok(status.to_owned())
 }
 
@@ -805,8 +815,18 @@ async fn promote_scanner_watchlist_queue(
             doc!{"$set":{"status":"active","new_entries_allowed":true,"activated_at_ms":now_ms,"updated_at_ms":now_ms}},None
         ).await.map_err(|error|format!("queued edge activation failed: {error}"))?;
         if changed.modified_count==1 {
+            if let Err(error)=write_scanner_watchlist_event(
+                state,owner_uid,provider,instrument_id,edge_id,generation,
+                "queued","active","revalidated_queue_promotion",now_ms
+            ).await {
+                let _=watchlist.update_one(
+                    doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"active"},
+                    doc!{"$set":{"status":"queued","new_entries_allowed":false,
+                        "queue_reason":"watchlist_transition_audit_failed","updated_at_ms":now_ms}},None
+                ).await;
+                return Err(error);
+            }
             active+=1;
-            write_scanner_watchlist_event(state,owner_uid,provider,instrument_id,edge_id,generation,"queued","active","revalidated_queue_promotion",now_ms).await?;
         }
     }
     Ok(())
