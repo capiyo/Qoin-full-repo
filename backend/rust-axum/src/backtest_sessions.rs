@@ -11,6 +11,17 @@ fn historical_provider_supported(provider: &str) -> bool {
     crate::providers::descriptor(provider).is_some_and(|descriptor| descriptor.historical)
 }
 
+fn enforce_five_minute_window(request: &mut serde_json::Value) -> Result<(), &'static str> {
+    if request.get("window_minutes").and_then(serde_json::Value::as_i64)
+        .is_some_and(|minutes| minutes != 5)
+    {
+        return Err("autonomous backtests use exactly one five-minute window at a time");
+    }
+    let object = request.as_object_mut().ok_or("backtest request must be a JSON object")?;
+    object.insert("window_minutes".to_owned(), serde_json::json!(5));
+    Ok(())
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct StartBacktestSession {
     provider: String,
@@ -32,6 +43,10 @@ pub(crate) async fn start(
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
+    let mut session_request = input.request;
+    if let Err(reason) = enforce_five_minute_window(&mut session_request) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":reason})));
+    }
     let requested_duration_minutes = input.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
     if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&requested_duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
@@ -83,7 +98,7 @@ pub(crate) async fn start(
         })));
     }
     if crate::providers::descriptor(&provider).is_some_and(|descriptor| descriptor.historical_requires_account) {
-        let Some(account_id) = input.request.get("account_id").and_then(serde_json::Value::as_str)
+        let Some(account_id) = session_request.get("account_id").and_then(serde_json::Value::as_str)
             .map(str::trim).filter(|value| !value.is_empty() && value.len() <= 256)
         else {
             return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
@@ -128,10 +143,10 @@ pub(crate) async fn start(
             }
         }
     }
-    let Some(from_ms) = input.request.get("from_ms").and_then(serde_json::Value::as_i64) else {
+    let Some(from_ms) = session_request.get("from_ms").and_then(serde_json::Value::as_i64) else {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.from_ms is required"})));
     };
-    let Some(to_ms) = input.request.get("to_ms").and_then(serde_json::Value::as_i64) else {
+    let Some(to_ms) = session_request.get("to_ms").and_then(serde_json::Value::as_i64) else {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.to_ms is required"})));
     };
     if from_ms <= 0 || to_ms <= from_ms || to_ms.saturating_sub(from_ms) < 60_000 {
@@ -140,15 +155,15 @@ pub(crate) async fn start(
     // A session is always scoped to exactly one explicitly selected instrument.
     // Reject missing, blank, array-valued, or ambiguous multi-instrument requests;
     // never interpret an omitted instrument as "all".
-    let has_symbol = input.request.get("symbol").is_some();
-    let has_instrument = input.request.get("instrument").is_some();
+    let has_symbol = session_request.get("symbol").is_some();
+    let has_instrument = session_request.get("instrument").is_some();
     if has_symbol == has_instrument {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":"exactly one selected instrument is required (symbol or instrument); all-instrument backtests are not supported"
         })));
     }
-    let selected_instrument = input.request.get("symbol")
-        .or_else(|| input.request.get("instrument"))
+    let selected_instrument = session_request.get("symbol")
+        .or_else(|| session_request.get("instrument"))
         .and_then(serde_json::Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty() && value.len() <= 128);
@@ -188,7 +203,7 @@ pub(crate) async fn start(
     let session_id = mongodb::bson::oid::ObjectId::new().to_hex();
     let worker_lease_token = mongodb::bson::oid::ObjectId::new().to_hex();
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let request_bson = match mongodb::bson::to_bson(&input.request) {
+    let request_bson = match mongodb::bson::to_bson(&session_request) {
         Ok(value) => value,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error.to_string()}))),
     };
@@ -223,7 +238,7 @@ pub(crate) async fn start(
     let task_key = format!("backtest:{worker_session}");
     let task_supervisor = state.task_supervisor.clone();
     let _started = task_supervisor.spawn(task_key, move |task_cancellation| async move {
-        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, duration_ms, phase_durations_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token, task_cancellation).await;
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, session_request, from_ms, to_ms, duration_ms, phase_durations_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token, task_cancellation).await;
     });
     (StatusCode::ACCEPTED, Json(serde_json::json!({
         "session_id": session_id, "status":"queued", "duration_minutes":duration_minutes,
@@ -1223,6 +1238,22 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
+    use super::enforce_five_minute_window;
+    use serde_json::json;
+
+    #[test]
+    fn autonomous_backtests_enforce_five_minute_windows() {
+        let mut defaulted = json!({"symbol":"EURUSD"});
+        assert!(enforce_five_minute_window(&mut defaulted).is_ok());
+        assert_eq!(defaulted["window_minutes"], 5);
+
+        let mut explicit_five = json!({"symbol":"EURUSD","window_minutes":5});
+        assert!(enforce_five_minute_window(&mut explicit_five).is_ok());
+
+        let mut wrong_window = json!({"symbol":"EURUSD","window_minutes":15});
+        assert!(enforce_five_minute_window(&mut wrong_window).is_err());
+    }
+
     use super::{build_final_session_context, compare_phase_weight_snapshots, historical_provider_supported, phase_elapsed_ms, validate_checkpoint_result, validate_replayed_checkpoint_continuity};
     use serde_json::json;
 
