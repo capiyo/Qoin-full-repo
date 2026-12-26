@@ -526,6 +526,13 @@ pub(crate) async fn get(
     }
 }
 
+fn historical_provider_status_is_retryable(status: StatusCode) -> bool {
+    status == StatusCode::TOO_MANY_REQUESTS
+        || status.is_server_error()
+        || status == StatusCode::REQUEST_TIMEOUT
+        || status.as_u16() == 425
+}
+
 async fn persist_failed_symbol_checkpoint(
     collection: &Collection<Document>, id: &str, owner_uid: &str, session_id: &str,
     checkpoint_index: i64, symbol: &str, provider: &str, lease_token: &str, reason: &str,
@@ -654,11 +661,10 @@ async fn run_provider(
         let bytes = match to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await {
             Ok(bytes) => bytes,
             Err(error) => {
-                let reason = format!("provider response read failed: {error}");
-                persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&reason).await?;
-                results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
-                persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
-                continue;
+                // Body-read failures are transport failures. Return to the
+                // session retry/backoff loop instead of permanently marking
+                // this instrument as having invalid historical data.
+                return Err(format!("{symbol}: provider response read failed: {error}"));
             }
         };
         let value: serde_json::Value = match serde_json::from_slice(&bytes) {
@@ -672,6 +678,10 @@ async fn run_provider(
             }
         };
         if !status.is_success() {
+            if historical_provider_status_is_retryable(status) {
+                return Err(format!("{symbol}: transient historical provider response {status}: {}",
+                    value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider temporarily unavailable")));
+            }
             let reason = value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed");
             persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,reason).await?;
             results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
@@ -1759,6 +1769,16 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 mod checkpoint_result_tests {
     use super::{enforce_five_minute_window, normalize_backtest_symbols, MAX_BACKTEST_INSTRUMENTS};
     use serde_json::json;
+
+    #[test]
+    fn historical_provider_rate_limits_and_server_failures_are_retried() {
+        assert!(super::historical_provider_status_is_retryable(StatusCode::TOO_MANY_REQUESTS));
+        assert!(super::historical_provider_status_is_retryable(StatusCode::INTERNAL_SERVER_ERROR));
+        assert!(super::historical_provider_status_is_retryable(StatusCode::REQUEST_TIMEOUT));
+        assert!(super::historical_provider_status_is_retryable(StatusCode::from_u16(425).unwrap()));
+        assert!(!super::historical_provider_status_is_retryable(StatusCode::NOT_FOUND));
+        assert!(!super::historical_provider_status_is_retryable(StatusCode::BAD_REQUEST));
+    }
 
     #[test]
     fn autonomous_backtests_enforce_five_minute_windows() {
