@@ -2047,6 +2047,11 @@ export type QoinValidatedOpportunity = {
   commission_cost_bps: number;
   slippage_cost_bps: number;
   net_edge_bps: number;
+  /** Engine temporal estimate; not itself an executable entry/exit instruction. */
+  adaptive_temporal_estimate?: Record<string, unknown> | null;
+  entry_timing_state?: string;
+  exit_timing_state?: string;
+  live_timing_eligible?: boolean;
   validated_at_ms: number;
   expires_at_ms: number;
   validation_state: "validated";
