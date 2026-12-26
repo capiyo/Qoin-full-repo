@@ -200,6 +200,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
     let now=chrono::Utc::now().timestamp_millis();
     let parent_claim=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner,"status":{"$in":["queued","running","cancelling"]},"$or":[{"lease_expires_at_ms":{"$lte":now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},doc!{"$set":{"lease_owner":&worker,"lease_expires_at_ms":now+LEASE_MS,"status":"running","updated_at_ms":now},"$inc":{"parent_fencing_token":1_i64}},None).await;
     if !matches!(parent_claim,Ok(ref result) if result.modified_count==1){return;}
+    let parent_fence=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker},None).await{Ok(Some(parent))=>parent.get_i64("parent_fencing_token").unwrap_or(0),_=>return};
     let heartbeat_state=state.clone();let heartbeat_job=job.clone();let heartbeat_owner=owner.clone();let heartbeat_worker=worker.clone();
     let parent_heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_jobs");let result=collection.update_one(doc!{"job_id":&heartbeat_job,"owner_uid":&heartbeat_owner,"lease_owner":&heartbeat_worker,"status":{"$in":["queued","running","cancelling"]}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}}});
     let concurrency=child_concurrency();
@@ -285,27 +286,27 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 task_provider
             });
         }
-        if let Some(joined)=active.join_next().await{match joined{Ok(provider)=>{let remove=if let Some(count)=active_providers.get_mut(&provider){*count=count.saturating_sub(1);*count==0}else{false};if remove{active_providers.remove(&provider);}},Err(error)=>tracing::error!(error=%error,job_id=%job,"autonomous child worker task failed")};let _=refresh_parent_aggregates(&state,&job,&owner).await;continue;}
+        if let Some(joined)=active.join_next().await{match joined{Ok(provider)=>{let remove=if let Some(count)=active_providers.get_mut(&provider){*count=count.saturating_sub(1);*count==0}else{false};if remove{active_providers.remove(&provider);}},Err(error)=>tracing::error!(error=%error,job_id=%job,"autonomous child worker task failed")};let _=refresh_parent_aggregates(&state,&job,&owner,&worker,parent_fence).await;continue;}
         let remaining=children.count_documents(doc!{"job_id":&job,"owner_uid":&owner,"status":{"$in":["queued","running"]}},None).await.unwrap_or(0);
         if remaining==0{break;}
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    while let Some(joined)=active.join_next().await{if let Ok(provider)=joined{let remove=if let Some(count)=active_providers.get_mut(&provider){*count=count.saturating_sub(1);*count==0}else{false};if remove{active_providers.remove(&provider);}}let _=refresh_parent_aggregates(&state,&job,&owner).await;}
+    while let Some(joined)=active.join_next().await{if let Ok(provider)=joined{let remove=if let Some(count)=active_providers.get_mut(&provider){*count=count.saturating_sub(1);*count==0}else{false};if remove{active_providers.remove(&provider);}}let _=refresh_parent_aggregates(&state,&job,&owner,&worker,parent_fence).await;}
     parent_heartbeat.abort();
-    let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
-    let _=refresh_parent_aggregates(&state,&job,&owner).await;
+    let _=refresh_parent_aggregates(&state,&job,&owner,&worker,parent_fence).await;
+    let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"parent_fencing_token":parent_fence},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
 }
 
-async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str)->Result<(),mongodb::error::Error>{
+async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str,worker:&str,parent_fence:i64)->Result<(),mongodb::error::Error>{
  let children:Collection<Document>=state.database.collection("autonomous_backtest_children"); let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
- let parent=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?;let Some(parent)=parent else{return Ok(());};
+ let parent=jobs.find_one(doc!{"job_id":job,"owner_uid":owner,"lease_owner":worker,"parent_fencing_token":parent_fence},None).await?;let Some(parent)=parent else{return Ok(());};
  let parent_status=parent.get_str("status").unwrap_or("");if matches!(parent_status,"failed"|"completed"|"completed_with_errors"|"cancelled"|"discovering"){return Ok(());}let now=chrono::Utc::now().timestamp_millis();if parent_status=="cancelling"&&parent.get_i64("discovery_lease_expires_at_ms").unwrap_or(0)>now&&!parent.get_str("discovery_lease_owner").unwrap_or("").is_empty(){return Ok(());}
  let mut cursor=children.find(doc!{"job_id":job,"owner_uid":owner},None).await?; let(mut queued,mut running,mut completed,mut failed,mut cancelled)=(0_i64,0_i64,0_i64,0_i64,0_i64);let mut provider_counts=std::collections::BTreeMap::<String,std::collections::BTreeMap<String,i64>>::new();
  while let Some(child)=cursor.try_next().await? {let status=child.get_str("status").unwrap_or("queued");match status{"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>{}}let provider=child.get_str("provider").unwrap_or("unknown").to_owned();*provider_counts.entry(provider).or_default().entry(status.to_owned()).or_default()+=1;}
  let total=queued+running+completed+failed+cancelled; let cancel=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?.and_then(|d|d.get_bool("cancel_requested").ok()).unwrap_or(false);
  let terminal=queued==0&&running==0; let status=if terminal{if cancel{"cancelled"}else if failed>0{"completed_with_errors"}else{"completed"}}else if cancel{"cancelling"}else if running>0{"running"}else{"queued"};
  let now=chrono::Utc::now().timestamp_millis();let mut set=doc!{"queued":queued,"running":running,"completed":completed,"failed":failed,"cancelled":cancelled,"total":total,"status":status,"provider_counts":mongodb::bson::to_bson(&provider_counts).unwrap_or(Bson::Null),"updated_at_ms":now};if terminal{set.insert("active_owner_uid",Bson::Null);set.insert("finished_at_ms",now);set.insert("lease_owner",Bson::Null);set.insert("lease_expires_at_ms",0_i64);}
- jobs.update_one(doc!{"job_id":job,"owner_uid":owner},doc!{"$set":set},None).await?;Ok(())
+ jobs.update_one(doc!{"job_id":job,"owner_uid":owner,"lease_owner":worker,"parent_fencing_token":parent_fence},doc!{"$set":set},None).await?;Ok(())
 }
 
 pub(crate) async fn list(State(state):State<AppState>,headers:HeaderMap)->impl IntoResponse{
@@ -321,7 +322,6 @@ pub(crate) async fn status(State(state):State<AppState>,headers:HeaderMap,Path(j
     let owner=match handlers::authenticated_owner_uid(&state,&headers).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"sign-in required"}))).into_response()};
     let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
     let children:Collection<Document>=state.database.collection("autonomous_backtest_children");
-    let _=refresh_parent_aggregates(&state,&job_id,&owner).await;
     match jobs.find_one(doc!{"job_id":&job_id,"owner_uid":&owner},None).await{
         Ok(Some(mut parent))=>{parent.remove("_id");let mut cur=match children.find(doc!{"job_id":&job_id,"owner_uid":&owner},None).await{Ok(v)=>v,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"child status unavailable"}))).into_response()};
             let mut list=Vec::new();while let Some(mut d)=match cur.try_next().await{Ok(v)=>v,Err(_)=>None}{d.remove("_id");d.remove("result");d.remove("instrument_spec");d.remove("request");list.push(mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default());}
