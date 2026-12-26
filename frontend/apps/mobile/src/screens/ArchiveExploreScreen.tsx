@@ -1373,7 +1373,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       <Modal visible={Boolean(commentsTarget)} transparent animationType="slide" onRequestClose={() => setCommentsTarget(null)}>
         <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" }}>
           <Pressable style={{ flex: 1 }} onPress={() => setCommentsTarget(null)} />
-          <View style={{ height: "60%", maxHeight: "60%", backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: 13, paddingHorizontal: 16, paddingBottom: 18 }}>
+          <View style={{ flex: 1, width: "100%", height: "100%", maxHeight: "100%", backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: 13, paddingHorizontal: 16, paddingBottom: 18 }}>
             <View style={{ width: 34, height: 4, borderRadius: 3, alignSelf: "center", backgroundColor: "#2B3139", marginBottom: 14 }} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingBottom: 12 }}>
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -1497,16 +1497,16 @@ const styles = StyleSheet.create({
   mobileQuickActionActive: { backgroundColor: "transparent", borderWidth: 0 },
   mobileQuickActionText: { color: "#EAECEF", fontSize: 10, fontWeight: "700" },
   mobileQuickActionTextActive: { color: "#F0B90B" },
-  brokerModalShade: { flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: 18, paddingVertical: 42, backgroundColor: "rgba(0,0,0,0.72)" },
-  brokerModalCard: { width: "100%", maxWidth: 460, maxHeight: "78%", flexShrink: 1, overflow: "hidden", borderWidth: 1, borderColor: "#2B3139", borderRadius: 16, backgroundColor: "#0B0E11" },
+  brokerModalShade: { flex: 1, justifyContent: "flex-end", alignItems: "stretch", padding: 0, backgroundColor: "rgba(0,0,0,0.72)" },
+  brokerModalCard: { flex: 1, width: "100%", maxWidth: "100%", maxHeight: "100%", minHeight: 0, flexShrink: 1, overflow: "hidden", borderWidth: 0, borderTopWidth: 1, borderColor: "#2B3139", borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: "#0B0E11" },
   brokerModalHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10, paddingHorizontal: 16, paddingTop: 15, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: "#2B3139" },
   brokerModalTitle: { color: "#EAECEF", fontSize: 17, fontWeight: "800" },
-  brokerModalScroll: { flexGrow: 0, flexShrink: 1 },
+  brokerModalScroll: { flex: 1, minHeight: 0, flexGrow: 1, flexShrink: 1 },
   notificationButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
   notificationGlyph: { color: "#F0B90B", fontSize: 18 },
   notificationBadge: { position: "absolute", right: -5, top: -5, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, backgroundColor: "#F0B90B", alignItems: "center", justifyContent: "center" },
   notificationBadgeText: { color: "#0B0E11", fontSize: 7, fontWeight: "800" },
-  notificationModal: { width: "100%", maxHeight: "88%", flexShrink: 1, backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" },
+  notificationModal: { flex: 1, width: "100%", height: "100%", maxHeight: "100%", minHeight: 0, flexShrink: 1, backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" },
   notificationActions: { flexDirection: "row", justifyContent: "flex-end", gap: 18, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 0, borderBottomColor: "transparent" },
   notificationActionText: { color: "#F0B90B", fontSize: 10, fontWeight: "700" },
   notificationContent: { flexGrow: 1, padding: 14, paddingBottom: 20 },
@@ -1530,8 +1530,8 @@ const styles = StyleSheet.create({
   avatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center" },
   avatarText: { color: "#F0B90B", fontWeight: "800" },
   avatarImage: { width: 28, height: 28, borderRadius: 14 },
-  accountShade: { flex: 1, justifyContent: "flex-start", alignItems: "flex-end", paddingTop: 58, paddingHorizontal: 16, backgroundColor: "rgba(0,0,0,0.62)" },
-  accountSheet: { width: 270, padding: 12, borderRadius: 12, backgroundColor: "#0B0E11" },
+  accountShade: { flex: 1, justifyContent: "flex-end", alignItems: "stretch", padding: 0, backgroundColor: "rgba(0,0,0,0.62)" },
+  accountSheet: { flex: 1, width: "100%", height: "100%", padding: 18, paddingTop: 24, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", backgroundColor: "#0B0E11" },
   accountIdentity: { flexDirection: "row", alignItems: "center", gap: 10, padding: 9, marginBottom: 4 },
   accountAvatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   accountAvatarImage: { width: 38, height: 38, borderRadius: 19 },
@@ -1539,7 +1539,7 @@ const styles = StyleSheet.create({
   accountEmail: { color: "#848E9C", fontSize: 9, marginTop: 3 },
   accountAction: { paddingVertical: 12, paddingHorizontal: 10, borderRadius: 11 },
   accountActionText: { color: "#848E9C", fontSize: 11, fontWeight: "600" },
-  profileModal: { width: "100%", maxHeight: "88%", flexGrow: 0, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: "#0B0E11", overflow: "hidden" },
+  profileModal: { flex: 1, width: "100%", height: "100%", maxHeight: "100%", minHeight: 0, flexGrow: 1, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: "#0B0E11", overflow: "hidden" },
   profileIdentity: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 18, paddingVertical: 16 },
   profileAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#0B0E11", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   profileUidLabel: { color: "#848E9C", fontSize: 8, fontWeight: "800", letterSpacing: 1, paddingHorizontal: 18, marginTop: 8 },
