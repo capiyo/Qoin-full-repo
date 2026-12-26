@@ -405,6 +405,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [brokerListOpen, setBrokerListOpen] = useState(false);
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
   const [scannerSyncStatus, setScannerSyncStatus] = useState<"syncing" | "connected" | "offline" | "disconnected">("syncing");
   const [scannerLastSyncAtMs, setScannerLastSyncAtMs] = useState<number | null>(null);
@@ -917,8 +918,26 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
       <View pointerEvents={homeHeaderVisible ? "auto" : "none"} style={[styles.homeHeader, { opacity: homeHeaderVisible ? 1 : 0, transform: [{ translateY: homeHeaderVisible ? 0 : -104 }] }]}>
-        <View style={styles.topline}><Text style={styles.brand}>Qoin</Text><View style={styles.topActions}><Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}><Text style={styles.notificationGlyph}>🔔</Text>{unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel={scannerSyncStatus==="offline"?(scannerSnapshot?.desired_state==="running"?`Phone offline. Last confirmed live count ${activeLiveCount}. Last sync ${scannerLastSyncAtMs?new Date(scannerLastSyncAtMs).toLocaleTimeString():"unknown"}`:"Phone offline; scanner state not synchronized"):scannerRecovering?"Scanner recovering":scannerStarting?"Scanner starting; stop scanner":scannerStopping?"Scanner stopping":marketScanning?`Live ${activeLiveCount}; stop scanner`:"Start scanner"} accessibilityState={{ disabled: scannerBusy || scannerStopping }} disabled={scannerBusy || scannerStopping} onPress={() => void toggleMarketScanner()} style={{paddingHorizontal:11,paddingVertical:7,borderRadius:18,backgroundColor:marketScanning&&scannerSyncStatus!=="offline"?"#F0B90B":"transparent",borderWidth:1,borderColor:scannerSyncStatus==="offline"?"#848E9C":"#F0B90B"}}><Text style={{color:marketScanning&&scannerSyncStatus!=="offline"?"#0B0E11":scannerSyncStatus==="offline"?"#848E9C":"#F0B90B",fontSize:10,fontWeight:"900"}}>{scannerSyncStatus==="offline"?(scannerSnapshot?.desired_state==="running"?`Last known Live ${activeLiveCount}`:"Offline"):scannerRecovering?"Recovering…":scannerStarting?"Starting…":scannerStopping?"Stopping…":marketScanning?`Live ${activeLiveCount}`:"Start"}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></Pressable></View></View>
-        <View style={styles.search}><Text style={styles.searchIcon}>⌕</Text><NativeTextInput value={instrumentSearch} onChangeText={setInstrumentSearch} onFocus={() => { setSearchFocused(true); setChromeVisibility(true); }} onBlur={() => setSearchFocused(false)} placeholder="Search markets or symbols" placeholderTextColor="#848E9C" accessibilityLabel="Search instruments" returnKeyType="search" autoCapitalize="none" style={styles.searchInput} /></View>
+        <View style={styles.topline}>
+          <Text style={styles.brand}>Qoin</Text>
+          <View style={styles.topActions}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Notifications ${unreadNotifications} unread`} onPress={() => setNotificationsOpen(true)} style={styles.notificationButton}>
+              <Text style={styles.notificationGlyph}>🔔</Text>
+              {unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}>
+              <Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text>
+            </Pressable>
+          </View>
+        </View>
+        <View style={styles.mobileQuickActions}>
+          <Pressable accessibilityRole="button" onPress={() => setBrokerListOpen(true)} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Brokers</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => { const item=selected || filteredData[0]; if(item){setSelected(item);setViewModeBySymbol(current=>({...current,[item.symbol]:"backtest"}));} else Alert.alert("Backtest","Choose an instrument from the market list first."); }} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Backtest</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => { const item=selected || filteredData[0]; if(item){setSelected(item);setViewModeBySymbol(current=>({...current,[item.symbol]:"live"}));} else Alert.alert("Live","Choose an instrument from the market list first."); }} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Live</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityState={{disabled:scannerBusy||scannerStopping}} disabled={scannerBusy||scannerStopping} onPress={() => void toggleMarketScanner()} style={[styles.mobileQuickAction,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionActive]}>
+            <Text style={[styles.mobileQuickActionText,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionTextActive]}>{scannerSyncStatus==="offline"?"Scanner offline":scannerRecovering?"Recovering":scannerStarting?"Starting":scannerStopping?"Stopping":marketScanning?"Scanner on":"Scanner"}</Text>
+          </Pressable>
+        </View>
       </View>
       <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
         {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
@@ -1017,6 +1036,23 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
 
       </ScrollView>
 
+      <Modal visible={brokerListOpen} transparent animationType="fade" onRequestClose={() => setBrokerListOpen(false)}>
+        <Pressable style={styles.brokerModalShade} onPress={() => setBrokerListOpen(false)}>
+          <Pressable style={styles.brokerModalCard} onPress={(event) => event.stopPropagation()}>
+            <View style={styles.brokerModalHeader}>
+              <View style={{flex:1,gap:3}}>
+                <Text style={styles.kicker}>QOIN CONNECTIONS</Text>
+                <Text style={styles.brokerModalTitle}>Broker list</Text>
+                <Text style={styles.attentionCaption}>Choose providers and review live account readiness.</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close broker list" onPress={() => setBrokerListOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable>
+            </View>
+            <ScrollView style={styles.brokerModalScroll} contentContainerStyle={{paddingBottom:18}} keyboardShouldPersistTaps="handled">
+              <MobileBrokerCollectionPanel />
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
       <Modal visible={Boolean(commentsTarget)} transparent animationType="slide" onRequestClose={() => setCommentsTarget(null)}>
         <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" }}>
           <Pressable style={{ flex: 1 }} onPress={() => setCommentsTarget(null)} />
@@ -1149,6 +1185,16 @@ const styles = StyleSheet.create({
 
   screen: { flex: 1, backgroundColor: "#0B0E11" },
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  mobileQuickActions: { minHeight: 43, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 12, paddingBottom: 7 },
+  mobileQuickAction: { flex: 1, minWidth: 0, minHeight: 31, paddingHorizontal: 4, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#2B3139", borderRadius: 9, backgroundColor: "#181A20" },
+  mobileQuickActionActive: { borderColor: "#F0B90B", backgroundColor: "rgba(240,185,11,0.12)" },
+  mobileQuickActionText: { color: "#EAECEF", fontSize: 9, fontWeight: "700" },
+  mobileQuickActionTextActive: { color: "#F0B90B" },
+  brokerModalShade: { flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: 18, paddingVertical: 42, backgroundColor: "rgba(0,0,0,0.72)" },
+  brokerModalCard: { width: "100%", maxWidth: 460, maxHeight: "78%", flexShrink: 1, overflow: "hidden", borderWidth: 1, borderColor: "#2B3139", borderRadius: 16, backgroundColor: "#0B0E11" },
+  brokerModalHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10, paddingHorizontal: 16, paddingTop: 15, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: "#2B3139" },
+  brokerModalTitle: { color: "#EAECEF", fontSize: 17, fontWeight: "800" },
+  brokerModalScroll: { flexGrow: 0, flexShrink: 1 },
   notificationButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
   notificationGlyph: { color: "#F0B90B", fontSize: 18 },
   notificationBadge: { position: "absolute", right: -5, top: -5, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, backgroundColor: "#F0B90B", alignItems: "center", justifyContent: "center" },
