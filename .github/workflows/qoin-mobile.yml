@@ -101,11 +101,12 @@ jobs:
         run: pnpm install --no-frozen-lockfile
       - name: Synchronize canonical Qoin icon assets
         run: pnpm --filter @qoin/mobile qoin:assets
+      - name: Load shared Firebase client configuration
+        run: cp frontend/apps/mobile/.env.example frontend/apps/mobile/.env
       - name: Generate native project from Expo SDK 51
         working-directory: frontend/apps/mobile
         env:
           EXPO_PUBLIC_QOIN_API_URL: https://qoin-full-repo.onrender.com
-          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.EXPO_PUBLIC_FIREBASE_API_KEY }}
           EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: funzy-d56d7.firebaseapp.com
           EXPO_PUBLIC_FIREBASE_PROJECT_ID: funzy-d56d7
           EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET: funzy-d56d7.firebasestorage.app
