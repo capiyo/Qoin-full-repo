@@ -104,7 +104,8 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
             let mut request=serde_json::Map::new();request.insert("account_id".into(),serde_json::Value::String(account.clone()));request.insert(instrument_field.into(),serde_json::Value::String(symbol.clone()));request.insert("from_ms".into(),serde_json::Value::Number(input.from_ms.into()));request.insert("to_ms".into(),serde_json::Value::Number(input.to_ms.into()));request.insert("max_events".into(),serde_json::json!(crate::providers::descriptor(&provider).and_then(|descriptor|descriptor.historical_max_events).unwrap_or(100_000) as i64));
             if provider.starts_with("binance_"){request.insert("window_minutes".into(),serde_json::json!(5));}
             if provider=="exness"{request.insert("asset_class".into(),serde_json::json!("forex"));request.insert("timeframe".into(),serde_json::json!("M1"));}
-            docs.push(doc!{"job_id":&id,"owner_uid":&owner,"provider":&provider,"account_id":&account,"instrument":&symbol,"instrument_spec":mongodb::bson::to_bson(&spec).unwrap_or(Bson::Null),"request":mongodb::bson::to_bson(&serde_json::Value::Object(request)).unwrap_or(Bson::Null),"status":"queued","created_at_ms":now,"updated_at_ms":now,"attempt":0_i64,"fencing_token":0_i64,"lease_expires_at_ms":0_i64,"live_orders_submitted":false,"real_account_mutations":false});
+            let child_id=mongodb::bson::oid::ObjectId::new().to_hex();
+            docs.push(doc!{"child_id":&child_id,"job_id":&id,"owner_uid":&owner,"provider":&provider,"account_id":&account,"instrument":&symbol,"instrument_spec":mongodb::bson::to_bson(&spec).unwrap_or(Bson::Null),"request":mongodb::bson::to_bson(&serde_json::Value::Object(request)).unwrap_or(Bson::Null),"status":"queued","created_at_ms":now,"updated_at_ms":now,"attempt":0_i64,"fencing_token":0_i64,"lease_expires_at_ms":0_i64,"live_orders_submitted":false,"real_account_mutations":false});
         }
     }
     let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner},doc!{"$set":{"discovery_errors":mongodb::bson::to_bson(&discovery_errors).unwrap_or(Bson::Null),"discovery_completed_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
@@ -236,6 +237,12 @@ pub(crate) async fn status(State(state):State<AppState>,headers:HeaderMap,Path(j
         Ok(None)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"job not found"}))).into_response(),
         Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"job storage unavailable"}))).into_response()
     }
+}
+
+pub(crate) async fn child_status(State(state):State<AppState>,headers:HeaderMap,Path((job_id,child_id)):Path<(String,String)>)->impl IntoResponse{
+ let owner=match handlers::authenticated_owner_uid(&state,&headers).await{Ok(value)=>value,Err(status)=>return(status,Json(serde_json::json!({"error":"sign-in required"}))).into_response()};
+ let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");if !matches!(jobs.find_one(doc!{"job_id":&job_id,"owner_uid":&owner},None).await,Ok(Some(_))){return(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"job not found"}))).into_response();}
+ let children:Collection<Document>=state.database.collection("autonomous_backtest_children");match children.find_one(doc!{"job_id":&job_id,"owner_uid":&owner,"child_id":&child_id},None).await{Ok(Some(mut child))=>{child.remove("_id");(StatusCode::OK,Json(mongodb::bson::from_document::<serde_json::Value>(child).unwrap_or_default())).into_response()},Ok(None)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"child not found"}))).into_response(),Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"child status unavailable"}))).into_response()}
 }
 
 pub(crate) fn spawn_recovery_worker(state: AppState) {
