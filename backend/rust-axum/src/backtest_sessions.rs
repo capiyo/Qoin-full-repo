@@ -651,8 +651,22 @@ async fn persist_failed_symbol_checkpoint(
     Ok(())
 }
 
+fn symbol_checkpoint_commit_is_recorded(
+    session: &Document,
+    checkpoint_id: &str,
+    record_lease_token: &str,
+) -> bool {
+    session.get_array("symbol_checkpoint_commits").ok().is_some_and(|entries| {
+        entries.iter().any(|entry| entry.as_document().is_some_and(|marker| {
+            marker.get_str("checkpoint_id").ok() == Some(checkpoint_id)
+                && marker.get_str("lease_token").ok() == Some(record_lease_token)
+        }))
+    })
+}
+
 async fn persist_symbol_cursor(
     state: &AppState, session_id: &str, owner_uid: &str, lease_token: &str,
+    checkpoint_id: &str, record_lease_token: &str,
     checkpoint_index: i64, instrument_index: usize, symbol: &str, total: usize,
 ) -> Result<(), String> {
     let result=state.backtest_sessions.update_one(
@@ -660,15 +674,23 @@ async fn persist_symbol_cursor(
             "worker_lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()},
             "status":{"$in":["queued","running","recovering"]},
             "cancel_requested":{"$ne":true}},
-        doc!{"$set":{
-            "current_checkpoint_index":checkpoint_index,
-            "symbol_cursor":(instrument_index+1) as i64,
-            "completed_symbol_count":(instrument_index+1) as i64,
-            "current_instrument":symbol,
-            "current_instrument_index":instrument_index as i64,
-            "instrument_count":total as i64,
-            "instrument_progress_updated_at_ms":chrono::Utc::now().timestamp_millis()
-        }},None).await.map_err(|error|format!("symbol cursor persistence failed: {error}"))?;
+        doc!{
+            "$set":{
+                "current_checkpoint_index":checkpoint_index,
+                "symbol_cursor":(instrument_index+1) as i64,
+                "completed_symbol_count":(instrument_index+1) as i64,
+                "current_instrument":symbol,
+                "current_instrument_index":instrument_index as i64,
+                "instrument_count":total as i64,
+                "instrument_progress_updated_at_ms":chrono::Utc::now().timestamp_millis()
+            },
+            "$addToSet":{
+                "symbol_checkpoint_commits":{
+                    "checkpoint_id":checkpoint_id,
+                    "lease_token":record_lease_token
+                }
+            }
+        },None).await.map_err(|error|format!("symbol cursor/commit marker persistence failed: {error}"))?;
     if result.matched_count!=1 { return Err("backtest worker lost its lease after symbol checkpoint".to_owned()); }
     Ok(())
 }
@@ -688,6 +710,12 @@ async fn run_provider(
     // Per-symbol records are the recovery source of truth. A checkpoint is
     // only advanced after every symbol has a durable result or failure record.
     let symbol_checkpoints = state.database.collection::<Document>("backtest_symbol_checkpoints");
+    let session_record = state.backtest_sessions.find_one(doc!{
+        "session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+        "worker_lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()},
+        "status":{"$in":["queued","running","recovering"]},"cancel_requested":{"$ne":true}
+    },None).await.map_err(|error|format!("symbol commit ledger lookup failed: {error}"))?
+        .ok_or_else(||"backtest worker lost its lease before symbol replay".to_owned())?;
     let reset_cursor = state.backtest_sessions.update_one(
         doc! { "session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
             "worker_lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()},
@@ -707,15 +735,28 @@ async fn run_provider(
     // and does not hide later instruments or later periods.
     for (instrument_index, symbol) in symbols.iter().enumerate() {
         let symbol_checkpoint_id = symbol_checkpoint_id(owner_uid, session_id, checkpoint_index, symbol);
-        if let Some(stored) = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None)
-            .await.map_err(|error| format!("symbol checkpoint lookup failed: {error}"))? {
+        let mut stored = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None)
+            .await.map_err(|error| format!("symbol checkpoint lookup failed: {error}"))?;
+        if let Some(record) = stored.as_ref() {
+            let record_token = record.get_str("lease_token").unwrap_or_default();
+            if !symbol_checkpoint_commit_is_recorded(&session_record, &symbol_checkpoint_id, record_token) {
+                // A result written by a worker that lost its lease before the
+                // session-side commit marker is uncommitted and must be replayed.
+                symbol_checkpoints.delete_one(doc!{
+                    "_id":&symbol_checkpoint_id,"lease_token":record_token
+                },None).await.map_err(|error|format!("uncommitted symbol checkpoint cleanup failed: {error}"))?;
+                stored = None;
+            }
+        }
+        if let Some(stored) = stored {
+            let stored_lease_token = stored.get_str("lease_token").unwrap_or_default().to_owned();
             match decode_stored_symbol_checkpoint(
                 &stored, owner_uid, session_id, checkpoint_index, symbol, provider,
             )? {
                 StoredSymbolCheckpoint::Evaluated(stored_result) => {
                     if symbols.len() == 1 {
-                        persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
-                            instrument_index,symbol,symbols.len()).await?;
+                        persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,
+                            &stored_lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
                         return Ok(stored_result);
                     }
                     results.push(serde_json::json!({
@@ -728,8 +769,8 @@ async fn run_provider(
                     }));
                 }
             }
-            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
-                instrument_index,symbol,symbols.len()).await?;
+            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,
+                &stored_lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
             continue;
         }
         let progress_update = state.backtest_sessions.update_one(
@@ -780,7 +821,8 @@ async fn run_provider(
                 ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
                 persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&reason).await?;
                 results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
-                persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
+                persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,lease_token,
+                    checkpoint_index,instrument_index,symbol,symbols.len()).await?;
                 continue;
             }
         };
