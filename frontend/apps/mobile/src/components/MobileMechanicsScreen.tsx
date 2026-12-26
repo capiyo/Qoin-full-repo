@@ -49,11 +49,12 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
     let x:number,y:number,z:number;
     if(replay){x=replay.x;y=replay.y;z=replay.z;}
     else{
-      const count=Math.max(1,frame.vectors.length);
-      const golden=Math.PI*(3-Math.sqrt(5));
-      const vertical=1-2*((index+0.5)/count);
+      // Engine-published variable positions are authoritative. The core frame
+      // supplies deterministic positions only when the engine has no learned
+      // layout for this decision.
+      const vertical=Math.max(-1,Math.min(1,(0.39-vector.origin.y)/0.26));
       const ring=Math.sqrt(Math.max(0,1-vertical*vertical));
-      const theta=golden*index;
+      const theta=((vector.origin.x-0.5)/0.36)*Math.PI*2;
       x=Math.cos(theta)*ring*2.15;
       y=vertical*2.15;
       z=Math.sin(theta)*ring*2.15;
@@ -147,7 +148,7 @@ function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
   return <View style={styles.measurements}>
     <View style={styles.measurementsHeader}>
       <Text style={styles.measurementsTitle}>Variables & measurements</Text>
-      <Text style={styles.measurementsCount}>{frame.vectors.length}/7</Text>
+      <Text style={styles.measurementsCount}>{frame.vectors.length.toLocaleString()} discovered</Text>
     </View>
     <View style={styles.measurementLabels}>
       <Text style={[styles.measurementColumnLabel,{flex:1.35}]}>VARIABLE</Text>
@@ -159,12 +160,24 @@ function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
     </View>)}
   </View>;
 }
-type AdaptiveReplayDecision = QoinVectorDecision & {feature_names?:string[];attention?:number[][];learned_relationships?:number[][];action?:string};
+type AdaptiveReplayDecision = QoinVectorDecision & {
+  feature_names?:string[];
+  feature_values?:Array<number|null>;
+  attention?:number[][];
+  learned_relationships?:number[][];
+  attended_features?:number[];
+  directional_contributions?:number[];
+  variable_positions?:Record<string,{x:number;y:number}>;
+  adaptive_v2?:{variable_positions?:Record<string,{x:number;y:number}>};
+  action?:string;
+};
 function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):boolean{
   const trace=decision as AdaptiveReplayDecision|null;
   if(!trace)return false;
   const names=trace.feature_names,attention=trace.attention,learned=trace.learned_relationships;
-  if(!names?.length||!attention||!learned)return false;
+  // An explicitly empty discovered schema is real engine output. Never replace
+  // it with a fixed seven-variable template.
+  if(!Array.isArray(names)||!Array.isArray(attention)||!Array.isArray(learned))return false;
   const count=names.length;
   return attention.length===count&&attention.every(row=>row.length===count)&&learned.length===count&&learned.every(row=>row.length===count);
 }
@@ -229,7 +242,21 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   },[chartOpen,symbol]);
 
   const mechanicsProfile=instrumentProfile??(mode==="Forex"?"forex":mode==="Stocks"?"stocks":mode==="Derivatives"?"derivatives":undefined);
-  const frame=useMemo(()=>buildMechanicsFrame(visibleDecision,mechanicsProfile),[visibleDecision,mechanicsProfile]);
+  const frame=useMemo(()=>{
+    if(isAdaptiveReplayDecision(visibleDecision)&&!visibleDecision.feature_names?.length)return {vectors:[],wires:[]};
+    const base=buildMechanicsFrame(visibleDecision,mechanicsProfile);
+    const adaptive=visibleDecision as AdaptiveReplayDecision|null;
+    const positions=adaptive?.variable_positions??adaptive?.adaptive_v2?.variable_positions;
+    if(!positions)return base;
+    return {...base,vectors:base.vectors.map(vector=>{
+      const position=positions[vector.name];
+      if(!position||!Number.isFinite(position.x)||!Number.isFinite(position.y))return vector;
+      const origin={x:Math.max(0,Math.min(1,position.x)),y:Math.max(0,Math.min(1,position.y))};
+      const length=vector.magnitude==null?0:Math.max(0,Math.min(1,Math.abs(vector.magnitude)))*0.18;
+      const end=vector.direction==null?origin:{x:origin.x+Math.cos(vector.direction)*length,y:origin.y+Math.sin(vector.direction)*length};
+      return {...vector,origin,end};
+    })};
+  },[visibleDecision,mechanicsProfile]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
@@ -268,7 +295,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const replayExecution=replayFrame?.decision.execution??null;
   const candidateProfileDecision=visibleDecision?.market_mechanics;
   const adaptiveReplay=visibleDecision as AdaptiveReplayDecision|null;
-  const isAdaptiveReplay=historicalReplay&&isAdaptiveReplayDecision(visibleDecision);
+  const isAdaptiveReplay=isAdaptiveReplayDecision(visibleDecision);
   const activeProfileDecision=mechanicsProfile&&candidateProfileDecision?.profile===mechanicsProfile?candidateProfileDecision:null;
   const decisionAction=String(isAdaptiveReplay?(adaptiveReplay?.action??visibleDecision?.decision??""):(mechanicsProfile?(activeProfileDecision?.decision??""):(visibleDecision?.decision??visibleDecision?.action??""))).toUpperCase();
   const outcome=decisionAction==="BUY"||decisionAction==="SELL"?decisionAction.toLowerCase():null;
