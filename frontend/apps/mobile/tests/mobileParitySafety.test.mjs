@@ -86,3 +86,11 @@ test("notification read state changes only after backend confirmation", () => {
   assert.ok(handler.indexOf("await markQoinNotificationsRead") < handler.indexOf("setNotifications(current"));
   assert.match(handler, /catch/);
 });
+
+test("broker quick modal renders only backend catalogue results and links account setup", () => {
+  const source = read("src/screens/ArchiveExploreScreen.tsx");
+  assert.doesNotMatch(source, /MOBILE_BROKER_DIRECTORY/);
+  assert.match(source, /getQoinBrokerCatalogue\(\)/);
+  assert.match(source, /No static provider list is substituted/);
+  assert.match(source, /Manage linked accounts, discovery & credentials/);
+});
