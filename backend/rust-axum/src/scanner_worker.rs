@@ -1401,6 +1401,20 @@ async fn scanner_live_entry_is_watchlisted(state:&AppState,owner_uid:&str,provid
     let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
     let Some(entry)=watchlist.find_one(scanner_live_watchlist_entry_filter(owner_uid,provider,instrument_id,native_symbol,now_ms),None).await
         .map_err(|error|format!("Live Scanner watchlist lookup failed: {error}"))? else { return Ok(false); };
+    // Revalidate the current engine lifecycle at dispatch time as well as in
+    // the Scanner supervisor. A stale active slot must never authorize a new
+    // entry merely because its previous validation has not yet been reconciled.
+    let latest_signal=state.database.collection::<Document>("market_signal_history")
+        .find_one(doc!{
+            "instrument_id":entry.get_str("instrument_id").unwrap_or_default(),
+            "venue_id":entry.get_str("venue_id").unwrap_or_default(),
+            "strategy_version":"adaptive-mechanics-v1"
+        },Some(FindOneOptions::builder().sort(doc!{"event_ts_ms":-1}).build()))
+        .await.map_err(|error|format!("Live current edge lifecycle lookup failed: {error}"))?;
+    if !latest_signal.as_ref().is_some_and(|signal|
+        scanner_watchlist_signal_matches(&entry,signal,now_ms)) {
+        return Ok(false);
+    }
     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
     let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
         .find_one(doc!{
