@@ -60,3 +60,12 @@ test("backtest diagnostics and replay use existing owner-scoped API contracts", 
   assert.match(source, /holdout_start_ms/);
   assert.match(source, /live promotion/);
 });
+
+test("scanner long-press exposes global coverage and per-instrument freshness diagnostics", () => {
+  const source = read("src/screens/ArchiveExploreScreen.tsx");
+  assert.match(source, /onLongPress=\{\(\) => setScannerDetailsOpen\(true\)\}/);
+  assert.match(source, /<MarketCoveragePanel \/>/);
+  assert.match(source, /getQoinMarketDataCoverage/);
+  assert.match(source, /getQoinMarketProviderHealth/);
+  assert.match(source, /Scanner controls only start or stop the scanner service/);
+});
