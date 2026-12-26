@@ -23,26 +23,31 @@ pub(crate) struct BinanceCoinMContractSpec {
     pub(crate) funding_interval_ms: i64,
 }
 
+static COINM_CONTRACT_METADATA_CACHE: OnceLock<Mutex<Option<(Instant, Value, Value)>>> = OnceLock::new();
+
+async fn cached_coinm_contract_metadata(client:&reqwest::Client)->Result<(Value,Value),String>{
+    let cache=COINM_CONTRACT_METADATA_CACHE.get_or_init(||Mutex::new(None));
+    if let Some((exchange,funding))={let guard=cache.lock().await;guard.as_ref().filter(|(at,_,_)|at.elapsed()<Duration::from_secs(60)).map(|(_,exchange,funding)|(exchange.clone(),funding.clone()))}{return Ok((exchange,funding));}
+    let exchange_response=client.get(BINANCE_COINM_EXCHANGE_INFO).header(reqwest::header::ACCEPT,"application/json").send().await.map_err(|error|format!("Binance COIN-M exchange metadata request failed: {error}"))?;
+    let exchange_status=exchange_response.status();let exchange_bytes=exchange_response.bytes().await.map_err(|error|format!("Binance COIN-M exchange metadata response failed: {error}"))?;
+    if exchange_bytes.len()>12_000_000{return Err("Binance COIN-M exchange metadata exceeded the 12 MiB response limit".into());}
+    if !exchange_status.is_success(){return Err(format!("Binance COIN-M exchange metadata returned HTTP {}",exchange_status.as_u16()));}
+    let exchange:Value=serde_json::from_slice(&exchange_bytes).map_err(|_|"Binance COIN-M exchange metadata was not valid JSON")?;
+    let funding_response=client.get("https://dapi.binance.com/dapi/v1/fundingInfo").header(reqwest::header::ACCEPT,"application/json").send().await.map_err(|error|format!("Binance COIN-M funding metadata request failed: {error}"))?;
+    let funding_status=funding_response.status();let funding_bytes=funding_response.bytes().await.map_err(|error|format!("Binance COIN-M funding metadata response failed: {error}"))?;
+    if funding_bytes.len()>2_000_000{return Err("Binance COIN-M funding metadata exceeded the 2 MiB response limit".into());}
+    if !funding_status.is_success(){return Err(format!("Binance COIN-M funding metadata returned HTTP {}",funding_status.as_u16()));}
+    let funding:Value=serde_json::from_slice(&funding_bytes).map_err(|_|"Binance COIN-M funding metadata was not valid JSON")?;
+    let mut guard=cache.lock().await;*guard=Some((Instant::now(),exchange.clone(),funding.clone()));Ok((exchange,funding))
+}
+
 pub(crate) async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoinMContractSpec, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "could not initialize Binance COIN-M instrument metadata client")?;
-    let response = client.get(BINANCE_COINM_EXCHANGE_INFO)
-        .header(reqwest::header::ACCEPT, "application/json")
-        .send().await.map_err(|error| format!("Binance COIN-M exchange metadata request failed: {error}"))?;
-    let status = response.status();
-    let bytes = response.bytes().await
-        .map_err(|error| format!("Binance COIN-M exchange metadata response failed: {error}"))?;
-    if bytes.len() > 12_000_000 {
-        return Err("Binance COIN-M exchange metadata exceeded the 12 MiB response limit".into());
-    }
-    if !status.is_success() {
-        return Err(format!("Binance COIN-M exchange metadata returned HTTP {}", status.as_u16()));
-    }
-    let payload: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| "Binance COIN-M exchange metadata was not valid JSON")?;
+    let (payload,funding_payload)=cached_coinm_contract_metadata(&client).await?;
     let row = payload.get("symbols").and_then(Value::as_array)
         .and_then(|rows| rows.iter().find(|row| row.get("symbol").and_then(Value::as_str) == Some(symbol)))
         .ok_or_else(|| format!("Binance COIN-M does not list the requested contract {symbol}"))?;
@@ -68,20 +73,7 @@ pub(crate) async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoi
             "Binance COIN-M margin asset {margin_asset} does not match contract base asset {base_asset}; inverse settlement mapping is not verified"
         ));
     }
-    let funding_response = client.get("https://dapi.binance.com/dapi/v1/fundingInfo")
-        .header(reqwest::header::ACCEPT, "application/json")
-        .send().await.map_err(|error| format!("Binance COIN-M funding metadata request failed: {error}"))?;
-    let funding_status = funding_response.status();
-    let funding_bytes = funding_response.bytes().await
-        .map_err(|error| format!("Binance COIN-M funding metadata response failed: {error}"))?;
-    if funding_bytes.len() > 2_000_000 {
-        return Err("Binance COIN-M funding metadata exceeded the 2 MiB response limit".into());
-    }
-    if !funding_status.is_success() {
-        return Err(format!("Binance COIN-M funding metadata returned HTTP {}", funding_status.as_u16()));
-    }
-    let funding_payload: Value = serde_json::from_slice(&funding_bytes)
-        .map_err(|_| "Binance COIN-M funding metadata was not valid JSON")?;
+
     let adjusted = funding_payload.as_array()
         .and_then(|rows| rows.iter().find(|entry| entry.get("symbol").and_then(Value::as_str) == Some(symbol)));
     let funding_hours = match adjusted {
