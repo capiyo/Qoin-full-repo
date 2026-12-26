@@ -1205,8 +1205,16 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
         || valid_windows.zip(windows_processed).is_some_and(|(valid, total)| valid > total)
         || !simulated_only || orders_submitted != Some(false)
         || fills_total.is_none() || trade_count.is_none() || !snapshot_valid
-        || !["net_pnl", "final_equity", "net_return_pct", "max_drawdown_pct"]
-            .iter().all(|metric| finite_metric(metric))
+        || ![
+            "net_pnl",
+            "final_equity",
+            "net_return_pct",
+            "max_drawdown_pct",
+            "fees_paid",
+            "slippage_paid",
+        ]
+        .iter()
+        .all(|metric| finite_metric(metric))
     {
         return Err("provider returned an incomplete or unsafe backtest result; checkpoint was not accepted".to_owned());
     }
@@ -1242,6 +1250,8 @@ mod checkpoint_result_tests {
                 "orders_submitted":false,
                 "fills_total":3,
                 "trade_count":2,
+                "fees_paid":0.25,
+                "slippage_paid":0.1,
                 "net_pnl":12.5,
                 "final_equity":1012.5,
                 "net_return_pct":1.25,
@@ -1353,6 +1363,25 @@ mod checkpoint_result_tests {
     #[test]
     fn accepts_complete_simulated_result() {
         assert!(validate_checkpoint_result(&valid_result()).is_ok());
+    }
+
+    #[test]
+    fn rejects_real_executor_and_missing_execution_costs() {
+        let mut real_executor = valid_result();
+        real_executor["execution"]["mode"] = json!("live");
+        assert!(validate_checkpoint_result(&real_executor).is_err());
+
+        let mut real_order = valid_result();
+        real_order["execution"]["orders_submitted"] = json!(true);
+        assert!(validate_checkpoint_result(&real_order).is_err());
+
+        let mut missing_fees = valid_result();
+        missing_fees["execution"]["fees_paid"] = serde_json::Value::Null;
+        assert!(validate_checkpoint_result(&missing_fees).is_err());
+
+        let mut missing_slippage = valid_result();
+        missing_slippage["execution"]["slippage_paid"] = serde_json::Value::Null;
+        assert!(validate_checkpoint_result(&missing_slippage).is_err());
     }
 
     #[test]
