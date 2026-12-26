@@ -163,8 +163,9 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
             let provider_leases:Collection<Document>=state.database.collection("autonomous_backtest_provider_leases");
             let provider_lease=provider_leases.update_one(doc!{"_id":&provider,"$and":[{"$or":[{"lease_expires_at_ms":{"$lte":claim_now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},{"$or":[{"circuit_open_until_ms":{"$lte":claim_now}},{"circuit_open_until_ms":{"$exists":false}},{"circuit_open_until_ms":Bson::Null}]}]},doc!{"$set":{"lease_owner":&worker,"lease_token":token,"lease_expires_at_ms":claim_now+LEASE_MS,"updated_at_ms":claim_now}},Some(UpdateOptions::builder().upsert(true).build())).await;
             if !matches!(provider_lease,Ok(ref result) if result.matched_count==1 || result.upserted_id.is_some()) {
+                let breaker=provider_leases.find_one(doc!{"_id":&provider},None).await.ok().flatten();let retry_at=breaker.and_then(|value|value.get_i64("circuit_open_until_ms").ok()).unwrap_or(claim_now+1_000).max(claim_now+1_000);
                 let _=global_leases.update_one(doc!{"_id":&global_slot,"lease_owner":&worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
-                let _=children.update_one(doc!{"_id":child.get_object_id("_id").ok(),"lease_owner":&worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"queued","lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_attempt_at_ms":claim_now+1_000},"$inc":{"attempt":-1_i64}},None).await;
+                let _=children.update_one(doc!{"_id":child.get_object_id("_id").ok(),"lease_owner":&worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"queued","lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_attempt_at_ms":retry_at},"$inc":{"attempt":-1_i64}},None).await;
                 continue;
             }
             let task_provider=provider.clone();
@@ -178,7 +179,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 let response=crate::providers::dispatch_backtest_provider(task_state.clone(),worker_headers(&task_state,&task_owner),&provider,replay_request).await;
                 let http_status=response.status();let bytes=to_bytes(response.into_body(),MAX_RESPONSE_BYTES).await.unwrap_or_default();let payload:serde_json::Value=serde_json::from_slice(&bytes).unwrap_or_else(|_|serde_json::json!({"error":"provider returned invalid JSON"}));
                 heartbeat.abort();
-                let success=http_status.is_success();let retryable=matches!(http_status.as_u16(),408|425|429|500..=599);let retry=!success&&retryable&&attempt<3;let now=chrono::Utc::now().timestamp_millis();let status=if success{"completed"}else if retry{"queued"}else{"failed"};
+                let success=http_status.is_success();let retryable=matches!(http_status.as_u16(),408|425|429|500..=599);let retry=!success&&should_retry_provider_status(http_status.as_u16(),attempt);let now=chrono::Utc::now().timestamp_millis();let status=if success{"completed"}else if retry{"queued"}else{"failed"};
                 let children:Collection<Document>=task_state.database.collection("autonomous_backtest_children");
                 let mut fields=doc!{"status":status,"updated_at_ms":now,"http_status":http_status.as_u16() as i64,"result":if success{mongodb::bson::to_bson(&payload).unwrap_or(Bson::Null)}else{Bson::Null},"error":if success{Bson::Null}else{Bson::String(payload.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned())},"lease_expires_at_ms":0_i64,"lease_owner":Bson::Null};
                 if retry{fields.insert("next_attempt_at_ms",now+((1_i64<<attempt.min(5))*1_000));}else{fields.insert("finished_at_ms",now);}
