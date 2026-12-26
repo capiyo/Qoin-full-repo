@@ -247,3 +247,29 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 - Added an `asset_universe` regression test proving the current event is excluded from its own prior count and out-of-order events cannot use newer observations. Tests remain unexecuted.
 
 No build, formatter, clippy, test command or runtime was run. No merge, deployment, Live arming or real broker orders. All commits remain UNTESTED.
+
+
+## Strict symbol-checkpoint recovery validation — 2026-12-26 (UNTESTED)
+
+- Starting branch head for this continuation: `dee088ffbe0f98aba5d1080fbce858a24b25f74e`. The branch also received concurrent Scanner provider-scoped watchlist identity work at that head.
+- `backtest_sessions.rs` now decodes persisted per-symbol checkpoint records through one strict validator before recovery can skip them.
+- Reusable records must match owner, session, checkpoint/period index, symbol, provider and a non-empty worker fencing token.
+- Evaluated records must deserialize, pass the full simulated-only Backtest result validator, match the expected symbol, and have a persisted provider run ID equal to the result's run ID.
+- Failed records are terminal only when they contain a non-empty reason. Unknown or pending statuses now fail closed rather than being silently treated as failed terminal work.
+- Added source tests for valid evaluated/failed records, unknown status rejection, missing fencing token, provider mismatch and provider-run mismatch.
+- Updated `SPEC.md` Step 6 with the strict recovery contract.
+- Commits in this continuation:
+  - `cc52a12` — strict symbol checkpoint decoder and recovery integration.
+  - `90f37e2` — strict terminal checkpoint recovery tests.
+  - `1062ca3` — Step 6 specification update.
+- Current source and tests are **UNTESTED**. No build, test, formatter, clippy or runtime was run. No merge, deployment or real broker orders.
+- This hardens persisted-record validation but does not eliminate the cross-collection race between a worker lease transfer and a symbol-checkpoint insert. A transactional or same-document commit protocol is still needed to make stale-worker writes impossible under every interleaving.
+
+### Next code-only implementation order
+
+1. Replace the cross-collection symbol-result/cursor write sequence with a lease-fenced durable commit protocol; add recovery tests for lease transfer at every persistence boundary.
+2. Add period/symbol restart integration coverage with Mongo/provider mocks, including failed symbols retained in all periods and provider boundary inclusivity.
+3. Implement execution feedback from deduplicated, reconciled closed-trade outcomes (20-outcome batches, bounded confidence updates, and non-taken signal scoring).
+4. Move synchronous vector/relationship CPU work to bounded blocking capacity while keeping MongoDB/provider I/O async.
+5. Complete Live disconnect, partial-fill/protective-exit, structural Backtest/Live isolation and mounted header gesture tests.
+
