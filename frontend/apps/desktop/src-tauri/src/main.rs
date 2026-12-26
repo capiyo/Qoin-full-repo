@@ -170,9 +170,9 @@ fn read_callback_request(mut stream: TcpStream) -> Result<Option<String>, String
 
 fn write_browser_response(stream: &mut TcpStream, success: bool) {
     let (title, message) = if success {
-        ("Qoin sign-in complete", "You can close this tab and return to Qoin.")
+        ("Google authorization received", "Return to Qoin. The app is still completing your sign-in.")
     } else {
-        ("Qoin sign-in not completed", "Return to Qoin and try signing in again.")
+        ("Google authorization not completed", "Return to Qoin and try signing in again.")
     };
     let body = format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>{title}</title></head>\
