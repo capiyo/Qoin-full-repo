@@ -608,7 +608,7 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
                   <span>{edge.direction ?? "—"} · {edge.provider ?? "provider"} · {edge.status}</span>
                 </div>
                 <div>
-                  <strong>{typeof edge.net_expectancy_after_costs_bps === "number" ? \`${edge.net_expectancy_after_costs_bps.toFixed(2)} bps\` : "—"}</strong>
+                  <strong>{typeof edge.net_expectancy_after_costs_bps === "number" ? `${edge.net_expectancy_after_costs_bps.toFixed(2)} bps` : "—"}</strong>
                   <span>{edge.simulated_trade_count ?? 0} trades · {edge.consecutive_passing_checks ?? 0}/3 checks · {edge.learning_window_minutes ?? "—"}m window</span>
                 </div>
               </article>
