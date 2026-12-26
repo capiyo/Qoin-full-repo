@@ -120,3 +120,13 @@ test("no native mobile screen can submit a real broker order in the demo parity 
   assert.doesNotMatch(dashboard, /OrderTicket|submitQoinOrder/);
   assert.match(ticket, /LIVE EXECUTION DISABLED/);
 });
+
+test("persisted backtest decisions open native historical Mechanics without inventing replay frames", () => {
+  const archive = read("src/screens/ArchiveExploreScreen.tsx");
+  const mechanics = read("src/components/MobileMechanicsScreen.tsx");
+  assert.match(archive, /getQoinBacktestDecision/);
+  assert.match(archive, /onOpenDecision=\{/);
+  assert.match(archive, /historicalReplay symbol=\{selected\.engineSymbol\}/);
+  assert.match(mechanics, /Snapshot only · no stored frame stream/);
+  assert.match(mechanics, /visibleDecision\?\.window_end_ms/);
+});
