@@ -251,7 +251,7 @@ pub(crate) async fn status(State(state):State<AppState>,headers:HeaderMap,Path(j
     let _=refresh_parent_aggregates(&state,&job_id,&owner).await;
     match jobs.find_one(doc!{"job_id":&job_id,"owner_uid":&owner},None).await{
         Ok(Some(mut parent))=>{parent.remove("_id");let mut cur=match children.find(doc!{"job_id":&job_id,"owner_uid":&owner},None).await{Ok(v)=>v,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"child status unavailable"}))).into_response()};
-            let mut list=Vec::new();while let Some(mut d)=match cur.try_next().await{Ok(v)=>v,Err(_)=>None}{d.remove("_id");d.remove("result");list.push(mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default());}
+            let mut list=Vec::new();while let Some(mut d)=match cur.try_next().await{Ok(v)=>v,Err(_)=>None}{d.remove("_id");d.remove("result");d.remove("instrument_spec");d.remove("request");list.push(mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default());}
             (StatusCode::OK,Json(serde_json::json!({"job":parent,"children":list}))).into_response()},
         Ok(None)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"job not found"}))).into_response(),
         Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"job storage unavailable"}))).into_response()
