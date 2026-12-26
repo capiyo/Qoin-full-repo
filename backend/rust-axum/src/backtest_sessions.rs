@@ -104,6 +104,59 @@ fn historical_provider_supported(provider: &str) -> bool {
     crate::providers::descriptor(provider).is_some_and(|descriptor| descriptor.historical)
 }
 
+#[derive(Debug, PartialEq)]
+enum StoredSymbolCheckpoint {
+    Evaluated(serde_json::Value),
+    Failed(String),
+}
+
+/// A symbol record is reusable only when its full identity and terminal state
+/// are valid. Unknown/pending states are corruption, never implicit failures.
+fn decode_stored_symbol_checkpoint(
+    stored: &Document,
+    owner_uid: &str,
+    session_id: &str,
+    checkpoint_index: i64,
+    symbol: &str,
+    provider: &str,
+) -> Result<StoredSymbolCheckpoint, String> {
+    if stored.get_str("owner_uid").ok() != Some(owner_uid)
+        || stored.get_str("session_id").ok() != Some(session_id)
+        || stored.get_i64("checkpoint_index").ok() != Some(checkpoint_index)
+        || stored.get_str("symbol").ok() != Some(symbol)
+        || stored.get_str("provider").ok() != Some(provider)
+        || stored.get_str("lease_token").ok().is_none_or(str::is_empty)
+    {
+        return Err(format!("stored symbol checkpoint identity or fencing token mismatch for {symbol}"));
+    }
+    match stored.get_str("status").unwrap_or_default() {
+        "evaluated" => {
+            let result_bson = stored.get("result").cloned()
+                .ok_or_else(|| format!("stored symbol checkpoint {symbol} omitted its result"))?;
+            let result: serde_json::Value = mongodb::bson::from_bson(result_bson)
+                .map_err(|error| format!("stored symbol checkpoint {symbol} is invalid: {error}"))?;
+            validate_checkpoint_result(&result)
+                .map_err(|error| format!("stored symbol checkpoint {symbol} failed validation: {error}"))?;
+            let run_id = result.pointer("/run/run_id").and_then(serde_json::Value::as_str);
+            if result.get("symbol").and_then(serde_json::Value::as_str) != Some(symbol)
+                || run_id.is_none()
+                || stored.get_str("provider_run_id").ok() != run_id
+            {
+                return Err(format!("stored symbol checkpoint {symbol} result identity does not match its durable record"));
+            }
+            Ok(StoredSymbolCheckpoint::Evaluated(result))
+        }
+        "failed" => {
+            let reason = stored.get_str("reason").unwrap_or_default().trim();
+            if reason.is_empty() {
+                return Err(format!("stored failed symbol checkpoint {symbol} has no terminal reason"));
+            }
+            Ok(StoredSymbolCheckpoint::Failed(reason.to_owned()))
+        }
+        other => Err(format!("stored symbol checkpoint {symbol} has non-terminal status {other:?}")),
+    }
+}
+
 fn enforce_five_minute_window(request: &mut serde_json::Value) -> Result<(), &'static str> {
     if request.get("window_minutes").and_then(serde_json::Value::as_i64)
         .is_some_and(|minutes| minutes != 5)
@@ -646,36 +699,24 @@ async fn run_provider(
         let symbol_checkpoint_id = symbol_checkpoint_id(owner_uid, session_id, checkpoint_index, symbol);
         if let Some(stored) = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None)
             .await.map_err(|error| format!("symbol checkpoint lookup failed: {error}"))? {
-            if stored.get_str("owner_uid").ok() != Some(owner_uid)
-                || stored.get_str("session_id").ok() != Some(session_id)
-                || stored.get_i64("checkpoint_index").ok() != Some(checkpoint_index)
-                || stored.get_str("symbol").ok() != Some(symbol.as_str())
-                || stored.get_str("provider").ok() != Some(provider) {
-                return Err(format!("stored symbol checkpoint identity mismatch for {symbol}"));
-            }
-            if stored.get_str("status").ok() == Some("evaluated") {
-                let result_bson = stored.get("result").cloned()
-                    .ok_or_else(|| format!("stored symbol checkpoint {symbol} omitted its result"))?;
-                let stored_result: serde_json::Value = mongodb::bson::from_bson(result_bson)
-                    .map_err(|error| format!("stored symbol checkpoint {symbol} is invalid: {error}"))?;
-                validate_checkpoint_result(&stored_result)
-                    .map_err(|error| format!("stored symbol checkpoint {symbol} failed validation: {error}"))?;
-                if stored_result.get("symbol").and_then(serde_json::Value::as_str) != Some(symbol.as_str()) {
-                    return Err(format!("stored symbol checkpoint returned a different instrument for {symbol}"));
+            match decode_stored_symbol_checkpoint(
+                &stored, owner_uid, session_id, checkpoint_index, symbol, provider,
+            )? {
+                StoredSymbolCheckpoint::Evaluated(stored_result) => {
+                    if symbols.len() == 1 {
+                        persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
+                            instrument_index,symbol,symbols.len()).await?;
+                        return Ok(stored_result);
+                    }
+                    results.push(serde_json::json!({
+                        "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&stored_result)
+                    }));
                 }
-                if symbols.len() == 1 {
-                    persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
-                        instrument_index,symbol,symbols.len()).await?;
-                    return Ok(stored_result);
+                StoredSymbolCheckpoint::Failed(reason) => {
+                    results.push(serde_json::json!({
+                        "symbol":symbol,"status":"failed","reason":reason
+                    }));
                 }
-                results.push(serde_json::json!({
-                    "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&stored_result)
-                }));
-            } else {
-                results.push(serde_json::json!({
-                    "symbol":symbol,"status":"failed",
-                    "reason":stored.get_str("reason").unwrap_or("previous symbol replay failed")
-                }));
             }
             persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
                 instrument_index,symbol,symbols.len()).await?;
