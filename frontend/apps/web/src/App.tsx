@@ -2095,6 +2095,9 @@ export default function App() {
             .qoin-shell > .topbar { box-sizing:border-box; height:100px !important; min-height:100px !important; flex-basis:100px !important; flex-wrap:wrap; align-content:flex-start; justify-content:space-between; gap:0 10px; padding:0 14px !important; }
             .qoin-shell > .topbar > .brand { order:0; height:58px; }
             .qoin-shell > .topbar .header-broker-access { display:none !important; }
+            .qoin-shell > .topbar .header-broker-access:has(.qoin-header-broker-connect) { display:block !important; position:absolute !important; z-index:1301; top:54px; left:12px; }
+            .qoin-shell > .topbar .header-broker-access:has(.qoin-header-broker-connect) .header-broker-count,
+            .qoin-shell > .topbar .header-broker-access:has(.qoin-header-broker-connect) .header-broker-names { display:none !important; }
             .qoin-shell > .topbar .header-quick-actions { order:2; display:flex; flex:0 0 100%; width:100%; height:40px; justify-content:space-between; gap:4px; margin:0; overflow:visible; }
             .qoin-shell > .topbar .header-quick-action { min-height:32px; padding:0 12px; font-size:10px; }
             .qoin-shell > .topbar .mobile-brokers-trigger { display:inline-flex; align-items:center; justify-content:center; }
