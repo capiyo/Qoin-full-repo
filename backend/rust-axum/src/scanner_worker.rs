@@ -3871,15 +3871,20 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
-    fn live_opening_orders_require_owner_provider_instrument_watchlist() {
+    fn live_opening_orders_require_owner_provider_instrument_and_native_symbol_watchlist_match() {
         let filter=scanner_live_watchlist_entry_filter("owner","alpaca","stocks:ABC","ABC",10_000);
         assert_eq!(filter.get_str("owner_uid").unwrap(),"owner");
         assert_eq!(filter.get_str("provider").unwrap(),"alpaca");
-        assert_eq!(filter.get_str("instrument_id").unwrap(),"stocks:ABC");
         assert_eq!(filter.get_str("status").unwrap(),"active");
         assert!(filter.get_bool("new_entries_allowed").unwrap());
         assert_eq!(filter.get_document("edge_valid_until_ms").unwrap().get_i64("$gt").unwrap(),10_000);
         assert_eq!(filter.get_document("simulated_trade_count").unwrap().get_i64("$gte").unwrap(),30);
+        let alternatives=filter.get_array("$or").unwrap();
+        assert_eq!(alternatives.len(),2);
+        assert_eq!(alternatives[0].as_document().unwrap().get_str("instrument_id").unwrap(),"stocks:ABC");
+        let native=alternatives[1].as_document().unwrap().get_document("native_symbol").unwrap();
+        assert_eq!(native.get_str("$options").unwrap(),"i");
+        assert_eq!(native.get_str("$regex").unwrap(),"^ABC$");
     }
 
     #[test]
