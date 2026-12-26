@@ -143,3 +143,18 @@ Source: `adaptive_mechanics.rs::PendingDirectionalOutcome` and `record_direction
 The Binance Options adapter owns its EAPI catalogue parser, endpoint contract, exact positive-decimal parser, signed-trade parser and depth-book parser. Scanner catalogue and hierarchy code delegate to those provider functions. Catalogue reconciliation refuses malformed generations; incomplete terms are retained as non-canonical provider records and do not receive active instrument children. Added provider tests cover exact strike/unit precision, malformed and expired catalogue entries, invalid contract terms, stale/future trades and invalid depth levels.
 
 This is source-level implementation evidence only. The canonical status remains `quote_pipeline_pending`; full live quote-to-adaptive-window integration and exact-head CI are not yet verified. Do not treat this ledger entry as production readiness or a completed broker conformance result.
+
+
+## 2026-12-26 integration work — not yet CI verified
+
+The following code commits were added directly to `master`:
+
+- `f18a6d79f8840d4ba49306a5a45778fbf036f1f3` — instrument-scoped event, timing and Archive contracts with MongoDB outbox/lease/idempotency primitives and unit tests.
+- `fc089d62531e7b0f81c173b31607bdeaa93a486d` — register the instrument pipeline module.
+- `f503148a6509c2c2ac594dde2efaa403d079efbe` — remove Live execution flags from scanner lease ownership/claim requirements and introduce the separate Live dispatch gate.
+- `65e3dd3308aa93dc777b94379bbad0be4861415d`, `92ed48fa13e5e60260985668b0a8ad687c18d290`, `0373553d33db2e98ab8c18ae211f7332e030a4d5` — make Scanner Start discovery-only and ensure stopping discovery disables Live dispatch.
+- `e33a841c907643f37e47a87dd56618488f194711`, `c235b544a27fae28ede23d5bc0aca235e836b541`, `28984e329130989f4964f1577c3dafa03b9ce264`, `8a7d914bb71e8fc3b9b652f5475b60f4dbf9e762` — separate Live session state from scanner lifecycle and add source-level dispatch-gate tests.
+- `2a38e3d2f305e93789958596dfe43459541a3c8d` — initialize instrument outbox and Archive indexes during global scanner startup.
+- `b6ff639e9143ce30159c91bdfd09516eed8c2f31`, `c0a673a27afd45a5b1a6a350b2d65fe1d2b2104e`, `b53de9df47135c5dc49a7a885dc82d95cb740cb2` — document the actual instrument, scanner and Live lifecycle boundaries.
+
+**Status:** source changes committed; no code was run as requested. This is not a completed end-to-end timing step. The engine publisher, child consumer, validated Archive integration, real-time frontend delivery, learned timing calibration, Live entry queue and position-specific exit instruction lifecycle remain incomplete and must not be marked complete until connected and verified.
