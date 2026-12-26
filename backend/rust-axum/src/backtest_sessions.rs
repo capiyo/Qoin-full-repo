@@ -788,6 +788,7 @@ async fn persist_phase_weight_snapshot_once(
         "owner_uid": owner_uid,
         "session_id": session_id,
         "phase_index": phase_index,
+        "instrument": instrument,
         "run_id": run_id,
         "learning_snapshot": snapshot_bson.clone(),
         "created_at_ms": chrono::Utc::now().timestamp_millis()
