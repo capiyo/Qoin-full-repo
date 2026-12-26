@@ -52,15 +52,6 @@ impl TaskSupervisor {
         tasks.get(key).is_some_and(|task| task.cancel.send(true).is_ok())
     }
 
-    /// Requests cancellation for every task managed by this process.
-    pub(crate) fn cancel_all(&self) {
-        if let Ok(tasks) = self.tasks.lock() {
-            for task in tasks.values() {
-                let _ = task.cancel.send(true);
-            }
-        }
-    }
-
     #[cfg(test)]
     pub(crate) fn contains_running(&self, key: &str) -> bool {
         self.tasks
