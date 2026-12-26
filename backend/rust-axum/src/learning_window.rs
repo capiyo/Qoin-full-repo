@@ -7,7 +7,7 @@ pub(crate) fn configured_bounds() -> (i64, i64) {
     let minimum = std::env::var("QOIN_LEARNING_WINDOW_MIN_MINUTES")
         .ok().and_then(|value| value.parse::<i64>().ok()).unwrap_or(5).clamp(1, 240);
     let maximum = std::env::var("QOIN_LEARNING_WINDOW_MAX_MINUTES")
-        .ok().and_then(|value| value.parse::<i64>().ok()).unwrap_or(45).clamp(minimum, 720);
+        .ok().and_then(|value| value.parse::<i64>().ok()).unwrap_or(15).clamp(minimum, 720);
     (minimum, maximum)
 }
 
