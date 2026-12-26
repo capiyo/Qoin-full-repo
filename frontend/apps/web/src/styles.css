@@ -764,7 +764,7 @@ body{background:#FFFFFF;color:var(--qoin-text)}
 .account-page-card h2{margin:0 0 7px;color:var(--qoin-text);font-size:18px}
 .account-page-card>p:not(.eyebrow){color:var(--qoin-muted);font-size:13px;line-height:1.65}
 .account-page-identity{display:flex;align-items:center;gap:16px}
-.account-page-avatar{display:grid;place-items:center;overflow:hidden;width:64px;height:64px;border:1px solid #DCE4EF;border-radius:20px;background:#F4F6FA;color:#1D4ED8;font-size:23px;font-weight:800}
+.account-page-avatar{display:grid;place-items:center;overflow:hidden;width:64px;height:64px;border:1px solid #DCE4EF;border-radius:50%;background:#F4F6FA;color:#1D4ED8;font-size:23px;font-weight:800}.account-page-avatar img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
 .account-page-avatar img{width:100%;height:100%;object-fit:cover}
 .account-page-identity h2{margin:0 0 4px;color:var(--qoin-text);font-size:18px}
 .account-page-identity p{margin:0;color:var(--qoin-text);font-size:13px}
