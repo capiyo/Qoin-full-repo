@@ -1156,13 +1156,7 @@ fn market_profile_decision(
 /// Same thresholds as Scanner, applied to this instrument's already-observed
 /// replay history. Callers must pass only learner state from earlier windows.
 fn select_backtest_learning_window_minutes(observations: u64, data_quality: f64) -> i64 {
-    if observations >= 120 && data_quality.is_finite() && data_quality >= 0.95 {
-        15
-    } else if observations >= 60 && data_quality.is_finite() && data_quality >= 0.90 {
-        30
-    } else {
-        60
-    }
+    crate::learning_window::select_configured(observations, data_quality)
 }
 
 fn prior_replay_data_quality(relationships: &crate::adaptive_mechanics::AdaptiveRelationshipState) -> f64 {
@@ -3181,11 +3175,10 @@ mod tests {
 
     #[test]
     fn backtest_learning_window_selector_uses_only_prior_history_counts_and_quality() {
-        assert_eq!(select_backtest_learning_window_minutes(119, 1.0), 60);
-        assert_eq!(select_backtest_learning_window_minutes(120, 0.95), 15);
-        assert_eq!(select_backtest_learning_window_minutes(60, 0.90), 30);
-        assert_eq!(select_backtest_learning_window_minutes(60, 0.89), 60);
-        assert_eq!(select_backtest_learning_window_minutes(500, f64::NAN), 60);
+        assert_eq!(select_backtest_learning_window_minutes(0, 0.0), 45);
+        assert!(select_backtest_learning_window_minutes(120, 0.95) < select_backtest_learning_window_minutes(30, 0.85));
+        assert!(select_backtest_learning_window_minutes(500, 1.0) >= 5);
+        assert!(select_backtest_learning_window_minutes(500, f64::NAN) <= 45);
     }
 
     #[test]
