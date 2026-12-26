@@ -183,11 +183,11 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
 
 async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str)->Result<(),mongodb::error::Error>{
  let children:Collection<Document>=state.database.collection("autonomous_backtest_children"); let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
- let mut cursor=children.find(doc!{"job_id":job,"owner_uid":owner},None).await?; let(mut queued,mut running,mut completed,mut failed,mut cancelled)=(0_i64,0_i64,0_i64,0_i64,0_i64);
- while let Some(child)=cursor.try_next().await? {match child.get_str("status").unwrap_or("queued"){"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>{}}}
+ let mut cursor=children.find(doc!{"job_id":job,"owner_uid":owner},None).await?; let(mut queued,mut running,mut completed,mut failed,mut cancelled)=(0_i64,0_i64,0_i64,0_i64,0_i64);let mut provider_counts=std::collections::BTreeMap::<String,std::collections::BTreeMap<String,i64>>::new();
+ while let Some(child)=cursor.try_next().await? {let status=child.get_str("status").unwrap_or("queued");match status{"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>{}}let provider=child.get_str("provider").unwrap_or("unknown").to_owned();*provider_counts.entry(provider).or_default().entry(status.to_owned()).or_default()+=1;}
  let total=queued+running+completed+failed+cancelled; let cancel=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?.and_then(|d|d.get_bool("cancel_requested").ok()).unwrap_or(false);
  let terminal=queued==0&&running==0; let status=if terminal{if cancel&&cancelled>0{"cancelled"}else if failed>0{"completed_with_errors"}else{"completed"}}else if cancel{"cancelling"}else if running>0{"running"}else{"queued"};
- let now=chrono::Utc::now().timestamp_millis();let mut set=doc!{"queued":queued,"running":running,"completed":completed,"failed":failed,"cancelled":cancelled,"total":total,"status":status,"updated_at_ms":now};if terminal{set.insert("active_owner_uid",Bson::Null);set.insert("finished_at_ms",now);set.insert("lease_owner",Bson::Null);set.insert("lease_expires_at_ms",0_i64);}
+ let now=chrono::Utc::now().timestamp_millis();let mut set=doc!{"queued":queued,"running":running,"completed":completed,"failed":failed,"cancelled":cancelled,"total":total,"status":status,"provider_counts":mongodb::bson::to_bson(&provider_counts).unwrap_or(Bson::Null),"updated_at_ms":now};if terminal{set.insert("active_owner_uid",Bson::Null);set.insert("finished_at_ms",now);set.insert("lease_owner",Bson::Null);set.insert("lease_expires_at_ms",0_i64);}
  jobs.update_one(doc!{"job_id":job,"owner_uid":owner},doc!{"$set":set},None).await?;Ok(())
 }
 
