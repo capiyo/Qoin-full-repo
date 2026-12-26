@@ -7,6 +7,11 @@ const MAX_DURATION_MINUTES: i64 = 720;
 const CHECKPOINTS: i64 = 6;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
+fn selected_backtest_instrument(request:&serde_json::Value)->Result<&str,&'static str>{
+    let value=match (request.get("symbol"),request.get("instrument")){(Some(value),None)|(None,Some(value))=>value,_=>return Err("exactly one selected instrument is required (symbol or instrument); all-instrument backtests are not supported")};
+    value.as_str().map(str::trim).filter(|value|!value.is_empty()&&value.len()<=128).ok_or("the selected backtest instrument must be a non-empty string")
+}
+
 fn historical_provider_supported(provider: &str) -> bool {
     crate::providers::descriptor(provider).is_some_and(|descriptor| descriptor.historical)
 }
@@ -135,25 +140,8 @@ pub(crate) async fn start(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid historical range of at least one minute is required"})));
     }
     // A session is always scoped to exactly one explicitly selected instrument.
-    // Reject missing, blank, array-valued, or ambiguous multi-instrument requests;
-    // never interpret an omitted instrument as "all".
-    let has_symbol = input.request.get("symbol").is_some();
-    let has_instrument = input.request.get("instrument").is_some();
-    if has_symbol == has_instrument {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"exactly one selected instrument is required (symbol or instrument); all-instrument backtests are not supported"
-        })));
-    }
-    let selected_instrument = input.request.get("symbol")
-        .or_else(|| input.request.get("instrument"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && value.len() <= 128);
-    let Some(selected_instrument) = selected_instrument else {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"the selected backtest instrument must be a non-empty string"
-        })));
-    };
+    // The shared validator rejects omitted, ambiguous and multi-instrument inputs.
+    let selected_instrument=match selected_backtest_instrument(&input.request){Ok(value)=>value,Err(error)=>return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":error})))};
     // Enforce one active autonomous backtest per owner at the database level.
     // The read below is useful for a friendly response, but alone is racy when
     // two start requests arrive concurrently on different Axum workers.
@@ -1187,8 +1175,18 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
-    use super::{build_final_session_context, compare_phase_weight_snapshots, historical_provider_supported, phase_elapsed_ms, validate_checkpoint_result, validate_replayed_checkpoint_continuity};
+    use super::{build_final_session_context, compare_phase_weight_snapshots, historical_provider_supported, phase_elapsed_ms, selected_backtest_instrument, validate_checkpoint_result, validate_replayed_checkpoint_continuity};
     use serde_json::json;
+
+    #[test]
+    fn individual_backtest_accepts_only_one_valid_selected_instrument(){
+        assert_eq!(selected_backtest_instrument(&json!({"symbol":"EURUSD"})),Ok("EURUSD"));
+        assert_eq!(selected_backtest_instrument(&json!({"instrument":"BTCUSDT"})),Ok("BTCUSDT"));
+        assert!(selected_backtest_instrument(&json!({})).is_err());
+        assert!(selected_backtest_instrument(&json!({"symbol":"EURUSD","instrument":"BTCUSDT"})).is_err());
+        assert!(selected_backtest_instrument(&json!({"symbol":["EURUSD","GBPUSD"]})).is_err());
+        assert!(selected_backtest_instrument(&json!({"symbol":" "})).is_err());
+    }
 
     fn valid_result() -> serde_json::Value {
         json!({
