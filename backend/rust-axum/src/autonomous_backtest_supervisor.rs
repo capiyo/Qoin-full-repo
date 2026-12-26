@@ -94,13 +94,15 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
     let mut account_cursor=match accounts.find(doc!{"owner_uid":&owner,"$or":[{"market_data_verified":true,"status":{"$in":["active","pending_verification"]}},{"status":"active","account_verified":true,"provider_account_healthy":true}]},None).await {
         Ok(cursor)=>cursor,Err(error)=>{let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"status":"failed","error":"linked account discovery unavailable","active_owner_uid":Bson::Null,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64}},None).await;discovery_heartbeat.abort();tracing::error!(error=%error,"autonomous backtest account discovery failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"linked account discovery unavailable"}))).into_response();}
     };
-    let mut discovery_errors=Vec::<serde_json::Value>::new();
+    let mut discovery_errors=Vec::<serde_json::Value>::new();let mut linked_account_count=0usize;
     while let Some(account_doc)=match account_cursor.try_next().await {Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"reason":error.to_string()}));break;}} {
+        linked_account_count+=1;
         let provider=account_doc.get_str("broker_id").unwrap_or("").trim().to_ascii_lowercase();
         let account=account_doc.get_str("account_id").unwrap_or("").trim().to_owned();
-        if account.is_empty() || !crate::providers::descriptor(&provider).is_some_and(|descriptor|descriptor.historical) {continue;}
+        if account.is_empty(){discovery_errors.push(serde_json::json!({"provider":provider,"reason":"linked account record omitted account_id"}));continue;}
+        if !crate::providers::descriptor(&provider).is_some_and(|descriptor|descriptor.historical){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"provider does not advertise historical replay capability"}));continue;}
         match crate::broker_account_management::account_is_selected_for_purpose(&state.database,&owner,"backtest_data",&provider,&account).await {
-            Ok(true)=>{}, Ok(false)=>continue, Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("purpose selection could not be verified: {error}")}));continue;}
+            Ok(true)=>{}, Ok(false)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"account is not selected for backtest_data"}));continue;}, Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("purpose selection could not be verified: {error}")}));continue;}
         }
         let registered=match state.broker_registry.resolve(&provider){Ok(adapter)=>adapter,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("provider adapter unavailable: {error}")}));continue;}};
         if let Err(error)=registered.authorize_market_data_account(&owner,&account,&state.broker_environment,&state.database).await {
@@ -108,6 +110,7 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
         }
         let adapter=match registered.account_scoped_adapter(&owner,&account,&state.database).await {Ok(Some(scoped))=>scoped,Ok(None)=>registered,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("account adapter unavailable: {error}")}));continue;}};
         let symbols=match adapter.discover_instruments(&owner,&account).await {Ok(values)=>values,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("native discovery failed: {error}")}));continue;}};
+        if symbols.is_empty(){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"provider returned no eligible historical instruments"}));continue;}
         for symbol in symbols.into_iter().map(|value|value.trim().to_ascii_uppercase()).filter(|value|!value.is_empty()&&value.len()<=128&&!value.chars().any(char::is_control)) {
             let spec=match adapter.instrument_spec(&owner,&account,&symbol).await{Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":format!("provider contract validation failed: {error}")}));continue;}};
             if !spec.broker_id.eq_ignore_ascii_case(&provider)||!spec.broker_symbol.eq_ignore_ascii_case(&symbol){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":"provider contract identity did not match the discovered instrument"}));continue;}
@@ -122,6 +125,7 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
             docs.push(doc!{"child_id":&child_id,"job_id":&id,"owner_uid":&owner,"provider":&provider,"account_id":&account,"instrument":&symbol,"instrument_spec":mongodb::bson::to_bson(&spec).unwrap_or(Bson::Null),"request":mongodb::bson::to_bson(&serde_json::Value::Object(request)).unwrap_or(Bson::Null),"status":"queued","created_at_ms":now,"updated_at_ms":now,"attempt":0_i64,"fencing_token":0_i64,"lease_expires_at_ms":0_i64,"live_orders_submitted":false,"real_account_mutations":false});
         }
     }
+    if linked_account_count==0{discovery_errors.push(serde_json::json!({"reason":"no active, verified and healthy linked broker accounts were found"}));}
     let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"discovery_errors":mongodb::bson::to_bson(&discovery_errors).unwrap_or(Bson::Null),"discovery_completed_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
     if docs.is_empty() {
         let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"status":"failed","error":"no eligible instruments found in selected healthy backtest_data accounts","active_owner_uid":Bson::Null,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;discovery_heartbeat.abort();
