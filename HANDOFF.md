@@ -3,11 +3,11 @@
 Repository: capiyo/Qoin-full-repo  
 Branch: work/mobile-parity  
 Base: master at 3df7ad9c754901c807ac81854af33d76a6230a1d (master has not moved).  
-Current head before this handoff update: 98c0a4714625749360b64b08fac60a3c6d87ad2b.
+Current head before this handoff update: a0594f86845370b7ead5d694d0439bb855c1c07f.
 
 ## Exact next item
 
-**Inspect the latest Qoin React Native workflow for the current branch head first.** Run 51947520479 was triggered for earlier code head `bc97386e78d0356647521f8f1d04f3358f842717`; at last check its mobile-typecheck, Expo SDK 51 generated Android build, and canonical pnpm lockfile jobs were queued. Later source/audit/handoff commits require a fresh workflow run. Fetch job steps/logs as soon as runners assign them. Fix all TypeScript, safety-test, Expo bundle, Gradle, APK install, activity launch or emulator errors on this branch. Do not infer success from queued status. The hosted emulator step must install and launch the APK at 360dp and 320dp and upload screenshots.
+**Inspect the latest Qoin React Native workflow for the current branch head first.** Run 51947685306 was triggered for current code head `a0594f86845370b7ead5d694d0439bb855c1c07f`; its mobile-typecheck, Expo SDK 51 generated Android build, and canonical pnpm lockfile jobs were queued at the last check. Fetch job steps/logs as soon as runners assign them. Fix all TypeScript, safety-test, Expo bundle, Gradle, APK install, activity launch or emulator errors on this branch. Do not infer success from queued status. The hosted emulator step must install and launch the APK at 360dp and 320dp and upload screenshots.
 
 After build/emulator verification, continue with native chart parity (timeframe controls, candle freshness, crosshair/selection, loading/error states) and Mechanics variable trace/diagnostics visual comparison. The persisted-decision → Mechanics snapshot handoff is now wired; continuous replay-frame seek remains BLOCKED because the backend has no replay-frame endpoint or stored mechanics_3d frame sequence. Do not synthesize frames. Then continue account/profile and remaining checklist rows.
 
@@ -26,7 +26,7 @@ After build/emulator verification, continue with native chart parity (timeframe 
 
 ## Verification state
 
-Latest check suite for head 35f35f2018ed830a69cf95b098cd415e1ab66f1b is run 51947385305. At handoff all three jobs were queued: mobile-typecheck, Expo SDK 51 generated Android build, and Generate and verify canonical pnpm lockfile.
+Latest check suite for current head `a0594f86845370b7ead5d694d0439bb855c1c07f` is run 51947685306. At handoff all three jobs were queued: mobile-typecheck, Expo SDK 51 generated Android build, and Generate and verify canonical pnpm lockfile.
 
 No passing typecheck, test, APK, emulator launch, screenshot or visual-comparison evidence has been confirmed. GitHub returned no job logs because jobs had not started. This repository session cannot access the user's local Windows emulator.
 
