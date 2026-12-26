@@ -907,6 +907,15 @@ async fn load_scanner_learning_window(
     if scanner_edge_learning_window_minutes(candidate)!=Some(minutes) {
         return Err("persisted Scanner learning window does not match this instrument's engine evidence".to_owned());
     }
+    let evidence_cutoff = selected.get_i64("evidence_cutoff_exclusive_ms").unwrap_or_default();
+    let candidate_cutoff = candidate.get_i64("event_ts_ms")
+        .or_else(|_| candidate.get_i32("event_ts_ms").map(i64::from)).unwrap_or_default();
+    let selected_event_id = selected.get_str("selection_event_id").unwrap_or_default();
+    let candidate_event_id = candidate.get_str("event_id").unwrap_or_default();
+    if evidence_cutoff <= 0 || evidence_cutoff != candidate_cutoff
+        || selected_event_id.is_empty() || selected_event_id != candidate_event_id {
+        return Err("persisted Scanner learning window is not bound to this decision's prior-data cutoff".to_owned());
+    }
     Ok(Some(minutes))
 }
 
