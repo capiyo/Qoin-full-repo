@@ -3414,20 +3414,6 @@ html, body, #root {
   border-color: #F0B90B !important;
   color: #0B0E11 !important;
 }
-.auth-dialog .qoin-auth-brand {
-  display: block;
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  object-fit: contain;
-  background: none !important;
-  background-color: transparent !important;
-  box-shadow: none !important;
-  filter: none !important;
-}
 .auth-dialog input:focus,
 .auth-dialog input:focus-visible {
   border-color: #F0B90B !important;
@@ -4881,5 +4867,178 @@ html, body, #root, #root * {
     border-radius: 18px 18px 0 0 !important;
     pointer-events: auto !important;
     box-sizing: border-box !important;
+  }
+}
+
+
+/* Qoin sign-in dialog: icon-free, editorial hierarchy with a neutral frame. */
+#root .auth-overlay .auth-dialog.qoin-google-auth {
+  position: relative !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  width: min(420px, 100%) !important;
+  box-sizing: border-box !important;
+  padding: 34px 30px 28px !important;
+  border: 1px solid #2B3139 !important;
+  outline: 0 !important;
+  border-radius: 18px !important;
+  background: #0B0E11 !important;
+  color: #EAECEF !important;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .48) !important;
+}
+#root .auth-overlay .qoin-google-auth .auth-dialog-close {
+  position: absolute !important;
+  top: 12px !important;
+  right: 14px !important;
+  display: grid !important;
+  place-items: center !important;
+  width: 30px !important;
+  height: 30px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: #848E9C !important;
+  font-size: 22px !important;
+  line-height: 1 !important;
+}
+#root .auth-overlay .qoin-google-auth .auth-dialog-close:hover {
+  background: #181A20 !important;
+  color: #EAECEF !important;
+}
+#root .qoin-google-auth .qoin-auth-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  margin: 0 0 24px;
+  padding-right: 12px;
+  text-align: left;
+}
+#root .qoin-google-auth .qoin-auth-heading .eyebrow {
+  margin: 0 0 10px;
+  color: #F0B90B;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+#root .qoin-google-auth h2 {
+  margin: 0;
+  color: #EAECEF !important;
+  font-size: clamp(26px, 5vw, 31px);
+  line-height: 1.15;
+  letter-spacing: -.045em;
+}
+#root .qoin-google-auth .auth-gate-copy {
+  margin: 11px 0 0;
+  color: #848E9C !important;
+  font-size: 12px;
+  line-height: 1.55;
+}
+#root .qoin-google-auth .qoin-auth-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  width: 100%;
+  margin: 0;
+}
+#root .qoin-google-auth .qoin-auth-form label {
+  margin: 0;
+  color: #B7BDC6;
+  font-size: 12px;
+  font-weight: 600;
+}
+#root .qoin-google-auth .qoin-auth-form input {
+  width: 100%;
+  min-height: 46px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 13px;
+  border: 1px solid #2B3139 !important;
+  border-radius: 9px;
+  outline: 0;
+  background: #181A20 !important;
+  color: #EAECEF !important;
+  box-shadow: none !important;
+}
+#root .qoin-google-auth .qoin-auth-form input:focus,
+#root .qoin-google-auth .qoin-auth-form input:focus-visible {
+  border-color: #5E6673 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+#root .qoin-google-auth .qoin-auth-form .qoin-auth-code {
+  text-align: center;
+  letter-spacing: .45em;
+}
+#root .qoin-google-auth .qoin-email-auth-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  box-sizing: border-box;
+  margin: 4px 0 0;
+  padding: 0 16px;
+  border: 1px solid #F0B90B !important;
+  border-radius: 9px;
+  background: #F0B90B !important;
+  color: #0B0E11 !important;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#root .qoin-google-auth .qoin-email-auth-button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+#root .qoin-google-auth .qoin-auth-resend {
+  align-self: flex-start;
+  margin: 5px 0 0;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: #F0B90B;
+  font-size: 12px;
+  cursor: pointer;
+}
+#root .qoin-google-auth .qoin-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 14px;
+  color: #848E9C;
+  font-size: 10px;
+  font-weight: 600;
+}
+#root .qoin-google-auth .qoin-auth-divider span {
+  height: 1px;
+  flex: 1;
+  background: #2B3139;
+}
+#root .qoin-google-auth .qoin-google-auth-button {
+  margin: 0;
+  border-color: #2B3139 !important;
+  background: #181A20 !important;
+  color: #EAECEF !important;
+}
+#root .qoin-google-auth .auth-gate-error {
+  margin: 12px 0 0;
+  color: #F6465D !important;
+  font-size: 12px;
+}
+#root .qoin-google-auth .auth-gate-footnote {
+  margin: 18px 0 0;
+  color: #707A89 !important;
+  font-size: 10px;
+  line-height: 1.5;
+}
+@media (max-width: 480px) {
+  #root .auth-overlay .auth-dialog.qoin-google-auth {
+    padding: 32px 22px 24px !important;
   }
 }
