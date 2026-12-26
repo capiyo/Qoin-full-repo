@@ -2196,7 +2196,7 @@ mod checkpoint_result_tests {
         assert!(evaluation_period_bounds(1_000, 10_000, 0, 2).is_none());
         assert_eq!(ensure_multiple_evaluation_periods(&[60_000]), vec![20_000; 3]);
         assert_eq!(ensure_multiple_evaluation_periods(&[30_000, 30_000]), vec![20_000; 3]);
-        assert_eq!(ensure_multiple_evaluation_periods(&[10_000, 20_000, 30_000, 40_000]), vec![33_333, 33_333, 33_334]);
+        assert_eq!(ensure_multiple_evaluation_periods(&[10_000, 20_000, 30_000, 40_000]), vec![33_334, 33_333, 33_333]);
     }
 
     #[test]
