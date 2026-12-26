@@ -825,12 +825,24 @@ fn build_final_session_context(
 ) -> serde_json::Value {
     let phases = checkpoints.iter().filter_map(|phase| {
         let index = phase.get("index")?.as_i64()?;
+        let instrument_phase_weights = phase.get("instrument_snapshots")
+            .and_then(serde_json::Value::as_array).into_iter().flatten()
+            .filter_map(|entry| {
+                let symbol = entry.get("symbol")?.as_str()?;
+                Some(serde_json::json!({
+                    "symbol": symbol,
+                    "learning_snapshot_persisted": entry.get("snapshot").is_some_and(serde_json::Value::is_object),
+                    "phase_weight_record": format!("{session_id}:{symbol}:{index}")
+                }))
+            }).collect::<Vec<_>>();
         Some(serde_json::json!({
             "phase_index": index,
             "status": phase.get("status").cloned().unwrap_or(serde_json::Value::Null),
             "run_id": phase.get("run_id").cloned().unwrap_or(serde_json::Value::Null),
             "historical_to_ms": phase.get("historical_to_ms").cloned().unwrap_or(serde_json::Value::Null),
             "learning_snapshot_persisted": phase.get("learning_snapshot").is_some_and(serde_json::Value::is_object),
+            "instrument_phase_weights": instrument_phase_weights,
+            "instrument_weight_comparison": phase.get("instrument_weight_comparison").cloned().unwrap_or(serde_json::Value::Null),
             "phase_weight_record": format!("{session_id}:{index}")
         }))
     }).collect::<Vec<_>>();
