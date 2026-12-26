@@ -9844,7 +9844,6 @@ pub(crate) async fn start_scanner(
         "live_scanner_enabled":true,
         "live_trading_enabled":false,
         "live_session_state":"inactive",
-        "live_session_state":"inactive",
         "selected_broker_ids":selected_brokers,
         "selected_instruments":&selected_instruments,
         "phase_durations_minutes":&phase_durations,
