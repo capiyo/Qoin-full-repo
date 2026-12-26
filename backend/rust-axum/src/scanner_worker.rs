@@ -874,7 +874,7 @@ async fn reconcile_scanner_watchlist_edges(
 fn scanner_edge_learning_window_minutes(candidate: &Document) -> Option<i64> {
     let observations = candidate.get_i64("weight_observations")
         .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).ok()?;
-    let quality = bson_number(candidate, "data_quality")?;
+    let quality = bson_number(candidate, "learning_window_data_quality")?;
     if !quality.is_finite() || !(0.0..=1.0).contains(&quality) { return None; }
     Some(scanner_learning_window_minutes(observations, quality))
 }
@@ -912,7 +912,7 @@ async fn load_scanner_learning_window(
     let candidate_observations = candidate.get_i64("weight_observations")
         .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).unwrap_or_default();
     let selected_observations = selected.get_i64("evidence_observations").unwrap_or_default();
-    let candidate_quality = bson_number(candidate,"data_quality").unwrap_or(f64::NAN);
+    let candidate_quality = bson_number(candidate,"learning_window_data_quality").unwrap_or(f64::NAN);
     let selected_quality = bson_number(&selected,"evidence_data_quality").unwrap_or(f64::NAN);
     if candidate_observations != selected_observations
         || !candidate_quality.is_finite() || !selected_quality.is_finite()
@@ -927,7 +927,7 @@ async fn load_scanner_learning_window(
     let candidate_observations=candidate.get_i64("weight_observations")
         .or_else(|_|candidate.get_i32("weight_observations").map(i64::from)).unwrap_or_default();
     let selected_observations=selected.get_i64("evidence_observations").unwrap_or_default();
-    let candidate_quality=bson_number(candidate,"data_quality").unwrap_or(f64::NAN);
+    let candidate_quality=bson_number(candidate,"learning_window_data_quality").unwrap_or(f64::NAN);
     let selected_quality=bson_number(&selected,"evidence_data_quality").unwrap_or(f64::NAN);
     if evidence_cutoff <= 0 || evidence_cutoff != candidate_cutoff
         || selected_event_id.is_empty() || selected_event_id != candidate_event_id
@@ -1995,6 +1995,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     "decision": { "$in": ["BUY", "SELL"] },
                     "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
                     "data_quality": { "$gte": 0.8 },
+                    "learning_window_data_quality": { "$gte": 0.8 },
                     "weight_evidence_quality": { "$gte": 0.8 },
                     "weight_observations": { "$gte": 30_i64 },
                     "diagnostics.spread_present": true,
@@ -2140,7 +2141,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     if native_symbol.is_empty() || instrument_id.is_empty() { continue; }
                     let observations = candidate.get_i64("weight_observations")
                         .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).unwrap_or(0);
-                    let quality = bson_number(candidate,"data_quality").unwrap_or(f64::NAN);
+                    let quality = bson_number(candidate,"learning_window_data_quality").unwrap_or(f64::NAN);
                     if !quality.is_finite() || !(0.0..=1.0).contains(&quality) { continue; }
                     let learning_window_minutes = scanner_learning_window_minutes(observations, quality);
                     for provider in &selected_broker_ids {
@@ -4028,7 +4029,7 @@ mod scanner_live_dispatch_gate_tests {
         assert!(sparse > strong);
         assert!((5..=45).contains(&sparse));
         assert!((5..=45).contains(&strong));
-        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":80_i64,"data_quality":1.2}),None);
+        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":80_i64,"learning_window_data_quality":1.2}),None);
     }
 
     #[test]
