@@ -82,7 +82,6 @@ function MainTabs({ navigation }: MainTabsProps) {
 export default function App() {
   const [fontsLoaded] = useFonts({ DMSans_400Regular, DMSans_500Medium, DMSans_700Bold });
   const [authReady, setAuthReady] = useState(false);
-  const [authenticatedUser, setAuthenticatedUser] = useState(false);
   const previousUserId = React.useRef<string | null | undefined>(undefined);
   useEffect(() => {
     let generation = 0;
@@ -93,11 +92,9 @@ export default function App() {
       previousUserId.current = nextUserId;
       if (accountChanged) {
         setAuthReady(false);
-        setAuthenticatedUser(false);
         await clearQoinPrivateCache();
       }
       if (requestGeneration !== generation) return;
-      setAuthenticatedUser(Boolean(user));
       setAuthReady(true);
     });
   }, []);
