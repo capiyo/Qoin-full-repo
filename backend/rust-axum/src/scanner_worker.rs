@@ -875,14 +875,18 @@ async fn persist_scanner_edge_trade_sample(
     spread_cost_bps: f64,
     commission_cost_bps: f64,
     slippage_cost_bps: f64,
+    quote_observed_at_ms: i64,
     commission_observed_at_ms: i64,
+    slippage_evidence_latest_ts_ms: i64,
     slippage_evidence_ids: &[String],
     account_id: &str,
 ) -> Result<(), String> {
     if learning_window_minutes <= 0
         || [spread_cost_bps, commission_cost_bps, slippage_cost_bps]
             .iter().any(|value| !value.is_finite() || *value < 0.0)
+        || quote_observed_at_ms <= 0
         || commission_observed_at_ms <= 0
+        || slippage_evidence_latest_ts_ms <= 0
         || slippage_evidence_ids.is_empty()
     {
         return Err("edge outcome sample is missing verified cost inputs".to_owned());
@@ -950,7 +954,9 @@ async fn persist_scanner_edge_trade_sample(
                 "spread_cost_bps": spread_cost_bps,
                 "commission_cost_bps": commission_cost_bps,
                 "slippage_cost_bps": slippage_cost_bps,
-                "commission_observed_at_ms": commission_observed_at_ms
+                "quote_observed_at_ms": quote_observed_at_ms,
+                "commission_observed_at_ms": commission_observed_at_ms,
+                "slippage_evidence_latest_ts_ms": slippage_evidence_latest_ts_ms
             },
             "$addToSet": {
                 "cost_account_ids": account_id,
@@ -2675,7 +2681,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                     let sample_result = persist_scanner_edge_trade_sample(
                                         &state,&owner_uid,&broker_id,&candidate,learning_window_minutes,
                                         spread_cost,commission_cost_bps,slippage_cost_bps,
-                                        commission_observed_at_ms,
+                                        quote.observed_at_ms,commission_observed_at_ms,
+                                        historical_slippage.as_ref().map(|value|value.latest_evidence_ts_ms).unwrap_or_default(),
                                         historical_slippage.as_ref().map(|value|value.evidence_ids.as_slice()).unwrap_or(&[]),
                                         &account_id,
                                     ).await;
