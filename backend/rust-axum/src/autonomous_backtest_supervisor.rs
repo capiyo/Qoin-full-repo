@@ -43,6 +43,9 @@ fn worker_headers(state: &AppState, owner: &str) -> HeaderMap {
 fn autonomous_account_eligibility_filter(owner:&str,provider:&str,account:&str)->Document{
     doc!{"owner_uid":owner,"broker_id":provider,"account_id":account,"status":"active","$or":[{"market_data_verified":true},{"account_verified":true,"provider_account_healthy":true}]}
 }
+fn provider_accepts_instrument_asset_class(provider:&str,asset_class:crate::broker_contract::AssetClass)->bool{
+    crate::providers::descriptor(provider).is_some_and(|descriptor|descriptor.asset_classes.contains(&asset_class))
+}
 
 async fn validate_autonomous_replay_account(state:&AppState,owner:&str,provider:&str,account:&str)->Result<(),String>{
     if !crate::providers::descriptor(provider).is_some_and(|descriptor|descriptor.historical){
@@ -156,6 +159,7 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
             let spec=match adapter.instrument_spec(&owner,&account,&symbol).await{Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":format!("provider contract validation failed: {error}")}));continue;}};
             if !spec.broker_id.eq_ignore_ascii_case(&provider)||!spec.broker_symbol.eq_ignore_ascii_case(&symbol){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":"provider contract identity did not match the discovered instrument"}));continue;}
             if let Err(error)=spec.validate(){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":format!("provider contract metadata is invalid: {error}")}));continue;}
+            if !provider_accepts_instrument_asset_class(&provider,spec.asset_class){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":format!("provider descriptor does not permit the discovered {:?} asset class",spec.asset_class)}));continue;}
             if provider=="exness" && spec.asset_class!=crate::broker_contract::AssetClass::Forex{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":"Exness autonomous historical replay currently accepts forex instruments only"}));continue;}
             let key=format!("{provider}:{account}:{symbol}");if !seen.insert(key){continue;}
             let instrument_field=if provider=="exness"{"instrument"}else{"symbol"};
@@ -412,6 +416,19 @@ mod tests {
         assert!((100..=60_000).contains(&provider_min_interval_ms("alpaca")));
         assert!((100..=60_000).contains(&provider_min_interval_ms("binance_usdm")));
         assert!((100..=60_000).contains(&provider_min_interval_ms("exness")));
+    }
+
+    #[test]
+    fn provider_asset_class_contract_matches_each_historical_market(){
+        use crate::broker_contract::AssetClass;
+        assert!(provider_accepts_instrument_asset_class("alpaca",AssetClass::Equity));
+        assert!(provider_accepts_instrument_asset_class("alpaca",AssetClass::Etf));
+        assert!(provider_accepts_instrument_asset_class("exness",AssetClass::Forex));
+        assert!(provider_accepts_instrument_asset_class("binance_usdm",AssetClass::Derivative));
+        assert!(provider_accepts_instrument_asset_class("binance_spot",AssetClass::Crypto));
+        assert!(provider_accepts_instrument_asset_class("binance_coinm",AssetClass::Derivative));
+        assert!(!provider_accepts_instrument_asset_class("binance_spot",AssetClass::Forex));
+        assert!(!provider_accepts_instrument_asset_class("exness",AssetClass::Equity));
     }
 
     #[test]
