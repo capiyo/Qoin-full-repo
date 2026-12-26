@@ -2372,6 +2372,48 @@ export default function App() {
             }} />
           </div> : null}
         </nav>
+          <div className="qoin-engine-controls" role="group" aria-label="Engine controls" style={{ display: "flex", alignItems: "center", gap: 6, flex: "0 0 auto" }}>
+            <button
+              type="button"
+              className="qoin-engine-control"
+              aria-label="Live"
+              aria-pressed={liveIsActive}
+              aria-disabled={!liveConnectedAccountCount && !liveIsActive}
+              title={liveIsActive ? "Tap to stop Live; existing positions remain open" : liveConnectedAccountCount ? "Hold for 1.5 seconds to start Live" : "Connect a broker"}
+              onPointerDown={handleLivePointerDown}
+              onPointerUp={handleLivePointerUp}
+              onPointerLeave={cancelLivePointerHold}
+              onPointerCancel={cancelLivePointerHold}
+              onContextMenu={event => event.preventDefault()}
+              onClick={event => {
+                if (event.detail !== 0) return;
+                if (liveIsActive) void stopLiveFromHeader();
+                else setHeaderControlMessage(liveConnectedAccountCount ? "Hold Live for 1.5 seconds to start." : "Connect a broker");
+              }}
+              style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "1px solid #2B3139", borderRadius: 8, background: "#181A20", color: liveStatusColor, font: "inherit", fontSize: 12, fontWeight: 650, cursor: "pointer", touchAction: "none", whiteSpace: "nowrap" }}
+            >
+              {liveHoldProgress > 0 && !liveIsActive ? <svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" style={{ position: "absolute", left: 5, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
+                <circle cx="10" cy="10" r="8" fill="none" stroke="#f0b90b" strokeWidth="2" strokeDasharray="50.27" strokeDashoffset={50.27 * (1 - liveHoldProgress)} transform="rotate(-90 10 10)" />
+              </svg> : null}
+              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: liveStatusColor, display: "inline-block", flex: "0 0 auto", boxShadow: liveIsActive ? "0 0 7px " + liveStatusColor : "none" }} />
+              <span>Live</span><small style={{ fontSize: 10, opacity: .8 }}>{liveConnectedAccountCount}</small>
+            </button>
+            <button type="button" className="qoin-engine-control" aria-label="Backtest" aria-pressed={activeHeaderBacktests.length > 0}
+              title={activeHeaderBacktests.length ? "Tap to stop Backtest" : "Tap to start Backtest for the selected instrument"}
+              onClick={() => void toggleBacktestFromHeader()}
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "1px solid #2B3139", borderRadius: 8, background: "#181A20", color: backtestStatusColor, font: "inherit", fontSize: 12, fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap" }}>
+              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: backtestStatusColor, display: "inline-block", flex: "0 0 auto", boxShadow={undefined} }} />
+              <span>Backtest</span><small style={{ fontSize: 10, opacity: .8 }}>{backtestSessionCount}</small>
+            </button>
+            <button type="button" className="qoin-engine-control" aria-label="Scanner" aria-pressed={scannerSnapshot?.desired_state === "running"}
+              title={scannerSnapshot?.desired_state === "running" ? "Tap to stop Scanner" : "Tap to start Scanner"}
+              onClick={() => void toggleScannerFromHeader()}
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "1px solid #2B3139", borderRadius: 8, background: "#181A20", color: scannerStatusColor, font: "inherit", fontSize: 12, fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap" }}>
+              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: scannerStatusColor, display: "inline-block", flex: "0 0 auto" }} />
+              <span>Scanner</span><small style={{ fontSize: 10, opacity: .8 }}>{scannerInstrumentCount}</small>
+            </button>
+            {headerControlMessage ? <span role="status" aria-live="polite" style={{ color: "#f59e0b", fontSize: 10, maxWidth: 190, whiteSpace: "normal" }}>{headerControlMessage}</span> : null}
+          </div>
           <label className="qoin-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
           <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="qoin-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="qoin-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
         </div>
