@@ -564,7 +564,6 @@ export function SettingsScreen() {
           <Text style={styles.hint}>Last worker heartbeat: {liveSession?.heartbeat_at_ms ? new Date(liveSession.heartbeat_at_ms).toLocaleString() : "Not yet reported"}</Text>
           <Text style={styles.hint}>Last backend update: {liveSession?.updated_at_ms ? new Date(liveSession.updated_at_ms).toLocaleString() : "Not available"}</Text>
           <Pressable accessibilityRole="button"
-            disabled={sessionBusy || loading || liveSession?.desired_state === "running" || !preferences || !preferences.selected_account_ids?.length || !preferences.selected_instruments?.length}
             disabled
             accessibilityState={{ disabled: true }}
             style={[styles.saveButton, styles.saveButtonDisabled]}>
