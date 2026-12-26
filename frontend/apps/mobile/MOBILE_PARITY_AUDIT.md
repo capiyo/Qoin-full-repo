@@ -145,7 +145,10 @@ Web reference: Archive/home instrument feed and shared Qoin API contracts. Nativ
 | ARC-11 | Pagination / infinite scroll | Cursor continuity, duplicate suppression and terminal-page state | UNTESTED |
 | ARC-12 | Instrument detail close/back | Return to exact scroll position and filter/search state | UNTESTED |
 
-Relevant native data calls: `getQoinInstruments`, `getQoinStocksInstruments`, `getQoinNews`, `getQoinCalendar`, `getQoinMarketState`, `getQoinAlgorithmCatalogue`, `getQoinBrokerCatalogue`, `getQoinAlgorithmSelections`, `saveQoinAlgorithmSelection`, `getQoinInvestmentPlan`, `saveQoinInvestmentPlan`, `subscribeQoinStream`. Social API methods must be confirmed against the actual web handlers before parity can be marked DONE; no client-side/local-only like or comment count qualifies.
+Relevant native data calls: `getQoinInstruments`, `getQoinStocksInstruments`, `getQoinNews`, `getQoinCalendar`, `getQoinMarketState`, `getQoinAlgorithmCatalogue`, `getQoinBrokerCatalogue`, `getQoinAlgorithmSelections`, `saveQoinAlgorithmSelection`, `getQoinInvestmentPlan`, `saveQoinInvestmentPlan`, `subscribeQoinStream`. No social/comment/thread/reply API functions or backend routes exist in the current source tree; ARC-06 to ARC-08 are BLOCKED. No client-side/local-only like or comment count qualifies.
+
+
+Social/profile API blockers were checked against the current @qoin/core API source and repository file tree: no social/comment/thread/reply routes or profile/avatar update routes were found. Do not replace these BLOCKED items with local storage or fabricated counters.
 
 ## 5.4 Brokers, credential connection and linked account discovery
 
