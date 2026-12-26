@@ -72,12 +72,12 @@ importers:
       expo:
         specifier: 51.0.39
         version: 51.0.39(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react-native@0.74.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(@types/react@18.2.79)(react@18.2.0))(react@18.2.0)
-      expo-auth-session:
-        specifier: ~5.5.2
-        version: 5.5.2(expo@51.0.39(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react-native@0.74.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(@types/react@18.2.79)(react@18.2.0))(react@18.2.0))
       expo-asset:
         specifier: 10.0.10
         version: 10.0.10(expo@51.0.39(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react-native@0.74.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(@types/react@18.2.79)(react@18.2.0))(react@18.2.0))
+      expo-auth-session:
+        specifier: ~5.5.2
+        version: 5.5.2(expo@51.0.39(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react-native@0.74.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(@types/react@18.2.79)(react@18.2.0))(react@18.2.0))
       expo-crypto:
         specifier: 13.0.2
         version: 13.0.2(expo@51.0.39(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(react-native@0.74.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(@types/react@18.2.79)(react@18.2.0))(react@18.2.0))
