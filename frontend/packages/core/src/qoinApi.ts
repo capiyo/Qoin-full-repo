@@ -2012,6 +2012,8 @@ export type QoinScannerSnapshot = {
   worker_instance?: string;
   execution_enabled: boolean;
   execution_mode: "disabled" | "live" | string;
+  live_session_state?: "inactive" | "active" | "paused" | "stopped" | string;
+  live_session_status?: string;
   last_cycle_at_ms?: number;
   last_decision_id?: string;
   last_order_result?: string;
