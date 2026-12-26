@@ -900,8 +900,9 @@ async fn load_scanner_learning_window(
     let minutes=selected.get_i64("learning_window_minutes")
         .or_else(|_|selected.get_i32("learning_window_minutes").map(i64::from))
         .map_err(|_|"persisted Scanner learning window is missing".to_owned())?;
-    if !matches!(minutes,15|30|60) {
-        return Err("persisted Scanner learning window is outside the supported 15/30/60-minute choices".to_owned());
+    let (minimum, maximum) = crate::learning_window::configured_bounds();
+    if !(minimum..=maximum).contains(&minutes) {
+        return Err("persisted Scanner learning window is outside the configured bounds".to_owned());
     }
     if scanner_edge_learning_window_minutes(candidate)!=Some(minutes) {
         return Err("persisted Scanner learning window does not match this instrument's engine evidence".to_owned());
