@@ -56,6 +56,18 @@ async fn validate_autonomous_replay_account(state:&AppState,owner:&str,provider:
     Ok(())
 }
 
+async fn wait_for_autonomous_child_stop(state:AppState,job:String,owner:String,child_id:Option<mongodb::bson::oid::ObjectId>,worker:String,token:i64){
+    let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
+    let children:Collection<Document>=state.database.collection("autonomous_backtest_children");
+    loop{
+        let cancelled=jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"cancel_requested":true},None).await.ok().flatten().is_some();
+        if cancelled{return;}
+        let still_owned=if let Some(id)=child_id.as_ref(){matches!(children.find_one(doc!{"_id":id,"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"fencing_token":token,"status":"running"},None).await,Ok(Some(_)))}else{false};
+        if !still_owned{return;}
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
 pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Json(input): Json<StartAutonomousBacktest>) -> impl IntoResponse {
     let owner = match handlers::authenticated_owner_uid(&state, &headers).await {
         Ok(v) => v, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))).into_response()
@@ -230,9 +242,28 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 let mut replay_request=request;
                 if let Some(object)=replay_request.as_object_mut(){if provider=="exness"{if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);}}}
                 let account_id=replay_request.get("account_id").and_then(serde_json::Value::as_str).unwrap_or("");
-                let response=match validate_autonomous_replay_account(&task_state,&task_owner,&provider,account_id).await{
-                    Ok(())=>crate::providers::dispatch_backtest_provider(task_state.clone(),worker_headers(&task_state,&task_owner),&provider,replay_request).await,
-                    Err(error)=>(StatusCode::FORBIDDEN,Json(serde_json::json!({"error":error}))).into_response(),
+                let replay=async{
+                    match validate_autonomous_replay_account(&task_state,&task_owner,&provider,account_id).await{
+                        Ok(())=>crate::providers::dispatch_backtest_provider(task_state.clone(),worker_headers(&task_state,&task_owner),&provider,replay_request).await,
+                        Err(error)=>(StatusCode::FORBIDDEN,Json(serde_json::json!({"error":error}))).into_response(),
+                    }
+                };
+                let stop_state=task_state.clone();let stop_job=task_job.clone();let stop_owner=task_owner.clone();let stop_child=child_id.clone();let stop_worker=task_worker.clone();
+                let response=tokio::select!{
+                    response=replay=>response,
+                    _=wait_for_autonomous_child_stop(stop_state,stop_job,stop_owner,stop_child,stop_worker,token)=>{
+                        heartbeat.abort();
+                        let now=chrono::Utc::now().timestamp_millis();
+                        let cancelled=jobs.find_one(doc!{"job_id":&task_job,"owner_uid":&task_owner,"cancel_requested":true},None).await.ok().flatten().is_some();
+                        if cancelled{
+                            let _=children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"cancelled","error":"cancelled by owner","finished_at_ms":now,"updated_at_ms":now,"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
+                        }
+                        let provider_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_provider_leases");
+                        let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
+                        let global_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_global_leases");
+                        let _=global_leases.update_one(doc!{"_id":&global_slot,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
+                        return task_provider;
+                    }
                 };
                 let http_status=response.status();let (payload,body_valid)=match to_bytes(response.into_body(),MAX_RESPONSE_BYTES).await{Ok(bytes)=>match serde_json::from_slice::<serde_json::Value>(&bytes){Ok(value) if value.is_object()=>(value,true),_ =>(serde_json::json!({"error":"provider returned invalid JSON object"}),false)},Err(_)=>(serde_json::json!({"error":"provider response body could not be read within the size limit"}),false)};
                 heartbeat.abort();
