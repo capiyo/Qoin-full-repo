@@ -1936,7 +1936,18 @@ pub(crate) async fn run(){
     ).await.expect("owner-scoped validation evidence freshness index");
     let instrument_opportunities:Collection<Document>=db.collection("instrument_opportunities");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"signal_ts_ms":-1}).build(),None).await.expect("validated opportunity scanner index");
-    instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"instrument_id":1,"strategy_version":1,"signal_ts_ms":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("idempotent validated opportunity identity index");
+    // Provider is part of the opportunity identity: the same canonical
+    // instrument and signal timestamp may be independently evaluated by more
+    // than one connected broker. Retire the previous provider-blind unique key.
+    let _ = instrument_opportunities.drop_index(
+        "owner_uid_1_instrument_id_1_strategy_version_1_signal_ts_ms_1",None
+    ).await;
+    instrument_opportunities.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"strategy_version":1,"signal_ts_ms":1})
+            .options(IndexOptions::builder().unique(true).build())
+            .build(),None
+    ).await.expect("provider-scoped idempotent validated opportunity identity index");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"expires_at_ms":1}).build(),None).await.expect("validated opportunity expiry index");
     let scanner_edge_trade_outcomes:Collection<Document>=db.collection("scanner_edge_trade_outcomes");
     scanner_edge_trade_outcomes.create_index(
