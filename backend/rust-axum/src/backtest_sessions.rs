@@ -578,6 +578,19 @@ async fn run_provider(
     // Per-symbol records are the recovery source of truth. A checkpoint is
     // only advanced after every symbol has a durable result or failure record.
     let symbol_checkpoints = state.database.collection::<Document>("backtest_symbol_checkpoints");
+    let reset_cursor = state.backtest_sessions.update_one(
+        doc! { "session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+            "status":{"$in":["queued","running","recovering"]},"cancel_requested":{"$ne":true} },
+        doc! { "$set": {
+            "current_checkpoint_index":checkpoint_index,
+            "symbol_cursor":0_i64,
+            "completed_symbol_count":0_i64,
+            "instrument_count":symbols.len() as i64
+        }},None
+    ).await.map_err(|error|format!("symbol cursor initialization failed: {error}"))?;
+    if reset_cursor.matched_count!=1 {
+        return Err("backtest worker lost its lease before symbol replay".to_owned());
+    }
     // Deliberately serial: each symbol gets an independent full-prefix replay
     // and causal learner. A bad symbol is recorded and does not hide later ones.
     for (instrument_index, symbol) in symbols.iter().enumerate() {
@@ -589,7 +602,11 @@ async fn run_provider(
                     .ok_or_else(|| format!("stored symbol checkpoint {symbol} omitted its result"))?;
                 let stored_result: serde_json::Value = mongodb::bson::from_bson(result_bson)
                     .map_err(|error| format!("stored symbol checkpoint {symbol} is invalid: {error}"))?;
-                if symbols.len() == 1 { return Ok(stored_result); }
+                if symbols.len() == 1 {
+                    persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
+                        instrument_index,symbol,symbols.len()).await?;
+                    return Ok(stored_result);
+                }
                 results.push(serde_json::json!({
                     "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&stored_result)
                 }));
