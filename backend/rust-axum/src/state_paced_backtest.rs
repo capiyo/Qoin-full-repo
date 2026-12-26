@@ -3187,10 +3187,10 @@ mod tests {
         const START: i64 = 1_700_000_000_000;
         assert!(!replay_learning_window_complete(START, START + 4 * 60_000, 5));
         assert!(replay_learning_window_complete(START, START + 5 * 60_000, 5));
-        assert!(!replay_learning_window_complete(START, START + 44 * 60_000, 45));
-        assert!(replay_learning_window_complete(START, START + 45 * 60_000, 45));
-        assert!(!replay_learning_window_complete(START, START + 60 * 60_000, 60));
-        assert!(!replay_learning_window_complete(START, START + 45 * 60_000, 0));
+        assert!(!replay_learning_window_complete(START, START + 14 * 60_000, 15));
+        assert!(replay_learning_window_complete(START, START + 15 * 60_000, 15));
+        assert!(!replay_learning_window_complete(START, START + 16 * 60_000, 16));
+        assert!(!replay_learning_window_complete(START, START + 15 * 60_000, 0));
     }
 
     #[tokio::test]
