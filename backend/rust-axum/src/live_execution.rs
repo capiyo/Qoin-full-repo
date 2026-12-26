@@ -71,7 +71,7 @@ pub(crate) async fn current_scanner_lease(
     owner_uid: &str,
 ) -> Result<(String, i64), String> {
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let controls = state.database.collection::<Document>("scanner_controls");
+    let controls = state.database.collection::<Document>("live_controls");
     let lease = controls.find_one(doc! {
         "owner_uid": owner_uid,
         "desired_state": "running",
@@ -97,7 +97,7 @@ pub(crate) async fn scanner_lease_is_current(
         return Ok(false);
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let controls = state.database.collection::<Document>("scanner_controls");
+    let controls = state.database.collection::<Document>("live_controls");
     controls.find_one(doc! {
         "owner_uid": owner_uid,
         "desired_state": "running",
@@ -1784,7 +1784,7 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response();
     }
-    let controls = state.database.collection::<Document>("scanner_controls");
+    let controls = state.database.collection::<Document>("live_controls");
     let lease_owner = submission.scanner_lease_owner.as_deref().unwrap_or_default();
     let lease_generation = submission.scanner_lease_generation.unwrap_or_default();
     let current_control = match controls.find_one(doc! {
