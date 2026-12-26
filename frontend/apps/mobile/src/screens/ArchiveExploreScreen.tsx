@@ -811,7 +811,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     if (!scannerDetailsOpen || !qoinUser) return;
     let active = true;
     const targets = validatedOpportunities.slice(0, 8).map(item => ({ symbol: item.native_symbol, venue: item.venue_id }));
-    if (!targets.length) { setScannerInstrumentTelemetry([]); return; }
+    if (!targets.length) { setScannerInstrumentTelemetry([]); setScannerTelemetryLoading(false); return; }
     setScannerTelemetryLoading(true);
     Promise.all(targets.map(async target => {
       const [coverage, health] = await Promise.allSettled([
