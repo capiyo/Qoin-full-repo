@@ -2402,7 +2402,7 @@ export default function App() {
               title={activeHeaderBacktests.length ? "Tap to stop Backtest" : "Tap to start Backtest for the selected instrument"}
               onClick={() => void toggleBacktestFromHeader()}
               style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "1px solid #2B3139", borderRadius: 8, background: "#181A20", color: backtestStatusColor, font: "inherit", fontSize: 12, fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap" }}>
-              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: backtestStatusColor, display: "inline-block", flex: "0 0 auto", boxShadow={undefined} }} />
+              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: backtestStatusColor, display: "inline-block", flex: "0 0 auto" }} />
               <span>Backtest</span><small style={{ fontSize: 10, opacity: .8 }}>{backtestSessionCount}</small>
             </button>
             <button type="button" className="qoin-engine-control" aria-label="Scanner" aria-pressed={scannerSnapshot?.desired_state === "running"}
