@@ -7,7 +7,7 @@ import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import BacktestDiagnosticsPanel from "./backtest/BacktestDiagnosticsPanel";
 import BacktestWalkForwardControls from "./backtest/BacktestWalkForwardControls";
 import { buildWalkForwardConfig, parseFeeSensitivityValues } from "./backtest/backtestUiModel.mjs";
-import { LIVE_HOLD_DURATION_MS, liveHoldReleaseAction } from "./liveControlGesture";
+import { BACKTEST_HOLD_DURATION_MS, LIVE_HOLD_DURATION_MS, backtestHoldReleaseAction, liveHoldReleaseAction } from "./liveControlGesture";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
@@ -1372,15 +1372,20 @@ export default function App() {
   const [liveSessions, setLiveSessions] = useState<QoinTradingSession[]>([]);
   const [headerBacktestSessions, setHeaderBacktestSessions] = useState<QoinBacktestSession[]>([]);
   const [headerControlMessage, setHeaderControlMessage] = useState("");
+  const [backtestDetailsOpen, setBacktestDetailsOpen] = useState(false);
   const [liveHoldProgress, setLiveHoldProgress] = useState(0);
   const liveHoldTimerRef = useRef<number | null>(null);
   const liveHoldProgressTimerRef = useRef<number | null>(null);
   const liveHoldStartedAtRef = useRef(0);
   const liveHoldTriggeredRef = useRef(false);
   const liveHoldWasStopRef = useRef(false);
+  const backtestHoldTimerRef = useRef<number | null>(null);
+  const backtestHoldTriggeredRef = useRef(false);
+  const backtestHoldWasRunningRef = useRef(false);
   useEffect(() => () => {
     if (liveHoldTimerRef.current !== null) window.clearTimeout(liveHoldTimerRef.current);
     if (liveHoldProgressTimerRef.current !== null) window.clearInterval(liveHoldProgressTimerRef.current);
+    if (backtestHoldTimerRef.current !== null) window.clearTimeout(backtestHoldTimerRef.current);
   }, []);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
@@ -2262,6 +2267,32 @@ export default function App() {
     }
   };
 
+  const handleBacktestPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    backtestHoldTriggeredRef.current = false;
+    backtestHoldWasRunningRef.current = activeHeaderBacktests.length > 0;
+    if (!backtestHoldWasRunningRef.current) return;
+    event.preventDefault();
+    if (backtestHoldTimerRef.current !== null) window.clearTimeout(backtestHoldTimerRef.current);
+    backtestHoldTimerRef.current = window.setTimeout(() => {
+      backtestHoldTriggeredRef.current = true;
+      setBacktestDetailsOpen(true);
+    }, BACKTEST_HOLD_DURATION_MS);
+  };
+
+  const handleBacktestPointerUp = () => {
+    if (backtestHoldTimerRef.current !== null) window.clearTimeout(backtestHoldTimerRef.current);
+    backtestHoldTimerRef.current = null;
+    const action = backtestHoldReleaseAction(backtestHoldWasRunningRef.current, backtestHoldTriggeredRef.current);
+    if (action === "open") setBacktestDetailsOpen(true);
+    backtestHoldWasRunningRef.current = false;
+  };
+
+  const cancelBacktestPointerHold = () => {
+    if (backtestHoldTimerRef.current !== null) window.clearTimeout(backtestHoldTimerRef.current);
+    backtestHoldTimerRef.current = null;
+    backtestHoldWasRunningRef.current = false;
+  };
+
   const toggleBacktestFromHeader = async () => {
     if (!qoinUser) { requireAuthentication("Sign in before starting Backtest."); return; }
     setHeaderControlMessage("");
@@ -2413,9 +2444,18 @@ export default function App() {
               <span>Live</span><small style={{ fontSize: 10, opacity: .8 }}>{liveConnectedAccountCount}</small>
             </button>
             <button type="button" className="qoin-engine-control" aria-label="Backtest" aria-pressed={activeHeaderBacktests.length > 0}
-              title={activeHeaderBacktests.length ? "Tap to stop Backtest" : "Tap to start Backtest for the selected instrument"}
-              onClick={() => void toggleBacktestFromHeader()}
-              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "1px solid #2B3139", borderRadius: 8, background: "#181A20", color: backtestStatusColor, font: "inherit", fontSize: 12, fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap" }}>
+              title={activeHeaderBacktests.length ? "Tap to stop Backtest; hold to view simulated results" : "Tap to start Backtest for the selected instrument"}
+              onPointerDown={handleBacktestPointerDown} onPointerUp={handleBacktestPointerUp}
+              onPointerLeave={cancelBacktestPointerHold} onPointerCancel={cancelBacktestPointerHold}
+              onContextMenu={event => event.preventDefault()}
+              onClick={event => {
+                if (event.detail !== 0 && backtestHoldTriggeredRef.current) {
+                  backtestHoldTriggeredRef.current = false;
+                  return;
+                }
+                void toggleBacktestFromHeader();
+              }}
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "1px solid #2B3139", borderRadius: 8, background: "#181A20", color: backtestStatusColor, font: "inherit", fontSize: 12, fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap", touchAction: "pan-y" }}>
               <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: backtestStatusColor, display: "inline-block", flex: "0 0 auto" }} />
               <span>Backtest</span><small style={{ fontSize: 10, opacity: .8 }}>{backtestSessionCount}</small>
             </button>
@@ -2427,6 +2467,20 @@ export default function App() {
               <span>Scanner</span><small style={{ fontSize: 10, opacity: .8 }}>{scannerInstrumentCount}</small>
             </button>
             {headerControlMessage ? <span role="status" aria-live="polite" style={{ color: "#f59e0b", fontSize: 10, maxWidth: 190, whiteSpace: "normal" }}>{headerControlMessage}</span> : null}
+            {backtestDetailsOpen ? <div role="dialog" aria-modal="true" aria-label="Simulated Backtest progress" style={{ position: "fixed", zIndex: 3000, top: "12vh", right: 18, width: "min(620px, calc(100vw - 36px))", maxHeight: "76vh", overflowY: "auto", padding: 18, background: "#181A20", border: "1px solid #2B3139", borderRadius: 14, boxShadow: "0 18px 60px rgba(0,0,0,.6)", color: "#EAECEF" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <strong>SIMULATED · Autonomous Backtest</strong>
+                <button type="button" className="broker-select" onClick={() => setBacktestDetailsOpen(false)}>Close</button>
+              </div>
+              {activeHeaderBacktests[0] ? <>
+                <p style={{ fontSize: 12, color: "#9AA4B2" }}>Session {activeHeaderBacktests[0].session_id} · {activeHeaderBacktests[0].status}</p>
+                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, color: "#D1D5DB" }}>{JSON.stringify(activeHeaderBacktests[0], null, 2)}</pre>
+              </> : latestHeaderBacktest ? <>
+                <p style={{ fontSize: 12, color: "#9AA4B2" }}>Latest session · {latestHeaderBacktest.status}</p>
+                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, color: "#D1D5DB" }}>{JSON.stringify(latestHeaderBacktest, null, 2)}</pre>
+              </> : <p>No Backtest session is available.</p>}
+              <p style={{ fontSize: 11, color: "#9AA4B2" }}>Read-only: opening details never stops or changes the running session.</p>
+            </div> : null}
           </div>
           <label className="qoin-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
           <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="qoin-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="qoin-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
