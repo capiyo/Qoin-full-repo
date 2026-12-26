@@ -2005,7 +2005,15 @@ export default function App() {
         portfolioRiskSnapshotId: opportunity.portfolio_risk_snapshot_id,
       } satisfies Instrument;
     });
-    return validated.length ? validated : DEMO_ARCHIVE_INSTRUMENTS;
+    // The guest Archive is the public instrument catalogue, never a fabricated
+    // sample watchlist. Overlay validated opportunities when they are available.
+    const publicArchive = instruments
+      .filter((item) => !item.demo)
+      .map((item) => ({ ...item, archived: true }));
+    const merged = new Map<string, Instrument>();
+    publicArchive.forEach((item) => merged.set(item.engineVenue + ":" + item.engineSymbol.toUpperCase(), item));
+    validated.forEach((item) => merged.set(item.engineVenue + ":" + item.engineSymbol.toUpperCase(), item));
+    return Array.from(merged.values());
   }, [instruments, validatedOpportunities]);
   const filteredArchived = useMemo(() => instrumentSearch.trim() ? archived.filter(searchMatches) : archived, [archived, instrumentSearch]);
 
@@ -2047,7 +2055,19 @@ export default function App() {
   }
 
   return (
-    <div className={"qoin-shell " + (selected ? "qoin-mechanics-active" : "") + (isTauriDesktop ? " qoin-tauri-shell" : "")}>
+    <div
+      className={"qoin-shell " + (selected ? "qoin-mechanics-active" : "") + (isTauriDesktop ? " qoin-tauri-shell" : "")}
+      onClickCapture={(event) => {
+        if (qoinUser || event.defaultPrevented) return;
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const button = target.closest("button");
+        if (!button || button.disabled || button.closest(".auth-overlay")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        requireAuthentication("Sign in to continue with this Qoin action.");
+      }}
+    >
       {(isTauriDesktop || (typeof window !== "undefined" && window.matchMedia("(min-width: 651px)").matches) || (!selected && !accountPage)) && (
       <header className={"topbar " + (homeChromeVisible ? "home-chrome-visible" : "home-chrome-hidden")}>
         <div className="topbar-main-row">
@@ -2284,7 +2304,7 @@ export default function App() {
       </main> : <PaymentsPage key={paymentInitialMode} initialMode={paymentInitialMode} onBack={() => setAccountPage(null)} />) : <main className="qoin-home-lists" aria-label="Qoin Archive and News">
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
-              {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard backtesting={isBacktesting(item)} key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onOpenMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length){setHistoricalMechanicsFrames(frames);switchInstrumentMode(item,"backtest");}}} />; })}</div> : null}
+              {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard backtesting={isBacktesting(item)} key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} mode={cardModeBySymbol[item.symbol] || "live"} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} algorithmId={algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"} algorithmVersion={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.version || "edge-map-v1"} algorithmName={catalogue?.algorithms.find((algorithm) => algorithm.algorithm_id === (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline"))?.display_name || (algorithmBySymbol[item.engineSymbol] || "qoin-vector-baseline")} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onOpenMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length){setHistoricalMechanicsFrames(frames);switchInstrumentMode(item,"backtest");}}} />; })}</div> : <div className="empty-state" role="status"><strong>{registryLoading ? "Loading live instruments…" : "No live instruments are currently available."}</strong><p>{registryLoading ? "Qoin is retrieving the public market catalogue." : registryError || "The public instrument catalogue is temporarily unavailable. No sample instruments are shown."}</p></div>}
               {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
                 <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
                 {researchExperiments.map((item) => {
