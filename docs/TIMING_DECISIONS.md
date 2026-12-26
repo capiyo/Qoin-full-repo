@@ -785,3 +785,17 @@ The state-paced historical backtest supplies the same edge ID to `record_directi
 ### Binance Options scanner ingestion — implementation update
 
 The provider-owned EAPI adapter now normalizes native option catalogue entries, preserves strike and contract-unit decimal strings, parses signed trades and top-of-book levels, and rejects malformed/future/stale trade observations. The global scanner delegates provider-specific parsing to `providers/binance_options`. Incomplete contract terms cannot create or retain an active instrument child. These changes improve ingestion correctness; they do not change the adaptive engine's event-time cutoff or establish quote-to-Mechanics readiness. Canonical option records remain marked `quote_pipeline_pending` until the full quote pipeline is verified. Exact-head CI is pending.
+
+
+## 2026-12-26 instrument timing and scanner/Live boundary update
+
+The latest implementation adds `backend/rust-axum/src/instrument_pipeline.rs` with a versioned `TimingEvidence` contract and durable MongoDB engine-event outbox. Timing validation requires explicit entry windows, freshness/expiry, trigger and invalidation conditions, expected holding horizon, edge expiry, reassessment cadence, protective stop requirement and confidence/uncertainty evidence. No fixed one-hour horizon is introduced.
+
+The scanner/live authority boundary was corrected:
+- Scanner lease owner/claim filters no longer require `execution_enabled=true` or `execution_mode=live`.
+- Scanner Start persists discovery-only state with Live disabled.
+- The scanner worker's state-paced dispatch pass separately requires an active owner Live session and fails closed if the authorization read fails.
+- Live Start can activate an owner session while a discovery scanner is already running.
+- Live pause/stop state is persisted separately from scanner desired state, so disabling Live does not stop discovery.
+
+This is a source-level implementation record only. No local build, tests, formatting, lint, CI run, provider conformance or production order execution was performed for these commits. The durable outbox is not yet the exclusive engine-to-child-scanner transport; the existing scanner still joins shared signal snapshots. The complete timing producer, consumer, Archive push channel, adaptive outcome training and Live position exit-instruction integration remain open.
