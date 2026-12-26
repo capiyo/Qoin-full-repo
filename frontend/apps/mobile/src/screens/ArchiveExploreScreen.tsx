@@ -402,7 +402,7 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
     }
     const holdoutStart = endMs - holdout * 86_400_000;
     if (holdoutStart <= startMs) { setError("The hold-out period must leave an earlier in-sample period."); return; }
-    const request: Record<string, unknown> = { ...(session.request ?? {}), symbol, from_ms: startMs, to_ms: holdoutStart };
+    const request: Record<string, unknown> = { ...(session.request ?? {}), symbol, from_ms: startMs, to_ms: endMs };
     const feeThresholds = feeValues.split(",").map(value => Number(value.trim())).filter(value => Number.isFinite(value) && value >= 0 && value <= 500);
     if (kind === "fee-sweep" && (!feeThresholds.length || feeThresholds.length > 20)) { setError("Enter between 1 and 20 fee values from 0 to 500 basis points."); return; }
     setAnalysisBusy(true); setError("");
@@ -410,7 +410,7 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
       if (kind === "walk-forward") {
         const result = await startQoinBacktestWalkForward({
           run_id: runId, provider: providerId, request, session_id: session.session_id,
-          config: { from_ms: startMs, to_ms: holdoutStart, train_ms: train * 86_400_000, evaluate_ms: evaluate * 86_400_000, step_ms: step * 86_400_000, holdout_ms: holdout * 86_400_000, folds, carry_state: carryState },
+          config: { from_ms: startMs, to_ms: endMs, train_ms: train * 86_400_000, evaluate_ms: evaluate * 86_400_000, step_ms: step * 86_400_000, holdout_ms: holdout * 86_400_000, folds, carry_state: carryState },
         });
         setWalkForwardRunId(result.run_id);
         setWalkForwardStatus({ run_id: result.run_id, status: "queued" });
