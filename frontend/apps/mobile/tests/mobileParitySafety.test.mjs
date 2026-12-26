@@ -45,3 +45,18 @@ test("Android package identity matches the Firebase application identity", () =>
   const config = JSON.parse(readFileSync(resolve(root, "app.json"), "utf8"));
   assert.equal(config.expo.android.package, "com.tech.funzy");
 });
+
+test("backtest diagnostics and replay use existing owner-scoped API contracts", () => {
+  const source = read("src/screens/ArchiveExploreScreen.tsx");
+  assert.match(source, /getQoinBacktestRunSummary/);
+  assert.match(source, /getQoinBacktestEquity/);
+  assert.match(source, /getQoinBacktestTrades/);
+  assert.match(source, /getQoinBacktestDecisions/);
+  assert.match(source, /\.points/);
+  assert.match(source, /\.trades/);
+  assert.match(source, /\.decisions/);
+  assert.match(source, /startQoinBacktestWalkForward/);
+  assert.match(source, /runQoinBacktestFeeSweep/);
+  assert.match(source, /holdout_start_ms/);
+  assert.match(source, /live promotion/);
+});
