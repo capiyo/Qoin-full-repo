@@ -77,14 +77,16 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
     return {x:center.x+rx*radius/2.15*scale,y:center.y-ry*radius/2.15*scale,z:depth,scale};
   };
   const points=frame.vectors.map((v,index)=>project(index,v));
-  const pairMap=new Map<string,{from:string;to:string;weight:number;count:number}>();
-  for(const wire of frame.wires){
-    if(wire.from===wire.to)continue;
-    const [from,to]=[wire.from,wire.to].sort(),key=from+"\\u0000"+to,existing=pairMap.get(key);
-    if(existing){existing.weight+=wire.weight;existing.count+=1;}
-    else pairMap.set(key,{from,to,weight:wire.weight,count:1});
+  // Desktop Mechanics always renders a complete graph for the discovered
+  // variable set. Missing learned weights remain visibly weak, never fabricated.
+  const directedWeights=new Map(frame.wires.filter(wire=>wire.from!==wire.to).map(wire=>[wire.from+"\\u0000"+wire.to,wire.weight]));
+  const pairWires:Array<{from:string;to:string;weight:number}>=[];
+  for(let from=0;from<frame.vectors.length;from++)for(let to=from+1;to<frame.vectors.length;to++){
+    const a=frame.vectors[from].name,b=frame.vectors[to].name;
+    const forward=directedWeights.get(a+"\\u0000"+b),reverse=directedWeights.get(b+"\\u0000"+a);
+    const weight=forward!=null&&reverse!=null?(forward+reverse)/2:forward??reverse??0;
+    pairWires.push({from:a,to:b,weight});
   }
-  const pairWires=[...pairMap.values()].map(wire=>({...wire,weight:wire.weight/wire.count}));
   const vectorIndices=new Map<string,number>(frame.vectors.map((vector,index)=>[vector.name,index] as const));
   const ordered=frame.vectors.map((vector,index)=>({vector,index,point:points[index]})).sort((a,b)=>a.point.z-b.point.z);
   const hitPoint=(point:{x:number;y:number})=>({left:(point.x/10)+"%" as DimensionValue,top:(point.y/7)+"%" as DimensionValue});
