@@ -897,17 +897,6 @@ async fn load_scanner_learning_window(
     },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build()))
         .await.map_err(|error|format!("persisted Scanner learning-window lookup failed: {error}"))?;
     let Some(selected)=selected else { return Ok(None); };
-    let decision_ts_ms=candidate.get_i64("event_ts_ms").unwrap_or_default();
-    let decision_event_id=candidate.get_str("event_id").unwrap_or_default();
-    let evidence_observations=candidate.get_i64("weight_observations").unwrap_or_default();
-    let evidence_quality=bson_number(candidate,"data_quality").unwrap_or(f64::NAN);
-    if selected.get_i64("evidence_cutoff_exclusive_ms").ok()!=Some(decision_ts_ms)
-        || selected.get_str("selection_event_id").ok()!=Some(decision_event_id)
-        || selected.get_i64("evidence_observations").ok()!=Some(evidence_observations)
-        || bson_number(&selected,"evidence_data_quality").is_none_or(|value|
-            !value.is_finite() || (value-evidence_quality).abs()>1e-9) {
-        return Err("persisted Scanner learning window is not tied to this exact decision snapshot".to_owned());
-    }
     let minutes=selected.get_i64("learning_window_minutes")
         .or_else(|_|selected.get_i32("learning_window_minutes").map(i64::from))
         .map_err(|_|"persisted Scanner learning window is missing".to_owned())?;
@@ -923,8 +912,16 @@ async fn load_scanner_learning_window(
         .or_else(|_| candidate.get_i32("event_ts_ms").map(i64::from)).unwrap_or_default();
     let selected_event_id = selected.get_str("selection_event_id").unwrap_or_default();
     let candidate_event_id = candidate.get_str("event_id").unwrap_or_default();
+    let candidate_observations=candidate.get_i64("weight_observations")
+        .or_else(|_|candidate.get_i32("weight_observations").map(i64::from)).unwrap_or_default();
+    let selected_observations=selected.get_i64("evidence_observations").unwrap_or_default();
+    let candidate_quality=bson_number(candidate,"data_quality").unwrap_or(f64::NAN);
+    let selected_quality=bson_number(&selected,"evidence_data_quality").unwrap_or(f64::NAN);
     if evidence_cutoff <= 0 || evidence_cutoff != candidate_cutoff
-        || selected_event_id.is_empty() || selected_event_id != candidate_event_id {
+        || selected_event_id.is_empty() || selected_event_id != candidate_event_id
+        || selected_observations!=candidate_observations
+        || !candidate_quality.is_finite() || !selected_quality.is_finite()
+        || (selected_quality-candidate_quality).abs()>1e-9 {
         return Err("persisted Scanner learning window is not bound to this decision's prior-data cutoff".to_owned());
     }
     Ok(Some(minutes))
