@@ -2439,6 +2439,37 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                 tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
                                     account_id=%account_id, "scanner provider market evidence persistence failed");
                             }
+
+                            // Store a causal per-edge outcome sample only when this exact
+                            // owner/provider/account supplied complete spread, commission and
+                            // authoritative fill-slippage evidence. Missing costs never become zero.
+                            if let Some(learning_window_minutes) = scanner_edge_learning_window_minutes(&candidate) {
+                                if cost_inputs_verified {
+                                    let spread_cost = spread_bps.to_string().parse::<f64>().unwrap_or(f64::NAN);
+                                    let sample_result = persist_scanner_edge_trade_sample(
+                                        &state,&owner_uid,&broker_id,&candidate,learning_window_minutes,
+                                        spread_cost,commission_cost_bps,slippage_cost_bps,
+                                        commission_observed_at_ms,
+                                        historical_slippage.as_ref().map(|value|value.evidence_ids.as_slice()).unwrap_or(&[]),
+                                        &account_id,
+                                    ).await;
+                                    if let Err(error)=sample_result {
+                                        tracing::debug!(error=%error,owner_uid=%owner_uid,provider=%broker_id,
+                                            instrument=%native_symbol,"Scanner edge outcome sample remains pending");
+                                    }
+                                }
+                                if let Some((edge_id,generation,_))=scanner_edge_identity(&candidate) {
+                                    if let Err(error)=refresh_scanner_edge_outcome_validation(
+                                        &state,&owner_uid,&broker_id,&canonical_instrument_id,
+                                        candidate.get_str("venue_id").unwrap_or_default(),&native_symbol,
+                                        &edge_id,generation,learning_window_minutes,
+                                        chrono::Utc::now().timestamp_millis(),
+                                    ).await {
+                                        tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%broker_id,
+                                            instrument=%native_symbol,"Scanner edge outcome validation refresh failed");
+                                    }
+                                }
+                            }
                         }
                     }
 
