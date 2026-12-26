@@ -164,8 +164,8 @@ pub(crate) async fn start(
     let preferences: mongodb::Collection<Document> = state.database.collection("trading_preferences");
     let saved = preferences.find_one(doc! { "owner_uid": &uid }, None).await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::CONFLICT)?;
-    if !saved.get_bool("scanner_enabled").unwrap_or(false)
-        || saved.get_array("phase_durations_minutes").map(|values| values.is_empty()).unwrap_or(true) {
+    if saved.get_array("selected_broker_ids").map(|values| values.is_empty()).unwrap_or(true)
+        || saved.get_array("selected_instruments").map(|values| values.is_empty()).unwrap_or(true) {
         return Err(StatusCode::CONFLICT);
     }
     let saved_brokers = saved.get_array("selected_broker_ids").map_err(|_| StatusCode::CONFLICT)?
@@ -254,7 +254,11 @@ pub(crate) async fn start(
         return Err(StatusCode::CONFLICT);
     }
 
-    let phase_durations = saved.get_array("phase_durations_minutes").map_err(|_| StatusCode::CONFLICT)?.clone();
+    let phase_durations = saved.get_array("phase_durations_minutes")
+        .ok()
+        .filter(|values| !values.is_empty())
+        .cloned()
+        .unwrap_or_else(|| vec![mongodb::bson::Bson::Int64(60)]);
     let phase_count = phase_durations.len() as i64;
     let total_duration_minutes = phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>();
     let result = controls.find_one_and_update(
