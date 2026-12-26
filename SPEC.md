@@ -33,6 +33,17 @@
 - Live consumes only fresh, eligible Scanner signals and revalidates account, risk, price, expiry and provider capability before dispatch.
 - Backtest code and types must have no path to the Live dispatcher.
 
+### Scanner edge outcome qualification contract
+
+- Persist immutable samples under owner, provider, canonical instrument, edge ID, generation, learning-window duration and decision-event identity.
+- Sample only an actual canonical entry trade contemporaneous with the causal decision; reject missing identity, invalid prices, stale evidence, and incomplete verified cost inputs.
+- Do not label before the selected forward learning horizon. The exit label must come from a later canonical trade at/after the due boundary and within the bounded forward gap.
+- Compute directional gross return using entry notional as the denominator for both long and short outcomes, then deduct verified spread, round-trip commission and authoritative fill-slippage costs.
+- Persist completed labels idempotently. Calculate net expectancy with a conservative lower confidence bound over a bounded completed sample set.
+- Qualification requires at least 30 completed out-of-sample simulated trades and at least three consecutive passing checks with positive after-cost lower-bound expectancy. Configuration may raise, never lower, these floors. A new failed check resets the streak; reprocessing the same latest sample does not advance it.
+- Qualification state is owner/provider/instrument/edge/generation/window scoped and is the only evidence allowed to promote an adaptive edge into the Scanner watchlist.
+- The Scanner watchlist has at most five active instruments. Overflow candidates remain queued and are revalidated against current edge identity, lifecycle, freshness, expiry and current qualification before promotion. Edge loss removes new-entry eligibility while leaving existing-position management to Live.
+
 ## Step 4 — Automatic autonomous Backtest universe
 
 - Starting a Backtest automatically discovers the provider's eligible historical instruments from its canonical broker catalogue.
