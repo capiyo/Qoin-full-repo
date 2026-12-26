@@ -14,6 +14,7 @@ Neither workflow is a live-trading or scanner action.
 - `POST /api/v1/backtest/autonomous` — create and discover a parent job.
 - `GET /api/v1/backtest/autonomous` — list the authenticated owner's recent parent jobs.
 - `GET /api/v1/backtest/autonomous/:job_id` — read the parent and child records.
+- `GET /api/v1/backtest/autonomous/:job_id/children/:child_id` — read one owner-scoped child result.
 - `DELETE /api/v1/backtest/autonomous/:job_id` — persist a cancellation request.
 
 All reads and mutations are owner-scoped. The active-parent partial unique index prevents multiple active autonomous jobs for one owner.
