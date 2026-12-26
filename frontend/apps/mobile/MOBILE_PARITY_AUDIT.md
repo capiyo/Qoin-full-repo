@@ -1,6 +1,6 @@
 # Qoin Mobile Parity Audit
 
-Baseline: `master` at `d4a04d079f568a114c7e746e22a73fb46728cde7`
+Baseline: `master` at `74eecf4bbeda7eae67d5ff391ddb07ea262c9ea2` at `d4a04d079f568a114c7e746e22a73fb46728cde7`
 Scope: React Native Android compared with the React web application and its shared product workflows.
 Rule: desktop/web source is the behavior reference; native screens must use React Native-compatible UI and preserve backend contracts. Desktop files must not be changed for mobile-only parity work.
 
@@ -77,7 +77,7 @@ Rule: desktop/web source is the behavior reference; native screens must use Reac
 4. Complete the instrument-scoped Backtest workflow and native results/diagnostics.
 5. Complete Scanner and Market Coverage.
 6. Complete Broker linking/account-purpose/readiness parity.
-7. Complete Live trading surfaces while preserving server-side safety controls.
+7. Complete native broker order-entry, quote/readiness preflight, order/position management and reconciliation parity while preserving server-side safety controls.
 8. Complete charts, portfolio, wallet, profile, notifications and social interactions.
 9. Run mobile typecheck, tests, Android build, install and emulator regression checks.
 
