@@ -9820,6 +9820,7 @@ pub(crate) async fn start_scanner(
         "live_scanner_enabled":true,
         "live_trading_enabled":false,
         "live_session_state":"inactive",
+        "live_session_state":"inactive",
         "selected_broker_ids":selected_brokers,
         "selected_instruments":&selected_instruments,
         "phase_durations_minutes":&phase_durations,
@@ -9850,12 +9851,12 @@ pub(crate) async fn start_scanner(
         // owner index during the conditional upsert. Confirm durable running
         // state before treating that race as idempotent.
         match controls.find_one(doc!{"owner_uid":&owner_uid,"desired_state":"running"}, None).await {
-            Ok(Some(_)) => {
+            Ok(Some(existing)) => {
                 return (StatusCode::ACCEPTED, Json(serde_json::json!({
                     "desired_state":"running",
                     "status":"already_running",
-                    "execution_enabled":false,
-                    "execution_mode":"disabled",
+                    "execution_enabled":existing.get_bool("execution_enabled").unwrap_or(false),
+                    "execution_mode":existing.get_str("execution_mode").unwrap_or("disabled"),
                     "message":"Scanner discovery is already requested or running; Live authorization remains separate."
                 })));
             }
