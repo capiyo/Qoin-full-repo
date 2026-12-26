@@ -1337,6 +1337,7 @@ fn decision_from_boundary(
                 }
             }
             let edge_eligible = next_edge.execution_eligible(event.ts_ms);
+            let replay_warmup_complete = decision.warmup_complete && learning_window_complete;
             if let Some(slot) = edge_lifecycle {
                 *slot = next_edge.clone();
             }
@@ -1389,11 +1390,11 @@ fn decision_from_boundary(
                 .map_err(|error| format!("adaptive decision serialization failed: {error}"))?;
             decision_value["edge_lifecycle"] = serde_json::to_value(&next_edge)
                 .map_err(|error| format!("edge lifecycle serialization failed: {error}"))?;
-            decision_value["edge_execution_eligible"] = serde_json::Value::Bool(edge_eligible && learning_window_complete);
+            decision_value["edge_execution_eligible"] = serde_json::Value::Bool(edge_eligible && replay_warmup_complete);
             decision_value["learning_window_minutes"] = serde_json::json!(learning_window_minutes);
             decision_value["learning_window_observations"] = serde_json::json!(prior_observations);
             decision_value["learning_window_data_quality"] = serde_json::json!(prior_quality);
-            decision_value["warmup_complete"] = serde_json::Value::Bool(learning_window_complete);
+            decision_value["warmup_complete"] = serde_json::Value::Bool(replay_warmup_complete);
             if !learning_window_complete {
                 decision_value["action"] = serde_json::Value::String("neutral".into());
                 decision_value["reason"] = serde_json::Value::String(
@@ -3227,7 +3228,19 @@ mod tests {
         }));
         assert_eq!(
             result.decisions[0].adaptive_mechanics.as_ref().unwrap()["reason"],
-            "edge lifecycle has not independently established decision eligibility"
+            "learning-only warm-up interval has not completed"
+        );
+        assert_eq!(
+            result.decisions[0].adaptive_mechanics.as_ref().unwrap()["learning_window_minutes"],
+            60
+        );
+        assert_eq!(
+            result.decisions[0].adaptive_mechanics.as_ref().unwrap()["warmup_complete"],
+            false
+        );
+        assert_eq!(
+            result.decisions[25].adaptive_mechanics.as_ref().unwrap()["warmup_complete"],
+            true
         );
         assert_eq!(
             result.decisions[0].adaptive_mechanics.as_ref().unwrap()["edge_lifecycle"]
