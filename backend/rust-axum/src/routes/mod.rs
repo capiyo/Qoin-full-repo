@@ -2116,6 +2116,9 @@ pub(crate) async fn run(){
     ).expect("Binance USD-M registry adapter must initialize");
     broker_registry.register(Arc::new(binance_usdm_adapter))
         .expect("Binance USD-M adapter registration must be unique");
+    // COIN-M is registered as a verified read-only market-data adapter for historical research; live order methods fail closed.
+    broker_registry.register(Arc::new(crate::providers::binance_coinm::broker_adapter::BinanceCoinMBrokerAdapter::new()))
+        .expect("Binance COIN-M adapter registration must be unique");
     let exness_adapter = crate::providers::exness::broker_adapter::ExnessBrokerAdapter::new(db.clone());
     broker_registry.register(Arc::new(exness_adapter))
         .expect("Exness adapter registration must be unique");
