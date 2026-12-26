@@ -1818,9 +1818,20 @@ pub(crate) async fn run(){
     market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":-1}).build(),None).await.expect("latest instrument market vector query index");
     let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
     let scanner_controls:Collection<Document>=db.collection("scanner_controls");
+    let live_controls:Collection<Document>=db.collection("live_controls");
     let purpose_account_selections:Collection<Document>=db.collection("broker_account_purpose_selections");
     purpose_account_selections.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"purpose":1}).options(IndexOptions::builder().unique(true).name("uq_owner_account_selection_purpose".to_string()).build()).build(),None).await.expect("one independent account selection per owner and purpose");
     scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one persistent scanner control per user");
+    live_controls.create_index(
+        mongodb::IndexModel::builder().keys(doc!{"owner_uid":1})
+            .options(IndexOptions::builder().unique(true).name("uq_live_control_owner".to_owned()).build())
+            .build(),
+        None,
+    ).await.expect("one persistent Live control per user");
+    live_controls.create_index(
+        mongodb::IndexModel::builder().keys(doc!{"desired_state":1,"execution_enabled":1,"lease_expires_at_ms":1}).build(),
+        None,
+    ).await.expect("Live session lease acquisition index");
     let market_provider_worker_leases:Collection<Document>=db.collection("market_provider_worker_leases");
     market_provider_worker_leases.create_index(
         mongodb::IndexModel::builder()
