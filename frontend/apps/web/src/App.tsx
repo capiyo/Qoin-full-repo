@@ -1470,6 +1470,54 @@ export default function App() {
     return () => { active = false; window.clearInterval(poll); };
   }, [qoinUser?.uid]);
   useEffect(() => {
+    if (!qoinUser) {
+      setLiveSessions([]);
+      setHeaderBacktestSessions([]);
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      const [liveResult, backtestResult] = await Promise.allSettled([
+        getQoinTradingSessions(),
+        getQoinBacktestSessions(),
+      ]);
+      if (!active) return;
+      if (liveResult.status === "fulfilled") setLiveSessions(liveResult.value.items || []);
+      if (backtestResult.status === "fulfilled") setHeaderBacktestSessions(backtestResult.value.items || []);
+    };
+    void refresh();
+    const poll = window.setInterval(() => { void refresh(); }, 5_000);
+    return () => { active = false; window.clearInterval(poll); };
+  }, [qoinUser?.uid]);
+  const liveSession = liveSessions[0] ?? null;
+  const liveIsActive = liveSession?.desired_state === "running"
+    && liveSession?.status !== "error" && liveSession?.status !== "failed";
+  const liveStatusColor = liveSession?.status === "error" || liveSession?.last_error
+    ? "#ef4444"
+    : ["starting", "stopping", "pausing"].includes(liveSession?.status || "")
+      ? "#f59e0b"
+      : liveIsActive && liveSession?.status === "running" ? "#22c55e" : "#737b86";
+  const activeHeaderBacktests = headerBacktestSessions.filter(session =>
+    ["queued", "running", "recovering"].includes(session.status));
+  const latestHeaderBacktest = headerBacktestSessions[0] ?? null;
+  const backtestStatusColor = activeHeaderBacktests.some(session => session.status === "running")
+    ? "#3b82f6"
+    : activeHeaderBacktests.length ? "#f59e0b"
+      : latestHeaderBacktest?.status === "failed" ? "#ef4444" : "#737b86";
+  const scannerStatusColor = scannerSnapshot?.status === "stale" || scannerSnapshot?.status === "error"
+    ? "#ef4444"
+    : ["requested", "stop_requested"].includes(scannerSnapshot?.status || "")
+      ? "#f59e0b"
+      : scannerSnapshot?.desired_state === "running"
+        && ["scanning", "running"].includes(scannerSnapshot?.status || "") ? "#22c55e" : "#737b86";
+  const liveConnectedAccountCount = headerBrokerAccounts.filter(account =>
+    purposeSelections.live_trading.includes(account.broker_id + ":" + account.account_id)
+      && account.status === "active" && account.account_verified === true
+      && account.provider_account_healthy === true && account.trading_enabled === true
+  ).length;
+  const scannerInstrumentCount = scannerSnapshot?.instruments_observed ?? 0;
+  const backtestSessionCount = activeHeaderBacktests.length;
+  useEffect(() => {
     setValidatedOpportunities([]);
     if (!qoinUser) return;
     let active = true;
