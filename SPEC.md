@@ -63,6 +63,7 @@
 - Persist each symbol's compact result, provider run identity, learner snapshot, status and schema/version identity under a unique owner/session/checkpoint/symbol key.
 - Verify the durable write before advancing the lease-guarded symbol cursor.
 - On recovery, validate each completed record and skip only fully persisted symbols. Resume at the first unfinished symbol.
+- A reusable symbol record must match owner, session, period/checkpoint, provider, symbol and a non-empty worker fencing token. Evaluated records must pass the full simulated-only result validator and match the persisted provider run ID. Failed records must carry a non-empty terminal reason. Unknown/pending statuses are corruption and must fail closed, never be silently treated as terminal failures.
 - Retry transient provider/transport failures without recording a terminal symbol failure. Persist non-retryable symbol failures so they do not block later instruments.
 - Aggregate results in the original selected-symbol order only after every symbol is terminal; advance the enclosing checkpoint atomically.
 
