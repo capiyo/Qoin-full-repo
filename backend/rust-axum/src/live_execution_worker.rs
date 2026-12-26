@@ -5,6 +5,10 @@ use std::collections::HashSet;
 const LIVE_LEASE_MS: i64 = 30_000;
 const LIVE_POLL_MS: u64 = 5_000;
 
+fn broker_gate_passes(selected_accounts: usize, healthy_accounts: usize) -> bool {
+    selected_accounts > 0 && selected_accounts == healthy_accounts
+}
+
 fn live_control_filter(owner_uid: &str, generation: i64, worker_id: &str, now_ms: i64) -> Document {
     doc! {
         "owner_uid": owner_uid,
@@ -173,7 +177,7 @@ async fn run_live_owner(
                 Vec::new()
             }
         };
-        if accounts.len() != selected_accounts.len() {
+        if !broker_gate_passes(selected_accounts.len(), accounts.len()) {
             tracing::error!(owner_uid=%owner_uid, selected=selected_accounts.len(), healthy=accounts.len(),
                 "Live stopped because a selected broker account disconnected or became unhealthy");
             let _ = stop_live_for_broker_disconnect(&controls, &owner_uid, generation, now_ms).await;
@@ -226,8 +230,17 @@ async fn run_live_owner(
 
 #[cfg(test)]
 mod tests {
-    use super::{live_claim_filter, live_control_filter};
+    use super::{broker_gate_passes, live_claim_filter, live_control_filter};
     use mongodb::bson::doc;
+
+    #[test]
+    fn live_broker_gate_fails_closed_when_any_selected_account_disconnects() {
+        assert!(!broker_gate_passes(0, 0));
+        assert!(broker_gate_passes(1, 1));
+        assert!(broker_gate_passes(3, 3));
+        assert!(!broker_gate_passes(2, 1));
+        assert!(!broker_gate_passes(1, 0));
+    }
 
     #[test]
     fn live_claim_requires_explicit_armed_live_state() {
