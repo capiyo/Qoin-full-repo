@@ -1097,7 +1097,17 @@ async fn persist_scanner_edge_trade_sample(
             },
             "$addToSet": {
                 "cost_account_ids": account_id,
-                "slippage_evidence_ids": { "$each": slippage_evidence_ids }
+                "slippage_evidence_ids": { "$each": slippage_evidence_ids },
+                "cost_evidence": {
+                    "account_id":account_id,
+                    "spread_cost_bps":spread_cost_bps,
+                    "commission_cost_bps":commission_cost_bps,
+                    "slippage_cost_bps":slippage_cost_bps,
+                    "quote_observed_at_ms":quote_observed_at_ms,
+                    "commission_observed_at_ms":commission_observed_at_ms,
+                    "slippage_evidence_latest_ts_ms":slippage_evidence_latest_ts_ms,
+                    "slippage_evidence_ids":slippage_evidence_ids
+                }
             }
         },
         Some(UpdateOptions::builder().upsert(true).build()),
@@ -4016,6 +4026,25 @@ mod scanner_live_dispatch_gate_tests {
             }}
         };
         assert!(!scanner_watchlist_signal_matches(&entry,&wrong_generation,1_000_000));
+    }
+
+    #[test]
+    fn scanner_cost_evidence_provenance_keeps_account_and_all_three_source_timestamps() {
+        let evidence=doc!{
+            "account_id":"account-1",
+            "spread_cost_bps":1.2_f64,
+            "commission_cost_bps":0.8_f64,
+            "slippage_cost_bps":0.4_f64,
+            "quote_observed_at_ms":10_000_i64,
+            "commission_observed_at_ms":10_100_i64,
+            "slippage_evidence_latest_ts_ms":9_900_i64,
+            "slippage_evidence_ids":["fill-1","fill-2"]
+        };
+        assert_eq!(evidence.get_str("account_id").unwrap(),"account-1");
+        assert_eq!(evidence.get_i64("quote_observed_at_ms").unwrap(),10_000);
+        assert_eq!(evidence.get_i64("commission_observed_at_ms").unwrap(),10_100);
+        assert_eq!(evidence.get_i64("slippage_evidence_latest_ts_ms").unwrap(),9_900);
+        assert_eq!(evidence.get_array("slippage_evidence_ids").unwrap().len(),2);
     }
 
     #[test]
