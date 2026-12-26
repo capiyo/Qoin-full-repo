@@ -59,3 +59,10 @@ GitHub Actions runs `51946189487`, `51946249850`, and `51946256441` were observe
 - Login, OAuth and account workflows require configured provider services for end-to-end device verification.
 
 Do not mark any feature DONE until the checklist evidence matrix is updated with passing typecheck/tests, successful APK install/launch, 320dp and 360dp screenshots, and mobile-web comparison. Do not execute real orders or payments.
+
+
+## 2026-12-26 continued branch work (UNTESTED)
+
+Current branch head at this update: 2b02a1367cf0153aa39360f1d42c29ebddd00605 (HANDOFF refresh). Master remains at 3df7ad9c754901c807ac81854af33d76a6230a1d.
+
+Additional implementation: native persisted backtest summary/paged replay/walk-forward/fee sweep; scanner global and per-instrument coverage/health; broker catalogue fallback removal and Settings link; portfolio_reporting account scoping; backend-confirmed notification read state; inert native order ticket across Mechanics and legacy Dashboard; duplicate disabled prop and unused import cleanup. Static safety tests extended. No successful CI or emulator evidence; latest run 51947385305 remains queued. See root HANDOFF.md for exact next item. Do not mark any checklist item DONE.
