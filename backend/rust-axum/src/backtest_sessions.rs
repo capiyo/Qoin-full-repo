@@ -805,6 +805,7 @@ async fn persist_phase_weight_snapshot_once(
         || stored.get_str("owner_uid").ok() != Some(owner_uid)
         || stored.get_str("session_id").ok() != Some(session_id)
         || stored.get_i64("phase_index").ok() != Some(phase_index)
+        || stored.get_str("instrument").ok() != Some(instrument)
         || stored.get_str("run_id").ok() != Some(run_id)
     {
         return Err(format!("phase {phase_index} conflicts with an earlier persisted learner snapshot"));
