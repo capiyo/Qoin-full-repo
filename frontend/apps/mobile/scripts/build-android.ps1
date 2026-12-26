@@ -88,6 +88,13 @@ try {
     Write-Host "Temporary files: $TempHome"
     Write-Host "pnpm store/cache: $PnpmStore / $PnpmCache"
 
+    foreach ($Path in @($RepoRoot, $MobileDir, $KeystorePath, $PasswordCache)) {
+        if (-not (Test-Path $Path)) { Stop-Build "Required path not found: $Path" }
+    }
+    foreach ($Command in @("node", "pnpm", "java")) {
+        if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) { Stop-Build "Required command '$Command' is not in PATH." }
+    }
+
     # SDK Manager is explicitly rooted at D:. Install the Expo SDK 51 / RN 0.74
     # Android toolchain here so missing platform packages never fall back to C:.
     Write-Host "--- Accept Android SDK licenses and install required SDK packages on D: ---" -ForegroundColor Cyan
@@ -95,13 +102,6 @@ try {
     if ($LASTEXITCODE -ne 0) { Stop-Build "Android SDK license acceptance failed." }
     & $SdkManager "--sdk_root=$SdkRoot" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
     if ($LASTEXITCODE -ne 0) { Stop-Build "Android SDK package installation failed. SDK Manager was directed to $SdkRoot on D:." }
-
-    foreach ($Path in @($RepoRoot, $MobileDir, $KeystorePath, $PasswordCache)) {
-        if (-not (Test-Path $Path)) { Stop-Build "Required path not found: $Path" }
-    }
-    foreach ($Command in @("node", "pnpm", "java")) {
-        if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) { Stop-Build "Required command '$Command' is not in PATH." }
-    }
 
     $Config = Get-Content (Join-Path $MobileDir "app.json") -Raw | ConvertFrom-Json
     $PackageId = [string]$Config.expo.android.package
