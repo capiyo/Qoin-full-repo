@@ -202,7 +202,7 @@ Web references: `BacktestDiagnosticsPanel.tsx`, `BacktestWalkForwardControls.tsx
 | BT-13 | Empty/error/partial results | Missing provider/data or failed job is explicit | UNTESTED |
 | BT-14 | Live/backtest isolation | Tests and backtests cannot submit real or paper broker orders | UNTESTED |
 
-Native currently calls `runQoinStatePacedBacktest`. The richer web job/session API and cancellation/history/diagnostic contracts must be mapped before implementation; do not infer missing endpoints or simulate their responses.
+Native now calls the existing provider-backed session APIs (`startQoinBacktestSession`, `getQoinBacktestSession`, `cancelQoinBacktestSession`) rather than the retired generic replay route. The panel additionally calls owner-scoped persisted run summary, equity, trade and decision pagination APIs, plus the existing walk-forward and fee-sweep APIs. The backend response keys are `points`, `trades` and `decisions` (not a generic `items` array). Implementation exists but remains UNTESTED until typecheck, tests, APK and emulator evidence pass.
 
 ## 5.7 Live session (mock/demo only in this parity branch)
 
@@ -283,3 +283,16 @@ Native wallet source currently imports `depositQoinWallet` and `withdrawQoinWall
 - **Device-dependent auth:** Google OAuth and email delivery require configured Firebase/OAuth and email-provider credentials; CI must not print credentials. Tests may use deterministic auth mocks only.
 - **Baseline commit:** branch was created from `master` at `3df7ad9c754901c807ac81854af33d76a6230a1d`. The prior audit/auth/navigation work was inherited and is not reimplemented here.
 
+
+
+### BT-10 to BT-12 implementation note (UNTESTED)
+
+The native panel now:
+- Reads `/api/v1/backtest/runs/{run_id}/summary` and renders stored execution diagnostics from `aggregate_metrics.diagnostics`.
+- Loads owner-scoped paged equity, trades and decisions from the existing core API functions. It consumes the backend's actual response keys (`points`, `trades`, `decisions`) and cursor fields.
+- Provides explicit load-more controls for each replay stream.
+- Adds chronological train/evaluate/step/holdout/fold/carry-state controls and starts/polls the existing walk-forward job API.
+- Adds in-sample fee sensitivity values and starts/polls the existing parameter-sweep API, retaining the separate hold-out start boundary.
+- Does not add a new backend route or claim live-promotion authorization.
+
+Code/test commits: `4c468723`, `94c9c41a`, `cb6dabfb`. Static tests were extended for the existing replay and analysis API wiring. All BT items remain UNTESTED pending actual CI and device evidence; Mechanics handoff from a selected replay decision and richer chart/diagnostic visual parity remain open.
