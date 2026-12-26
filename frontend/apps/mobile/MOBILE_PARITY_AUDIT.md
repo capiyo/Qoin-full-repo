@@ -301,3 +301,9 @@ Code/test commits: `4c468723`, `94c9c41a`, `cb6dabfb`. Static tests were extende
 ### Scanner implementation note (UNTESTED)
 
 Dedicated scanner start/stop endpoints are wired. A 500ms long-press opens scanner telemetry, the already-implemented global coverage panel (manager/child counts, queue, fresh coverage, stale/failure/lease totals), and per-validated-opportunity coverage/provider freshness details. Provider rate-limit/circuit-breaker specifics are not present in the returned core types and are not fabricated. No scanner order controls were added. See commits `09052b09` and `7e2ef9f0`.
+
+### Account and notification implementation note (UNTESTED)
+
+- Positions now query only exact broker accounts explicitly assigned to the `portfolio_reporting` purpose; linked accounts are not silently aggregated into the portfolio view. If no purpose selection exists, the screen reports no selected accounts rather than reading all active accounts. Commit `cdb49ba4`.
+- Mark-all-read now waits for the owner-scoped backend mutation to succeed before changing local notification state and displays a failure alert instead of silently claiming success. Commit `7d1e9b01`.
+- Extended profile/avatar editing still has no established core API contract; the UI remains limited to authenticated identity and account controls. No synthetic profile details are supplied.
