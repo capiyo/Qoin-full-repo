@@ -801,10 +801,14 @@ async fn reconcile_scanner_watchlist_edges(
         let window=entry.get_i64("learning_window_minutes").unwrap_or_default();
         let validation_id=entry.get_str("validation_id").unwrap_or_default();
         let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
-            .find_one(doc!{"_id":validation_id,"status":"qualified","out_of_sample":true,
+            .find_one(doc!{
+                "_id":validation_id,"owner_uid":owner_uid,"provider":provider,
+                "instrument_id":instrument_id,"edge_id":edge_id,"generation":generation,
+                "learning_window_minutes":window,"status":"qualified","out_of_sample":true,
                 "costs_included":true,"simulated_trade_count":{"$gte":minimum_trades as i64},
                 "consecutive_passing_checks":{"$gte":minimum_passes as i64},
-                "net_expectancy_after_costs_bps":{"$gt":0.0}},None).await
+                "net_expectancy_after_costs_bps":{"$gt":0.0}
+            },None).await
             .map_err(|error|format!("active edge qualification recheck failed: {error}"))?;
         let latest=state.database.collection::<Document>("market_signal_history")
             .find_one(doc!{"instrument_id":instrument_id,"venue_id":venue,
@@ -830,8 +834,9 @@ async fn reconcile_scanner_watchlist_edges(
                     "removal_reason":reason,"updated_at_ms":now_ms}},None).await
                 .map_err(|error|format!("active watchlist edge removal failed: {error}"))?;
             write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"active","removed",reason,now_ms).await?;
+        } else {
+            retained_slots+=1;
         }
-        retained_slots+=1;
         let _=(provider,window);
     }
     promote_scanner_watchlist_queue(state,owner_uid,now_ms).await
@@ -3690,6 +3695,17 @@ mod scanner_live_dispatch_gate_tests {
         assert_eq!(scanner_watchlist_slot_status("queued",true,4),"active");
         assert_eq!(scanner_watchlist_slot_status("new",false,5),"queued");
         assert_eq!(scanner_watchlist_slot_status("removed",false,5),"queued");
+    }
+
+    #[test]
+    fn scanner_edge_outcome_ingestion_is_idempotent_and_passes_reset_after_a_failed_check() {
+        let first=scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",1,15,"event-1");
+        let duplicate=scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",1,15,"event-1");
+        assert_eq!(first,duplicate);
+        assert_eq!(next_scanner_edge_consecutive_passes(0,true,true,true),1);
+        assert_eq!(next_scanner_edge_consecutive_passes(1,true,true,true),2);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,false),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,true),2);
     }
 
     #[test]
