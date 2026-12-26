@@ -9837,7 +9837,7 @@ pub(crate) async fn start_scanner(
     // Live session flag remains inactive until the user explicitly starts Live.
     let mut selected_live_brokers: Vec<String> = Vec::new();
     let mut selected_live_account_ids: Vec<String> = Vec::new();
-    if let Some(live_selection)=match purpose_selections.find_one(
+    let live_selection = match purpose_selections.find_one(
         doc!{"owner_uid":&owner_uid,"purpose":"live_trading","configured":true},None
     ).await {
         Ok(value)=>value,
@@ -9845,7 +9845,8 @@ pub(crate) async fn start_scanner(
             tracing::error!(error=%error,owner_uid=%owner_uid,"optional Live account selection lookup failed");
             return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Live account selection could not be loaded"})));
         }
-    } {
+    };
+    if let Some(live_selection)=live_selection {
         let pairs=live_selection.get_array("accounts").cloned().unwrap_or_default();
         if pairs.len()>50 {
             return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"Live account selection exceeds the 50-account limit."})));
