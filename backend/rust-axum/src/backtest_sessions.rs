@@ -2365,4 +2365,63 @@ mod checkpoint_result_tests {
         result["execution"].as_object_mut().unwrap().remove("final_equity");
         assert!(validate_checkpoint_result(&result).is_err());
     }
+
+    fn stored_checkpoint(status: &str) -> mongodb::bson::Document {
+        let mut result = valid_result();
+        result["symbol"] = json!("EURUSD");
+        mongodb::bson::doc! {
+            "_id":"owner:session:0:EURUSD",
+            "owner_uid":"owner",
+            "session_id":"session",
+            "checkpoint_index":0_i64,
+            "symbol":"EURUSD",
+            "provider":"exness",
+            "lease_token":"lease-1",
+            "status":status,
+            "reason":"provider rejected historical symbol",
+            "provider_run_id":"replay-1",
+            "result":mongodb::bson::to_bson(&result).unwrap()
+        }
+    }
+
+    #[test]
+    fn symbol_recovery_accepts_only_identity_matched_terminal_records() {
+        let evaluated = stored_checkpoint("evaluated");
+        let decoded = super::decode_stored_symbol_checkpoint(
+            &evaluated,"owner","session",0,"EURUSD","exness"
+        ).unwrap();
+        assert!(matches!(decoded,super::StoredSymbolCheckpoint::Evaluated(_)));
+
+        let failed = stored_checkpoint("failed");
+        assert_eq!(
+            super::decode_stored_symbol_checkpoint(&failed,"owner","session",0,"EURUSD","exness"),
+            Ok(super::StoredSymbolCheckpoint::Failed("provider rejected historical symbol".into()))
+        );
+    }
+
+    #[test]
+    fn symbol_recovery_rejects_unknown_status_and_mismatched_fencing_identity() {
+        let pending = stored_checkpoint("pending");
+        assert!(super::decode_stored_symbol_checkpoint(
+            &pending,"owner","session",0,"EURUSD","exness"
+        ).is_err());
+
+        let mut stale_lease = stored_checkpoint("evaluated");
+        stale_lease.remove("lease_token");
+        assert!(super::decode_stored_symbol_checkpoint(
+            &stale_lease,"owner","session",0,"EURUSD","exness"
+        ).is_err());
+
+        let mut wrong_provider = stored_checkpoint("failed");
+        wrong_provider.insert("provider","alpaca");
+        assert!(super::decode_stored_symbol_checkpoint(
+            &wrong_provider,"owner","session",0,"EURUSD","exness"
+        ).is_err());
+
+        let mut wrong_run = stored_checkpoint("evaluated");
+        wrong_run.insert("provider_run_id","different-run");
+        assert!(super::decode_stored_symbol_checkpoint(
+            &wrong_run,"owner","session",0,"EURUSD","exness"
+        ).is_err());
+    }
 }
