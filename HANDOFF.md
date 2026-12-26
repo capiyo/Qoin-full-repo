@@ -160,3 +160,11 @@ This handoff reflects source inspection and UNTESTED code edits only. No build o
 - Scanner status now suppresses active watchlist entries when the owner worker lease expires, so stale workers do not appear to authorize new entries.
 - Autonomous Backtest requires at least three independent evaluation periods and rejects historical ranges too short to provide the configured maximum learning-window warm-up plus a five-minute decision window in each period. Period durations are normalized to three equal slices while preserving total requested duration.
 - Latest code head at this review: 4f67d3d5033aab78e8d38b61b14fc6f8778ced7f. All commits are marked UNTESTED; no build, formatter, clippy, test, or runtime was executed.
+
+
+## Latest follow-up commits (UNTESTED)
+
+- Current code head before this note: ae2efbad44f7472d130d26c47b0002703e0f0378.
+- Scanner opportunities API now returns no active items unless the owner's Scanner control is running with an unexpired lease; database lookup errors fail closed.
+- Independent Backtest period checkpoints now retain per-instrument result summaries alongside learner snapshots. A source test covers fresh learner observations with matching schema and rejects schema drift as carryover.
+- The Backtest implementation is therefore further along at source level, but its per-period warm-up/data boundaries, result aggregation and recovery still need an authorized verification pass. Do not treat source tests as executed.
