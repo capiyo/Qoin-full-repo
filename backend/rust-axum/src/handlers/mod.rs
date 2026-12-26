@@ -9581,6 +9581,8 @@ pub(crate) async fn get_scanner_state(
             "scanner_worker":"not_started",
             "execution_enabled":false,
             "execution_mode":"disabled",
+            "live_session_state":"inactive",
+            "live_session_status":"stopped",
             "kill_switch":kill_switch_state,
             "message":"Scanner is stopped. No worker lease is held."
         }))),
