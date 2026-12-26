@@ -1240,6 +1240,7 @@ export default function App() {
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
   const [headerBrokerAccounts, setHeaderBrokerAccounts] = useState<QoinBrokerAccount[]>([]);
   const [expandedHeaderBrokerId, setExpandedHeaderBrokerId] = useState<string | null>(null);
+  const [mobileBrokerListOpen, setMobileBrokerListOpen] = useState(false);
   const [researchExperiments] = useState<QoinResearchExperiment[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [instrumentSearch, setInstrumentSearch] = useState("");
@@ -2078,6 +2079,35 @@ export default function App() {
     >
       {(isTauriDesktop || (typeof window !== "undefined" && window.matchMedia("(min-width: 651px)").matches) || (!selected && !accountPage)) && (
       <header className={"topbar " + (homeChromeVisible ? "home-chrome-visible" : "home-chrome-hidden")}>
+        <style>{`
+          .qoin-shell > .topbar { position:relative; }
+          .qoin-shell > .topbar, .qoin-shell > .topbar * { text-transform:lowercase !important; }
+          .qoin-shell > .topbar .header-quick-actions { display:flex; align-items:center; gap:5px; margin-left:auto; flex:0 0 auto; }
+          .qoin-shell > .topbar .header-quick-action { min-height:34px; padding:0 12px; border:0; border-radius:999px; background:transparent; color:#8f8f8f; font:600 11px/1 "DM Sans",sans-serif; white-space:nowrap; cursor:pointer; }
+          .qoin-shell > .topbar .header-quick-action:hover { background:#F4F6FA; color:#1D4ED8; }
+          .qoin-shell > .topbar .mobile-brokers-trigger { display:none; }
+          .qoin-shell > .topbar .mobile-broker-list-popover { display:none; }
+          @media (min-width:651px) {
+            .qoin-shell > .topbar .header-quick-actions { margin-left:auto; }
+            .qoin-shell > .topbar .topbar-right { margin-left:0 !important; }
+          }
+          @media (max-width:650px) {
+            .qoin-shell > .topbar { box-sizing:border-box; height:100px !important; min-height:100px !important; flex-basis:100px !important; flex-wrap:wrap; align-content:flex-start; justify-content:space-between; gap:0 10px; padding:0 14px !important; }
+            .qoin-shell > .topbar > .brand { order:0; height:58px; }
+            .qoin-shell > .topbar .header-broker-access { display:none !important; }
+            .qoin-shell > .topbar .header-quick-actions { order:2; display:flex; flex:0 0 100%; width:100%; height:40px; justify-content:space-between; gap:4px; margin:0; overflow:visible; }
+            .qoin-shell > .topbar .header-quick-action { min-height:32px; padding:0 12px; font-size:10px; }
+            .qoin-shell > .topbar .mobile-brokers-trigger { display:inline-flex; align-items:center; justify-content:center; }
+            .qoin-shell > .topbar .topbar-right { order:1; display:flex !important; height:58px; margin-left:auto !important; }
+            .qoin-shell > .topbar .topbar-right .avatar { display:flex !important; }
+            .qoin-shell > .topbar .mobile-broker-list-popover { position:absolute; z-index:1300; top:calc(100% - 2px); left:12px; display:grid; width:min(280px,calc(100vw - 24px)); max-height:min(65vh,520px); gap:5px; overflow:auto; padding:12px; border:1px solid #2B3139; border-radius:12px; background:#181A20; box-shadow:0 12px 36px #0008; }
+            .qoin-shell > .topbar .mobile-broker-list-heading { display:flex; align-items:center; justify-content:space-between; padding:2px 3px 7px; color:#EAECEF; }
+            .qoin-shell > .topbar .mobile-broker-list-heading button,.qoin-shell > .topbar .mobile-broker-list-popover > button { min-height:34px; border:0; border-radius:7px; background:transparent; color:#EAECEF; text-align:left; padding:0 9px; }
+            .qoin-shell > .topbar .mobile-broker-list-popover > button.is-authenticated { color:#F0B90B; }
+            .qoin-shell > .topbar .mobile-broker-list-popover > button:hover { background:#2B3139; }
+          }
+        `}</style>
+
         <div className="topbar-main-row">
           <a className="brand" href="/" aria-label="Qoin home">Qoin</a>
         <nav className="header-broker-access" aria-label={`Broker directory, ${BROKER_DIRECTORY_PREVIEW.length} providers`} style={{ position: "relative" }}>
@@ -2111,7 +2141,24 @@ export default function App() {
             }} />
           </div> : null}
         </nav>
-          <label className="qoin-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
+          <nav className="header-quick-actions" aria-label="primary actions">
+            <button type="button" className="header-quick-action mobile-brokers-trigger" aria-expanded={mobileBrokerListOpen} onClick={() => setMobileBrokerListOpen(value => !value)}>brokers</button>
+            <button type="button" className="header-quick-action" onClick={() => { setAccountPage(null); goToHomeSlide("Archive"); closeInstrument(); }}>backtest</button>
+            <button type="button" className="header-quick-action" onClick={() => openAccountPage("settings")}>live</button>
+            <button type="button" className="header-quick-action" onClick={() => openAccountPage("settings")}>scanner</button>
+          </nav>
+          {mobileBrokerListOpen ? <section className="mobile-broker-list-popover" aria-label="broker list">
+            <div className="mobile-broker-list-heading"><strong>brokers</strong><button type="button" onClick={() => setMobileBrokerListOpen(false)} aria-label="close broker list">×</button></div>
+            {BROKER_DIRECTORY_PREVIEW.map(broker => {
+              const authenticated = authenticatedHeaderBrokerIds.has(broker.id.toLowerCase());
+              return <button type="button" key={broker.id} className={authenticated ? "is-authenticated" : "is-unauthenticated"} onClick={() => {
+                setMobileBrokerListOpen(false);
+                if (authenticated) { setExpandedHeaderBrokerId(null); return; }
+                if (!qoinUser) { setAuthPromptReason("Sign in before connecting a broker account."); setAuthPromptOpen(true); return; }
+                setExpandedHeaderBrokerId(broker.id);
+              }}>{broker.name}</button>;
+            })}
+          </section> : null}
           <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="qoin-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="qoin-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
         </div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
