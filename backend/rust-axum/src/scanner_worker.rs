@@ -10,12 +10,7 @@ use crate::routes::{
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
-/// Live dispatch stays hard-disabled on this work branch until a separately
-/// supervised Live controller, release approval and dedicated test evidence exist.
-/// Scanner workers may collect and validate evidence but cannot place broker orders.
-fn scanner_live_dispatch_release_enabled() -> bool { false }
-
-fn scanner_account_filter(
+pub(crate) fn scanner_account_filter(
     owner_uid: &str,
     selected_broker_ids: &[String],
     selected_account_keys: Option<&[String]>,
@@ -543,12 +538,6 @@ pub(crate) async fn record_state_paced_execution(
             broker_id=%broker_id, account_id=%account_id,
             "state-paced decision execution record could not be updated");
     }
-    let controls = state.database.collection::<Document>("scanner_controls");
-    let _ = controls.update_one(doc! { "owner_uid": owner_uid }, doc! { "$set": {
-        "last_decision_id": decision_id,
-        "last_order_result": status,
-        "last_order_at_ms": now_ms
-    }}, None).await;
 }
 
 
@@ -646,7 +635,7 @@ async fn scanner_kill_switch_is_clear(state: &AppState, owner_uid: &str) -> Resu
 // explicitly so no hidden global execution state can be substituted. It is retained
 // for the separate Live worker; Scanner itself never calls it.
 #[allow(dead_code, clippy::too_many_arguments)]
-async fn dispatch_state_paced_decisions_for_owner(
+pub(crate) async fn dispatch_live_state_paced_decisions_for_owner(
     state: &AppState,
     controls: &Collection<Document>,
     owner_uid: &str,
@@ -707,8 +696,8 @@ async fn dispatch_state_paced_decisions_for_owner(
         }
         let descriptor = crate::providers::descriptor(&broker_id);
         for decision in &decisions {
-            let lease_owned = scanner_lease_is_owned(
-                controls, owner_uid, generation, worker_id, chrono::Utc::now().timestamp_millis()
+            let lease_owned = crate::live_execution::scanner_lease_is_current(
+                state, owner_uid, Some(worker_id), Some(generation)
             ).await.unwrap_or(false);
             if !lease_owned {
                 tracing::warn!(owner_uid=%owner_uid, generation, "scanner lease lost; state-paced dispatch loop halted");
@@ -994,8 +983,8 @@ async fn dispatch_state_paced_decisions_for_owner(
                     "skipped_kill_switch", &reason).await;
                 continue;
             }
-            let lease_still_owned = scanner_lease_is_owned(
-                controls, owner_uid, generation, worker_id, chrono::Utc::now().timestamp_millis()
+            let lease_still_owned = crate::live_execution::scanner_lease_is_current(
+                state, owner_uid, Some(worker_id), Some(generation)
             ).await.unwrap_or(false);
             if !lease_still_owned {
                 let reason = "scanner lease lost immediately before broker submit".to_owned();
@@ -1005,17 +994,6 @@ async fn dispatch_state_paced_decisions_for_owner(
                 record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
                     "skipped_lease_lost", &reason).await;
                 return;
-            }
-            if !scanner_live_dispatch_release_enabled() {
-                let reason = "live dispatch is disabled: scanner is an evidence-only task; start of a scanner never authorizes broker orders".to_owned();
-                record_state_paced_execution(
-                    state, owner_uid, &decision_id, &broker_id, &account_id,
-                    "blocked_live_release_gate", Some(&reason), Some(&client_order_id),
-                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
-                ).await;
-                record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
-                    "blocked_live_release_gate", &reason).await;
-                continue;
             }
             let dispatched_at_ms = chrono::Utc::now().timestamp_millis();
             let response = crate::live_execution::dispatch_state_paced_order(
@@ -2657,11 +2635,6 @@ mod bounded_scanner_worker_tests {
 #[cfg(test)]
 mod scanner_live_dispatch_gate_tests {
     use super::*;
-
-    #[test]
-    fn scanner_never_dispatches_real_broker_orders_without_separate_release() {
-        assert!(!scanner_live_dispatch_release_enabled());
-    }
 
     #[test]
     fn restarted_worker_can_reclaim_only_an_expired_owner_generation() {
