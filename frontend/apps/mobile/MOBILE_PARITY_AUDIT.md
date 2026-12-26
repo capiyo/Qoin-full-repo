@@ -330,3 +330,7 @@ The mobile Mechanics variable-selection surface now follows the desktop feeder-f
 - Desktop/web source was not modified.
 
 **Important limitation:** this is a native SVG perspective renderer, not the desktop WebGL shader pipeline. Camera, scene geometry, connections, depth ordering, labels and interactions are aligned, but GPU lighting/material rendering is an approximation. MEC-01 and MEC-05 remain UNTESTED until Android typecheck/build and 320dp/360dp emulator visual checks pass; do not mark visual parity DONE from source inspection alone.
+
+### Backtest decision-to-Mechanics handoff (UNTESTED / replay-frame stream BLOCKED)
+
+Persisted decisions now expose an Open Mechanics action. It fetches the exact owner-scoped decision detail with getQoinBacktestDecision, passes stored vector/adaptive/market-mechanics trace fields into the native 3D Mechanics screen, and labels the view as a stored decision snapshot when no replay frames are present. The backend replay API exposes paged decisions, equity points and trades, but no replay-frame endpoint or persisted mechanics_3d frame sequence; therefore timeline seek/continuous historical frame playback remains BLOCKED by the absent API data contract. No coordinates or intermediate frames are synthesized. Static handoff test added. Commits `ffd04d63`, `7e74b529`, `d1f2250c`, test `e6063672`.
