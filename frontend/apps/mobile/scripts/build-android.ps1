@@ -182,6 +182,15 @@ try {
             Stop-Build "React Native Gradle plugin includeBuild statement was not found in generated settings.gradle."
         }
         $SettingsText = $FilteredSettingsLines -join [Environment]::NewLine
+
+        # The pluginManagement include makes the React Native settings plugin
+        # available to settings.gradle. A second root-level composite include is
+        # required for buildscript classpath dependency substitution
+        # (AGP/Kotlin/RN Gradle plugin) used by the Expo SDK 51 template.
+        $RootProjectInclude = "includeBuild('$PluginBuildDirectory')"
+        if ($SettingsText -notmatch '(?m)^includeBuild\\(') {
+            $SettingsText = $SettingsText.TrimEnd() + [Environment]::NewLine + $RootProjectInclude + [Environment]::NewLine
+        }
         [System.IO.File]::WriteAllText($SettingsFile, $SettingsText, ([System.Text.UTF8Encoding]::new($false)))
         Write-Host "Patched Expo settings.gradle to include the resolved pnpm React Native Gradle plugin: $PluginBuildDirectory"
 
