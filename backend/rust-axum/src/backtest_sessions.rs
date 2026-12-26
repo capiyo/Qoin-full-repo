@@ -64,7 +64,7 @@ async fn discover_backtest_symbols(state: &AppState, provider: &str) -> Result<V
     let provider = provider.trim().to_ascii_lowercase();
     if provider.is_empty() { return Err("provider is required for instrument discovery".to_owned()); }
     let mut cursor = state.market_instrument_definitions.find(
-        doc! { "venue_id": { "$in": [&provider, &format!("{provider}:")] } },
+        doc! { "venue_id": { "$regex": format!("^{}(:|$)", regex::escape(&provider)), "$options": "i" } },
         Some(mongodb::options::FindOptions::builder()
             .sort(doc! { "native_symbol": 1 })
             .limit((MAX_BACKTEST_INSTRUMENTS + 1) as i64)
@@ -1433,6 +1433,20 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let request=match document.remove("request").and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok()) {
             Some(value)=>value,None=>{tracing::error!(session_id,"persisted backtest session request is invalid");continue;}
         };
+        // Recovery validates the persisted universe against the canonical session
+        // field before replay. A corrupt or changed symbol list must never silently
+        // resume as a different market selection.
+        let mut normalized_recovery_request = request.clone();
+        let recovered_symbols = match normalize_backtest_symbols(&mut normalized_recovery_request) {
+            Ok(symbols) => symbols,
+            Err(error) => { tracing::error!(session_id, error, "persisted backtest symbol universe is invalid"); continue; }
+        };
+        let stored_symbols = document.get_array("selected_instruments").ok()
+            .map(|values| values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect::<Vec<_>>());
+        if stored_symbols.as_ref().is_some_and(|stored| stored != &recovered_symbols) {
+            tracing::error!(session_id, "persisted backtest symbol universe does not match its request");
+            continue;
+        }
         let checkpoints=document.remove("checkpoints")
             .and_then(|value|mongodb::bson::from_bson::<Vec<serde_json::Value>>(value).ok())
             .unwrap_or_default();
@@ -1445,10 +1459,16 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
             || phase_durations_ms.iter().sum::<i64>() != duration_ms
             || !(0..=checkpoint_count).contains(&completed)
             || !(MIN_DURATION_MINUTES*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
-            || from_ms<=0 || to_ms<=from_ms || !historical_provider_supported(&provider) {
+            || from_ms<=0 || to_ms<=from_ms || !historical_provider_supported(&provider)
+            || recovered_symbols.is_empty() || recovered_symbols.len() > MAX_BACKTEST_INSTRUMENTS {
             tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
             continue;
         }
+        // Checkpoints are committed atomically only after all selected symbols
+        // finish. A non-zero cursor therefore denotes a legacy/interrupted
+        // partial-symbol record and is reset to a full deterministic replay of
+        // that checkpoint rather than risking a skipped instrument.
+        let _persisted_symbol_cursor = document.get_i64("symbol_cursor").unwrap_or(0);
         let lease_until=now+90*1_000;
         let worker_lease_token = mongodb::bson::oid::ObjectId::new().to_hex();
         let claim=state.backtest_sessions.update_one(doc!{
