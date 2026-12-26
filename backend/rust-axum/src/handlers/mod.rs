@@ -9832,6 +9832,60 @@ pub(crate) async fn start_scanner(
         }
         selected_market_data_account_ids.push(format!("{broker_id}:{account_id}"));
     }
+    // Optional Live-account selection enables owner-specific cost/risk validation
+    // and Archive promotion, but does not activate Live execution. The independent
+    // Live session flag remains inactive until the user explicitly starts Live.
+    let mut selected_live_brokers: Vec<String> = Vec::new();
+    let mut selected_live_account_ids: Vec<String> = Vec::new();
+    if let Some(live_selection)=match purpose_selections.find_one(
+        doc!{"owner_uid":&owner_uid,"purpose":"live_trading","configured":true},None
+    ).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,owner_uid=%owner_uid,"optional Live account selection lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Live account selection could not be loaded"})));
+        }
+    } {
+        let pairs=live_selection.get_array("accounts").cloned().unwrap_or_default();
+        if pairs.len()>50 {
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"Live account selection exceeds the 50-account limit."})));
+        }
+        for pair in pairs {
+            let Some(pair)=pair.as_document() else {
+                return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"Saved Live account selection is malformed."})));
+            };
+            let broker_id=pair.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
+            let account_id=pair.get_str("account_id").unwrap_or_default().trim().to_owned();
+            if broker_id.is_empty()||account_id.is_empty() {
+                return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"Saved Live account selection contains an invalid account key."})));
+            }
+            let selected=crate::broker_account_management::account_is_selected_for_purpose(
+                &s.database,&owner_uid,"live_trading",&broker_id,&account_id,
+            ).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE);
+            if !matches!(selected,Ok(true)) {
+                return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"A selected Live account is no longer authorized for Live Trading."})));
+            }
+            let eligible=match s.broker_accounts.find_one(doc!{
+                "owner_uid":&owner_uid,"broker_id":&broker_id,"account_id":&account_id,
+                "account_type":"live","status":"active","account_verified":true,
+                "provider_account_healthy":true,"trading_enabled":true
+            },None).await {
+                Ok(Some(_))=>true,
+                Ok(None)=>false,
+                Err(error)=>{
+                    tracing::error!(error=%error,owner_uid=%owner_uid,broker_id=%broker_id,
+                        "optional Live account eligibility lookup failed");
+                    return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Live account eligibility could not be checked"})));
+                }
+            };
+            if !eligible {
+                return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"A selected Live account is no longer verified, healthy and trading-enabled."})));
+            }
+            if !selected_live_brokers.contains(&broker_id){selected_live_brokers.push(broker_id.clone());}
+            selected_live_account_ids.push(format!("{broker_id}:{account_id}"));
+        }
+    }
+
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
     let mut scanner_set_fields = doc!{
@@ -9846,8 +9900,8 @@ pub(crate) async fn start_scanner(
         "live_scanner_enabled":true,
         "live_trading_enabled":false,
         "live_session_state":"inactive",
-        "selected_broker_ids":mongodb::bson::Bson::Array(Vec::new()),
-        "selected_account_ids":mongodb::bson::Bson::Array(Vec::new()),
+        "selected_broker_ids":selected_live_brokers,
+        "selected_account_ids":selected_live_account_ids,
         "selected_market_data_broker_ids":selected_market_data_brokers,
         "selected_market_data_account_ids":selected_market_data_account_ids,
         "selected_instruments":&selected_instruments,
