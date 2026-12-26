@@ -364,3 +364,13 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 - Added source tests for provider/instrument/edge/window qualification isolation, strict threshold enforcement, count-driven consecutive-check behavior and five-slot active-versus-queued decisions.
 - All edits and tests are **UNTESTED**. No build, formatter, clippy, test command or runtime was run. No merge, deployment, Live arming or real broker orders.
 - Next: continue with execution feedback and batch-20 confidence updates, then bounded CPU worker isolation and remaining Live/Backtest integration tests. Do not relax the qualification thresholds.
+
+
+### Follow-up streak correctness — UNTESTED
+
+- Code head before this note: `229d6f47c5001db821d19886bfb122c9812fe97b`.
+- Consecutive qualification passes now reset immediately whenever the current aggregate fails either the configured minimum sample count or positive conservative after-cost expectancy, even if no new sample arrived in that refresh. This prevents a previously accumulated streak from surviving a stricter threshold change or a now-invalid aggregate.
+- Added assertions for both failure-reset paths. The count-based completed-sample cursor prevents duplicate refreshes from incrementing a streak.
+- Qualification floors remain **30 completed out-of-sample trades** and **3 consecutive passing checks**; configuration can only increase them.
+- The 5-slot queue remains owner-scoped and provider-isolated. Active-edge reconciliation now scans all active rows rather than stopping after 25, ensuring pre-existing overflow rows are also demoted.
+- No builds, formatters, clippy, tests or runtime were run. Changes and tests remain UNTESTED.
