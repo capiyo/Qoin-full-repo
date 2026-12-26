@@ -9,7 +9,7 @@ import {
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
-import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, getQoinAdaptiveTemporalHistory, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinTemporalCalibration, type Candle } from "@qoin/core";
+import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, getQoinAdaptiveTemporalHistory, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinTemporalCalibration, type QoinHistoricalCandles, type Candle } from "@qoin/core";
 import { CandleChart } from "./CandleChart";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
@@ -486,7 +486,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const nowMs=Date.now();
   const stale=!demo&&!historicalReplay&&(streamStatus!=="live"||!marketState?.last_event_ts_ms||marketState.last_event_ts_ms>nowMs+5_000||nowMs-marketState.last_event_ts_ms>120_000);
-  const [chartOpen,setChartOpen]=useState(initialChartOpen),[chartCandles,setChartCandles]=useState<Candle[]>([]),[chartLoading,setChartLoading]=useState(false),[chartError,setChartError]=useState("");
+  const [chartOpen,setChartOpen]=useState(initialChartOpen),[chartCandles,setChartCandles]=useState<Candle[]>([]),[chartHistory,setChartHistory]=useState<QoinHistoricalCandles|null>(null),[chartLoading,setChartLoading]=useState(false),[chartError,setChartError]=useState("");
   useEffect(()=>{if(initialChartOpen)setChartOpen(true);},[initialChartOpen]);
   const [replayIndex,setReplayIndex]=useState(Math.max(0,replayFrames.length-1));
   const replayFrame=historicalReplay&&replayFrames.length?replayFrames[Math.min(replayIndex,replayFrames.length-1)]:null;
@@ -505,9 +505,9 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   useEffect(()=>{
     if(!chartOpen)return;
     let active=true;
-    setChartLoading(true);setChartError("");setChartCandles([]);
-    getQoinHistoricalCandles(symbol,undefined,"5m",undefined,undefined,2000)
-      .then(history=>{if(active)setChartCandles(history.items.map(item=>({time:Math.floor(item.time_ms/1000),open:item.open,high:item.high,low:item.low,close:item.close,volume:item.volume})));})
+    setChartLoading(true);setChartError("");setChartCandles([]);setChartHistory(null);
+    getQoinHistoricalCandles(symbol,undefined,"5m",undefined,undefined,50000)
+      .then(history=>{if(active){setChartHistory(history);setChartCandles(history.items.map(item=>({time:Math.floor(item.time_ms/1000),open:item.open,high:item.high,low:item.low,close:item.close,volume:item.volume})));}})
       .catch(reason=>{if(active)setChartError(reason instanceof Error?reason.message:"Historical chart data unavailable");})
       .finally(()=>{if(active)setChartLoading(false);});
     return()=>{active=false;};
@@ -629,7 +629,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
         </View>
         <ScrollView style={styles.chartContent} contentContainerStyle={styles.chartContentInner} showsVerticalScrollIndicator={false}>
           {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(240,width-32)} height={Math.max(420,Math.floor(height*0.76))}/>}
-          <Text style={styles.chartFootnote}>Historical market events · source data only</Text>
+          {chartHistory ? <Text style={styles.chartFootnote}>{chartHistory.event_count.toLocaleString()} source events · {chartHistory.bar_count.toLocaleString()} bars · {chartHistory.source} · {chartHistory.first_event_ts_ms ? new Date(chartHistory.first_event_ts_ms).toLocaleString() : "start unavailable"} – {chartHistory.last_event_ts_ms ? new Date(chartHistory.last_event_ts_ms).toLocaleString() : "end unavailable"}{chartHistory.truncated ? " · result capped at 50,000 events" : ""}</Text> : <Text style={styles.chartFootnote}>Historical market events · source data only</Text>}{chartHistory?.volume_note ? <Text style={styles.chartFootnote}>{chartHistory.volume_note}</Text> : null}
         </ScrollView>
       </View>
     </View>:null}
