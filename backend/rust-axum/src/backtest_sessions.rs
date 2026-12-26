@@ -523,9 +523,45 @@ pub(crate) async fn get(
     }
 }
 
+async fn persist_failed_symbol_checkpoint(
+    collection: &Collection<Document>, id: &str, owner_uid: &str, session_id: &str,
+    checkpoint_index: i64, symbol: &str, provider: &str, lease_token: &str, reason: &str,
+) -> Result<(), String> {
+    let document = doc! {
+        "_id":id,"owner_uid":owner_uid,"session_id":session_id,
+        "checkpoint_index":checkpoint_index,"symbol":symbol,"provider":provider,
+        "status":"failed","reason":reason,"lease_token":lease_token,
+        "created_at_ms":chrono::Utc::now().timestamp_millis()
+    };
+    collection.update_one(doc!{"_id":id},doc!{"$setOnInsert":document},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await
+        .map_err(|error|format!("failed symbol checkpoint persistence failed: {error}"))?;
+    Ok(())
+}
+
+async fn persist_symbol_cursor(
+    state: &AppState, session_id: &str, owner_uid: &str, lease_token: &str,
+    checkpoint_index: i64, instrument_index: usize, symbol: &str, total: usize,
+) -> Result<(), String> {
+    let result=state.backtest_sessions.update_one(
+        doc!{"session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+            "checkpoint_index":checkpoint_index,"status":{"$in":["queued","running","recovering"]},
+            "cancel_requested":{"$ne":true}},
+        doc!{"$set":{
+            "symbol_cursor":(instrument_index+1) as i64,
+            "completed_symbol_count":(instrument_index+1) as i64,
+            "current_instrument":symbol,
+            "current_instrument_index":instrument_index as i64,
+            "instrument_count":total as i64,
+            "instrument_progress_updated_at_ms":chrono::Utc::now().timestamp_millis()
+        }},None).await.map_err(|error|format!("symbol cursor persistence failed: {error}"))?;
+    if result.matched_count!=1 { return Err("backtest worker lost its lease after symbol checkpoint".to_owned()); }
+    Ok(())
+}
+
 async fn run_provider(
     state: AppState, headers: HeaderMap, provider: &str, request: serde_json::Value,
-    session_id: &str, owner_uid: &str, lease_token: &str,
+    session_id: &str, owner_uid: &str, checkpoint_index: i64, lease_token: &str,
 ) -> Result<serde_json::Value, String> {
     let symbols = request.get("symbols").and_then(serde_json::Value::as_array)
         .map(|values| values.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect::<Vec<_>>())
@@ -535,9 +571,34 @@ async fn run_provider(
         return Err("backtest session has no valid bounded instrument universe".to_owned());
     }
     let mut results = Vec::with_capacity(symbols.len());
+    // Per-symbol records are the recovery source of truth. A checkpoint is
+    // only advanced after every symbol has a durable result or failure record.
+    let symbol_checkpoints = state.database.collection::<Document>("backtest_symbol_checkpoints");
     // Deliberately serial: each symbol gets an independent full-prefix replay
     // and causal learner. A bad symbol is recorded and does not hide later ones.
     for (instrument_index, symbol) in symbols.iter().enumerate() {
+        let symbol_checkpoint_id = format!("{owner_uid}:{session_id}:{checkpoint_index}:{symbol}");
+        if let Some(stored) = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None)
+            .await.map_err(|error| format!("symbol checkpoint lookup failed: {error}"))? {
+            if stored.get_str("status").ok() == Some("evaluated") {
+                let result_bson = stored.get("result").cloned()
+                    .ok_or_else(|| format!("stored symbol checkpoint {symbol} omitted its result"))?;
+                let stored_result: serde_json::Value = mongodb::bson::from_bson(result_bson)
+                    .map_err(|error| format!("stored symbol checkpoint {symbol} is invalid: {error}"))?;
+                if symbols.len() == 1 { return Ok(stored_result); }
+                results.push(serde_json::json!({
+                    "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&stored_result)
+                }));
+            } else {
+                results.push(serde_json::json!({
+                    "symbol":symbol,"status":"failed",
+                    "reason":stored.get_str("reason").unwrap_or("previous symbol replay failed")
+                }));
+            }
+            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
+                instrument_index,symbol,symbols.len()).await?;
+            continue;
+        }
         let progress_update = state.backtest_sessions.update_one(
             doc! {
                 "session_id": session_id,
@@ -571,37 +632,75 @@ async fn run_provider(
         let bytes = match to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await {
             Ok(bytes) => bytes,
             Err(error) => {
-                results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":format!("provider response read failed: {error}")}));
+                let reason = format!("provider response read failed: {error}");
+                persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&reason).await?;
+                results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
+                persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
                 continue;
             }
         };
         let value: serde_json::Value = match serde_json::from_slice(&bytes) {
             Ok(value) => value,
             Err(error) => {
-                results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":format!("provider returned invalid JSON ({status}): {error}")}));
+                let reason = format!("provider returned invalid JSON ({status}): {error}");
+                persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&reason).await?;
+                results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
+                persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
                 continue;
             }
         };
         if !status.is_success() {
-            results.push(serde_json::json!({
-                "symbol":symbol,"status":"failed",
-                "reason":value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed")
-            }));
+            let reason = value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed");
+            persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,reason).await?;
+            results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
+            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
             continue;
         }
         if let Err(error) = validate_checkpoint_result(&value) {
+            persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&error).await?;
             results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":error}));
+            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
             continue;
         }
-        if symbols.len() == 1 {
-            let mut single = value;
-            if let Some(object) = single.as_object_mut() {
-                object.entry("symbol").or_insert_with(|| serde_json::json!(symbol));
-            }
-            return Ok(single);
+        let mut single = value;
+        if let Some(object) = single.as_object_mut() {
+            object.entry("symbol").or_insert_with(|| serde_json::json!(symbol));
         }
+        let compact = compact_result(&single);
+        let result_bson = mongodb::bson::to_bson(&compact)
+            .map_err(|error| format!("symbol checkpoint serialization failed: {error}"))?;
+        let checkpoint_document = doc! {
+            "_id": &symbol_checkpoint_id,
+            "owner_uid": owner_uid,
+            "session_id": session_id,
+            "checkpoint_index": checkpoint_index,
+            "symbol": symbol,
+            "provider": provider,
+            "status": "evaluated",
+            "result": result_bson.clone(),
+            "provider_run_id": compact.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default(),
+            "created_at_ms": chrono::Utc::now().timestamp_millis()
+        };
+        symbol_checkpoints.update_one(
+            doc! { "_id": &symbol_checkpoint_id },
+            doc! { "$setOnInsert": checkpoint_document },
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+        ).await.map_err(|error| format!("symbol checkpoint persistence failed: {error}"))?;
+        let verified = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None).await
+            .map_err(|error| format!("symbol checkpoint verification failed: {error}"))?
+            .ok_or_else(|| "symbol checkpoint disappeared after insert".to_owned())?;
+        if verified.get("result") != Some(&result_bson)
+            || verified.get_str("owner_uid").ok() != Some(owner_uid)
+            || verified.get_str("session_id").ok() != Some(session_id)
+            || verified.get_i64("checkpoint_index").ok() != Some(checkpoint_index)
+            || verified.get_str("symbol").ok() != Some(symbol.as_str()) {
+            return Err(format!("symbol checkpoint {symbol} conflicts with a prior run"));
+        }
+        persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
+            instrument_index,symbol,symbols.len()).await?;
+        if symbols.len() == 1 { return Ok(compact); }
         results.push(serde_json::json!({
-            "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&value)
+            "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&compact)
         }));
     }
     if symbols.len() == 1 {
@@ -1225,7 +1324,7 @@ async fn run_session(
         // checkpoint. A failed HTTP replay is not evidence of "no trading edge".
         let mut attempt = Err("provider replay was not attempted".to_owned());
         for retry in 0..3 {
-            let provider_future = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone(),&session_id,&owner_uid,&worker_lease_token);
+            let provider_future = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone(),&session_id,&owner_uid,checkpoint,&worker_lease_token);
             tokio::pin!(provider_future);
             attempt = tokio::select! {
                 result = &mut provider_future => result,
