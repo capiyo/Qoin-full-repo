@@ -288,3 +288,22 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 - No build, formatter, clippy, test command or runtime was run, as requested. All new code and tests are marked `UNTESTED`.
 - Source inspection only; MongoDB update semantics, index creation, provider cost evidence quality, concurrent scanner-worker behavior and Live dispatch still require mocked/integration verification before any real-money use.
 - No merge, deployment, Live arming or real broker orders.
+
+
+## Lease-fenced symbol checkpoint commit protocol — 2026-12-26 (UNTESTED)
+
+- Continued from the strict checkpoint decoder work above.
+- A symbol result/failure record is no longer trusted merely because it exists in `backtest_symbol_checkpoints`.
+- After the result record is written and verified, the worker atomically updates the session document under the active lease-token/expiry/cancellation filter. That same update advances the symbol cursor and appends a `symbol_checkpoint_commits` marker containing the checkpoint ID and the record's writer lease token.
+- Recovery only reuses a symbol record when the session-side marker matches both its checkpoint ID and its stored lease token. A record written by a stale worker after lease transfer cannot acquire the marker; it is treated as uncommitted, deleted by its exact stored token, and replayed.
+- Existing committed records from an earlier worker lease remain reusable because the marker preserves the original writer token while the cursor update is fenced by the current worker's lease.
+- Added a pure regression test for exact checkpoint/token marker matching and rejection of stale-token, wrong-period and missing markers.
+- Updated `SPEC.md` Step 6 to require this two-stage durable-write/session-commit protocol.
+- Additional commits:
+  - `33ea9d9` — lease-fenced session commit marker and recovery check.
+  - `88287f4` — ensure all evaluated/failed symbol paths commit their cursor with the marker.
+  - `f738cc5` — marker identity regression test.
+  - `5b2c5f4` — Step 6 protocol specification.
+- All changes are **UNTESTED**. No build, test, formatter, clippy or runtime was run. No merge, deployment, Live arming or real broker orders.
+- If a stale record wins the unique insert race after an uncommitted record is cleared, the current attempt fails verification and the retry/recovery path must clear it again; it is never accepted without the session commit marker.
+
