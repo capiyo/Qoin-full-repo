@@ -422,6 +422,9 @@ pub(crate) async fn command(
             .return_document(mongodb::options::ReturnDocument::After).build()),
     ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    if matches!(command.as_str(), "pause" | "stop" | "emergency_stop") {
+        let _ = state.task_supervisor.cancel(&format!("live:{uid}"));
+    }
     Ok(Json(serde_json::json!({
         "accepted": true,
         "session": {
