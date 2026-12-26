@@ -98,14 +98,26 @@ impl ConcurrentWeightBook {
     /// Safe for independent provider tasks to call concurrently. Updates are isolated
     /// by (asset class, venue, symbol), so one instrument can never overwrite another.
     pub fn update(&self, update: WeightUpdate) -> Result<InstrumentWeightState, String> {
+        self.update_with_prior(update).map(|(_, updated)| updated)
+    }
+
+    /// Atomically capture the strictly earlier state and apply this event.
+    /// Out-of-order/duplicate events return no prior snapshot because the current
+    /// state may already contain observations later than the candidate timestamp.
+    pub fn update_with_prior(
+        &self,
+        update: WeightUpdate,
+    ) -> Result<(Option<InstrumentWeightState>, InstrumentWeightState), String> {
         update.validate()?;
         let mut states = self.states.write().map_err(|_| "weight book lock poisoned".to_owned())?;
         let state = states.entry(update.key.clone()).or_insert_with(|| InstrumentWeightState {
             key: update.key.clone(), weights: [0.0; FACTOR_COUNT], direction: 0,
             magnitude: 0.0, observations: 0, updated_at_ms: 0, evidence_quality: 0.0,
         });
-        // Ignore out-of-order provider messages; never roll a weight vector backwards.
-        if update.updated_at_ms <= state.updated_at_ms { return Ok(state.clone()); }
+        if update.updated_at_ms <= state.updated_at_ms {
+            return Ok((None, state.clone()));
+        }
+        let prior = Some(state.clone());
         // Quality-weighted exponential accumulation. Low-quality or costly observations
         // have less influence; this is a state weight, not a trade authorization.
         let alpha = (0.05 + 0.25 * update.evidence_quality).clamp(0.05, 0.30);
@@ -119,7 +131,7 @@ impl ConcurrentWeightBook {
         state.observations = state.observations.saturating_add(1);
         state.updated_at_ms = update.updated_at_ms;
         state.evidence_quality = update.evidence_quality;
-        Ok(state.clone())
+        Ok((prior, state.clone()))
     }
 
     /// Restore a previously persisted state after validating every numeric field.
@@ -283,6 +295,22 @@ mod tests {
         assert_eq!(fresh.weights, stale.weights);
         assert_eq!(stale.updated_at_ms, 20);
         assert_eq!(stale.observations, 1);
+    }
+
+    #[test]
+    fn update_with_prior_excludes_current_and_out_of_order_events_from_evidence() {
+        let book = ConcurrentWeightBook::default();
+        let (prior_first, first) = book.update_with_prior(update(AssetClass::Forex,"EURUSD",10,0.8)).unwrap();
+        assert_eq!(prior_first.as_ref().map(|state|state.observations),Some(0));
+        assert_eq!(first.observations,1);
+        let (prior_second, second) = book.update_with_prior(update(AssetClass::Forex,"EURUSD",20,0.6)).unwrap();
+        assert_eq!(prior_second.as_ref().map(|state|state.observations),Some(1));
+        assert_eq!(prior_second.as_ref().map(|state|state.updated_at_ms),Some(10));
+        assert_eq!(second.observations,2);
+        let (prior_stale, unchanged) = book.update_with_prior(update(AssetClass::Forex,"EURUSD",15,-0.9)).unwrap();
+        assert!(prior_stale.is_none());
+        assert_eq!(unchanged.observations,2);
+        assert_eq!(unchanged.updated_at_ms,20);
     }
 
     #[test]

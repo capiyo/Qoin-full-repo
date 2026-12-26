@@ -1,14 +1,179 @@
 use crate::*;
 use axum::body::to_bytes;
 
-const DEFAULT_DURATION_MINUTES: i64 = 60;
-const MIN_DURATION_MINUTES: i64 = 1;
 const MAX_DURATION_MINUTES: i64 = 720;
+
+/// Session scheduling is derived from the configured adaptive-window bounds.
+/// It is not a learning duration: each instrument selects its own warm-up.
+fn default_session_duration_minutes(maximum_learning_window_minutes: i64) -> i64 {
+    maximum_learning_window_minutes.saturating_mul(3).clamp(3, MAX_DURATION_MINUTES)
+}
+
+fn minimum_session_duration_minutes(minimum_learning_window_minutes: i64) -> i64 {
+    minimum_learning_window_minutes.saturating_mul(3).clamp(3, MAX_DURATION_MINUTES)
+}
 const CHECKPOINTS: i64 = 6;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
+const MAX_BACKTEST_INSTRUMENTS: usize = 50;
+
+/// Normalize an explicitly selected same-provider universe. Legacy scalar
+/// symbol/instrument requests remain valid; omitted universes never mean all.
+fn normalize_backtest_symbols(request: &mut serde_json::Value) -> Result<Vec<String>, &'static str> {
+    let object = request.as_object_mut().ok_or("backtest request must be a JSON object")?;
+    let has_symbol = object.contains_key("symbol");
+    let has_instrument = object.contains_key("instrument");
+    let has_symbols = object.contains_key("symbols");
+    let has_instruments = object.contains_key("instruments");
+    if (has_symbol as u8 + has_instrument as u8 + has_symbols as u8 + has_instruments as u8) != 1 {
+        return Err("provide exactly one of symbol, instrument, symbols or instruments");
+    }
+    let raw: Vec<String> = if has_symbols || has_instruments {
+        let key = if has_symbols { "symbols" } else { "instruments" };
+        let values = object.get(key).and_then(serde_json::Value::as_array)
+            .ok_or("symbols/instruments must be an array")?;
+        if values.is_empty() || values.len() > MAX_BACKTEST_INSTRUMENTS {
+            return Err("multi-symbol backtests require between 1 and 50 instruments");
+        }
+        values.iter().map(|value| value.as_str().map(str::to_owned)
+            .ok_or("every backtest instrument must be a string"))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        let key = if has_symbol { "symbol" } else { "instrument" };
+        vec![object.get(key).and_then(serde_json::Value::as_str)
+            .ok_or("the selected backtest instrument must be a string")?.to_owned()]
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut symbols = Vec::with_capacity(raw.len());
+    for value in raw {
+        let symbol = value.trim().to_ascii_uppercase();
+        if symbol.is_empty() || symbol.len() > 128
+            || symbol.chars().any(char::is_control)
+            || !seen.insert(symbol.clone()) {
+            return Err("backtest instruments must be non-empty, unique, valid symbols");
+        }
+        symbols.push(symbol);
+    }
+    object.remove("symbol");
+    object.remove("instrument");
+    object.remove("instruments");
+    if symbols.len() == 1 {
+        object.insert("symbol".to_owned(), serde_json::json!(symbols[0]));
+        object.remove("symbols");
+    } else {
+        object.insert("symbols".to_owned(), serde_json::json!(symbols));
+    }
+    Ok(symbols)
+}
+
+fn phase_snapshot_id(owner_uid: &str, session_id: &str, phase_index: i64, instrument: &str, run_id: &str) -> String {
+    format!("{owner_uid}:{session_id}:{phase_index}:{instrument}:{run_id}")
+}
+fn symbol_checkpoint_id(owner_uid: &str, session_id: &str, checkpoint_index: i64, instrument: &str) -> String {
+    format!("{owner_uid}:{session_id}:{checkpoint_index}:{instrument}")
+}
+
+fn provider_venue_matches(provider: &str, venue_id: &str) -> bool {
+    let provider = provider.trim().to_ascii_lowercase();
+    let venue = venue_id.trim().to_ascii_lowercase();
+    !provider.is_empty() && (venue == provider || venue.starts_with(&format!("{provider}:")))
+}
+
+/// Discover only canonical instruments whose venue namespace belongs to
+/// the requested provider. Invalid or cross-provider definitions are ignored;
+/// the result is bounded and sorted for deterministic recovery.
+async fn discover_backtest_symbols(state: &AppState, provider: &str) -> Result<Vec<String>, String> {
+    let provider = provider.trim().to_ascii_lowercase();
+    if provider.is_empty() { return Err("provider is required for instrument discovery".to_owned()); }
+    let mut cursor = state.market_instrument_definitions.find(
+        doc! { "venue_id": { "$regex": format!("^{}(:|$)", regex::escape(&provider)), "$options": "i" } },
+        Some(mongodb::options::FindOptions::builder()
+            .sort(doc! { "native_symbol": 1 })
+            .limit((MAX_BACKTEST_INSTRUMENTS + 1) as i64)
+            .build()),
+    ).await.map_err(|error| format!("instrument catalogue query failed: {error}"))?;
+    let mut symbols = std::collections::BTreeSet::new();
+    while let Some(document) = cursor.try_next().await
+        .map_err(|error| format!("instrument catalogue cursor failed: {error}"))? {
+        let definition: crate::market_instrument::InstrumentDefinition =
+            mongodb::bson::from_document(document)
+                .map_err(|error| format!("stored instrument definition is invalid: {error}"))?;
+        definition.validate().map_err(|error| format!("stored instrument failed validation: {error}"))?;
+        if !provider_venue_matches(&provider, &definition.venue_id) { continue; }
+        let symbol = definition.native_symbol.trim().to_ascii_uppercase();
+        if !symbol.is_empty() { symbols.insert(symbol); }
+        if symbols.len() > MAX_BACKTEST_INSTRUMENTS {
+            return Err(format!("provider catalogue exceeds the {MAX_BACKTEST_INSTRUMENTS}-instrument backtest limit"));
+        }
+    }
+    Ok(symbols.into_iter().collect())
+}
 
 fn historical_provider_supported(provider: &str) -> bool {
     crate::providers::descriptor(provider).is_some_and(|descriptor| descriptor.historical)
+}
+
+#[derive(Debug, PartialEq)]
+enum StoredSymbolCheckpoint {
+    Evaluated(serde_json::Value),
+    Failed(String),
+}
+
+/// A symbol record is reusable only when its full identity and terminal state
+/// are valid. Unknown/pending states are corruption, never implicit failures.
+fn decode_stored_symbol_checkpoint(
+    stored: &Document,
+    owner_uid: &str,
+    session_id: &str,
+    checkpoint_index: i64,
+    symbol: &str,
+    provider: &str,
+) -> Result<StoredSymbolCheckpoint, String> {
+    if stored.get_str("owner_uid").ok() != Some(owner_uid)
+        || stored.get_str("session_id").ok() != Some(session_id)
+        || stored.get_i64("checkpoint_index").ok() != Some(checkpoint_index)
+        || stored.get_str("symbol").ok() != Some(symbol)
+        || stored.get_str("provider").ok() != Some(provider)
+        || stored.get_str("lease_token").ok().is_none_or(str::is_empty)
+    {
+        return Err(format!("stored symbol checkpoint identity or fencing token mismatch for {symbol}"));
+    }
+    match stored.get_str("status").unwrap_or_default() {
+        "evaluated" => {
+            let result_bson = stored.get("result").cloned()
+                .ok_or_else(|| format!("stored symbol checkpoint {symbol} omitted its result"))?;
+            let result: serde_json::Value = mongodb::bson::from_bson(result_bson)
+                .map_err(|error| format!("stored symbol checkpoint {symbol} is invalid: {error}"))?;
+            validate_checkpoint_result(&result)
+                .map_err(|error| format!("stored symbol checkpoint {symbol} failed validation: {error}"))?;
+            let run_id = result.pointer("/run/run_id").and_then(serde_json::Value::as_str);
+            if result.get("symbol").and_then(serde_json::Value::as_str) != Some(symbol)
+                || run_id.is_none()
+                || stored.get_str("provider_run_id").ok() != run_id
+            {
+                return Err(format!("stored symbol checkpoint {symbol} result identity does not match its durable record"));
+            }
+            Ok(StoredSymbolCheckpoint::Evaluated(result))
+        }
+        "failed" => {
+            let reason = stored.get_str("reason").unwrap_or_default().trim();
+            if reason.is_empty() {
+                return Err(format!("stored failed symbol checkpoint {symbol} has no terminal reason"));
+            }
+            Ok(StoredSymbolCheckpoint::Failed(reason.to_owned()))
+        }
+        other => Err(format!("stored symbol checkpoint {symbol} has non-terminal status {other:?}")),
+    }
+}
+
+fn enforce_five_minute_window(request: &mut serde_json::Value) -> Result<(), &'static str> {
+    if request.get("window_minutes").and_then(serde_json::Value::as_i64)
+        .is_some_and(|minutes| minutes != 5)
+    {
+        return Err("autonomous backtests use exactly one five-minute window at a time");
+    }
+    let object = request.as_object_mut().ok_or("backtest request must be a JSON object")?;
+    object.insert("window_minutes".to_owned(), serde_json::json!(5));
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -32,46 +197,102 @@ pub(crate) async fn start(
         Ok(uid) => uid,
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
-    let requested_duration_minutes = input.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
-    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&requested_duration_minutes) {
+    let mut session_request = input.request;
+    // Every autonomous Backtest resolves its universe from the provider catalogue.
+    // An explicitly selected instrument remains first; the remaining catalogue is
+    // appended deterministically, with duplicates removed and the hard cap enforced.
+    let explicit_symbols = {
+        let has_any = ["symbol", "instrument", "symbols", "instruments"]
+            .iter().any(|key| session_request.get(*key).is_some());
+        if has_any {
+            match normalize_backtest_symbols(&mut session_request) {
+                Ok(symbols) => symbols,
+                Err(reason) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":reason}))),
+            }
+        } else { Vec::new() }
+    };
+    let catalogue = match discover_backtest_symbols(&state, &input.provider).await {
+        Ok(symbols) if !symbols.is_empty() => symbols,
+        Ok(_) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"no eligible historical instruments were discovered for this provider"}))),
+        Err(error) => {
+            tracing::error!(error=%error, provider=%input.provider, "backtest instrument discovery failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"historical instrument catalogue is unavailable"})));
+        }
+    };
+    let mut universe = Vec::with_capacity(catalogue.len().min(MAX_BACKTEST_INSTRUMENTS));
+    let mut seen = std::collections::HashSet::new();
+    for symbol in explicit_symbols.into_iter().chain(catalogue.into_iter()) {
+        if seen.insert(symbol.clone()) { universe.push(symbol); }
+        if universe.len() > MAX_BACKTEST_INSTRUMENTS {
+            return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"provider catalogue exceeds the 50-instrument autonomous Backtest limit"})));
+        }
+    }
+    if let Some(object) = session_request.as_object_mut() {
+        object.remove("symbol"); object.remove("instrument"); object.remove("instruments");
+        object.remove("discover_symbols");
+        object.insert("symbols".to_owned(), serde_json::json!(universe));
+    }
+    if let Err(reason) = enforce_five_minute_window(&mut session_request) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":reason})));
+    }
+    let (minimum_learning_window_minutes, maximum_learning_window_minutes) = crate::learning_window::configured_bounds();
+    let minimum_duration_minutes = minimum_session_duration_minutes(minimum_learning_window_minutes);
+    let default_duration_minutes = default_session_duration_minutes(maximum_learning_window_minutes);
+    let requested_duration_minutes = input.duration_minutes.unwrap_or(default_duration_minutes);
+    if !(minimum_duration_minutes..=MAX_DURATION_MINUTES).contains(&requested_duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"duration_minutes must be a whole number between 1 and 720"
+            "error":format!("duration_minutes must be between {minimum_duration_minutes} and {MAX_DURATION_MINUTES}; this controls session scheduling, not the adaptive learning window")
         })));
     }
-    // Saved Settings define the actual learning phase boundaries. A legacy
-    // equal-duration fallback is retained only for accounts without preferences.
+    // Saved Settings define evaluation checkpoint scheduling, not learning
+    // duration. A derived equal-duration schedule is used without preferences.
     let preferences: Collection<Document> = state.database.collection("trading_preferences");
     let saved_preferences = match preferences.find_one(doc!{"owner_uid":&owner_uid}, None).await {
         Ok(value) => value,
         Err(error) => {
-            tracing::error!(error=%error, owner_uid=%owner_uid, "backtest learning phase settings lookup failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest learning phase settings are unavailable"})));
+            tracing::error!(error=%error, owner_uid=%owner_uid, "backtest evaluation schedule lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest evaluation schedule is unavailable"})));
         }
     };
-    let phase_durations_minutes: Vec<i64> = match saved_preferences.as_ref().and_then(|document| document.get_array("phase_durations_minutes").ok()) {
+    let saved_phase_durations_minutes: Vec<i64> = match saved_preferences.as_ref().and_then(|document| document.get_array("phase_durations_minutes").ok()) {
         Some(values) => {
             let parsed = values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>();
             if parsed.len() != values.len() || parsed.is_empty() || parsed.len() > 24
                 || parsed.iter().any(|minutes| !(1..=720).contains(minutes))
             {
-                return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved learning phases are invalid. Correct them in Settings before starting a backtest."})));
+                return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved evaluation schedule is invalid. Correct it in Settings before starting a backtest."})));
             }
             parsed
         }
         None => vec![requested_duration_minutes],
     };
-    let duration_minutes = phase_durations_minutes.iter().sum::<i64>();
-    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
+    // A backtest always evaluates at least three disjoint historical periods.
+    // Preserve configured session runtime while expanding one/two saved phases.
+    let saved_duration_minutes = saved_phase_durations_minutes.iter().sum::<i64>();
+    let saved_phase_durations_ms = saved_phase_durations_minutes.iter()
+        .map(|minutes| minutes * 60 * 1_000).collect::<Vec<_>>();
+    let phase_durations_ms = ensure_multiple_evaluation_periods(&saved_phase_durations_ms);
+    let phase_durations_minutes = phase_durations_ms.iter().map(|duration| duration / 60_000).collect::<Vec<_>>();
+    // Each instrument selects its own learning window from prior observations
+    // inside each independent period. This duration only schedules checkpoints.
+    let duration_minutes = saved_duration_minutes;
+    if !(minimum_duration_minutes..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"The total of saved learning phase durations must be between 1 and 720 minutes."
+            "error":format!("The total of saved evaluation schedule durations must be between {minimum_duration_minutes} and {MAX_DURATION_MINUTES} minutes.")
         })));
     }
-    // These elapsed checkpoints only schedule cumulative historical-prefix replay
-    // and progress/report snapshots. They never grant readiness or execution eligibility;
-    // every replayed decision is gated by the shared evidence-readiness evaluator.
-    let phase_durations_ms = phase_durations_minutes.iter().map(|minutes| minutes * 60 * 1_000).collect::<Vec<_>>();
+    // These elapsed checkpoints schedule the independent evaluation periods.
+    // They are not learning-window durations and never grant execution eligibility.
     let duration_ms = duration_minutes * 60 * 1_000;
     let checkpoint_count = phase_durations_ms.len() as i64;
+    let minimum_period_ms = maximum_learning_window_minutes.saturating_mul(60_000)
+        .saturating_add(5 * 60_000);
+    let minimum_history_ms = minimum_period_ms.saturating_mul(checkpoint_count);
+    if to_ms.saturating_sub(from_ms) < minimum_history_ms {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error": format!("The historical range must contain at least three independent periods, each with up to {maximum_learning_window_minutes} minutes of causal warm-up plus one five-minute decision window.")
+        })));
+    }
     let checkpoint_interval_ms = phase_durations_ms[0];
     let provider = input.provider.trim().to_ascii_lowercase();
     if !historical_provider_supported(&provider) {
@@ -80,7 +301,7 @@ pub(crate) async fn start(
         })));
     }
     if crate::providers::descriptor(&provider).is_some_and(|descriptor| descriptor.historical_requires_account) {
-        let Some(account_id) = input.request.get("account_id").and_then(serde_json::Value::as_str)
+        let Some(account_id) = session_request.get("account_id").and_then(serde_json::Value::as_str)
             .map(str::trim).filter(|value| !value.is_empty() && value.len() <= 256)
         else {
             return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
@@ -125,34 +346,20 @@ pub(crate) async fn start(
             }
         }
     }
-    let Some(from_ms) = input.request.get("from_ms").and_then(serde_json::Value::as_i64) else {
+    let Some(from_ms) = session_request.get("from_ms").and_then(serde_json::Value::as_i64) else {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.from_ms is required"})));
     };
-    let Some(to_ms) = input.request.get("to_ms").and_then(serde_json::Value::as_i64) else {
+    let Some(to_ms) = session_request.get("to_ms").and_then(serde_json::Value::as_i64) else {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"request.to_ms is required"})));
     };
     if from_ms <= 0 || to_ms <= from_ms || to_ms.saturating_sub(from_ms) < 60_000 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid historical range of at least one minute is required"})));
     }
-    // A session is always scoped to exactly one explicitly selected instrument.
-    // Reject missing, blank, array-valued, or ambiguous multi-instrument requests;
-    // never interpret an omitted instrument as "all".
-    let has_symbol = input.request.get("symbol").is_some();
-    let has_instrument = input.request.get("instrument").is_some();
-    if has_symbol == has_instrument {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"exactly one selected instrument is required (symbol or instrument); all-instrument backtests are not supported"
-        })));
-    }
-    let selected_instrument = input.request.get("symbol")
-        .or_else(|| input.request.get("instrument"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && value.len() <= 128);
-    let Some(selected_instrument) = selected_instrument else {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"the selected backtest instrument must be a non-empty string"
-        })));
+    // The selected universe is explicit and bounded. Each instrument is replayed
+    // serially against its own causal state; no provider request can broaden to all markets.
+    let selected_instruments = match normalize_backtest_symbols(&mut session_request) {
+        Ok(symbols) => symbols,
+        Err(reason) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":reason}))),
     };
     // Enforce one active autonomous backtest per owner at the database level.
     // The read below is useful for a friendly response, but alone is racy when
@@ -185,13 +392,15 @@ pub(crate) async fn start(
     let session_id = mongodb::bson::oid::ObjectId::new().to_hex();
     let worker_lease_token = mongodb::bson::oid::ObjectId::new().to_hex();
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let request_bson = match mongodb::bson::to_bson(&input.request) {
+    let request_bson = match mongodb::bson::to_bson(&session_request) {
         Ok(value) => value,
         Err(error) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":error.to_string()}))),
     };
     let document = doc! {
         "session_id": &session_id, "owner_uid": &owner_uid, "active_owner_uid": &owner_uid, "provider": &provider,
-        "request": request_bson, "selected_instrument": selected_instrument,
+        "request": request_bson, "selected_instruments": &selected_instruments,
+        "symbol_cursor": 0_i64,
+        "symbol_snapshot_keys": mongodb::bson::Bson::Array(vec![]),
         "from_ms": from_ms, "to_ms": to_ms,
         "status": "queued", "duration_minutes": duration_minutes,
         "duration_ms": duration_ms, "checkpoint_interval_ms": checkpoint_interval_ms,
@@ -217,8 +426,10 @@ pub(crate) async fn start(
     let worker_headers = backtest_worker_headers(&state, &owner_uid);
     let worker_owner = owner_uid.clone();
     let worker_session = session_id.clone();
-    tokio::spawn(async move {
-        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, input.request, from_ms, to_ms, duration_ms, phase_durations_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token).await;
+    let task_key = format!("backtest:{worker_session}");
+    let task_supervisor = state.task_supervisor.clone();
+    let _started = task_supervisor.spawn(task_key, move |task_cancellation| async move {
+        run_session(worker_state, worker_headers, worker_owner, worker_session, provider, session_request, from_ms, to_ms, duration_ms, phase_durations_ms, 0, now_ms, Vec::new(), serde_json::Value::Null, worker_lease_token, task_cancellation).await;
     });
     (StatusCode::ACCEPTED, Json(serde_json::json!({
         "session_id": session_id, "status":"queued", "duration_minutes":duration_minutes,
@@ -253,10 +464,13 @@ pub(crate) async fn cancel(
         doc!{"$set":{"cancel_requested":true,"cancel_requested_at_ms":now,"updated_at_ms":now}},
         None
     ).await {
-        Ok(result) if result.matched_count == 1 => (
-            StatusCode::ACCEPTED,
-            Json(serde_json::json!({"session_id":session_id,"status":"cancelling","cancel_requested":true}))
-        ),
+        Ok(result) if result.matched_count == 1 => {
+            let _ = state.task_supervisor.cancel(&format!("backtest:{session_id}"));
+            (
+                StatusCode::ACCEPTED,
+                Json(serde_json::json!({"session_id":session_id,"status":"cancelling","cancel_requested":true}))
+            )
+        },
         Ok(_) => match state.backtest_sessions.find_one(doc!{"session_id":session_id,"owner_uid":&owner_uid}, None).await {
             Ok(Some(document)) => (StatusCode::CONFLICT, Json(serde_json::json!({
                 "session_id":session_id,"status":document.get_str("status").unwrap_or("unknown"),
@@ -299,10 +513,22 @@ async fn finish_cancelled(state: &AppState, filter: &Document, lease_token: &str
     }
 }
 
-async fn wait_for_cancellation(state: &AppState, filter: &Document, lease_token: &str) {
+async fn wait_for_cancellation(
+    state: &AppState,
+    filter: &Document,
+    lease_token: &str,
+    task_cancellation: &mut tokio::sync::watch::Receiver<bool>,
+) {
     loop {
-        if cancellation_requested(state, filter, lease_token).await { return; }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if *task_cancellation.borrow()
+            || cancellation_requested(state, filter, lease_token).await
+        {
+            return;
+        }
+        tokio::select! {
+            _ = task_cancellation.changed() => return,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(500)) => {}
+        }
     }
 }
 
@@ -389,23 +615,358 @@ pub(crate) async fn get(
     }
 }
 
-async fn run_provider(
-    state: AppState, headers: HeaderMap, provider: &str, request: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    let response = crate::providers::dispatch_backtest_provider(state, headers, provider, request).await;
-    let status = response.status();
-    let bytes = to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await.map_err(|error|error.to_string())?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error|format!("provider returned invalid JSON ({status}): {error}"))?;
-    if !status.is_success() {
-        return Err(value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned());
-    }
-    validate_checkpoint_result(&value)?;
-    Ok(value)
+fn historical_provider_status_is_retryable(status: StatusCode) -> bool {
+    status == StatusCode::TOO_MANY_REQUESTS
+        || status.is_server_error()
+        || status == StatusCode::REQUEST_TIMEOUT
+        || status.as_u16() == 425
 }
 
-/// Verify that full-prefix replay used to recover a backtest session preserves
-/// all prior learner evidence when the schema identity is unchanged. A changed
-/// fingerprint is an explicit cold-start boundary, never a blended checkpoint.
+async fn ensure_backtest_worker_lease(
+    state: &AppState, session_id: &str, owner_uid: &str, lease_token: &str,
+) -> Result<(), String> {
+    let now=chrono::Utc::now().timestamp_millis();
+    let active=state.backtest_sessions.find_one(doc!{
+        "session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+        "worker_lease_expires_at_ms":{"$gt":now},
+        "status":{"$in":["queued","running","recovering"]},"cancel_requested":{"$ne":true}
+    },None).await.map_err(|error|format!("backtest worker lease verification failed: {error}"))?;
+    if active.is_none() { return Err("backtest worker lease expired or was cancelled".to_owned()); }
+    Ok(())
+}
+
+async fn persist_failed_symbol_checkpoint(
+    collection: &Collection<Document>, id: &str, owner_uid: &str, session_id: &str,
+    checkpoint_index: i64, symbol: &str, provider: &str, lease_token: &str, reason: &str,
+) -> Result<(), String> {
+    let document = doc! {
+        "_id":id,"owner_uid":owner_uid,"session_id":session_id,
+        "checkpoint_index":checkpoint_index,"symbol":symbol,"provider":provider,
+        "status":"failed","reason":reason,"lease_token":lease_token,
+        "created_at_ms":chrono::Utc::now().timestamp_millis()
+    };
+    collection.update_one(doc!{"_id":id},doc!{"$setOnInsert":document},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build())).await
+        .map_err(|error|format!("failed symbol checkpoint persistence failed: {error}"))?;
+    Ok(())
+}
+
+fn symbol_checkpoint_commit_is_recorded(
+    session: &Document,
+    checkpoint_id: &str,
+    record_lease_token: &str,
+) -> bool {
+    session.get_array("symbol_checkpoint_commits").ok().is_some_and(|entries| {
+        entries.iter().any(|entry| entry.as_document().is_some_and(|marker| {
+            marker.get_str("checkpoint_id").ok() == Some(checkpoint_id)
+                && marker.get_str("lease_token").ok() == Some(record_lease_token)
+        }))
+    })
+}
+
+async fn persist_symbol_cursor(
+    state: &AppState, session_id: &str, owner_uid: &str, lease_token: &str,
+    checkpoint_id: &str, record_lease_token: &str,
+    checkpoint_index: i64, instrument_index: usize, symbol: &str, total: usize,
+) -> Result<(), String> {
+    let result=state.backtest_sessions.update_one(
+        doc!{"session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+            "worker_lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()},
+            "status":{"$in":["queued","running","recovering"]},
+            "cancel_requested":{"$ne":true}},
+        doc!{
+            "$set":{
+                "current_checkpoint_index":checkpoint_index,
+                "symbol_cursor":(instrument_index+1) as i64,
+                "completed_symbol_count":(instrument_index+1) as i64,
+                "current_instrument":symbol,
+                "current_instrument_index":instrument_index as i64,
+                "instrument_count":total as i64,
+                "instrument_progress_updated_at_ms":chrono::Utc::now().timestamp_millis()
+            },
+            "$addToSet":{
+                "symbol_checkpoint_commits":{
+                    "checkpoint_id":checkpoint_id,
+                    "lease_token":record_lease_token
+                }
+            }
+        },None).await.map_err(|error|format!("symbol cursor/commit marker persistence failed: {error}"))?;
+    if result.matched_count!=1 { return Err("backtest worker lost its lease after symbol checkpoint".to_owned()); }
+    Ok(())
+}
+
+async fn run_provider(
+    state: AppState, headers: HeaderMap, provider: &str, request: serde_json::Value,
+    session_id: &str, owner_uid: &str, checkpoint_index: i64, lease_token: &str,
+) -> Result<serde_json::Value, String> {
+    let symbols = request.get("symbols").and_then(serde_json::Value::as_array)
+        .map(|values| values.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect::<Vec<_>>())
+        .unwrap_or_else(|| request.get("symbol").or_else(|| request.get("instrument"))
+            .and_then(serde_json::Value::as_str).map(|symbol| vec![symbol.to_owned()]).unwrap_or_default());
+    if symbols.is_empty() || symbols.len() > MAX_BACKTEST_INSTRUMENTS {
+        return Err("backtest session has no valid bounded instrument universe".to_owned());
+    }
+    let mut results = Vec::with_capacity(symbols.len());
+    // Per-symbol records are the recovery source of truth. A checkpoint is
+    // only advanced after every symbol has a durable result or failure record.
+    let symbol_checkpoints = state.database.collection::<Document>("backtest_symbol_checkpoints");
+    let session_record = state.backtest_sessions.find_one(doc!{
+        "session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+        "worker_lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()},
+        "status":{"$in":["queued","running","recovering"]},"cancel_requested":{"$ne":true}
+    },None).await.map_err(|error|format!("symbol commit ledger lookup failed: {error}"))?
+        .ok_or_else(||"backtest worker lost its lease before symbol replay".to_owned())?;
+    let reset_cursor = state.backtest_sessions.update_one(
+        doc! { "session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+            "worker_lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()},
+            "status":{"$in":["queued","running","recovering"]},"cancel_requested":{"$ne":true} },
+        doc! { "$set": {
+            "current_checkpoint_index":checkpoint_index,
+            "symbol_cursor":0_i64,
+            "completed_symbol_count":0_i64,
+            "instrument_count":symbols.len() as i64
+        }},None
+    ).await.map_err(|error|format!("symbol cursor initialization failed: {error}"))?;
+    if reset_cursor.matched_count!=1 {
+        return Err("backtest worker lost its lease before symbol replay".to_owned());
+    }
+    // Deliberately serial: each symbol gets an independent replay for this
+    // disjoint period and a fresh causal learner. A bad symbol is recorded
+    // and does not hide later instruments or later periods.
+    for (instrument_index, symbol) in symbols.iter().enumerate() {
+        let symbol_checkpoint_id = symbol_checkpoint_id(owner_uid, session_id, checkpoint_index, symbol);
+        let mut stored = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None)
+            .await.map_err(|error| format!("symbol checkpoint lookup failed: {error}"))?;
+        if let Some(record) = stored.as_ref() {
+            let record_token = record.get_str("lease_token").unwrap_or_default();
+            if !symbol_checkpoint_commit_is_recorded(&session_record, &symbol_checkpoint_id, record_token) {
+                // A result written by a worker that lost its lease before the
+                // session-side commit marker is uncommitted and must be replayed.
+                symbol_checkpoints.delete_one(doc!{
+                    "_id":&symbol_checkpoint_id,"lease_token":record_token
+                },None).await.map_err(|error|format!("uncommitted symbol checkpoint cleanup failed: {error}"))?;
+                stored = None;
+            }
+        }
+        if let Some(stored) = stored {
+            let stored_lease_token = stored.get_str("lease_token").unwrap_or_default().to_owned();
+            match decode_stored_symbol_checkpoint(
+                &stored, owner_uid, session_id, checkpoint_index, symbol, provider,
+            )? {
+                StoredSymbolCheckpoint::Evaluated(stored_result) => {
+                    if symbols.len() == 1 {
+                        persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,
+                            &stored_lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
+                        return Ok(stored_result);
+                    }
+                    results.push(serde_json::json!({
+                        "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&stored_result)
+                    }));
+                }
+                StoredSymbolCheckpoint::Failed(reason) => {
+                    results.push(serde_json::json!({
+                        "symbol":symbol,"status":"failed","reason":reason
+                    }));
+                }
+            }
+            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,
+                &stored_lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
+            continue;
+        }
+        let progress_update = state.backtest_sessions.update_one(
+            doc! {
+                "session_id": session_id,
+                "owner_uid": owner_uid,
+                "worker_lease_token": lease_token,
+                "worker_lease_expires_at_ms": { "$gt": chrono::Utc::now().timestamp_millis() },
+                "status": { "$in": ["queued", "running", "recovering"] },
+                "cancel_requested": { "$ne": true }
+            },
+            doc! { "$set": {
+                "current_checkpoint_index": checkpoint_index,
+                "current_instrument": symbol,
+                "current_instrument_index": instrument_index as i64,
+                "instrument_count": symbols.len() as i64,
+                "instrument_progress_updated_at_ms": chrono::Utc::now().timestamp_millis()
+            }},
+            None,
+        ).await.map_err(|error| format!("instrument progress persistence failed: {error}"))?;
+        if progress_update.matched_count != 1 {
+            return Err("backtest worker lost its lease or cancellation was requested".to_owned());
+        }
+        let mut instrument_request = request.clone();
+        if let Some(object) = instrument_request.as_object_mut() {
+            object.remove("symbols");
+            object.remove("instruments");
+            object.remove("instrument");
+            object.insert("symbol".to_owned(), serde_json::json!(symbol));
+        }
+        let response = crate::providers::dispatch_backtest_provider(
+            state.clone(), headers.clone(), provider, instrument_request,
+        ).await;
+        let status = response.status();
+        let bytes = match to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                // Body-read failures are transport failures. Return to the
+                // session retry/backoff loop instead of permanently marking
+                // this instrument as having invalid historical data.
+                return Err(format!("{symbol}: provider response read failed: {error}"));
+            }
+        };
+        let value: serde_json::Value = match serde_json::from_slice(&bytes) {
+            Ok(value) => value,
+            Err(error) => {
+                let reason = format!("provider returned invalid JSON ({status}): {error}");
+                ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
+                persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&reason).await?;
+                results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
+                persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,lease_token,
+                    checkpoint_index,instrument_index,symbol,symbols.len()).await?;
+                continue;
+            }
+        };
+        if !status.is_success() {
+            if historical_provider_status_is_retryable(status) {
+                return Err(format!("{symbol}: transient historical provider response {status}: {}",
+                    value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider temporarily unavailable")));
+            }
+            let reason = value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed");
+            ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
+            persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,reason).await?;
+            results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
+            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,lease_token,
+                checkpoint_index,instrument_index,symbol,symbols.len()).await?;
+            continue;
+        }
+        if let Err(error) = validate_checkpoint_result(&value) {
+            ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
+            persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&error).await?;
+            results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":error}));
+            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,lease_token,
+                checkpoint_index,instrument_index,symbol,symbols.len()).await?;
+            continue;
+        }
+        ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
+        let mut single = value;
+        if let Some(object) = single.as_object_mut() {
+            object.entry("symbol").or_insert_with(|| serde_json::json!(symbol));
+        }
+        let compact = compact_result(&single);
+        let result_bson = mongodb::bson::to_bson(&compact)
+            .map_err(|error| format!("symbol checkpoint serialization failed: {error}"))?;
+        let checkpoint_document = doc! {
+            "_id": &symbol_checkpoint_id,
+            "owner_uid": owner_uid,
+            "session_id": session_id,
+            "checkpoint_index": checkpoint_index,
+            "symbol": symbol,
+            "provider": provider,
+            "lease_token": lease_token,
+            "status": "evaluated",
+            "result": result_bson.clone(),
+            "provider_run_id": compact.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default(),
+            "created_at_ms": chrono::Utc::now().timestamp_millis()
+        };
+        symbol_checkpoints.update_one(
+            doc! { "_id": &symbol_checkpoint_id },
+            doc! { "$setOnInsert": checkpoint_document },
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+        ).await.map_err(|error| format!("symbol checkpoint persistence failed: {error}"))?;
+        let verified = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None).await
+            .map_err(|error| format!("symbol checkpoint verification failed: {error}"))?
+            .ok_or_else(|| "symbol checkpoint disappeared after insert".to_owned())?;
+        if verified.get("result") != Some(&result_bson)
+            || verified.get_str("owner_uid").ok() != Some(owner_uid)
+            || verified.get_str("session_id").ok() != Some(session_id)
+            || verified.get_i64("checkpoint_index").ok() != Some(checkpoint_index)
+            || verified.get_str("symbol").ok() != Some(symbol.as_str())
+            || verified.get_str("provider").ok() != Some(provider)
+            || verified.get_str("provider_run_id").ok() != Some(compact.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default())
+            || verified.get_str("lease_token").ok() != Some(lease_token) {
+            return Err(format!("symbol checkpoint {symbol} conflicts with a prior run"));
+        }
+        persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,lease_token,
+            checkpoint_index,instrument_index,symbol,symbols.len()).await?;
+        if symbols.len() == 1 { return Ok(compact); }
+        results.push(serde_json::json!({
+            "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&compact)
+        }));
+    }
+    if symbols.len() == 1 {
+        let failure = results.into_iter().next().unwrap_or_else(|| serde_json::json!({
+            "symbol":symbols[0],"status":"failed","reason":"provider replay returned no result"
+        }));
+        return Ok(serde_json::json!({
+            "symbol":symbols[0],"run":{"run_id":format!("failed:{}",symbols[0]),
+                "from_ms":request.get("from_ms"),"to_ms":request.get("to_ms")},
+            "events_processed":0,"windows_processed":0,"valid_windows":0,
+            "instrument_count":1,"instrument_tested":1,"instrument_passed":0,"instrument_failed":1,
+            "instrument_results":[failure],"adaptive_learning_snapshots":[],
+            "execution":{"mode":"simulated_only","orders_submitted":false,"fills_total":0,
+                "trade_count":0,"net_pnl":0.0,"fees_paid":0.0,"slippage_paid":0.0,
+                "initial_capital":0.0,"final_equity":0.0,"net_return_pct":0.0,"max_drawdown_pct":0.0}
+        }));
+    }
+    let successful = results.iter().filter(|entry|
+        entry.get("status").and_then(serde_json::Value::as_str) == Some("evaluated")
+    ).collect::<Vec<_>>();
+    let first = successful.first().and_then(|entry| entry.get("result")).cloned();
+    let mut aggregate = first.unwrap_or_else(|| serde_json::json!({
+        "symbol":symbols[0],
+        "run":{"run_id":format!("multi:{}",symbols.join(",")),
+            "from_ms":request.get("from_ms"),"to_ms":request.get("to_ms")},
+        "events_processed":0,"windows_processed":0,"valid_windows":0,
+        "execution":{"mode":"simulated_only","orders_submitted":false,"fills_total":0,
+            "trade_count":0,"net_pnl":0.0,"fees_paid":0.0,"slippage_paid":0.0,
+            "initial_capital":0.0,"final_equity":0.0,"net_return_pct":0.0,"max_drawdown_pct":0.0}
+    }));
+    let successful_results = results.iter().filter_map(|entry| entry.get("result")).collect::<Vec<_>>();
+    let sum_u64 = |pointer: &str| successful_results.iter().filter_map(|result|
+        result.pointer(pointer).and_then(serde_json::Value::as_u64)
+    ).sum::<u64>();
+    let sum_f64 = |pointer: &str| successful_results.iter().filter_map(|result|
+        result.pointer(pointer).and_then(serde_json::Value::as_f64)
+    ).sum::<f64>();
+    aggregate["run"]["run_id"] = serde_json::json!(format!("multi:{}", symbols.join(",")));
+    aggregate["events_processed"] = serde_json::json!(sum_u64("/events_processed"));
+    aggregate["windows_processed"] = serde_json::json!(sum_u64("/windows_processed"));
+    aggregate["valid_windows"] = serde_json::json!(sum_u64("/valid_windows"));
+    aggregate["instrument_count"] = serde_json::json!(symbols.len());
+    aggregate["instrument_tested"] = serde_json::json!(results.len());
+    aggregate["instrument_passed"] = serde_json::json!(successful.len());
+    aggregate["instrument_failed"] = serde_json::json!(results.len() - successful.len());
+    aggregate["instrument_results"] = serde_json::Value::Array(results.clone());
+    aggregate["adaptive_learning_snapshots"] = serde_json::Value::Array(results.iter().filter_map(|entry| {
+        Some(serde_json::json!({
+            "symbol": entry.get("symbol")?,
+            "snapshot": entry.pointer("/result/adaptive_learning_snapshot")?
+        }))
+    }).collect());
+    for metric in ["fills_total", "trade_count"] {
+        aggregate["execution"][metric] = serde_json::json!(sum_u64(&format!("/execution/{metric}")));
+    }
+    for metric in ["net_pnl", "fees_paid", "slippage_paid", "final_equity", "initial_capital"] {
+        aggregate["execution"][metric] = serde_json::json!(sum_f64(&format!("/execution/{metric}")));
+    }
+    let max_drawdown = successful_results.iter().filter_map(|result|
+        result.pointer("/execution/max_drawdown_pct").and_then(serde_json::Value::as_f64)
+    ).fold(0.0_f64, f64::max);
+    aggregate["execution"]["max_drawdown_pct"] = serde_json::json!(max_drawdown);
+    aggregate["execution"]["orders_submitted"] = serde_json::Value::Bool(false);
+    aggregate["execution"]["mode"] = serde_json::json!("simulated_only");
+    let initial = aggregate.pointer("/execution/initial_capital").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    let final_equity = aggregate.pointer("/execution/final_equity").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    aggregate["execution"]["net_return_pct"] = serde_json::json!(
+        if initial > 0.0 { (final_equity / initial - 1.0) * 100.0 } else { 0.0 }
+    );
+    aggregate["execution"]["net_pnl"] = serde_json::json!(sum_f64("/execution/net_pnl"));
+    Ok(aggregate)
+}
+
+/// Legacy validator retained for historical full-prefix checkpoint compatibility.
+/// Independent-period replay uses validate_independent_period_schema instead;
+/// learner weights and observation counts are never carried between periods.
 fn validate_replayed_checkpoint_continuity(
     previous: &serde_json::Value,
     current: &serde_json::Value,
@@ -629,16 +1190,20 @@ async fn persist_phase_weight_snapshot_once(
     collection: &mongodb::Collection<Document>,
     owner_uid: &str,
     session_id: &str,
+    instrument: &str,
     phase_index: i64,
     run_id: &str,
     snapshot: &serde_json::Value,
 ) -> Result<(), String> {
     if owner_uid.trim().is_empty() || session_id.trim().is_empty()
-        || phase_index <= 0 || run_id.trim().is_empty() || !snapshot.is_object()
+        || instrument.trim().is_empty() || phase_index <= 0 || run_id.trim().is_empty() || !snapshot.is_object()
     {
         return Err("phase weight persistence identity or snapshot is invalid".to_owned());
     }
-    let id = format!("{owner_uid}:{session_id}:{phase_index}");
+    // Include run identity in the idempotency key: a recovered phase may
+    // legitimately be replayed under a new provider run id, while duplicate
+    // retries of that exact symbol/phase/run remain insert-once.
+    let id = phase_snapshot_id(owner_uid, session_id, phase_index, instrument, run_id);
     let snapshot_bson = mongodb::bson::to_bson(snapshot)
         .map_err(|error| format!("phase weight snapshot serialization failed: {error}"))?;
     let filter = doc! { "_id": &id };
@@ -647,6 +1212,8 @@ async fn persist_phase_weight_snapshot_once(
         "owner_uid": owner_uid,
         "session_id": session_id,
         "phase_index": phase_index,
+        "checkpoint_index": phase_index,
+        "instrument": instrument,
         "run_id": run_id,
         "learning_snapshot": snapshot_bson.clone(),
         "created_at_ms": chrono::Utc::now().timestamp_millis()
@@ -663,6 +1230,7 @@ async fn persist_phase_weight_snapshot_once(
         || stored.get_str("owner_uid").ok() != Some(owner_uid)
         || stored.get_str("session_id").ok() != Some(session_id)
         || stored.get_i64("phase_index").ok() != Some(phase_index)
+        || stored.get_str("instrument").ok() != Some(instrument)
         || stored.get_str("run_id").ok() != Some(run_id)
     {
         return Err(format!("phase {phase_index} conflicts with an earlier persisted learner snapshot"));
@@ -682,12 +1250,26 @@ fn build_final_session_context(
 ) -> serde_json::Value {
     let phases = checkpoints.iter().filter_map(|phase| {
         let index = phase.get("index")?.as_i64()?;
+        let instrument_phase_weights = phase.get("instrument_snapshots")
+            .and_then(serde_json::Value::as_array).into_iter().flatten()
+            .filter_map(|entry| {
+                let symbol = entry.get("symbol")?.as_str()?;
+                Some(serde_json::json!({
+                    "symbol": symbol,
+                    "learning_snapshot_persisted": entry.get("snapshot").is_some_and(serde_json::Value::is_object),
+                    "phase_weight_record": format!("{session_id}:{symbol}:{index}")
+                }))
+            }).collect::<Vec<_>>();
         Some(serde_json::json!({
             "phase_index": index,
             "status": phase.get("status").cloned().unwrap_or(serde_json::Value::Null),
             "run_id": phase.get("run_id").cloned().unwrap_or(serde_json::Value::Null),
+            "historical_from_ms": phase.get("historical_from_ms").cloned().unwrap_or(serde_json::Value::Null),
             "historical_to_ms": phase.get("historical_to_ms").cloned().unwrap_or(serde_json::Value::Null),
             "learning_snapshot_persisted": phase.get("learning_snapshot").is_some_and(serde_json::Value::is_object),
+            "instrument_phase_weights": instrument_phase_weights,
+            "instrument_weight_comparison": phase.get("instrument_weight_comparison").cloned().unwrap_or(serde_json::Value::Null),
+            "instrument_results": phase.get("instrument_results").cloned().unwrap_or(serde_json::Value::Null),
             "phase_weight_record": format!("{session_id}:{index}")
         }))
     }).collect::<Vec<_>>();
@@ -701,11 +1283,16 @@ fn build_final_session_context(
         "context_version": 1,
         "session_id": session_id,
         "phase_count": expected,
+        "evaluation_period_count": expected,
         "all_phases_evaluated": all_phases_evaluated,
+        "all_periods_evaluated": all_phases_evaluated,
         "phases": phases,
+        "periods": phases,
         "final_historical_range": {
-            "from_ms": latest_result.pointer("/run/from_ms").cloned().unwrap_or(serde_json::Value::Null),
-            "to_ms": latest_result.pointer("/run/to_ms").cloned().unwrap_or(serde_json::Value::Null)
+            "from_ms": checkpoints.first().and_then(|period| period.get("historical_from_ms")).cloned()
+                .or_else(|| latest_result.pointer("/run/from_ms").cloned()).unwrap_or(serde_json::Value::Null),
+            "to_ms": checkpoints.last().and_then(|period| period.get("historical_to_ms")).cloned()
+                .or_else(|| latest_result.pointer("/run/to_ms").cloned()).unwrap_or(serde_json::Value::Null)
         },
         "final_metrics": {
             "events_processed": latest_result.get("events_processed").cloned().unwrap_or(serde_json::Value::Null),
@@ -722,6 +1309,88 @@ fn build_final_session_context(
     })
 }
 
+/// Compare learner evolution independently for every instrument. A symbol's
+/// phase history must never be compared with another symbol's feature schema.
+fn compare_instrument_phase_weight_snapshots(
+    checkpoints: &[serde_json::Value],
+    current: &[serde_json::Value],
+) -> serde_json::Value {
+    let mut symbols = std::collections::BTreeSet::new();
+    for checkpoint in checkpoints {
+        if let Some(entries) = checkpoint.get("instrument_snapshots").and_then(serde_json::Value::as_array) {
+            for entry in entries {
+                if let Some(symbol) = entry.get("symbol").and_then(serde_json::Value::as_str) {
+                    symbols.insert(symbol.to_owned());
+                }
+            }
+        }
+    }
+    for entry in current {
+        if let Some(symbol) = entry.get("symbol").and_then(serde_json::Value::as_str) {
+            symbols.insert(symbol.to_owned());
+        }
+    }
+    let mut output = serde_json::Map::new();
+    for symbol in symbols {
+        let mut phases = Vec::new();
+        for checkpoint in checkpoints.iter().filter(|item|
+            item.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
+        {
+            let snapshot = checkpoint.get("instrument_snapshots")
+                .and_then(serde_json::Value::as_array)
+                .into_iter().flatten()
+                .find(|entry| entry.get("symbol").and_then(serde_json::Value::as_str) == Some(symbol.as_str()))
+                .and_then(|entry| entry.get("snapshot").filter(|value| value.is_object()));
+            if let Some(snapshot) = snapshot {
+                phases.push(serde_json::json!({"status":"evaluated","learning_snapshot":snapshot}));
+            }
+        }
+        if let Some(snapshot) = current.iter()
+            .find(|entry| entry.get("symbol").and_then(serde_json::Value::as_str) == Some(symbol.as_str()))
+            .and_then(|entry| entry.get("snapshot").filter(|value| value.is_object()))
+        {
+            phases.push(serde_json::json!({"status":"evaluated","learning_snapshot":snapshot}));
+        }
+        output.insert(symbol, compare_phase_weight_snapshots(&phases, None));
+    }
+    serde_json::Value::Object(output)
+}
+
+/// Persist a bounded per-instrument summary rather than copying every
+/// decision/frame/fill array into the aggregate multi-symbol MongoDB document.
+fn compact_instrument_result(value: &serde_json::Value) -> serde_json::Value {
+    let mut result = serde_json::json!({
+        "symbol": value.get("symbol"),
+        "run": value.get("run"),
+        "events_processed": value.get("events_processed"),
+        "windows_processed": value.get("windows_processed"),
+        "valid_windows": value.get("valid_windows"),
+        "adaptive_learning_snapshot": value.get("adaptive_learning_snapshot"),
+        "decisions": value.get("decisions"),
+        "execution": {
+            "mode": value.pointer("/execution/mode"),
+            "orders_submitted": value.pointer("/execution/orders_submitted"),
+            "fills_total": value.pointer("/execution/fills_total"),
+            "trade_count": value.pointer("/execution/trade_count"),
+            "fills": value.pointer("/execution/fills"),
+            "net_pnl": value.pointer("/execution/net_pnl"),
+            "initial_capital": value.pointer("/execution/initial_capital"),
+            "final_equity": value.pointer("/execution/final_equity"),
+            "net_return_pct": value.pointer("/execution/net_return_pct"),
+            "max_drawdown_pct": value.pointer("/execution/max_drawdown_pct"),
+            "fees_paid": value.pointer("/execution/fees_paid"),
+            "slippage_paid": value.pointer("/execution/slippage_paid")
+        }
+    });
+    if let Some(decisions) = result.get_mut("decisions").and_then(serde_json::Value::as_array_mut) {
+        if decisions.len() > 100 { *decisions = decisions.split_off(decisions.len() - 100); }
+    }
+    if let Some(fills) = result.pointer_mut("/execution/fills").and_then(serde_json::Value::as_array_mut) {
+        if fills.len() > 500 { *fills = fills.split_off(fills.len() - 500); }
+    }
+    result
+}
+
 fn compact_result(value: &serde_json::Value) -> serde_json::Value {
     let mut result = value.clone();
     if let Some(object) = result.as_object_mut() {
@@ -736,12 +1405,55 @@ fn compact_result(value: &serde_json::Value) -> serde_json::Value {
                 if curve.len() > 500 { *curve = curve.split_off(curve.len()-500); }
             }
         }
+        // Multi-instrument result payloads keep each symbol's own fills and
+        // equity curve. Apply the same bounded retention recursively rather
+        // than compacting only the first symbol's compatibility summary.
+        if let Some(instruments) = object.get_mut("instrument_results").and_then(serde_json::Value::as_array_mut) {
+            for instrument in instruments {
+                if let Some(child) = instrument.get_mut("result") {
+                    *child = compact_result(child);
+                }
+            }
+        }
     }
     result
 }
 
 fn phase_elapsed_ms(phase_durations_ms: &[i64], completed_phases: usize) -> i64 {
     phase_durations_ms.iter().take(completed_phases).sum()
+}
+
+/// Normalize the saved session schedule into exactly three deterministic,
+/// disjoint evaluation periods while preserving the total elapsed duration.
+fn ensure_multiple_evaluation_periods(durations_ms: &[i64]) -> Vec<i64> {
+    let total = durations_ms.iter().copied().sum::<i64>();
+    let base = total / 3;
+    let remainder = total % 3;
+    (0..3).map(|index| base + if (index as i64) < remainder { 1 } else { 0 }).collect()
+}
+
+/// Partition the requested historical range into half-open, non-overlapping
+/// periods. Every period is replayed independently from a fresh learner state.
+fn evaluation_period_bounds(from_ms: i64, to_ms: i64, index: usize, count: usize) -> Option<(i64, i64)> {
+    if from_ms <= 0 || to_ms <= from_ms || count < 3 || index >= count { return None; }
+    let span = (to_ms - from_ms) as i128;
+    let start = from_ms as i128 + span * index as i128 / count as i128;
+    let end = from_ms as i128 + span * (index + 1) as i128 / count as i128;
+    (end > start).then_some((start as i64, end as i64))
+}
+
+/// Periods intentionally restart their learner. Only the canonical schema must
+/// remain compatible; observation counts and weights are not carried forward.
+fn validate_independent_period_schema(previous: &serde_json::Value, current: &serde_json::Value) -> Result<bool, String> {
+    let previous_fingerprint = previous.get("schema_fingerprint").and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "previous period snapshot omitted its schema fingerprint".to_owned())?;
+    let current_fingerprint = current.get("schema_fingerprint").and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "current period snapshot omitted its schema fingerprint".to_owned())?;
+    let previous_keys = previous.get("variable_keys").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "previous period snapshot omitted its variable keys".to_owned())?;
+    let current_keys = current.get("variable_keys").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "current period snapshot omitted its variable keys".to_owned())?;
+    Ok(previous_fingerprint == current_fingerprint && previous_keys == current_keys)
 }
 
 struct SessionLeaseHeartbeat(tokio::task::JoinHandle<()>);
@@ -757,6 +1469,7 @@ async fn run_session(
     completed_checkpoint: i64, started_at_ms: i64,
     mut checkpoints: Vec<serde_json::Value>, mut latest_result: serde_json::Value,
     worker_lease_token: String,
+    mut task_cancellation: tokio::sync::watch::Receiver<bool>,
 ) {
     let filter = session_filter(&session_id, &owner_uid);
     let heartbeat_state = state.clone();
@@ -808,7 +1521,7 @@ async fn run_session(
         if due > now {
             tokio::select! {
                 _ = tokio::time::sleep(std::time::Duration::from_millis((due-now) as u64)) => {},
-                _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                _ = wait_for_cancellation(&state, &filter, &worker_lease_token, &mut task_cancellation) => {
                     finish_cancelled(&state, &filter, &worker_lease_token).await;
                     return;
                 }
@@ -818,20 +1531,30 @@ async fn run_session(
             finish_cancelled(&state, &filter, &worker_lease_token).await;
             return;
         }
-        let cutoff = if checkpoint == checkpoint_count { to_ms } else {
-            from_ms.saturating_add(((to_ms-from_ms) as i128 * elapsed_at_checkpoint as i128 / duration_ms.max(1) as i128) as i64)
+        let Some((period_from_ms, period_to_ms)) = evaluation_period_bounds(
+            from_ms, to_ms, (checkpoint - 1) as usize, checkpoint_count as usize,
+        ) else {
+            tracing::error!(session_id=%session_id, checkpoint, "invalid deterministic evaluation-period boundary");
+            return;
         };
-        // Rebuild each checkpoint from the ORIGINAL historical start through this
-        // checkpoint's cutoff. This is intentional: the state-paced runner rebuilds
-        // its rolling windows and adaptive relationship learner in strict event-time
-        // order, so every checkpoint contains cumulative learning from all prior
-        // historical observations. Advancing from the previous cutoff would reset
-        // warm-up and discard earlier learner evidence. Full-prefix replay is
-        // deterministic and lets a recovered worker reconstruct the same state.
+        // Each period is a disjoint out-of-sample slice and starts a fresh replay
+        // learner. Its own prior events alone determine its adaptive warm-up;
+        // no observation, outcome, or learner weight from a later period leaks in.
+        // Provider adapters treat their to_ms bound as inclusive. Keep the
+        // persisted period half-open and subtract one millisecond at the API edge
+        // so an event exactly on the next period boundary is never counted twice.
+        let Some(provider_to_ms) = period_to_ms.checked_sub(1) else {
+            tracing::error!(session_id=%session_id, checkpoint, "evaluation period end cannot be represented as an inclusive provider bound");
+            return;
+        };
         let mut checkpoint_request = request.clone();
         if let Some(object) = checkpoint_request.as_object_mut() {
-            object.insert("from_ms".into(), serde_json::json!(from_ms));
-            object.insert("to_ms".into(), serde_json::json!(cutoff));
+            object.insert("from_ms".into(), serde_json::json!(period_from_ms));
+            object.insert("to_ms".into(), serde_json::json!(provider_to_ms));
+            object.insert("evaluation_period_index".into(), serde_json::json!(checkpoint));
+            object.insert("evaluation_period_count".into(), serde_json::json!(checkpoint_count));
+            object.insert("evaluation_period_from_ms".into(), serde_json::json!(period_from_ms));
+            object.insert("evaluation_period_to_ms".into(), serde_json::json!(period_to_ms));
         }
         let mut checkpoint_headers = headers.clone();
         if checkpoint == checkpoint_count {
@@ -841,11 +1564,11 @@ async fn run_session(
         // checkpoint. A failed HTTP replay is not evidence of "no trading edge".
         let mut attempt = Err("provider replay was not attempted".to_owned());
         for retry in 0..3 {
-            let provider_future = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone());
+            let provider_future = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone(),&session_id,&owner_uid,checkpoint,&worker_lease_token);
             tokio::pin!(provider_future);
             attempt = tokio::select! {
                 result = &mut provider_future => result,
-                _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                _ = wait_for_cancellation(&state, &filter, &worker_lease_token, &mut task_cancellation) => {
                     finish_cancelled(&state, &filter, &worker_lease_token).await;
                     return;
                 }
@@ -854,7 +1577,7 @@ async fn run_session(
             if retry < 2 {
                 tokio::select! {
                     _ = tokio::time::sleep(std::time::Duration::from_secs(2_u64.pow(retry))) => {},
-                    _ = wait_for_cancellation(&state, &filter, &worker_lease_token) => {
+                    _ = wait_for_cancellation(&state, &filter, &worker_lease_token, &mut task_cancellation) => {
                         finish_cancelled(&state, &filter, &worker_lease_token).await;
                         return;
                     }
@@ -878,76 +1601,89 @@ async fn run_session(
                 let fills = value.pointer("/execution/fills_total").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let pnl = value.pointer("/execution/net_pnl").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                 let learning_snapshot = value.get("adaptive_learning_snapshot").cloned();
-                let Some(snapshot) = learning_snapshot.as_ref() else {
-                    tracing::error!(session_id=%session_id, checkpoint, "provider result omitted its required adaptive learner snapshot");
-                    let _ = state.backtest_sessions.update_one(
-                        filter.clone(),
-                        doc! { "$set": {
-                            "status":"failed",
-                            "error":"provider result omitted its required adaptive learner snapshot",
-                            "active_owner_uid":mongodb::bson::Bson::Null,
-                            "worker_lease_expires_at_ms":0_i64,
-                            "updated_at_ms":completed_at
-                        } }, None
-                    ).await;
-                    return;
-                };
-                if let Some(previous_snapshot) = checkpoints.iter().rev()
-                    .filter(|item| item.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
-                    .find_map(|item| item.get("learning_snapshot").filter(|value| value.is_object()))
-                {
-                    match validate_replayed_checkpoint_continuity(previous_snapshot, snapshot) {
-                        Ok(true) => {}
-                        Ok(false) => tracing::warn!(session_id=%session_id, checkpoint,
-                            "backtest replay schema changed; starting a new schema-scoped learner"),
-                        Err(error) => {
-                            tracing::error!(error=%error, session_id=%session_id, checkpoint,
-                                "backtest replay failed to recover prior learner evidence");
-                            let _ = state.backtest_sessions.update_one(
-                                filter.clone(),
-                                doc! { "$set": {
-                                    "status":"failed",
-                                    "error":&error,
-                                    "active_owner_uid":mongodb::bson::Bson::Null,
-                                    "worker_lease_expires_at_ms":0_i64,
-                                    "updated_at_ms":completed_at
-                                } }, None
-                            ).await;
-                            return;
+                let period_instrument_results = value.get("instrument_results").cloned().unwrap_or_else(|| serde_json::Value::Array(vec![]));
+                let instrument_snapshots = value.get("adaptive_learning_snapshots")
+                    .and_then(serde_json::Value::as_array).cloned().unwrap_or_else(|| {
+                        vec![serde_json::json!({
+                            "symbol": value.get("symbol").cloned().unwrap_or(serde_json::Value::Null),
+                            "snapshot": learning_snapshot.clone().unwrap_or(serde_json::Value::Null)
+                        })]
+                    });
+                for entry in &instrument_snapshots {
+                    let instrument = entry.get("symbol").and_then(serde_json::Value::as_str).unwrap_or_default();
+                    let current_snapshot = entry.get("snapshot").filter(|value| value.is_object());
+                    let Some(current_snapshot) = current_snapshot else { continue; };
+                    let previous_snapshot = checkpoints.iter().rev()
+                        .filter(|item| item.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
+                        .flat_map(|item| item.get("instrument_snapshots").and_then(serde_json::Value::as_array)
+                            .into_iter().flatten())
+                        .find(|previous| previous.get("symbol").and_then(serde_json::Value::as_str) == Some(instrument))
+                        .and_then(|previous| previous.get("snapshot").filter(|value| value.is_object()));
+                    if let Some(previous_snapshot) = previous_snapshot {
+                        match validate_independent_period_schema(previous_snapshot, current_snapshot) {
+                            Ok(true) => {}
+                            Ok(false) => tracing::warn!(session_id=%session_id, checkpoint, instrument,
+                                "backtest instrument schema changed; starting a new schema-scoped learner"),
+                            Err(error) => {
+                                tracing::error!(error=%error, session_id=%session_id, checkpoint, instrument,
+                                    "backtest replay failed to recover instrument learner evidence");
+                                let _ = state.backtest_sessions.update_one(
+                                    filter.clone(),
+                                    doc! { "$set": {
+                                        "status":"failed", "error":&error,
+                                        "active_owner_uid":mongodb::bson::Bson::Null,
+                                        "worker_lease_expires_at_ms":0_i64,
+                                        "updated_at_ms":completed_at
+                                    } }, None
+                                ).await;
+                                return;
+                            }
                         }
                     }
-                }
-                let phase_collection = state.database.collection::<Document>("backtest_phase_weights");
-                if let Err(error) = persist_phase_weight_snapshot_once(
-                    &phase_collection, &owner_uid, &session_id, checkpoint, run_id, snapshot,
-                ).await {
-                    tracing::error!(error=%error, session_id=%session_id, checkpoint, "phase learner snapshot could not be durably persisted");
-                    let _ = state.backtest_sessions.update_one(
-                        filter.clone(),
-                        doc! { "$set": {
-                            "status":"failed",
-                            "error":&error,
-                            "active_owner_uid":mongodb::bson::Bson::Null,
-                            "worker_lease_expires_at_ms":0_i64,
-                            "updated_at_ms":completed_at
-                        } }, None
-                    ).await;
-                    return;
+                    let instrument_run_id = value.get("instrument_results")
+                        .and_then(serde_json::Value::as_array)
+                        .and_then(|items| items.iter().find(|item|
+                            item.get("symbol").and_then(serde_json::Value::as_str) == Some(instrument)))
+                        .and_then(|item| item.pointer("/result/run/run_id"))
+                        .and_then(serde_json::Value::as_str).unwrap_or(run_id);
+                    let phase_collection = state.database.collection::<Document>("backtest_phase_weights");
+                    if let Err(error) = persist_phase_weight_snapshot_once(
+                        &phase_collection, &owner_uid, &session_id, instrument, checkpoint, instrument_run_id, current_snapshot,
+                    ).await {
+                        tracing::error!(error=%error, session_id=%session_id, checkpoint, instrument,
+                            "per-instrument phase learner snapshot could not be durably persisted");
+                        let _ = state.backtest_sessions.update_one(
+                            filter.clone(),
+                            doc! { "$set": {
+                                "status":"failed", "error":&error,
+                                "active_owner_uid":mongodb::bson::Bson::Null,
+                                "worker_lease_expires_at_ms":0_i64,
+                                "updated_at_ms":completed_at
+                            } }, None
+                        ).await;
+                        return;
+                    }
                 }
                 let weight_comparison = compare_phase_weight_snapshots(&checkpoints, learning_snapshot.as_ref());
+                let instrument_weight_comparison = compare_instrument_phase_weight_snapshots(&checkpoints, &instrument_snapshots);
                 checkpoints.push(serde_json::json!({
-                    "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
+                    "index":checkpoint,"period_index":checkpoint,"at_ms":completed_at,
+                    "historical_from_ms":period_from_ms,"historical_to_ms":period_to_ms,
                     "status":"evaluated","run_id":run_id,"events_processed":events,
                     "windows_processed":windows,"valid_windows":valid_windows,
                     "simulated_fills":fills,"net_pnl":pnl,
                     "learning_snapshot":learning_snapshot,
-                    "weight_comparison":weight_comparison
+                    "instrument_snapshots":instrument_snapshots,
+                    "instrument_results":period_instrument_results,
+                    "weight_comparison":weight_comparison,
+                    "instrument_weight_comparison":instrument_weight_comparison
                 }));
                 latest_result = result;
             }
             Err(error) => {
                 checkpoints.push(serde_json::json!({
-                    "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
+                    "index":checkpoint,"period_index":checkpoint,"at_ms":completed_at,
+                    "historical_from_ms":period_from_ms,"historical_to_ms":period_to_ms,
                     "status":"failed","attempts":3,"error":error
                 }));
                 let checkpoint_bson = mongodb::bson::to_bson(&checkpoints)
@@ -994,7 +1730,15 @@ async fn run_session(
                    "cancel_requested": { "$ne": true },
                    "status": { "$in": ["queued", "running", "recovering"] } },
             doc!{"$set":{
-            "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add(elapsed_at_checkpoint + phase_durations_ms[checkpoint as usize]) } else { started+duration_ms },
+            "checkpoint_index":checkpoint,
+            "symbol_cursor":0_i64,
+            "symbol_snapshot_keys":mongodb::bson::Bson::Array(
+                instrument_snapshots.iter().filter_map(|entry| {
+                    let symbol = entry.get("symbol").and_then(serde_json::Value::as_str)?;
+                    Some(mongodb::bson::Bson::String(format!("{session_id}:{checkpoint}:{symbol}")))
+                }).collect()
+            ),
+            "next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add(elapsed_at_checkpoint + phase_durations_ms[checkpoint as usize]) } else { started+duration_ms },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
             "phase_weight_comparison":phase_comparison_bson,
             "final_context":final_context_bson,
@@ -1059,7 +1803,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let from_ms=document.get_i64("from_ms").unwrap_or_default();
         let to_ms=document.get_i64("to_ms").unwrap_or_default();
         let completed=document.get_i64("checkpoint_index").unwrap_or_default();
-        let duration_ms=document.get_i64("duration_ms").unwrap_or(DEFAULT_DURATION_MINUTES*60*1_000);
+        let duration_ms=document.get_i64("duration_ms").unwrap_or_else(|| default_session_duration_minutes(crate::learning_window::configured_bounds().1)*60*1_000);
         let checkpoint_count=document.get_i64("checkpoint_count").unwrap_or(CHECKPOINTS);
         let phase_durations_ms=document.get_array("phase_durations_ms").ok()
             .map(|values| values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>())
@@ -1074,22 +1818,42 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let request=match document.remove("request").and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok()) {
             Some(value)=>value,None=>{tracing::error!(session_id,"persisted backtest session request is invalid");continue;}
         };
+        // Recovery validates the persisted universe against the canonical session
+        // field before replay. A corrupt or changed symbol list must never silently
+        // resume as a different market selection.
+        let mut normalized_recovery_request = request.clone();
+        let recovered_symbols = match normalize_backtest_symbols(&mut normalized_recovery_request) {
+            Ok(symbols) => symbols,
+            Err(error) => { tracing::error!(session_id, error, "persisted backtest symbol universe is invalid"); continue; }
+        };
+        let stored_symbols = document.get_array("selected_instruments").ok()
+            .map(|values| values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect::<Vec<_>>());
+        if stored_symbols.as_ref().is_some_and(|stored| stored != &recovered_symbols) {
+            tracing::error!(session_id, "persisted backtest symbol universe does not match its request");
+            continue;
+        }
         let checkpoints=document.remove("checkpoints")
             .and_then(|value|mongodb::bson::from_bson::<Vec<serde_json::Value>>(value).ok())
             .unwrap_or_default();
         let latest_result=document.remove("latest_result")
             .and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok())
             .unwrap_or(serde_json::Value::Null);
-        if session_id.is_empty() || owner_uid.is_empty() || !(1..=24).contains(&checkpoint_count)
+        if session_id.is_empty() || owner_uid.is_empty() || !(3..=24).contains(&checkpoint_count)
             || phase_durations_ms.len() != checkpoint_count as usize
             || phase_durations_ms.iter().any(|duration| *duration <= 0)
             || phase_durations_ms.iter().sum::<i64>() != duration_ms
             || !(0..=checkpoint_count).contains(&completed)
-            || !(MIN_DURATION_MINUTES*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
-            || from_ms<=0 || to_ms<=from_ms || !historical_provider_supported(&provider) {
+            || !(minimum_session_duration_minutes(crate::learning_window::configured_bounds().0)*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
+            || from_ms<=0 || to_ms<=from_ms || !historical_provider_supported(&provider)
+            || recovered_symbols.is_empty() || recovered_symbols.len() > MAX_BACKTEST_INSTRUMENTS {
             tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
             continue;
         }
+        // Checkpoints are committed atomically only after all selected symbols
+        // finish. A non-zero cursor therefore denotes a legacy/interrupted
+        // partial-symbol record and is reset to a full deterministic replay of
+        // that checkpoint rather than risking a skipped instrument.
+        let _persisted_symbol_cursor = document.get_i64("symbol_cursor").unwrap_or(0);
         let lease_until=now+90*1_000;
         let worker_lease_token = mongodb::bson::oid::ObjectId::new().to_hex();
         let claim=state.backtest_sessions.update_one(doc!{
@@ -1104,8 +1868,10 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
             Ok(result) if result.modified_count==1 => {
                 let worker_state=state.clone();
                 let worker_headers=backtest_worker_headers(&state,&owner_uid);
-                tokio::spawn(async move {
-                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,duration_ms,phase_durations_ms,completed,started,checkpoints,latest_result,worker_lease_token).await;
+                let task_key = format!("backtest:{session_id}");
+                let task_supervisor = state.task_supervisor.clone();
+                let _started = task_supervisor.spawn(task_key, move |task_cancellation| async move {
+                    run_session(worker_state,worker_headers,owner_uid,session_id,provider,request,from_ms,to_ms,duration_ms,phase_durations_ms,completed,started,checkpoints,latest_result,worker_lease_token,task_cancellation).await;
                 });
             }
             Ok(_) => {}
@@ -1115,10 +1881,15 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
 }
 
 pub(crate) fn spawn_recovery_worker(state: AppState) {
-    tokio::spawn(async move {
+    let task_supervisor = state.task_supervisor.clone();
+    let _started = task_supervisor.spawn("backtest-recovery", move |mut cancellation| async move {
         loop {
+            if *cancellation.borrow() { break; }
             resume_active_sessions(state.clone()).await;
-            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            tokio::select! {
+                _ = cancellation.changed() => break,
+                _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
+            }
         }
     });
 }
@@ -1170,15 +1941,36 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
         .and_then(serde_json::Value::as_u64);
     let trade_count = execution.and_then(|item| item.get("trade_count"))
         .and_then(serde_json::Value::as_u64);
+    // Backtest results are an evidence boundary, not merely a display payload.
+    // Reject any provider response that claims it touched a live session, a real
+    // account, or a broker dispatch path, even if its execution mode says paper.
+    let forbidden_side_effect = [
+        "live_session_mutated",
+        "real_account_mutations",
+        "broker_dispatch_attempted",
+        "live_orders_submitted",
+    ].iter().any(|key| value.get(*key).and_then(serde_json::Value::as_bool) == Some(true))
+        || execution.is_some_and(|item| {
+            ["live_session_mutated", "real_account_mutations", "broker_dispatch_attempted", "orders_submitted"]
+                .iter().any(|key| item.get(*key).and_then(serde_json::Value::as_bool) == Some(true))
+        });
 
-    if run_id.is_none() || events_processed.is_none_or(|count| count == 0)
+    if forbidden_side_effect || run_id.is_none() || events_processed.is_none_or(|count| count == 0)
         || windows_processed.is_none_or(|count| count == 0)
         || valid_windows.is_none_or(|count| count == 0)
         || valid_windows.zip(windows_processed).is_some_and(|(valid, total)| valid > total)
         || !simulated_only || orders_submitted != Some(false)
         || fills_total.is_none() || trade_count.is_none() || !snapshot_valid
-        || !["net_pnl", "final_equity", "net_return_pct", "max_drawdown_pct"]
-            .iter().all(|metric| finite_metric(metric))
+        || ![
+            "net_pnl",
+            "final_equity",
+            "net_return_pct",
+            "max_drawdown_pct",
+            "fees_paid",
+            "slippage_paid",
+        ]
+        .iter()
+        .all(|metric| finite_metric(metric))
     {
         return Err("provider returned an incomplete or unsafe backtest result; checkpoint was not accepted".to_owned());
     }
@@ -1187,6 +1979,172 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
+    use super::{default_session_duration_minutes, minimum_session_duration_minutes, enforce_five_minute_window, normalize_backtest_symbols, ensure_multiple_evaluation_periods, evaluation_period_bounds, validate_independent_period_schema, MAX_BACKTEST_INSTRUMENTS};
+    use axum::http::StatusCode;
+    use serde_json::json;
+
+    #[test]
+    fn session_schedule_bounds_follow_configured_learning_window_not_a_fixed_hour() {
+        assert_eq!(minimum_session_duration_minutes(5), 15);
+        assert_eq!(default_session_duration_minutes(15), 45);
+        assert_eq!(minimum_session_duration_minutes(9), 27);
+        assert_eq!(default_session_duration_minutes(24), 72);
+        assert_eq!(default_session_duration_minutes(720), 720);
+    }
+
+    #[test]
+    fn historical_provider_rate_limits_and_server_failures_are_retried() {
+        assert!(super::historical_provider_status_is_retryable(StatusCode::TOO_MANY_REQUESTS));
+        assert!(super::historical_provider_status_is_retryable(StatusCode::INTERNAL_SERVER_ERROR));
+        assert!(super::historical_provider_status_is_retryable(StatusCode::REQUEST_TIMEOUT));
+        assert!(super::historical_provider_status_is_retryable(StatusCode::from_u16(425).unwrap()));
+        assert!(!super::historical_provider_status_is_retryable(StatusCode::NOT_FOUND));
+        assert!(!super::historical_provider_status_is_retryable(StatusCode::BAD_REQUEST));
+    }
+
+    #[test]
+    fn autonomous_backtests_enforce_five_minute_windows() {
+        let mut defaulted = json!({"symbol":"EURUSD"});
+        assert!(enforce_five_minute_window(&mut defaulted).is_ok());
+        assert_eq!(defaulted["window_minutes"], 5);
+
+        let mut explicit_five = json!({"symbol":"EURUSD","window_minutes":5});
+        assert!(enforce_five_minute_window(&mut explicit_five).is_ok());
+
+        let mut wrong_window = json!({"symbol":"EURUSD","window_minutes":15});
+        assert!(enforce_five_minute_window(&mut wrong_window).is_err());
+    }
+
+    #[test]
+    fn multi_symbol_universe_is_bounded_normalized_and_unique() {
+        let mut request = json!({"symbols":[" aapl ", "BTCUSDT"]});
+        let symbols = normalize_backtest_symbols(&mut request).unwrap();
+        assert_eq!(symbols, vec!["AAPL", "BTCUSDT"]);
+        assert_eq!(request["symbols"], json!(["AAPL", "BTCUSDT"]));
+
+        let mut duplicate = json!({"symbols":["EURUSD", "eurusd"]});
+        assert!(normalize_backtest_symbols(&mut duplicate).is_err());
+        let mut empty = json!({"symbols":[]});
+        assert!(normalize_backtest_symbols(&mut empty).is_err());
+        let mut too_many = json!({"symbols":(0..=MAX_BACKTEST_INSTRUMENTS).map(|i| format!("S{i}")).collect::<Vec<_>>()});
+        assert!(normalize_backtest_symbols(&mut too_many).is_err());
+        let mut ambiguous = json!({"symbol":"EURUSD","symbols":["GBPUSD"]});
+        assert!(normalize_backtest_symbols(&mut ambiguous).is_err());
+    }
+
+    #[test]
+    fn multi_symbol_learning_comparisons_keep_each_instrument_history_separate() {
+        let snapshot = |fingerprint: &str| json!({
+            "schema_fingerprint":fingerprint,
+            "variable_keys":["flow"],
+            "observations":4,
+            "pair_counts":[4],
+            "learned_relationship_weights":[[0.2]],
+            "latest_attention_weights":[[0.3]],
+            "edge_lifecycle":null
+        });
+        let checkpoints = vec![json!({
+            "status":"evaluated",
+            "instrument_snapshots":[
+                {"symbol":"EURUSD","snapshot":snapshot("fx-schema")},
+                {"symbol":"BTCUSDT","snapshot":snapshot("crypto-schema")}
+            ]
+        })];
+        let current = vec![
+            json!({"symbol":"EURUSD","snapshot":snapshot("fx-schema")}),
+            json!({"symbol":"BTCUSDT","snapshot":snapshot("crypto-schema")})
+        ];
+        let comparisons = super::compare_instrument_phase_weight_snapshots(&checkpoints, &current);
+        assert_eq!(comparisons["EURUSD"]["phase_count"], 2);
+        assert_eq!(comparisons["BTCUSDT"]["phase_count"], 2);
+        assert_eq!(comparisons["EURUSD"]["comparisons"][0]["same_schema"], true);
+        assert_eq!(comparisons["BTCUSDT"]["comparisons"][0]["same_schema"], true);
+        assert_eq!(comparisons.as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn compact_instrument_archive_retains_trade_list_and_recent_decisions() {
+        let fills = (0..501).map(|index| json!({"fill_id":index,"ts_ms":index})).collect::<Vec<_>>();
+        let decisions = (0..120).map(|index| json!({"decision_event_id":index})).collect::<Vec<_>>();
+        let input = json!({
+            "symbol":"EURUSD",
+            "run":{"run_id":"fixture-run"},
+            "decisions":decisions,
+            "execution":{"fills":fills,"fills_total":501,"trade_count":250}
+        });
+        let compact = super::compact_instrument_result(&input);
+        assert_eq!(compact["execution"]["fills"].as_array().unwrap().len(), 500);
+        assert_eq!(compact["decisions"].as_array().unwrap().len(), 100);
+        assert_eq!(compact["symbol"], "EURUSD");
+        assert_eq!(compact["run"]["run_id"], "fixture-run");
+        assert_eq!(compact["execution"]["trade_count"], 250);
+    }
+
+    #[test]
+    fn compact_multi_symbol_results_retain_bounded_trade_lists_per_instrument() {
+        let fills = (0..501).map(|index| json!({"fill_id":index})).collect::<Vec<_>>();
+        let input = json!({
+            "instrument_results":[
+                {"symbol":"EURUSD","result":{"execution":{"fills":fills}}},
+                {"symbol":"BTCUSDT","result":{"execution":{"fills":fills}}}
+            ]
+        });
+        let compact = super::compact_result(&input);
+        assert_eq!(compact["instrument_results"][0]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
+        assert_eq!(compact["instrument_results"][1]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
+    }
+
+    #[test]
+    fn symbol_checkpoint_identity_is_unique_per_owner_session_phase_and_instrument() {
+        let first = symbol_checkpoint_id("owner", "session", 1, "EURUSD");
+        assert_eq!(first, symbol_checkpoint_id("owner", "session", 1, "EURUSD"));
+        assert_ne!(first, symbol_checkpoint_id("owner-2", "session", 1, "EURUSD"));
+        assert_ne!(first, symbol_checkpoint_id("owner", "session-2", 1, "EURUSD"));
+        assert_ne!(first, symbol_checkpoint_id("owner", "session", 2, "EURUSD"));
+        assert_ne!(first, symbol_checkpoint_id("owner", "session", 1, "BTCUSDT"));
+    }
+
+    #[test]
+    fn phase_snapshot_identity_is_unique_per_symbol_phase_and_run() {
+        let first = phase_snapshot_id("owner", "session", 1, "EURUSD", "run-a");
+        assert_eq!(first, phase_snapshot_id("owner", "session", 1, "EURUSD", "run-a"));
+        assert_ne!(first, phase_snapshot_id("owner", "session", 1, "BTCUSDT", "run-a"));
+        assert_ne!(first, phase_snapshot_id("owner", "session", 2, "EURUSD", "run-a"));
+        assert_ne!(first, phase_snapshot_id("owner", "session", 1, "EURUSD", "run-b"));
+    }
+
+    #[test]
+    fn discovery_venue_match_is_provider_scoped() {
+        assert!(provider_venue_matches("binance_usdm", "BINANCE_USDM:PERPETUAL"));
+        assert!(provider_venue_matches("alpaca", "alpaca"));
+        assert!(!provider_venue_matches("alpaca", "binance_spot:spot"));
+        assert!(!provider_venue_matches("", "alpaca"));
+    }
+
+    #[test]
+    fn multi_symbol_normalization_is_bounded_unique_and_deterministic() {
+        let mut request = json!({"symbols":["eurusd","BTCUSDT"]});
+        assert_eq!(normalize_backtest_symbols(&mut request).unwrap(), vec!["EURUSD","BTCUSDT"]);
+        let mut too_many = json!({"symbols":(0..51).map(|n| format!("S{n}")).collect::<Vec<_>>()});
+        assert!(normalize_backtest_symbols(&mut too_many).is_err());
+        let mut duplicate = json!({"symbols":["EURUSD","eurusd"]});
+        assert!(normalize_backtest_symbols(&mut duplicate).is_err());
+    }
+
+    #[test]
+    fn explicit_catalogue_discovery_is_not_mixed_with_user_symbols() {
+        let mut request = json!({"discover_symbols":true,"symbols":["EURUSD"]});
+        assert!(normalize_backtest_symbols(&mut request).is_err());
+    }
+
+    #[test]
+    fn legacy_single_symbol_requests_remain_compatible() {
+        let mut request = json!({"instrument":"eurusd"});
+        assert_eq!(normalize_backtest_symbols(&mut request).unwrap(), vec!["EURUSD"]);
+        assert_eq!(request["symbol"], "EURUSD");
+        assert!(request.get("instrument").is_none());
+    }
+
     use super::{build_final_session_context, compare_phase_weight_snapshots, historical_provider_supported, phase_elapsed_ms, validate_checkpoint_result, validate_replayed_checkpoint_continuity};
     use serde_json::json;
 
@@ -1214,12 +2172,31 @@ mod checkpoint_result_tests {
                 "orders_submitted":false,
                 "fills_total":3,
                 "trade_count":2,
+                "fees_paid":0.25,
+                "slippage_paid":0.1,
                 "net_pnl":12.5,
                 "final_equity":1012.5,
                 "net_return_pct":1.25,
                 "max_drawdown_pct":0.5
             }
         })
+    }
+
+    #[test]
+    fn backtest_rejects_any_live_or_real_account_side_effect_evidence() {
+        for (path, key) in [
+            ("root", "live_session_mutated"),
+            ("root", "real_account_mutations"),
+            ("root", "broker_dispatch_attempted"),
+            ("root", "live_orders_submitted"),
+            ("execution", "orders_submitted"),
+            ("execution", "broker_dispatch_attempted"),
+            ("execution", "real_account_mutations"),
+        ] {
+            let mut result = valid_result();
+            result[path][key] = json!(true);
+            assert!(validate_checkpoint_result(&result).is_err(), "accepted forbidden evidence: {path}.{key}");
+        }
     }
 
     #[test]
@@ -1292,6 +2269,15 @@ mod checkpoint_result_tests {
     }
 
     #[test]
+    fn independent_periods_allow_fresh_learning_but_reject_schema_drift_as_carryover() {
+        let previous = json!({"schema_fingerprint":"schema-a","variable_keys":["flow"],"observations":500});
+        let fresh = json!({"schema_fingerprint":"schema-a","variable_keys":["flow"],"observations":2});
+        assert_eq!(validate_independent_period_schema(&previous,&fresh),Ok(true));
+        let changed = json!({"schema_fingerprint":"schema-b","variable_keys":["flow"],"observations":1});
+        assert_eq!(validate_independent_period_schema(&previous,&changed),Ok(false));
+    }
+
+    #[test]
     fn changed_schema_fingerprint_is_an_explicit_backtest_cold_start() {
         let previous = valid_result()["adaptive_learning_snapshot"].clone();
         let mut current = previous.clone();
@@ -1314,17 +2300,44 @@ mod checkpoint_result_tests {
     }
 
     #[test]
-    fn saved_phase_durations_define_cumulative_checkpoint_boundaries() {
-        let phases = [10 * 60_000, 20 * 60_000, 30 * 60_000];
-        assert_eq!(phase_elapsed_ms(&phases, 0), 0);
-        assert_eq!(phase_elapsed_ms(&phases, 1), 10 * 60_000);
-        assert_eq!(phase_elapsed_ms(&phases, 2), 30 * 60_000);
-        assert_eq!(phase_elapsed_ms(&phases, 3), 60 * 60_000);
+    fn evaluation_periods_are_three_or_more_disjoint_and_cover_the_range_exactly() {
+        let periods = (0..3).map(|index| evaluation_period_bounds(1_000, 10_000, index, 3).unwrap()).collect::<Vec<_>>();
+        assert_eq!(periods[0].0, 1_000);
+        assert_eq!(periods[0].1, periods[1].0);
+        assert_eq!(periods[1].1, periods[2].0);
+        assert_eq!(periods[2].1, 10_000);
+        // Provider to_ms is inclusive, so adjacent calls stop one millisecond
+        // before the next period's inclusive from_ms boundary.
+        assert!(periods[0].1 - 1 < periods[1].0);
+        assert!(periods[1].1 - 1 < periods[2].0);
+        assert!(evaluation_period_bounds(1_000, 10_000, 0, 2).is_none());
+        assert_eq!(ensure_multiple_evaluation_periods(&[60_000]), vec![20_000; 3]);
+        assert_eq!(ensure_multiple_evaluation_periods(&[30_000, 30_000]), vec![20_000; 3]);
+        assert_eq!(ensure_multiple_evaluation_periods(&[10_000, 20_000, 30_000, 40_000]), vec![33_334, 33_333, 33_333]);
     }
 
     #[test]
     fn accepts_complete_simulated_result() {
         assert!(validate_checkpoint_result(&valid_result()).is_ok());
+    }
+
+    #[test]
+    fn rejects_real_executor_and_missing_execution_costs() {
+        let mut real_executor = valid_result();
+        real_executor["execution"]["mode"] = json!("live");
+        assert!(validate_checkpoint_result(&real_executor).is_err());
+
+        let mut real_order = valid_result();
+        real_order["execution"]["orders_submitted"] = json!(true);
+        assert!(validate_checkpoint_result(&real_order).is_err());
+
+        let mut missing_fees = valid_result();
+        missing_fees["execution"]["fees_paid"] = serde_json::Value::Null;
+        assert!(validate_checkpoint_result(&missing_fees).is_err());
+
+        let mut missing_slippage = valid_result();
+        missing_slippage["execution"]["slippage_paid"] = serde_json::Value::Null;
+        assert!(validate_checkpoint_result(&missing_slippage).is_err());
     }
 
     #[test]
@@ -1414,5 +2427,85 @@ mod checkpoint_result_tests {
         let mut result = valid_result();
         result["execution"].as_object_mut().unwrap().remove("final_equity");
         assert!(validate_checkpoint_result(&result).is_err());
+    }
+
+    fn stored_checkpoint(status: &str) -> mongodb::bson::Document {
+        let mut result = valid_result();
+        result["symbol"] = json!("EURUSD");
+        mongodb::bson::doc! {
+            "_id":"owner:session:0:EURUSD",
+            "owner_uid":"owner",
+            "session_id":"session",
+            "checkpoint_index":0_i64,
+            "symbol":"EURUSD",
+            "provider":"exness",
+            "lease_token":"lease-1",
+            "status":status,
+            "reason":"provider rejected historical symbol",
+            "provider_run_id":"replay-1",
+            "result":mongodb::bson::to_bson(&result).unwrap()
+        }
+    }
+
+    #[test]
+    fn symbol_recovery_accepts_only_identity_matched_terminal_records() {
+        let evaluated = stored_checkpoint("evaluated");
+        let decoded = super::decode_stored_symbol_checkpoint(
+            &evaluated,"owner","session",0,"EURUSD","exness"
+        ).unwrap();
+        assert!(matches!(decoded,super::StoredSymbolCheckpoint::Evaluated(_)));
+
+        let failed = stored_checkpoint("failed");
+        assert_eq!(
+            super::decode_stored_symbol_checkpoint(&failed,"owner","session",0,"EURUSD","exness"),
+            Ok(super::StoredSymbolCheckpoint::Failed("provider rejected historical symbol".into()))
+        );
+    }
+
+    #[test]
+    fn symbol_recovery_rejects_unknown_status_and_mismatched_fencing_identity() {
+        let pending = stored_checkpoint("pending");
+        assert!(super::decode_stored_symbol_checkpoint(
+            &pending,"owner","session",0,"EURUSD","exness"
+        ).is_err());
+
+        let mut stale_lease = stored_checkpoint("evaluated");
+        stale_lease.remove("lease_token");
+        assert!(super::decode_stored_symbol_checkpoint(
+            &stale_lease,"owner","session",0,"EURUSD","exness"
+        ).is_err());
+
+        let mut wrong_provider = stored_checkpoint("failed");
+        wrong_provider.insert("provider","alpaca");
+        assert!(super::decode_stored_symbol_checkpoint(
+            &wrong_provider,"owner","session",0,"EURUSD","exness"
+        ).is_err());
+
+        let mut wrong_run = stored_checkpoint("evaluated");
+        wrong_run.insert("provider_run_id","different-run");
+        assert!(super::decode_stored_symbol_checkpoint(
+            &wrong_run,"owner","session",0,"EURUSD","exness"
+        ).is_err());
+    }
+
+    #[test]
+    fn symbol_result_is_reusable_only_after_lease_fenced_session_commit_marker() {
+        let committed = mongodb::bson::doc! {
+            "symbol_checkpoint_commits":[
+                {"checkpoint_id":"owner:session:0:EURUSD","lease_token":"lease-1"}
+            ]
+        };
+        assert!(super::symbol_checkpoint_commit_is_recorded(
+            &committed,"owner:session:0:EURUSD","lease-1"
+        ));
+        assert!(!super::symbol_checkpoint_commit_is_recorded(
+            &committed,"owner:session:0:EURUSD","stale-lease"
+        ));
+        assert!(!super::symbol_checkpoint_commit_is_recorded(
+            &committed,"owner:session:1:EURUSD","lease-1"
+        ));
+        assert!(!super::symbol_checkpoint_commit_is_recorded(
+            &mongodb::bson::Document::new(),"owner:session:0:EURUSD","lease-1"
+        ));
     }
 }

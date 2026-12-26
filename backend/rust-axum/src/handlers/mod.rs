@@ -5282,8 +5282,8 @@ pub(crate) async fn ingest(
                                             } else { 0.0 },
                                             updated_at_ms: event.ts_ms,
                                         };
-                                        match s.weight_book.update(update) {
-                                            Ok(weight_state) => {
+                                        match s.weight_book.update_with_prior(update) {
+                                            Ok((prior_weight_state, weight_state)) => {
                                                 if let Err(error) = crate::asset_universe::persist_weight_state(
                                                     &s.instrument_weight_states, &weight_state,
                                                 ).await {
@@ -5346,7 +5346,14 @@ pub(crate) async fn ingest(
                                                         signal_document.insert("event_ts_ms", event.ts_ms);
                                                         signal_document.insert("received_at_ms", received_at_ms);
                                                         signal_document.insert("data_quality", snapshot.state_quality.clamp(0.0, 1.0));
-                                                        signal_document.insert("weight_observations", weight_state.observations as i64);
+                                                        // Learning-window selection is based strictly on the state
+                                                        // before this event was applied. Out-of-order events receive
+                                                        // zero prior evidence rather than borrowing a newer snapshot.
+                                                        signal_document.insert("weight_observations", prior_weight_state.as_ref()
+                                                            .map(|prior| prior.observations as i64).unwrap_or(0));
+                                                        signal_document.insert("learning_window_data_quality", prior_weight_state.as_ref()
+                                                            .map(|prior| prior.evidence_quality).unwrap_or(0.0));
+                                                        signal_document.insert("learning_window_evidence_cutoff_exclusive_ms", event.ts_ms);
                                                         signal_document.insert("weight_direction", weight_state.direction as i32);
                                                         signal_document.insert("weight_magnitude", weight_state.magnitude);
                                                         signal_document.insert("weight_evidence_quality", weight_state.evidence_quality);
@@ -9546,9 +9553,44 @@ pub(crate) async fn get_scanner_state(
             document.remove("owner_uid");
             let now_ms = chrono::Utc::now().timestamp_millis();
             let suppress_live_count = scanner_lease_should_suppress_live_count(&document, now_ms);
+            let watchlist: Collection<Document> = s.database.collection("owner_scanner_edge_watchlist");
+            let active_watchlist_count = watchlist.count_documents(
+                doc!{"owner_uid":&owner_uid,"status":"active","new_entries_allowed":true},None
+            ).await.unwrap_or(0);
+            let queued_watchlist_count = watchlist.count_documents(
+                doc!{"owner_uid":&owner_uid,"status":"queued"},None
+            ).await.unwrap_or(0);
+            let mut watchlist_cursor = watchlist.find(
+                doc!{"owner_uid":&owner_uid,"status":{"$in":["active","queued"]}},
+                Some(FindOptions::builder().sort(doc!{"status":1,"net_expectancy_after_costs_bps":-1}).limit(10).build())
+            ).await.ok();
+            let mut watchlist_items=Vec::<serde_json::Value>::new();
+            if let Some(cursor)=watchlist_cursor.as_mut() {
+                while let Ok(Some(entry))=cursor.try_next().await {
+                    watchlist_items.push(serde_json::json!({
+                        "instrument_id":entry.get_str("instrument_id").ok(),
+                        "native_symbol":entry.get_str("native_symbol").ok(),
+                        "provider":entry.get_str("provider").ok(),
+                        "edge_id":entry.get_str("edge_id").ok(),
+                        "generation":entry.get_i64("generation").ok(),
+                        "direction":entry.get_str("direction").ok(),
+                        "status":entry.get_str("status").ok(),
+                        "new_entries_allowed":entry.get_bool("new_entries_allowed").unwrap_or(false),
+                        "learning_window_minutes":entry.get_i64("learning_window_minutes").ok(),
+                        "net_expectancy_after_costs_bps":entry.get_f64("net_expectancy_after_costs_bps").ok(),
+                        "simulated_trade_count":entry.get_i64("simulated_trade_count").ok(),
+                        "consecutive_passing_checks":entry.get_i64("consecutive_passing_checks").ok(),
+                        "edge_valid_until_ms":entry.get_i64("edge_valid_until_ms").ok()
+                    }));
+                }
+            }
             let mut state = serde_json::to_value(document).unwrap_or_default();
             if let Some(object) = state.as_object_mut() {
                 object.insert("kill_switch".into(), kill_switch_state.clone());
+                object.insert("active_watchlist_instruments".into(), serde_json::Value::from(active_watchlist_count));
+                object.insert("queued_watchlist_instruments".into(), serde_json::Value::from(queued_watchlist_count));
+                object.insert("watchlist_capacity".into(), serde_json::Value::from(5));
+                object.insert("watchlist".into(), serde_json::Value::Array(watchlist_items));
             }
             // A crashed or disconnected worker must never leave a stale Live N
             // visible indefinitely. Keep desired_state intact so a recovered
@@ -9558,6 +9600,17 @@ pub(crate) async fn get_scanner_state(
                     object.insert("status".into(), serde_json::Value::String("stale".into()));
                     object.insert("scanner_worker".into(), serde_json::Value::String("lease_expired".into()));
                     object.insert("active_opportunities".into(), serde_json::Value::from(0));
+                    object.insert("active_watchlist_instruments".into(), serde_json::Value::from(0));
+                    if let Some(entries)=object.get_mut("watchlist").and_then(serde_json::Value::as_array_mut) {
+                        for entry in entries {
+                            if entry.get("status").and_then(serde_json::Value::as_str)==Some("active") {
+                                if let Some(item)=entry.as_object_mut() {
+                                    item.insert("status".into(),serde_json::Value::String("stale".into()));
+                                    item.insert("new_entries_allowed".into(),serde_json::Value::Bool(false));
+                                }
+                            }
+                        }
+                    }
                     object.insert("lease_expired".into(), serde_json::Value::Bool(true));
                     object.insert("message".into(), serde_json::Value::String(
                         "Scanner heartbeat expired. No active opportunities are being reported until a worker reacquires its lease.".into()
@@ -9594,6 +9647,21 @@ pub(crate) async fn get_scanner_opportunities(
         Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let controls: Collection<Document> = s.database.collection("scanner_controls");
+    let scanner_control=match controls.find_one(doc!{"owner_uid":&owner_uid},None).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,owner_uid=%owner_uid,"Scanner control lease lookup failed for opportunity reads");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Scanner state is unavailable"})));
+        }
+    };
+    let scanner_has_live_lease=scanner_control.as_ref().is_some_and(|control|
+        control.get_str("desired_state").ok()==Some("running")
+            && !scanner_lease_expired(control,now_ms)
+    );
+    if !scanner_has_live_lease {
+        return (StatusCode::OK,Json(serde_json::json!({"items":[],"count":0,"as_of_ms":now_ms})));
+    }
     let fresh_cutoff_ms = now_ms.saturating_sub(120_000);
     let opportunities: Collection<Document> = s.database.collection("instrument_opportunities");
     let signal_history: Collection<Document> = s.database.collection("market_signal_history");
@@ -9601,6 +9669,10 @@ pub(crate) async fn get_scanner_opportunities(
         doc! {
             "owner_uid": &owner_uid,
             "status": "active",
+            "$or": [
+                { "strategy_version": { "$ne": "adaptive-mechanics-v1" } },
+                { "scanner_watchlist_state": "active", "scanner_watchlist_active": true }
+            ],
             "validation_state": "validated",
             "edge_validated": true,
             "cost_model_verified": true,
@@ -9818,15 +9890,15 @@ pub(crate) async fn start_scanner(
         "instruments_observed":0,
         "directional_signals_observed":0,
         "live_scanner_enabled":true,
-        "live_trading_enabled":true,
+        "live_trading_enabled":false,
         "selected_broker_ids":selected_brokers,
         "selected_instruments":&selected_instruments,
         "phase_durations_minutes":&phase_durations,
         "phase_count":phase_durations.len() as i64,
         "total_duration_minutes":phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>(),
         "scanner_instrument_scope":scope,
-        "execution_enabled":true,
-        "execution_mode":"live",
+        "execution_enabled":false,
+        "execution_mode":"scanner",
         "scanner_version":"multi-asset-v1"
     };
     if !selected_account_ids.is_empty() {
@@ -9853,8 +9925,8 @@ pub(crate) async fn start_scanner(
                 return (StatusCode::ACCEPTED, Json(serde_json::json!({
                     "desired_state":"running",
                     "status":"already_running",
-                    "execution_enabled":true,
-                    "execution_mode":"live",
+                    "execution_enabled":false,
+                    "execution_mode":"scanner",
                     "message":"Scanner is already requested or running; its generation was not changed."
                 })));
             }
@@ -9875,8 +9947,8 @@ pub(crate) async fn start_scanner(
         "instruments_observed":0,
         "directional_signals_observed":0,
         "scanner_worker":"requested",
-        "execution_enabled":true,
-        "execution_mode":"live",
+        "execution_enabled":false,
+        "execution_mode":"scanner",
         "message":"Scanner start requested. A worker must acquire a MongoDB lease before scanning is reported active."
     })))
 }
@@ -9891,6 +9963,30 @@ pub(crate) async fn stop_scanner(
     };
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let watchlist: Collection<Document> = s.database.collection("owner_scanner_edge_watchlist");
+    if let Err(error)=watchlist.update_many(
+        doc!{"owner_uid":&owner_uid,"status":{"$in":["active","queued"]}},
+        doc!{"$set":{"status":"paused","new_entries_allowed":false,
+            "paused_at_ms":now_ms,"pause_reason":"scanner_stopped","updated_at_ms":now_ms}},
+        None
+    ).await {
+        tracing::warn!(error=%error,owner_uid=%owner_uid,"Scanner watchlist could not be paused on stop");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "error":"Scanner watchlist could not be safely paused"
+        })));
+    }
+    let opportunities: Collection<Document> = s.database.collection("instrument_opportunities");
+    if let Err(error)=opportunities.update_many(
+        doc!{"owner_uid":&owner_uid,"strategy_version":"adaptive-mechanics-v1","scanner_watchlist_state":"active"},
+        doc!{"$set":{"scanner_watchlist_state":"paused","scanner_watchlist_active":false,
+            "execution_authorized":false,"scanner_watchlist_updated_at_ms":now_ms}},
+        None
+    ).await {
+        tracing::warn!(error=%error,owner_uid=%owner_uid,"Scanner opportunities could not be revoked on stop");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "error":"Scanner opportunities could not be safely paused"
+        })));
+    }
     match controls.update_one(doc!{"owner_uid":&owner_uid},
         doc!{"$set":{
             "desired_state":"stopped",
