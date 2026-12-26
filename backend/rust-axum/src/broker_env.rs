@@ -208,12 +208,11 @@ impl BrokerEnvironment {
             let account_ids_raw = env::var(format!("{prefix}_ACCOUNT_IDS")).unwrap_or_else(|_| env::var(format!("{prefix}_ACCOUNT_ID")).unwrap_or_default());
             let passphrase = env::var(format!("{prefix}_PASSPHRASE")).ok().filter(|v| !v.trim().is_empty()).map(|v| v.trim().to_string());
             let base_url_raw = env::var(format!("{prefix}_BASE_URL")).ok().filter(|v| !v.trim().is_empty());
-            let payments_base_url_raw = if broker_id == "exness" {
-                env::var("QOIN_BROKER_EXNESS_PAYMENTS_BASE_URL").ok().filter(|v| !v.trim().is_empty())
-            } else { None };
+            let payments_base_url_raw = env::var(format!("{prefix}_PAYMENTS_BASE_URL"))
+                .ok().filter(|v| !v.trim().is_empty());
 
             let any_set = !key.is_empty() || !secret.is_empty() || token.is_some() || !account_ids_raw.is_empty()
-                || passphrase.is_some() || base_url_raw.is_some();
+                || passphrase.is_some() || base_url_raw.is_some() || payments_base_url_raw.is_some();
             if !any_set { continue; }
 
             let key = key.trim().to_string();
