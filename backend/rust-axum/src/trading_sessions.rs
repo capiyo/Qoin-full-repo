@@ -389,7 +389,7 @@ pub(crate) async fn command(
             return Err(StatusCode::FORBIDDEN);
         }
         let preferences: mongodb::Collection<Document> = state.database.collection("trading_preferences");
-        let saved = preferences.find_one(doc! { "owner_uid": &uid, "scanner_enabled": true }, None).await
+        let saved = preferences.find_one(doc! { "owner_uid": &uid }, None).await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::CONFLICT)?;
         let configured_instruments = saved.get_array("selected_instruments").map_err(|_| StatusCode::CONFLICT)?;
         let mut saved_symbols = configured_instruments.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect::<Vec<_>>();
