@@ -2354,6 +2354,9 @@ export type QoinAutonomousBacktestJob = {
 export async function startQoinAutonomousBacktest(input: {from_ms:number;to_ms:number;duration_minutes?:number}):Promise<{job_id:string;status:string;total:number}> {
   return authenticatedQoinRequest("/api/v1/backtest/autonomous",{method:"POST",body:JSON.stringify(input)});
 }
+export async function listQoinAutonomousBacktests():Promise<{items:Array<Record<string,unknown>>;count:number}> {
+  return authenticatedQoinRequest("/api/v1/backtest/autonomous");
+}
 export async function getQoinAutonomousBacktest(jobId:string):Promise<{job:Record<string,unknown>;children:QoinAutonomousBacktestChild[]}> {
   return authenticatedQoinRequest("/api/v1/backtest/autonomous/"+encodeURIComponent(jobId));
 }
