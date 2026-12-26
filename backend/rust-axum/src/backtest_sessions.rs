@@ -1094,19 +1094,6 @@ async fn run_session(
                         return;
                     }
                 }
-                    tracing::error!(error=%error, session_id=%session_id, checkpoint, "phase learner snapshot could not be durably persisted");
-                    let _ = state.backtest_sessions.update_one(
-                        filter.clone(),
-                        doc! { "$set": {
-                            "status":"failed",
-                            "error":&error,
-                            "active_owner_uid":mongodb::bson::Bson::Null,
-                            "worker_lease_expires_at_ms":0_i64,
-                            "updated_at_ms":completed_at
-                        } }, None
-                    ).await;
-                    return;
-                }
                 let weight_comparison = compare_phase_weight_snapshots(&checkpoints, learning_snapshot.as_ref());
                 checkpoints.push(serde_json::json!({
                     "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
