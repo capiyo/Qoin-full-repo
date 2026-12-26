@@ -67,6 +67,8 @@ async fn stop_live_for_broker_disconnect(
     ).await.map(|_| ())
 }
 
+/// The only task authorized to invoke the broker order dispatcher. Its owner task
+/// is created only from an explicitly armed, healthy Live control document.
 pub(crate) fn spawn_live_execution_worker(state: AppState) {
     let supervisor = state.task_supervisor.clone();
     let _started = supervisor.spawn("live-execution-supervisor", move |mut cancellation| async move {
