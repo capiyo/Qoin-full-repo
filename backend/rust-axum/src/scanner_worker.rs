@@ -2258,6 +2258,16 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "slippage_evidence_latest_ts_ms": candidate.get_i64("slippage_evidence_latest_ts_ms").unwrap_or_default(),
                         "slippage_evidence_ids": candidate.get_array("slippage_evidence_ids").cloned().unwrap_or_default(),
                         "net_edge_bps": economics.net_edge_bps,
+                        // Preserve whatever causal temporal estimate the engine
+                        // actually supplied, but never reinterpret a horizon estimate
+                        // as an executable entry window or exit policy.
+                        "adaptive_temporal_estimate": candidate.get_document("adaptive_mechanics").ok()
+                            .and_then(|mechanics|mechanics.get_document("temporal_estimate").ok())
+                            .cloned().map(mongodb::bson::Bson::Document)
+                            .unwrap_or(mongodb::bson::Bson::Null),
+                        "entry_timing_state": "pending_full_entry_exit_contract",
+                        "exit_timing_state": "pending_full_entry_exit_contract",
+                        "live_timing_eligible": false,
                         "cost_model_verified": true,
                         "edge_validated": true,
                         "risk_approved": true,
