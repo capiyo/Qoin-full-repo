@@ -428,6 +428,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const selectedAlgorithmId = selected ? (selectedAlgorithmBySymbol[selected.engineSymbol] === "qoin-measure-ledger-v2" ? "qoin-vector-baseline" : selectedAlgorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
   const selectedAlgorithm = catalogue?.algorithms.find((item)=>item.algorithm_id===selectedAlgorithmId);
   const [viewModeBySymbol, setViewModeBySymbol] = useState<Record<string, "live" | "backtest">>({});
+  const [activeInstrumentMode, setActiveInstrumentMode] = useState<"live" | "backtest">("live");
   const [viewModesReady, setViewModesReady] = useState(false);
 
   useEffect(() => {
@@ -460,7 +461,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     if (cardSocialReady) void AsyncStorage.setItem("qoin:explore-social:v1", JSON.stringify(cardSocial)).catch(() => undefined);
   }, [cardSocial, cardSocialReady]);
 
-  const selectedMode = selected ? (selected.demo ? "live" : viewModeBySymbol[selected.symbol] || "live") : "live";
+  const selectedMode = selected ? (selected.demo ? "live" : activeInstrumentMode) : "live";
   useEffect(() => {
     let active = true;
     void AsyncStorage.getItem("qoin:archive-card-modes").then((raw) => {
@@ -741,10 +742,14 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     setCommentDraft("");
   };
   const openInstrument = (item: Instrument) => {
+    setActiveInstrumentMode("live");
+    setOpenChartOnSelect(false);
     setSelected(item);
   };
   const switchInstrumentMode = (item: Instrument, nextMode: "live" | "backtest") => {
     setViewModeBySymbol((current) => ({ ...current, [item.symbol]: nextMode }));
+    setActiveInstrumentMode(nextMode);
+    setOpenChartOnSelect(false);
     setSelected(item);
   };
   useEffect(() => { let active = true; getQoinAlgorithmCatalogue().then((data) => { if (active) { setCatalogue(data); setCatalogueStatus("loaded"); } }).catch(() => { if (active) setCatalogueStatus("unavailable"); }); return () => { active = false; }; }, []);
