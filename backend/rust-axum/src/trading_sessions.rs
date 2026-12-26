@@ -78,6 +78,83 @@ fn session_start_filter(owner_uid: &str) -> Document {
     }
 }
 
+/// The Live control is deliberately separate from Scanner. A Live start request
+/// must nevertheless ensure the read-only Scanner is running first, otherwise
+/// Live can arm against a stale or empty opportunity set. Scanner remains
+/// execution-disabled and can continue independently after Live is stopped.
+fn scanner_start_filter(owner_uid: &str) -> Document {
+    doc! { "owner_uid": owner_uid, "desired_state": { "$ne": "running" } }
+}
+
+fn scanner_start_update(
+    owner_uid: &str,
+    brokers: &[String],
+    instruments: &[String],
+    accounts: &[String],
+    scope: &str,
+    now_ms: i64,
+) -> Document {
+    doc! {
+        "$set": {
+            "owner_uid": owner_uid,
+            "selected_broker_ids": brokers,
+            "selected_instruments": instruments,
+            "selected_account_ids": accounts,
+            "scanner_instrument_scope": scope,
+            "scanner_version": "multi-asset-v1",
+            "live_scanner_enabled": true,
+            "live_trading_enabled": false,
+            "execution_enabled": false,
+            "execution_mode": "disabled",
+            "desired_state": "running",
+            "status": "starting",
+            "last_error": mongodb::bson::Bson::Null,
+            "requested_at_ms": now_ms,
+            "updated_at_ms": now_ms
+        },
+        "$inc": { "generation": 1_i64 },
+        "$setOnInsert": { "created_at_ms": now_ms }
+    }
+}
+
+async fn ensure_scanner_running(
+    state: &AppState,
+    owner_uid: &str,
+    brokers: &[String],
+    instruments: &[String],
+    accounts: &[String],
+    scope: &str,
+    now_ms: i64,
+) -> Result<(), StatusCode> {
+    let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+    let existing = controls.find_one(doc! { "owner_uid": owner_uid }, None).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if existing.as_ref().and_then(|document| document.get_str("desired_state").ok()) == Some("running") {
+        return Ok(());
+    }
+    match controls.find_one_and_update(
+        scanner_start_filter(owner_uid),
+        scanner_start_update(owner_uid, brokers, instruments, accounts, scope, now_ms),
+        Some(mongodb::options::FindOneAndUpdateOptions::builder()
+            .upsert(true)
+            .return_document(mongodb::options::ReturnDocument::After)
+            .build()),
+    ).await {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(StatusCode::SERVICE_UNAVAILABLE),
+        Err(error) => {
+            // A competing start may have won the owner-scoped upsert. Treat it
+            // as success only after rereading the durable desired state.
+            if controls.find_one(doc! { "owner_uid": owner_uid, "desired_state": "running" }, None)
+                .await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.is_some() {
+                return Ok(());
+            }
+            tracing::error!(error=%error, owner_uid, "Live could not ensure the independent Scanner session is running");
+            Err(StatusCode::SERVICE_UNAVAILABLE)
+        }
+    }
+}
+
 pub(crate) fn spawn_status_reconciler(state: AppState) {
     tokio::spawn(async move {
         let controls: mongodb::Collection<Document> = state.database.collection("live_controls");
@@ -253,6 +330,13 @@ pub(crate) async fn start(
     if existing.as_ref().and_then(|d| d.get_str("desired_state").ok()) == Some("running") {
         return Err(StatusCode::CONFLICT);
     }
+
+    // Start Scanner before arming Live. Scanner's control is a distinct,
+    // execution-disabled document; it is never granted broker-order authority.
+    // If Live's later atomic start loses a race, leaving Scanner on is safe.
+    ensure_scanner_running(
+        &state, &uid, &brokers, &instruments, &accounts, scope, now,
+    ).await?;
 
     let phase_durations = saved.get_array("phase_durations_minutes")
         .ok()
@@ -443,6 +527,33 @@ pub(crate) async fn command(
 #[cfg(test)]
 mod tests {
     use super::normalized_unique;
+
+    #[test]
+    fn live_start_ensures_a_separate_execution_disabled_scanner() {
+        let brokers = vec!["alpaca".to_owned(), "binance_usdm".to_owned()];
+        let instruments = vec!["AAPL".to_owned(), "BTCUSDT".to_owned()];
+        let accounts = vec!["alpaca:paper-1".to_owned(), "binance_usdm:paper-2".to_owned()];
+        let filter = super::scanner_start_filter("owner-1");
+        assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-1");
+        assert_eq!(
+            filter.get_document("desired_state").unwrap().get_str("$ne").unwrap(),
+            "running"
+        );
+        let update = super::scanner_start_update(
+            "owner-1", &brokers, &instruments, &accounts, "selected_only", 123,
+        );
+        let set = update.get_document("$set").unwrap();
+        assert_eq!(set.get_str("desired_state").unwrap(), "running");
+        assert_eq!(set.get_str("execution_mode").unwrap(), "disabled");
+        assert!(!set.get_bool("execution_enabled").unwrap());
+        assert!(!set.get_bool("live_trading_enabled").unwrap());
+        assert!(set.get_bool("live_scanner_enabled").unwrap());
+        assert_eq!(set.get_array("selected_broker_ids").unwrap().len(), 2);
+        assert_eq!(set.get_array("selected_instruments").unwrap().len(), 2);
+        assert_eq!(set.get_array("selected_account_ids").unwrap().len(), 2);
+        assert_eq!(set.get_i64("requested_at_ms").unwrap(), 123);
+        assert_eq!(update.get_document("$inc").unwrap().get_i64("generation").unwrap(), 1);
+    }
 
     #[test]
     fn concurrent_start_filter_excludes_an_already_running_owner_session() {
