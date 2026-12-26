@@ -2707,6 +2707,14 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                 && slippage_inputs_verified
                                 && net_expected_edge_bps.is_finite()
                                 && net_expected_edge_bps > 0.0;
+                            // Qualification samples must include losing and
+                            // neutral outcomes too. Keep the Live preflight's positive
+                            // expected-edge gate separate from whether the measured
+                            // transaction-cost inputs themselves are complete.
+                            let outcome_sample_costs_verified =
+                                commission_inputs_verified && slippage_inputs_verified
+                                && spread_bps.to_string().parse::<f64>().is_ok_and(|value|value.is_finite() && value>=0.0)
+                                && quote.observed_at_ms>0 && commission_observed_at_ms>0;
                             let cost_inputs_verified = net_expected_edge_verified;
                             let check = doc! {
                                 "owner_uid": &owner_uid,
@@ -2801,7 +2809,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                 }
                             };
                             if let Some(learning_window_minutes) = sample_window {
-                                if cost_inputs_verified {
+                                if outcome_sample_costs_verified {
                                     let spread_cost = spread_bps.to_string().parse::<f64>().unwrap_or(f64::NAN);
                                     let sample_result = persist_scanner_edge_trade_sample(
                                         &state,&owner_uid,&broker_id,&candidate,learning_window_minutes,
