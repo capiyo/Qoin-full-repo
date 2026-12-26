@@ -508,32 +508,9 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
     </View>
   </View>;
 }
-const MOBILE_BROKER_DIRECTORY = [
-  {id:"binance_usdm",name:"Binance USD-M",kind:"Crypto exchange",status:"Qoin execution adapter pending",selectable:true},
-  {id:"coinbase_advanced_trade",name:"Coinbase Advanced Trade",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"kraken_spot",name:"Kraken Spot",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"bybit",name:"Bybit",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"okx",name:"OKX",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"bitget",name:"Bitget",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"gate_io",name:"Gate.io",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"kucoin",name:"KuCoin",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"deribit",name:"Deribit",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"hyperliquid",name:"Hyperliquid",kind:"Crypto exchange",status:"Wallet authorization and adapter pending",selectable:true},
-  {id:"oanda",name:"OANDA",kind:"Forex broker",status:"v20 API listed · Qoin adapter pending",selectable:true},
-  {id:"ig",name:"IG",kind:"Forex broker",status:"API listed · account eligibility and adapter pending",selectable:true},
-  {id:"fxcm",name:"FXCM",kind:"Forex broker",status:"Trading API listed · Qoin adapter pending",selectable:true},
-  {id:"capital_com",name:"Capital.com",kind:"Forex broker",status:"REST/WebSocket API listed · adapter pending",selectable:true},
-  {id:"deriv",name:"Deriv",kind:"Forex broker",status:"WebSocket API listed · account authorization pending",selectable:true},
-  {id:"xtb",name:"XTB",kind:"Forex broker",status:"xAPI access must be confirmed",selectable:true},
-  {id:"pepperstone",name:"Pepperstone",kind:"Forex broker",status:"cTrader API route · Qoin adapter pending",selectable:true},
-  {id:"ic_markets",name:"IC Markets",kind:"Forex broker",status:"cTrader API route · Qoin adapter pending",selectable:true},
-  {id:"forex_com",name:"FOREX.com",kind:"Forex broker",status:"REST API · regional eligibility pending",selectable:true},
-  {id:"cmc_markets",name:"CMC Markets",kind:"Forex broker",status:"API access and Qoin adapter pending",selectable:true},
-  {id:"exness",name:"Exness",kind:"Forex broker",status:"Native signed market-data API · order execution disabled",selectable:true,minimumDeposit:"$10 (published estimate)",fundingStatus:"above_kes_200_target"},
-] as const;
-
 function MobileBrokerCollectionPanel() {
-  const [directory,setDirectory]=useState<Array<{id:string;name:string;kind:string;status:string;selectable:boolean;minimumDeposit?:string;fundingStatus?:string}>>([...MOBILE_BROKER_DIRECTORY]);
+  const [directory,setDirectory]=useState<Array<{id:string;name:string;kind:string;status:string;selectable:boolean;minimumDeposit?:string;fundingStatus?:string}>>([]);
+  const [catalogueStatus,setCatalogueStatus]=useState<"loading"|"ready"|"empty"|"error">("loading");
   const [selected,setSelected]=useState<string[]>([]);
   const [capital,setCapital]=useState("200");
   const [currency,setCurrency]=useState("KES");
@@ -541,10 +518,10 @@ function MobileBrokerCollectionPanel() {
   const [readiness,setReadiness]=useState<{selected_count:number;execution_ready_count:number;connected_account_count:number;can_submit:boolean;dispatch_enabled:boolean;message:string;blockers:string[]}|null>(null);
   useEffect(()=>{
     let active=true;
-    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,kind:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:"Qoin "+broker.execution_status.replaceAll("_"," "),selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status})));}).catch(()=>undefined);
+    void getQoinBrokerCatalogue().then((catalogue)=>{if(active){const entries=catalogue.items.map((broker)=>({id:broker.id,name:broker.name,kind:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:"Qoin "+broker.execution_status.replaceAll("_"," "),selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status}));setDirectory(entries);setCatalogueStatus(entries.length?"ready":"empty");}}).catch(()=>{if(active)setCatalogueStatus("error");});
     void AsyncStorage.getItem("qoin:broker-routing-preferences").then((raw)=>{
       if(!active||!raw)return;
-      try{const parsed:unknown=JSON.parse(raw);if(Array.isArray(parsed))setSelected(parsed.filter((id):id is string=>typeof id==="string"&&MOBILE_BROKER_DIRECTORY.some((broker)=>broker.id===id&&broker.selectable)).slice(0,20));}catch{/* Ignore invalid local preference data. */}
+      try{const parsed:unknown=JSON.parse(raw);if(Array.isArray(parsed))setSelected(parsed.filter((id):id is string=>typeof id==="string").slice(0,20));}catch{/* Ignore invalid local preference data. */}
     }).catch(()=>undefined).then(async()=>{try{const remote=await getQoinBrokerSelections();if(active&&remote.length)setSelected(remote);}catch{/* Guest users retain device-local preferences. */}}).finally(()=>{if(active)setPreferencesReady(true);});
     return()=>{active=false;};
   },[]);
@@ -557,8 +534,8 @@ function MobileBrokerCollectionPanel() {
   const amount=Number(capital),valid=Number.isFinite(amount)&&amount>0;
   const perAccount=valid&&selected.length?amount/selected.length:null;
   return <View style={{gap:11,padding:14,borderWidth:0,borderColor:"transparent",borderRadius:0,backgroundColor:"transparent"}}>
-    <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and are not entered here. Trades remain blocked until each selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
-    {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:0,borderTopColor:"transparent"}}>
+    <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers returned by Qoin’s broker catalogue. This list records provider preferences only; account linking, credential entry and subaccount discovery are managed in Broker & trading settings.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
+    {catalogueStatus==="loading"?<Text style={styles.noteCopy}>Loading broker catalogue…</Text>:catalogueStatus==="error"?<Text accessibilityRole="alert" style={styles.noteCopy}>Broker catalogue unavailable. No static provider list is substituted.</Text>:catalogueStatus==="empty"?<Text style={styles.noteCopy}>The backend returned no available broker providers.</Text>:directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:0,borderTopColor:"transparent"}}>
       <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color: "#848E9C",fontSize:8}}>{broker.kind}</Text></View>
         {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"rgba(240,185,11,0.12)":"rgba(240,185,11,0.08)"}}><Text style={{color:selected.includes(broker.id)?"#F0B90B":"#F0B90B",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color: "#848E9C",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
       </View>
