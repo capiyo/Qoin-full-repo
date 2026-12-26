@@ -1154,6 +1154,14 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     let active=true;
     const unsubscribe=subscribeQoinStream(symbols,(update)=>{
       if(!active)return;
+      if(update.type==="archive.opportunity.updated"){
+        if(qoinUser){
+          void getQoinValidatedOpportunities().then(result=>{
+            if(active)setValidatedOpportunities(result.items);
+          }).catch(()=>undefined);
+        }
+        return;
+      }
       if(update.type==="market.update"&&update.symbol){
         const symbol=update.symbol.toUpperCase();
         if(update.decision?.action){
