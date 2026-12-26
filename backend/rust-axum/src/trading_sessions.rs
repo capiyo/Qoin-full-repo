@@ -279,7 +279,7 @@ pub(crate) async fn start(
                 "live_session_state": "active",
                 "execution_enabled": true,
                 "execution_mode": "live",
-                "status": "starting",
+                "live_session_status": "active",
                 "last_error": mongodb::bson::Bson::Null,
                 "requested_at_ms": now,
                 "updated_at_ms": now
@@ -410,7 +410,7 @@ pub(crate) async fn command(
                 "live_session_state": if enabled { "active" } else if command == "pause" { "paused" } else { "stopped" },
                 "execution_enabled": enabled,
                 "execution_mode": if enabled { "live" } else { "disabled" },
-                "status": status,
+                "live_session_status": status,
                 "updated_at_ms": now,
                 "last_command": &command,
                 "last_command_at_ms": now
