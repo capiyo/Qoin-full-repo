@@ -339,6 +339,17 @@ fn scanner_instrument_matches_scope(
     }
 }
 
+/// Scanner leases authorize discovery only; this explicit owner session gate
+/// is required before any state-paced decision can enter broker dispatch.
+fn live_session_authorized(control: Option<&Document>) -> bool {
+    control.is_some_and(|document| {
+        document.get_str("desired_state").ok() == Some("running")
+            && document.get_bool("execution_enabled").unwrap_or(false)
+            && document.get_str("execution_mode").ok() == Some("live")
+            && document.get_str("live_session_state").ok() == Some("active")
+    })
+}
+
 /// A desired-state change, generation change, owner change, or expired lease
 /// immediately revokes the worker's authority to process/promote candidates.
 fn scanner_lease_owner_filter(
@@ -646,24 +657,19 @@ async fn dispatch_state_paced_decisions_for_owner(
     selected_instruments: &std::collections::HashSet<String>,
     instrument_scope: &str,
 ) {
-    // Scanner discovery is independent of Live authorization. This is the sole
-    // gate for the state-paced order-dispatch pass: an explicitly active server-side
-    // Live session must exist for this owner. The scanner lease itself grants no order authority.
-    let live_authorized = match controls.find_one(doc! {
-        "owner_uid": owner_uid,
-        "desired_state": "running",
-        "execution_enabled": true,
-        "execution_mode": "live",
-        "live_session_state": "active"
-    }, Some(FindOneOptions::builder().projection(doc! {"_id":1}).build())).await {
-        Ok(value) => value.is_some(),
+    // A scanner worker lease is never a Live authorization. Order dispatch requires
+    // a distinct, explicit owner session state and all durable authorization flags.
+    let live_control = match controls.find_one(doc! {"owner_uid":owner_uid},
+        Some(FindOneOptions::builder().projection(doc! {"_id":0,"desired_state":1,
+            "execution_enabled":1,"execution_mode":1,"live_session_state":1}).build())).await {
+        Ok(value) => value,
         Err(error) => {
             tracing::warn!(error=%error, owner_uid=%owner_uid,
                 "Live session authorization lookup failed closed");
-            false
+            return;
         }
     };
-    if !live_authorized { return; }
+    if !live_session_authorized(live_control.as_ref()) { return; }
     let now_ms = chrono::Utc::now().timestamp_millis();
     let current_cutoff_ms = now_ms.saturating_sub(300_000);
     let decisions_collection = state.state_paced_decisions.clone();
@@ -2620,14 +2626,33 @@ mod scanner_live_dispatch_gate_tests {
     use super::*;
 
     #[test]
+    fn scanner_lease_does_not_authorize_live_orders() {
+        let mut control = doc! {
+            "desired_state":"running",
+            "execution_enabled":false,
+            "execution_mode":"disabled",
+            "live_session_state":"inactive"
+        };
+        assert!(!live_session_authorized(Some(&control)));
+        control.insert("execution_enabled", true);
+        control.insert("execution_mode", "live");
+        assert!(!live_session_authorized(Some(&control)));
+        control.insert("live_session_state", "active");
+        assert!(live_session_authorized(Some(&control)));
+        control.insert("desired_state", "stopped");
+        assert!(!live_session_authorized(Some(&control)));
+        assert!(!live_session_authorized(None));
+    }
+
+    #[test]
     fn restarted_worker_can_reclaim_only_an_expired_owner_generation() {
         let now = 1_800_000_000_000_i64;
         let filter = scanner_lease_claim_filter("owner-7", 12, "worker-new", now);
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-7");
         assert_eq!(filter.get_i64("generation").unwrap(), 12);
         assert_eq!(filter.get_str("desired_state").unwrap(), "running");
-        assert!(filter.get_bool("execution_enabled").unwrap());
-        assert_eq!(filter.get_str("execution_mode").unwrap(), "live");
+        assert!(!filter.contains_key("execution_enabled"));
+        assert!(!filter.contains_key("execution_mode"));
         let alternatives = filter.get_array("$or").unwrap();
         assert_eq!(alternatives.len(), 2);
         assert_eq!(alternatives[0].as_document().unwrap()
