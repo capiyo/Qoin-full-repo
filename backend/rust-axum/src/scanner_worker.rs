@@ -1060,6 +1060,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
         .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(10).clamp(1, 32);
     tracing::info!(worker_concurrency, "starting independent owner-scoped scanner worker pool");
     let registry_ready = Arc::new(tokio::sync::Mutex::new(false));
+    let task_supervisor = state.task_supervisor.clone();
     for worker_slot in 0..worker_concurrency {
         let state = state.clone();
         let registry_ready = registry_ready.clone();
@@ -1067,7 +1068,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
             "{}:{}:{}:{}",
             worker_host, worker_pid, worker_started_nonce, worker_slot,
         );
-        tokio::spawn(async move {
+        let task_key = format!("scanner-worker:{worker_id}");
+        let _started = task_supervisor.spawn(task_key, move |mut cancellation| async move {
         let controls: Collection<Document> = state.database.collection("scanner_controls");
         let weights = state.instrument_weight_states.clone();
         let signal_snapshots: Collection<Document> = state.database.collection("market_signal_snapshots");
@@ -1078,6 +1080,9 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
             state.database.collection("owner_opportunity_validation_evidence");
         let signal_history: Collection<Document> = state.database.collection("market_signal_history");
         loop {
+            if *cancellation.borrow() {
+                break;
+            }
             let now_ms = chrono::Utc::now().timestamp_millis();
             let requested = match controls.find(
                 doc! { "desired_state": "running" },
