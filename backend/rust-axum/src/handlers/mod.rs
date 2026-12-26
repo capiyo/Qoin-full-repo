@@ -9942,6 +9942,18 @@ pub(crate) async fn stop_scanner(
             "error":"Scanner watchlist could not be safely paused"
         })));
     }
+    let opportunities: Collection<Document> = s.database.collection("instrument_opportunities");
+    if let Err(error)=opportunities.update_many(
+        doc!{"owner_uid":&owner_uid,"strategy_version":"adaptive-mechanics-v1","scanner_watchlist_state":"active"},
+        doc!{"$set":{"scanner_watchlist_state":"paused","scanner_watchlist_active":false,
+            "execution_authorized":false,"scanner_watchlist_updated_at_ms":now_ms}},
+        None
+    ).await {
+        tracing::warn!(error=%error,owner_uid=%owner_uid,"Scanner opportunities could not be revoked on stop");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "error":"Scanner opportunities could not be safely paused"
+        })));
+    }
     match controls.update_one(doc!{"owner_uid":&owner_uid},
         doc!{"$set":{
             "desired_state":"stopped",
