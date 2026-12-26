@@ -1,9 +1,17 @@
 use crate::*;
 use axum::body::to_bytes;
 
-const DEFAULT_DURATION_MINUTES: i64 = 60;
-const MIN_DURATION_MINUTES: i64 = 60;
 const MAX_DURATION_MINUTES: i64 = 720;
+
+/// Session scheduling is derived from the configured adaptive-window bounds.
+/// It is not a learning duration: each instrument selects its own warm-up.
+fn default_session_duration_minutes(maximum_learning_window_minutes: i64) -> i64 {
+    maximum_learning_window_minutes.saturating_mul(3).clamp(3, MAX_DURATION_MINUTES)
+}
+
+fn minimum_session_duration_minutes(minimum_learning_window_minutes: i64) -> i64 {
+    minimum_learning_window_minutes.saturating_mul(3).clamp(3, MAX_DURATION_MINUTES)
+}
 const CHECKPOINTS: i64 = 6;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 const MAX_BACKTEST_INSTRUMENTS: usize = 50;
@@ -227,20 +235,23 @@ pub(crate) async fn start(
     if let Err(reason) = enforce_five_minute_window(&mut session_request) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":reason})));
     }
-    let requested_duration_minutes = input.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
-    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&requested_duration_minutes) {
+    let (minimum_learning_window_minutes, maximum_learning_window_minutes) = crate::learning_window::configured_bounds();
+    let minimum_duration_minutes = minimum_session_duration_minutes(minimum_learning_window_minutes);
+    let default_duration_minutes = default_session_duration_minutes(maximum_learning_window_minutes);
+    let requested_duration_minutes = input.duration_minutes.unwrap_or(default_duration_minutes);
+    if !(minimum_duration_minutes..=MAX_DURATION_MINUTES).contains(&requested_duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"duration_minutes must be a whole number between 60 and 720"
+            "error":format!("duration_minutes must be between {minimum_duration_minutes} and {MAX_DURATION_MINUTES}; this controls session scheduling, not the adaptive learning window")
         })));
     }
-    // Saved Settings define the actual learning phase boundaries. A legacy
-    // equal-duration fallback is retained only for accounts without preferences.
+    // Saved Settings define evaluation checkpoint scheduling, not learning
+    // duration. A derived equal-duration schedule is used without preferences.
     let preferences: Collection<Document> = state.database.collection("trading_preferences");
     let saved_preferences = match preferences.find_one(doc!{"owner_uid":&owner_uid}, None).await {
         Ok(value) => value,
         Err(error) => {
-            tracing::error!(error=%error, owner_uid=%owner_uid, "backtest learning phase settings lookup failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest learning phase settings are unavailable"})));
+            tracing::error!(error=%error, owner_uid=%owner_uid, "backtest evaluation schedule lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest evaluation schedule is unavailable"})));
         }
     };
     let saved_phase_durations_minutes: Vec<i64> = match saved_preferences.as_ref().and_then(|document| document.get_array("phase_durations_minutes").ok()) {
@@ -249,32 +260,31 @@ pub(crate) async fn start(
             if parsed.len() != values.len() || parsed.is_empty() || parsed.len() > 24
                 || parsed.iter().any(|minutes| !(1..=720).contains(minutes))
             {
-                return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved learning phases are invalid. Correct them in Settings before starting a backtest."})));
+                return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved evaluation schedule is invalid. Correct it in Settings before starting a backtest."})));
             }
             parsed
         }
         None => vec![requested_duration_minutes],
     };
     // A backtest always evaluates at least three disjoint historical periods.
-    // Preserve the configured total runtime while expanding one/two saved phases.
+    // Preserve configured session runtime while expanding one/two saved phases.
     let saved_duration_minutes = saved_phase_durations_minutes.iter().sum::<i64>();
     let saved_phase_durations_ms = saved_phase_durations_minutes.iter()
         .map(|minutes| minutes * 60 * 1_000).collect::<Vec<_>>();
     let phase_durations_ms = ensure_multiple_evaluation_periods(&saved_phase_durations_ms);
     let phase_durations_minutes = phase_durations_ms.iter().map(|duration| duration / 60_000).collect::<Vec<_>>();
-    // Backtest selects its per-instrument learning window from prior observations
-    // inside each independent period; Scanner records are not required.
+    // Each instrument selects its own learning window from prior observations
+    // inside each independent period. This duration only schedules checkpoints.
     let duration_minutes = saved_duration_minutes;
-    if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
+    if !(minimum_duration_minutes..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"The total of saved learning phase durations must be between 60 and 720 minutes."
+            "error":format!("The total of saved evaluation schedule durations must be between {minimum_duration_minutes} and {MAX_DURATION_MINUTES} minutes.")
         })));
     }
     // These elapsed checkpoints schedule the independent evaluation periods.
     // They are not learning-window durations and never grant execution eligibility.
     let duration_ms = duration_minutes * 60 * 1_000;
     let checkpoint_count = phase_durations_ms.len() as i64;
-    let (_, maximum_learning_window_minutes) = crate::learning_window::configured_bounds();
     let minimum_period_ms = maximum_learning_window_minutes.saturating_mul(60_000)
         .saturating_add(5 * 60_000);
     let minimum_history_ms = minimum_period_ms.saturating_mul(checkpoint_count);
@@ -1749,7 +1759,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let from_ms=document.get_i64("from_ms").unwrap_or_default();
         let to_ms=document.get_i64("to_ms").unwrap_or_default();
         let completed=document.get_i64("checkpoint_index").unwrap_or_default();
-        let duration_ms=document.get_i64("duration_ms").unwrap_or(DEFAULT_DURATION_MINUTES*60*1_000);
+        let duration_ms=document.get_i64("duration_ms").unwrap_or_else(|| default_session_duration_minutes(crate::learning_window::configured_bounds().1)*60*1_000);
         let checkpoint_count=document.get_i64("checkpoint_count").unwrap_or(CHECKPOINTS);
         let phase_durations_ms=document.get_array("phase_durations_ms").ok()
             .map(|values| values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>())
@@ -1789,7 +1799,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
             || phase_durations_ms.iter().any(|duration| *duration <= 0)
             || phase_durations_ms.iter().sum::<i64>() != duration_ms
             || !(0..=checkpoint_count).contains(&completed)
-            || !(MIN_DURATION_MINUTES*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
+            || !(minimum_session_duration_minutes(crate::learning_window::configured_bounds().0)*60*1_000..=MAX_DURATION_MINUTES*60*1_000).contains(&duration_ms)
             || from_ms<=0 || to_ms<=from_ms || !historical_provider_supported(&provider)
             || recovered_symbols.is_empty() || recovered_symbols.len() > MAX_BACKTEST_INSTRUMENTS {
             tracing::error!(session_id,"persisted backtest session cannot be resumed due to invalid identity or request");
