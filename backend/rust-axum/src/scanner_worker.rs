@@ -593,14 +593,18 @@ fn scanner_watchlist_slot_status(previous_status: &str, same_edge: bool, active_
 }
 
 fn scanner_watchlist_signal_matches(entry: &Document, signal: &Document, now_ms: i64) -> bool {
-    let edge=signal.get_document("adaptive_mechanics").ok()
-        .and_then(|value|value.get_document("edge_lifecycle").ok());
+    let mechanics=signal.get_document("adaptive_mechanics").ok();
+    let edge=mechanics.and_then(|value|value.get_document("edge_lifecycle").ok());
+    let signal_direction=signal.get_str("decision").unwrap_or_default();
     let event_ts=signal.get_i64("event_ts_ms")
         .or_else(|_|signal.get_i32("event_ts_ms").map(i64::from)).unwrap_or_default();
     edge.is_some_and(|edge|
         event_ts>0 && event_ts>=now_ms.saturating_sub(120_000) && event_ts<=now_ms.saturating_add(5_000)
+            && mechanics.and_then(|value|value.get_bool("edge_execution_eligible").ok())==Some(true)
             && edge.get_str("edge_id").ok()==entry.get_str("edge_id").ok()
             && edge.get_i64("generation").ok()==entry.get_i64("generation").ok()
+            && edge.get_str("direction").ok()==entry.get_str("direction").ok()
+            && edge.get_str("direction").ok()==Some(signal_direction)
             && edge.get_str("lifecycle_status").ok()==Some("DECISION_ELIGIBLE")
             && edge.get("expired_at_ms").is_none_or(|value|matches!(value,mongodb::bson::Bson::Null))
             && edge.get("invalidated_at_ms").is_none_or(|value|matches!(value,mongodb::bson::Bson::Null))
@@ -4025,23 +4029,37 @@ mod scanner_live_dispatch_gate_tests {
 
     #[test]
     fn watchlist_rechecks_latest_engine_edge_identity_and_freshness_before_activation() {
-        let entry=doc!{"edge_id":"edge-1","generation":2_i64};
+        let entry=doc!{"edge_id":"edge-1","generation":2_i64,"direction":"BUY"};
         let signal=doc!{
-            "event_ts_ms":1_000_000_i64,
-            "adaptive_mechanics":{"edge_lifecycle":{
-                "edge_id":"edge-1","generation":2_i64,"lifecycle_status":"DECISION_ELIGIBLE",
+            "event_ts_ms":1_000_000_i64,"decision":"BUY",
+            "adaptive_mechanics":{"edge_execution_eligible":true,"edge_lifecycle":{
+                "edge_id":"edge-1","generation":2_i64,"direction":"BUY","lifecycle_status":"DECISION_ELIGIBLE",
                 "expired_at_ms":mongodb::bson::Bson::Null,"invalidated_at_ms":mongodb::bson::Bson::Null
             }}
         };
         assert!(scanner_watchlist_signal_matches(&entry,&signal,1_000_000));
         assert!(!scanner_watchlist_signal_matches(&entry,&signal,1_200_001));
         let wrong_generation=doc!{
-            "event_ts_ms":1_000_000_i64,
-            "adaptive_mechanics":{"edge_lifecycle":{
-                "edge_id":"edge-1","generation":3_i64,"lifecycle_status":"DECISION_ELIGIBLE"
+            "event_ts_ms":1_000_000_i64,"decision":"BUY",
+            "adaptive_mechanics":{"edge_execution_eligible":true,"edge_lifecycle":{
+                "edge_id":"edge-1","generation":3_i64,"direction":"BUY","lifecycle_status":"DECISION_ELIGIBLE"
             }}
         };
         assert!(!scanner_watchlist_signal_matches(&entry,&wrong_generation,1_000_000));
+        let wrong_direction=doc!{
+            "event_ts_ms":1_000_000_i64,"decision":"SELL",
+            "adaptive_mechanics":{"edge_execution_eligible":true,"edge_lifecycle":{
+                "edge_id":"edge-1","generation":2_i64,"direction":"SELL","lifecycle_status":"DECISION_ELIGIBLE"
+            }}
+        };
+        assert!(!scanner_watchlist_signal_matches(&entry,&wrong_direction,1_000_000));
+        let ineligible=doc!{
+            "event_ts_ms":1_000_000_i64,"decision":"BUY",
+            "adaptive_mechanics":{"edge_execution_eligible":false,"edge_lifecycle":{
+                "edge_id":"edge-1","generation":2_i64,"direction":"BUY","lifecycle_status":"DECISION_ELIGIBLE"
+            }}
+        };
+        assert!(!scanner_watchlist_signal_matches(&entry,&ineligible,1_000_000));
     }
 
     #[test]
