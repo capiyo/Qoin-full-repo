@@ -82,3 +82,204 @@ Rule: desktop/web source is the behavior reference; native screens must use Reac
 9. Run mobile typecheck, tests, Android build, install and emulator regression checks.
 
 This audit is a source-code baseline, not a claim that any workflow has passed runtime verification.
+
+
+---
+
+# 5. Exhaustive web-to-native parity checklist
+
+Status vocabulary: **DONE** requires implementation plus recorded runtime evidence; **BLOCKED** requires the exact missing contract/dependency; **UNTESTED** means code exists but has not passed the required device checks. A source-code match alone is not DONE. All entries below start UNTESTED until evidence is attached.
+
+## 5.1 App shell, header, navigation and responsive layout
+
+| ID | Web behavior / native acceptance check | Native implementation / source | Status |
+|---|---|---|---|
+| SHELL-01 | Initial public Archive/home opens without authentication | `App.tsx`, `ArchiveExploreScreen` | UNTESTED |
+| SHELL-02 | Qoin wordmark, notification entry, profile/avatar entry | `ArchiveExploreScreen` header | UNTESTED |
+| SHELL-03 | Header collapses/returns consistently with scroll direction; no overlay dead-space | header visibility callback + `TabBar` | UNTESTED |
+| SHELL-04 | Safe-area top/bottom insets, Android status/navigation bars, keyboard resize | `SafeAreaProvider`, `SafeAreaView` | UNTESTED |
+| SHELL-05 | 36dp title hierarchy; 32dp compact action targets; tab/list top padding equals measured header height | Native styles | UNTESTED |
+| SHELL-06 | 320dp width: no clipped header, tabs, modal actions or horizontal overflow | Native screens | UNTESTED |
+| SHELL-07 | 360dp width: same controls and content order as mobile web | Native screens | UNTESTED |
+| SHELL-08 | Archive / Forex / Derivatives / Stocks tabs preserve selected state and route content | `App.tsx` `TabBar` | UNTESTED |
+| SHELL-09 | Brokers / Backtest / Live / Scanner quick actions open the matching surface and expose active state | `ArchiveExploreScreen` | UNTESTED |
+| SHELL-10 | Back gesture, Android system back, modal dismissal and nested navigation preserve prior selection | Native stack + modal state | UNTESTED |
+
+## 5.2 Authentication, profile and notifications
+
+Web references: application auth/session shell and profile/notification controls. Native references: `LoginScreen.tsx`, `App.tsx`, `ArchiveExploreScreen.tsx`.
+
+| ID | Control / state / API contract | Acceptance check | Status |
+|---|---|---|---|
+| AUTH-01 | Email entry → request verification code | Loading, validation, provider error, resend cooldown/error are visible | UNTESTED |
+| AUTH-02 | Six-digit code entry → verify code | Invalid/expired code and successful session states | UNTESTED |
+| AUTH-03 | Change email / resend code | Controls restore the correct prior state | UNTESTED |
+| AUTH-04 | Google ID-token sign-in | OAuth cancel, missing token, provider error and success | UNTESTED |
+| AUTH-05 | Auth subscription / account switch | Private cache is cleared and public Dashboard reset is deterministic | UNTESTED |
+| AUTH-06 | Logout from profile menu | Confirm/sign-out, protected route reset, auth cache cleared | UNTESTED |
+| AUTH-07 | Profile menu actions | Wallet, Settings, Positions and Login destinations are reachable | UNTESTED |
+| NOTIF-01 | Open notifications sheet and mark unread items read | Unread count and read state refresh from backend | UNTESTED |
+| NOTIF-02 | Notification preferences toggles | Persist, reload and show save/error state | UNTESTED |
+| NOTIF-03 | Empty, loading, stale and failed notification requests | No fabricated notifications or zero-count success | UNTESTED |
+
+Native auth API calls: `requestQoinEmailCode`, `verifyQoinEmailCode`, `signInWithGoogleIdToken`, `subscribeQoinAuth`, `signOutQoinUser`. Notification calls: `getQoinNotifications`, `getQoinNotificationPreferences`, `updateQoinNotificationPreferences`, `recordQoinNotification`, `markQoinNotificationsRead`.
+
+## 5.3 Archive, instrument cards and social interactions
+
+Web reference: Archive/home instrument feed and shared Qoin API contracts. Native source: `ArchiveExploreScreen.tsx`.
+
+| ID | Control / gesture / state | Acceptance check | Status |
+|---|---|---|---|
+| ARC-01 | Archive feed initial load / pull-to-refresh | Real provider-backed items only; loading/error/retry/empty states | UNTESTED |
+| ARC-02 | Archive / Forex / Stocks / Derivatives filtering | Filter changes dataset and preserves tab selection | UNTESTED |
+| ARC-03 | Search field, clear action, keyboard submit | Case-insensitive symbol/name search; empty result state | UNTESTED |
+| ARC-04 | Instrument card tap | Opens selected instrument detail and retains identity/venue/provider | UNTESTED |
+| ARC-05 | Card metadata, quote, change, provider and freshness labels | Missing/stale values render unavailable, never sample prices | UNTESTED |
+| ARC-06 | Like/unlike action | Backend mutation, optimistic rollback on failure, count consistency | UNTESTED |
+| ARC-07 | Comment count / open comments sheet | Existing thread, author/time, loading and empty states | UNTESTED |
+| ARC-08 | Comment composer / submit | Auth gate, validation, pending state, backend error and persisted reply | UNTESTED |
+| ARC-09 | Card share action | Native share sheet receives canonical instrument/link data | UNTESTED |
+| ARC-10 | Card overflow / long-press actions | Every action has a real handler; unsupported web actions recorded BLOCKED | UNTESTED |
+| ARC-11 | Pagination / infinite scroll | Cursor continuity, duplicate suppression and terminal-page state | UNTESTED |
+| ARC-12 | Instrument detail close/back | Return to exact scroll position and filter/search state | UNTESTED |
+
+Relevant native data calls: `getQoinInstruments`, `getQoinStocksInstruments`, `getQoinNews`, `getQoinCalendar`, `getQoinMarketState`, `getQoinAlgorithmCatalogue`, `getQoinBrokerCatalogue`, `getQoinAlgorithmSelections`, `saveQoinAlgorithmSelection`, `getQoinInvestmentPlan`, `saveQoinInvestmentPlan`, `subscribeQoinStream`. Social API methods must be confirmed against the actual web handlers before parity can be marked DONE; no client-side/local-only like or comment count qualifies.
+
+## 5.4 Brokers, credential connection and linked account discovery
+
+Web references: `BrokerCredentialConnect.tsx`, `BrokerOAuthConnect.tsx`, web account settings and provider readiness controls. Native source: `SettingsScreen.tsx`, broker modal in `ArchiveExploreScreen.tsx`.
+
+| ID | Control / state | Acceptance check | Status |
+|---|---|---|---|
+| BRK-01 | Broker directory and provider capability/status | Only providers and capabilities returned by backend are actionable | UNTESTED |
+| BRK-02 | Connect via provider-specific credential form | Required fields, secure entry, submit, pending/error/success | UNTESTED |
+| BRK-03 | OAuth connect / callback / cancellation | Correct provider state, callback validation and error recovery | UNTESTED |
+| BRK-04 | Credential connection status / disconnect | Backend state refresh and safe disconnect behavior | UNTESTED |
+| BRK-05 | Discover linked subaccounts | Loading, partial results, provider error and empty state | UNTESTED |
+| BRK-06 | Verify account and market-data access | Verification timestamp and health must be provider-backed | UNTESTED |
+| BRK-07 | Select exact account for each purpose | Market data, backtest data, live trading, funding, withdrawal, portfolio reporting remain distinct | UNTESTED |
+| BRK-08 | Purpose selection persistence | Reload verifies persisted selection; no implicit live opt-in | UNTESTED |
+| BRK-09 | Broker readiness and unsupported adapters | Pending adapters remain disabled; never show as connected/executable | UNTESTED |
+
+Native API calls: `getQoinBrokerAccounts`, `getQoinBrokerAccountPurposeSelections`, `getQoinProviderCredentialCatalogue`, `getQoinBrokerCredentialConnections`, `connectQoinBrokerAccountNative`, `disconnectQoinBrokerAccount`, `putQoinBrokerAccountPurposeSelection`, `discoverQoinBrokerAccounts`, `verifyQoinBrokerAccount`, `getQoinBrokerSelections`, `saveQoinBrokerSelections`, `getQoinBrokerReadiness`, `getQoinBrokerCatalogue`.
+
+## 5.5 Scanner and market coverage (research only)
+
+Web reference: `MarketCoveragePanel.tsx`, scanner status/coverage controls. Native sources: `ArchiveExploreScreen.tsx`, `components/MarketCoveragePanel.tsx`.
+
+| ID | Control / state / gesture | Acceptance check | Status |
+|---|---|---|---|
+| SCN-01 | Scanner start tap | Auth gate, request state, backend acknowledgement and status refresh | UNTESTED |
+| SCN-02 | Scanner stop tap | Stop command, pending state and confirmed stopped state | UNTESTED |
+| SCN-03 | Scanner status panel | Server status, heartbeat, stale/error state and last update | UNTESTED |
+| SCN-04 | Coverage summary | Actual provider/instrument/market counts with provenance | UNTESTED |
+| SCN-05 | Worker/child scanner coverage | Active, queued, leased, failed and recovered workers shown from API | UNTESTED |
+| SCN-06 | Provider health/circuit-breaker details | Per-provider freshness, rate limit and circuit state | UNTESTED |
+| SCN-07 | Long-press scanner card | Opens contextual worker/provider details sheet; no accidental start | UNTESTED |
+| SCN-08 | Refresh / retry / empty coverage | Missing data is explicit; no synthetic zero coverage | UNTESTED |
+| SCN-09 | Scanner isolation | Scanner can observe/produce research signals only; no order submission path | UNTESTED |
+
+Native API calls: `getQoinScannerState`, `getQoinValidatedOpportunities`, `getQoinOperatingCycle`, `configureQoinOperatingCycle`, `startQoinOperatingCycle`, `stopQoinOperatingCycle`, `subscribeQoinStream`. Scanner-to-order isolation requires source-level and test evidence, not merely hiding order controls.
+
+## 5.6 Backtest (simulated only)
+
+Web references: `BacktestDiagnosticsPanel.tsx`, `BacktestWalkForwardControls.tsx`, web historical-provider selectors and persisted session/history controls. Native source: `MobileBacktestPanel` in `ArchiveExploreScreen.tsx`.
+
+| ID | Control / state / gesture | Acceptance check | Status |
+|---|---|---|---|
+| BT-01 | Instrument-card Backtest entry | Opens instrument-scoped modal with exact symbol/provider/venue | UNTESTED |
+| BT-02 | Start / end date and provider/dataset selection | Valid bounded range and provider availability checks | UNTESTED |
+| BT-03 | Start button | Sends only selected instrument and bounded historical range | UNTESTED |
+| BT-04 | Stop/cancel | Cancels only the selected backtest job and confirms terminal state | UNTESTED |
+| BT-05 | Long-press backtest entry | Opens run configuration/history modal without starting a run | UNTESTED |
+| BT-06 | Session history / reopen prior run | Backend-persisted sessions, pagination and access control | UNTESTED |
+| BT-07 | Progress | Server job state, processed/total events and recoverable polling | UNTESTED |
+| BT-08 | Results and aggregate metrics | Real backend result; no local state-paced imitation | UNTESTED |
+| BT-09 | Decision replay | Paged decisions, selected decision, replay frame and Mechanics handoff | UNTESTED |
+| BT-10 | Diagnostics | Costs, fees, slippage, data provenance, gates and warnings | UNTESTED |
+| BT-11 | Walk-forward configuration/results | Train/evaluate/step/holdout/folds/carry-state persisted and rendered | UNTESTED |
+| BT-12 | Fee sensitivity sweep | In-sample-only sweep; holdout isolation remains intact | UNTESTED |
+| BT-13 | Empty/error/partial results | Missing provider/data or failed job is explicit | UNTESTED |
+| BT-14 | Live/backtest isolation | Tests and backtests cannot submit real or paper broker orders | UNTESTED |
+
+Native currently calls `runQoinStatePacedBacktest`. The richer web job/session API and cancellation/history/diagnostic contracts must be mapped before implementation; do not infer missing endpoints or simulate their responses.
+
+## 5.7 Live session (mock/demo only in this parity branch)
+
+Web reference: `LiveTradingPanel.tsx` plus broker order/position, quote, readiness, kill-switch and reconciliation controls. Native source: paper/session controls in `ArchiveExploreScreen.tsx`, settings session controls.
+
+| ID | Control / state / gesture | Acceptance check | Status |
+|---|---|---|---|
+| LIVE-01 | Live entry | Requires authenticated user and explicitly selected verified live broker account | UNTESTED |
+| LIVE-02 | Broker requirement | No brokerless live state and no default provider | UNTESTED |
+| LIVE-03 | 1.5-second long-press arm | Press duration, cancellation and visual armed countdown verified | UNTESTED |
+| LIVE-04 | Tap stop | Server stop request and confirmed stopped state | UNTESTED |
+| LIVE-05 | Server-side session status | Session survives app process death but does not auto-resume on client launch | UNTESTED |
+| LIVE-06 | Risk/readiness/quote gates | All backend gates fail closed; stale quote and kill-switch states visible | UNTESTED |
+| LIVE-07 | Order/position actions | This branch must not enable real orders; controls remain disabled in mock/demo | UNTESTED |
+| LIVE-08 | Reconciliation and history | Mock/demo fixtures only; real provider receipts never fabricated | UNTESTED |
+| LIVE-09 | Session ownership | Another user's session/account is never exposed | UNTESTED |
+
+Web source API surface includes `getQoinBrokerAccounts`, `getQoinBrokerReadiness`, `getQoinAlgorithmDecision`, `getQoinBrokerQuote`, `getQoinForexRoutePreview`, `submitQoinOrder`, `reconcileQoinOrder`, `getQoinOrderHistory`, `getQoinBrokerPositions`, `closeQoinBrokerPosition`, `modifyQoinBrokerPositionProtection`, `getQoinPositionOperation`, `cancelQoinBrokerOrder`, `modifyQoinBrokerOrder`, `getQoinOrderOperation`, `getQoinKillSwitch`, `engageQoinKillSwitch`, `releaseQoinKillSwitch`, `getQoinGlobalKillSwitch`, `engageQoinGlobalKillSwitch`, `releaseQoinGlobalKillSwitch`. These are recorded for parity mapping only; real order/payment actions are prohibited in this task.
+
+## 5.8 Mechanics, chart and replay
+
+Web references: `MechanicsScreen.tsx`, `TradingChart.tsx`, `MultiHorizonPanel.tsx`. Native: `MobileMechanicsScreen.tsx`, `CandleChart.tsx`, `MultiHorizonPanel.tsx`.
+
+| ID | Control / state / gesture | Acceptance check | Status |
+|---|---|---|---|
+| MEC-01 | Native 3D scene | Scene renders at 320/360dp without clipped nodes or SVG/runtime crash | UNTESTED |
+| MEC-02 | Decision-bound variable schema | Variables and feeders derive from actual engine payload, not fixed seven-item demo schema | UNTESTED |
+| MEC-03 | Variable/node selection | Tap selects and displays exact source/value/provenance | UNTESTED |
+| MEC-04 | Relationship/edge selection | Selected relationship and weights match web engine data | UNTESTED |
+| MEC-05 | Rotation/gesture controls | Touch gesture and accessibility controls do not block scrolling | UNTESTED |
+| MEC-06 | Replay timeline | Replay frames, current index, pause/play and seek match persisted replay | UNTESTED |
+| MEC-07 | Historical/backtest Mechanics | Correct mode and decision identity are retained | UNTESTED |
+| MEC-08 | Empty decision / demo instrument | Honest empty state; no invented vector or measured zero | UNTESTED |
+| MEC-09 | Trace/diagnostics | Feature trace, gate diagnostics, strategy snapshot and raw inputs are inspectable | UNTESTED |
+| MEC-10 | Chart timeframe/interaction | Native chart preserves supported web timeframe, crosshair/selection and data freshness | UNTESTED |
+| MEC-11 | Multi-horizon panel | All supported horizons and loading/error/empty states | UNTESTED |
+
+Native engine calls include `getQoinAlgorithmDecision`, `getInstrumentVector`, `getQoinAlgorithmSelections`, `saveQoinAlgorithmSelection`, `getQoinMarketState`, `subscribeQoinStream`. Web Mechanics additionally reads `getQoinBacktestSessions`, `getQoinDecisionExecutionAttempts`, `getQoinAdaptiveTemporalHistory`. Native parity for these historical/replay evidence surfaces is not yet demonstrated.
+
+## 5.9 Wallet, positions and settings
+
+Web reference: account, portfolio and wallet workflows. Native: `WalletScreen.tsx`, `PositionsScreen.tsx`, `SettingsScreen.tsx`.
+
+| ID | Control / state | Acceptance check | Status |
+|---|---|---|---|
+| ACCT-01 | Wallet balance/history refresh | Signed-in loading, empty, error and current balance state | UNTESTED |
+| ACCT-02 | Deposit/withdraw form | Task scope is mock/demo only; payment buttons must not initiate provider payments | UNTESTED |
+| ACCT-03 | Payment idempotency/history | No real payment request; only deterministic mock contract tests | UNTESTED |
+| ACCT-04 | Positions account selection/list | Backend-backed positions; explicit loading/empty/error | UNTESTED |
+| ACCT-05 | Position details/close/protection | Mock/demo only; no live close/modify requests | UNTESTED |
+| ACCT-06 | Trading preferences | Load/save and server validation errors | UNTESTED |
+| ACCT-07 | Broker credential fields | Secure text entry, validation and no secret logging | UNTESTED |
+| ACCT-08 | Session settings | Start/stop controls remain mock/demo and do not auto-resume | UNTESTED |
+
+Native wallet source currently imports `depositQoinWallet` and `withdrawQoinWallet`; those actions are out of scope for execution and must be guarded/disabled in this branch. A periodic timer currently refreshes wallet state; lifecycle cleanup and stale/error UI require device verification.
+
+## 5.10 Cross-screen evidence matrix
+
+| Screen / width | Typecheck | Focused tests | APK build | Emulator run | Screenshot vs mobile web |
+|---|---|---|---|---|---|
+| Shell/header at 320dp | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+| Shell/header at 360dp | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+| Auth/profile/notifications | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+| Archive/social | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+| Brokers/account discovery | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+| Scanner/coverage | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+| Backtest/history/diagnostics | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+| Live session safety surface | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+| Mechanics/chart/replay | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+| Wallet/positions/settings | UNTESTED | UNTESTED | UNTESTED | UNTESTED | UNTESTED |
+
+## 5.11 Known blockers and scope decisions
+
+- **Emulator access:** this repository session can update GitHub source and trigger hosted CI, but it has no access to the user's local Windows emulator/device. A hosted emulator workflow is required for reproducible device evidence; local device screenshots cannot be claimed from source-only work.
+- **Web screenshot comparator:** a reproducible mobile-web browser capture and paired Android capture must be added before visual parity can be marked DONE.
+- **API contract gaps:** any web action with no existing backend/core API must remain UNTESTED or BLOCKED with the exact absent route/type recorded after inspecting the OpenAPI and `@qoin/core` implementation. No endpoint may be invented.
+- **No financial execution:** no real orders, broker writes, funding, withdrawals or payments may be executed in this branch. UI actions must be visibly demo-only or disabled.
+- **Device-dependent auth:** Google OAuth and email delivery require configured Firebase/OAuth and email-provider credentials; CI must not print credentials. Tests may use deterministic auth mocks only.
+- **Baseline commit:** branch was created from `master` at `3df7ad9c754901c807ac81854af33d76a6230a1d`. The prior audit/auth/navigation work was inherited and is not reimplemented here.
+
