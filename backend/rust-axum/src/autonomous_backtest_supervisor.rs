@@ -118,7 +118,14 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
         tracing::error!(error=%error,"autonomous child identity index unavailable");
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"child queue idempotency unavailable"}))).into_response();
     }
-    let _=children.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1,"owner_uid":1,"status":1,"lease_expires_at_ms":1}).build(),None).await;
+    if let Err(error)=children.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1,"owner_uid":1,"status":1,"lease_expires_at_ms":1}).build(),None).await{
+        tracing::error!(error=%error,"autonomous child recovery index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"child recovery index unavailable"}))).into_response();
+    }
+    if let Err(error)=jobs.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"created_at_ms":-1}).build(),None).await{
+        tracing::error!(error=%error,"autonomous parent history index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"parent history index unavailable"}))).into_response();
+    }
     let id = mongodb::bson::oid::ObjectId::new().to_hex();
     let insert = jobs.insert_one(doc!{
         "job_id":&id,"owner_uid":&owner,"active_owner_uid":&owner,"status":"discovering",
