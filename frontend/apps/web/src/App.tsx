@@ -1262,6 +1262,11 @@ export default function App() {
   const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | "settings" | null>(null);
   const [paymentInitialMode, setPaymentInitialMode] = useState<"deposit" | "withdraw">("deposit");
   const [authError, setAuthError] = useState("");
+  useEffect(() => {
+    if (!authError) return;
+    const timeout = window.setTimeout(() => setAuthError(""), 6000);
+    return () => window.clearTimeout(timeout);
+  }, [authError]);
   const [authBusy, setAuthBusy] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
   const [authPromptReason, setAuthPromptReason] = useState("Sign in to continue to your Qoin account.");
@@ -2126,11 +2131,10 @@ export default function App() {
           <button type="button" className="qoin-email-auth-button qoin-google-auth-button" onClick={() => void continueWithGoogle()} disabled={authBusy}>
             {authBusy ? "Connecting…" : "Continue with Google"}
           </button>
-          {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
           <p className="auth-gate-footnote">Use an email verification code or your Google account. Your private research remains associated with your authenticated Qoin account.</p>
         </section>
       </div>}
-      {authError && !authPromptOpen && <div className="auth-inline-error" role="alert"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
+      {authError && <div className="qoin-snackbar" role="alert" aria-live="assertive"><span>{authError}</span><button type="button" aria-label="Dismiss message" onClick={() => setAuthError("")}>×</button></div>}
       <div className={"workspace qoin-workspace " + (selected ? "research-route-active" : "")}>
         {accountPage ? (accountPage === "profile" ? <main className="qoin-account-page qoin-profile-page">
         <div className="account-page-heading"><div><p className="eyebrow">QOIN ACCOUNT</p><h1>Profile</h1><p>{qoinUser ? "Your identity and account overview." : "Guest preview · explore before creating an account."}</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back</button></div>
