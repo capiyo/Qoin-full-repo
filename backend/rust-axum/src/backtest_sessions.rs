@@ -137,26 +137,39 @@ pub(crate) async fn start(
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     let mut session_request = input.request;
-    // Optional catalogue discovery is explicit and provider-scoped. It never
-    // silently expands a legacy single-symbol request into a market-wide run.
-    if session_request.get("discover_symbols").and_then(serde_json::Value::as_bool) == Some(true) {
-        let object = match session_request.as_object_mut() {
-            Some(value) => value,
-            None => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"backtest request must be an object"}))),
-        };
-        if ["symbol", "instrument", "symbols", "instruments"].iter().any(|key| object.contains_key(*key)) {
-            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"catalogue discovery cannot be combined with an explicit symbol list"})));
-        }
-        let catalogue = match discover_backtest_symbols(&state, &input.provider).await {
-            Ok(symbols) if !symbols.is_empty() => symbols,
-            Ok(_) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"no eligible historical instruments were discovered for this provider"}))),
-            Err(error) => {
-                tracing::error!(error=%error, provider=%input.provider, "backtest instrument discovery failed");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"historical instrument catalogue is unavailable"})));
+    // Every autonomous Backtest resolves its universe from the provider catalogue.
+    // An explicitly selected instrument remains first; the remaining catalogue is
+    // appended deterministically, with duplicates removed and the hard cap enforced.
+    let explicit_symbols = {
+        let has_any = ["symbol", "instrument", "symbols", "instruments"]
+            .iter().any(|key| session_request.get(*key).is_some());
+        if has_any {
+            match normalize_backtest_symbols(&mut session_request) {
+                Ok(symbols) => symbols,
+                Err(reason) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":reason}))),
             }
-        };
-        object.insert("symbols".to_owned(), serde_json::json!(catalogue));
+        } else { Vec::new() }
+    };
+    let catalogue = match discover_backtest_symbols(&state, &input.provider).await {
+        Ok(symbols) if !symbols.is_empty() => symbols,
+        Ok(_) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"no eligible historical instruments were discovered for this provider"}))),
+        Err(error) => {
+            tracing::error!(error=%error, provider=%input.provider, "backtest instrument discovery failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"historical instrument catalogue is unavailable"})));
+        }
+    };
+    let mut universe = Vec::with_capacity(catalogue.len().min(MAX_BACKTEST_INSTRUMENTS));
+    let mut seen = std::collections::HashSet::new();
+    for symbol in explicit_symbols.into_iter().chain(catalogue.into_iter()) {
+        if seen.insert(symbol.clone()) { universe.push(symbol); }
+        if universe.len() > MAX_BACKTEST_INSTRUMENTS {
+            return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"provider catalogue exceeds the 50-instrument autonomous Backtest limit"})));
+        }
+    }
+    if let Some(object) = session_request.as_object_mut() {
+        object.remove("symbol"); object.remove("instrument"); object.remove("instruments");
         object.remove("discover_symbols");
+        object.insert("symbols".to_owned(), serde_json::json!(universe));
     }
     if let Err(reason) = enforce_five_minute_window(&mut session_request) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":reason})));
@@ -189,9 +202,54 @@ pub(crate) async fn start(
         }
         None => vec![requested_duration_minutes],
     };
-    // Every autonomous backtest begins with a fixed 60-minute causal learning
-    // phase. Saved later phases remain intact, but cannot shorten warm-up.
-    phase_durations_minutes[0] = 60;
+    // Scanner owns the per-instrument learning-window decision. Require a fresh,
+    // persisted decision for every symbol; the first session checkpoint spans the
+    // longest selected instrument window, while each provider replay receives its
+    // own exact window below.
+    let symbols = normalize_backtest_symbols(&mut session_request)
+        .unwrap_or_default();
+    if symbols.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"automatic provider catalogue produced no valid instruments"})));
+    }
+    let learning_collection = state.database.collection::<Document>("scanner_instrument_learning_windows");
+    let fresh_after_ms = chrono::Utc::now().timestamp_millis() - 15 * 60 * 1_000;
+    let mut learning_cursor = match learning_collection.find(doc!{
+        "owner_uid":&owner_uid,"provider":input.provider.trim().to_ascii_lowercase(),
+        "native_symbol":{"$in":symbols.clone()},"updated_at_ms":{"$gte":fresh_after_ms},
+        "source":"scanner"
+    },Some(mongodb::options::FindOptions::builder().limit(MAX_BACKTEST_INSTRUMENTS as i64).build())).await {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"Scanner learning-window lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Scanner learning-window decisions are unavailable"})));
+        }
+    };
+    let mut learning_windows = std::collections::BTreeMap::<String,i64>::new();
+    while let Some(document) = match learning_cursor.try_next().await {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(error=%error,owner_uid=%owner_uid,"Scanner learning-window cursor failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Scanner learning-window decisions could not be read"})));
+        }
+    } {
+        let symbol=document.get_str("native_symbol").unwrap_or_default().to_owned();
+        let minutes=document.get_i64("learning_window_minutes").unwrap_or_default();
+        if symbols.contains(&symbol) && (1..=720).contains(&minutes) {
+            learning_windows.insert(symbol,minutes);
+        }
+    }
+    let missing=symbols.iter().filter(|symbol| !learning_windows.contains_key(*symbol)).cloned().collect::<Vec<_>>();
+    if !missing.is_empty() {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "error":"Scanner has not selected a fresh learning window for every discovered instrument; run Scanner and retry.",
+            "missing_instruments":missing
+        })));
+    }
+    let max_learning_window=learning_windows.values().copied().max().unwrap_or(1);
+    phase_durations_minutes[0] = max_learning_window;
+    if let Some(object)=session_request.as_object_mut() {
+        object.insert("instrument_learning_windows_minutes".to_owned(),serde_json::to_value(&learning_windows).unwrap_or(serde_json::Value::Null));
+    }
     let duration_minutes = phase_durations_minutes.iter().sum::<i64>();
     if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
@@ -680,6 +738,11 @@ async fn run_provider(
             object.remove("symbols");
             object.remove("instruments");
             object.remove("instrument");
+            let learning_window = object.get("instrument_learning_windows_minutes")
+                .and_then(|windows| windows.get(symbol))
+                .and_then(serde_json::Value::as_i64)
+                .ok_or_else(|| format!("Scanner learning window is missing for {symbol}"))?;
+            object.insert("learning_window_minutes".to_owned(),serde_json::json!(learning_window));
             object.insert("symbol".to_owned(), serde_json::json!(symbol));
         }
         let response = crate::providers::dispatch_backtest_provider(
