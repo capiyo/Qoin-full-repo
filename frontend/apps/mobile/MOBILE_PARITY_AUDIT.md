@@ -118,6 +118,8 @@ Web references: application auth/session shell and profile/notification controls
 | AUTH-05 | Auth subscription / account switch | Private cache is cleared and public Dashboard reset is deterministic | UNTESTED |
 | AUTH-06 | Logout from profile menu | Confirm/sign-out, protected route reset, auth cache cleared | UNTESTED |
 | AUTH-07 | Profile menu actions | Wallet, Settings, Positions and Login destinations are reachable | UNTESTED |
+| PROF-01 | Authenticated profile identity | Display current Qoin/Firebase identity without fabricated profile fields | UNTESTED |
+| PROF-02 | Edit profile fields / upload avatar | Persist display name and avatar to backend | BLOCKED — no profile update/avatar upload API function or route contract exists in the current core/backend source. |
 | NOTIF-01 | Open notifications sheet and mark unread items read | Unread count and read state refresh from backend | UNTESTED |
 | NOTIF-02 | Notification preferences toggles | Persist, reload and show save/error state | UNTESTED |
 | NOTIF-03 | Empty, loading, stale and failed notification requests | No fabricated notifications or zero-count success | UNTESTED |
@@ -135,9 +137,9 @@ Web reference: Archive/home instrument feed and shared Qoin API contracts. Nativ
 | ARC-03 | Search field, clear action, keyboard submit | Case-insensitive symbol/name search; empty result state | UNTESTED |
 | ARC-04 | Instrument card tap | Opens selected instrument detail and retains identity/venue/provider | UNTESTED |
 | ARC-05 | Card metadata, quote, change, provider and freshness labels | Missing/stale values render unavailable, never sample prices | UNTESTED |
-| ARC-06 | Like/unlike action | Backend mutation, optimistic rollback on failure, count consistency | UNTESTED |
-| ARC-07 | Comment count / open comments sheet | Existing thread, author/time, loading and empty states | UNTESTED |
-| ARC-08 | Comment composer / submit | Auth gate, validation, pending state, backend error and persisted reply | UNTESTED |
+| ARC-06 | Like/unlike action | Backend mutation, optimistic rollback on failure, count consistency | BLOCKED — no like/unlike API function or route contract exists in the current core/backend source. |
+| ARC-07 | Comment count / open comments sheet | Existing thread, author/time, loading and empty states | BLOCKED — no comment/thread read API or backend route exists in the current source tree. |
+| ARC-08 | Comment composer / submit | Auth gate, validation, pending state, backend error and persisted reply | BLOCKED — no comment/reply write API or backend route exists in the current source tree. |
 | ARC-09 | Card share action | Native share sheet receives canonical instrument/link data | UNTESTED |
 | ARC-10 | Card overflow / long-press actions | Every action has a real handler; unsupported web actions recorded BLOCKED | UNTESTED |
 | ARC-11 | Pagination / infinite scroll | Cursor continuity, duplicate suppression and terminal-page state | UNTESTED |
@@ -174,10 +176,11 @@ Web reference: `MarketCoveragePanel.tsx`, scanner status/coverage controls. Nati
 | SCN-03 | Scanner status panel | Server status, heartbeat, stale/error state and last update | UNTESTED |
 | SCN-04 | Coverage summary | Actual provider/instrument/market counts with provenance | UNTESTED |
 | SCN-05 | Worker/child scanner coverage | Active, queued, leased, failed and recovered workers shown from API | UNTESTED |
-| SCN-06 | Provider health/circuit-breaker details | Per-provider freshness, rate limit and circuit state | UNTESTED |
+| SCN-06 | Provider health/freshness details | Per-instrument freshness, provider configuration and worker lease state | UNTESTED |
 | SCN-07 | Long-press scanner card | Opens contextual worker/provider details sheet; no accidental start | UNTESTED |
 | SCN-08 | Refresh / retry / empty coverage | Missing data is explicit; no synthetic zero coverage | UNTESTED |
 | SCN-09 | Scanner isolation | Scanner can observe/produce research signals only; no order submission path | UNTESTED |
+| SCN-10 | Provider rate-limit / circuit-breaker telemetry | Per-provider rate-limit and circuit state | BLOCKED — `QoinMarketProviderHealth` exposes freshness/configuration/worker lease only; no rate-limit or circuit-breaker fields/API route are available. |
 
 Native scanner quick action calls only `startQoinScanner` / `stopQoinScanner`; long-press opens the backend snapshot, the existing `MarketCoveragePanel` (global catalogue/worker coverage), and per-validated-instrument `getQoinMarketDataCoverage` / `getQoinMarketProviderHealth` diagnostics. The backend snapshot does not expose every provider circuit-breaker/rate-limit field; those remain BLOCKED unless a supported API is added. Scanner-to-order isolation is covered by a static safety test but remains UNTESTED until CI passes.
 
