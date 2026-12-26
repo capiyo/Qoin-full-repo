@@ -1154,6 +1154,7 @@ fn build_final_session_context(
             "phase_index": index,
             "status": phase.get("status").cloned().unwrap_or(serde_json::Value::Null),
             "run_id": phase.get("run_id").cloned().unwrap_or(serde_json::Value::Null),
+            "historical_from_ms": phase.get("historical_from_ms").cloned().unwrap_or(serde_json::Value::Null),
             "historical_to_ms": phase.get("historical_to_ms").cloned().unwrap_or(serde_json::Value::Null),
             "learning_snapshot_persisted": phase.get("learning_snapshot").is_some_and(serde_json::Value::is_object),
             "instrument_phase_weights": instrument_phase_weights,
@@ -1306,6 +1307,41 @@ fn phase_elapsed_ms(phase_durations_ms: &[i64], completed_phases: usize) -> i64 
     phase_durations_ms.iter().take(completed_phases).sum()
 }
 
+/// Keep at least three deterministic, disjoint evaluation periods. Existing
+/// saved phase totals remain the worker schedule; when fewer than three phases
+/// exist, divide that same total evenly without changing elapsed duration.
+fn ensure_multiple_evaluation_periods(durations_ms: &[i64]) -> Vec<i64> {
+    if durations_ms.len() >= 3 { return durations_ms.to_vec(); }
+    let total = durations_ms.iter().copied().sum::<i64>();
+    let base = total / 3;
+    let remainder = total % 3;
+    (0..3).map(|index| base + i64::from((index as i64) < remainder)).collect()
+}
+
+/// Partition the requested historical range into half-open, non-overlapping
+/// periods. Every period is replayed independently from a fresh learner state.
+fn evaluation_period_bounds(from_ms: i64, to_ms: i64, index: usize, count: usize) -> Option<(i64, i64)> {
+    if from_ms <= 0 || to_ms <= from_ms || count < 3 || index >= count { return None; }
+    let span = (to_ms - from_ms) as i128;
+    let start = from_ms as i128 + span * index as i128 / count as i128;
+    let end = from_ms as i128 + span * (index + 1) as i128 / count as i128;
+    (end > start).then_some((start as i64, end as i64))
+}
+
+/// Periods intentionally restart their learner. Only the canonical schema must
+/// remain compatible; observation counts and weights are not carried forward.
+fn validate_independent_period_schema(previous: &serde_json::Value, current: &serde_json::Value) -> Result<bool, String> {
+    let previous_fingerprint = previous.get("schema_fingerprint").and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "previous period snapshot omitted its schema fingerprint".to_owned())?;
+    let current_fingerprint = current.get("schema_fingerprint").and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "current period snapshot omitted its schema fingerprint".to_owned())?;
+    let previous_keys = previous.get("variable_keys").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "previous period snapshot omitted its variable keys".to_owned())?;
+    let current_keys = current.get("variable_keys").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "current period snapshot omitted its variable keys".to_owned())?;
+    Ok(previous_fingerprint == current_fingerprint && previous_keys == current_keys)
+}
+
 struct SessionLeaseHeartbeat(tokio::task::JoinHandle<()>);
 impl Drop for SessionLeaseHeartbeat {
     fn drop(&mut self) { self.0.abort(); }
@@ -1381,20 +1417,23 @@ async fn run_session(
             finish_cancelled(&state, &filter, &worker_lease_token).await;
             return;
         }
-        let cutoff = if checkpoint == checkpoint_count { to_ms } else {
-            from_ms.saturating_add(((to_ms-from_ms) as i128 * elapsed_at_checkpoint as i128 / duration_ms.max(1) as i128) as i64)
+        let Some((period_from_ms, period_to_ms)) = evaluation_period_bounds(
+            from_ms, to_ms, (checkpoint - 1) as usize, checkpoint_count as usize,
+        ) else {
+            tracing::error!(session_id=%session_id, checkpoint, "invalid deterministic evaluation-period boundary");
+            return;
         };
-        // Rebuild each checkpoint from the ORIGINAL historical start through this
-        // checkpoint's cutoff. This is intentional: the state-paced runner rebuilds
-        // its rolling windows and adaptive relationship learner in strict event-time
-        // order, so every checkpoint contains cumulative learning from all prior
-        // historical observations. Advancing from the previous cutoff would reset
-        // warm-up and discard earlier learner evidence. Full-prefix replay is
-        // deterministic and lets a recovered worker reconstruct the same state.
+        // Each period is a disjoint out-of-sample slice and starts a fresh replay
+        // learner. Its own prior events alone determine its adaptive warm-up;
+        // no observation, outcome, or learner weight from a later period leaks in.
         let mut checkpoint_request = request.clone();
         if let Some(object) = checkpoint_request.as_object_mut() {
-            object.insert("from_ms".into(), serde_json::json!(from_ms));
-            object.insert("to_ms".into(), serde_json::json!(cutoff));
+            object.insert("from_ms".into(), serde_json::json!(period_from_ms));
+            object.insert("to_ms".into(), serde_json::json!(period_to_ms));
+            object.insert("evaluation_period_index".into(), serde_json::json!(checkpoint));
+            object.insert("evaluation_period_count".into(), serde_json::json!(checkpoint_count));
+            object.insert("evaluation_period_from_ms".into(), serde_json::json!(period_from_ms));
+            object.insert("evaluation_period_to_ms".into(), serde_json::json!(period_to_ms));
         }
         let mut checkpoint_headers = headers.clone();
         if checkpoint == checkpoint_count {
@@ -1459,7 +1498,7 @@ async fn run_session(
                         .find(|previous| previous.get("symbol").and_then(serde_json::Value::as_str) == Some(instrument))
                         .and_then(|previous| previous.get("snapshot").filter(|value| value.is_object()));
                     if let Some(previous_snapshot) = previous_snapshot {
-                        match validate_replayed_checkpoint_continuity(previous_snapshot, current_snapshot) {
+                        match validate_independent_period_schema(previous_snapshot, current_snapshot) {
                             Ok(true) => {}
                             Ok(false) => tracing::warn!(session_id=%session_id, checkpoint, instrument,
                                 "backtest instrument schema changed; starting a new schema-scoped learner"),
@@ -1506,7 +1545,8 @@ async fn run_session(
                 let weight_comparison = compare_phase_weight_snapshots(&checkpoints, learning_snapshot.as_ref());
                 let instrument_weight_comparison = compare_instrument_phase_weight_snapshots(&checkpoints, &instrument_snapshots);
                 checkpoints.push(serde_json::json!({
-                    "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
+                    "index":checkpoint,"period_index":checkpoint,"at_ms":completed_at,
+                    "historical_from_ms":period_from_ms,"historical_to_ms":period_to_ms,
                     "status":"evaluated","run_id":run_id,"events_processed":events,
                     "windows_processed":windows,"valid_windows":valid_windows,
                     "simulated_fills":fills,"net_pnl":pnl,
@@ -1519,7 +1559,8 @@ async fn run_session(
             }
             Err(error) => {
                 checkpoints.push(serde_json::json!({
-                    "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
+                    "index":checkpoint,"period_index":checkpoint,"at_ms":completed_at,
+                    "historical_from_ms":period_from_ms,"historical_to_ms":period_to_ms,
                     "status":"failed","attempts":3,"error":error
                 }));
                 let checkpoint_bson = mongodb::bson::to_bson(&checkpoints)
