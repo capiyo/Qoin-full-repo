@@ -1,68 +1,95 @@
-import React from "react";
-import { View, FlatList, StyleSheet } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "../components/Typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "../theme";
-import { useMarketFeed, usePositions } from "../useMarketFeed";
-import type { Position } from "@qoin/core";
+import { getQoinBrokerAccounts, getQoinBrokerPositions, type QoinBrokerPosition } from "@qoin/core";
 
-function fmt(n: number, digits = 2) {
-  return n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-}
+type PositionRow = QoinBrokerPosition & { account_name: string };
 
-function Row({ p }: { p: Position }) {
-  const positive = p.pnl >= 0;
-  return (
-    <View style={styles.row}>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.symbol}>{p.symbol}</Text>
-        <Text style={[styles.side, { color: p.side === "buy" ? colors.bullish : colors.bearish }]}>
-          {p.side.toUpperCase()} · {p.leverage}x
-        </Text>
-      </View>
-      <View style={{ alignItems: "flex-end" }}>
-        <Text style={styles.mark}>${fmt(p.markPrice)}</Text>
-        <Text style={{ color: positive ? colors.bullish : colors.bearish, fontWeight: "600" }}>
-          {positive ? "+" : ""}
-          {fmt(p.pnl)} ({positive ? "+" : ""}
-          {fmt(p.pnlPct)}%)
-        </Text>
-      </View>
-    </View>
-  );
+function numeric(value: string | undefined): string {
+  if (value == null || value.trim() === "") return "—";
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed.toLocaleString(undefined, { maximumFractionDigits: 8 }) : "—";
 }
 
 export function PositionsScreen() {
-  const { quotes } = useMarketFeed();
-  const { data: positions } = usePositions(quotes);
+  const [positions, setPositions] = useState<PositionRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    setRefreshing(true);
+    try {
+      const accountResult = await getQoinBrokerAccounts();
+      const activeAccounts = accountResult.items.filter(account => account.status === "active");
+      const results = await Promise.all(activeAccounts.map(async account => {
+        const result = await getQoinBrokerPositions(account.broker_id, account.account_id);
+        return result.items.map(position => ({ ...position, account_name: account.account_name || account.account_id }));
+      }));
+      setPositions(results.flat());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Broker positions are unavailable.");
+      setPositions([]);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
 
   return (
     <SafeAreaView style={styles.screen}>
-      <Text style={styles.title}>Positions</Text>
-      <FlatList
-        data={positions ?? []}
-        keyExtractor={(p) => p.id}
-        renderItem={({ item }) => <Row p={item} />}
-        ListEmptyComponent={<Text style={{ color: colors.textMuted }}>Loading positions…</Text>}
-      />
+      <View style={styles.heading}>
+        <Text style={styles.title}>Positions</Text>
+        <Pressable accessibilityRole="button" disabled={refreshing} onPress={() => void load()}>
+          {refreshing ? <ActivityIndicator color={colors.accent} /> : <Text style={styles.refresh}>Refresh</Text>}
+        </Pressable>
+      </View>
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {loading ? <View style={styles.state}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading broker-confirmed positions…</Text></View> : (
+        <FlatList
+          data={positions}
+          keyExtractor={position => position.broker_id + ":" + position.account_id + ":" + position.position_id}
+          renderItem={({ item }) => (
+            <View style={styles.row}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.symbol}>{item.instrument_id}</Text>
+                <Text style={[styles.side, { color: item.side.toLowerCase() === "buy" ? colors.bullish : colors.bearish }]}>{item.side.toUpperCase()} · {item.account_name}</Text>
+                <Text style={styles.muted}>{item.broker_id} · Qty {numeric(item.quantity)} · Entry {numeric(item.entry_price)}</Text>
+              </View>
+              <View style={styles.right}>
+                <Text style={styles.mark}>{numeric(item.mark_price)}</Text>
+                <Text style={styles.pnl}>P/L {numeric(item.unrealized_pnl)}</Text>
+              </View>
+            </View>
+          )}
+          ListEmptyComponent={<Text style={styles.muted}>{error ? "Positions could not be loaded." : "No broker-confirmed open positions were returned."}</Text>}
+          contentContainerStyle={positions.length ? undefined : styles.empty}
+          onRefresh={() => void load()}
+          refreshing={refreshing}
+        />
+      )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bgPrimary, padding: 16 },
-  title: { color: colors.textPrimary, fontSize: 20, fontWeight: "700", marginBottom: 12 },
-  row: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    backgroundColor: "transparent",
-    borderWidth: 0,
-    borderColor: "transparent",
-    borderRadius: 0,
-    padding: 12,
-    marginBottom: 8,
-  },
+  heading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
+  title: { color: colors.textPrimary, fontSize: 20, fontWeight: "700" },
+  refresh: { color: colors.accent, fontSize: 12, fontWeight: "700" },
+  row: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 13, gap: 12 },
   symbol: { color: colors.textPrimary, fontWeight: "700" },
-  side: { fontSize: 12, fontWeight: "600", marginTop: 2 },
+  side: { fontSize: 11, fontWeight: "600", marginTop: 3 },
+  muted: { color: colors.textMuted, fontSize: 11, marginTop: 3 },
+  right: { alignItems: "flex-end", justifyContent: "center" },
   mark: { color: colors.textPrimary, fontWeight: "600" },
+  pnl: { color: colors.textMuted, fontSize: 11, marginTop: 3 },
+  error: { color: colors.bearish, fontSize: 12, marginBottom: 8 },
+  state: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
+  empty: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24 },
 });
