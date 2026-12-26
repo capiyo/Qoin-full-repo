@@ -357,7 +357,7 @@ pub(crate) async fn dispatch_backtest_provider(
   return (StatusCode::UNPROCESSABLE_ENTITY,Json(serde_json::json!({"error":"historical provider has no registered replay handler","provider":provider_id}))).into_response()
  };
  if descriptor(&provider_id).is_some_and(|item| item.historical_requires_account) {
-  let owner_uid = match crate::handlers::authenticated_owner_uid(&state, &headers).await {
+  let owner_uid = match crate::handlers::authenticated_owner_uid_or_backtest_worker(&state, &headers).await {
    Ok(uid) => uid,
    Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required for this account-scoped historical source"}))).into_response(),
   };
