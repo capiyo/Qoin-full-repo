@@ -958,7 +958,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       && item.engineSymbol.toUpperCase() === opportunity.native_symbol.toUpperCase()
       && item.engineSymbol.length > 0
     );
-    const opportunityDetail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps.`;
+    const opportunityDetail = `Validated ${opportunity.decision} · gross ${opportunity.gross_edge_bps.toFixed(2)} bps · spread ${opportunity.spread_cost_bps.toFixed(2)} · commission ${opportunity.commission_cost_bps.toFixed(2)} · slippage ${opportunity.slippage_cost_bps.toFixed(2)} · net ${opportunity.net_edge_bps.toFixed(2)} bps · entry timing ${opportunity.entry_timing_state || "pending"} · exit timing ${opportunity.exit_timing_state || "pending"} · Live timing ${opportunity.live_timing_eligible ? "eligible" : "pending"}.`;
     if (instrument) return {
       ...instrument,
       archived: true,
