@@ -148,7 +148,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
             let provider_leases:Collection<Document>=state.database.collection("autonomous_backtest_provider_leases");
             let provider_lease=provider_leases.update_one(doc!{"_id":&provider,"$or":[{"lease_expires_at_ms":{"$lte":claim_now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},doc!{"$set":{"lease_owner":&worker,"lease_token":token,"lease_expires_at_ms":claim_now+LEASE_MS,"updated_at_ms":claim_now}},Some(UpdateOptions::builder().upsert(true).build())).await;
             if !matches!(provider_lease,Ok(ref result) if result.matched_count==1 || result.upserted_id.is_some()) {
-                let _=children.update_one(doc!{"_id":child.get_object_id("_id").ok(),"lease_owner":&worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"queued","lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_attempt_at_ms":claim_now+1_000}},None).await;
+                let _=children.update_one(doc!{"_id":child.get_object_id("_id").ok(),"lease_owner":&worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"queued","lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_attempt_at_ms":claim_now+1_000},"$inc":{"attempt":-1_i64}},None).await;
                 continue;
             }
             let task_provider=provider.clone();
