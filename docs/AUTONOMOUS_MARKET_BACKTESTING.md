@@ -36,7 +36,7 @@ The child identity index prevents duplicate provider/account/instrument records 
 
 ## Execution and recovery
 
-The supervisor uses a bounded global pool of three MongoDB-backed execution slots, plus one shared MongoDB lease per provider. These distributed slots and provider leases constrain independent parent jobs and backend instances, not just tasks within one process. Each parent has a distributed lease and heartbeat. Each child is claimed atomically with an incremented fencing token. Child and parent leases are renewed while work is active. A stale worker's result write is rejected unless its lease owner and fencing token still match.
+The supervisor uses a bounded global pool of up to three MongoDB-backed execution slots, configurable downward with `QOIN_AUTONOMOUS_BACKTEST_CONCURRENCY` (1–3), plus one shared MongoDB lease per provider. These distributed slots and provider leases constrain independent parent jobs and backend instances, not just tasks within one process. Each parent has a distributed lease and heartbeat. Each child is claimed atomically with an incremented fencing token. Child and parent leases are renewed while work is active. A stale worker's result write is rejected unless its lease owner and fencing token still match.
 
 Transient HTTP failures (timeouts, rate limits and server errors) are retried at most twice after the initial attempt. Repeated transient failures open a shared provider circuit breaker for a cooldown period; successful dispatch resets the failure counter. Permanent authorization and request-validation failures are not retried indefinitely. A process restart is recovered by the startup recovery loop, which scans queued, running and cancelling parent jobs and attempts an atomic parent lease claim.
 
