@@ -1,7 +1,7 @@
 name: Qoin React Native
 on:
   push:
-    branches: [master]
+    branches: [work/mobile-parity]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -12,14 +12,14 @@ permissions:
 jobs:
   lockfile:
     name: Generate and verify canonical pnpm lockfile
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: master
+          ref: ${{ github.ref }}
       - uses: pnpm/action-setup@v4
         with:
           version: 9.12.0
@@ -37,7 +37,7 @@ jobs:
           git add pnpm-lock.yaml
           if ! git diff --cached --quiet; then
             git commit -m "Generate canonical pnpm workspace lockfile"
-            git push origin HEAD:master
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           else
             echo "pnpm-lock.yaml is already current"
           fi
