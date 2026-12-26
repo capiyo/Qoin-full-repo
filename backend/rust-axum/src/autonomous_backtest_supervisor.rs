@@ -163,12 +163,12 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 task_provider
             });
         }
-        if let Some(joined)=active.join_next().await{match joined{Ok(provider)=>{if let Some(count)=active_providers.get_mut(&provider){*count=count.saturating_sub(1);if *count==0{active_providers.remove(&provider);}}},Err(error)=>tracing::error!(error=%error,job_id=%job,"autonomous child worker task failed")};let _=refresh_parent_aggregates(&state,&job,&owner).await;continue;}
+        if let Some(joined)=active.join_next().await{match joined{Ok(provider)=>{let remove=if let Some(count)=active_providers.get_mut(&provider){*count=count.saturating_sub(1);*count==0}else{false};if remove{active_providers.remove(&provider);}},Err(error)=>tracing::error!(error=%error,job_id=%job,"autonomous child worker task failed")};let _=refresh_parent_aggregates(&state,&job,&owner).await;continue;}
         let remaining=children.count_documents(doc!{"job_id":&job,"owner_uid":&owner,"status":{"$in":["queued","running"]}},None).await.unwrap_or(0);
         if remaining==0{break;}
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    while let Some(joined)=active.join_next().await{if let Ok(provider)=joined{if let Some(count)=active_providers.get_mut(&provider){*count=count.saturating_sub(1);if *count==0{active_providers.remove(&provider);}}}let _=refresh_parent_aggregates(&state,&job,&owner).await;}
+    while let Some(joined)=active.join_next().await{if let Ok(provider)=joined{let remove=if let Some(count)=active_providers.get_mut(&provider){*count=count.saturating_sub(1);*count==0}else{false};if remove{active_providers.remove(&provider);}}let _=refresh_parent_aggregates(&state,&job,&owner).await;}
     parent_heartbeat.abort();
     let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
     let _=refresh_parent_aggregates(&state,&job,&owner).await;
