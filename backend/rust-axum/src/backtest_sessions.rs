@@ -601,6 +601,7 @@ async fn run_provider(
     let symbol_checkpoints = state.database.collection::<Document>("backtest_symbol_checkpoints");
     let reset_cursor = state.backtest_sessions.update_one(
         doc! { "session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+            "worker_lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()},
             "status":{"$in":["queued","running","recovering"]},"cancel_requested":{"$ne":true} },
         doc! { "$set": {
             "current_checkpoint_index":checkpoint_index,
