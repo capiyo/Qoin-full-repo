@@ -1116,12 +1116,18 @@ fn edge_outcome_qualification_allows(
         && passes.is_some_and(|value| value >= minimum_consecutive_passes)
 }
 
+fn bounded_scanner_edge_outcome_policy(minimum_trades: u64, minimum_passes: u64) -> (u64,u64) {
+    // Configuration may make qualification stricter, never weaker than the
+    // product's 30-trade / three-consecutive-check baseline.
+    (minimum_trades.clamp(30,10_000),minimum_passes.clamp(3,100))
+}
+
 fn scanner_edge_outcome_policy() -> (u64, u64) {
     let minimum_trades = env::var("QOIN_EDGE_MIN_SIMULATED_TRADES")
-        .ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(30).clamp(1, 10_000);
+        .ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(30);
     let minimum_passes = env::var("QOIN_EDGE_MIN_CONSECUTIVE_PASSES")
-        .ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(3).clamp(1, 100);
-    (minimum_trades, minimum_passes)
+        .ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(3);
+    bounded_scanner_edge_outcome_policy(minimum_trades,minimum_passes)
 }
 
 fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
@@ -3538,6 +3544,14 @@ mod scanner_live_dispatch_gate_tests {
             .get_document_mut("edge_lifecycle").unwrap()
             .insert("expired_at_ms", 11_000_i64);
         assert!(!scanner_edge_lifecycle_allows(&expired));
+    }
+
+    #[test]
+    fn scanner_edge_policy_configuration_cannot_lower_product_minimums() {
+        assert_eq!(bounded_scanner_edge_outcome_policy(1,1),(30,3));
+        assert_eq!(bounded_scanner_edge_outcome_policy(29,2),(30,3));
+        assert_eq!(bounded_scanner_edge_outcome_policy(45,4),(45,4));
+        assert_eq!(bounded_scanner_edge_outcome_policy(50_000,500),(10_000,100));
     }
 
     #[test]
