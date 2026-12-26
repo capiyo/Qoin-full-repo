@@ -1356,10 +1356,14 @@ fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
         && edge.get("invalidated_at_ms").is_none_or(|value| matches!(value, mongodb::bson::Bson::Null))
 }
 
-fn scanner_live_watchlist_entry_filter(owner_uid:&str,provider:&str,instrument_id:&str,now_ms:i64)->Document{
+fn scanner_live_watchlist_entry_filter(owner_uid:&str,provider:&str,instrument_id:&str,native_symbol:&str,now_ms:i64)->Document{
     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
     doc!{
-        "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+        "owner_uid":owner_uid,"provider":provider,
+        "$or":[
+            {"instrument_id":instrument_id},
+            {"native_symbol":{"$regex":format!("^{}$",regex::escape(native_symbol.trim())),"$options":"i"}}
+        ],
         "status":"active","new_entries_allowed":true,"edge_valid_until_ms":{"$gt":now_ms},
         "out_of_sample":true,"costs_included":true,
         "simulated_trade_count":{"$gte":minimum_trades as i64},
@@ -1368,15 +1372,15 @@ fn scanner_live_watchlist_entry_filter(owner_uid:&str,provider:&str,instrument_i
     }
 }
 
-async fn scanner_live_entry_is_watchlisted(state:&AppState,owner_uid:&str,provider:&str,instrument_id:&str,now_ms:i64)->Result<bool,String>{
+async fn scanner_live_entry_is_watchlisted(state:&AppState,owner_uid:&str,provider:&str,instrument_id:&str,native_symbol:&str,now_ms:i64)->Result<bool,String>{
     let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
-    let Some(entry)=watchlist.find_one(scanner_live_watchlist_entry_filter(owner_uid,provider,instrument_id,now_ms),None).await
+    let Some(entry)=watchlist.find_one(scanner_live_watchlist_entry_filter(owner_uid,provider,instrument_id,native_symbol,now_ms),None).await
         .map_err(|error|format!("Live Scanner watchlist lookup failed: {error}"))? else { return Ok(false); };
     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
     let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
         .find_one(doc!{
             "_id":entry.get_str("validation_id").unwrap_or_default(),
-            "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+            "owner_uid":owner_uid,"provider":provider,"instrument_id":entry.get_str("instrument_id").unwrap_or_default(),
             "edge_id":entry.get_str("edge_id").unwrap_or_default(),
             "generation":entry.get_i64("generation").unwrap_or_default(),
             "learning_window_minutes":entry.get_i64("learning_window_minutes").unwrap_or_default(),
@@ -1523,7 +1527,7 @@ pub(crate) async fn dispatch_live_state_paced_decisions_for_owner(
             }
             // Only active Scanner edges may open positions. CLOSE is deliberately exempt.
             if matches!(decision_side,"BUY"|"SELL") {
-                match scanner_live_entry_is_watchlisted(state,owner_uid,&broker_id,&instrument_id,chrono::Utc::now().timestamp_millis()).await {
+                match scanner_live_entry_is_watchlisted(state,owner_uid,&broker_id,&instrument_id,raw_symbol,chrono::Utc::now().timestamp_millis()).await {
                     Ok(true)=>{},
                     Ok(false)=>{
                         record_scanner_opportunity_status(state,controls,owner_uid,&decision_id,
@@ -3868,7 +3872,7 @@ mod scanner_live_dispatch_gate_tests {
 
     #[test]
     fn live_opening_orders_require_owner_provider_instrument_watchlist() {
-        let filter=scanner_live_watchlist_entry_filter("owner","alpaca","stocks:ABC",10_000);
+        let filter=scanner_live_watchlist_entry_filter("owner","alpaca","stocks:ABC","ABC",10_000);
         assert_eq!(filter.get_str("owner_uid").unwrap(),"owner");
         assert_eq!(filter.get_str("provider").unwrap(),"alpaca");
         assert_eq!(filter.get_str("instrument_id").unwrap(),"stocks:ABC");
