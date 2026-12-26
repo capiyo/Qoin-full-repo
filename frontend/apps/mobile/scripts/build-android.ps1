@@ -46,8 +46,14 @@ try {
     foreach ($Directory in $BuildDirectories) {
         New-Item -ItemType Directory -Force -Path $Directory | Out-Null
     }
-    if (-not (Test-Path (Join-Path $SdkRoot "platform-tools"))) {
-        Stop-Build "Android SDK platform-tools are missing from $SdkRoot. Install the Android SDK to this D: location before building."
+    $SdkManagerCandidates = @(
+        (Join-Path $SdkRoot "cmdline-tools\latest\bin\sdkmanager.bat"),
+        (Join-Path $SdkRoot "cmdline-tools\bin\sdkmanager.bat"),
+        (Join-Path $SdkRoot "tools\bin\sdkmanager.bat")
+    )
+    $SdkManager = $SdkManagerCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $SdkManager) {
+        Stop-Build "Android SDK Command-line Tools are missing. Install Command-line Tools into $SdkRoot (D:) using Android Studio SDK Manager, then rerun this script."
     }
 
     $BuildEnvironment = @{
@@ -81,6 +87,14 @@ try {
     Write-Host "Android SDK: $SdkRoot"
     Write-Host "Temporary files: $TempHome"
     Write-Host "pnpm store/cache: $PnpmStore / $PnpmCache"
+
+    # SDK Manager is explicitly rooted at D:. Install the Expo SDK 51 / RN 0.74
+    # Android toolchain here so missing platform packages never fall back to C:.
+    Write-Host "--- Accept Android SDK licenses and install required SDK packages on D: ---" -ForegroundColor Cyan
+    1..30 | ForEach-Object { "y" } | & $SdkManager "--sdk_root=$SdkRoot" --licenses
+    if ($LASTEXITCODE -ne 0) { Stop-Build "Android SDK license acceptance failed." }
+    & $SdkManager "--sdk_root=$SdkRoot" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+    if ($LASTEXITCODE -ne 0) { Stop-Build "Android SDK package installation failed. SDK Manager was directed to $SdkRoot on D:." }
 
     foreach ($Path in @($RepoRoot, $MobileDir, $KeystorePath, $PasswordCache)) {
         if (-not (Test-Path $Path)) { Stop-Build "Required path not found: $Path" }
