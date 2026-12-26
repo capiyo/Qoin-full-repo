@@ -57,6 +57,37 @@ fn normalize_backtest_symbols(request: &mut serde_json::Value) -> Result<Vec<Str
     Ok(symbols)
 }
 
+/// Discover only canonical instruments whose venue namespace belongs to
+/// the requested provider. Invalid or cross-provider definitions are ignored;
+/// the result is bounded and sorted for deterministic recovery.
+async fn discover_backtest_symbols(state: &AppState, provider: &str) -> Result<Vec<String>, String> {
+    let provider = provider.trim().to_ascii_lowercase();
+    if provider.is_empty() { return Err("provider is required for instrument discovery".to_owned()); }
+    let mut cursor = state.market_instrument_definitions.find(
+        doc! { "venue_id": { "$in": [&provider, &format!("{provider}:")] } },
+        Some(mongodb::options::FindOptions::builder()
+            .sort(doc! { "native_symbol": 1 })
+            .limit((MAX_BACKTEST_INSTRUMENTS + 1) as i64)
+            .build()),
+    ).await.map_err(|error| format!("instrument catalogue query failed: {error}"))?;
+    let mut symbols = std::collections::BTreeSet::new();
+    while let Some(document) = cursor.try_next().await
+        .map_err(|error| format!("instrument catalogue cursor failed: {error}"))? {
+        let definition: crate::market_instrument::InstrumentDefinition =
+            mongodb::bson::from_document(document)
+                .map_err(|error| format!("stored instrument definition is invalid: {error}"))?;
+        definition.validate().map_err(|error| format!("stored instrument failed validation: {error}"))?;
+        let venue = definition.venue_id.to_ascii_lowercase();
+        if venue != provider && !venue.starts_with(&format!("{provider}:")) { continue; }
+        let symbol = definition.native_symbol.trim().to_ascii_uppercase();
+        if !symbol.is_empty() { symbols.insert(symbol); }
+        if symbols.len() > MAX_BACKTEST_INSTRUMENTS {
+            return Err(format!("provider catalogue exceeds the {MAX_BACKTEST_INSTRUMENTS}-instrument backtest limit"));
+        }
+    }
+    Ok(symbols.into_iter().collect())
+}
+
 fn historical_provider_supported(provider: &str) -> bool {
     crate::providers::descriptor(provider).is_some_and(|descriptor| descriptor.historical)
 }
@@ -94,6 +125,27 @@ pub(crate) async fn start(
         Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))),
     };
     let mut session_request = input.request;
+    // Optional catalogue discovery is explicit and provider-scoped. It never
+    // silently expands a legacy single-symbol request into a market-wide run.
+    if session_request.get("discover_symbols").and_then(serde_json::Value::as_bool) == Some(true) {
+        let object = match session_request.as_object_mut() {
+            Some(value) => value,
+            None => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"backtest request must be an object"}))),
+        };
+        if ["symbol", "instrument", "symbols", "instruments"].iter().any(|key| object.contains_key(*key)) {
+            return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"catalogue discovery cannot be combined with an explicit symbol list"})));
+        }
+        let catalogue = match discover_backtest_symbols(&state, &input.provider).await {
+            Ok(symbols) if !symbols.is_empty() => symbols,
+            Ok(_) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"no eligible historical instruments were discovered for this provider"}))),
+            Err(error) => {
+                tracing::error!(error=%error, provider=%input.provider, "backtest instrument discovery failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"historical instrument catalogue is unavailable"})));
+            }
+        };
+        object.insert("symbols".to_owned(), serde_json::json!(catalogue));
+        object.remove("discover_symbols");
+    }
     if let Err(reason) = enforce_five_minute_window(&mut session_request) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":reason})));
     }
@@ -246,6 +298,8 @@ pub(crate) async fn start(
     let document = doc! {
         "session_id": &session_id, "owner_uid": &owner_uid, "active_owner_uid": &owner_uid, "provider": &provider,
         "request": request_bson, "selected_instruments": &selected_instruments,
+        "symbol_cursor": 0_i64,
+        "symbol_snapshot_keys": mongodb::bson::Bson::Array(vec![]),
         "from_ms": from_ms, "to_ms": to_ms,
         "status": "queued", "duration_minutes": duration_minutes,
         "duration_ms": duration_ms, "checkpoint_interval_ms": checkpoint_interval_ms,
@@ -779,7 +833,10 @@ async fn persist_phase_weight_snapshot_once(
     {
         return Err("phase weight persistence identity or snapshot is invalid".to_owned());
     }
-    let id = format!("{owner_uid}:{session_id}:{instrument}:{phase_index}");
+    // Include run identity in the idempotency key: a recovered phase may
+    // legitimately be replayed under a new provider run id, while duplicate
+    // retries of that exact symbol/phase/run remain insert-once.
+    let id = format!("{owner_uid}:{session_id}:{phase_index}:{instrument}:{run_id}");
     let snapshot_bson = mongodb::bson::to_bson(snapshot)
         .map_err(|error| format!("phase weight snapshot serialization failed: {error}"))?;
     let filter = doc! { "_id": &id };
@@ -788,6 +845,7 @@ async fn persist_phase_weight_snapshot_once(
         "owner_uid": owner_uid,
         "session_id": session_id,
         "phase_index": phase_index,
+        "checkpoint_index": phase_index,
         "instrument": instrument,
         "run_id": run_id,
         "learning_snapshot": snapshot_bson.clone(),
@@ -1254,7 +1312,15 @@ async fn run_session(
                    "cancel_requested": { "$ne": true },
                    "status": { "$in": ["queued", "running", "recovering"] } },
             doc!{"$set":{
-            "checkpoint_index":checkpoint,"next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add(elapsed_at_checkpoint + phase_durations_ms[checkpoint as usize]) } else { started+duration_ms },
+            "checkpoint_index":checkpoint,
+            "symbol_cursor":0_i64,
+            "symbol_snapshot_keys":mongodb::bson::Bson::Array(
+                instrument_snapshots.iter().filter_map(|entry| {
+                    let symbol = entry.get("symbol").and_then(serde_json::Value::as_str)?;
+                    Some(mongodb::bson::Bson::String(format!("{session_id}:{checkpoint}:{symbol}")))
+                }).collect()
+            ),
+            "next_checkpoint_at_ms":if checkpoint<checkpoint_count { started.saturating_add(elapsed_at_checkpoint + phase_durations_ms[checkpoint as usize]) } else { started+duration_ms },
             "checkpoints":checkpoint_bson,"latest_result":result_bson,"updated_at_ms":completed_at,
             "phase_weight_comparison":phase_comparison_bson,
             "final_context":final_context_bson,
@@ -1550,6 +1616,22 @@ mod checkpoint_result_tests {
         let compact = super::compact_result(&input);
         assert_eq!(compact["instrument_results"][0]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
         assert_eq!(compact["instrument_results"][1]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
+    }
+
+    #[test]
+    fn multi_symbol_normalization_is_bounded_unique_and_deterministic() {
+        let mut request = json!({"symbols":["eurusd","BTCUSDT"]});
+        assert_eq!(normalize_backtest_symbols(&mut request).unwrap(), vec!["EURUSD","BTCUSDT"]);
+        let mut too_many = json!({"symbols":(0..51).map(|n| format!("S{n}")).collect::<Vec<_>>()});
+        assert!(normalize_backtest_symbols(&mut too_many).is_err());
+        let mut duplicate = json!({"symbols":["EURUSD","eurusd"]});
+        assert!(normalize_backtest_symbols(&mut duplicate).is_err());
+    }
+
+    #[test]
+    fn explicit_catalogue_discovery_is_not_mixed_with_user_symbols() {
+        let mut request = json!({"discover_symbols":true,"symbols":["EURUSD"]});
+        assert!(normalize_backtest_symbols(&mut request).is_err());
     }
 
     #[test]
