@@ -813,7 +813,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   void newsCategory;
   void macroEvents;
   void calendarStatus;
-  void MobileBrokerCollectionPanel;
   void MobileOperatingCyclePanel;
   useEffect(() => {
     
