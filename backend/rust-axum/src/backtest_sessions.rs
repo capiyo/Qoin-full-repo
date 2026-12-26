@@ -57,6 +57,16 @@ fn normalize_backtest_symbols(request: &mut serde_json::Value) -> Result<Vec<Str
     Ok(symbols)
 }
 
+fn phase_snapshot_id(owner_uid: &str, session_id: &str, phase_index: i64, instrument: &str, run_id: &str) -> String {
+    format!("{owner_uid}:{session_id}:{phase_index}:{instrument}:{run_id}")
+}
+
+fn provider_venue_matches(provider: &str, venue_id: &str) -> bool {
+    let provider = provider.trim().to_ascii_lowercase();
+    let venue = venue_id.trim().to_ascii_lowercase();
+    !provider.is_empty() && (venue == provider || venue.starts_with(&format!("{provider}:")))
+}
+
 /// Discover only canonical instruments whose venue namespace belongs to
 /// the requested provider. Invalid or cross-provider definitions are ignored;
 /// the result is bounded and sorted for deterministic recovery.
@@ -77,8 +87,7 @@ async fn discover_backtest_symbols(state: &AppState, provider: &str) -> Result<V
             mongodb::bson::from_document(document)
                 .map_err(|error| format!("stored instrument definition is invalid: {error}"))?;
         definition.validate().map_err(|error| format!("stored instrument failed validation: {error}"))?;
-        let venue = definition.venue_id.to_ascii_lowercase();
-        if venue != provider && !venue.starts_with(&format!("{provider}:")) { continue; }
+        if !provider_venue_matches(&provider, &definition.venue_id) { continue; }
         let symbol = definition.native_symbol.trim().to_ascii_uppercase();
         if !symbol.is_empty() { symbols.insert(symbol); }
         if symbols.len() > MAX_BACKTEST_INSTRUMENTS {
@@ -881,7 +890,7 @@ async fn persist_phase_weight_snapshot_once(
     // Include run identity in the idempotency key: a recovered phase may
     // legitimately be replayed under a new provider run id, while duplicate
     // retries of that exact symbol/phase/run remain insert-once.
-    let id = format!("{owner_uid}:{session_id}:{phase_index}:{instrument}:{run_id}");
+    let id = phase_snapshot_id(owner_uid, session_id, phase_index, instrument, run_id);
     let snapshot_bson = mongodb::bson::to_bson(snapshot)
         .map_err(|error| format!("phase weight snapshot serialization failed: {error}"))?;
     let filter = doc! { "_id": &id };
@@ -1678,6 +1687,23 @@ mod checkpoint_result_tests {
         let compact = super::compact_result(&input);
         assert_eq!(compact["instrument_results"][0]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
         assert_eq!(compact["instrument_results"][1]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
+    }
+
+    #[test]
+    fn phase_snapshot_identity_is_unique_per_symbol_phase_and_run() {
+        let first = phase_snapshot_id("owner", "session", 1, "EURUSD", "run-a");
+        assert_eq!(first, phase_snapshot_id("owner", "session", 1, "EURUSD", "run-a"));
+        assert_ne!(first, phase_snapshot_id("owner", "session", 1, "BTCUSDT", "run-a"));
+        assert_ne!(first, phase_snapshot_id("owner", "session", 2, "EURUSD", "run-a"));
+        assert_ne!(first, phase_snapshot_id("owner", "session", 1, "EURUSD", "run-b"));
+    }
+
+    #[test]
+    fn discovery_venue_match_is_provider_scoped() {
+        assert!(provider_venue_matches("binance_usdm", "BINANCE_USDM:PERPETUAL"));
+        assert!(provider_venue_matches("alpaca", "alpaca"));
+        assert!(!provider_venue_matches("alpaca", "binance_spot:spot"));
+        assert!(!provider_venue_matches("", "alpaca"));
     }
 
     #[test]
