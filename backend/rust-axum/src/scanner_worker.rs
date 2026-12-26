@@ -2312,6 +2312,40 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
 
+                    // Persist a private, owner-scoped Archive update before sending
+                    // a privacy-safe websocket invalidation. Clients then reload through
+                    // their authenticated Archive API; no account evidence is broadcast.
+                    let archive_event_id=format!("archive:{}:{}:{}:{}",
+                        owner_uid,instrument_id,strategy_version,signal_ts_ms);
+                    let archive_events:Collection<Document>=state.database.collection("archive_event_outbox");
+                    if let Err(error)=archive_events.update_one(
+                        doc!{"event_id":&archive_event_id},
+                        doc!{"$setOnInsert":{
+                            "event_id":&archive_event_id,
+                            "event_type":"opportunity_validated",
+                            "owner_uid":&owner_uid,
+                            "instrument_id":&instrument_id,
+                            "strategy_version":&strategy_version,
+                            "signal_ts_ms":signal_ts_ms,
+                            "created_at_ms":promotion_now_ms,
+                            "delivery_state":"pending",
+                            "attempt_count":0_i64
+                        }},
+                        Some(UpdateOptions::builder().upsert(true).build())
+                    ).await {
+                        tracing::warn!(error=%error,owner_uid=%owner_uid,instrument_id=%instrument_id,
+                            "Archive update outbox persistence failed; durable opportunity remains available");
+                    } else {
+                        let symbol=candidate.get_str("native_symbol").unwrap_or_default().to_ascii_uppercase();
+                        let _=state.stream.send(serde_json::json!({
+                            "type":"archive.opportunity.updated",
+                            "event_id":archive_event_id,
+                            "symbol":symbol,
+                            "instrument_id":instrument_id,
+                            "server_ts_ms":promotion_now_ms
+                        }));
+                    }
+
                     // Dispatch only after the opportunity is durably promoted and
                     // this exact owner/account has fresh, complete risk-and-cost
                     // evidence. The shared live-order handler owns wallet, funding,
