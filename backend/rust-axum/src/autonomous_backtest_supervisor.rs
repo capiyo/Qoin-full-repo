@@ -73,14 +73,15 @@ async fn wait_for_autonomous_child_stop(
     let provider_leases:Collection<Document>=state.database.collection("autonomous_backtest_provider_leases");
     let global_leases:Collection<Document>=state.database.collection("autonomous_backtest_global_leases");
     loop{
-        let parent=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"parent_fencing_token":parent_fence},None).await{Ok(Some(value))=>value,_=>return};
+        let now=chrono::Utc::now().timestamp_millis();
+        let parent=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"parent_fencing_token":parent_fence,"lease_expires_at_ms":{"$gt":now}},None).await{Ok(Some(value))=>value,_=>return};
         if parent.get_bool("cancel_requested").unwrap_or(false){return;}
         let Some(id)=child_id.as_ref()else{return;};
-        let child_owned=matches!(children.find_one(doc!{"_id":id,"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"fencing_token":token,"status":"running"},None).await,Ok(Some(_)));
+        let child_owned=matches!(children.find_one(doc!{"_id":id,"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"fencing_token":token,"status":"running","lease_expires_at_ms":{"$gt":now}},None).await,Ok(Some(_)));
         if !child_owned{return;}
-        let provider_owned=matches!(provider_leases.find_one(doc!{"_id":&provider,"lease_owner":&worker,"lease_token":token},None).await,Ok(Some(_)));
+        let provider_owned=matches!(provider_leases.find_one(doc!{"_id":&provider,"lease_owner":&worker,"lease_token":token,"lease_expires_at_ms":{"$gt":now}},None).await,Ok(Some(_)));
         if !provider_owned{return;}
-        let global_owned=matches!(global_leases.find_one(doc!{"_id":&slot,"lease_owner":&worker,"lease_token":token},None).await,Ok(Some(_)));
+        let global_owned=matches!(global_leases.find_one(doc!{"_id":&slot,"lease_owner":&worker,"lease_token":token,"lease_expires_at_ms":{"$gt":now}},None).await,Ok(Some(_)));
         if !global_owned{return;}
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
@@ -289,7 +290,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                             let _=cancellation_children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"queued","error":"execution lease was lost; child returned to the durable queue","updated_at_ms":now,"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_attempt_at_ms":now+1_000},"$inc":{"attempt":-1_i64}},None).await;
                         }
                         let provider_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_provider_leases");
-                        let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
+                        let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_allowed_at_ms":now+provider_min_interval_ms(&provider),"updated_at_ms":now}},None).await;
                         let global_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_global_leases");
                         let _=global_leases.update_one(doc!{"_id":&global_slot,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
                         return task_provider;
@@ -327,7 +328,7 @@ async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str,worker:&s
  let parent=jobs.find_one(doc!{"job_id":job,"owner_uid":owner,"lease_owner":worker,"parent_fencing_token":parent_fence},None).await?;let Some(parent)=parent else{return Ok(());};
  let parent_status=parent.get_str("status").unwrap_or("");if matches!(parent_status,"failed"|"completed"|"completed_with_errors"|"cancelled"|"discovering"){return Ok(());}let now=chrono::Utc::now().timestamp_millis();if parent_status=="cancelling"&&parent.get_i64("discovery_lease_expires_at_ms").unwrap_or(0)>now&&!parent.get_str("discovery_lease_owner").unwrap_or("").is_empty(){return Ok(());}
  let mut cursor=children.find(doc!{"job_id":job,"owner_uid":owner},None).await?; let(mut queued,mut running,mut completed,mut failed,mut cancelled)=(0_i64,0_i64,0_i64,0_i64,0_i64);let mut provider_counts=std::collections::BTreeMap::<String,std::collections::BTreeMap<String,i64>>::new();
- while let Some(child)=cursor.try_next().await? {let status=child.get_str("status").unwrap_or("queued");match status{"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>{}}let provider=child.get_str("provider").unwrap_or("unknown").to_owned();*provider_counts.entry(provider).or_default().entry(status.to_owned()).or_default()+=1;}
+ while let Some(child)=cursor.try_next().await? {let status=child.get_str("status").unwrap_or("queued");match status{"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>failed+=1,}let provider=child.get_str("provider").unwrap_or("unknown").to_owned();*provider_counts.entry(provider).or_default().entry(status.to_owned()).or_default()+=1;}
  let total=queued+running+completed+failed+cancelled; let cancel=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?.and_then(|d|d.get_bool("cancel_requested").ok()).unwrap_or(false);
  let terminal=queued==0&&running==0; let status=if terminal{if cancel{"cancelled"}else if total==0||failed>0&&completed==0{"failed"}else if failed>0{"completed_with_errors"}else{"completed"}}else if cancel{"cancelling"}else if running>0{"running"}else{"queued"};
  let now=chrono::Utc::now().timestamp_millis();let mut set=doc!{"queued":queued,"running":running,"completed":completed,"failed":failed,"cancelled":cancelled,"total":total,"status":status,"provider_counts":mongodb::bson::to_bson(&provider_counts).unwrap_or(Bson::Null),"updated_at_ms":now};if terminal{set.insert("active_owner_uid",Bson::Null);set.insert("finished_at_ms",now);set.insert("lease_owner",Bson::Null);set.insert("lease_expires_at_ms",0_i64);}
