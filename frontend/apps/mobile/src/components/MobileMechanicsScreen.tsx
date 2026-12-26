@@ -183,6 +183,207 @@ function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):boolean{
   const count=names.length;
   return attention.length===count&&attention.every(row=>row.length===count)&&learned.length===count&&learned.every(row=>row.length===count);
 }
+const FEEDERS_BY_VARIABLE:Record<string,string[]> = {
+  "order_flow_imbalance": [
+    "Aggressor buy volume",
+    "Aggressor sell volume",
+    "Signed tick volume",
+    "Trade-size imbalance",
+    "Quote-side pressure",
+    "Cumulative tick delta"
+  ],
+  "liquidity_spread": [
+    "Bid depth",
+    "Ask depth",
+    "Bid-ask spread",
+    "Spread widening",
+    "Quote replenishment",
+    "Quote withdrawal"
+  ],
+  "realized_volatility": [
+    "EWMA returns",
+    "Average true range",
+    "Intraday range",
+    "Return dispersion",
+    "Volatility regime",
+    "Volatility shock"
+  ],
+  "rate_differential": [
+    "Base policy rate",
+    "Quote policy rate",
+    "Rate spread",
+    "Rate-spread change",
+    "Short-term yield spread",
+    "Forward-rate repricing"
+  ],
+  "macro_divergence": [
+    "Inflation surprise gap",
+    "Growth surprise gap",
+    "Employment surprise gap",
+    "Central-bank repricing",
+    "Risk sentiment",
+    "Macro event shock"
+  ],
+  "session_momentum": [
+    "Asia session return",
+    "London session return",
+    "New York session return",
+    "Session range expansion",
+    "Session overlap flow",
+    "Time-of-day liquidity"
+  ],
+  "currency_risk_pressure": [
+    "Currency basket strength",
+    "Cross-pair confirmation",
+    "Safe-haven demand",
+    "Risk-on/risk-off shift",
+    "Correlated pair flow",
+    "Carry unwind pressure"
+  ],
+  "equity_order_flow": [
+    "Aggressor buy volume",
+    "Aggressor sell volume",
+    "Signed share volume",
+    "Trade-size imbalance",
+    "Block trade activity",
+    "Cumulative volume delta"
+  ],
+  "market_depth_liquidity": [
+    "Bid depth",
+    "Ask depth",
+    "Quoted spread",
+    "Effective spread",
+    "Depth replenishment",
+    "Liquidity withdrawal"
+  ],
+  "earnings_revisions": [
+    "EPS surprise",
+    "Revenue surprise",
+    "Forward EPS revisions",
+    "Guidance revisions",
+    "Estimate dispersion",
+    "Earnings drift"
+  ],
+  "valuation_pressure": [
+    "Forward P/E deviation",
+    "Price-to-sales deviation",
+    "Free-cash-flow yield",
+    "Valuation percentile",
+    "Multiple expansion",
+    "Multiple compression"
+  ],
+  "sector_relative_strength": [
+    "Stock versus sector return",
+    "Sector breadth",
+    "Industry momentum",
+    "Benchmark-relative return",
+    "Relative volume",
+    "Leadership rotation"
+  ],
+  "institutional_short_flow": [
+    "Institutional net flow",
+    "ETF creation/redemption",
+    "Short interest change",
+    "Borrow utilization",
+    "Insider transaction flow",
+    "Ownership concentration"
+  ],
+  "open_interest_change": [
+    "Current open interest",
+    "Absolute OI change",
+    "Relative OI change",
+    "Price-OI divergence",
+    "Position build-up",
+    "Position reduction"
+  ],
+  "funding_pressure": [
+    "Current funding rate",
+    "Funding acceleration",
+    "Funding persistence",
+    "Long-side carry",
+    "Short-side carry",
+    "Funding divergence"
+  ],
+  "liquidation_pressure": [
+    "Long liquidations",
+    "Short liquidations",
+    "Liquidation intensity",
+    "Long-side cascade",
+    "Short-side cascade",
+    "Forced-flow imbalance"
+  ],
+  "options_implied_volatility": [
+    "At-the-money IV",
+    "IV term structure",
+    "IV skew",
+    "Volatility-of-volatility",
+    "IV versus realized vol",
+    "Volatility risk premium"
+  ],
+  "put_call_pressure": [
+    "Put-call volume ratio",
+    "Put-call OI ratio",
+    "Call-side demand",
+    "Put-side demand",
+    "25-delta risk reversal",
+    "Options volume imbalance"
+  ],
+  "futures_basis_carry": [
+    "Spot-futures basis",
+    "Annualized basis",
+    "Basis change",
+    "Calendar spread",
+    "Perpetual premium",
+    "Cross-venue basis"
+  ],
+  "derivative_order_flow": [
+    "Aggressor buy volume",
+    "Aggressor sell volume",
+    "Signed contract volume",
+    "Trade-size imbalance",
+    "Quote-side pressure",
+    "Cumulative volume delta"
+  ]
+};
+
+function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:string[];width:number}){
+  const [rotation,setRotation]=useState(0);
+  useEffect(()=>{
+    let raf=0,active=true,last=0;
+    const animate=(timestamp:number)=>{if(!active)return;if(timestamp-last>=40){last=timestamp;setRotation(timestamp*0.00022);}raf=requestAnimationFrame(animate);};
+    raf=requestAnimationFrame(animate);
+    return()=>{active=false;cancelAnimationFrame(raf);};
+  },[]);
+  const center={x:500,y:340},radius=190;
+  const points=feeders.map((_,index)=>{
+    const y=1-(index/Math.max(1,feeders.length-1))*2;
+    const ring=Math.sqrt(Math.max(0,1-y*y));
+    const angle=index*Math.PI*(3-Math.sqrt(5))+0.7;
+    const x=Math.cos(angle)*ring*2.05,z=Math.sin(angle)*ring*2.05;
+    const cos=Math.cos(rotation),sin=Math.sin(rotation),rx=x*cos-z*sin,rz=x*sin+z*cos;
+    const tilt=.24,ry=y*Math.cos(tilt)-rz*Math.sin(tilt),depth=y*Math.sin(tilt)+rz*Math.cos(tilt);
+    const scale=7.2/(7.2-depth);
+    return {x:center.x+rx*radius/2.05*scale,y:center.y-ry*radius/2.05*scale,z:depth,scale};
+  });
+  const centerPoint={x:500,y:340};
+  const normalized=Number.isFinite(vector.normalizedValue)?Math.max(-1,Math.min(1,vector.normalizedValue)):0;
+  const strength=Math.min(1,Math.abs(normalized));
+  const ordered=points.map((point,index)=>({point,index})).sort((a,b)=>a.point.z-b.point.z);
+  return <View style={{height:300,width:"100%",backgroundColor:"#0B0E11",borderRadius:14,overflow:"hidden"}}>
+    <Svg width="100%" height="300" viewBox="0 0 1000 680">
+      <Circle cx={500} cy={340} r={220} fill="none" stroke="#2B3139" strokeOpacity={.8}/>
+      <Ellipse cx={500} cy={340} rx={210} ry={78} fill="none" stroke="#848E9C" strokeOpacity={.25}/>
+      {points.map((point,index)=>points.slice(index+1).map((other,offset)=><Line key={"edge-"+index+"-"+offset} x1={point.x} y1={point.y} x2={other.x} y2={other.y} stroke="#F0B90B" strokeOpacity={.16+strength*.22} strokeWidth={.9}/>))}
+      {points.map((point,index)=><Line key={"spoke-"+index} x1={centerPoint.x} y1={centerPoint.y} x2={point.x} y2={point.y} stroke="#F0B90B" strokeOpacity={.42+strength*.3} strokeWidth={1.4}/> )}
+      <Circle cx={centerPoint.x} cy={centerPoint.y} r={31} fill="#F0B90B"/>
+      <SvgText x={500} y={345} fill="#0B0E11" fontSize={15} fontWeight="900" textAnchor="middle">MAIN</SvgText>
+      {ordered.map(({point,index})=><G key={feeders[index]}>
+        <Circle cx={point.x} cy={point.y} r={10*point.scale} fill="#B7BDC6" stroke="#F0B90B" strokeWidth={1.5}/>
+        <SvgText x={point.x} y={point.y+22*point.scale} fill="#EAECEF" fontSize={18} textAnchor="middle">{feeders[index]}</SvgText>
+      </G>)}
+    </Svg>
+  </View>;
+}
 function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;marketProfile?:"forex"|"stocks"|"derivatives";onDismiss:()=>void}){
   const touch=useRef<number|null>(null),candidateProfile=decision?.market_mechanics;
   const isAdaptive=isAdaptiveReplayDecision(decision);
@@ -198,6 +399,7 @@ function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:Q
     <Pressable style={[StyleSheet.absoluteFill,{backgroundColor:"rgba(100,116,139,0.16)"}]} onPress={onDismiss}/>
     <View style={styles.sheet} onTouchStart={e=>{touch.current=e.nativeEvent.pageY;}} onTouchEnd={e=>{if(touch.current!=null&&e.nativeEvent.pageY-touch.current>70)onDismiss();touch.current=null;}}>
       <View style={styles.handle}/>
+      {vector&&FEEDERS_BY_VARIABLE[vector.name]?<><Text style={styles.sectionTitle}>3D feeder field · {FEEDERS_BY_VARIABLE[vector.name].length} inputs</Text><FeederCanvas vector={vector} feeders={FEEDERS_BY_VARIABLE[vector.name]} width={360}/><Text style={styles.detailLabel}>Live variable measurement drives the feeder field geometry. Connections show the defined feeder structure, not fabricated feeder measurements.</Text></>:vector?<Text style={styles.detailLabel}>No feeder definitions are published for this discovered variable yet. Its engine measurements and learned interactions remain available below.</Text>:null}
       <ScrollView showsVerticalScrollIndicator contentContainerStyle={{paddingBottom:22}}>
         {vector?<><Text style={styles.sheetTitle}>{vector.name.replaceAll("_"," ")}</Text><View style={styles.detailGrid}>
           {[["Raw value",fmt(vector.rawValue)],["Normalized",fmt(vector.normalizedValue)],["Scale",fmt(vector.scale)],["Clamped",fmt(vector.clampedValue)],["Direction",fmt(vector.direction,4)+" rad"],["Magnitude",fmt(vector.magnitude)],["Weight",fmt(vector.weight)],["Spacing",fmt(vector.spacing)]].map(([label,value])=><View key={label} style={styles.detailCell}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>)}
