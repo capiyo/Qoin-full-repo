@@ -237,3 +237,13 @@ All code and test commits remain marked `UNTESTED`. No build, formatter, clippy,
 3. Continue the remaining execution-feedback, bounded CPU worker-pool, Live disconnect and structural Backtest/Live isolation work.
 
 No build, formatter, clippy, test command or runtime was run. No merge, deployment, Live arming or real broker orders. Every commit remains marked UNTESTED.
+
+## Strict prior-event selection correction — latest continuation (UNTESTED)
+
+- Code head before this handoff update: `2fe63a92fc416258482d3f4c6d7d0f35a8e15eb1`.
+- Found and fixed a causality leak in the Scanner's evidence producer: the previous implementation read `weight_observations` and quality after applying the current event. The Scanner now calls `ConcurrentWeightBook::update_with_prior`, which captures the prior instrument state atomically under the same lock before applying the current event.
+- Signal snapshots now persist prior observation count and prior evidence quality separately from current-event data quality, plus an explicit exclusive event-time cutoff. Duplicate/out-of-order events receive no prior snapshot rather than borrowing a weight state that may include later events.
+- Scanner candidate discovery requires the prior evidence-quality field and the minimum prior observation count. Window selection uses only those prior fields. The persisted per-instrument window is verified against the exact event ID, event timestamp, prior count/quality and current min/max configuration before it is used for forward outcome labels.
+- Added an `asset_universe` regression test proving the current event is excluded from its own prior count and out-of-order events cannot use newer observations. Tests remain unexecuted.
+
+No build, formatter, clippy, test command or runtime was run. No merge, deployment, Live arming or real broker orders. All commits remain UNTESTED.
