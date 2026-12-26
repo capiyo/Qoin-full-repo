@@ -353,8 +353,6 @@ fn scanner_lease_owner_filter(
         "lease_generation": generation,
         "lease_owner": worker_id,
         "desired_state": "running",
-        "execution_enabled": true,
-        "execution_mode": "live",
         "lease_expires_at_ms": { "$gt": now_ms }
     }
 }
@@ -371,8 +369,6 @@ fn scanner_lease_claim_filter(
         "owner_uid": owner_uid,
         "generation": generation,
         "desired_state": "running",
-        "execution_enabled": true,
-        "execution_mode": "live",
         "$or": [
             { "lease_expires_at_ms": { "$lte": now_ms } },
             { "lease_owner": worker_id }
@@ -650,6 +646,24 @@ async fn dispatch_state_paced_decisions_for_owner(
     selected_instruments: &std::collections::HashSet<String>,
     instrument_scope: &str,
 ) {
+    // Scanner discovery is independent of Live authorization. This is the sole
+    // gate for the state-paced order-dispatch pass: an explicitly active server-side
+    // Live session must exist for this owner. The scanner lease itself grants no order authority.
+    let live_authorized = match controls.find_one(doc! {
+        "owner_uid": owner_uid,
+        "desired_state": "running",
+        "execution_enabled": true,
+        "execution_mode": "live",
+        "live_session_state": "active"
+    }, Some(FindOneOptions::builder().projection(doc! {"_id":1}).build())).await {
+        Ok(value) => value.is_some(),
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid=%owner_uid,
+                "Live session authorization lookup failed closed");
+            false
+        }
+    };
+    if !live_authorized { return; }
     let now_ms = chrono::Utc::now().timestamp_millis();
     let current_cutoff_ms = now_ms.saturating_sub(300_000);
     let decisions_collection = state.state_paced_decisions.clone();
@@ -1607,8 +1621,6 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                     "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
                                     "status": "scanning",
                                     "scanner_worker": "leased",
-                                    "execution_enabled": true,
-                                    "execution_mode": "live"
                                 }},
                                 None,
                             ).await {
@@ -1691,8 +1703,6 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                         "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
                                         "status": "scanning",
                                         "scanner_worker": "leased",
-                                        "execution_enabled": true,
-                                        "execution_mode": "live"
                                     }},
                                     None,
                                 ).await;
@@ -2466,8 +2476,6 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "lease_generation": generation,
                         "lease_owner": &worker_id,
                         "desired_state": "running",
-                        "execution_enabled": true,
-                        "execution_mode": "live"
                     },
                     doc! { "$set": {
                         "broker_accounts_discovered": owner_account_documents.len() as i64,
@@ -2482,8 +2490,6 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "lease_expires_at_ms": status_now_ms + 30_000_i64,
                         "status": "scanning",
                         "scanner_worker": "leased",
-                        "execution_enabled": true,
-                        "execution_mode": "live"
                     }},
                     None,
                 ).await {
