@@ -90,9 +90,19 @@ All commits below are **UNTESTED**. No build or test command was run.
 - Per-symbol learner comparison isolation.
 - Bounded per-instrument trade-list retention.
 
+
+### Latest follow-up commits (all UNTESTED)
+
+- `7cf959a5` — persist per-symbol checkpoint results/failures and a lease-fenced symbol cursor; recovery skips durable completed symbols.
+- `69dcf92d` — require positive after-costs out-of-sample edge qualification, minimum simulated trades and consecutive passing checks before Scanner promotion.
+- `aec3675e` — retry transient historical-provider rate limits, timeouts and server failures through the existing exponential-backoff loop; do not permanently mark these as failed instruments.
+- `9b4c1912` — add the HTTP status type import for the retry-policy test.
+
+The modal now receives per-symbol result status and retained fills; the worker records the current symbol under its lease. The historical test periods remain one continuous range and are not yet split into multiple independent evaluation periods.
+
 ## Still unfinished
 
-1. **True per-symbol checkpoint cursor/recovery:** the current checkpoint is committed atomically after all symbols complete. It does not yet durably store each symbol's full result and learner snapshot before advancing a per-symbol cursor. Recovery therefore safely replays the entire interrupted checkpoint rather than resuming at the next unfinished symbol. Implement a durable per-symbol checkpoint subdocument/collection with lease-guarded insert-once results, then advance the cursor only after that symbol's result and learner snapshot are durable.
+1. **Audit per-symbol checkpoint recovery:** `backtest_symbol_checkpoints` now stores insert-once per-symbol result/failure records, and `symbol_cursor` advances under the active worker lease after persistence. Review every crash boundary and stale-worker race, verify identity fields on stored failure records, and add recovery tests for interruption after symbol N, duplicate retries, and stale lease fencing. This is code-only and remains UNTESTED.
 2. **Catalogue provider matching:** confirm each provider's canonical `venue_id` convention and add fixtures for all supported historical providers; discovery currently accepts exact provider ID or `provider:` prefix.
 3. **CPU work isolation:** move actual pure CPU-heavy vector/relationship calculations to bounded `spawn_blocking`/worker pool; keep DB/provider I/O async.
 4. **Structural Backtest/Live isolation tests:** prove Backtest cannot mutate `live_controls`, invoke broker adapters, or reach Live dispatch.
