@@ -221,6 +221,15 @@ pub(crate) async fn start(
     // They are not learning-window durations and never grant execution eligibility.
     let duration_ms = duration_minutes * 60 * 1_000;
     let checkpoint_count = phase_durations_ms.len() as i64;
+    let (_, maximum_learning_window_minutes) = crate::learning_window::configured_bounds();
+    let minimum_period_ms = maximum_learning_window_minutes.saturating_mul(60_000)
+        .saturating_add(5 * 60_000);
+    let minimum_history_ms = minimum_period_ms.saturating_mul(checkpoint_count);
+    if to_ms.saturating_sub(from_ms) < minimum_history_ms {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error": format!("The historical range must contain at least three independent periods, each with up to {maximum_learning_window_minutes} minutes of causal warm-up plus one five-minute decision window.")
+        })));
+    }
     let checkpoint_interval_ms = phase_durations_ms[0];
     let provider = input.provider.trim().to_ascii_lowercase();
     if !historical_provider_supported(&provider) {
@@ -1319,7 +1328,6 @@ fn phase_elapsed_ms(phase_durations_ms: &[i64], completed_phases: usize) -> i64 
 /// saved phase totals remain the worker schedule; when fewer than three phases
 /// exist, divide that same total evenly without changing elapsed duration.
 fn ensure_multiple_evaluation_periods(durations_ms: &[i64]) -> Vec<i64> {
-    if durations_ms.len() >= 3 { return durations_ms.to_vec(); }
     let total = durations_ms.iter().copied().sum::<i64>();
     let base = total / 3;
     let remainder = total % 3;
@@ -2176,7 +2184,7 @@ mod checkpoint_result_tests {
         assert!(evaluation_period_bounds(1_000, 10_000, 0, 2).is_none());
         assert_eq!(ensure_multiple_evaluation_periods(&[60_000]), vec![20_000; 3]);
         assert_eq!(ensure_multiple_evaluation_periods(&[30_000, 30_000]), vec![20_000; 3]);
-        assert_eq!(ensure_multiple_evaluation_periods(&[10_000, 20_000, 30_000]), vec![10_000, 20_000, 30_000]);
+        assert_eq!(ensure_multiple_evaluation_periods(&[10_000, 20_000, 30_000, 40_000]), vec![33_333, 33_333, 33_334]);
     }
 
     #[test]
