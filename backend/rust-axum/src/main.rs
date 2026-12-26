@@ -107,6 +107,7 @@ mod handlers;
 mod live_execution;
 mod live_execution_worker;
 mod routes;
+mod learning_window;
 mod scanner_worker;
 mod scanner_hierarchy;
 mod scanner_catalogue;
