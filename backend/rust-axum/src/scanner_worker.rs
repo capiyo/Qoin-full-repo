@@ -684,7 +684,7 @@ async fn upsert_scanner_watchlist_entry(
             ) {
                 let opportunities=state.database.collection::<Document>("instrument_opportunities");
                 opportunities.update_many(doc!{
-                    "owner_uid":owner_uid,"instrument_id":instrument_id,
+                    "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
                     "strategy_version":"adaptive-mechanics-v1",
                     "adaptive_mechanics.edge_lifecycle.edge_id":old_edge,
                     "adaptive_mechanics.edge_lifecycle.generation":old_generation
@@ -3305,6 +3305,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         .cloned();
                     let mut opportunity = doc! {
                         "owner_uid": &owner_uid,
+                        "provider": &broker_id,
                         // Preserve immutable source/evidence identities so Archive can
                         // trace every promoted row back to its shared signal and this
                         // owner's exact verified risk/cost evidence.
@@ -3355,6 +3356,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     }
                     let opportunity_filter = doc! {
                         "owner_uid": &owner_uid,
+                        "provider": &broker_id,
                         "instrument_id": &instrument_id,
                         "strategy_version": &strategy_version,
                         "signal_ts_ms": signal_ts_ms
