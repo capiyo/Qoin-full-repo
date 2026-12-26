@@ -45,6 +45,7 @@
     "@types/react": "~18.2.79",
     "@babel/core": "^7.25.2",
     "typescript": "5.9.3",
-    "@react-native/gradle-plugin": "0.74.87"
+    "@react-native/gradle-plugin": "0.74.87",
+    "babel-preset-expo": "11.0.15"
   }
 }
