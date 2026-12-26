@@ -202,54 +202,8 @@ pub(crate) async fn start(
         }
         None => vec![requested_duration_minutes],
     };
-    // Scanner owns the per-instrument learning-window decision. Require a fresh,
-    // persisted decision for every symbol; the first session checkpoint spans the
-    // longest selected instrument window, while each provider replay receives its
-    // own exact window below.
-    let symbols = normalize_backtest_symbols(&mut session_request)
-        .unwrap_or_default();
-    if symbols.is_empty() {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"automatic provider catalogue produced no valid instruments"})));
-    }
-    let learning_collection = state.database.collection::<Document>("scanner_instrument_learning_windows");
-    let fresh_after_ms = chrono::Utc::now().timestamp_millis() - 15 * 60 * 1_000;
-    let mut learning_cursor = match learning_collection.find(doc!{
-        "owner_uid":&owner_uid,"provider":input.provider.trim().to_ascii_lowercase(),
-        "native_symbol":{"$in":symbols.clone()},"updated_at_ms":{"$gte":fresh_after_ms},
-        "source":"scanner"
-    },Some(mongodb::options::FindOptions::builder().limit(MAX_BACKTEST_INSTRUMENTS as i64).build())).await {
-        Ok(cursor) => cursor,
-        Err(error) => {
-            tracing::error!(error=%error,owner_uid=%owner_uid,"Scanner learning-window lookup failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Scanner learning-window decisions are unavailable"})));
-        }
-    };
-    let mut learning_windows = std::collections::BTreeMap::<String,i64>::new();
-    while let Some(document) = match learning_cursor.try_next().await {
-        Ok(value) => value,
-        Err(error) => {
-            tracing::error!(error=%error,owner_uid=%owner_uid,"Scanner learning-window cursor failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Scanner learning-window decisions could not be read"})));
-        }
-    } {
-        let symbol=document.get_str("native_symbol").unwrap_or_default().to_owned();
-        let minutes=document.get_i64("learning_window_minutes").unwrap_or_default();
-        if symbols.contains(&symbol) && (1..=720).contains(&minutes) {
-            learning_windows.insert(symbol,minutes);
-        }
-    }
-    let missing=symbols.iter().filter(|symbol| !learning_windows.contains_key(*symbol)).cloned().collect::<Vec<_>>();
-    if !missing.is_empty() {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({
-            "error":"Scanner has not selected a fresh learning window for every discovered instrument; run Scanner and retry.",
-            "missing_instruments":missing
-        })));
-    }
-    let max_learning_window=learning_windows.values().copied().max().unwrap_or(1);
-    phase_durations_minutes[0] = max_learning_window;
-    if let Some(object)=session_request.as_object_mut() {
-        object.insert("instrument_learning_windows_minutes".to_owned(),serde_json::to_value(&learning_windows).unwrap_or(serde_json::Value::Null));
-    }
+    // Backtest selects its own per-instrument learning window from causal
+    // replay history. It never depends on Scanner being active or on Scanner DB rows.
     let duration_minutes = phase_durations_minutes.iter().sum::<i64>();
     if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
@@ -738,11 +692,6 @@ async fn run_provider(
             object.remove("symbols");
             object.remove("instruments");
             object.remove("instrument");
-            let learning_window = object.get("instrument_learning_windows_minutes")
-                .and_then(|windows| windows.get(symbol))
-                .and_then(serde_json::Value::as_i64)
-                .ok_or_else(|| format!("Scanner learning window is missing for {symbol}"))?;
-            object.insert("learning_window_minutes".to_owned(),serde_json::json!(learning_window));
             object.insert("symbol".to_owned(), serde_json::json!(symbol));
         }
         let response = crate::providers::dispatch_backtest_provider(
