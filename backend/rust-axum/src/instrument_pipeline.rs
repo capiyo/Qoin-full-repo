@@ -534,6 +534,37 @@ mod tests {
     }
 
     #[test]
+    fn position_management_instruction_requires_exact_position_and_fresh_expiry() {
+        let mut instruction=LivePositionInstruction {
+            instruction_id:"ins-1".into(),owner_uid:"owner-1".into(),account_id:"account-1".into(),
+            instrument_id:"venue:BTCUSDT".into(),position_id:None,source_opportunity_id:"op-1".into(),
+            kind:LiveInstructionKind::ExitRequested,timing_model_version:"timing-v1".into(),
+            calculated_at_ms:900,expires_at_ms:2_000,reason:"edge invalidated".into(),
+            trigger_conditions:vec!["edge_reversal".into()],risk_context:doc!{"risk":1}
+        };
+        assert_eq!(instruction.validate(1_000),Err("position-management instruction requires an exact position identity"));
+        instruction.position_id=Some("position-1".into());
+        assert!(instruction.validate(1_000).is_ok());
+        assert_eq!(instruction.validate(2_001),Err("Live instruction is stale or has invalid expiry"));
+    }
+
+    #[test]
+    fn timing_outcome_requires_causally_available_evidence() {
+        let mut outcome=InstrumentTimingOutcome {
+            outcome_id:"out-1".into(),instrument_id:"venue:BTCUSDT".into(),edge_id:"edge-1".into(),
+            timing_model_version:"timing-v1".into(),decision_at_ms:1_000,available_at_ms:2_000,
+            evidence_id:"broker-fill-and-exit-reconciliation".into(),
+            predicted_entry_quality:Some(0.8),actual_entry_quality:Some(0.7),
+            predicted_edge_duration_ms:Some(60_000),actual_edge_duration_ms:Some(55_000),
+            predicted_holding_ms:Some(90_000),actual_holding_ms:Some(85_000),
+            predicted_exit_quality:Some(0.75),actual_exit_quality:Some(0.7),slippage_bps:Some(1.5)
+        };
+        assert!(outcome.validate().is_ok());
+        outcome.available_at_ms=outcome.decision_at_ms;
+        assert_eq!(outcome.validate(),Err("timing outcome must be recorded only after its evidence becomes available"));
+    }
+
+    #[test]
     fn archive_costs_are_mandatory_and_net_edge_must_reconcile() {
         let base=ArchiveOpportunity {
             owner_uid:"owner-1".into(),opportunity_id:"op-1".into(),event_id:"evt-1".into(),instrument_id:"venue:BTCUSDT".into(),
