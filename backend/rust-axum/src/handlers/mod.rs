@@ -7959,9 +7959,10 @@ pub(crate) async fn spawn_exness_stream(
                 });
             }
             while let Some(result) = chunk_tasks.join_next().await {
-                let Err(error) = result;
-                tracing::error!(account_id=%stream_account_id,error=%error,
-                        "Exness account stream connection task failed");
+                if let Err(error) = result {
+                    tracing::error!(account_id=%stream_account_id,error=%error,
+                            "Exness account stream connection task failed");
+                }
             }
         });
     }
