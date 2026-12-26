@@ -9686,6 +9686,12 @@ pub(crate) async fn get_scanner_opportunities(
                     "commission_cost_bps": document.get_f64("commission_cost_bps").unwrap_or_default(),
                     "slippage_cost_bps": document.get_f64("slippage_cost_bps").unwrap_or_default(),
                     "net_edge_bps": document.get_f64("net_edge_bps").unwrap_or_default(),
+                    "adaptive_temporal_estimate": document.get_document("adaptive_temporal_estimate").ok()
+                        .and_then(|value|mongodb::bson::from_document::<serde_json::Value>(value.clone()).ok())
+                        .unwrap_or(serde_json::Value::Null),
+                    "entry_timing_state": document.get_str("entry_timing_state").unwrap_or("pending_full_entry_exit_contract"),
+                    "exit_timing_state": document.get_str("exit_timing_state").unwrap_or("pending_full_entry_exit_contract"),
+                    "live_timing_eligible": document.get_bool("live_timing_eligible").unwrap_or(false),
                     "validated_at_ms": document.get_i64("validated_at_ms").unwrap_or_default(),
                     "expires_at_ms": document.get_i64("expires_at_ms").unwrap_or_default(),
                     "validation_state": "validated"
