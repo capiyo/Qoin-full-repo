@@ -282,7 +282,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
     let mut active_providers=std::collections::HashMap::<String,usize>::new();
     loop {
         let now=chrono::Utc::now().timestamp_millis();
-        let parent=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker},None).await{Ok(Some(value))=>value,_=>break};
+        let parent=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"parent_fencing_token":parent_fence,"lease_expires_at_ms":{"$gt":now}},None).await{Ok(Some(value))=>value,_=>break};
         let cancel=parent.get_bool("cancel_requested").unwrap_or(false);
         if cancel{let _=children.update_many(doc!{"job_id":&job,"owner_uid":&owner,"status":"queued"},doc!{"$set":{"status":"cancelled","finished_at_ms":now,"updated_at_ms":now}},None).await;}
         while !cancel && active.len()<concurrency {
@@ -382,7 +382,7 @@ async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str,worker:&s
  let children:Collection<Document>=state.database.collection("autonomous_backtest_children"); let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
  let now=chrono::Utc::now().timestamp_millis();
  let parent=jobs.find_one(doc!{"job_id":job,"owner_uid":owner,"lease_owner":worker,"parent_fencing_token":parent_fence,"lease_expires_at_ms":{"$gt":now}},None).await?;let Some(parent)=parent else{return Ok(());};
- let parent_status=parent.get_str("status").unwrap_or("");if matches!(parent_status,"failed"|"completed"|"completed_with_errors"|"cancelled"|"discovering"){return Ok(());}let now=chrono::Utc::now().timestamp_millis();if parent_status=="cancelling"&&parent.get_i64("discovery_lease_expires_at_ms").unwrap_or(0)>now&&!parent.get_str("discovery_lease_owner").unwrap_or("").is_empty(){return Ok(());}
+ let parent_status=parent.get_str("status").unwrap_or("");if matches!(parent_status,"failed"|"completed"|"completed_with_errors"|"cancelled"|"discovering"){return Ok(());}if parent_status=="cancelling"&&parent.get_i64("discovery_lease_expires_at_ms").unwrap_or(0)>now&&!parent.get_str("discovery_lease_owner").unwrap_or("").is_empty(){return Ok(());}
  let mut cursor=children.find(doc!{"job_id":job,"owner_uid":owner},None).await?; let(mut queued,mut running,mut completed,mut failed,mut cancelled)=(0_i64,0_i64,0_i64,0_i64,0_i64);let mut provider_counts=std::collections::BTreeMap::<String,std::collections::BTreeMap<String,i64>>::new();
  while let Some(child)=cursor.try_next().await? {let status=child.get_str("status").unwrap_or("queued");match status{"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>failed+=1,}let provider=child.get_str("provider").unwrap_or("unknown").to_owned();*provider_counts.entry(provider).or_default().entry(status.to_owned()).or_default()+=1;}
  let total=queued+running+completed+failed+cancelled; let cancel=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?.and_then(|d|d.get_bool("cancel_requested").ok()).unwrap_or(false);
