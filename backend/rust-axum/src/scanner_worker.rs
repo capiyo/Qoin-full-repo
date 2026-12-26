@@ -54,9 +54,32 @@ fn scanner_market_data_account_filter(
     selected_broker_ids: &[String],
     selected_account_keys: Option<&[String]>,
 ) -> Result<Document, &'static str> {
-    let mut filter=scanner_account_filter(owner_uid,selected_broker_ids,selected_account_keys)?;
-    filter.remove("trading_enabled");
-    Ok(filter)
+    let eligibility=doc!{"$or":[
+        {"market_data_verified":true,"status":{"$in":["active","pending_verification"]}},
+        {"status":"active","account_verified":true,"provider_account_healthy":true}
+    ]};
+    let mut clauses=vec![eligibility];
+    if let Some(keys)=selected_account_keys {
+        if keys.is_empty(){return Err("selected account list cannot be empty");}
+        let mut unique=std::collections::HashSet::new();
+        let mut selected_accounts=Vec::with_capacity(keys.len());
+        for key in keys {
+            let (broker_id,account_id)=key.split_once(':')
+                .ok_or("selected account key must be broker_id:account_id")?;
+            if broker_id.is_empty()||account_id.is_empty()
+                ||!selected_broker_ids.iter().any(|selected|selected.eq_ignore_ascii_case(broker_id))
+                ||!unique.insert(key) {
+                return Err("selected account key is invalid, duplicated, or belongs to an unselected broker");
+            }
+            selected_accounts.push(doc!{"broker_id":broker_id.to_ascii_lowercase(),"account_id":account_id});
+        }
+        clauses.push(doc!{"$or":selected_accounts});
+    }
+    Ok(doc!{
+        "owner_uid":owner_uid,
+        "broker_id":{"$in":selected_broker_ids.to_vec()},
+        "$and":clauses
+    })
 }
 
 #[cfg(test)]
@@ -88,10 +111,11 @@ mod scanner_account_filter_tests {
         let brokers=vec!["alpaca".to_owned()];
         let filter=super::scanner_market_data_account_filter("owner-a",&brokers,None).unwrap();
         assert_eq!(filter.get_str("owner_uid").unwrap(),"owner-a");
-        assert_eq!(filter.get_str("account_type").unwrap(),"live");
-        assert!(filter.get_bool("account_verified").unwrap());
-        assert!(filter.get_bool("provider_account_healthy").unwrap());
+        assert!(!filter.contains_key("account_type"));
         assert!(!filter.contains_key("trading_enabled"));
+        let clauses=filter.get_array("$and").unwrap();
+        let eligibility=clauses[0].as_document().unwrap().get_array("$or").unwrap();
+        assert_eq!(eligibility.len(),2);
     }
 
     #[test]
@@ -99,11 +123,13 @@ mod scanner_account_filter_tests {
         let brokers=vec!["broker-a".to_owned(),"broker-b".to_owned()];
         let keys=vec!["broker-b:read-only-7".to_owned()];
         let filter=super::scanner_market_data_account_filter("owner-a",&brokers,Some(&keys)).unwrap();
-        let clauses=filter.get_array("$or").unwrap();
-        assert_eq!(clauses.len(),1);
-        let selected=clauses[0].as_document().unwrap();
-        assert_eq!(selected.get_str("broker_id").unwrap(),"broker-b");
-        assert_eq!(selected.get_str("account_id").unwrap(),"read-only-7");
+        let clauses=filter.get_array("$and").unwrap();
+        assert_eq!(clauses.len(),2);
+        let selected=clauses[1].as_document().unwrap().get_array("$or").unwrap();
+        assert_eq!(selected.len(),1);
+        let pair=selected[0].as_document().unwrap();
+        assert_eq!(pair.get_str("broker_id").unwrap(),"broker-b");
+        assert_eq!(pair.get_str("account_id").unwrap(),"read-only-7");
         assert!(!filter.contains_key("trading_enabled"));
     }
 
