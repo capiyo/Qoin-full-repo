@@ -102,3 +102,11 @@ test("walk-forward and fee sweep preserve the full request range and a separate 
   assert.match(source, /holdout_start_ms: holdoutStart/);
   assert.match(source, /to_ms: endMs/);
 });
+
+test("live session start and resume remain disabled in the mock/demo parity branch", () => {
+  const source = read("src/screens/SettingsScreen.tsx");
+  assert.doesNotMatch(source, /startQoinTradingSession/);
+  assert.match(source, /Live start disabled in mock\/demo build/);
+  assert.match(source, /Resume disabled/);
+  assert.match(source, /sendSessionCommand\("stop"\)/);
+});
