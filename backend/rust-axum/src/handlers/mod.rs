@@ -9759,56 +9759,68 @@ pub(crate) async fn start_scanner(
     }
     let scope = saved_preferences.get_str("scanner_instrument_scope").unwrap_or("selected_only");
 
-    // Live scanner account scope comes only from the dedicated live_trading
-    // selection. General trading preferences cannot implicitly select accounts.
+    // Scanner discovery uses the independent read-only market_data account purpose.
+    // Live trading selection and dealing permission are not prerequisites for scanning.
     let purpose_selections: Collection<Document> = s.database.collection("broker_account_purpose_selections");
-    let live_selection = match purpose_selections.find_one(
-        doc!{"owner_uid":&owner_uid,"purpose":"live_trading","configured":true}, None
+    let market_data_selection = match purpose_selections.find_one(
+        doc!{"owner_uid":&owner_uid,"purpose":"market_data","configured":true}, None
     ).await {
         Ok(Some(document)) => document,
         Ok(None) => return (StatusCode::CONFLICT, Json(serde_json::json!({
-            "error":"Select at least one verified live account in the Live Trading account selection before starting the scanner."
+            "error":"Select at least one verified market-data account in the Market Data account selection before starting the scanner."
         }))),
         Err(error) => {
-            tracing::error!(error=%error, owner_uid=%owner_uid, "live trading account selection lookup failed");
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live trading account selection is unavailable"})));
+            tracing::error!(error=%error, owner_uid=%owner_uid, "market data account selection lookup failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"market data account selection is unavailable"})));
         }
     };
-    let selected_pairs = live_selection.get_array("accounts").cloned().unwrap_or_default();
+    let selected_pairs = market_data_selection.get_array("accounts").cloned().unwrap_or_default();
     if selected_pairs.is_empty() || selected_pairs.len() > 50 {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Live Trading requires between 1 and 50 explicitly selected broker accounts."})));
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Market Data requires between 1 and 50 explicitly selected broker accounts."})));
     }
     let mut selected_brokers: Vec<String> = Vec::new();
     let mut selected_account_ids: Vec<String> = Vec::new();
     for pair in selected_pairs {
         let Some(pair) = pair.as_document() else {
-            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved live account selection is malformed; save it again."})));
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved market-data account selection is malformed; save it again."})));
         };
         let broker_id = pair.get_str("broker_id").unwrap_or_default().trim().to_ascii_lowercase();
         let account_id = pair.get_str("account_id").unwrap_or_default().trim().to_owned();
         if broker_id.is_empty() || account_id.is_empty() {
-            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved live account selection contains an invalid account key."})));
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved market-data account selection contains an invalid account key."})));
+        }
+        let selected_for_market_data = match crate::broker_account_management::account_is_selected_for_purpose(
+            &s.database, &owner_uid, "market_data", &broker_id, &account_id,
+        ).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!(error=%error,owner_uid=%owner_uid,broker_id=%broker_id,
+                    "market-data purpose selection revalidation failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"market-data purpose selection is unavailable"})));
+            }
+        };
+        if !selected_for_market_data {
+            return (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"A selected account is no longer authorized for market data."})));
         }
         let eligible = match s.broker_accounts.find_one(doc!{
             "owner_uid":&owner_uid,
             "broker_id":&broker_id,
             "account_id":&account_id,
-            "account_type":"live",
-            "status":"active",
-            "account_verified":true,
-            "provider_account_healthy":true,
-            "trading_enabled":true
+            "$or":[
+                {"market_data_verified":true,"status":{"$in":["active","pending_verification"]}},
+                {"status":"active","account_verified":true,"provider_account_healthy":true}
+            ]
         }, None).await {
             Ok(Some(_)) => true,
             Ok(None) => false,
             Err(error) => {
-                tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id, account_id, "live account eligibility revalidation failed");
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"live account eligibility could not be revalidated"})));
+                tracing::error!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id, account_id, "market-data account eligibility revalidation failed");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"market-data account eligibility could not be revalidated"})));
             }
         };
         if !eligible {
             return (StatusCode::CONFLICT, Json(serde_json::json!({
-                "error":"A selected live account is no longer active, verified, healthy or trading-enabled. Refresh account verification and selection.",
+                "error":"A selected account is no longer authorized for market data. Refresh market-data verification and selection.",
                 "broker_id":broker_id,
                 "account_id":account_id
             })));
