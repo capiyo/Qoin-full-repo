@@ -64,14 +64,24 @@ async fn validate_autonomous_replay_account(state:&AppState,owner:&str,provider:
     Ok(())
 }
 
-async fn wait_for_autonomous_child_stop(state:AppState,job:String,owner:String,child_id:Option<mongodb::bson::oid::ObjectId>,worker:String,token:i64){
+async fn wait_for_autonomous_child_stop(
+    state:AppState,job:String,owner:String,child_id:Option<mongodb::bson::oid::ObjectId>,
+    worker:String,token:i64,parent_fence:i64,provider:String,slot:String,
+){
     let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
     let children:Collection<Document>=state.database.collection("autonomous_backtest_children");
+    let provider_leases:Collection<Document>=state.database.collection("autonomous_backtest_provider_leases");
+    let global_leases:Collection<Document>=state.database.collection("autonomous_backtest_global_leases");
     loop{
-        let cancelled=jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"cancel_requested":true},None).await.ok().flatten().is_some();
-        if cancelled{return;}
-        let still_owned=if let Some(id)=child_id.as_ref(){matches!(children.find_one(doc!{"_id":id,"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"fencing_token":token,"status":"running"},None).await,Ok(Some(_)))}else{false};
-        if !still_owned{return;}
+        let parent=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"parent_fencing_token":parent_fence},None).await{Ok(Some(value))=>value,_=>return};
+        if parent.get_bool("cancel_requested").unwrap_or(false){return;}
+        let Some(id)=child_id.as_ref()else{return;};
+        let child_owned=matches!(children.find_one(doc!{"_id":id,"job_id":&job,"owner_uid":&owner,"lease_owner":&worker,"fencing_token":token,"status":"running"},None).await,Ok(Some(_)));
+        if !child_owned{return;}
+        let provider_owned=matches!(provider_leases.find_one(doc!{"_id":&provider,"lease_owner":&worker,"lease_token":token},None).await,Ok(Some(_)));
+        if !provider_owned{return;}
+        let global_owned=matches!(global_leases.find_one(doc!{"_id":&slot,"lease_owner":&worker,"lease_token":token},None).await,Ok(Some(_)));
+        if !global_owned{return;}
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
@@ -253,7 +263,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
             *active_providers.entry(provider.clone()).or_insert(0)+=1;
             active.spawn(async move{
                 let heartbeat_state=task_state.clone();let heartbeat_id=child_id.clone();let heartbeat_worker=task_worker.clone();
-                let heartbeat_provider=provider.clone();let heartbeat_slot=global_slot.clone();let heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_children");let result=collection.update_one(doc!{"_id":heartbeat_id,"lease_owner":&heartbeat_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}let provider_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_provider_leases");let _=provider_leases.update_one(doc!{"_id":&heartbeat_provider,"lease_owner":&heartbeat_worker,"lease_token":token},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;let global_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_global_leases");let _=global_leases.update_one(doc!{"_id":&heartbeat_slot,"lease_owner":&heartbeat_worker,"lease_token":token},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;}});
+                let heartbeat_provider=provider.clone();let heartbeat_slot=global_slot.clone();let heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_children");let result=collection.update_one(doc!{"_id":heartbeat_id,"lease_owner":&heartbeat_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}let provider_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_provider_leases");let provider_renewal=provider_leases.update_one(doc!{"_id":&heartbeat_provider,"lease_owner":&heartbeat_worker,"lease_token":token},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;if !matches!(provider_renewal,Ok(ref value) if value.matched_count==1){break;}let global_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_global_leases");let global_renewal=global_leases.update_one(doc!{"_id":&heartbeat_slot,"lease_owner":&heartbeat_worker,"lease_token":token},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;if !matches!(global_renewal,Ok(ref value) if value.matched_count==1){break;}}});
                 let mut replay_request=request;
                 if let Some(object)=replay_request.as_object_mut(){if provider=="exness"{if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);}}}
                 let account_id=replay_request.get("account_id").and_then(serde_json::Value::as_str).unwrap_or("");
@@ -264,9 +274,10 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                     }
                 };
                 let stop_state=task_state.clone();let stop_job=task_job.clone();let stop_owner=task_owner.clone();let stop_child=child_id.clone();let stop_worker=task_worker.clone();
+                let stop_provider=provider.clone();let stop_slot=global_slot.clone();
                 let response=tokio::select!{
                     response=replay=>response,
-                    _=wait_for_autonomous_child_stop(stop_state,stop_job,stop_owner,stop_child,stop_worker,token)=>{
+                    _=wait_for_autonomous_child_stop(stop_state,stop_job,stop_owner,stop_child,stop_worker,token,parent_fence,stop_provider,stop_slot)=>{
                         heartbeat.abort();
                         let now=chrono::Utc::now().timestamp_millis();
                         let task_jobs:Collection<Document>=task_state.database.collection("autonomous_backtest_jobs");
@@ -274,6 +285,8 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                         let cancelled=task_jobs.find_one(doc!{"job_id":&task_job,"owner_uid":&task_owner,"cancel_requested":true},None).await.ok().flatten().is_some();
                         if cancelled{
                             let _=cancellation_children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"cancelled","error":"cancelled by owner","finished_at_ms":now,"updated_at_ms":now,"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
+                        }else{
+                            let _=cancellation_children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"queued","error":"execution lease was lost; child returned to the durable queue","updated_at_ms":now,"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_attempt_at_ms":now+1_000},"$inc":{"attempt":-1_i64}},None).await;
                         }
                         let provider_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_provider_leases");
                         let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
