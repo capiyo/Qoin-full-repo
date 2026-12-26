@@ -592,6 +592,12 @@ fn scanner_kill_switch_block_reason(
 }
 const SCANNER_WATCHLIST_ACTIVE_LIMIT: i64 = 5;
 
+fn scanner_watchlist_slot_status(previous_status: &str, same_edge: bool, active_count: i64) -> &'static str {
+    if same_edge && previous_status=="active" { "active" }
+    else if active_count<SCANNER_WATCHLIST_ACTIVE_LIMIT { "active" }
+    else { "queued" }
+}
+
 fn scanner_watchlist_entry_id(owner_uid: &str, instrument_id: &str) -> String {
     format!("{owner_uid}|{instrument_id}")
 }
@@ -651,13 +657,7 @@ async fn upsert_scanner_watchlist_entry(
     let active_without_this=active_count.saturating_sub(
         if previous_status=="active" {1} else {0}
     );
-    let status=if same_edge && previous_status=="active" {
-        "active"
-    } else if active_without_this<SCANNER_WATCHLIST_ACTIVE_LIMIT {
-        "active"
-    } else {
-        "queued"
-    };
+    let status=scanner_watchlist_slot_status(previous_status,same_edge,active_without_this);
     let edge=candidate.get_document("adaptive_mechanics").ok()
         .and_then(|value|value.get_document("edge_lifecycle").ok())
         .ok_or("watchlist lifecycle document is missing")?;
@@ -704,6 +704,7 @@ async fn promote_scanner_watchlist_queue(
     owner_uid: &str,
     now_ms: i64,
 ) -> Result<(), String> {
+    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
     let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
     let mut active=watchlist.count_documents(doc!{"owner_uid":owner_uid,"status":"active"},None).await
         .map_err(|error|format!("Scanner active slot count failed: {error}"))? as i64;
@@ -726,8 +727,8 @@ async fn promote_scanner_watchlist_queue(
                 "instrument_id":instrument_id,"edge_id":edge_id,"generation":generation,
                 "learning_window_minutes":window,"status":"qualified",
                 "out_of_sample":true,"costs_included":true,
-                "simulated_trade_count":{"$gte":30_i64},
-                "consecutive_passing_checks":{"$gte":3_i64},
+                "simulated_trade_count":{"$gte":minimum_trades as i64},
+                "consecutive_passing_checks":{"$gte":minimum_passes as i64},
                 "net_expectancy_after_costs_bps":{"$gt":0.0}
             },None).await.map_err(|error|format!("queued edge revalidation failed: {error}"))?;
         let valid_until=entry.get_i64("edge_valid_until_ms").unwrap_or_default();
@@ -759,6 +760,7 @@ async fn reconcile_scanner_watchlist_edges(
     owner_uid: &str,
     now_ms: i64,
 ) -> Result<(), String> {
+    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
     let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
     let mut active=watchlist.find(doc!{"owner_uid":owner_uid,"status":"active"},Some(
         FindOptions::builder().limit(25).build()
@@ -773,8 +775,8 @@ async fn reconcile_scanner_watchlist_edges(
         let validation_id=entry.get_str("validation_id").unwrap_or_default();
         let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
             .find_one(doc!{"_id":validation_id,"status":"qualified","out_of_sample":true,
-                "costs_included":true,"simulated_trade_count":{"$gte":30_i64},
-                "consecutive_passing_checks":{"$gte":3_i64},
+                "costs_included":true,"simulated_trade_count":{"$gte":minimum_trades as i64},
+                "consecutive_passing_checks":{"$gte":minimum_passes as i64},
                 "net_expectancy_after_costs_bps":{"$gt":0.0}},None).await
             .map_err(|error|format!("active edge qualification recheck failed: {error}"))?;
         let latest=state.database.collection::<Document>("market_signal_history")
@@ -973,8 +975,7 @@ async fn refresh_scanner_edge_outcome_validation(
 ) -> Result<Option<Document>, String> {
     const MAX_FORWARD_GAP_MS: i64 = 60_000;
     const MAX_SAMPLES: i64 = 500;
-    const MINIMUM_TRADES: u64 = 30;
-    const MINIMUM_PASSES: u64 = 3;
+    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
     let samples = state.database.collection::<Document>("scanner_edge_trade_outcomes");
     let mut pending = samples.find(doc! {
         "owner_uid":owner_uid, "provider":provider, "instrument_id":instrument_id,
@@ -1032,7 +1033,7 @@ async fn refresh_scanner_edge_outcome_validation(
         "learning_window_minutes":learning_window_minutes,
         "status":"completed","out_of_sample":true,"costs_verified":true
     },Some(FindOptions::builder()
-        .sort(doc!{"decision_ts_ms":1,"_id":1})
+        .sort(doc!{"decision_ts_ms":-1,"_id":-1})
         .limit(MAX_SAMPLES)
         .build())).await.map_err(|error|format!("completed edge outcome lookup failed: {error}"))?;
     let mut net_returns=Vec::<f64>::new();
@@ -1041,7 +1042,9 @@ async fn refresh_scanner_edge_outcome_validation(
     while let Some(sample)=completed.try_next().await.map_err(|error|format!("completed edge outcome cursor failed: {error}"))? {
         let Some(value)=bson_number(&sample,"net_return_after_costs_bps") else { all_costs_verified=false; continue; };
         if !value.is_finite() { all_costs_verified=false; continue; }
-        last_sample_id=sample.get_str("_id").unwrap_or_default().to_owned();
+        if last_sample_id.is_empty() {
+            last_sample_id=sample.get_str("_id").unwrap_or_default().to_owned();
+        }
         net_returns.push(value);
         if sample.get_bool("costs_verified").ok()!=Some(true) { all_costs_verified=false; }
     }
@@ -1054,14 +1057,14 @@ async fn refresh_scanner_edge_outcome_validation(
     let previous_last=previous.as_ref().and_then(|doc|doc.get_str("last_check_sample_id").ok()).unwrap_or_default();
     let previous_passes=previous.as_ref().and_then(|doc|doc.get_i64("consecutive_passing_checks").ok()).unwrap_or(0);
     let has_new_check=!last_sample_id.is_empty() && last_sample_id!=previous_last;
-    let enough_trades=trade_count>=MINIMUM_TRADES;
+    let enough_trades=trade_count>=minimum_trades;
     let positive_expectancy=enough_trades && lower_bound.is_finite() && lower_bound>0.0;
     let consecutive_passes=if has_new_check {
         if positive_expectancy { previous_passes.saturating_add(1).min(10_000) } else { 0 }
     } else { previous_passes };
     let status=if !enough_trades {"collecting"}
         else if !positive_expectancy {"not_qualified"}
-        else if consecutive_passes<MINIMUM_PASSES as i64 {"validating"}
+        else if consecutive_passes<minimum_passes as i64 {"validating"}
         else {"qualified"};
     let now=chrono::Utc::now().timestamp_millis();
     validations.update_one(
@@ -1078,8 +1081,8 @@ async fn refresh_scanner_edge_outcome_validation(
             "consecutive_passing_checks":consecutive_passes,
             "last_check_sample_id":last_sample_id,
             "last_check_advanced":has_new_check,
-            "minimum_simulated_trades":MINIMUM_TRADES as i64,
-            "minimum_consecutive_passes":MINIMUM_PASSES as i64,
+            "minimum_simulated_trades":minimum_trades as i64,
+            "minimum_consecutive_passes":minimum_passes as i64,
             "updated_at_ms":now
         },"$setOnInsert":{"created_at_ms":now}},
         Some(UpdateOptions::builder().upsert(true).build())
@@ -3531,6 +3534,16 @@ mod scanner_live_dispatch_gate_tests {
             .get_document_mut("edge_lifecycle").unwrap()
             .insert("expired_at_ms", 11_000_i64);
         assert!(!scanner_edge_lifecycle_allows(&expired));
+    }
+
+    #[test]
+    fn scanner_watchlist_never_exceeds_five_active_instruments_and_rechecks_queued_edges() {
+        assert_eq!(SCANNER_WATCHLIST_ACTIVE_LIMIT,5);
+        assert_eq!(scanner_watchlist_slot_status("new",false,0),"active");
+        assert_eq!(scanner_watchlist_slot_status("active",true,5),"active");
+        assert_eq!(scanner_watchlist_slot_status("queued",true,4),"active");
+        assert_eq!(scanner_watchlist_slot_status("new",false,5),"queued");
+        assert_eq!(scanner_watchlist_slot_status("removed",false,5),"queued");
     }
 
     #[test]
