@@ -869,6 +869,9 @@ async fn load_scanner_learning_window(
     if !matches!(minutes,15|30|60) {
         return Err("persisted Scanner learning window is outside the supported 15/30/60-minute choices".to_owned());
     }
+    if scanner_edge_learning_window_minutes(candidate)!=Some(minutes) {
+        return Err("persisted Scanner learning window does not match this instrument's engine evidence".to_owned());
+    }
     Ok(Some(minutes))
 }
 
@@ -2795,7 +2798,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             "instrument_id":candidate.get_str("instrument_id").unwrap_or_default(),
                             "native_symbol":candidate.get_str("native_symbol").unwrap_or_default().trim().to_ascii_uppercase(),
                             "scanner_generation":generation,"source":"scanner",
-                            "updated_at_ms":{"$gte":chrono::Utc::now().timestamp_millis().saturating_sub(120_000)}
+                            "updated_at_ms":{"$gte":chrono::Utc::now().timestamp_millis().saturating_sub(120_000),
+                                "$lte":chrono::Utc::now().timestamp_millis()}
                         },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build())).await;
                     let learning_window_record=match learning_window_record {
                         Ok(Some(value))=>value,
