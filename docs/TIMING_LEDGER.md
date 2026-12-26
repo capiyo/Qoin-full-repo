@@ -169,3 +169,12 @@ The following code commits were added directly to `master`:
 - `86d31ab3f8117fd59e3abb23dd584cec3bbb3f18`, `cbb3836ba1f3d7ad12698d0bde4811305e9dc66e`, `0b88e843ddd91b5176efd42f56066256b9608012`, `74ef7145260d157c3575d855a4c2086d6fa485e1`, `539b5cc63d9513e6e702ff2014d1e9927037744b` — position-bound Live instruction contract, broker submission/confirmation states, causal timing outcome persistence, validation tests and deterministic execution identity.
 
 **Status:** source changes committed directly to `master`. No builds, tests, lint, formatting or CI were run, as requested. The engine-to-child outbox still needs a real publisher and consumer; timing contract production, learned calibration updates, central Live instruction dispatch, full broker reconciliation, and production-provider verification remain open.
+
+
+## Final source integration updates — not executed
+
+- `e317c585cdd3a03e9dd2d502d18b6740fafb1c9a`, `5bb9f2c6f38150dff03e12aa9f71f8d355fff0c2`, `856d907d4ba9f28d754a46d0e16a59fa2daf91b7` — Scanner Start uses independent Market Data account selection and optionally retains eligible Live accounts only for account-specific validation/Archive promotion; no Live authorization is granted.
+- `1780cc3f6c0dca06162a22bb7b47edec6a1db438`, `1b6eac22b40e41424acfe3663ef5fc4c9798083f`, `e404f655c249c0eb46cbed86fa8143c845a159f6`, `0a3faa38ddb9707b153634f7da2107903b27b45c` — worker heartbeat reconciles Live session status independently and scanner state exposes the Live session fields.
+- `c60cbc9910c9b481f9cce1e7448d5144800ef250`, `c5c07b83234e130bca88cee8507c8072fa8a92e9`, `7f6ad43bdf8874e051b6724d002566072eaf1e5d`, `1c09e6ac5c937600c3dc3073c28b059fee9c9314`, `c776a8d4655b8d40742136b68cc3b4887b694e27` — API and recovery documentation for scanner, Archive and Live contracts.
+
+No build, test, lint, format or CI command was run. Commits are source changes only; the complete engine event publisher/consumer, causal timing trainer, Live instruction dispatch wiring and provider-confirmed end-to-end execution lifecycle remain open.
