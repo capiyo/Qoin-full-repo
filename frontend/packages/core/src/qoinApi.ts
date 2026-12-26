@@ -2343,7 +2343,7 @@ export async function commandQoinTradingSession(
 export type QoinAutonomousBacktestChild = {
   provider: string; account_id: string; instrument: string;
   status: "queued" | "running" | "completed" | "failed" | "cancelled" | string;
-  http_status?: number; error?: string; duration_ms?: number; result_ref?: string;
+  http_status?: number; error?: string | null; duration_ms?: number; result_ref?: string | null;
 };
 export type QoinAutonomousBacktestJob = {
   job_id: string; status: string; total: number; queued?: number; running?: number;
