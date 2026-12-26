@@ -577,6 +577,36 @@ fn scanner_kill_switch_block_reason(
     else if !owner_enabled { Some("owner kill switch is engaged") }
     else { None }
 }
+fn edge_outcome_qualification_allows(
+    edge: &Document,
+    minimum_simulated_trades: u64,
+    minimum_consecutive_passes: u64,
+) -> bool {
+    let Some(validation) = edge.get_document("outcome_validation").ok() else { return false; };
+    let expectancy = validation.get_f64("net_expectancy_after_costs_bps")
+        .ok().or_else(|| validation.get_i64("net_expectancy_after_costs_bps").ok().map(|value| value as f64));
+    let trades = validation.get_i64("simulated_trade_count").ok()
+        .or_else(|| validation.get_i32("simulated_trade_count").ok().map(i64::from))
+        .and_then(|value| u64::try_from(value).ok());
+    let passes = validation.get_i64("consecutive_passing_checks").ok()
+        .or_else(|| validation.get_i32("consecutive_passing_checks").ok().map(i64::from))
+        .and_then(|value| u64::try_from(value).ok());
+    validation.get_str("status").ok() == Some("qualified")
+        && validation.get_bool("out_of_sample").ok() == Some(true)
+        && validation.get_bool("costs_included").ok() == Some(true)
+        && expectancy.is_some_and(|value| value.is_finite() && value > 0.0)
+        && trades.is_some_and(|value| value >= minimum_simulated_trades)
+        && passes.is_some_and(|value| value >= minimum_consecutive_passes)
+}
+
+fn scanner_edge_outcome_policy() -> (u64, u64) {
+    let minimum_trades = env::var("QOIN_EDGE_MIN_SIMULATED_TRADES")
+        .ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(30).clamp(1, 10_000);
+    let minimum_passes = env::var("QOIN_EDGE_MIN_CONSECUTIVE_PASSES")
+        .ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(3).clamp(1, 100);
+    (minimum_trades, minimum_passes)
+}
+
 fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
     if candidate.get_str("strategy_version").ok() != Some("adaptive-mechanics-v1") {
         return true;
@@ -604,6 +634,10 @@ fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
         && matches!(direction.as_str(), "BUY" | "SELL")
         && direction == signal_direction
         && edge.get_str("lifecycle_status").ok() == Some("DECISION_ELIGIBLE")
+        && {
+            let (minimum_trades, minimum_passes) = scanner_edge_outcome_policy();
+            edge_outcome_qualification_allows(edge, minimum_trades, minimum_passes)
+        }
         && eligible_at_ms > 0
         && edge.get("expired_at_ms").is_none_or(|value| matches!(value, mongodb::bson::Bson::Null))
         && edge.get("invalidated_at_ms").is_none_or(|value| matches!(value, mongodb::bson::Bson::Null))
@@ -2687,6 +2721,34 @@ mod scanner_live_dispatch_gate_tests {
     use super::*;
 
     #[test]
+    fn outcome_qualification_requires_positive_after_costs_oos_expectancy_and_minimum_samples() {
+        let qualified = doc! {
+            "status":"qualified",
+            "out_of_sample":true,
+            "costs_included":true,
+            "net_expectancy_after_costs_bps":0.25_f64,
+            "simulated_trade_count":30_i64,
+            "consecutive_passing_checks":3_i64
+        };
+        assert!(edge_outcome_qualification_allows(&doc!{"outcome_validation":qualified.clone()},30,3));
+        for field in ["out_of_sample", "costs_included"] {
+            let mut invalid=qualified.clone();
+            invalid.insert(field,false);
+            assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":invalid},30,3));
+        }
+        let mut negative=qualified.clone();
+        negative.insert("net_expectancy_after_costs_bps",-0.01_f64);
+        assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":negative},30,3));
+        let mut too_few=qualified.clone();
+        too_few.insert("simulated_trade_count",29_i64);
+        assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":too_few},30,3));
+        let mut too_few_passes=qualified.clone();
+        too_few_passes.insert("consecutive_passing_checks",2_i64);
+        assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":too_few_passes},30,3));
+        assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":{"status":"qualified"}},30,3));
+    }
+
+    #[test]
     fn restarted_worker_can_reclaim_only_an_expired_owner_generation() {
         let now = 1_800_000_000_000_i64;
         let filter = scanner_lease_claim_filter("owner-7", 12, "worker-new", now);
@@ -2770,6 +2832,14 @@ mod scanner_live_dispatch_gate_tests {
                     "direction": "buy",
                     "lifecycle_status": "DECISION_ELIGIBLE",
                     "decision_eligible_at_ms": 10_000_i64,
+                    "outcome_validation": {
+                        "status":"qualified",
+                        "out_of_sample":true,
+                        "costs_included":true,
+                        "net_expectancy_after_costs_bps":0.25_f64,
+                        "simulated_trade_count":30_i64,
+                        "consecutive_passing_checks":3_i64
+                    },
                     "expired_at_ms": mongodb::bson::Bson::Null,
                     "invalidated_at_ms": mongodb::bson::Bson::Null,
                 }
