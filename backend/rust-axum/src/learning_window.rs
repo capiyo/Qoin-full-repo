@@ -20,7 +20,7 @@ pub(crate) fn select_minutes(observations: u64, data_quality: f64, minimum: i64,
     let coverage = count / (count + 120.0);
     let evidence_strength = (quality * coverage).clamp(0.0, 1.0);
     let span = (maximum - minimum) as f64;
-    (maximum as f64 - span * evidence_strength).round() as i64
+    ((maximum as f64 - span * evidence_strength).round() as i64)
         .clamp(minimum, maximum)
 }
 
