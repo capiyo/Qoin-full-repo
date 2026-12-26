@@ -916,7 +916,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
 
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
-      <View pointerEvents={homeHeaderVisible ? "auto" : "none"} style={[styles.homeHeader, { opacity: homeHeaderVisible ? 1 : 0, transform: [{ translateY: homeHeaderVisible ? 0 : -104 }] }]}>
+      <View pointerEvents={homeHeaderVisible ? "auto" : "none"} style={[styles.homeHeader, { top: insets.top, opacity: homeHeaderVisible ? 1 : 0, transform: [{ translateY: homeHeaderVisible ? 0 : -104 }] }]}>
         <View style={styles.topline}>
           <Text style={styles.brand}>Qoin</Text>
           <View style={styles.topActions}>
@@ -1184,8 +1184,8 @@ const styles = StyleSheet.create({
 
   screen: { flex: 1, backgroundColor: "#0B0E11" },
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  mobileQuickActions: { minHeight: 43, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 12, paddingBottom: 7 },
-  mobileQuickAction: { flex: 1, minWidth: 0, minHeight: 31, paddingHorizontal: 2, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 },
+  mobileQuickActions: { height: 32, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 12 },
+  mobileQuickAction: { flex: 1, minWidth: 0, height: 32, paddingHorizontal: 2, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 0, borderRadius: 0 },
   mobileQuickActionActive: { backgroundColor: "transparent", borderWidth: 0 },
   mobileQuickActionText: { color: "#EAECEF", fontSize: 10, fontWeight: "700" },
   mobileQuickActionTextActive: { color: "#F0B90B" },
@@ -1210,8 +1210,8 @@ const styles = StyleSheet.create({
   notificationPayload: { color: "#848E9C", fontSize: 7, lineHeight: 11, marginTop: 7 },
 
   homeHeader: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 20, backgroundColor: "#0B0E11" },
-  content: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 104, paddingBottom: 0 },
-  topline: { height: 48, paddingHorizontal: 17, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
+  content: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 68, paddingBottom: 0 },
+  topline: { height: 36, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#0B0E11" },
   marketStrip: { position: "absolute", top: 60, left: 0, right: 0, zIndex: 11, height: 42, justifyContent: "center", backgroundColor: "transparent" },
   marketStripContent: { paddingHorizontal: 17, alignItems: "center", gap: 8 },
   marketChip: { minHeight: 30, justifyContent: "center", paddingHorizontal: 6, paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: "transparent", borderRadius: 0, backgroundColor: "transparent" },
