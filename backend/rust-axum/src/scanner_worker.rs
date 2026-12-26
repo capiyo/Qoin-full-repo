@@ -613,9 +613,9 @@ async fn write_scanner_watchlist_event(
     reason: &str,
     now_ms: i64,
 ) -> Result<(), String> {
-    if from_status == to_status { return Ok(()); }
+    if from_status == to_status && reason != "qualified_edge_replaced" { return Ok(()); }
     let events=state.database.collection::<Document>("owner_scanner_watchlist_events");
-    let id=format!("{owner_uid}|{instrument_id}|{edge_id}|{generation}|{to_status}");
+    let id=format!("{owner_uid}|{instrument_id}|{edge_id}|{generation}|{to_status}|{now_ms}");
     events.update_one(
         doc!{"_id":&id},
         doc!{"$setOnInsert":{
@@ -663,7 +663,8 @@ async fn upsert_scanner_watchlist_entry(
         .ok_or("watchlist lifecycle document is missing")?;
     let remaining=edge.get_i64("estimated_remaining_validity_windows")
         .or_else(|_|edge.get_i32("estimated_remaining_validity_windows").map(i64::from))
-        .unwrap_or(1).max(1);
+        .unwrap_or_default();
+    if remaining<=0 { return Err("edge has no remaining validity windows".to_owned()); }
     let valid_until_ms=now_ms.saturating_add(
         remaining.saturating_mul(crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS)
     );
@@ -690,7 +691,9 @@ async fn upsert_scanner_watchlist_entry(
         doc!{"$set":document,"$setOnInsert":{"created_at_ms":now_ms}},
         Some(UpdateOptions::builder().upsert(true).build())
     ).await.map_err(|error|format!("Scanner watchlist entry persistence failed: {error}"))?;
-    let reason=if status=="active" {
+    let reason=if !same_edge && previous.is_some() {
+        "qualified_edge_replaced"
+    } else if status=="active" {
         if same_edge && previous_status=="active" {"qualified_edge_rechecked"} else {"qualified_edge_added_to_active_slots"}
     } else {"five_active_slots_full_edge_queued"};
     write_scanner_watchlist_event(
