@@ -275,12 +275,16 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 
 ## Provider-isolated Scanner slots and evidence provenance — continuation (UNTESTED)
 
-- Branch head observed while preparing this handoff: `1062ca3d5884722cb8c6b69e72b43da9cf0b55be`; subsequent concurrent branch updates may have advanced it. This section records the source changes made in this continuation.
+- Branch head at this handoff refresh: `f70b9f82bc1f69f31470f50ee89eceeaffdbb8f2`. This includes the source changes made in this continuation.
 - Watchlist identity is now `owner_uid|provider|instrument_id`, so identical canonical instrument IDs on different brokers cannot overwrite each other's slot or validation linkage. The owner-wide five-active-slot cap remains shared across providers.
 - Transition event IDs and opportunity revocation updates are provider-scoped too. This prevents an edge transition on one broker from revoking a same-ID opportunity belonging to another broker.
 - Persisted edge cost evidence retains per-account snapshots with spread, commission, fill-slippage, source timestamps and exact slippage evidence IDs, in addition to conservative aggregate costs. Source-level assertions cover provider-isolated watchlist identity and cost provenance.
 - Added a completed-outcome MongoDB index matching the owner/provider/instrument/edge/window qualification query and changed the watchlist transition index to include provider.
 - Corrected MongoDB watchlist upserts so immutable `_id` is supplied only through `$setOnInsert`, never included in the update's `$set` document.
+
+- Adaptive Archive opportunity rows now persist their provider and use provider-scoped idempotency. Startup explicitly finds and drops the prior provider-blind unique index, then creates the provider-aware unique index.
+- Startup also revokes legacy provider-blind active/queued watchlist rows and adaptive opportunity rows lacking provider identity. This prevents old records from occupying slots or remaining eligible after the identity migration.
+- The provider-aware index migration is source-only and untested; production MongoDB index migration and legacy data behavior still require a controlled paper/mock verification before deployment.
 - Scanner qualification floors remain at least 30 completed out-of-sample trades and three consecutive distinct passing checks; no threshold was reduced. The five-slot active/queue lifecycle and fresh edge revalidation remain in place.
 
 ### Verification and remaining caution
