@@ -2128,6 +2128,201 @@ export default function App() {
     await getCurrentWindow().close();
   }
 
+  const startLiveFromHeader = async () => {
+    if (!qoinUser) { requireAuthentication("Sign in before starting Live."); return; }
+    setHeaderControlMessage("Checking connected broker accounts…");
+    try {
+      const [preferences, purposeResult, brokerResult] = await Promise.all([
+        getQoinTradingPreferences(),
+        getQoinBrokerAccountPurposeSelections(),
+        getQoinBrokerAccounts(),
+      ]);
+      setHeaderBrokerAccounts(brokerResult.items);
+      setPurposeSelections(current => {
+        const next = { ...current };
+        for (const item of purposeResult.items) next[item.purpose] = item.accounts.map(account => account.broker_id + ":" + account.account_id);
+        return next;
+      });
+      const liveSelection = purposeResult.items.find(item => item.purpose === "live_trading");
+      const healthyAccounts = (liveSelection?.accounts ?? []).filter(selectedAccount =>
+        brokerResult.items.some(account =>
+          account.broker_id === selectedAccount.broker_id
+          && account.account_id === selectedAccount.account_id
+          && account.account_type === "live" && account.status === "active"
+          && account.account_verified === true && account.provider_account_healthy === true
+          && account.trading_enabled === true
+        )
+      );
+      if (!healthyAccounts.length) {
+        setHeaderControlMessage("Connect a broker");
+        return;
+      }
+      if (!preferences.selected_broker_ids.length || !preferences.selected_instruments.length) {
+        setHeaderControlMessage("Choose brokers and instruments in Settings first.");
+        return;
+      }
+      const response = await startQoinTradingSession({
+        selected_broker_ids: preferences.selected_broker_ids,
+        selected_instruments: preferences.selected_instruments,
+        selected_account_ids: healthyAccounts.map(account => account.broker_id + ":" + account.account_id),
+        scanner_instrument_scope: preferences.scanner_instrument_scope,
+      });
+      setLiveSessions([response.session]);
+      setHeaderControlMessage("");
+      void getQoinTradingSessions().then(value => setLiveSessions(value.items || [])).catch(() => undefined);
+    } catch (error) {
+      setHeaderControlMessage(error instanceof Error ? error.message : "Live could not be started.");
+    }
+  };
+
+  const stopLiveFromHeader = async () => {
+    try {
+      await commandQoinTradingSession("stop");
+      setHeaderControlMessage("");
+      void getQoinTradingSessions().then(value => setLiveSessions(value.items || [])).catch(() => undefined);
+    } catch (error) {
+      setHeaderControlMessage(error instanceof Error ? error.message : "Live could not be stopped.");
+    }
+  };
+
+  const clearLiveHoldTimers = () => {
+    if (liveHoldTimerRef.current !== null) window.clearTimeout(liveHoldTimerRef.current);
+    if (liveHoldProgressTimerRef.current !== null) window.clearInterval(liveHoldProgressTimerRef.current);
+    liveHoldTimerRef.current = null;
+    liveHoldProgressTimerRef.current = null;
+    setLiveHoldProgress(0);
+  };
+
+  const handleLivePointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setHeaderControlMessage("");
+    liveHoldTriggeredRef.current = false;
+    liveHoldWasStopRef.current = liveIsActive;
+    if (liveIsActive) return;
+    if (!qoinUser) { requireAuthentication("Sign in before starting Live."); return; }
+    if (liveConnectedAccountCount === 0) {
+      setHeaderControlMessage("Connect a broker");
+      return;
+    }
+    liveHoldStartedAtRef.current = Date.now();
+    liveHoldTimerRef.current = window.setTimeout(() => {
+      liveHoldTriggeredRef.current = true;
+      setLiveHoldProgress(1);
+      void startLiveFromHeader();
+    }, 1_500);
+    liveHoldProgressTimerRef.current = window.setInterval(() => {
+      setLiveHoldProgress(Math.min(1, (Date.now() - liveHoldStartedAtRef.current) / 1_500));
+    }, 24);
+  };
+
+  const handleLivePointerUp = () => {
+    const wasStopTap = liveHoldWasStopRef.current;
+    const didStart = liveHoldTriggeredRef.current;
+    clearLiveHoldTimers();
+    liveHoldWasStopRef.current = false;
+    if (wasStopTap) {
+      void stopLiveFromHeader();
+      return;
+    }
+    if (!didStart && qoinUser && liveConnectedAccountCount > 0) {
+      setHeaderControlMessage("Hold Live for 1.5 seconds to start.");
+    }
+  };
+
+  const cancelLivePointerHold = () => {
+    clearLiveHoldTimers();
+    liveHoldWasStopRef.current = false;
+    liveHoldTriggeredRef.current = false;
+  };
+
+  const toggleScannerFromHeader = async () => {
+    if (!qoinUser) { requireAuthentication("Sign in before starting Scanner."); return; }
+    setHeaderControlMessage("");
+    try {
+      const next = scannerSnapshot?.desired_state === "running"
+        ? await stopQoinScanner()
+        : await startQoinScanner();
+      setScannerSnapshot(next);
+    } catch (error) {
+      setHeaderControlMessage(error instanceof Error ? error.message : "Scanner could not be changed.");
+    }
+  };
+
+  const toggleBacktestFromHeader = async () => {
+    if (!qoinUser) { requireAuthentication("Sign in before starting Backtest."); return; }
+    setHeaderControlMessage("");
+    const activeSession = activeHeaderBacktests[0];
+    if (activeSession) {
+      try {
+        await cancelQoinBacktestSession(activeSession.session_id);
+        setHeaderControlMessage("Backtest stopping…");
+      } catch (error) {
+        setHeaderControlMessage(error instanceof Error ? error.message : "Backtest could not be stopped.");
+      }
+      return;
+    }
+    const item = selected;
+    if (!item) {
+      setHeaderControlMessage("Select an instrument before starting Backtest.");
+      return;
+    }
+    try {
+      const sourceProvider = historicalProviderId(item.provider, item.engineVenue);
+      const [catalogue, brokerResult, purposeResult] = await Promise.all([
+        getQoinHistoricalBacktestProviders(),
+        getQoinBrokerAccounts(),
+        getQoinBrokerAccountPurposeSelections(),
+      ]);
+      const providerInfo = catalogue.providers.find(candidate => candidate.id === sourceProvider);
+      const adapter = resolveHistoricalBacktestAdapter(sourceProvider);
+      const normalizedAssetClass = normalizeHistoricalAssetClass(item.market, sourceProvider);
+      if (!providerInfo?.historical || !adapter || !normalizedAssetClass
+        || !historicalProviderSupportsAssetClass(providerInfo, item.market, item.contractType)) {
+        setHeaderControlMessage("This instrument has no verified historical backtest adapter.");
+        return;
+      }
+      const providerSuffix = "_" + sourceProvider.toUpperCase();
+      const instrument = item.engineSymbol.trim().toUpperCase().endsWith(providerSuffix)
+        ? item.engineSymbol.trim().slice(0, -providerSuffix.length)
+        : item.engineSymbol.trim();
+      let accountId: string | undefined;
+      if (providerInfo.requires_account) {
+        const selection = purposeResult.items.find(candidate => candidate.purpose === "backtest_data");
+        const chosen = selection?.accounts.find(account => account.broker_id === sourceProvider
+          && brokerResult.items.some(linked => linked.broker_id === account.broker_id
+            && linked.account_id === account.account_id && linked.status === "active"
+            && linked.account_verified === true && linked.provider_account_healthy === true));
+        if (!chosen) {
+          setHeaderControlMessage("Connect and select a backtest data account in Settings.");
+          return;
+        }
+        accountId = chosen.account_id;
+      }
+      const endMs = Date.now() - 5 * 60_000;
+      const input: HistoricalBacktestInput = {
+        providerId: sourceProvider,
+        assetClass: normalizedAssetClass,
+        instrument,
+        accountId,
+        fromMs: endMs - 30 * 24 * 60 * 60_000,
+        toMs: endMs,
+        maxEvents: providerInfo.max_events ?? 0,
+        windowMinutes: 5,
+        timeframe: "M1" as HistoricalBacktestTimeframe,
+      };
+      const sessionRequest = adapter.sessionRequest(input);
+      const started = await startQoinBacktestSession(sessionRequest.provider, sessionRequest.request, 60);
+      setHeaderControlMessage("");
+      const result = await getQoinBacktestSessions();
+      setHeaderBacktestSessions(result.items || []);
+      if (!result.items.some(session => session.session_id === started.session_id)) {
+        setHeaderControlMessage("Backtest queued.");
+      }
+    } catch (error) {
+      setHeaderControlMessage(error instanceof Error ? error.message : "Backtest could not be started.");
+    }
+  };
+
   return (
     <div
       className={"qoin-shell " + (selected ? "qoin-mechanics-active" : "") + (isTauriDesktop ? " qoin-tauri-shell" : "")}
