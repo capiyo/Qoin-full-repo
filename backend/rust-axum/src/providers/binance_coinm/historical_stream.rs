@@ -11,19 +11,19 @@ use crate::{models::{AppState, MarketEvent}, state_paced::{BacktestDataMode, DEF
 
 
 #[derive(Debug, Clone)]
-struct BinanceCoinMContractSpec {
-    contract_size_quote: rust_decimal::Decimal,
-    base_asset: String,
-    quote_asset: String,
-    margin_asset: String,
-    tick_size: rust_decimal::Decimal,
-    quantity_step: rust_decimal::Decimal,
-    minimum_quantity: rust_decimal::Decimal,
-    minimum_notional: Option<rust_decimal::Decimal>,
-    funding_interval_ms: i64,
+pub(crate) struct BinanceCoinMContractSpec {
+    pub(crate) contract_size_quote: rust_decimal::Decimal,
+    pub(crate) base_asset: String,
+    pub(crate) quote_asset: String,
+    pub(crate) margin_asset: String,
+    pub(crate) tick_size: rust_decimal::Decimal,
+    pub(crate) quantity_step: rust_decimal::Decimal,
+    pub(crate) minimum_quantity: rust_decimal::Decimal,
+    pub(crate) minimum_notional: Option<rust_decimal::Decimal>,
+    pub(crate) funding_interval_ms: i64,
 }
 
-async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoinMContractSpec, String> {
+pub(crate) async fn fetch_coinm_contract_spec(symbol: &str) -> Result<BinanceCoinMContractSpec, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())
