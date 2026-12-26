@@ -835,14 +835,16 @@ async fn run_provider(
             ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
             persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,reason).await?;
             results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
-            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
+            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,lease_token,
+                checkpoint_index,instrument_index,symbol,symbols.len()).await?;
             continue;
         }
         if let Err(error) = validate_checkpoint_result(&value) {
             ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
             persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&error).await?;
             results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":error}));
-            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
+            persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,lease_token,
+                checkpoint_index,instrument_index,symbol,symbols.len()).await?;
             continue;
         }
         ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
@@ -884,8 +886,8 @@ async fn run_provider(
             || verified.get_str("lease_token").ok() != Some(lease_token) {
             return Err(format!("symbol checkpoint {symbol} conflicts with a prior run"));
         }
-        persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
-            instrument_index,symbol,symbols.len()).await?;
+        persist_symbol_cursor(&state,session_id,owner_uid,lease_token,&symbol_checkpoint_id,lease_token,
+            checkpoint_index,instrument_index,symbol,symbols.len()).await?;
         if symbols.len() == 1 { return Ok(compact); }
         results.push(serde_json::json!({
             "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&compact)
