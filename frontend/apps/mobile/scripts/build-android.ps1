@@ -155,36 +155,36 @@ try {
             if ($LASTEXITCODE -ne 0) { Stop-Build "Expo prebuild failed (exit $LASTEXITCODE)." }
         }
 
-        # Expo SDK 51's generated settings.gradle resolves the React Native Gradle
-        # plugin from the app root, which fails under pnpm's isolated node_modules.
-        # Resolve it relative to react-native/package.json and keep only the
-        # pluginManagement includeBuild (the generated file also adds a duplicate).
+        # Resolve the installed React Native Gradle plugin from this app's Node
+        # resolution context, then canonicalize pnpm's symlink to its real path.
+        # Gradle composite builds must include the actual package build directory.
         $SettingsFile = Join-Path $AndroidDir "settings.gradle"
         if (-not (Test-Path $SettingsFile)) { Stop-Build "Generated Android settings.gradle is missing." }
-        $SettingsText = [System.IO.File]::ReadAllText($SettingsFile)
-        $BrokenInclude = 'includeBuild(new File(["node", "--print", "require.resolve(''@react-native/gradle-plugin/package.json'')"].execute(null, rootDir).text.trim()).getParentFile().toString())'
-        $CorrectInclude = 'includeBuild(new File(["node", "--print", "require.resolve(''@react-native/gradle-plugin/package.json'', { paths: [require.resolve(''react-native/package.json'')] })"].execute(null, rootDir).text.trim()).getParentFile())'
-        if ($SettingsText.Contains($BrokenInclude)) {
-            $SettingsText = $SettingsText.Replace($BrokenInclude, $CorrectInclude)
-        } elseif ($SettingsText -notmatch [regex]::Escape("require.resolve('@react-native/gradle-plugin/package.json', { paths: [require.resolve('react-native/package.json')] })")) {
-            Stop-Build "Cannot locate the React Native Gradle plugin includeBuild statement in settings.gradle."
+        $PluginPackageJson = (& node --print "require.resolve('@react-native/gradle-plugin/package.json')" 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $PluginPackageJson -or -not (Test-Path $PluginPackageJson)) {
+            Stop-Build "Cannot resolve installed @react-native/gradle-plugin/package.json from $MobileDir. pnpm dependencies are incomplete."
         }
+        $PluginBuildDirectory = (Resolve-Path (Split-Path $PluginPackageJson -Parent)).Path.Replace('', '/')
+        $CorrectInclude = "  includeBuild('$PluginBuildDirectory')"
+        $SettingsText = [System.IO.File]::ReadAllText($SettingsFile)
         $SettingsLines = $SettingsText -split "`r?`n"
         $KeptPluginInclude = $false
         $FilteredSettingsLines = foreach ($Line in $SettingsLines) {
             if ($Line -match "includeBuild.*@react-native/gradle-plugin") {
                 if (-not $KeptPluginInclude) {
                     $KeptPluginInclude = $true
-                    $Line
+                    $CorrectInclude
                 }
             } else {
                 $Line
             }
         }
-        if (-not $KeptPluginInclude) { Stop-Build "React Native Gradle plugin includeBuild statement was not found." }
+        if (-not $KeptPluginInclude) {
+            Stop-Build "React Native Gradle plugin includeBuild statement was not found in generated settings.gradle."
+        }
         $SettingsText = $FilteredSettingsLines -join [Environment]::NewLine
         [System.IO.File]::WriteAllText($SettingsFile, $SettingsText, ([System.Text.UTF8Encoding]::new($false)))
-        Write-Host "Patched Expo settings.gradle for pnpm React Native plugin resolution."
+        Write-Host "Patched Expo settings.gradle to include the resolved pnpm React Native Gradle plugin: $PluginBuildDirectory"
 
         $GradleWrapper = Join-Path $AndroidDir "gradlew.bat"
         if (-not (Test-Path $GradleWrapper)) { Stop-Build "Gradle wrapper not found: $GradleWrapper" }
