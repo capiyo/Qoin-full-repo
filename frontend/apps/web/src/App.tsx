@@ -1541,6 +1541,29 @@ export default function App() {
     account.status === "active" && account.account_verified === true && account.provider_account_healthy === true
   ).length;
   const backtestSessionCount = activeHeaderBacktests.length;
+  const backtestDetailSession = (activeHeaderBacktests[0] ?? latestHeaderBacktest) as unknown as Record<string, unknown> | null;
+  const backtestDetailResult = backtestDetailSession?.latest_result && typeof backtestDetailSession.latest_result === "object"
+    ? backtestDetailSession.latest_result as Record<string, unknown> : null;
+  const backtestDetailInstruments = Array.isArray(backtestDetailResult?.instrument_results)
+    ? backtestDetailResult.instrument_results.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    : [];
+  const backtestSelectedSymbols = Array.isArray(backtestDetailSession?.selected_instruments)
+    ? backtestDetailSession.selected_instruments.filter((item): item is string => typeof item === "string") : [];
+  const backtestCheckpointIndex = typeof backtestDetailSession?.checkpoint_index === "number" ? backtestDetailSession.checkpoint_index : 0;
+  const backtestCheckpointCount = typeof backtestDetailSession?.checkpoint_count === "number" ? backtestDetailSession.checkpoint_count : 0;
+  const backtestProgress = backtestCheckpointCount > 0 ? Math.min(100, backtestCheckpointIndex / backtestCheckpointCount * 100) : 0;
+  const backtestPassedCount = backtestDetailInstruments.filter(item => item.status === "evaluated").length;
+  const backtestFailedCount = backtestDetailInstruments.filter(item => item.status === "failed").length;
+  const backtestTestedCount = backtestPassedCount + backtestFailedCount;
+  const backtestCurrentInstrument = typeof backtestDetailSession?.current_instrument === "string"
+    ? backtestDetailSession.current_instrument
+    : String(backtestDetailInstruments.at(-1)?.symbol ?? backtestSelectedSymbols[0] ?? "—");
+  const backtestStartedAt = typeof backtestDetailSession?.started_at_ms === "number" ? backtestDetailSession.started_at_ms : 0;
+  const backtestElapsed = backtestStartedAt > 0 ? Math.max(0, Date.now() - backtestStartedAt) : 0;
+  const formatBacktestTime = (value: unknown) => typeof value === "number" && Number.isFinite(value)
+    ? new Date(value).toLocaleString() : "—";
+  const formatBacktestMetric = (value: unknown, suffix = "") => typeof value === "number" && Number.isFinite(value)
+    ? value.toFixed(2) + suffix : "—";
   useEffect(() => {
     setValidatedOpportunities([]);
     if (!qoinUser) return;
@@ -2494,20 +2517,66 @@ export default function App() {
               <span>Scanner</span><small style={{ fontSize: 10, opacity: .8 }}>{scannerInstrumentCount}</small>
             </button>
             {headerControlMessage ? <span role="status" aria-live="polite" style={{ color: "#f59e0b", fontSize: 10, maxWidth: 190, whiteSpace: "normal" }}>{headerControlMessage}</span> : null}
-            {backtestDetailsOpen ? <div role="dialog" aria-modal="true" aria-label="Simulated Backtest progress" style={{ position: "fixed", zIndex: 3000, top: "12vh", right: 18, width: "min(620px, calc(100vw - 36px))", maxHeight: "76vh", overflowY: "auto", padding: 18, background: "#181A20", border: "1px solid #2B3139", borderRadius: 14, boxShadow: "0 18px 60px rgba(0,0,0,.6)", color: "#EAECEF" }}>
+            {backtestDetailsOpen ? <div role="dialog" aria-modal="true" aria-label="Simulated Backtest progress" style={{ position: "fixed", zIndex: 3000, top: "12vh", right: 18, width: "min(760px, calc(100vw - 36px))", maxHeight: "76vh", overflowY: "auto", padding: 18, background: "#181A20", border: "1px solid #2B3139", borderRadius: 14, boxShadow: "0 18px 60px rgba(0,0,0,.6)", color: "#EAECEF" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                 <strong>SIMULATED · Autonomous Backtest</strong>
                 <button type="button" className="broker-select" onClick={() => setBacktestDetailsOpen(false)}>Close</button>
               </div>
-              {activeHeaderBacktests[0] ? <>
-                <p style={{ fontSize: 12, color: "#9AA4B2" }}>Session {activeHeaderBacktests[0].session_id} · {activeHeaderBacktests[0].status}</p>
-                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, color: "#D1D5DB" }}>{JSON.stringify(activeHeaderBacktests[0], null, 2)}</pre>
-              </> : latestHeaderBacktest ? <>
-                <p style={{ fontSize: 12, color: "#9AA4B2" }}>Latest session · {latestHeaderBacktest.status}</p>
-                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, color: "#D1D5DB" }}>{JSON.stringify(latestHeaderBacktest, null, 2)}</pre>
+              {backtestDetailSession ? <>
+                <p style={{ fontSize: 12, color: "#9AA4B2" }}>Session {String(backtestDetailSession.session_id ?? "—")} · {String(backtestDetailSession.status ?? "unknown")}</p>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8, margin: "12px 0" }}>
+                  <div><small>Current instrument</small><strong style={{ display: "block" }}>{backtestCurrentInstrument}</strong></div>
+                  <div><small>Progress</small><strong style={{ display: "block" }}>{backtestCheckpointIndex}/{backtestCheckpointCount} checkpoints · {backtestProgress.toFixed(0)}%</strong></div>
+                  <div><small>Elapsed</small><strong style={{ display: "block" }}>{Math.floor(backtestElapsed / 60_000)}m {Math.floor(backtestElapsed / 1_000) % 60}s</strong></div>
+                  <div><small>Instruments tested</small><strong style={{ display: "block" }}>{backtestTestedCount}/{backtestSelectedSymbols.length || backtestDetailInstruments.length}</strong></div>
+                  <div><small>Passed</small><strong style={{ display: "block" }}>{backtestPassedCount}</strong></div>
+                  <div><small>Failed</small><strong style={{ display: "block" }}>{backtestFailedCount}</strong></div>
+                </div>
+                <div style={{ height: 5, background: "#2B3139", borderRadius: 5, overflow: "hidden" }}>
+                  <div style={{ height: "100%", width: backtestProgress + "%", background: "#22c55e" }} />
+                </div>
+                {backtestDetailInstruments.length ? <div style={{ display: "grid", gap: 8, marginTop: 14 }}>
+                  {backtestDetailInstruments.map((entry, index) => {
+                    const symbol = String(entry.symbol ?? "Unknown instrument");
+                    const result = entry.result && typeof entry.result === "object" ? entry.result as Record<string, unknown> : {};
+                    const execution = result.execution && typeof result.execution === "object" ? result.execution as Record<string, unknown> : {};
+                    const run = result.run && typeof result.run === "object" ? result.run as Record<string, unknown> : {};
+                    const fills = Array.isArray(execution.fills) ? execution.fills as Array<Record<string, unknown>> : [];
+                    const decisions = Array.isArray(result.decisions) ? result.decisions as Array<Record<string, unknown>> : [];
+                    const latestDecision = decisions.at(-1);
+                    const firstFill = fills[0];
+                    const lastFill = fills.at(-1);
+                    const side = String(latestDecision?.action ?? firstFill?.side ?? "—");
+                    const status = String(entry.status ?? "unknown");
+                    return <details key={symbol + ":" + index} style={{ border: "1px solid #2B3139", borderRadius: 9, padding: 10 }}>
+                      <summary style={{ cursor: "pointer", display: "flex", justifyContent: "space-between", gap: 10 }}>
+                        <strong>{symbol} · {side}</strong><span style={{ color: status === "failed" ? "#ef4444" : "#22c55e" }}>{status.toUpperCase()}</span>
+                      </summary>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 6, marginTop: 9, fontSize: 11 }}>
+                        <span>Data period: {formatBacktestTime(run.from_ms)} – {formatBacktestTime(run.to_ms)}</span>
+                        <span>Entry: {formatBacktestTime(firstFill?.ts_ms ?? firstFill?.timestamp_ms)}</span>
+                        <span>Exit: {formatBacktestTime(lastFill?.ts_ms ?? lastFill?.timestamp_ms)}</span>
+                        <span>Trades: {formatBacktestMetric(execution.trade_count)}</span>
+                        <span>Win rate: {formatBacktestMetric(execution.win_rate, "%")}</span>
+                        <span>Expectancy after costs: {formatBacktestMetric(execution.expectancy_after_costs)}</span>
+                        <span>Probability: {formatBacktestMetric(execution.probability, "%")} · n={formatBacktestMetric(execution.sample_size)}</span>
+                        <span>Max drawdown: {formatBacktestMetric(execution.max_drawdown_pct, "%")}</span>
+                        <span>Net result: {formatBacktestMetric(execution.net_pnl)}</span>
+                        <span>Fees / slippage: {formatBacktestMetric(execution.fees_paid)} / {formatBacktestMetric(execution.slippage_paid)}</span>
+                      </div>
+                      {entry.reason ? <p role="status" style={{ color: "#ef4444", fontSize: 11 }}>Reason: {String(entry.reason)}</p> : null}
+                      <div style={{ marginTop: 8, fontSize: 11 }}>
+                        <strong>SIMULATED trade list ({fills.length} retained fills)</strong>
+                        {fills.length ? <ol>{fills.map((fill, fillIndex) => <li key={String(fill.fill_id ?? fill.execution_id ?? fillIndex)}>
+                          {formatBacktestTime(fill.ts_ms ?? fill.timestamp_ms)} · {String(fill.side ?? fill.action ?? "fill")} · {String(fill.quantity ?? "—")} @ {String(fill.price ?? "—")}
+                        </li>)}</ol> : <p>No simulated fills retained for this instrument.</p>}
+                      </div>
+                    </details>;
+                  })}
+                </div> : <p style={{ fontSize: 12, color: "#9AA4B2" }}>Waiting for the first instrument checkpoint. Selected universe: {backtestSelectedSymbols.join(", ") || "not reported"}.</p>}
               </> : <p>No Backtest session is available.</p>}
-              <p style={{ fontSize: 11, color: "#9AA4B2" }}>Read-only: opening details never stops or changes the running session.</p>
-            </div> : null}
+              <p style={{ fontSize: 11, color: "#9AA4B2" }}>Read-only: opening details never stops or changes the running session. Every result shown is simulated.</p>
+            </div> : null}}
           </div>
           <label className="qoin-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
           <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="qoin-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="qoin-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
