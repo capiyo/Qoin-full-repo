@@ -2696,6 +2696,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     let Some((edge_id,generation,_))=scanner_edge_identity(&candidate) else { continue; };
                     let Some(learning_window_minutes)=scanner_edge_learning_window_minutes(&candidate) else { continue; };
                     let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
+                    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
                     let validation=match validations.find_one(doc!{
                         "owner_uid":&owner_uid,
                         "provider":{"$in":selected_broker_ids.clone()},
@@ -2706,8 +2707,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "status":"qualified",
                         "out_of_sample":true,
                         "costs_included":true,
-                        "simulated_trade_count":{"$gte":30_i64},
-                        "consecutive_passing_checks":{"$gte":3_i64},
+                        "simulated_trade_count":{"$gte":minimum_trades as i64},
+                        "consecutive_passing_checks":{"$gte":minimum_passes as i64},
                         "net_expectancy_after_costs_bps":{"$gt":0.0}
                     },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build())).await {
                         Ok(value)=>value,
