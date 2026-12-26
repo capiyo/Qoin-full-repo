@@ -20,7 +20,7 @@ import { clearQoinPrivateCache } from "@qoin/cache";
 import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type HistoricalBacktestTimeframe, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, startQoinAutonomousBacktest, getQoinAutonomousBacktest, cancelQoinAutonomousBacktest, listQoinAutonomousBacktests, type QoinAutonomousBacktestChild, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
+import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, startQoinAutonomousBacktest, getQoinAutonomousBacktest, cancelQoinAutonomousBacktest, listQoinAutonomousBacktests, type QoinAutonomousBacktestChild, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -1257,7 +1257,7 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const instrumentSearch = "";
   const [profileOpen, setProfileOpen] = useState(false);
-  const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | "settings" | null>(null);
+  const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | "settings" | "scanner" | null>(null);
   const [paymentInitialMode, setPaymentInitialMode] = useState<"deposit" | "withdraw">("deposit");
   const [authError, setAuthError] = useState("");
   useEffect(() => {
@@ -1272,7 +1272,7 @@ export default function App() {
   const [authCode, setAuthCode] = useState("");
   const [authCodeSent, setAuthCodeSent] = useState(false);
   const pendingAlgorithmRef = useRef<{ symbol: string; algorithmId: string } | null>(null);
-  const pendingAccountPageRef = useRef<"profile" | "notifications" | "payments" | "settings" | null>(null);
+  const pendingAccountPageRef = useRef<"profile" | "notifications" | "payments" | "settings" | "scanner" | null>(null);
   const pendingPaymentModeRef = useRef<"deposit" | "withdraw">("deposit");
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selected, setSelected] = useState<Instrument | null>(null);
@@ -1382,6 +1382,8 @@ export default function App() {
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"]; updatedAtMs?: number }>>({});
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
+  const [scannerActionBusy, setScannerActionBusy] = useState(false);
+  const [scannerActionError, setScannerActionError] = useState("");
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
   const [streamStatus, setStreamStatus] = useState("disconnected");
@@ -1528,8 +1530,8 @@ export default function App() {
 
   function cancelAuthenticationPrompt() { if (authBusy) return; setAuthPromptOpen(false); pendingAlgorithmRef.current = null; pendingAccountPageRef.current = null; pendingPaymentModeRef.current = "deposit"; }
   function requireAuthentication(reason = "Sign in to access this private Qoin feature.") { setAccountOpen(false); setAuthError(""); setAuthPromptReason(reason); setAuthPromptOpen(true); }
-  function openAccountPage(page: "profile" | "notifications" | "payments" | "settings", paymentMode: "deposit" | "withdraw" = "deposit") {
-    if (!qoinUser && page !== "profile") { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "payments" ? "Sign in to manage your Qoin wallet." : page === "settings" ? "Sign in to manage your trading settings." : "Sign in to view private research notifications."); return; }
+  function openAccountPage(page: "profile" | "notifications" | "payments" | "settings" | "scanner", paymentMode: "deposit" | "withdraw" = "deposit") {
+    if (!qoinUser && page !== "profile") { pendingAccountPageRef.current = page; pendingPaymentModeRef.current = paymentMode; requireAuthentication(page === "payments" ? "Sign in to manage your Qoin wallet." : page === "settings" ? "Sign in to manage your trading settings." : page === "scanner" ? "Sign in to monitor and control your scanner." : "Sign in to view private research notifications."); return; }
     if (page === "payments") setPaymentInitialMode(paymentMode);
     setAccountPage(page); setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
     if (page === "settings") {
@@ -2160,7 +2162,7 @@ export default function App() {
             <button type="button" className="header-quick-action mobile-brokers-trigger" aria-expanded={mobileBrokerListOpen} onClick={() => setMobileBrokerListOpen(value => !value)}>brokers</button>
             <button type="button" className="header-quick-action" onClick={() => void startAutonomousBacktest()} disabled={autonomousBacktestBusy}>{autonomousBacktestBusy?"starting…":"backtest"}</button>
             <button type="button" className="header-quick-action" onClick={() => openAccountPage("settings")}>live</button>
-            <button type="button" className="header-quick-action" onClick={() => openAccountPage("settings")}>scanner</button>
+            <button type="button" className="header-quick-action" onClick={() => openAccountPage("scanner")}>scanner</button>
           </nav>
           {autonomousBacktestJobId ? <section className="qoin-autonomous-backtest-status" aria-live="polite" style={{position:"absolute",zIndex:1300,top:"calc(100% + 8px)",right:12,width:"min(460px,94vw)",maxHeight:"min(70vh,620px)",overflowY:"auto",padding:14,background:"#181A20",border:"1px solid #2B3139",borderRadius:12,boxShadow:"0 12px 36px rgba(0,0,0,.45)"}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}><strong>autonomous backtest</strong><span>{String(autonomousBacktestJob?.status||"loading")}</span></div>
@@ -2370,6 +2372,32 @@ export default function App() {
                 setTradingPreferencesStatus("Live account selection and trading settings saved.");
               }catch(error){setTradingPreferencesStatus(error instanceof Error?error.message:"Could not save trading settings.");}
               finally{setTradingPreferencesSaving(false);}})();}}>{tradingPreferencesSaving?"Saving…":"Save trading settings"}</button></div><p className="account-page-status">{tradingPreferencesStatus}</p></section>
+        </main> : accountPage === "scanner" ? <main className="qoin-account-page qoin-scanner-page">
+          <div className="account-page-heading"><div><p className="eyebrow">MARKET DISCOVERY</p><h1>Scanner</h1><p>Monitor your server-side scanner, its worker lease and validated market opportunities.</p></div><div className="account-page-actions"><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button><button className="secondary-button" onClick={() => openAccountPage("settings")}>Scanner settings</button></div></div>
+          <section className="account-page-card">
+            <div className="coverage-heading"><div><h2>Scanner control</h2><p>Scanning discovers and validates opportunities. It does not authorize or submit live orders.</p></div><span className="coverage-status">{scannerSnapshot?.status?.replaceAll("_"," ") || "not loaded"}</span></div>
+            <div className="live-state-grid">
+              <div><span>Desired state</span><strong>{scannerSnapshot?.desired_state || "—"}</strong></div>
+              <div><span>Worker</span><strong>{scannerSnapshot?.scanner_worker || scannerSnapshot?.worker_instance || "—"}</strong></div>
+              <div><span>Active opportunities</span><strong>{scannerSnapshot?.active_opportunities ?? 0}</strong></div>
+              <div><span>Instruments observed</span><strong>{scannerSnapshot?.instruments_observed ?? "—"}</strong></div>
+              <div><span>Fresh market checks</span><strong>{scannerSnapshot?.fresh_market_checks ?? "—"}</strong></div>
+              <div><span>Worker lease</span><strong>{scannerSnapshot?.lease_expired ? "expired" : scannerSnapshot?.lease_expires_at_ms ? new Date(scannerSnapshot.lease_expires_at_ms).toLocaleTimeString() : "—"}</strong></div>
+              <div><span>Last cycle</span><strong>{scannerSnapshot?.last_cycle_at_ms ? new Date(scannerSnapshot.last_cycle_at_ms).toLocaleString() : "—"}</strong></div>
+              <div><span>Execution</span><strong>{scannerSnapshot?.execution_enabled ? "enabled by server" : "disabled"}</strong></div>
+            </div>
+            {scannerSnapshot?.message ? <p className="account-page-status">{scannerSnapshot.message}</p> : null}
+            <div className="account-page-actions">
+              <button className="primary-button" disabled={!qoinUser || scannerActionBusy || scannerSnapshot?.desired_state === "running"} onClick={() => {setScannerActionBusy(true);setScannerActionError("");void startQoinScanner().then(setScannerSnapshot).catch(error=>setScannerActionError(error instanceof Error?error.message:"Scanner start request failed.")).finally(()=>setScannerActionBusy(false));}}>{scannerActionBusy ? "Working…" : "Start scanner"}</button>
+              <button className="secondary-button" disabled={!qoinUser || scannerActionBusy || scannerSnapshot?.desired_state !== "running"} onClick={() => {setScannerActionBusy(true);setScannerActionError("");void stopQoinScanner().then(setScannerSnapshot).catch(error=>setScannerActionError(error instanceof Error?error.message:"Scanner stop request failed.")).finally(()=>setScannerActionBusy(false));}}>Stop scanner</button>
+            </div>
+            {scannerActionError ? <p className="account-page-status" role="alert">{scannerActionError}</p> : null}
+            <p className="disclaimer">Start requires saved scanner settings, selected instruments, phase durations and the dedicated live-trading account selection. Scanner output is not an order instruction. Live execution remains governed by separate server-side authorization and risk controls.</p>
+          </section>
+          <section className="account-page-card">
+            <div className="coverage-heading"><div><h2>Validated opportunities</h2><p>Owner-scoped, fresh opportunities that passed validation, cost and risk gates.</p></div><span className="coverage-status">{validatedOpportunities.length} available</span></div>
+            {validatedOpportunities.length ? <div className="account-notification-list">{validatedOpportunities.map(item=><article className="account-notification-item" key={item.venue_id+":"+item.native_symbol+":"+item.signal_ts_ms}><div className="account-notification-meta"><span>{item.market_class || "MARKET"} · {item.venue_id}</span><time>{new Date(item.validated_at_ms).toLocaleString()}</time></div><h3>{item.native_symbol} · {item.decision}</h3><p>Net edge {item.net_edge_bps.toFixed(2)} bps · gross {item.gross_edge_bps.toFixed(2)} bps · spread {item.spread_cost_bps.toFixed(2)} bps · commission {item.commission_cost_bps.toFixed(2)} bps · slippage {item.slippage_cost_bps.toFixed(2)} bps</p><small>Execution authorized: no · expires {new Date(item.expires_at_ms).toLocaleString()}</small></article>)}</div> : <div className="empty-state"><strong>No validated opportunities currently available.</strong><p>Only current, risk-approved opportunities appear here. This is not evidence that the whole market has been covered.</p></div>}
+          </section>
         </main> : accountPage === "notifications" ? <main className="qoin-account-page">
         <div className="account-page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>Notifications</h1><p>Research updates and important system events.</p></div><div className="account-page-actions"><button className="secondary-button" onClick={() => setAccountPage(null)}>Back to research</button><button className="primary-button" onClick={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}>Mark all read</button></div></div>
         <section className="account-page-card">
