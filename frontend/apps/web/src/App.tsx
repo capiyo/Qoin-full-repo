@@ -2331,18 +2331,34 @@ export default function App() {
       const instrument = item.engineSymbol.trim().toUpperCase().endsWith(providerSuffix)
         ? item.engineSymbol.trim().slice(0, -providerSuffix.length)
         : item.engineSymbol.trim();
+      // Autonomous Backtest requires a connected, verified broker even when
+      // the provider's historical endpoint is public. Account-backed providers
+      // additionally require the explicit backtest_data purpose selection.
+      const healthyProviderAccounts = brokerResult.items.filter(linked =>
+        linked.broker_id === sourceProvider && linked.status === "active"
+        && linked.account_verified === true && linked.provider_account_healthy === true
+      );
+      if (healthyProviderAccounts.length === 0) {
+        setHeaderControlMessage("Connect a broker");
+        return;
+      }
       let accountId: string | undefined;
       if (providerInfo.requires_account) {
         const selection = purposeResult.items.find(candidate => candidate.purpose === "backtest_data");
         const chosen = selection?.accounts.find(account => account.broker_id === sourceProvider
-          && brokerResult.items.some(linked => linked.broker_id === account.broker_id
-            && linked.account_id === account.account_id && linked.status === "active"
-            && linked.account_verified === true && linked.provider_account_healthy === true));
+          && healthyProviderAccounts.some(linked => linked.account_id === account.account_id));
         if (!chosen) {
           setHeaderControlMessage("Connect and select a backtest data account in Settings.");
           return;
         }
         accountId = chosen.account_id;
+      } else {
+        accountId = healthyProviderAccounts[0].account_id;
+      }
+      const brokerCatalogue = await getQoinBrokerAccountInstruments(sourceProvider, accountId);
+      if (!Array.isArray(brokerCatalogue.instruments) || brokerCatalogue.instruments.length === 0) {
+        setHeaderControlMessage("The connected broker returned no instruments for autonomous Backtest.");
+        return;
       }
       const endMs = Date.now() - 5 * 60_000;
       const input: HistoricalBacktestInput = {
@@ -2360,18 +2376,10 @@ export default function App() {
       // Run a bounded same-provider, same-asset-class universe as one autonomous
       // session. The backend serializes these symbols so every replay window has
       // an independent causal learner and no concurrent provider fan-out.
-      const providerUniverse = instruments.filter(candidate =>
-        !candidate.archived
-        && historicalProviderId(candidate.provider, candidate.engineVenue) === sourceProvider
-        && normalizeHistoricalAssetClass(candidate.market, sourceProvider) === normalizedAssetClass
-        && historicalProviderSupportsAssetClass(providerInfo, candidate.market, candidate.contractType)
-      );
-      const symbols = buildBacktestSymbolUniverse(instrument, providerUniverse.map(candidate => {
-        const raw = candidate.engineSymbol.trim();
-        return raw.toUpperCase().endsWith(providerSuffix)
-          ? raw.slice(0, -providerSuffix.length)
-          : raw;
-      }));
+      // Use the broker's owner-scoped native instrument catalogue as the
+      // source universe. The selected symbol remains first; provider replay
+      // then validates historical availability symbol by symbol.
+      const symbols = buildBacktestSymbolUniverse(instrument, brokerCatalogue.instruments);
       const multiSymbolRequest = { ...sessionRequest.request, symbols };
       delete (multiSymbolRequest as Record<string, unknown>).symbol;
       delete (multiSymbolRequest as Record<string, unknown>).instrument;
