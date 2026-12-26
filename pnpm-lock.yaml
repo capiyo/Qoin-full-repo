@@ -48,15 +48,15 @@ importers:
       '@qoin/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@react-native/assets-registry':
-        specifier: 0.74.87
-        version: 0.74.87
       '@react-native-async-storage/async-storage':
         specifier: 1.23.1
         version: 1.23.1(react-native@0.74.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(@types/react@18.2.79)(react@18.2.0))
       '@react-native-community/netinfo':
         specifier: 11.3.1
         version: 11.3.1(react-native@0.74.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(@types/react@18.2.79)(react@18.2.0))
+      '@react-native/assets-registry':
+        specifier: 0.74.87
+        version: 0.74.87
       '@react-navigation/native':
         specifier: ^6.1.18
         version: 6.1.18(react-native@0.74.5(@babel/core@7.29.20)(@babel/preset-env@7.29.20(@babel/core@7.29.20))(@types/react@18.2.79)(react@18.2.0))(react@18.2.0)
