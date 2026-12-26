@@ -1444,10 +1444,17 @@ async fn run_session(
         // Each period is a disjoint out-of-sample slice and starts a fresh replay
         // learner. Its own prior events alone determine its adaptive warm-up;
         // no observation, outcome, or learner weight from a later period leaks in.
+        // Provider adapters treat their to_ms bound as inclusive. Keep the
+        // persisted period half-open and subtract one millisecond at the API edge
+        // so an event exactly on the next period boundary is never counted twice.
+        let Some(provider_to_ms) = period_to_ms.checked_sub(1) else {
+            tracing::error!(session_id=%session_id, checkpoint, "evaluation period end cannot be represented as an inclusive provider bound");
+            return;
+        };
         let mut checkpoint_request = request.clone();
         if let Some(object) = checkpoint_request.as_object_mut() {
             object.insert("from_ms".into(), serde_json::json!(period_from_ms));
-            object.insert("to_ms".into(), serde_json::json!(period_to_ms));
+            object.insert("to_ms".into(), serde_json::json!(provider_to_ms));
             object.insert("evaluation_period_index".into(), serde_json::json!(checkpoint));
             object.insert("evaluation_period_count".into(), serde_json::json!(checkpoint_count));
             object.insert("evaluation_period_from_ms".into(), serde_json::json!(period_from_ms));
@@ -2194,6 +2201,10 @@ mod checkpoint_result_tests {
         assert_eq!(periods[0].1, periods[1].0);
         assert_eq!(periods[1].1, periods[2].0);
         assert_eq!(periods[2].1, 10_000);
+        // Provider to_ms is inclusive, so adjacent calls stop one millisecond
+        // before the next period's inclusive from_ms boundary.
+        assert!(periods[0].1 - 1 < periods[1].0);
+        assert!(periods[1].1 - 1 < periods[2].0);
         assert!(evaluation_period_bounds(1_000, 10_000, 0, 2).is_none());
         assert_eq!(ensure_multiple_evaluation_periods(&[60_000]), vec![20_000; 3]);
         assert_eq!(ensure_multiple_evaluation_periods(&[30_000, 30_000]), vec![20_000; 3]);
