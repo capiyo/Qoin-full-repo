@@ -643,8 +643,9 @@ async fn scanner_kill_switch_is_clear(state: &AppState, owner_uid: &str) -> Resu
 }
 
 // The owner-scoped dispatcher receives the lease, account and decision context
-// explicitly so no hidden global execution state can be substituted.
-#[allow(clippy::too_many_arguments)]
+// explicitly so no hidden global execution state can be substituted. It is retained
+// for the separate Live worker; Scanner itself never calls it.
+#[allow(dead_code, clippy::too_many_arguments)]
 async fn dispatch_state_paced_decisions_for_owner(
     state: &AppState,
     controls: &Collection<Document>,
