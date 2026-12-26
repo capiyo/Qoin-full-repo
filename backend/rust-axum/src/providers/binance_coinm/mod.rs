@@ -1,6 +1,7 @@
 //! Binance COIN-M historical provider.
 pub mod config;
 pub mod historical_stream;
+pub mod broker_adapter;
 
 /// Features backed by the adapter's aggregate trades, funding and open-interest history.
 pub fn adaptive_feature_keys() -> &'static [&'static str] {
