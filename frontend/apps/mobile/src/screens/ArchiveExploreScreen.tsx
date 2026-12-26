@@ -50,7 +50,7 @@ const MOBILE_DEMO_ARCHIVE: Instrument[] = [
 type MarketCardComment = { id: string; author: string; body: string; createdAt: number };
 type MarketCardSocial = { liked: boolean; likes: number; comments: MarketCardComment[] };
 
-type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onWalletRequested?: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
+type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onWalletRequested?: () => void; onSettingsRequested?: () => void; onPositionsRequested?: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
 
 function Text(props: TextProps) {
   const flattened = StyleSheet.flatten(props.style);
@@ -351,7 +351,7 @@ function DemoMechanicsChatLibrary() {
   </View>;
 }
 
-export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested, onHeaderVisibilityChange, onNavigateTab }: Props) {
+export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested, onSettingsRequested, onPositionsRequested, onHeaderVisibilityChange, onNavigateTab }: Props) {
   const insets = useSafeAreaInsets();
   const lastScrollYRef = useRef(0);
   const chromeIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1092,7 +1092,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
           <View style={styles.accountIdentity}><View style={styles.accountAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "Guest")}</Text><Text style={styles.accountEmail}>{qoinUser?.email || (qoinUser ? "Signed in" : "Browse Qoin without an account")}</Text></View></View>
           {qoinUser ? <>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); setProfileOpen(true); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
+            {onPositionsRequested ? <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); onPositionsRequested(); }}><Text style={styles.accountActionText}>Positions</Text></Pressable> : null}
             {onWalletRequested ? <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); onWalletRequested(); }}><Text style={styles.accountActionText}>Wallet · M-Pesa</Text></Pressable> : null}
+            {onSettingsRequested ? <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); onSettingsRequested(); }}><Text style={styles.accountActionText}>Broker & trading settings</Text></Pressable> : null}
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); setNotificationsOpen(true); }}><Text style={styles.accountActionText}>Notifications {unreadNotifications ? "· " + unreadNotifications + " unread" : ""}</Text></Pressable>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); void signOutQoinUser().catch((error) => Alert.alert("Sign out failed", error instanceof Error ? error.message : "Try again.")); }}><Text style={styles.accountActionText}>Sign out</Text></Pressable>
           </> : <>
