@@ -307,3 +307,8 @@ Dedicated scanner start/stop endpoints are wired. A 500ms long-press opens scann
 - Positions now query only exact broker accounts explicitly assigned to the `portfolio_reporting` purpose; linked accounts are not silently aggregated into the portfolio view. If no purpose selection exists, the screen reports no selected accounts rather than reading all active accounts. Commit `cdb49ba4`.
 - Mark-all-read now waits for the owner-scoped backend mutation to succeed before changing local notification state and displays a failure alert instead of silently claiming success. Commit `7d1e9b01`.
 - Extended profile/avatar editing still has no established core API contract; the UI remains limited to authenticated identity and account controls. No synthetic profile details are supplied.
+
+### Broker modal and positions implementation note (UNTESTED)
+
+- The broker quick modal now renders only the backend broker catalogue; the hardcoded provider fallback list was removed. Catalogue loading/empty/error states are explicit, and a direct action opens Settings for credential entry, linked-account discovery and purpose-specific account selection. Static regression coverage added. Commit `868417b5`, test `0a25894d`, account settings route link `ef3d0d79`.
+- Positions are now restricted to exact accounts selected for `portfolio_reporting`, not every active linked account. Commit `cdb49ba4`.
