@@ -13,6 +13,8 @@ const CHILD_CONCURRENCY: usize = 3;
 const LEASE_MS: i64 = 90_000;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
+fn should_retry_provider_status(status:u16,attempt:i64)->bool{attempt<3 && matches!(status,408|425|429|500..=599)}
+
 #[derive(Deserialize)]
 pub(crate) struct StartAutonomousBacktest {
     from_ms: i64,
@@ -160,7 +162,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 let response=crate::providers::dispatch_backtest_provider(task_state.clone(),worker_headers(&task_state,&task_owner),&provider,replay_request).await;
                 let http_status=response.status();let bytes=to_bytes(response.into_body(),MAX_RESPONSE_BYTES).await.unwrap_or_default();let payload:serde_json::Value=serde_json::from_slice(&bytes).unwrap_or_else(|_|serde_json::json!({"error":"provider returned invalid JSON"}));
                 heartbeat.abort();
-                let success=http_status.is_success();let retryable=matches!(http_status.as_u16(),408|425|429|500..=599);let retry= !success && retryable && attempt<3;let now=chrono::Utc::now().timestamp_millis();let status=if success{"completed"}else if retry{"queued"}else{"failed"};
+                let success=http_status.is_success();let retry=!success&&should_retry_provider_status(http_status.as_u16(),attempt);let now=chrono::Utc::now().timestamp_millis();let status=if success{"completed"}else if retry{"queued"}else{"failed"};
                 let children:Collection<Document>=task_state.database.collection("autonomous_backtest_children");
                 let mut fields=doc!{"status":status,"updated_at_ms":now,"http_status":http_status.as_u16() as i64,"result":if success{mongodb::bson::to_bson(&payload).unwrap_or(Bson::Null)}else{Bson::Null},"error":if success{Bson::Null}else{Bson::String(payload.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned())},"lease_expires_at_ms":0_i64,"lease_owner":Bson::Null};
                 if retry{fields.insert("next_attempt_at_ms",now+((1_i64<<attempt.min(5))*1_000));}else{fields.insert("finished_at_ms",now);}
@@ -252,6 +254,18 @@ mod tests {
         let marker = doc!{"live_orders_submitted":false,"real_account_mutations":false};
         assert_eq!(marker.get_bool("live_orders_submitted"), Ok(false));
         assert_eq!(marker.get_bool("real_account_mutations"), Ok(false));
+    }
+    #[test]
+    fn provider_transient_retries_are_bounded_and_permanent_errors_fail_fast(){
+        assert!(should_retry_provider_status(429,1));assert!(should_retry_provider_status(503,2));
+        assert!(!should_retry_provider_status(503,3));assert!(!should_retry_provider_status(401,1));
+        assert!(!should_retry_provider_status(400,1));
+    }
+    #[test]
+    fn configured_historical_provider_registry_covers_the_market_backtest_adapters(){
+        for provider in ["alpaca","exness","binance_usdm","binance_spot","binance_coinm"]{
+            assert!(crate::providers::descriptor(provider).is_some_and(|descriptor|descriptor.historical),"{provider} must advertise historical support");
+        }
     }
     #[test]
     fn unsupported_provider_is_not_dispatched() {
