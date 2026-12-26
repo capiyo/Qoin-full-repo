@@ -37,10 +37,11 @@ try {
     $NpmCache = "D:\NpmCache"
     $ExpoHome = "D:\ExpoHome"
     $CacheHome = "D:\QoinCache"
+    $VirtualStoreDir = "D:\QoinDeps"
     $SdkRoot = Join-Path "D:\AxonBuild" "android-sdk"
     $BuildDirectories = @(
         $OutputDir, $GradleHome, $AndroidUserHome, $TempHome, $PnpmStore,
-        $PnpmHome, $CorepackHome, $NpmCache, $ExpoHome, $CacheHome, $SdkRoot
+        $PnpmHome, $CorepackHome, $NpmCache, $ExpoHome, $CacheHome, $VirtualStoreDir, $SdkRoot
     )
     foreach ($Directory in $BuildDirectories) {
         New-Item -ItemType Directory -Force -Path $Directory | Out-Null
@@ -70,6 +71,7 @@ try {
         COREPACK_HOME = $CorepackHome
         npm_config_cache = $NpmCache
         npm_config_tmp = $TempHome
+        npm_config_virtual_store_dir = $VirtualStoreDir
         EXPO_HOME = $ExpoHome
         XDG_CACHE_HOME = $CacheHome
     }
@@ -118,28 +120,9 @@ try {
     if (-not (Test-Path $SdkRoot)) { Stop-Build "Android SDK not found on D: at $SdkRoot." }
     Write-Host "Android SDK: $SdkRoot"
 
-    # Expo does not load .env.example automatically. Prefer the user's local .env,
-    # then fall back to the repository's public Firebase client configuration.
-    $MobileEnvFile = Join-Path $MobileDir ".env"
-    if (-not (Test-Path $MobileEnvFile)) { $MobileEnvFile = Join-Path $MobileDir ".env.example" }
-    if (Test-Path $MobileEnvFile) {
-        foreach ($EnvLine in [System.IO.File]::ReadAllLines($MobileEnvFile)) {
-            $TrimmedEnvLine = $EnvLine.Trim()
-            if (-not $TrimmedEnvLine -or $TrimmedEnvLine.StartsWith("#")) { continue }
-            if ($TrimmedEnvLine.StartsWith("export ")) { $TrimmedEnvLine = $TrimmedEnvLine.Substring(7).Trim() }
-            $Separator = $TrimmedEnvLine.IndexOf("=")
-            if ($Separator -le 0) { continue }
-            $EnvName = $TrimmedEnvLine.Substring(0, $Separator).Trim()
-            $EnvValue = $TrimmedEnvLine.Substring($Separator + 1).Trim()
-            if ($EnvValue.Length -ge 2 -and (($EnvValue.StartsWith('"') -and $EnvValue.EndsWith('"')) -or ($EnvValue.StartsWith("'") -and $EnvValue.EndsWith("'")))) {
-                $EnvValue = $EnvValue.Substring(1, $EnvValue.Length - 2)
-            }
-            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($EnvName, "Process"))) {
-                [Environment]::SetEnvironmentVariable($EnvName, $EnvValue, "Process")
-            }
-        }
-        Write-Host "Loaded Expo public configuration from: $MobileEnvFile"
-    }
+    # Build configuration comes only from the process environment.
+    # Do not load mode-specific .env or .env.example files.
+    Write-Host "Using explicitly supplied process environment; no .env files are loaded."
 
     $FirebaseVars = @("EXPO_PUBLIC_FIREBASE_API_KEY","EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN","EXPO_PUBLIC_FIREBASE_PROJECT_ID","EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET","EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID","EXPO_PUBLIC_FIREBASE_APP_ID")
     $MissingFirebase = @($FirebaseVars | Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
@@ -173,6 +156,16 @@ try {
             Stop-Build "babel-preset-expo is not resolvable from the mobile app after pnpm install."
         }
         Write-Host "Verified Babel preset: $BabelPresetPath" -ForegroundColor DarkGray
+
+        $MetroConfigPath = Join-Path $MobileDir "metro.config.js"
+        if (-not (Test-Path $MetroConfigPath)) {
+            Stop-Build "Metro configuration is missing: $MetroConfigPath"
+        }
+        $MetroCheck = (& node --print "const c=require('./metro.config.js'); JSON.stringify({symlinks:c.resolver.unstable_enableSymlinks,virtualStore:c.watchFolders.includes(process.env.npm_config_virtual_store_dir),runtime:c.resolver.extraNodeModules['@babel/runtime']})" 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $MetroCheck) {
+            Stop-Build "Metro pnpm resolver configuration could not be loaded: $MetroCheck"
+        }
+        Write-Host "Verified Metro pnpm resolver: $MetroCheck" -ForegroundColor DarkGray
 
         Write-Host "--- Synchronize canonical Qoin icon assets ---" -ForegroundColor Cyan
         & pnpm qoin:assets
