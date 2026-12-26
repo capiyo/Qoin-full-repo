@@ -7606,7 +7606,13 @@ pub(crate) async fn stream_connection(mut socket: WebSocket, state: AppState, mu
             update = updates.recv() => match update {
                 Ok(value) => {
                     let symbol=value.get("symbol").and_then(|v|v.as_str()).unwrap_or_default().to_ascii_uppercase();
-                    if !symbols.is_empty() && !symbols.contains(&symbol) {continue;}
+                    let archive_update=value.get("type").and_then(|v|v.as_str())
+                        .is_some_and(|kind|kind.starts_with("archive."));
+                    // Archive invalidations contain no owner/account data and must
+                    // reach clients even when the new instrument is outside their
+                    // current market-symbol subscription. The client reloads only
+                    // its own authenticated Archive records.
+                    if !archive_update && !symbols.is_empty() && !symbols.contains(&symbol) {continue;}
                     if socket.send(Message::Text(value.to_string())).await.is_err(){break;}
                 }
                 Err(broadcast::error::RecvError::Lagged(missed)) => {
