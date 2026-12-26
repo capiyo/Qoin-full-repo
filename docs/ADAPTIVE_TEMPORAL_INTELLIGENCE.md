@@ -117,3 +117,19 @@ The Binance Options provider now owns its native EAPI endpoint contract, catalog
 The provider advertises only the currently declared adaptive features: `derivative_order_flow`, `liquidity_spread`, and `realized_volatility`. It does not advertise implied volatility, put/call pressure, or chain-derived features without validated feeders. Native option contracts are promoted to canonical instrument definitions only when the underlying, quote asset, expiry, strike, option right, contract unit, price tick and quantity step are valid. Incomplete records remain discoverable but are explicitly marked not engine-ready, and the hierarchy does not create or retain a running instrument child for them.
 
 The current canonical status still records `quote_pipeline_pending`. Provider parsing and capability registration do not prove that the complete quote-to-Mechanics pipeline is production-ready. Exact-head Rust and integration workflows are pending; no test pass or live readiness is claimed.
+
+
+## Instrument opportunity timing contract (2026-12-26)
+
+The Rust backend now contains `instrument_pipeline.rs`, a versioned instrument-engine event and timing contract. The timing evidence is explicit rather than a universal one-hour duration:
+
+- Earliest/latest entry timestamps, signal freshness deadline and opportunity expiry.
+- Entry trigger and invalidation conditions.
+- Maximum entry slippage.
+- Expected holding horizon, edge-expiry timestamp and reassessment cadence.
+- Mandatory protective-stop requirement and exit/invalidation conditions.
+- Timing model version, calculation time, market-state time, confidence and uncertainty.
+
+Validation fails closed for stale or contradictory timestamps, low confidence, empty trigger/invalidation evidence, missing protective stops, invalid reassessment cadence or incomplete exit conditions. Entry state is distinguished as developing, window-open or expired. This contract is a persistence/validation primitive; the current state-paced live decision producer has not yet been migrated to emit this complete contract, and no claim is made that these entry/exit instructions already control broker positions.
+
+The same module defines a durable MongoDB engine-event outbox and unique Archive opportunity identity. Outbox indexes are initialized during global scanner startup. Engine event publication, child-scanner consumption, outcome-trained timing calibration and live exit-instruction delivery remain integration work. The existing temporal estimator and edge lifecycle must remain the source of evidence; do not synthesize timing values to satisfy the new schema.
