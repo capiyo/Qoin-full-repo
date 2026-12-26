@@ -324,7 +324,7 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
     <Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>
     {error ? <Text accessibilityRole="alert" style={styles.disclaimer}>{error}</Text> : null}
     {session ? <View style={styles.backtestMetrics}>
-      {[[ "Session", session.status ], [ "Checkpoints", String(session.checkpoint_index) + "/" + String(session.checkpoint_count) ], [ "Events", String(latest?.events_processed ?? session.checkpoints.at(-1)?.events_processed ?? "—") ], [ "Windows", String(latest?.windows_processed ?? session.checkpoints.at(-1)?.windows_processed ?? "—") ]].map(([label, value]) => <View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
+      {[[ "Session", session.status ], [ "Checkpoints", String(session.checkpoint_index) + "/" + String(session.checkpoint_count) ], [ "Events", String(latest?.events_processed ?? session.checkpoints[session.checkpoints.length - 1]?.events_processed ?? "—") ], [ "Windows", String(latest?.windows_processed ?? session.checkpoints[session.checkpoints.length - 1]?.windows_processed ?? "—") ]].map(([label, value]) => <View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
     </View> : null}
     {latest ? <>
       <View style={styles.backtestMetrics}>
@@ -337,10 +337,10 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
         <Text style={styles.attentionTitle}>Backtest session history</Text>
         <Pressable disabled={loading} onPress={() => void refreshHistory()}><Text style={styles.backtestRunText}>Refresh</Text></Pressable>
       </View>
-      {sessions.length ? sessions.slice(0, 10).map(item => <Pressable key={item.session_id} onPress={() => { setSession(item); setStatus("Loaded saved session " + item.session_id); }} style={{ paddingVertical: 7 }}>
+      {sessions.filter(item => item.request?.symbol === symbol || item.request?.instrument === symbol).length ? sessions.filter(item => item.request?.symbol === symbol || item.request?.instrument === symbol).slice(0, 10).map(item => <Pressable key={item.session_id} onPress={() => { setSession(item); setStatus("Loaded saved session " + item.session_id); }} style={{ paddingVertical: 7 }}>
         <Text style={styles.engineValue}>{item.provider} · {item.status}</Text>
         <Text style={styles.newsMeta}>{new Date(item.started_at_ms).toLocaleString()} · {item.checkpoint_index}/{item.checkpoint_count} checkpoints</Text>
-      </Pressable>) : <Text style={styles.disclaimer}>No persisted backtest sessions were returned.</Text>}
+      </Pressable>) : <Text style={styles.disclaimer}>No persisted sessions were returned for this instrument.</Text>}
     </View>
   </View>;
 }
