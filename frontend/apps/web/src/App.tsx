@@ -1507,7 +1507,7 @@ export default function App() {
   const liveSession = liveSessions[0] ?? null;
   const liveIsActive = liveSession?.desired_state === "running"
     && liveSession?.status !== "error" && liveSession?.status !== "failed";
-  const liveStatusColor = liveSession?.status === "error" || liveSession?.last_error
+  const liveStatusColor = liveSession?.status === "error" || liveSession?.status === "emergency_stopped" || liveSession?.last_error
     ? "#ef4444"
     : ["starting", "stopping", "pausing"].includes(liveSession?.status || "")
       ? "#f59e0b"
