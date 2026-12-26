@@ -2,7 +2,7 @@ use crate::*;
 use axum::body::to_bytes;
 
 const DEFAULT_DURATION_MINUTES: i64 = 60;
-const MIN_DURATION_MINUTES: i64 = 1;
+const MIN_DURATION_MINUTES: i64 = 60;
 const MAX_DURATION_MINUTES: i64 = 720;
 const CHECKPOINTS: i64 = 6;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
@@ -35,7 +35,7 @@ pub(crate) async fn start(
     let requested_duration_minutes = input.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
     if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&requested_duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"duration_minutes must be a whole number between 1 and 720"
+            "error":"duration_minutes must be a whole number between 60 and 720"
         })));
     }
     // Saved Settings define the actual learning phase boundaries. A legacy
@@ -48,7 +48,7 @@ pub(crate) async fn start(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest learning phase settings are unavailable"})));
         }
     };
-    let phase_durations_minutes: Vec<i64> = match saved_preferences.as_ref().and_then(|document| document.get_array("phase_durations_minutes").ok()) {
+    let mut phase_durations_minutes: Vec<i64> = match saved_preferences.as_ref().and_then(|document| document.get_array("phase_durations_minutes").ok()) {
         Some(values) => {
             let parsed = values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>();
             if parsed.len() != values.len() || parsed.is_empty() || parsed.len() > 24
@@ -60,10 +60,13 @@ pub(crate) async fn start(
         }
         None => vec![requested_duration_minutes],
     };
+    // Every autonomous backtest begins with a fixed 60-minute causal learning
+    // phase. Saved later phases remain intact, but cannot shorten warm-up.
+    phase_durations_minutes[0] = 60;
     let duration_minutes = phase_durations_minutes.iter().sum::<i64>();
     if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"The total of saved learning phase durations must be between 1 and 720 minutes."
+            "error":"The total of saved learning phase durations must be between 60 and 720 minutes."
         })));
     }
     // These elapsed checkpoints only schedule cumulative historical-prefix replay
