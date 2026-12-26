@@ -88,6 +88,7 @@ pub(crate) struct MongoStatePacedBacktestRequest {
 
 #[derive(Clone)]
 pub(crate) struct AppState {
+    pub(crate) task_supervisor: crate::supervised_tasks::TaskSupervisor,
     pub(crate) stream: broadcast::Sender<serde_json::Value>,
     pub(crate) database: mongodb::Database,
     pub(crate) events: Collection<Document>,
