@@ -1365,12 +1365,12 @@ fn next_scanner_edge_consecutive_passes(
     enough_trades: bool,
     positive_expectancy: bool,
 ) -> i64 {
-    if !has_new_check {
-        previous_passes.max(0)
-    } else if enough_trades && positive_expectancy {
+    if !enough_trades || !positive_expectancy {
+        0
+    } else if has_new_check {
         previous_passes.max(0).saturating_add(1).min(10_000)
     } else {
-        0
+        previous_passes.max(0)
     }
 }
 
@@ -4092,6 +4092,8 @@ mod scanner_live_dispatch_gate_tests {
     fn scanner_edge_consecutive_checks_advance_only_when_completed_sample_count_grows() {
         assert_eq!(next_scanner_edge_consecutive_passes(0,true,true,true),1);
         assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,true),2);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,false,true),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,false),0);
         assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,true),3);
         assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,false),0);
         assert_eq!(next_scanner_edge_consecutive_passes(2,true,false,false),0);
