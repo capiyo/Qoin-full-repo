@@ -5,7 +5,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use futures_util::TryStreamExt;
 use mongodb::bson::{doc, Bson, Document};
-use mongodb::options::FindOptions;
+use mongodb::options::{FindOptions, UpdateOptions};
 use std::time::Duration;
 use axum::body::to_bytes;
 
@@ -143,12 +143,18 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
             let provider=child.get_str("provider").unwrap_or("").to_owned();
             let request=child.get_document("request").ok().and_then(|doc|mongodb::bson::from_document::<serde_json::Value>(doc.clone()).ok()).unwrap_or(serde_json::Value::Null);
             let attempt=child.get_i64("attempt").unwrap_or(0).saturating_add(1);
+            let provider_leases:Collection<Document>=state.database.collection("autonomous_backtest_provider_leases");
+            let provider_lease=provider_leases.update_one(doc!{"_id":&provider,"$or":[{"lease_expires_at_ms":{"$lte":claim_now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},doc!{"$set":{"lease_owner":&worker,"lease_token":token,"lease_expires_at_ms":claim_now+LEASE_MS,"updated_at_ms":claim_now}},Some(UpdateOptions::builder().upsert(true).build())).await;
+            if !matches!(provider_lease,Ok(ref result) if result.matched_count==1 || result.upserted_id.is_some()) {
+                let _=children.update_one(doc!{"_id":child.get_object_id("_id").ok(),"lease_owner":&worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"queued","lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_attempt_at_ms":claim_now+1_000}},None).await;
+                break;
+            }
             let task_provider=provider.clone();
             let task_state=state.clone();let task_owner=owner.clone();let task_job=job.clone();let task_worker=worker.clone();
             *active_providers.entry(provider.clone()).or_insert(0)+=1;
             active.spawn(async move{
                 let heartbeat_state=task_state.clone();let heartbeat_id=child_id.clone();let heartbeat_worker=task_worker.clone();
-                let heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_children");let result=collection.update_one(doc!{"_id":heartbeat_id,"lease_owner":&heartbeat_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}}});
+                let heartbeat_provider=provider.clone();let heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_children");let result=collection.update_one(doc!{"_id":heartbeat_id,"lease_owner":&heartbeat_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}let provider_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_provider_leases");let _=provider_leases.update_one(doc!{"_id":&heartbeat_provider,"lease_owner":&heartbeat_worker,"lease_token":token},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;}});
                 let mut replay_request=request;
                 if let Some(object)=replay_request.as_object_mut(){if provider=="exness"{if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);}}}
                 let response=crate::providers::dispatch_backtest_provider(task_state.clone(),worker_headers(&task_state,&task_owner),&provider,replay_request).await;
@@ -160,6 +166,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 if retry{fields.insert("next_attempt_at_ms",now+((1_i64<<attempt.min(5))*1_000));}else{fields.insert("finished_at_ms",now);}
                 let update=children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":fields},None).await;
                 if let Err(error)=update{tracing::error!(error=%error,job_id=%task_job,"autonomous child result persistence failed");}
+                let provider_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_provider_leases");let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
                 task_provider
             });
         }
