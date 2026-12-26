@@ -598,6 +598,21 @@ fn scanner_watchlist_slot_status(previous_status: &str, same_edge: bool, active_
     else { "queued" }
 }
 
+fn scanner_watchlist_signal_matches(entry: &Document, signal: &Document, now_ms: i64) -> bool {
+    let edge=signal.get_document("adaptive_mechanics").ok()
+        .and_then(|value|value.get_document("edge_lifecycle").ok());
+    let event_ts=signal.get_i64("event_ts_ms")
+        .or_else(|_|signal.get_i32("event_ts_ms").map(i64::from)).unwrap_or_default();
+    edge.is_some_and(|edge|
+        event_ts>0 && event_ts>=now_ms.saturating_sub(120_000) && event_ts<=now_ms.saturating_add(5_000)
+            && edge.get_str("edge_id").ok()==entry.get_str("edge_id").ok()
+            && edge.get_i64("generation").ok()==entry.get_i64("generation").ok()
+            && edge.get_str("lifecycle_status").ok()==Some("DECISION_ELIGIBLE")
+            && edge.get("expired_at_ms").is_none_or(|value|matches!(value,mongodb::bson::Bson::Null))
+            && edge.get("invalidated_at_ms").is_none_or(|value|matches!(value,mongodb::bson::Bson::Null))
+    )
+}
+
 fn scanner_watchlist_entry_id(owner_uid: &str, instrument_id: &str) -> String {
     format!("{owner_uid}|{instrument_id}")
 }
@@ -724,6 +739,12 @@ async fn promote_scanner_watchlist_queue(
         let generation=entry.get_i64("generation").unwrap_or_default();
         let window=entry.get_i64("learning_window_minutes").unwrap_or_default();
         let validation_id=entry.get_str("validation_id").unwrap_or_default();
+        let latest=state.database.collection::<Document>("market_signal_history")
+            .find_one(doc!{"instrument_id":instrument_id,"venue_id":entry.get_str("venue_id").unwrap_or_default(),
+                "strategy_version":"adaptive-mechanics-v1"},
+                Some(FindOneOptions::builder().sort(doc!{"event_ts_ms":-1}).build()))
+            .await.map_err(|error|format!("queued edge lifecycle recheck failed: {error}"))?;
+        let signal_is_current=latest.as_ref().is_some_and(|signal|scanner_watchlist_signal_matches(&entry,signal,now_ms));
         let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
             .find_one(doc!{
                 "_id":validation_id,"owner_uid":owner_uid,"provider":provider,
@@ -735,8 +756,10 @@ async fn promote_scanner_watchlist_queue(
                 "net_expectancy_after_costs_bps":{"$gt":0.0}
             },None).await.map_err(|error|format!("queued edge revalidation failed: {error}"))?;
         let valid_until=entry.get_i64("edge_valid_until_ms").unwrap_or_default();
-        if validation.is_none() || valid_until<=now_ms {
-            let reason=if valid_until<=now_ms {"queued_edge_validity_elapsed"} else {"queued_edge_no_longer_qualified"};
+        if validation.is_none() || valid_until<=now_ms || !signal_is_current {
+            let reason=if valid_until<=now_ms {"queued_edge_validity_elapsed"}
+                else if !signal_is_current {"queued_edge_lifecycle_no_longer_current"}
+                else {"queued_edge_no_longer_qualified"};
             watchlist.update_one(doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"queued"},
                 doc!{"$set":{"status":"removed","new_entries_allowed":false,"removed_at_ms":now_ms,"removal_reason":reason,"updated_at_ms":now_ms}},None)
                 .await.map_err(|error|format!("invalid queued edge removal failed: {error}"))?;
@@ -766,8 +789,9 @@ async fn reconcile_scanner_watchlist_edges(
     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
     let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
     let mut active=watchlist.find(doc!{"owner_uid":owner_uid,"status":"active"},Some(
-        FindOptions::builder().limit(25).build()
+        FindOptions::builder().sort(doc!{"last_qualified_at_ms":-1,"created_at_ms":1}).limit(25).build()
     )).await.map_err(|error|format!("active Scanner watchlist lookup failed: {error}"))?;
+    let mut retained_slots=0_i64;
     while let Some(entry)=active.try_next().await.map_err(|error|format!("active Scanner watchlist cursor failed: {error}"))? {
         let instrument_id=entry.get_str("instrument_id").unwrap_or_default();
         let venue=entry.get_str("venue_id").unwrap_or_default();
@@ -787,18 +811,17 @@ async fn reconcile_scanner_watchlist_edges(
                 "strategy_version":"adaptive-mechanics-v1"},
                 Some(FindOneOptions::builder().sort(doc!{"event_ts_ms":-1}).build()))
             .await.map_err(|error|format!("latest adaptive edge lifecycle lookup failed: {error}"))?;
-        let lifecycle_ok=latest.as_ref().is_none_or(|signal| {
-            let edge=signal.get_document("adaptive_mechanics").ok()
-                .and_then(|value|value.get_document("edge_lifecycle").ok());
-            edge.is_some_and(|edge|
-                edge.get_str("edge_id").ok()==Some(edge_id)
-                    && edge.get_i64("generation").ok()==Some(generation)
-                    && edge.get_str("lifecycle_status").ok()==Some("DECISION_ELIGIBLE")
-                    && edge.get("expired_at_ms").is_none_or(|v|matches!(v,mongodb::bson::Bson::Null))
-                    && edge.get("invalidated_at_ms").is_none_or(|v|matches!(v,mongodb::bson::Bson::Null))
-            )
-        });
+        let lifecycle_ok=latest.as_ref().is_some_and(|signal|
+            scanner_watchlist_signal_matches(&entry,signal,now_ms));
         let validity_ok=entry.get_i64("edge_valid_until_ms").unwrap_or_default()>now_ms;
+        if retained_slots>=SCANNER_WATCHLIST_ACTIVE_LIMIT {
+            watchlist.update_one(doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"active"},
+                doc!{"$set":{"status":"queued","new_entries_allowed":false,
+                    "queued_at_ms":now_ms,"queue_reason":"five_active_slot_limit","updated_at_ms":now_ms}},None)
+                .await.map_err(|error|format!("watchlist overflow demotion failed: {error}"))?;
+            write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"active","queued","five_active_slot_limit",now_ms).await?;
+            continue;
+        }
         if validation.is_none() || !lifecycle_ok || !validity_ok {
             let reason=if validation.is_none() {"edge_after_cost_qualification_lost"}
                 else if !lifecycle_ok {"engine_edge_lifecycle_lost"} else {"edge_validity_window_elapsed"};
@@ -808,6 +831,7 @@ async fn reconcile_scanner_watchlist_edges(
                 .map_err(|error|format!("active watchlist edge removal failed: {error}"))?;
             write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"active","removed",reason,now_ms).await?;
         }
+        retained_slots+=1;
         let _=(provider,window);
     }
     promote_scanner_watchlist_queue(state,owner_uid,now_ms).await
@@ -3593,6 +3617,27 @@ mod scanner_live_dispatch_gate_tests {
         assert!(scanner_edge_net_expectancy_lower_bound(&negative).unwrap().1<0.0);
         assert!(scanner_edge_net_expectancy_lower_bound(&[1.0]).is_none());
         assert!(scanner_edge_net_expectancy_lower_bound(&[1.0,f64::NAN]).is_none());
+    }
+
+    #[test]
+    fn watchlist_rechecks_latest_engine_edge_identity_and_freshness_before_activation() {
+        let entry=doc!{"edge_id":"edge-1","generation":2_i64};
+        let signal=doc!{
+            "event_ts_ms":1_000_000_i64,
+            "adaptive_mechanics":{"edge_lifecycle":{
+                "edge_id":"edge-1","generation":2_i64,"lifecycle_status":"DECISION_ELIGIBLE",
+                "expired_at_ms":mongodb::bson::Bson::Null,"invalidated_at_ms":mongodb::bson::Bson::Null
+            }}
+        };
+        assert!(scanner_watchlist_signal_matches(&entry,&signal,1_000_000));
+        assert!(!scanner_watchlist_signal_matches(&entry,&signal,1_200_001));
+        let wrong_generation=doc!{
+            "event_ts_ms":1_000_000_i64,
+            "adaptive_mechanics":{"edge_lifecycle":{
+                "edge_id":"edge-1","generation":3_i64,"lifecycle_status":"DECISION_ELIGIBLE"
+            }}
+        };
+        assert!(!scanner_watchlist_signal_matches(&entry,&wrong_generation,1_000_000));
     }
 
     #[test]
