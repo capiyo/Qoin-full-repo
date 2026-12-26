@@ -1104,7 +1104,7 @@ async fn refresh_scanner_edge_outcome_validation(
     learning_window_minutes: i64,
     now_ms: i64,
 ) -> Result<Option<Document>, String> {
-    const MAX_FORWARD_GAP_MS: i64 = 60_000;
+    const MAX_FORWARD_GAP_MS: i64 = 5 * 60_000;
     const MAX_SAMPLES: i64 = 500;
     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
     let samples = state.database.collection::<Document>("scanner_edge_trade_outcomes");
@@ -1131,7 +1131,17 @@ async fn refresh_scanner_edge_outcome_validation(
             .sort(doc!{"ts_ms":1,"event_id":1})
             .projection(doc!{"price":1,"ts_ms":1,"event_id":1})
             .build())).await.map_err(|error|format!("forward edge outcome lookup failed: {error}"))?;
-        let Some(exit) = exit else { continue; };
+        let Some(exit) = exit else {
+            if now_ms>due_at_ms.saturating_add(MAX_FORWARD_GAP_MS) {
+                samples.update_one(
+                    doc!{"_id":sample_id,"status":"pending"},
+                    doc!{"$set":{"status":"unlabelled_expired",
+                        "label_failure_reason":"no_canonical_trade_within_forward_label_tolerance",
+                        "label_expired_at_ms":now_ms}},None
+                ).await.map_err(|error|format!("expired edge outcome sample update failed: {error}"))?;
+            }
+            continue;
+        };
         let exit_ts_ms = exit.get_i64("ts_ms").or_else(|_|exit.get_i32("ts_ms").map(i64::from))
             .unwrap_or_default();
         if exit_ts_ms < due_at_ms || exit_ts_ms <= decision_ts_ms { continue; }
@@ -3772,7 +3782,7 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
-    fn adaptive_mechanics_signals_require_persisted_edge_eligibility() {
+    fn adaptive_mechanics_signals_require_current_persisted_edge_lifecycle() {
         assert!(scanner_edge_lifecycle_allows(&doc! {
             "strategy_version": "legacy-strategy",
             "decision": "BUY"
