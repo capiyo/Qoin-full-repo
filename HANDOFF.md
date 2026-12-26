@@ -273,3 +273,18 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 4. Move synchronous vector/relationship CPU work to bounded blocking capacity while keeping MongoDB/provider I/O async.
 5. Complete Live disconnect, partial-fill/protective-exit, structural Backtest/Live isolation and mounted header gesture tests.
 
+## Provider-isolated Scanner slots and evidence provenance — continuation (UNTESTED)
+
+- Branch head observed while preparing this handoff: `1062ca3d5884722cb8c6b69e72b43da9cf0b55be`; subsequent concurrent branch updates may have advanced it. This section records the source changes made in this continuation.
+- Watchlist identity is now `owner_uid|provider|instrument_id`, so identical canonical instrument IDs on different brokers cannot overwrite each other's slot or validation linkage. The owner-wide five-active-slot cap remains shared across providers.
+- Transition event IDs and opportunity revocation updates are provider-scoped too. This prevents an edge transition on one broker from revoking a same-ID opportunity belonging to another broker.
+- Persisted edge cost evidence retains per-account snapshots with spread, commission, fill-slippage, source timestamps and exact slippage evidence IDs, in addition to conservative aggregate costs. Source-level assertions cover provider-isolated watchlist identity and cost provenance.
+- Added a completed-outcome MongoDB index matching the owner/provider/instrument/edge/window qualification query and changed the watchlist transition index to include provider.
+- Corrected MongoDB watchlist upserts so immutable `_id` is supplied only through `$setOnInsert`, never included in the update's `$set` document.
+- Scanner qualification floors remain at least 30 completed out-of-sample trades and three consecutive distinct passing checks; no threshold was reduced. The five-slot active/queue lifecycle and fresh edge revalidation remain in place.
+
+### Verification and remaining caution
+
+- No build, formatter, clippy, test command or runtime was run, as requested. All new code and tests are marked `UNTESTED`.
+- Source inspection only; MongoDB update semantics, index creation, provider cost evidence quality, concurrent scanner-worker behavior and Live dispatch still require mocked/integration verification before any real-money use.
+- No merge, deployment, Live arming or real broker orders.
