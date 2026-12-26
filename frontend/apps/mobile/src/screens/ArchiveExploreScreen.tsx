@@ -1,4 +1,5 @@
 import { DEMO_MECHANICS_CHATS, DEMO_PROFILE, DEMO_CONTENT_NOTICE } from "@qoin/core";
+import { KillSwitchAction } from "../components/KillSwitchAction";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Alert, Share } from "react-native";
@@ -936,6 +937,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
           <Pressable accessibilityRole="button" accessibilityState={{disabled:scannerBusy||scannerStopping}} disabled={scannerBusy||scannerStopping} onPress={() => void toggleMarketScanner()} style={[styles.mobileQuickAction,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionActive]}>
             <Text style={[styles.mobileQuickActionText,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionTextActive]}>{scannerSyncStatus==="offline"?"Scanner offline":scannerRecovering?"Recovering":scannerStarting?"Starting":scannerStopping?"Stopping":marketScanning?"Scanner on":"Scanner"}</Text>
           </Pressable>
+          <KillSwitchAction signedIn={Boolean(qoinUser)} />
         </View>
       </View>
       <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>

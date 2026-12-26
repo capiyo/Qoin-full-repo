@@ -1818,9 +1818,20 @@ pub(crate) async fn run(){
     market_vectors.create_index(mongodb::IndexModel::builder().keys(doc!{"venue":1,"symbol":1,"event_time_cutoff_ms":-1}).build(),None).await.expect("latest instrument market vector query index");
     let instrument_weight_states:Collection<Document>=db.collection("instrument_weight_states");
     let scanner_controls:Collection<Document>=db.collection("scanner_controls");
+    let live_controls:Collection<Document>=db.collection("live_controls");
     let purpose_account_selections:Collection<Document>=db.collection("broker_account_purpose_selections");
     purpose_account_selections.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"purpose":1}).options(IndexOptions::builder().unique(true).name("uq_owner_account_selection_purpose".to_string()).build()).build(),None).await.expect("one independent account selection per owner and purpose");
     scanner_controls.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("one persistent scanner control per user");
+    live_controls.create_index(
+        mongodb::IndexModel::builder().keys(doc!{"owner_uid":1})
+            .options(IndexOptions::builder().unique(true).name("uq_live_control_owner".to_owned()).build())
+            .build(),
+        None,
+    ).await.expect("one persistent Live control per user");
+    live_controls.create_index(
+        mongodb::IndexModel::builder().keys(doc!{"desired_state":1,"execution_enabled":1,"lease_expires_at_ms":1}).build(),
+        None,
+    ).await.expect("Live session lease acquisition index");
     let market_provider_worker_leases:Collection<Document>=db.collection("market_provider_worker_leases");
     market_provider_worker_leases.create_index(
         mongodb::IndexModel::builder()
@@ -1925,8 +1936,80 @@ pub(crate) async fn run(){
     ).await.expect("owner-scoped validation evidence freshness index");
     let instrument_opportunities:Collection<Document>=db.collection("instrument_opportunities");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"signal_ts_ms":-1}).build(),None).await.expect("validated opportunity scanner index");
-    instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"instrument_id":1,"strategy_version":1,"signal_ts_ms":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("idempotent validated opportunity identity index");
+    // Provider is part of the opportunity identity: the same canonical
+    // instrument and signal timestamp may be independently evaluated by more
+    // than one connected broker. Retire the previous provider-blind unique key.
+    let mut opportunity_indexes=instrument_opportunities.list_indexes(None).await
+        .expect("list instrument opportunity indexes before provider identity migration");
+    let mut legacy_provider_blind_indexes=Vec::new();
+    while let Some(index)=opportunity_indexes.try_next().await
+        .expect("read instrument opportunity index metadata") {
+        if index.options.as_ref().and_then(|options|options.name.as_deref())
+            ==Some("owner_uid_1_instrument_id_1_strategy_version_1_signal_ts_ms_1") {
+            legacy_provider_blind_indexes.push("owner_uid_1_instrument_id_1_strategy_version_1_signal_ts_ms_1".to_owned());
+        }
+    }
+    for index_name in legacy_provider_blind_indexes {
+        instrument_opportunities.drop_index(&index_name,None).await
+            .expect("drop provider-blind opportunity identity index");
+    }
+    instrument_opportunities.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"strategy_version":1,"signal_ts_ms":1})
+            .options(IndexOptions::builder().unique(true).build())
+            .build(),None
+    ).await.expect("provider-scoped idempotent validated opportunity identity index");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"expires_at_ms":1}).build(),None).await.expect("validated opportunity expiry index");
+    let scanner_edge_trade_outcomes:Collection<Document>=db.collection("scanner_edge_trade_outcomes");
+    scanner_edge_trade_outcomes.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"edge_id":1,"generation":1,"learning_window_minutes":1,"status":1,"outcome_due_at_ms":1})
+            .build(),None
+    ).await.expect("owner/provider/instrument edge outcome maturity index");
+    scanner_edge_trade_outcomes.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"edge_id":1,"generation":1,"learning_window_minutes":1,"status":1,"completed_at_ms":-1})
+            .build(),None
+    ).await.expect("owner/provider/instrument completed edge outcome qualification index");
+    let scanner_edge_validations:Collection<Document>=db.collection("owner_scanner_edge_outcome_validations");
+    scanner_edge_validations.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"status":1,"updated_at_ms":-1})
+            .build(),None
+    ).await.expect("owner/provider/instrument edge qualification lookup index");
+    let scanner_watchlist:Collection<Document>=db.collection("owner_scanner_edge_watchlist");
+    scanner_watchlist.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"status":1,"net_expectancy_after_costs_bps":-1})
+            .build(),None
+    ).await.expect("five-slot Scanner watchlist and queue index");
+    let scanner_watchlist_events:Collection<Document>=db.collection("owner_scanner_watchlist_events");
+    scanner_watchlist_events.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"event_time_ms":-1})
+            .build(),None
+    ).await.expect("owner-scoped Scanner watchlist transition history index");
+    // Revoke pre-provider-scope rows rather than letting legacy active slots
+    // consume capacity or remain visible to the Live entry gate.
+    scanner_watchlist.update_many(
+        doc!{"provider":{"$exists":false},"status":{"$in":["active","queued"]}},
+        doc!{"$set":{"status":"removed","new_entries_allowed":false,
+            "removed_at_ms":chrono::Utc::now().timestamp_millis(),
+            "removal_reason":"provider_scope_migration"}},
+        None
+    ).await.expect("revoke provider-blind Scanner watchlist rows");
+    instrument_opportunities.update_many(
+        doc!{"strategy_version":"adaptive-mechanics-v1","provider":{"$exists":false}},
+        doc!{"$set":{"scanner_watchlist_state":"revalidation_required",
+            "scanner_watchlist_active":false,"execution_authorized":false}},
+        None
+    ).await.expect("revoke provider-blind adaptive Scanner opportunities");
+    let scanner_learning_windows:Collection<Document>=db.collection("scanner_instrument_learning_windows");
+    scanner_learning_windows.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"scanner_generation":1,"updated_at_ms":-1})
+            .build(),None
+    ).await.expect("fresh per-provider Scanner learning-window lookup index");
     let algorithm_selections:Collection<Document>=db.collection("user_algorithm_selections");
     let operating_cycles:Collection<Document>=db.collection("operating_cycles");
     let paper_sessions:Collection<Document>=db.collection("paper_sessions");
@@ -2139,6 +2222,7 @@ pub(crate) async fn run(){
     ))).expect("cTrader broker adapter registration must be unique");
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
+        task_supervisor: crate::supervised_tasks::TaskSupervisor::default(),
         stream, database: db.clone(), events,dataset_manifests,backtest_sessions,backtest_jobs,backtest_runs,backtest_fills,set_ledger_records,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
         users, notifications, market_vectors, instrument_weight_states, market_instrument_definitions,
         weight_book: crate::asset_universe::ConcurrentWeightBook::default(),
@@ -2177,6 +2261,7 @@ pub(crate) async fn run(){
     crate::trading_sessions::spawn_status_reconciler(state.clone());
     crate::backtest_sessions::spawn_recovery_worker(state.clone());
     crate::scanner_worker::spawn_scanner_worker(state.clone());
+    crate::live_execution_worker::spawn_live_execution_worker(state.clone());
     handlers::spawn_broker_execution_recovery_worker(state.clone());
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
     broker_funding::initialize(&state).await.expect("broker funding indexes must be ready");

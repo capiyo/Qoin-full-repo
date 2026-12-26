@@ -46,3 +46,13 @@
 .qoin-exness-connect-form>button:disabled{opacity:.5;cursor:not-allowed}
 .qoin-exness-connect-success{color:var(--fs-green);font-size:13px}
 @media(max-width:650px){.qoin-live-trading-body{padding:0}.qoin-live-order-fields{grid-template-columns:1fr 1fr}.qoin-live-side-switch{grid-column:1/-1}.qoin-live-order-fields>label:last-child{grid-column:1/-1}.qoin-live-trading-heading{align-items:flex-start}}
+.qoin-scanner-watchlist{display:grid;gap:8px;padding:10px 0;border-top:1px solid var(--fs-border);border-bottom:1px solid var(--fs-border)}
+.qoin-scanner-watchlist-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.qoin-scanner-watchlist-heading strong{color:var(--fs-text);font-size:11px}
+.qoin-scanner-watchlist-heading span,.qoin-scanner-watchlist>p{margin:0;color:var(--fs-muted);font-size:9px}
+.qoin-scanner-watchlist-items{display:grid;gap:6px}
+.qoin-scanner-watchlist-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 9px;border:1px solid var(--fs-border);border-radius:7px;background:var(--fs-surface)}
+.qoin-scanner-watchlist-item>div{display:grid;gap:3px;min-width:0}
+.qoin-scanner-watchlist-item>div:last-child{text-align:right}
+.qoin-scanner-watchlist-item strong{color:var(--fs-text);font-size:10px}
+.qoin-scanner-watchlist-item span{color:var(--fs-muted);font-size:8px;line-height:1.4;overflow-wrap:anywhere}

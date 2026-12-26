@@ -7,18 +7,20 @@ import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import BacktestDiagnosticsPanel from "./backtest/BacktestDiagnosticsPanel";
 import BacktestWalkForwardControls from "./backtest/BacktestWalkForwardControls";
 import { buildWalkForwardConfig, parseFeeSensitivityValues } from "./backtest/backtestUiModel.mjs";
+import { buildBacktestSymbolUniverse } from "./backtest/backtestUniverse.mjs";
+import { BACKTEST_HOLD_DURATION_MS, LIVE_HOLD_DURATION_MS, backtestHoldReleaseAction, liveHoldReleaseAction } from "./liveControlGesture";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
 import BrokerCredentialConnect from "./components/BrokerCredentialConnect";
-import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
 import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type HistoricalBacktestTimeframe, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
+import { qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, startQoinScanner, stopQoinScanner, getQoinValidatedOpportunities, getQoinTradingSessions, startQoinTradingSession, commandQoinTradingSession, getQoinBacktestSessions, type QoinScannerSnapshot, type QoinTradingSession, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -1368,6 +1370,24 @@ export default function App() {
   const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"]; updatedAtMs?: number }>>({});
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
+  const [liveSessions, setLiveSessions] = useState<QoinTradingSession[]>([]);
+  const [headerBacktestSessions, setHeaderBacktestSessions] = useState<QoinBacktestSession[]>([]);
+  const [headerControlMessage, setHeaderControlMessage] = useState("");
+  const [backtestDetailsOpen, setBacktestDetailsOpen] = useState(false);
+  const [liveHoldProgress, setLiveHoldProgress] = useState(0);
+  const liveHoldTimerRef = useRef<number | null>(null);
+  const liveHoldProgressTimerRef = useRef<number | null>(null);
+  const liveHoldStartedAtRef = useRef(0);
+  const liveHoldTriggeredRef = useRef(false);
+  const liveHoldWasStopRef = useRef(false);
+  const backtestHoldTimerRef = useRef<number | null>(null);
+  const backtestHoldTriggeredRef = useRef(false);
+  const backtestHoldWasRunningRef = useRef(false);
+  useEffect(() => () => {
+    if (liveHoldTimerRef.current !== null) window.clearTimeout(liveHoldTimerRef.current);
+    if (liveHoldProgressTimerRef.current !== null) window.clearInterval(liveHoldProgressTimerRef.current);
+    if (backtestHoldTimerRef.current !== null) window.clearTimeout(backtestHoldTimerRef.current);
+  }, []);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
@@ -1430,8 +1450,17 @@ export default function App() {
     let active = true;
     const refreshBrokerAccounts = async () => {
       try {
-        const result = await getQoinBrokerAccounts();
-        if (active) setHeaderBrokerAccounts(result.items);
+        const [result, purposeResult] = await Promise.all([
+          getQoinBrokerAccounts(),
+          getQoinBrokerAccountPurposeSelections(),
+        ]);
+        if (!active) return;
+        setHeaderBrokerAccounts(result.items);
+        setPurposeSelections(current => {
+          const next = { ...current };
+          for (const item of purposeResult.items) next[item.purpose] = item.accounts.map(account => account.broker_id + ":" + account.account_id);
+          return next;
+        });
       } catch {
         if (active) setHeaderBrokerAccounts([]);
       }
@@ -1461,6 +1490,80 @@ export default function App() {
     const poll = window.setInterval(() => { void refreshScanner(); }, 5_000);
     return () => { active = false; window.clearInterval(poll); };
   }, [qoinUser?.uid]);
+  useEffect(() => {
+    if (!qoinUser) {
+      setLiveSessions([]);
+      setHeaderBacktestSessions([]);
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      const [liveResult, backtestResult] = await Promise.allSettled([
+        getQoinTradingSessions(),
+        getQoinBacktestSessions(),
+      ]);
+      if (!active) return;
+      if (liveResult.status === "fulfilled") setLiveSessions(liveResult.value.items || []);
+      if (backtestResult.status === "fulfilled") setHeaderBacktestSessions(backtestResult.value.items || []);
+    };
+    void refresh();
+    const poll = window.setInterval(() => { void refresh(); }, 5_000);
+    return () => { active = false; window.clearInterval(poll); };
+  }, [qoinUser?.uid]);
+  const liveSession = liveSessions[0] ?? null;
+  const liveIsActive = liveSession?.desired_state === "running"
+    && liveSession?.status !== "error" && liveSession?.status !== "failed";
+  const liveStatusColor = liveSession?.status === "error" || liveSession?.status === "emergency_stopped" || liveSession?.last_error
+    ? "#ef4444"
+    : ["starting", "stopping", "pausing"].includes(liveSession?.status || "")
+      ? "#f59e0b"
+      : liveIsActive && liveSession?.status === "running" ? "#22c55e" : "#737b86";
+  const activeHeaderBacktests = headerBacktestSessions.filter(session =>
+    ["queued", "running", "recovering"].includes(session.status));
+  const latestHeaderBacktest = headerBacktestSessions[0] ?? null;
+  const backtestStatusColor = activeHeaderBacktests.some(session => session.status === "running")
+    ? "#3b82f6"
+    : activeHeaderBacktests.length ? "#f59e0b"
+      : latestHeaderBacktest?.status === "failed" ? "#ef4444" : "#737b86";
+  const scannerStatusColor = scannerSnapshot?.status === "stale" || (scannerSnapshot?.status as string | undefined) === "error"
+    ? "#ef4444"
+    : ["requested", "stop_requested"].includes(scannerSnapshot?.status || "")
+      ? "#f59e0b"
+      : scannerSnapshot?.desired_state === "running"
+        && ["scanning", "running"].includes(scannerSnapshot?.status || "") ? "#22c55e" : "#737b86";
+  const liveConnectedAccountCount = headerBrokerAccounts.filter(account =>
+    purposeSelections.live_trading.includes(account.broker_id + ":" + account.account_id)
+      && account.status === "active" && account.account_verified === true
+      && account.provider_account_healthy === true && account.trading_enabled === true
+  ).length;
+  const scannerInstrumentCount = scannerSnapshot?.instruments_observed ?? 0;
+  const scannerConnectedBrokerCount = headerBrokerAccounts.filter(account =>
+    account.status === "active" && account.account_verified === true && account.provider_account_healthy === true
+  ).length;
+  const backtestSessionCount = activeHeaderBacktests.length;
+  const backtestDetailSession = (activeHeaderBacktests[0] ?? latestHeaderBacktest) as unknown as Record<string, unknown> | null;
+  const backtestDetailResult = backtestDetailSession?.latest_result && typeof backtestDetailSession.latest_result === "object"
+    ? backtestDetailSession.latest_result as Record<string, unknown> : null;
+  const backtestDetailInstruments = Array.isArray(backtestDetailResult?.instrument_results)
+    ? backtestDetailResult.instrument_results.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    : [];
+  const backtestSelectedSymbols = Array.isArray(backtestDetailSession?.selected_instruments)
+    ? backtestDetailSession.selected_instruments.filter((item): item is string => typeof item === "string") : [];
+  const backtestCheckpointIndex = typeof backtestDetailSession?.checkpoint_index === "number" ? backtestDetailSession.checkpoint_index : 0;
+  const backtestCheckpointCount = typeof backtestDetailSession?.checkpoint_count === "number" ? backtestDetailSession.checkpoint_count : 0;
+  const backtestProgress = backtestCheckpointCount > 0 ? Math.min(100, backtestCheckpointIndex / backtestCheckpointCount * 100) : 0;
+  const backtestPassedCount = backtestDetailInstruments.filter(item => item.status === "evaluated").length;
+  const backtestFailedCount = backtestDetailInstruments.filter(item => item.status === "failed").length;
+  const backtestTestedCount = backtestPassedCount + backtestFailedCount;
+  const backtestCurrentInstrument = typeof backtestDetailSession?.current_instrument === "string"
+    ? backtestDetailSession.current_instrument
+    : String(backtestDetailInstruments.at(-1)?.symbol ?? backtestSelectedSymbols[0] ?? "—");
+  const backtestStartedAt = typeof backtestDetailSession?.started_at_ms === "number" ? backtestDetailSession.started_at_ms : 0;
+  const backtestElapsed = backtestStartedAt > 0 ? Math.max(0, Date.now() - backtestStartedAt) : 0;
+  const formatBacktestTime = (value: unknown) => typeof value === "number" && Number.isFinite(value)
+    ? new Date(value).toLocaleString() : "—";
+  const formatBacktestMetric = (value: unknown, suffix = "") => typeof value === "number" && Number.isFinite(value)
+    ? value.toFixed(2) + suffix : "—";
   useEffect(() => {
     setValidatedOpportunities([]);
     if (!qoinUser) return;
@@ -2062,6 +2165,259 @@ export default function App() {
     await getCurrentWindow().close();
   }
 
+  const startLiveFromHeader = async () => {
+    if (!qoinUser) { requireAuthentication("Sign in before starting Live."); return; }
+    setHeaderControlMessage("Checking connected broker accounts…");
+    try {
+      const [preferences, purposeResult, brokerResult] = await Promise.all([
+        getQoinTradingPreferences(),
+        getQoinBrokerAccountPurposeSelections(),
+        getQoinBrokerAccounts(),
+      ]);
+      setHeaderBrokerAccounts(brokerResult.items);
+      setPurposeSelections(current => {
+        const next = { ...current };
+        for (const item of purposeResult.items) next[item.purpose] = item.accounts.map(account => account.broker_id + ":" + account.account_id);
+        return next;
+      });
+      const liveSelection = purposeResult.items.find(item => item.purpose === "live_trading");
+      const healthyAccounts = (liveSelection?.accounts ?? []).filter(selectedAccount =>
+        brokerResult.items.some(account =>
+          account.broker_id === selectedAccount.broker_id
+          && account.account_id === selectedAccount.account_id
+          && account.account_type === "live" && account.status === "active"
+          && account.account_verified === true && account.provider_account_healthy === true
+          && account.trading_enabled === true
+        )
+      );
+      if (!healthyAccounts.length) {
+        setHeaderControlMessage("Connect a broker");
+        return;
+      }
+      if (!preferences.selected_broker_ids.length || !preferences.selected_instruments.length) {
+        setHeaderControlMessage("Choose brokers and instruments in Settings first.");
+        return;
+      }
+      const response = await startQoinTradingSession({
+        selected_broker_ids: preferences.selected_broker_ids,
+        selected_instruments: preferences.selected_instruments,
+        selected_account_ids: healthyAccounts.map(account => account.broker_id + ":" + account.account_id),
+        scanner_instrument_scope: preferences.scanner_instrument_scope,
+      });
+      setLiveSessions([response.session]);
+      setHeaderControlMessage("");
+      void getQoinTradingSessions().then(value => setLiveSessions(value.items || [])).catch(() => undefined);
+    } catch (error) {
+      setHeaderControlMessage(error instanceof Error ? error.message : "Live could not be started.");
+    }
+  };
+
+  const stopLiveFromHeader = async () => {
+    try {
+      await commandQoinTradingSession("stop");
+      setHeaderControlMessage("");
+      void getQoinTradingSessions().then(value => setLiveSessions(value.items || [])).catch(() => undefined);
+    } catch (error) {
+      setHeaderControlMessage(error instanceof Error ? error.message : "Live could not be stopped.");
+    }
+  };
+
+  const clearLiveHoldTimers = () => {
+    if (liveHoldTimerRef.current !== null) window.clearTimeout(liveHoldTimerRef.current);
+    if (liveHoldProgressTimerRef.current !== null) window.clearInterval(liveHoldProgressTimerRef.current);
+    liveHoldTimerRef.current = null;
+    liveHoldProgressTimerRef.current = null;
+    setLiveHoldProgress(0);
+  };
+
+  const handleLivePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setHeaderControlMessage("");
+    liveHoldTriggeredRef.current = false;
+    liveHoldWasStopRef.current = liveIsActive;
+    if (liveIsActive) return;
+    if (!qoinUser) { requireAuthentication("Sign in before starting Live."); return; }
+    if (liveConnectedAccountCount === 0) {
+      setHeaderControlMessage("Connect a broker");
+      return;
+    }
+    liveHoldStartedAtRef.current = Date.now();
+    liveHoldTimerRef.current = window.setTimeout(() => {
+      liveHoldTriggeredRef.current = true;
+      setLiveHoldProgress(1);
+      void startLiveFromHeader();
+    }, LIVE_HOLD_DURATION_MS);
+    liveHoldProgressTimerRef.current = window.setInterval(() => {
+      setLiveHoldProgress(Math.min(1, (Date.now() - liveHoldStartedAtRef.current) / LIVE_HOLD_DURATION_MS));
+    }, 24);
+  };
+
+  const handleLivePointerUp = () => {
+    const action = liveHoldReleaseAction(
+      liveHoldWasStopRef.current,
+      liveHoldTriggeredRef.current,
+    );
+    clearLiveHoldTimers();
+    liveHoldWasStopRef.current = false;
+    if (action === "stop") {
+      void stopLiveFromHeader();
+      return;
+    }
+    if (action === "cancel" && qoinUser && liveConnectedAccountCount > 0) {
+      setHeaderControlMessage("Hold Live for 1.5 seconds to start.");
+    }
+  };
+
+  const cancelLivePointerHold = () => {
+    clearLiveHoldTimers();
+    liveHoldWasStopRef.current = false;
+    liveHoldTriggeredRef.current = false;
+  };
+
+  const toggleScannerFromHeader = async () => {
+    if (!qoinUser) { requireAuthentication("Sign in before starting Scanner."); return; }
+    setHeaderControlMessage("");
+    if (scannerSnapshot?.desired_state !== "running" && scannerConnectedBrokerCount === 0) {
+      setHeaderControlMessage("Connect a broker");
+      return;
+    }
+    try {
+      const next = scannerSnapshot?.desired_state === "running"
+        ? await stopQoinScanner()
+        : await startQoinScanner();
+      setScannerSnapshot(next);
+    } catch (error) {
+      setHeaderControlMessage(error instanceof Error ? error.message : "Scanner could not be changed.");
+    }
+  };
+
+  const handleBacktestPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    backtestHoldTriggeredRef.current = false;
+    backtestHoldWasRunningRef.current = activeHeaderBacktests.length > 0;
+    if (!backtestHoldWasRunningRef.current) return;
+    event.preventDefault();
+    if (backtestHoldTimerRef.current !== null) window.clearTimeout(backtestHoldTimerRef.current);
+    backtestHoldTimerRef.current = window.setTimeout(() => {
+      backtestHoldTriggeredRef.current = true;
+      setBacktestDetailsOpen(true);
+    }, BACKTEST_HOLD_DURATION_MS);
+  };
+
+  const handleBacktestPointerUp = () => {
+    if (backtestHoldTimerRef.current !== null) window.clearTimeout(backtestHoldTimerRef.current);
+    backtestHoldTimerRef.current = null;
+    const action = backtestHoldReleaseAction(backtestHoldWasRunningRef.current, backtestHoldTriggeredRef.current);
+    if (action === "open") setBacktestDetailsOpen(true);
+    backtestHoldWasRunningRef.current = false;
+  };
+
+  const cancelBacktestPointerHold = () => {
+    if (backtestHoldTimerRef.current !== null) window.clearTimeout(backtestHoldTimerRef.current);
+    backtestHoldTimerRef.current = null;
+    backtestHoldWasRunningRef.current = false;
+  };
+
+  const toggleBacktestFromHeader = async () => {
+    if (!qoinUser) { requireAuthentication("Sign in before starting Backtest."); return; }
+    setHeaderControlMessage("");
+    const activeSession = activeHeaderBacktests[0];
+    if (activeSession) {
+      try {
+        await cancelQoinBacktestSession(activeSession.session_id);
+        setHeaderControlMessage("Backtest stopping…");
+      } catch (error) {
+        setHeaderControlMessage(error instanceof Error ? error.message : "Backtest could not be stopped.");
+      }
+      return;
+    }
+    const item = selected;
+    if (!item) {
+      setHeaderControlMessage("Select an instrument before starting Backtest.");
+      return;
+    }
+    try {
+      const sourceProvider = historicalProviderId(item.provider, item.engineVenue);
+      const [catalogue, brokerResult, purposeResult] = await Promise.all([
+        getQoinHistoricalBacktestProviders(),
+        getQoinBrokerAccounts(),
+        getQoinBrokerAccountPurposeSelections(),
+      ]);
+      const providerInfo = catalogue.providers.find(candidate => candidate.id === sourceProvider);
+      const adapter = resolveHistoricalBacktestAdapter(sourceProvider);
+      const normalizedAssetClass = normalizeHistoricalAssetClass(item.market, sourceProvider);
+      if (!providerInfo?.historical || !adapter || !normalizedAssetClass
+        || !historicalProviderSupportsAssetClass(providerInfo, item.market, item.contractType)) {
+        setHeaderControlMessage("This instrument has no verified historical backtest adapter.");
+        return;
+      }
+      const providerSuffix = "_" + sourceProvider.toUpperCase();
+      const instrument = item.engineSymbol.trim().toUpperCase().endsWith(providerSuffix)
+        ? item.engineSymbol.trim().slice(0, -providerSuffix.length)
+        : item.engineSymbol.trim();
+      // Autonomous Backtest requires a connected, verified broker even when
+      // the provider's historical endpoint is public. Account-backed providers
+      // additionally require the explicit backtest_data purpose selection.
+      const healthyProviderAccounts = brokerResult.items.filter(linked =>
+        linked.broker_id === sourceProvider && linked.status === "active"
+        && linked.account_verified === true && linked.provider_account_healthy === true
+      );
+      if (healthyProviderAccounts.length === 0) {
+        setHeaderControlMessage("Connect a broker");
+        return;
+      }
+      let accountId: string | undefined;
+      if (providerInfo.requires_account) {
+        const selection = purposeResult.items.find(candidate => candidate.purpose === "backtest_data");
+        const chosen = selection?.accounts.find(account => account.broker_id === sourceProvider
+          && healthyProviderAccounts.some(linked => linked.account_id === account.account_id));
+        if (!chosen) {
+          setHeaderControlMessage("Connect and select a backtest data account in Settings.");
+          return;
+        }
+        accountId = chosen.account_id;
+      } else {
+        accountId = healthyProviderAccounts[0].account_id;
+      }
+      const brokerCatalogue = await getQoinBrokerAccountInstruments(sourceProvider, accountId);
+      if (!Array.isArray(brokerCatalogue.instruments) || brokerCatalogue.instruments.length === 0) {
+        setHeaderControlMessage("The connected broker returned no instruments for autonomous Backtest.");
+        return;
+      }
+      const endMs = Date.now() - 5 * 60_000;
+      const input: HistoricalBacktestInput = {
+        providerId: sourceProvider,
+        assetClass: normalizedAssetClass,
+        instrument,
+        accountId,
+        fromMs: endMs - 30 * 24 * 60 * 60_000,
+        toMs: endMs,
+        maxEvents: providerInfo.max_events ?? 0,
+        windowMinutes: 5,
+        timeframe: "M1" as HistoricalBacktestTimeframe,
+      };
+      const sessionRequest = adapter.sessionRequest(input);
+      // Run a bounded same-provider, same-asset-class universe as one autonomous
+      // session. The backend serializes these symbols so every replay window has
+      // an independent causal learner and no concurrent provider fan-out.
+      // Use the broker's owner-scoped native instrument catalogue as the
+      // source universe. The selected symbol remains first; provider replay
+      // then validates historical availability symbol by symbol.
+      const symbols = buildBacktestSymbolUniverse(instrument, brokerCatalogue.instruments);
+      const multiSymbolRequest = { ...sessionRequest.request, symbols };
+      delete (multiSymbolRequest as Record<string, unknown>).symbol;
+      delete (multiSymbolRequest as Record<string, unknown>).instrument;
+      const started = await startQoinBacktestSession(sessionRequest.provider, multiSymbolRequest, 60);
+      setHeaderControlMessage("");
+      const result = await getQoinBacktestSessions();
+      setHeaderBacktestSessions(result.items || []);
+      if (!result.items.some(session => session.session_id === started.session_id)) {
+        setHeaderControlMessage("Backtest queued.");
+      }
+    } catch (error) {
+      setHeaderControlMessage(error instanceof Error ? error.message : "Backtest could not be started.");
+    }
+  };
+
   return (
     <div
       className={"qoin-shell " + (selected ? "qoin-mechanics-active" : "") + (isTauriDesktop ? " qoin-tauri-shell" : "")}
@@ -2111,6 +2467,117 @@ export default function App() {
             }} />
           </div> : null}
         </nav>
+          <div className="qoin-engine-controls" role="group" aria-label="Engine controls" style={{ display: "flex", alignItems: "center", gap: 6, flex: "0 0 auto" }}>
+            <button
+              type="button"
+              className="qoin-engine-control"
+              aria-label="Live"
+              aria-pressed={liveIsActive}
+              aria-disabled={!liveConnectedAccountCount && !liveIsActive}
+              title={liveIsActive ? "Tap to stop Live; existing positions remain open" : liveConnectedAccountCount ? "Hold for 1.5 seconds to start Live" : "Connect a broker"}
+              onPointerDown={handleLivePointerDown}
+              onPointerUp={handleLivePointerUp}
+              onPointerLeave={cancelLivePointerHold}
+              onPointerCancel={cancelLivePointerHold}
+              onContextMenu={event => event.preventDefault()}
+              onClick={event => {
+                if (event.detail !== 0) return;
+                if (liveIsActive) void stopLiveFromHeader();
+                else setHeaderControlMessage(liveConnectedAccountCount ? "Hold Live for 1.5 seconds to start." : "Connect a broker");
+              }}
+              style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "1px solid #2B3139", borderRadius: 8, background: "#181A20", color: liveStatusColor, font: "inherit", fontSize: 12, fontWeight: 650, cursor: "pointer", touchAction: "none", whiteSpace: "nowrap" }}
+            >
+              {liveHoldProgress > 0 && !liveIsActive ? <svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" style={{ position: "absolute", left: 5, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
+                <circle cx="10" cy="10" r="8" fill="none" stroke="#f0b90b" strokeWidth="2" strokeDasharray="50.27" strokeDashoffset={50.27 * (1 - liveHoldProgress)} transform="rotate(-90 10 10)" />
+              </svg> : null}
+              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: liveStatusColor, display: "inline-block", flex: "0 0 auto", boxShadow: liveIsActive ? "0 0 7px " + liveStatusColor : "none" }} />
+              <span>Live</span><small style={{ fontSize: 10, opacity: .8 }}>{liveConnectedAccountCount}</small>
+            </button>
+            <button type="button" className="qoin-engine-control" aria-label="Backtest" aria-pressed={activeHeaderBacktests.length > 0}
+              title={activeHeaderBacktests.length ? "Tap to stop Backtest; hold to view simulated results" : "Tap to start Backtest for the selected instrument"}
+              onPointerDown={handleBacktestPointerDown} onPointerUp={handleBacktestPointerUp}
+              onPointerLeave={cancelBacktestPointerHold} onPointerCancel={cancelBacktestPointerHold}
+              onContextMenu={event => event.preventDefault()}
+              onClick={event => {
+                if (event.detail !== 0 && backtestHoldTriggeredRef.current) {
+                  backtestHoldTriggeredRef.current = false;
+                  return;
+                }
+                void toggleBacktestFromHeader();
+              }}
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "1px solid #2B3139", borderRadius: 8, background: "#181A20", color: backtestStatusColor, font: "inherit", fontSize: 12, fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap", touchAction: "pan-y" }}>
+              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: backtestStatusColor, display: "inline-block", flex: "0 0 auto" }} />
+              <span>Backtest</span><small style={{ fontSize: 10, opacity: .8 }}>{backtestSessionCount}</small>
+            </button>
+            <button type="button" className="qoin-engine-control" aria-label="Scanner" aria-pressed={scannerSnapshot?.desired_state === "running"}
+              title={scannerSnapshot?.desired_state === "running" ? "Tap to stop Scanner" : "Tap to start Scanner"}
+              onClick={() => void toggleScannerFromHeader()}
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 9px", border: "1px solid #2B3139", borderRadius: 8, background: "#181A20", color: scannerStatusColor, font: "inherit", fontSize: 12, fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap" }}>
+              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: scannerStatusColor, display: "inline-block", flex: "0 0 auto" }} />
+              <span>Scanner</span><small style={{ fontSize: 10, opacity: .8 }}>{scannerInstrumentCount}</small>
+            </button>
+            {headerControlMessage ? <span role="status" aria-live="polite" style={{ color: "#f59e0b", fontSize: 10, maxWidth: 190, whiteSpace: "normal" }}>{headerControlMessage}</span> : null}
+            {backtestDetailsOpen ? <div role="dialog" aria-modal="true" aria-label="Simulated Backtest progress" style={{ position: "fixed", zIndex: 3000, top: "12vh", right: 18, width: "min(760px, calc(100vw - 36px))", maxHeight: "76vh", overflowY: "auto", padding: 18, background: "#181A20", border: "1px solid #2B3139", borderRadius: 14, boxShadow: "0 18px 60px rgba(0,0,0,.6)", color: "#EAECEF" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <strong>SIMULATED · Autonomous Backtest</strong>
+                <button type="button" className="broker-select" onClick={() => setBacktestDetailsOpen(false)}>Close</button>
+              </div>
+              {backtestDetailSession ? <>
+                <p style={{ fontSize: 12, color: "#9AA4B2" }}>Session {String(backtestDetailSession.session_id ?? "—")} · {String(backtestDetailSession.status ?? "unknown")}</p>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8, margin: "12px 0" }}>
+                  <div><small>Current instrument</small><strong style={{ display: "block" }}>{backtestCurrentInstrument}</strong></div>
+                  <div><small>Progress</small><strong style={{ display: "block" }}>{backtestCheckpointIndex}/{backtestCheckpointCount} checkpoints · {backtestProgress.toFixed(0)}%</strong></div>
+                  <div><small>Elapsed</small><strong style={{ display: "block" }}>{Math.floor(backtestElapsed / 60_000)}m {Math.floor(backtestElapsed / 1_000) % 60}s</strong></div>
+                  <div><small>Instruments tested</small><strong style={{ display: "block" }}>{backtestTestedCount}/{backtestSelectedSymbols.length || backtestDetailInstruments.length}</strong></div>
+                  <div><small>Passed</small><strong style={{ display: "block" }}>{backtestPassedCount}</strong></div>
+                  <div><small>Failed</small><strong style={{ display: "block" }}>{backtestFailedCount}</strong></div>
+                </div>
+                <div style={{ height: 5, background: "#2B3139", borderRadius: 5, overflow: "hidden" }}>
+                  <div style={{ height: "100%", width: backtestProgress + "%", background: "#22c55e" }} />
+                </div>
+                {backtestDetailInstruments.length ? <div style={{ display: "grid", gap: 8, marginTop: 14 }}>
+                  {backtestDetailInstruments.map((entry, index) => {
+                    const symbol = String(entry.symbol ?? "Unknown instrument");
+                    const result = entry.result && typeof entry.result === "object" ? entry.result as Record<string, unknown> : {};
+                    const execution = result.execution && typeof result.execution === "object" ? result.execution as Record<string, unknown> : {};
+                    const run = result.run && typeof result.run === "object" ? result.run as Record<string, unknown> : {};
+                    const fills = Array.isArray(execution.fills) ? execution.fills as Array<Record<string, unknown>> : [];
+                    const decisions = Array.isArray(result.decisions) ? result.decisions as Array<Record<string, unknown>> : [];
+                    const latestDecision = decisions.at(-1);
+                    const firstFill = fills[0];
+                    const lastFill = fills.at(-1);
+                    const side = String(latestDecision?.action ?? firstFill?.side ?? "—");
+                    const status = String(entry.status ?? "unknown");
+                    return <details key={symbol + ":" + index} style={{ border: "1px solid #2B3139", borderRadius: 9, padding: 10 }}>
+                      <summary style={{ cursor: "pointer", display: "flex", justifyContent: "space-between", gap: 10 }}>
+                        <strong>{symbol} · {side}</strong><span style={{ color: status === "failed" ? "#ef4444" : "#22c55e" }}>{status.toUpperCase()}</span>
+                      </summary>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 6, marginTop: 9, fontSize: 11 }}>
+                        <span>Data period: {formatBacktestTime(run.from_ms)} – {formatBacktestTime(run.to_ms)}</span>
+                        <span>Entry: {formatBacktestTime(firstFill?.ts_ms ?? firstFill?.timestamp_ms)}</span>
+                        <span>Exit: {formatBacktestTime(lastFill?.ts_ms ?? lastFill?.timestamp_ms)}</span>
+                        <span>Trades: {formatBacktestMetric(execution.trade_count)}</span>
+                        <span>Win rate: {formatBacktestMetric(execution.win_rate, "%")}</span>
+                        <span>Expectancy after costs: {formatBacktestMetric(execution.expectancy_after_costs)}</span>
+                        <span>Probability: {formatBacktestMetric(execution.probability, "%")} · n={formatBacktestMetric(execution.sample_size)}</span>
+                        <span>Max drawdown: {formatBacktestMetric(execution.max_drawdown_pct, "%")}</span>
+                        <span>Net result: {formatBacktestMetric(execution.net_pnl)}</span>
+                        <span>Fees / slippage: {formatBacktestMetric(execution.fees_paid)} / {formatBacktestMetric(execution.slippage_paid)}</span>
+                      </div>
+                      {entry.reason ? <p role="status" style={{ color: "#ef4444", fontSize: 11 }}>Reason: {String(entry.reason)}</p> : null}
+                      <div style={{ marginTop: 8, fontSize: 11 }}>
+                        <strong>SIMULATED trade list ({fills.length} retained fills)</strong>
+                        {fills.length ? <ol>{fills.map((fill, fillIndex) => <li key={String(fill.fill_id ?? fill.execution_id ?? fillIndex)}>
+                          {formatBacktestTime(fill.ts_ms ?? fill.timestamp_ms)} · {String(fill.side ?? fill.action ?? "fill")} · {String(fill.quantity ?? "—")} @ {String(fill.price ?? "—")}
+                        </li>)}</ol> : <p>No simulated fills retained for this instrument.</p>}
+                      </div>
+                    </details>;
+                  })}
+                </div> : <p style={{ fontSize: 12, color: "#9AA4B2" }}>Waiting for the first instrument checkpoint. Selected universe: {backtestSelectedSymbols.join(", ") || "not reported"}.</p>}
+              </> : <p>No Backtest session is available.</p>}
+              <p style={{ fontSize: 11, color: "#9AA4B2" }}>Read-only: opening details never stops or changes the running session. Every result shown is simulated.</p>
+            </div> : null}
+          </div>
           <label className="qoin-navbar-search" aria-label="Search instruments"><span aria-hidden="true">⌕</span><input type="search" value={instrumentSearch} onChange={(event) => setInstrumentSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets and instruments" /></label>
           <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="qoin-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="qoin-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
         </div>

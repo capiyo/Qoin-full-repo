@@ -105,10 +105,13 @@ use qoin_vector_engine::{aggregate_horizon, decide as decide_signal, evaluate_mu
 mod models;
 mod handlers;
 mod live_execution;
+mod live_execution_worker;
 mod routes;
+mod learning_window;
 mod scanner_worker;
 mod scanner_hierarchy;
 mod scanner_catalogue;
+mod supervised_tasks;
 mod trading_sessions;
 pub(crate) use models::*;
 
