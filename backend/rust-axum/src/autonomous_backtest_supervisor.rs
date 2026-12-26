@@ -62,6 +62,8 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"supervisor storage unavailable"}))).into_response();
     }
 
+    let mut seen = std::collections::HashSet::new();
+    let mut docs = Vec::new();
     // Discover from each real owner-linked account through its provider-native adapter.
     // The old guessed catalogue collection is deliberately not used: the broker
     // registry is the source of provider capability and instrument inventory.
@@ -108,36 +110,52 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
     (StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":id,"status":"queued","total":total,"live_orders_submitted":false}))).into_response()
 }
 
-async fn run_worker(state: AppState, owner: String, job: String, duration: i64) {
+async fn run_worker(state: AppState, owner: String, job: String, _duration: i64) {
     let children: Collection<Document>=state.database.collection("autonomous_backtest_children");
     let jobs: Collection<Document>=state.database.collection("autonomous_backtest_jobs");
-    let worker= mongodb::bson::oid::ObjectId::new().to_hex();
+    let worker=mongodb::bson::oid::ObjectId::new().to_hex();
+    let now=chrono::Utc::now().timestamp_millis();
+    let parent_claim=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner,"status":{"$in":["queued","running"]},"$or":[{"lease_expires_at_ms":{"$lte":now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},doc!{"$set":{"lease_owner":&worker,"lease_expires_at_ms":now+LEASE_MS,"status":"running","updated_at_ms":now},"$inc":{"parent_fencing_token":1_i64}},None).await;
+    if !matches!(parent_claim,Ok(ref result) if result.modified_count==1){return;}
+    let heartbeat_state=state.clone();let heartbeat_job=job.clone();let heartbeat_owner=owner.clone();let heartbeat_worker=worker.clone();
+    let parent_heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_jobs");let result=collection.update_one(doc!{"job_id":&heartbeat_job,"owner_uid":&heartbeat_owner,"lease_owner":&heartbeat_worker,"status":{"$in":["queued","running","cancelling"]}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}}});
+    let mut active=tokio::task::JoinSet::new();
     loop {
         let now=chrono::Utc::now().timestamp_millis();
-        let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner},doc!{"$set":{"status":"running","updated_at_ms":now}},None).await;
-        let _=children.update_many(doc!{"job_id":&job,"status":"running","lease_expires_at_ms":{"$lte":now}},doc!{"$set":{"status":"queued","lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"recovered_at_ms":now}},None).await;
-        let parent=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner},None).await {Ok(Some(v))=>v,_=>return};
-        if parent.get_bool("cancel_requested").unwrap_or(false) {
-            let _=children.update_many(doc!{"job_id":&job,"status":"queued"},doc!{"$set":{"status":"cancelled","updated_at_ms":now}},None).await;
-            break;
+        let parent=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker},None).await{Ok(Some(value))=>value,_=>break};
+        let cancel=parent.get_bool("cancel_requested").unwrap_or(false);
+        if cancel{let _=children.update_many(doc!{"job_id":&job,"owner_uid":&owner,"status":"queued"},doc!{"$set":{"status":"cancelled","finished_at_ms":now,"updated_at_ms":now}},None).await;}
+        while !cancel && active.len()<CHILD_CONCURRENCY {
+            let claim_now=chrono::Utc::now().timestamp_millis();
+            let claimed=children.find_one_and_update(doc!{"job_id":&job,"owner_uid":&owner,"$or":[{"status":"queued"},{"status":"running","lease_expires_at_ms":{"$lte":claim_now}}]},doc!{"$set":{"status":"running","lease_owner":&worker,"lease_expires_at_ms":claim_now+LEASE_MS,"heartbeat_at_ms":claim_now,"started_at_ms":claim_now,"updated_at_ms":claim_now},"$inc":{"attempt":1_i64,"fencing_token":1_i64}},None).await;
+            let child=match claimed{Ok(Some(value))=>value,Ok(None)=>break,Err(error)=>{tracing::error!(error=%error,job_id=%job,"autonomous child claim failed");break;}};
+            let token=child.get_i64("fencing_token").unwrap_or(0).saturating_add(1);
+            let child_id=child.get_object_id("_id").ok();
+            let provider=child.get_str("provider").unwrap_or("").to_owned();
+            let request=child.get_document("request").ok().and_then(|doc|mongodb::bson::from_document::<serde_json::Value>(doc.clone()).ok()).unwrap_or(serde_json::Value::Null);
+            let task_state=state.clone();let task_owner=owner.clone();let task_job=job.clone();let task_worker=worker.clone();
+            active.spawn(async move{
+                let heartbeat_state=task_state.clone();let heartbeat_id=child_id;let heartbeat_worker=task_worker.clone();
+                let heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_children");let result=collection.update_one(doc!{"_id":heartbeat_id,"lease_owner":&heartbeat_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}}});
+                let mut replay_request=request;
+                if let Some(object)=replay_request.as_object_mut(){if provider=="exness"{if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);}}}
+                let response=crate::providers::dispatch_backtest_provider(task_state.clone(),worker_headers(&task_state,&task_owner),&provider,replay_request).await;
+                let http_status=response.status();let bytes=to_bytes(response.into_body(),MAX_RESPONSE_BYTES).await.unwrap_or_default();let payload:serde_json::Value=serde_json::from_slice(&bytes).unwrap_or_else(|_|serde_json::json!({"error":"provider returned invalid JSON"}));
+                heartbeat.abort();
+                let success=http_status.is_success();let now=chrono::Utc::now().timestamp_millis();let status=if success{"completed"}else{"failed"};
+                let children:Collection<Document>=task_state.database.collection("autonomous_backtest_children");
+                let update=children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":status,"finished_at_ms":now,"updated_at_ms":now,"http_status":http_status.as_u16() as i64,"result":if success{mongodb::bson::to_bson(&payload).unwrap_or(Bson::Null)}else{Bson::Null},"error":if success{Bson::Null}else{Bson::String(payload.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned())},"lease_expires_at_ms":0_i64,"lease_owner":Bson::Null}},None).await;
+                if let Err(error)=update{tracing::error!(error=%error,job_id=%task_job,"autonomous child result persistence failed");}
+            });
         }
-        let claimed=children.find_one_and_update(doc!{"job_id":&job,"status":"queued"},doc!{"$set":{"status":"running","lease_owner":&worker,"lease_expires_at_ms":now+LEASE_MS,"started_at_ms":now}},None).await;
-        let child=match claimed {Ok(Some(v))=>v,Ok(None)=>break,Err(e)=>{tracing::error!(error=%e,"child claim failed");tokio::time::sleep(Duration::from_secs(2)).await;continue;}};
-        let provider=child.get_str("provider").unwrap_or("").to_owned();
-        let mut request:serde_json::Value=child.get_document("request").ok().and_then(|d|mongodb::bson::from_document(d.clone()).ok()).unwrap_or(serde_json::Value::Null);
-        if let Some(object)=request.as_object_mut(){ if provider=="exness" { if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);} } }
-        let response=crate::providers::dispatch_backtest_provider(state.clone(),worker_headers(&state,&owner),&provider,request).await;
-        let response_status=response.status();
-        let response_bytes=to_bytes(response.into_body(),MAX_RESPONSE_BYTES).await.unwrap_or_default();
-        let response_value:serde_json::Value=serde_json::from_slice(&response_bytes).unwrap_or_else(|_|serde_json::json!({"error":"provider returned invalid JSON"}));
-        let success=response_status.is_success();
-        let status=if success {"completed"} else {"failed"};
-        let _=children.update_one(doc!{"_id":child.get_object_id("_id").ok(),"lease_owner":&worker,"status":"running"},
-            doc!{"$set":{"status":status,"finished_at_ms":chrono::Utc::now().timestamp_millis(),"http_status":response_status.as_u16() as i64,"result":if success {mongodb::bson::to_bson(&response_value).unwrap_or(Bson::Null)} else {Bson::Null},"error":if success {Bson::Null} else {Bson::String(response_value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned())},"lease_expires_at_ms":0_i64}},None).await;
-        let _=refresh_parent_aggregates(&state,&job,&owner).await;
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        if let Some(joined)=active.join_next().await{if let Err(error)=joined{tracing::error!(error=%error,job_id=%job,"autonomous child worker task failed");}let _=refresh_parent_aggregates(&state,&job,&owner).await;continue;}
+        let remaining=children.count_documents(doc!{"job_id":&job,"owner_uid":&owner,"status":{"$in":["queued","running"]}},None).await.unwrap_or(0);
+        if remaining==0{break;}
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    let _=duration;
+    while active.join_next().await.is_some(){let _=refresh_parent_aggregates(&state,&job,&owner).await;}
+    parent_heartbeat.abort();
+    let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
     let _=refresh_parent_aggregates(&state,&job,&owner).await;
 }
 
@@ -147,7 +165,7 @@ async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str)->Result<
  while let Some(child)=cursor.try_next().await? {match child.get_str("status").unwrap_or("queued"){"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>{}}}
  let total=queued+running+completed+failed+cancelled; let cancel=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?.and_then(|d|d.get_bool("cancel_requested").ok()).unwrap_or(false);
  let terminal=queued==0&&running==0; let status=if terminal{if cancel&&cancelled>0{"cancelled"}else if failed>0{"completed_with_errors"}else{"completed"}}else if cancel{"cancelling"}else if running>0{"running"}else{"queued"};
- let now=chrono::Utc::now().timestamp_millis();let mut set=doc!{"queued":queued,"running":running,"completed":completed,"failed":failed,"cancelled":cancelled,"total":total,"status":status,"updated_at_ms":now};if terminal{set.insert("active_owner_uid",Bson::Null);set.insert("finished_at_ms",now);}
+ let now=chrono::Utc::now().timestamp_millis();let mut set=doc!{"queued":queued,"running":running,"completed":completed,"failed":failed,"cancelled":cancelled,"total":total,"status":status,"updated_at_ms":now};if terminal{set.insert("active_owner_uid",Bson::Null);set.insert("finished_at_ms",now);set.insert("lease_owner",Bson::Null);set.insert("lease_expires_at_ms",0_i64);}
  jobs.update_one(doc!{"job_id":job,"owner_uid":owner},doc!{"$set":set},None).await?;Ok(())
 }
 
