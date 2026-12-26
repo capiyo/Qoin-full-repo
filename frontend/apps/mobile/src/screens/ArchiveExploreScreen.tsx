@@ -702,6 +702,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationActionBusy, setNotificationActionBusy] = useState(false);
   const [brokerListOpen, setBrokerListOpen] = useState(false);
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
   const [scannerSyncStatus, setScannerSyncStatus] = useState<"syncing" | "connected" | "offline" | "disconnected">("syncing");
@@ -813,6 +814,20 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   },[qoinUser?.uid,items,catalogue?.algorithms]);
   const previousActionRef = useRef<Record<string, string>>({});
   const notifiedEventIdsRef = useRef<Set<string>>(new Set());
+  const markAllNotificationsRead = async () => {
+    const unread = notifications.filter(item => !item.read);
+    if (!unread.length || notificationActionBusy) return;
+    const persisted = unread.every(item => /^[a-f0-9]{24}$/i.test(item.id));
+    setNotificationActionBusy(true);
+    try {
+      await markQoinNotificationsRead(persisted ? unread.map(item => item.id) : undefined);
+      setNotifications(current => current.map(item => ({ ...item, read: true })));
+    } catch (reason) {
+      Alert.alert("Notifications not updated", reason instanceof Error ? reason.message : "The backend did not confirm the read state.");
+    } finally {
+      setNotificationActionBusy(false);
+    }
+  };
   const unreadNotifications = notifications.filter((item) => !item.read).length;
   useEffect(() => {
     if (!scannerDetailsOpen || !qoinUser) return;
@@ -1405,7 +1420,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       <Modal visible={notificationsOpen} transparent animationType="slide" onRequestClose={() => setNotificationsOpen(false)}>
         <View style={styles.sheetShade}><View style={[styles.notificationModal, { paddingBottom: Math.max(12, insets.bottom) }]}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>LIVE ENGINE EVENTS</Text><Text style={styles.modalTitle}>Notifications</Text><Text style={styles.assetMeta}>{unreadNotifications} unread · saved history</Text></View><Pressable onPress={() => setNotificationsOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
-          <View style={styles.notificationActions}><Pressable onPress={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}><Text style={styles.notificationActionText}>Mark all read</Text></Pressable></View>
+          <View style={styles.notificationActions}><Pressable disabled={notificationActionBusy || unreadNotifications === 0} onPress={() => void markAllNotificationsRead()}><Text style={styles.notificationActionText}>{notificationActionBusy ? "Saving…" : "Mark all read"}</Text></Pressable></View>
           <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.notificationContent}>{notifications.length ? notifications.map((item) => <View key={item.id} style={[styles.notificationItem, item.read && styles.notificationRead]}><Text style={styles.notificationMeta}>{item.kind.toUpperCase()} · {item.symbol} · {new Date(item.createdAt).toLocaleTimeString()}</Text><Text style={styles.notificationTitle}>{item.title}</Text><Text style={styles.notificationBody}>{item.body}</Text><Text style={styles.notificationPayload}>{item.details}</Text></View>) : <Text style={styles.noteCopy}>No alerts yet. Signal transitions and liquidation events from the live stream will appear here.</Text>}</ScrollView>
         </View></View>
       </Modal>
