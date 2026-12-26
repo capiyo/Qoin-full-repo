@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert } from "react-native";
+import { Alert, Image } from "react-native";
 import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
@@ -9,6 +9,8 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinHistoricalBacktestProviders, getQoinBrokerAccountPurposeSelections, getQoinBacktestSessions, getQoinBacktestSession, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestRunSummary, getQoinBacktestDecision, getQoinBacktestEquity, getQoinBacktestTrades, getQoinBacktestDecisions, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, getQoinMarketDataCoverage, getQoinMarketProviderHealth, type QoinMarketDataCoverage, type QoinMarketProviderHealth, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestSession, type QoinHistoricalBacktestProvider, type QoinWalkForwardStatus, type QoinFeeSweepStatus, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
+
+const QOIN_DEFAULT_AVATAR_URL = "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=160&h=160&fit=crop&crop=faces&auto=format";
 type Instrument = {
   symbol: string;
   engineSymbol: string;
@@ -1205,7 +1207,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
               {unreadNotifications>0?<View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications>99?"99+":unreadNotifications}</Text></View>:null}
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Open account menu" onPress={() => setAccountOpen(true)} style={styles.avatar}>
-              <Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text>
+              <Image source={{ uri: qoinUser?.photoURL || QOIN_DEFAULT_AVATAR_URL }} style={styles.avatarImage} resizeMode="cover" />
             </Pressable>
           </View>
         </View>
@@ -1389,7 +1391,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       </Modal>
       <Modal visible={accountOpen} transparent animationType="fade" onRequestClose={() => setAccountOpen(false)}>
         <Pressable style={styles.accountShade} onPress={() => setAccountOpen(false)}><Pressable style={styles.accountSheet} onPress={(event) => event.stopPropagation()}>
-          <View style={styles.accountIdentity}><View style={styles.accountAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "Guest")}</Text><Text style={styles.accountEmail}>{qoinUser?.email || (qoinUser ? "Signed in" : "Browse Qoin without an account")}</Text></View></View>
+          <View style={styles.accountIdentity}><View style={styles.accountAvatar}><Image source={{ uri: qoinUser?.photoURL || QOIN_DEFAULT_AVATAR_URL }} style={styles.accountAvatarImage} resizeMode="cover" /></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "Guest")}</Text><Text style={styles.accountEmail}>{qoinUser?.email || (qoinUser ? "Signed in" : "Browse Qoin without an account")}</Text></View></View>
           {qoinUser ? <>
             <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); setProfileOpen(true); }}><Text style={styles.accountActionText}>Profile</Text></Pressable>
             {onPositionsRequested ? <Pressable style={styles.accountAction} onPress={() => { setAccountOpen(false); onPositionsRequested(); }}><Text style={styles.accountActionText}>Positions</Text></Pressable> : null}
@@ -1407,7 +1409,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       <Modal visible={profileOpen} transparent animationType="slide" onRequestClose={() => setProfileOpen(false)}>
         <View style={styles.sheetShade}><ScrollView style={styles.profileModal} contentContainerStyle={{ paddingBottom: Math.max(20, insets.bottom + 12) }} keyboardShouldPersistTaps="handled">
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
-          <View style={styles.profileIdentity}><View style={styles.profileAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
+          <View style={styles.profileIdentity}><View style={styles.profileAvatar}><Image source={{ uri: qoinUser?.photoURL || QOIN_DEFAULT_AVATAR_URL }} style={{ width: 44, height: 44, borderRadius: 22 }} resizeMode="cover" /></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
           <Text style={styles.profileUidLabel}>QOIN ACCOUNT ID</Text><Text selectable style={styles.profileUid}>{qoinUser?.uid || ""}</Text>
           <View style={{padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:8}}>
             <Text style={{color: "#F0B90B",fontSize:9,fontWeight:"800",letterSpacing:1}}>ACCOUNT PREFERENCES</Text>
