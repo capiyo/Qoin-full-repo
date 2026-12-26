@@ -1989,6 +1989,21 @@ pub(crate) async fn run(){
             .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"event_time_ms":-1})
             .build(),None
     ).await.expect("owner-scoped Scanner watchlist transition history index");
+    // Revoke pre-provider-scope rows rather than letting legacy active slots
+    // consume capacity or remain visible to the Live entry gate.
+    scanner_watchlist.update_many(
+        doc!{"provider":{"$exists":false},"status":{"$in":["active","queued"]}},
+        doc!{"$set":{"status":"removed","new_entries_allowed":false,
+            "removed_at_ms":chrono::Utc::now().timestamp_millis(),
+            "removal_reason":"provider_scope_migration"}},
+        None
+    ).await.expect("revoke provider-blind Scanner watchlist rows");
+    instrument_opportunities.update_many(
+        doc!{"strategy_version":"adaptive-mechanics-v1","provider":{"$exists":false}},
+        doc!{"$set":{"scanner_watchlist_state":"revalidation_required",
+            "scanner_watchlist_active":false,"execution_authorized":false}},
+        None
+    ).await.expect("revoke provider-blind adaptive Scanner opportunities");
     let scanner_learning_windows:Collection<Document>=db.collection("scanner_instrument_learning_windows");
     scanner_learning_windows.create_index(
         mongodb::IndexModel::builder()
