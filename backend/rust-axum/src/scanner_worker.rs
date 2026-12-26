@@ -3255,11 +3255,74 @@ mod scanner_live_dispatch_gate_tests {
             }
         };
         assert!(scanner_edge_lifecycle_allows(&eligible_edge));
+        let lifecycle_only = doc! {
+            "strategy_version":"adaptive-mechanics-v1",
+            "decision":"BUY",
+            "adaptive_mechanics":{
+                "edge_execution_eligible":true,
+                "edge_lifecycle":{
+                    "edge_id":"edge-no-outcome","generation":1_i64,
+                    "direction":"BUY","lifecycle_status":"DECISION_ELIGIBLE",
+                    "decision_eligible_at_ms":10_000_i64
+                }
+            }
+        };
+        assert!(scanner_edge_lifecycle_allows(&lifecycle_only));
+        assert!(!edge_outcome_qualification_allows(
+            lifecycle_only.get_document("adaptive_mechanics").unwrap()
+                .get_document("edge_lifecycle").unwrap(),30,3
+        ));
+        assert!(edge_outcome_qualification_allows(
+            eligible_edge.get_document("adaptive_mechanics").unwrap()
+                .get_document("edge_lifecycle").unwrap(),30,3
+        ));
         let mut expired = eligible_edge.clone();
         expired.get_document_mut("adaptive_mechanics").unwrap()
             .get_document_mut("edge_lifecycle").unwrap()
             .insert("expired_at_ms", 11_000_i64);
         assert!(!scanner_edge_lifecycle_allows(&expired));
+    }
+
+    #[test]
+    fn scanner_edge_outcome_returns_are_directional_and_costs_are_deducted() {
+        assert_eq!(scanner_signed_gross_return_bps("BUY",100.0,101.0),Some(100.0));
+        assert_eq!(scanner_signed_gross_return_bps("SELL",100.0,99.0),Some(100.0));
+        assert_eq!(scanner_signed_gross_return_bps("BUY",100.0,99.0),Some(-100.0));
+        let net= scanner_signed_gross_return_bps("BUY",100.0,101.0).unwrap()
+            - 1.5 - 2.0 - 0.5;
+        assert!((net-96.0).abs()<1e-9);
+        assert!(scanner_signed_gross_return_bps("BUY",0.0,101.0).is_none());
+        assert!(scanner_signed_gross_return_bps("WAIT",100.0,101.0).is_none());
+    }
+
+    #[test]
+    fn scanner_edge_expectancy_uses_a_conservative_lower_confidence_bound() {
+        let positive=vec![8.0_f64;30];
+        let (mean,lower)=scanner_edge_net_expectancy_lower_bound(&positive).unwrap();
+        assert_eq!(mean,8.0);
+        assert_eq!(lower,8.0);
+        let negative=vec![-1.0_f64;30];
+        assert!(scanner_edge_net_expectancy_lower_bound(&negative).unwrap().1<0.0);
+        assert!(scanner_edge_net_expectancy_lower_bound(&[1.0]).is_none());
+        assert!(scanner_edge_net_expectancy_lower_bound(&[1.0,f64::NAN]).is_none());
+    }
+
+    #[test]
+    fn scanner_edge_sample_identity_is_scoped_to_owner_provider_edge_and_learning_window() {
+        let base=scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",2,15,"event-1");
+        assert_eq!(base,scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",2,15,"event-1"));
+        assert_ne!(base,scanner_edge_sample_id("owner-2","alpaca","stocks:ABC","edge-1",2,15,"event-1"));
+        assert_ne!(base,scanner_edge_sample_id("owner","exness","stocks:ABC","edge-1",2,15,"event-1"));
+        assert_ne!(base,scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-2",2,15,"event-1"));
+        assert_ne!(base,scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",2,30,"event-1"));
+    }
+
+    #[test]
+    fn scanner_edge_learning_window_uses_the_persisted_scanner_selection_policy() {
+        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":150_i64,"data_quality":0.97}),Some(15));
+        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":80_i64,"data_quality":0.92}),Some(30));
+        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":30_i64,"data_quality":0.85}),Some(60));
+        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":80_i64,"data_quality":1.2}),None);
     }
 
     #[test]
