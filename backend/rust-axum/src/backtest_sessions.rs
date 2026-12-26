@@ -114,8 +114,7 @@ pub(crate) async fn start(
             "broker_id":&provider,
             "account_id":account_id,
             "status":"active",
-            "account_verified":true,
-            "provider_account_healthy":true
+            "$or":[{"market_data_verified":true},{"account_verified":true,"provider_account_healthy":true}]
         }, None).await {
             Ok(Some(_)) => {},
             Ok(None) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
