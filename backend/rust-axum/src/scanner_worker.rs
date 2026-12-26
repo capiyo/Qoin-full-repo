@@ -590,6 +590,224 @@ fn scanner_kill_switch_block_reason(
     else if !owner_enabled { Some("owner kill switch is engaged") }
     else { None }
 }
+const SCANNER_WATCHLIST_ACTIVE_LIMIT: i64 = 5;
+
+fn scanner_watchlist_entry_id(owner_uid: &str, instrument_id: &str) -> String {
+    format!("{owner_uid}|{instrument_id}")
+}
+
+async fn write_scanner_watchlist_event(
+    state: &AppState,
+    owner_uid: &str,
+    instrument_id: &str,
+    edge_id: &str,
+    generation: i64,
+    from_status: &str,
+    to_status: &str,
+    reason: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    if from_status == to_status { return Ok(()); }
+    let events=state.database.collection::<Document>("owner_scanner_watchlist_events");
+    let id=format!("{owner_uid}|{instrument_id}|{edge_id}|{generation}|{to_status}");
+    events.update_one(
+        doc!{"_id":&id},
+        doc!{"$setOnInsert":{
+            "_id":&id,"owner_uid":owner_uid,"instrument_id":instrument_id,
+            "edge_id":edge_id,"generation":generation,
+            "from_status":from_status,"to_status":to_status,
+            "reason":reason,"event_time_ms":now_ms,
+            "new_entries_allowed":to_status=="active"
+        }},
+        Some(UpdateOptions::builder().upsert(true).build())
+    ).await.map_err(|error|format!("Scanner watchlist transition event persistence failed: {error}"))?;
+    Ok(())
+}
+
+async fn upsert_scanner_watchlist_entry(
+    state: &AppState,
+    owner_uid: &str,
+    provider: &str,
+    candidate: &Document,
+    validation: &Document,
+    learning_window_minutes: i64,
+    now_ms: i64,
+) -> Result<String, String> {
+    let instrument_id=candidate.get_str("instrument_id").map_err(|_|"watchlist instrument is missing")?;
+    let symbol=candidate.get_str("native_symbol").unwrap_or_default();
+    let venue=candidate.get_str("venue_id").unwrap_or_default();
+    let (edge_id,generation,direction)=scanner_edge_identity(candidate)
+        .ok_or("watchlist edge identity is invalid")?;
+    let entry_id=scanner_watchlist_entry_id(owner_uid,instrument_id);
+    let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
+    let previous=watchlist.find_one(doc!{"_id":&entry_id},None).await
+        .map_err(|error|format!("Scanner watchlist entry lookup failed: {error}"))?;
+    let previous_status=previous.as_ref().and_then(|doc|doc.get_str("status").ok()).unwrap_or("new");
+    let same_edge=previous.as_ref().is_some_and(|doc|
+        doc.get_str("edge_id").ok()==Some(edge_id.as_str())
+            && doc.get_i64("generation").ok()==Some(generation));
+    let active_count=watchlist.count_documents(doc!{"owner_uid":owner_uid,"status":"active"},None).await
+        .map_err(|error|format!("Scanner active watchlist count failed: {error}"))? as i64;
+    let active_without_this=active_count.saturating_sub(
+        if previous_status=="active" {1} else {0}
+    );
+    let status=if same_edge && previous_status=="active" {
+        "active"
+    } else if active_without_this<SCANNER_WATCHLIST_ACTIVE_LIMIT {
+        "active"
+    } else {
+        "queued"
+    };
+    let edge=candidate.get_document("adaptive_mechanics").ok()
+        .and_then(|value|value.get_document("edge_lifecycle").ok())
+        .ok_or("watchlist lifecycle document is missing")?;
+    let remaining=edge.get_i64("estimated_remaining_validity_windows")
+        .or_else(|_|edge.get_i32("estimated_remaining_validity_windows").map(i64::from))
+        .unwrap_or(1).max(1);
+    let valid_until_ms=now_ms.saturating_add(
+        remaining.saturating_mul(crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS)
+    );
+    let document=doc!{
+        "_id":&entry_id,"owner_uid":owner_uid,"provider":provider,
+        "instrument_id":instrument_id,"venue_id":venue,"native_symbol":symbol,
+        "edge_id":&edge_id,"generation":generation,"direction":&direction,
+        "edge_lifecycle_status":"DECISION_ELIGIBLE",
+        "learning_window_minutes":learning_window_minutes,
+        "learning_window_ms":learning_window_minutes.saturating_mul(60_000),
+        "edge_valid_until_ms":valid_until_ms,
+        "status":status,"new_entries_allowed":status=="active",
+        "out_of_sample":true,"costs_included":true,
+        "simulated_trade_count":validation.get_i64("simulated_trade_count").unwrap_or_default(),
+        "net_expectancy_after_costs_bps":bson_number(validation,"net_expectancy_after_costs_bps").unwrap_or_default(),
+        "consecutive_passing_checks":validation.get_i64("consecutive_passing_checks").unwrap_or_default(),
+        "validation_id":validation.get_str("_id").unwrap_or_default(),
+        "last_qualified_at_ms":validation.get_i64("updated_at_ms").unwrap_or(now_ms),
+        "last_checked_at_ms":now_ms,
+        "updated_at_ms":now_ms
+    };
+    watchlist.update_one(
+        doc!{"_id":&entry_id},
+        doc!{"$set":document,"$setOnInsert":{"created_at_ms":now_ms}},
+        Some(UpdateOptions::builder().upsert(true).build())
+    ).await.map_err(|error|format!("Scanner watchlist entry persistence failed: {error}"))?;
+    let reason=if status=="active" {
+        if same_edge && previous_status=="active" {"qualified_edge_rechecked"} else {"qualified_edge_added_to_active_slots"}
+    } else {"five_active_slots_full_edge_queued"};
+    write_scanner_watchlist_event(
+        state,owner_uid,instrument_id,&edge_id,generation,previous_status,status,reason,now_ms,
+    ).await?;
+    Ok(status.to_owned())
+}
+
+async fn promote_scanner_watchlist_queue(
+    state: &AppState,
+    owner_uid: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
+    let mut active=watchlist.count_documents(doc!{"owner_uid":owner_uid,"status":"active"},None).await
+        .map_err(|error|format!("Scanner active slot count failed: {error}"))? as i64;
+    if active>=SCANNER_WATCHLIST_ACTIVE_LIMIT { return Ok(()); }
+    let mut queued=watchlist.find(doc!{"owner_uid":owner_uid,"status":"queued"},Some(
+        FindOptions::builder().sort(doc!{"net_expectancy_after_costs_bps":-1,"created_at_ms":1})
+            .limit(SCANNER_WATCHLIST_ACTIVE_LIMIT).build()
+    )).await.map_err(|error|format!("Scanner queued watchlist lookup failed: {error}"))?;
+    while active<SCANNER_WATCHLIST_ACTIVE_LIMIT {
+        let Some(entry)=queued.try_next().await.map_err(|error|format!("Scanner queue cursor failed: {error}"))? else {break;};
+        let provider=entry.get_str("provider").unwrap_or_default();
+        let instrument_id=entry.get_str("instrument_id").unwrap_or_default();
+        let edge_id=entry.get_str("edge_id").unwrap_or_default();
+        let generation=entry.get_i64("generation").unwrap_or_default();
+        let window=entry.get_i64("learning_window_minutes").unwrap_or_default();
+        let validation_id=entry.get_str("validation_id").unwrap_or_default();
+        let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
+            .find_one(doc!{
+                "_id":validation_id,"owner_uid":owner_uid,"provider":provider,
+                "instrument_id":instrument_id,"edge_id":edge_id,"generation":generation,
+                "learning_window_minutes":window,"status":"qualified",
+                "out_of_sample":true,"costs_included":true,
+                "simulated_trade_count":{"$gte":30_i64},
+                "consecutive_passing_checks":{"$gte":3_i64},
+                "net_expectancy_after_costs_bps":{"$gt":0.0}
+            },None).await.map_err(|error|format!("queued edge revalidation failed: {error}"))?;
+        let valid_until=entry.get_i64("edge_valid_until_ms").unwrap_or_default();
+        if validation.is_none() || valid_until<=now_ms {
+            let reason=if valid_until<=now_ms {"queued_edge_validity_elapsed"} else {"queued_edge_no_longer_qualified"};
+            watchlist.update_one(doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"queued"},
+                doc!{"$set":{"status":"removed","new_entries_allowed":false,"removed_at_ms":now_ms,"removal_reason":reason,"updated_at_ms":now_ms}},None)
+                .await.map_err(|error|format!("invalid queued edge removal failed: {error}"))?;
+            write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"queued","removed",reason,now_ms).await?;
+            continue;
+        }
+        let changed=watchlist.update_one(
+            doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"queued","edge_valid_until_ms":{"$gt":now_ms}},
+            doc!{"$set":{"status":"active","new_entries_allowed":true,"activated_at_ms":now_ms,"updated_at_ms":now_ms}},None
+        ).await.map_err(|error|format!("queued edge activation failed: {error}"))?;
+        if changed.modified_count==1 {
+            active+=1;
+            write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"queued","active","revalidated_queue_promotion",now_ms).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Remove active slots only when the latest engine lifecycle or its independent
+/// outcome qualification says the edge has been lost. Open-position management
+/// is untouched; this flag only controls permission for new entries.
+async fn reconcile_scanner_watchlist_edges(
+    state: &AppState,
+    owner_uid: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
+    let mut active=watchlist.find(doc!{"owner_uid":owner_uid,"status":"active"},Some(
+        FindOptions::builder().limit(25).build()
+    )).await.map_err(|error|format!("active Scanner watchlist lookup failed: {error}"))?;
+    while let Some(entry)=active.try_next().await.map_err(|error|format!("active Scanner watchlist cursor failed: {error}"))? {
+        let instrument_id=entry.get_str("instrument_id").unwrap_or_default();
+        let venue=entry.get_str("venue_id").unwrap_or_default();
+        let provider=entry.get_str("provider").unwrap_or_default();
+        let edge_id=entry.get_str("edge_id").unwrap_or_default();
+        let generation=entry.get_i64("generation").unwrap_or_default();
+        let window=entry.get_i64("learning_window_minutes").unwrap_or_default();
+        let validation_id=entry.get_str("validation_id").unwrap_or_default();
+        let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
+            .find_one(doc!{"_id":validation_id,"status":"qualified","out_of_sample":true,
+                "costs_included":true,"simulated_trade_count":{"$gte":30_i64},
+                "consecutive_passing_checks":{"$gte":3_i64},
+                "net_expectancy_after_costs_bps":{"$gt":0.0}},None).await
+            .map_err(|error|format!("active edge qualification recheck failed: {error}"))?;
+        let latest=state.database.collection::<Document>("market_signal_history")
+            .find_one(doc!{"instrument_id":instrument_id,"venue_id":venue,
+                "strategy_version":"adaptive-mechanics-v1"},
+                Some(FindOneOptions::builder().sort(doc!{"event_ts_ms":-1}).build()))
+            .await.map_err(|error|format!("latest adaptive edge lifecycle lookup failed: {error}"))?;
+        let lifecycle_ok=latest.as_ref().is_none_or(|signal| {
+            let edge=signal.get_document("adaptive_mechanics").ok()
+                .and_then(|value|value.get_document("edge_lifecycle").ok());
+            edge.is_some_and(|edge|
+                edge.get_str("edge_id").ok()==Some(edge_id)
+                    && edge.get_i64("generation").ok()==Some(generation)
+                    && edge.get_str("lifecycle_status").ok()==Some("DECISION_ELIGIBLE")
+                    && edge.get("expired_at_ms").is_none_or(|v|matches!(v,mongodb::bson::Bson::Null))
+                    && edge.get("invalidated_at_ms").is_none_or(|v|matches!(v,mongodb::bson::Bson::Null))
+            )
+        });
+        let validity_ok=entry.get_i64("edge_valid_until_ms").unwrap_or_default()>now_ms;
+        if validation.is_none() || !lifecycle_ok || !validity_ok {
+            let reason=if validation.is_none() {"edge_after_cost_qualification_lost"}
+                else if !lifecycle_ok {"engine_edge_lifecycle_lost"} else {"edge_validity_window_elapsed"};
+            watchlist.update_one(doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"active"},
+                doc!{"$set":{"status":"removed","new_entries_allowed":false,"removed_at_ms":now_ms,
+                    "removal_reason":reason,"updated_at_ms":now_ms}},None).await
+                .map_err(|error|format!("active watchlist edge removal failed: {error}"))?;
+            write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"active","removed",reason,now_ms).await?;
+        }
+        let _=(provider,window);
+    }
+    promote_scanner_watchlist_queue(state,owner_uid,now_ms).await
+}
+
 fn scanner_edge_learning_window_minutes(candidate: &Document) -> Option<i64> {
     let observations = candidate.get_i64("weight_observations")
         .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).ok()?;
