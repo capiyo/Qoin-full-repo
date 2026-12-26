@@ -410,6 +410,24 @@ pub async fn persist_live_instruction(db:&Database,instruction:&LivePositionInst
     }
 }
 
+/// Record a real provider submission attempt without treating acceptance as a fill.
+/// The caller must supply the provider's request/order identity; timeout ambiguity
+/// remains awaiting reconciliation and must never be retried as a fresh intent.
+pub async fn mark_live_instruction_submitted(db:&Database,instruction_id:&str,
+    broker_request_id:&str,submitted_at_ms:i64)->Result<bool,String>
+{
+    if instruction_id.trim().is_empty()||broker_request_id.trim().is_empty()||submitted_at_ms<=0 {
+        return Err("provider submission evidence is incomplete".into());
+    }
+    let result=db.collection::<Document>(LIVE_INSTRUCTION_COLLECTION).update_one(
+        doc!{"instruction_id":instruction_id,"status":"pending"},
+        doc!{"$set":{"status":"awaiting_broker_confirmation",
+            "broker_request_id":broker_request_id,"submitted_at_ms":submitted_at_ms}},
+        None
+    ).await.map_err(|e|e.to_string())?;
+    Ok(result.modified_count==1)
+}
+
 /// An instruction becomes confirmed only after the provider has supplied a
 /// broker execution identity and the reconciliation layer has confirmed it.
 pub async fn confirm_live_instruction(db:&Database,instruction_id:&str,broker_execution_id:&str,
