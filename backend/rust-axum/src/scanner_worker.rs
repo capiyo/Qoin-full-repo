@@ -614,6 +614,16 @@ fn scanner_decision_is_supported(decision: &str) -> bool {
 }
 fn scanner_provider_is_live_ready(live_ready: bool) -> bool { live_ready }
 
+fn broker_disconnect_failure(status_code: u16, error: &str) -> bool {
+    let message = error.to_ascii_lowercase();
+    matches!(status_code, 401 | 403 | 410)
+        || ["broker disconnected", "not connected", "connection closed", "connection lost",
+            "authorization expired", "authentication failed", "invalid credentials",
+            "account is unavailable", "provider account unavailable"]
+            .iter()
+            .any(|needle| message.contains(needle))
+}
+
 async fn scanner_kill_switch_is_clear(state: &AppState, owner_uid: &str) -> Result<(), String> {
     let forced = env::var("QOIN_LIVE_KILL_SWITCH_ENGAGED")
         .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
@@ -1022,6 +1032,45 @@ pub(crate) async fn dispatch_live_state_paced_decisions_for_owner(
                 state, controls, owner_uid, &decision_id, status_label,
                 error_message.unwrap_or_default(),
             ).await;
+            if broker_disconnect_failure(status.as_u16(), error_message.unwrap_or_default()) {
+                let now = chrono::Utc::now().timestamp_millis();
+                let _ = controls.update_one(
+                    doc! { "owner_uid": owner_uid, "generation": generation },
+                    doc! { "$set": {
+                        "desired_state": "stopped",
+                        "status": "error",
+                        "last_error": "broker_disconnected",
+                        "live_trading_enabled": false,
+                        "execution_enabled": false,
+                        "execution_mode": "disabled",
+                        "lease_owner": mongodb::bson::Bson::Null,
+                        "lease_expires_at_ms": 0_i64,
+                        "updated_at_ms": now
+                    }},
+                    None,
+                ).await;
+                let scanner_controls: Collection<Document> = state.database.collection("scanner_controls");
+                let _ = scanner_controls.update_one(
+                    doc! { "owner_uid": owner_uid },
+                    doc! { "$set": {
+                        "desired_state": "stopped",
+                        "status": "error",
+                        "last_error": "broker_disconnected",
+                        "live_scanner_enabled": false,
+                        "live_trading_enabled": false,
+                        "execution_enabled": false,
+                        "execution_mode": "disabled",
+                        "lease_owner": mongodb::bson::Bson::Null,
+                        "lease_expires_at_ms": 0_i64,
+                        "active_opportunities": 0_i64,
+                        "updated_at_ms": now
+                    }},
+                    None,
+                ).await;
+                tracing::error!(owner_uid=%owner_uid, broker_id=%broker_id, account_id=%account_id,
+                    "Live and Scanner stopped after broker authorization/connection failure; explicit restart required");
+                return;
+            }
 
         }
     }
@@ -2731,6 +2780,15 @@ mod scanner_live_dispatch_gate_tests {
             .get_document_mut("edge_lifecycle").unwrap()
             .insert("expired_at_ms", 11_000_i64);
         assert!(!scanner_edge_lifecycle_allows(&expired));
+    }
+
+    #[test]
+    fn broker_connection_failures_stop_live_and_scanner_but_transient_market_rejections_do_not() {
+        assert!(broker_disconnect_failure(401, "unauthorized"));
+        assert!(broker_disconnect_failure(403, "broker disconnected"));
+        assert!(broker_disconnect_failure(200, "connection lost"));
+        assert!(!broker_disconnect_failure(429, "rate limit exceeded"));
+        assert!(!broker_disconnect_failure(422, "invalid order quantity"));
     }
 
     #[test]
