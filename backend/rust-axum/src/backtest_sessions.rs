@@ -525,6 +525,7 @@ pub(crate) async fn get(
 
 async fn run_provider(
     state: AppState, headers: HeaderMap, provider: &str, request: serde_json::Value,
+    session_id: &str, owner_uid: &str, lease_token: &str,
 ) -> Result<serde_json::Value, String> {
     let symbols = request.get("symbols").and_then(serde_json::Value::as_array)
         .map(|values| values.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect::<Vec<_>>())
@@ -536,7 +537,26 @@ async fn run_provider(
     let mut results = Vec::with_capacity(symbols.len());
     // Deliberately serial: each symbol gets an independent full-prefix replay
     // and causal learner. A bad symbol is recorded and does not hide later ones.
-    for symbol in &symbols {
+    for (instrument_index, symbol) in symbols.iter().enumerate() {
+        let progress_update = state.backtest_sessions.update_one(
+            doc! {
+                "session_id": session_id,
+                "owner_uid": owner_uid,
+                "worker_lease_token": lease_token,
+                "status": { "$in": ["queued", "running", "recovering"] },
+                "cancel_requested": { "$ne": true }
+            },
+            doc! { "$set": {
+                "current_instrument": symbol,
+                "current_instrument_index": instrument_index as i64,
+                "instrument_count": symbols.len() as i64,
+                "instrument_progress_updated_at_ms": chrono::Utc::now().timestamp_millis()
+            }},
+            None,
+        ).await.map_err(|error| format!("instrument progress persistence failed: {error}"))?;
+        if progress_update.matched_count != 1 {
+            return Err("backtest worker lost its lease or cancellation was requested".to_owned());
+        }
         let mut instrument_request = request.clone();
         if let Some(object) = instrument_request.as_object_mut() {
             object.remove("symbols");
@@ -1201,7 +1221,7 @@ async fn run_session(
         // checkpoint. A failed HTTP replay is not evidence of "no trading edge".
         let mut attempt = Err("provider replay was not attempted".to_owned());
         for retry in 0..3 {
-            let provider_future = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone());
+            let provider_future = run_provider(state.clone(),checkpoint_headers.clone(),&provider,checkpoint_request.clone(),&session_id,&owner_uid,&worker_lease_token);
             tokio::pin!(provider_future);
             attempt = tokio::select! {
                 result = &mut provider_future => result,
