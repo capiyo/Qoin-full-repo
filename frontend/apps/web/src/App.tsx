@@ -2107,7 +2107,6 @@ export default function App() {
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
           <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={cancelAuthenticationPrompt}>×</button>
           <div className="qoin-auth-heading">
-            <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
             <h2 id="qoin-auth-title">Welcome to Qoin</h2>
             <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
           </div>
