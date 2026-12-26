@@ -901,11 +901,23 @@ async fn load_scanner_learning_window(
         .or_else(|_|selected.get_i32("learning_window_minutes").map(i64::from))
         .map_err(|_|"persisted Scanner learning window is missing".to_owned())?;
     let (minimum, maximum) = crate::learning_window::configured_bounds();
-    if !(minimum..=maximum).contains(&minutes) {
-        return Err("persisted Scanner learning window is outside the configured bounds".to_owned());
+    if !(minimum..=maximum).contains(&minutes)
+        || selected.get_i64("learning_window_min_minutes").ok() != Some(minimum)
+        || selected.get_i64("learning_window_max_minutes").ok() != Some(maximum) {
+        return Err("persisted Scanner learning window is outside the current configured bounds".to_owned());
     }
     if scanner_edge_learning_window_minutes(candidate)!=Some(minutes) {
         return Err("persisted Scanner learning window does not match this instrument's engine evidence".to_owned());
+    }
+    let candidate_observations = candidate.get_i64("weight_observations")
+        .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).unwrap_or_default();
+    let selected_observations = selected.get_i64("evidence_observations").unwrap_or_default();
+    let candidate_quality = bson_number(candidate,"data_quality").unwrap_or(f64::NAN);
+    let selected_quality = bson_number(&selected,"evidence_data_quality").unwrap_or(f64::NAN);
+    if candidate_observations != selected_observations
+        || !candidate_quality.is_finite() || !selected_quality.is_finite()
+        || candidate_quality.to_bits() != selected_quality.to_bits() {
+        return Err("persisted Scanner learning-window evidence does not match the decision's prior learner state".to_owned());
     }
     let evidence_cutoff = selected.get_i64("evidence_cutoff_exclusive_ms").unwrap_or_default();
     let candidate_cutoff = candidate.get_i64("event_ts_ms")
