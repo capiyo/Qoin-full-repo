@@ -545,9 +545,10 @@ async fn persist_symbol_cursor(
 ) -> Result<(), String> {
     let result=state.backtest_sessions.update_one(
         doc!{"session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
-            "checkpoint_index":checkpoint_index,"status":{"$in":["queued","running","recovering"]},
+            "status":{"$in":["queued","running","recovering"]},
             "cancel_requested":{"$ne":true}},
         doc!{"$set":{
+            "current_checkpoint_index":checkpoint_index,
             "symbol_cursor":(instrument_index+1) as i64,
             "completed_symbol_count":(instrument_index+1) as i64,
             "current_instrument":symbol,
@@ -608,6 +609,7 @@ async fn run_provider(
                 "cancel_requested": { "$ne": true }
             },
             doc! { "$set": {
+                "current_checkpoint_index": checkpoint_index,
                 "current_instrument": symbol,
                 "current_instrument_index": instrument_index as i64,
                 "instrument_count": symbols.len() as i64,
