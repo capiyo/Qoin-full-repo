@@ -9640,6 +9640,21 @@ pub(crate) async fn get_scanner_opportunities(
         Err(status) => return (status, Json(serde_json::json!({"error":"valid sign-in is required"}))),
     };
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let controls: Collection<Document> = s.database.collection("scanner_controls");
+    let scanner_control=match controls.find_one(doc!{"owner_uid":&owner_uid},None).await {
+        Ok(value)=>value,
+        Err(error)=>{
+            tracing::error!(error=%error,owner_uid=%owner_uid,"Scanner control lease lookup failed for opportunity reads");
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"Scanner state is unavailable"})));
+        }
+    };
+    let scanner_has_live_lease=scanner_control.as_ref().is_some_and(|control|
+        control.get_str("desired_state").ok()==Some("running")
+            && !scanner_lease_expired(control,now_ms)
+    );
+    if !scanner_has_live_lease {
+        return (StatusCode::OK,Json(serde_json::json!({"items":[],"count":0,"as_of_ms":now_ms})));
+    }
     let fresh_cutoff_ms = now_ms.saturating_sub(120_000);
     let opportunities: Collection<Document> = s.database.collection("instrument_opportunities");
     let signal_history: Collection<Document> = s.database.collection("market_signal_history");
