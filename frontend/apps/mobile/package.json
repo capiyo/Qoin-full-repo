@@ -38,7 +38,8 @@
     "expo-secure-store": "13.0.2",
     "react-native-mmkv": "2.12.2",
     "@react-native-community/netinfo": "11.3.1",
-    "expo-dev-client": "4.0.29"
+    "expo-dev-client": "4.0.29",
+    "@react-native/assets-registry": "0.74.87"
   },
   "devDependencies": {
     "@types/react": "~18.2.79",
