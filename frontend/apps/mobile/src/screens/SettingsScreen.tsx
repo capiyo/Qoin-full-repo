@@ -16,7 +16,6 @@ import {
   getQoinTradingPreferences,
   saveQoinTradingPreferences,
   getQoinTradingSessions,
-  startQoinTradingSession,
   commandQoinTradingSession,
   type QoinTradingSession,
   type QoinTradingPreferences,
@@ -204,25 +203,6 @@ export function SettingsScreen() {
     }
   }
 
-  async function startLiveSession() {
-    if (!preferences) return;
-    setSessionBusy(true);
-    setSessionMessage("Submitting a durable backend session request…");
-    try {
-      const result = await startQoinTradingSession({
-        selected_broker_ids: preferences.selected_broker_ids,
-        selected_instruments: preferences.selected_instruments,
-        scanner_instrument_scope: preferences.scanner_instrument_scope,
-      });
-      setSessionMessage(result.message);
-      const current = await getQoinTradingSessions();
-      setLiveSession(current.items[0] ?? result.session);
-    } catch (error) {
-      setSessionMessage(error instanceof Error ? error.message : "Could not start the backend session.");
-    } finally {
-      setSessionBusy(false);
-    }
-  }
 
   async function sendSessionCommand(command: "pause" | "resume" | "stop" | "emergency_stop") {
     setSessionBusy(true);
@@ -585,14 +565,14 @@ export function SettingsScreen() {
           <Text style={styles.hint}>Last backend update: {liveSession?.updated_at_ms ? new Date(liveSession.updated_at_ms).toLocaleString() : "Not available"}</Text>
           <Pressable accessibilityRole="button"
             disabled={sessionBusy || loading || liveSession?.desired_state === "running" || !preferences || !preferences.selected_account_ids?.length || !preferences.selected_instruments?.length}
-            onPress={() => void startLiveSession()}
-            style={({ pressed }) => [styles.saveButton, pressed && styles.saveButtonPressed,
-              (sessionBusy || loading || liveSession?.desired_state === "running" || !preferences || !preferences.selected_account_ids?.length || !preferences.selected_instruments?.length) && styles.saveButtonDisabled]}>
-            {sessionBusy ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Start live trading on backend</Text>}
+            disabled
+            accessibilityState={{ disabled: true }}
+            style={[styles.saveButton, styles.saveButtonDisabled]}>
+            <Text style={styles.saveButtonText}>Live start disabled in mock/demo build</Text>
           </Pressable>
           <View style={styles.row}>
             <Pressable disabled={sessionBusy || liveSession?.desired_state !== "running"} onPress={() => void sendSessionCommand("pause")}><Text style={styles.verifyText}>Pause</Text></Pressable>
-            <Pressable disabled={sessionBusy || liveSession?.desired_state !== "paused"} onPress={() => void sendSessionCommand("resume")}><Text style={styles.verifyText}>Resume</Text></Pressable>
+            <Pressable disabled><Text style={styles.verifyText}>Resume disabled</Text></Pressable>
             <Pressable disabled={sessionBusy || !liveSession || liveSession.desired_state === "stopped"} onPress={() => void sendSessionCommand("stop")}><Text style={styles.verifyText}>Stop</Text></Pressable>
             <Pressable disabled={sessionBusy || !liveSession || liveSession.desired_state === "stopped"} onPress={() => void sendSessionCommand("emergency_stop")}><Text style={styles.emergencyText}>Emergency stop</Text></Pressable>
           </View>
