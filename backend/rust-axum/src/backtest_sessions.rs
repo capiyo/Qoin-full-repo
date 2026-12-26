@@ -594,7 +594,11 @@ async fn run_provider(
             continue;
         }
         if symbols.len() == 1 {
-            return Ok(value);
+            let mut single = value;
+            if let Some(object) = single.as_object_mut() {
+                object.entry("symbol").or_insert_with(|| serde_json::json!(symbol));
+            }
+            return Ok(single);
         }
         results.push(serde_json::json!({
             "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&value)
