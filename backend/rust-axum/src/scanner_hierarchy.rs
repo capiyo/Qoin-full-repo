@@ -1105,9 +1105,18 @@ pub(crate) fn start(state: crate::AppState) {
     tokio::spawn(async move {
         let db=state.database.clone();
         loop {
-            match ensure_indexes(&db).await {
-                Ok(())=>break,
-                Err(error)=>{tracing::error!(%error,"global scanner indexes unavailable; retrying");tokio::time::sleep(Duration::from_secs(5)).await;}
+            let scanner_indexes = ensure_indexes(&db).await;
+            let instrument_pipeline_indexes = crate::instrument_pipeline::ensure_indexes(&db).await;
+            match (scanner_indexes, instrument_pipeline_indexes) {
+                (Ok(()), Ok(())) => break,
+                (scanner_error, pipeline_error) => {
+                    tracing::error!(
+                        scanner_error=?scanner_error.err(),
+                        instrument_pipeline_error=?pipeline_error.err(),
+                        "scanner or instrument-pipeline indexes unavailable; retrying"
+                    );
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
             }
         }
         run_child_workers(db.clone(),state.clone()).await;
