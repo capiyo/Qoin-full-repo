@@ -26,30 +26,55 @@ try {
     $FreeBuildGB = [math]::Round($BuildDrive.Free / 1GB, 2)
     if ($FreeBuildGB -lt 12) { Stop-Build "D: has only $FreeBuildGB GB free; at least 12 GB is required for an Android release build." }
 
+    # Every dependency/cache/download location used by the Android build is rooted on D:.
+    # The repository itself is also on D:, so node_modules and Android build outputs stay there.
     $GradleHome = "D:\GradleCache"
     $AndroidUserHome = "D:\AndroidUser"
     $TempHome = "D:\QoinTemp"
     $PnpmStore = "D:\PnpmStore"
     $PnpmCache = "D:\PnpmCache"
-    $SdkRoot = "D:\AxonBuild\\android-sdk"
-    foreach ($Directory in @($OutputDir, $GradleHome, $AndroidUserHome, $TempHome, $PnpmStore, $PnpmCache)) {
+    $PnpmHome = "D:\PnpmHome"
+    $CorepackHome = "D:\CorepackCache"
+    $NpmCache = "D:\NpmCache"
+    $ExpoHome = "D:\ExpoHome"
+    $CacheHome = "D:\QoinCache"
+    $SdkRoot = Join-Path "D:\AxonBuild" "android-sdk"
+    $BuildDirectories = @(
+        $OutputDir, $GradleHome, $AndroidUserHome, $TempHome, $PnpmStore,
+        $PnpmCache, $PnpmHome, $CorepackHome, $NpmCache, $ExpoHome, $CacheHome, $SdkRoot
+    )
+    foreach ($Directory in $BuildDirectories) {
         New-Item -ItemType Directory -Force -Path $Directory | Out-Null
     }
-    if (-not (Test-Path $SdkRoot)) { Stop-Build "Android SDK not found on D: at $SdkRoot." }
+    if (-not (Test-Path (Join-Path $SdkRoot "platform-tools"))) {
+        Stop-Build "Android SDK platform-tools are missing from $SdkRoot. Install the Android SDK to this D: location before building."
+    }
 
     $BuildEnvironment = @{
         GRADLE_USER_HOME = $GradleHome
         ANDROID_USER_HOME = $AndroidUserHome
         ANDROID_HOME = $SdkRoot
         ANDROID_SDK_ROOT = $SdkRoot
+        ANDROID_EMULATOR_HOME = (Join-Path $AndroidUserHome "emulator")
+        ANDROID_AVD_HOME = (Join-Path $AndroidUserHome "avd")
         TEMP = $TempHome
         TMP = $TempHome
-        npm_config_store_dir = $PnpmStore
-        npm_config_cache = $PnpmCache
+        TMPDIR = $TempHome
+        PNPM_HOME = $PnpmHome
+        PNPM_STORE_DIR = $PnpmStore
+        COREPACK_HOME = $CorepackHome
+        npm_config_cache = $NpmCache
+        NPM_CONFIG_CACHE = $NpmCache
+        npm_config_tmp = $TempHome
+        EXPO_HOME = $ExpoHome
+        XDG_CACHE_HOME = $CacheHome
     }
     foreach ($Entry in $BuildEnvironment.GetEnumerator()) {
         [Environment]::SetEnvironmentVariable($Entry.Key, $Entry.Value, "User")
         Set-Item -Path ("Env:" + $Entry.Key) -Value $Entry.Value
+    }
+    foreach ($Directory in @((Join-Path $AndroidUserHome "emulator"), (Join-Path $AndroidUserHome "avd"))) {
+        New-Item -ItemType Directory -Force -Path $Directory | Out-Null
     }
     Write-Host ("D: free space: {0:N2} GB" -f $FreeBuildGB)
     Write-Host "Gradle cache: $GradleHome"
@@ -99,6 +124,16 @@ try {
     $env:FUTURE_ANDROID_KEYSTORE_PASSWORD = $PlainPassword
     $env:FUTURE_ANDROID_KEY_ALIAS = $KeyAlias
     $env:FUTURE_ANDROID_KEY_PASSWORD = $PlainPassword
+
+    # Resolve/install the locked JavaScript workspace dependencies with pnpm's store
+    # and npm/Corepack caches explicitly redirected to D:.
+    Write-Host "--- Install locked workspace dependencies (D: caches) ---" -ForegroundColor Cyan
+    Push-Location $RepoRoot
+    try {
+        & pnpm install --frozen-lockfile --store-dir $PnpmStore
+        if ($LASTEXITCODE -ne 0) { Stop-Build "pnpm install failed (exit $LASTEXITCODE)." }
+    }
+    finally { Pop-Location }
 
     Push-Location $MobileDir
     try {
