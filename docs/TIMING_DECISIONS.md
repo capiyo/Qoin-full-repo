@@ -799,3 +799,6 @@ The scanner/live authority boundary was corrected:
 - Live pause/stop state is persisted separately from scanner desired state, so disabling Live does not stop discovery.
 
 This is a source-level implementation record only. No local build, tests, formatting, lint, CI run, provider conformance or production order execution was performed for these commits. The durable outbox is not yet the exclusive engine-to-child-scanner transport; the existing scanner still joins shared signal snapshots. The complete timing producer, consumer, Archive push channel, adaptive outcome training and Live position exit-instruction integration remain open.
+
+
+The owner-scoped Archive promotion path now creates an idempotent `archive_event_outbox` record and emits a privacy-safe `archive.opportunity.updated` stream invalidation after durable opportunity persistence. Web and React Native clients refetch their authenticated owner-scoped opportunity list immediately on receipt. This removes the 15-second polling interval as the only update mechanism, while retaining periodic refresh for recovery. The durable instrument outbox remains a separate engine-to-child transport and is not yet the active source for the current scanner signal-snapshot path.
