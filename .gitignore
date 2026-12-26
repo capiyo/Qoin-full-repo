@@ -27,3 +27,10 @@ backend/feature_ablation_*.json
 # Rust build output
 target/
 **/target/
+
+# Generated Expo/Android native build state
+frontend/apps/mobile/android/.gradle/
+frontend/apps/mobile/android/**/build/
+frontend/apps/mobile/android/local.properties
+frontend/apps/mobile/android/.idea/
+frontend/apps/mobile/android/captures/
