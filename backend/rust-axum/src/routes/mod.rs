@@ -2241,6 +2241,7 @@ pub(crate) async fn run(){
         .route("/internal/backtest/sessions",post(crate::backtest_sessions::start).get(crate::backtest_sessions::list))
         .route("/internal/backtest/autonomous",post(crate::autonomous_backtest_supervisor::start).get(crate::autonomous_backtest_supervisor::list))
         .route("/internal/backtest/autonomous/:job_id",get(crate::autonomous_backtest_supervisor::status).delete(crate::autonomous_backtest_supervisor::cancel))
+        .route("/internal/backtest/autonomous/:job_id/children/:child_id",get(crate::autonomous_backtest_supervisor::child_status))
         .route("/internal/backtest/providers",get(crate::providers::backtest_catalogue))
         .route("/internal/backtest/sessions/cancel",post(crate::backtest_sessions::cancel))
         .route("/internal/backtest/sessions/active",get(crate::backtest_sessions::get_active))
