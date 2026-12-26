@@ -138,3 +138,7 @@ The same module defines a durable MongoDB engine-event outbox and unique Archive
 ## Archive update delivery
 
 Validated owner-scoped scanner opportunity promotion now persists a deterministic Archive invalidation record and emits a privacy-safe websocket message. Web and React Native clients refetch the authenticated owner opportunity list on receipt. The websocket message is not an opportunity payload and contains no owner/account evidence; MongoDB remains authoritative.
+
+## Live instruction and outcome evidence contracts
+
+The instrument pipeline defines deterministic execution identities scoped by owner, account, instrument, opportunity, strategy version and intent. Position-management instructions require an exact position identity and a live expiry. A submitted instruction remains awaiting broker confirmation; it cannot become confirmed without a provider execution identity and reconciliation status of `confirmed`. Timing outcomes are append-only, instrument/edge/model scoped and rejected unless the evidence availability timestamp is strictly later than the decision timestamp. These persistence contracts are not yet connected to the authoritative Live position manager or an outcome-trained timing parameter updater.
