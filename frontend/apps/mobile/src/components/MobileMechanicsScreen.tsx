@@ -25,17 +25,26 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
 function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,outcome}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;width:number;replayPositions?:QoinReplayFrame["mechanics_3d"];outcome:string}){
   // A native, perspective-projected 3D scene. It uses the same live Mechanics
   // vectors and replay coordinates without requiring WebGL on mobile devices.
+  // Match the desktop field's continuous edge-flow clock. The scene geometry
+  // is still driven by the current engine frame; this clock only animates flow
+  // travelling over the measured relationships.
   const [rotation,setRotation]=useState(0);
   useEffect(()=>{
-    const timer=setInterval(()=>setRotation(value=>value+0.012),40);
-    return()=>clearInterval(timer);
+    let raf=0,last=0,active=true;
+    const animate=(timestamp:number)=>{
+      if(!active)return;
+      if(timestamp-last>=33){last=timestamp;setRotation(timestamp*0.00018);}
+      raf=requestAnimationFrame(animate);
+    };
+    raf=requestAnimationFrame(animate);
+    return()=>{active=false;cancelAnimationFrame(raf);};
   },[]);
   const glyphScale=Math.max(0.72,Math.min(1.08,Math.min(width/390,height/520)));
   const labelSize=Math.max(7,Math.min(10,10.5-frame.vectors.length*.08))*glyphScale;
   const center={x:500,y:350};
   const radius=Math.min(238,Math.max(150,frame.vectors.length*17));
   const replayById=new Map((replayPositions??[]).map(point=>[point.id,point]));
-  const project=(index:number)=>{
+  const project=(index:number,vector:MechanicsVector)=>{
     const replay=replayById.get(index+1);
     let x:number,y:number,z:number;
     if(replay){x=replay.x;y=replay.y;z=replay.z;}
@@ -48,6 +57,17 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
       x=Math.cos(theta)*ring*2.15;
       y=vertical*2.15;
       z=Math.sin(theta)*ring*2.15;
+      // Engine measurements move each variable away from its neutral anchor.
+      // No synthetic variable values are introduced: absent measurements stay
+      // at the neutral anchor until the next real decision frame arrives.
+      const normalized=Number.isFinite(vector.normalizedValue)?Math.max(-1,Math.min(1,vector.normalizedValue)):0;
+      const directionX=vector.end.x-vector.origin.x;
+      const directionY=vector.end.y-vector.origin.y;
+      const directionLength=Math.hypot(directionX,directionY)||1;
+      const influence=Math.max(-1,Math.min(1,normalized));
+      x+=(directionX/directionLength)*influence*0.34;
+      y+=(directionY/directionLength)*influence*0.34;
+      z+=influence*0.22;
     }
     const cos=Math.cos(rotation),sin=Math.sin(rotation);
     const rx=x*cos-z*sin,rz=x*sin+z*cos;
@@ -55,7 +75,7 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
     const camera=7.2,scale=camera/(camera-depth);
     return {x:center.x+rx*radius/2.15*scale,y:center.y-ry*radius/2.15*scale,z:depth,scale};
   };
-  const points=frame.vectors.map((v,index)=>project(index));
+  const points=frame.vectors.map((v,index)=>project(index,v));
   const pairMap=new Map<string,{from:string;to:string;weight:number;count:number}>();
   for(const wire of frame.wires){
     if(wire.from===wire.to)continue;
@@ -78,7 +98,21 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
         const fromIndex=vectorIndices.get(wire.from),toIndex=vectorIndices.get(wire.to);
         if(fromIndex==null||toIndex==null)return null;
         const a=points[fromIndex],b=points[toIndex],active=selectedId==null||selectedId===wire.from||selectedId===wire.to;
-        return <Line key={"peer-"+wire.from+"-"+wire.to} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#F0B90B" strokeOpacity={active?Math.max(.12,Math.min(.38,.1+Math.abs(wire.weight)*.28)):.045} strokeWidth={Math.max(.55,Math.min(1.6,Math.abs(wire.weight)*1.4))}/>;
+        const strength=Math.max(0,Math.min(1,Math.abs(wire.weight)));
+        const bend=(fromIndex+toIndex)%2===0?1:-1;
+        const cx=(a.x+b.x)/2+(350-a.y-b.y)*0.08*bend;
+        const cy=(a.y+b.y)/2+(500-a.x-b.x)*0.08*bend;
+        const pointAt=(t:number)=>({x:(1-t)*(1-t)*a.x+2*(1-t)*t*cx+t*t*b.x,y:(1-t)*(1-t)*a.y+2*(1-t)*t*cy+t*t*b.y});
+        const phase=(rotation+((fromIndex*frame.vectors.length+toIndex)*0.137))%1;
+        const forward=pointAt(phase),forwardEnd=pointAt(Math.min(1,phase+.075));
+        const reverse=pointAt(1-phase),reverseEnd=pointAt(Math.max(0,1-phase-.075));
+        return <G key={"peer-"+wire.from+"-"+wire.to}>
+          <Path d={`M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`} fill="none" stroke="#F0B90B" strokeOpacity={active?Math.max(.12,Math.min(.38,.1+strength*.28)):.045} strokeWidth={Math.max(.55,Math.min(1.6,strength*1.4))}/>
+          {strength>.02?<G opacity={active?Math.max(.34,Math.min(.88,.3+strength*2.2)):.12}>
+            <Line x1={forward.x} y1={forward.y} x2={forwardEnd.x} y2={forwardEnd.y} stroke="#FFD76A" strokeWidth={2.2}/>
+            <Line x1={reverse.x} y1={reverse.y} x2={reverseEnd.x} y2={reverseEnd.y} stroke="#FFD76A" strokeWidth={2.2}/>
+          </G>:null}
+        </G>;
       })}
       {points.map((point,index)=><Line key={"force-"+index} x1={point.x} y1={point.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null ? 0.45 : (selectedId===frame.vectors[index].name ? 0.9 : 0.12)} strokeWidth={1.2}/>)}
       <Circle cx={500} cy={350} r={17*glyphScale} fill="#F0B90B"/>
