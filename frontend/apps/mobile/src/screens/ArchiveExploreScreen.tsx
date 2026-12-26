@@ -6,7 +6,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, getQoinTradingPreferences, startQoinTradingSession, commandQoinTradingSession, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -413,6 +413,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [scannerLastSyncAtMs, setScannerLastSyncAtMs] = useState<number | null>(null);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const [scannerBusy, setScannerBusy] = useState(false);
+  const [scannerDetailsOpen, setScannerDetailsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
@@ -560,14 +561,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     setScannerBusy(true);
     try {
       if (scannerSnapshot?.desired_state === "running") {
-        await commandQoinTradingSession("stop");
+        await stopQoinScanner();
       } else {
-        const preferences = await getQoinTradingPreferences();
-        await startQoinTradingSession({
-          selected_broker_ids: preferences.selected_broker_ids,
-          selected_instruments: preferences.selected_instruments,
-          scanner_instrument_scope: preferences.scanner_instrument_scope,
-        });
+        await startQoinScanner();
       }
       // Always render the backend-confirmed worker state, never the command response.
       const next = await getQoinScannerState();
@@ -935,7 +931,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
           <Pressable accessibilityRole="button" onPress={() => setBrokerListOpen(true)} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Brokers</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => { const item=selected || filteredData[0]; if(item){setSelected(item);setViewModeBySymbol(current=>({...current,[item.symbol]:"backtest"}));} else Alert.alert("Backtest","Choose an instrument from the market list first."); }} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Backtest</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => { const item=selected || filteredData[0]; if(item){setSelected(item);setViewModeBySymbol(current=>({...current,[item.symbol]:"live"}));} else Alert.alert("Live","Choose an instrument from the market list first."); }} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Live</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityState={{disabled:scannerBusy||scannerStopping}} disabled={scannerBusy||scannerStopping} onPress={() => void toggleMarketScanner()} style={[styles.mobileQuickAction,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionActive]}>
+          <Pressable accessibilityRole="button" accessibilityState={{disabled:scannerBusy||scannerStopping}} disabled={scannerBusy||scannerStopping} onLongPress={() => setScannerDetailsOpen(true)} delayLongPress={500} onPress={() => void toggleMarketScanner()} style={[styles.mobileQuickAction,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionActive]}>
             <Text style={[styles.mobileQuickActionText,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionTextActive]}>{scannerSyncStatus==="offline"?"Scanner offline":scannerRecovering?"Recovering":scannerStarting?"Starting":scannerStopping?"Stopping":marketScanning?"Scanner on":"Scanner"}</Text>
           </Pressable>
         </View>
@@ -1037,6 +1033,24 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
 
       </ScrollView>
 
+      <Modal visible={scannerDetailsOpen} transparent animationType="fade" onRequestClose={() => setScannerDetailsOpen(false)}>
+        <Pressable style={styles.brokerModalShade} onPress={() => setScannerDetailsOpen(false)}>
+          <Pressable style={styles.brokerModalCard} onPress={(event) => event.stopPropagation()}>
+            <View style={styles.brokerModalHeader}>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={styles.kicker}>SCANNER TELEMETRY</Text>
+                <Text style={styles.brokerModalTitle}>Scanner status</Text>
+                <Text style={styles.attentionCaption}>Connection: {scannerSyncStatus} · Last sync: {scannerLastSyncAtMs ? new Date(scannerLastSyncAtMs).toLocaleTimeString() : "not yet synchronized"}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close scanner details" onPress={() => setScannerDetailsOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable>
+            </View>
+            <ScrollView style={styles.brokerModalScroll} contentContainerStyle={{ paddingBottom: 18 }}>
+              {scannerSnapshot ? <Text selectable style={styles.traceJson}>{JSON.stringify(scannerSnapshot, null, 2)}</Text> : <Text style={styles.noteCopy}>Scanner telemetry has not been returned by the backend.</Text>}
+              <Text style={styles.noteCopy}>Scanner controls only start or stop the scanner service. They do not submit or manage orders.</Text>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
       <Modal visible={brokerListOpen} transparent animationType="fade" onRequestClose={() => setBrokerListOpen(false)}>
         <Pressable style={styles.brokerModalShade} onPress={() => setBrokerListOpen(false)}>
           <Pressable style={styles.brokerModalCard} onPress={(event) => event.stopPropagation()}>
