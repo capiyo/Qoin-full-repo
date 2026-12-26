@@ -18,7 +18,7 @@
       "bundleIdentifier": "com.tech.funzy"
     },
     "android": {
-      "package": "com.tech.Funzy",
+      "package": "com.tech.funzy",
       "adaptiveIcon": {
         "foregroundImage": "./assets/qoin.png",
         "backgroundColor": "#0B0E11"

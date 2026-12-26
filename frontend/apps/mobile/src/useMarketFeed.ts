@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { quoteFromCandles, mockPositions, subscribeQoinStream, type Candle, type FeedStatus } from "@qoin/core";
+import { quoteFromCandles, subscribeQoinStream, type Candle, type FeedStatus } from "@qoin/core";
 import { useQuery } from "@tanstack/react-query";
 
 // Deliberately spans asset classes. Finnhub supplies equity trade prints and
@@ -113,10 +113,3 @@ export function useMarketFeed() {
   return { status, candlesBySymbol, quotes };
 }
 
-export function usePositions(quotes: ReturnType<typeof useMarketFeed>["quotes"]) {
-  return useQuery({
-    queryKey: ["positions", Object.values(quotes).map((q) => q.price).join(",")],
-    queryFn: async () => mockPositions(quotes),
-    placeholderData: (prev) => prev,
-  });
-}

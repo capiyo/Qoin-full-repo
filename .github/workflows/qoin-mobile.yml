@@ -1,7 +1,7 @@
 name: Qoin React Native
 on:
   push:
-    branches: [master]
+    branches: [work/mobile-parity]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -12,14 +12,14 @@ permissions:
 jobs:
   lockfile:
     name: Generate and verify canonical pnpm lockfile
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: master
+          ref: ${{ github.ref }}
       - uses: pnpm/action-setup@v4
         with:
           version: 9.12.0
@@ -37,7 +37,7 @@ jobs:
           git add pnpm-lock.yaml
           if ! git diff --cached --quiet; then
             git commit -m "Generate canonical pnpm workspace lockfile"
-            git push origin HEAD:master
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           else
             echo "pnpm-lock.yaml is already current"
           fi
@@ -58,6 +58,8 @@ jobs:
         run: pnpm exec tsc --project frontend/packages/core/tsconfig.json --noEmit
       - name: Typecheck React Native app
         run: pnpm --filter @qoin/mobile exec tsc --noEmit
+      - name: Verify mobile parity safety contracts
+        run: node --test frontend/apps/mobile/tests/*.test.mjs
       - name: Bundle the Android app with the shared Firebase registration
         env:
           EXPO_PUBLIC_QOIN_API_URL: https://qoin-full-repo.onrender.com
@@ -136,3 +138,35 @@ jobs:
         env:
           GRADLE_OPTS: -Xmx4g -XX:MaxMetaspaceSize=1g
         run: ./gradlew --no-daemon assembleDebug
+
+      - name: Install and launch the APK on a hosted Android emulator at 360dp and 320dp
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            set -euo pipefail
+            APK="frontend/apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "$APK"
+            adb install -r "$APK"
+            adb shell wm size 360x800
+            adb shell am start -n com.tech.funzy/.MainActivity
+            sleep 5
+            adb shell pidof com.tech.funzy
+            adb exec-out screencap -p > /tmp/qoin-360.png
+            adb shell wm size 320x720
+            adb shell am force-stop com.tech.funzy
+            adb shell am start -n com.tech.funzy/.MainActivity
+            sleep 5
+            adb shell pidof com.tech.funzy
+            adb exec-out screencap -p > /tmp/qoin-320.png
+            adb shell wm size reset
+      - name: Upload Android emulator screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: qoin-android-emulator-screenshots
+          path: |
+            /tmp/qoin-360.png
+            /tmp/qoin-320.png

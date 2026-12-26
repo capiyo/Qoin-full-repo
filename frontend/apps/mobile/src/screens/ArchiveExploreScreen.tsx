@@ -1,12 +1,12 @@
-import { DEMO_MECHANICS_CHATS, DEMO_PROFILE, DEMO_CONTENT_NOTICE } from "@qoin/core";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, Share } from "react-native";
+import { Alert } from "react-native";
 import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
+import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, runQoinStatePacedBacktest, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, getQoinTradingPreferences, startQoinTradingSession, commandQoinTradingSession, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinHistoricalBacktestProviders, getQoinBrokerAccountPurposeSelections, getQoinBacktestSessions, getQoinBacktestSession, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestRunSummary, getQoinBacktestDecision, getQoinBacktestEquity, getQoinBacktestTrades, getQoinBacktestDecisions, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, getQoinMarketDataCoverage, getQoinMarketProviderHealth, type QoinMarketDataCoverage, type QoinMarketProviderHealth, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestSession, type QoinHistoricalBacktestProvider, type QoinWalkForwardStatus, type QoinFeeSweepStatus, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -33,22 +33,6 @@ type Instrument = {
   validationEvidenceExpiresAtMs?: number;
   portfolioRiskSnapshotId?: string;
 };
-
-const MOBILE_DEMO_ARCHIVE: Instrument[] = [
-  { symbol: "EURUSD", engineSymbol: "EURUSD", name: "Euro / US Dollar", market: "FX" as Market, detail: "Rate differentials and macro-event sensitivity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "GBPUSD", engineSymbol: "GBPUSD", name: "British Pound / US Dollar", market: "FX" as Market, detail: "UK-US rate repricing and session liquidity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "USDJPY", engineSymbol: "USDJPY", name: "US Dollar / Japanese Yen", market: "FX" as Market, detail: "Yield spread, intervention risk and carry dynamics.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "JPY", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "AUDUSD", engineSymbol: "AUDUSD", name: "Australian Dollar / US Dollar", market: "FX" as Market, detail: "Commodity sensitivity and Asia-Pacific session liquidity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "AAPL", engineSymbol: "AAPL", name: "Apple", market: "Equities" as Market, detail: "Consumer devices, services and ecosystem demand.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "MSFT", engineSymbol: "MSFT", name: "Microsoft", market: "Equities" as Market, detail: "Cloud infrastructure, software subscriptions and enterprise AI.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "NVDA", engineSymbol: "NVDA", name: "NVIDIA", market: "Equities" as Market, detail: "Accelerated computing, data-centre demand and chip supply.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "SPX500", engineSymbol: "SPX500", name: "S&P 500 Index", market: "Indices" as Market, detail: "Market breadth, volatility regime and macro positioning.", venue: "Demo Index Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "XAUUSD", engineSymbol: "XAUUSD", name: "Gold / US Dollar", market: "Commodities" as Market, detail: "Real-yield sensitivity and defensive allocation research.", venue: "Demo Commodity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "WTI", engineSymbol: "WTI", name: "West Texas Intermediate", market: "Commodities" as Market, detail: "Inventory events, term structure and supply risk.", venue: "Demo Commodity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-];
-
-type MarketCardComment = { id: string; author: string; body: string; createdAt: number };
-type MarketCardSocial = { liked: boolean; likes: number; comments: MarketCardComment[] };
 
 type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onWalletRequested?: () => void; onSettingsRequested?: () => void; onPositionsRequested?: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
 
@@ -150,81 +134,383 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
 
 
 function historicalProviderId(provider: string, venue: string): string {
-  const id=provider.trim().toLowerCase();
-  const venueId=venue.trim().toLowerCase();
-  if(id.includes("exness")) return "exness_public_tick_history";
-  if(id.includes("binance")) return "binance_usdm";
+  const id = provider.trim().toLowerCase();
+  const venueId = venue.trim().toLowerCase();
+  if (id.includes("exness")) return "exness";
+  if (id.includes("alpaca")) return "alpaca";
+  if (id.includes("binance") && (id.includes("coinm") || venueId.includes("coin-m"))) return "binance_coinm";
+  if (id.includes("binance") && (id.includes("spot") || venueId.includes("spot"))) return "binance_spot";
+  if (id.includes("binance")) return "binance_usdm";
   return id;
 }
-function historicalDataMode(provider: string, venue: string): "trade_level"|"proxy" {
-  const id=historicalProviderId(provider,venue);
-  return id==="exness_public_tick_history"?"proxy":"trade_level";
+
+function backtestAssetClass(market: string, mode: "Archive" | "Forex" | "Stocks" | "Derivatives"): string {
+  const value = (market + " " + mode).toLowerCase();
+  if (/forex|foreign.?exchange|\bfx\b/.test(value)) return "forex";
+  if (/stock|equity|equities|etf/.test(value)) return "stocks";
+  if (/crypto|digital asset|spot/.test(value)) return "crypto_spot";
+  return "derivatives";
 }
 
-function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onRequireAuth }: { symbol: string; venue: string; provider: string; algorithmId: string; algorithmVersion: string; algorithmName: string; mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; authenticated: boolean; onRequireAuth: () => void }) {
-  const [from,setFrom]=useState("");
-  const [to,setTo]=useState("");
-  const [sourceProvider,setSourceProvider]=useState(historicalProviderId(provider,venue));
-  const [datasetId,setDatasetId]=useState("");
-  const [dataMode,setDataMode]=useState<"trade_level"|"proxy">(historicalDataMode(provider,venue));
-  const [busy,setBusy]=useState(false);
-  const [status,setStatus]=useState("");
-  const [result,setResult]=useState<QoinStatePacedBacktestResult|null>(null);
-  useEffect(()=>{setSourceProvider(historicalProviderId(provider,venue));setDataMode(historicalDataMode(provider,venue));setResult(null);setStatus("");},[provider,symbol,venue]);
+function MobileBacktestPanel({ symbol, venue, provider, market, mode, authenticated, onRequireAuth, onOpenDecision }: {
+  symbol: string; venue: string; provider: string; market: string;
+  algorithmId: string; algorithmVersion: string; algorithmName: string;
+  mode: "Archive" | "Forex" | "Stocks" | "Derivatives";
+  authenticated: boolean; onRequireAuth: () => void; onOpenDecision: (runId:string,decisionId:string) => void;
+}) {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [providers, setProviders] = useState<QoinHistoricalBacktestProvider[]>([]);
+  const [providerId, setProviderId] = useState(historicalProviderId(provider, venue));
+  const [accounts, setAccounts] = useState<Array<{broker_id:string;account_id:string;account_name?:string}>>([]);
+  const [accountId, setAccountId] = useState("");
+  const [sessions, setSessions] = useState<QoinBacktestSession[]>([]);
+  const [session, setSession] = useState<QoinBacktestSession | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("Loading supported historical providers…");
+  const [error, setError] = useState("");
+  const [runSummary, setRunSummary] = useState<Record<string, unknown> | null>(null);
+  const [equity, setEquity] = useState<Array<Record<string, unknown>>>([]);
+  const [trades, setTrades] = useState<Array<Record<string, unknown>>>([]);
+  const [decisions, setDecisions] = useState<Array<Record<string, unknown>>>([]);
+  const [replayCursors, setReplayCursors] = useState<{equity:string|null;trades:string|null;decisions:string|null}>({equity:null,trades:null,decisions:null});
+  const [replayMore, setReplayMore] = useState<{equity:boolean;trades:boolean;decisions:boolean}>({equity:false,trades:false,decisions:false});
+  const [replayBusy, setReplayBusy] = useState(false);
+  const [trainDays, setTrainDays] = useState("30");
+  const [evaluateDays, setEvaluateDays] = useState("7");
+  const [stepDays, setStepDays] = useState("7");
+  const [holdoutDays, setHoldoutDays] = useState("7");
+  const [foldCount, setFoldCount] = useState("3");
+  const [carryState, setCarryState] = useState(false);
+  const [feeValues, setFeeValues] = useState("5,10,15,20");
+  const [walkForwardRunId, setWalkForwardRunId] = useState("");
+  const [walkForwardStatus, setWalkForwardStatus] = useState<QoinWalkForwardStatus | null>(null);
+  const [feeSweepRunId, setFeeSweepRunId] = useState("");
+  const [feeSweepStatus, setFeeSweepStatus] = useState<QoinFeeSweepStatus | null>(null);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
+  const assetClass = backtestAssetClass(market, mode);
+  const selectedProvider = providers.find(item => item.id === providerId) ?? null;
+  const accountRequired = selectedProvider?.requires_account === true;
+  const eligibleAccounts = accounts.filter(account => account.broker_id === providerId);
+  const terminal = !session || ["completed", "failed", "cancelled"].includes(session.status);
 
-  const run=async()=>{
-    if(!authenticated){onRequireAuth();return;}
-    const start=Date.parse(from),end=Date.parse(to);
-    if(!Number.isFinite(start)||!Number.isFinite(end)||start<=0||end<=start){setStatus("Enter a valid bounded start and end date.");return;}
-    if(!sourceProvider.trim()){setStatus("Backtest data source is unavailable.");return;}
-    setBusy(true);setStatus("");setResult(null);
-    try{
-      const output=await runQoinStatePacedBacktest({provider:sourceProvider.trim(),dataset_id:datasetId.trim()||undefined,symbol,venue,range_start_ms:start,range_end_ms:end,data_mode:dataMode,max_events:250000});
-      setResult(output);setStatus("Backtest complete.");
-    }catch(error){setStatus(error instanceof Error?error.message:"Backtest failed.");}
-    finally{setBusy(false);}
+  const refreshHistory = async () => {
+    if (!authenticated) return;
+    try {
+      const result = await getQoinBacktestSessions();
+      setSessions(result.items);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Backtest history is unavailable.");
+    }
+  };
+
+  useEffect(() => {
+    setProviderId(historicalProviderId(provider, venue));
+    setSession(null);
+    setError("");
+  }, [provider, symbol, venue]);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    let active = true;
+    setLoading(true);
+    Promise.all([getQoinHistoricalBacktestProviders(), getQoinBrokerAccountPurposeSelections(), getQoinBacktestSessions()])
+      .then(([providerResult, purposeResult, historyResult]) => {
+        if (!active) return;
+        const supported = providerResult.providers.filter(item => item.historical && item.asset_classes.some(value => {
+          const normalized = value.toLowerCase();
+          return normalized === assetClass || (assetClass === "derivatives" && /derivative|future|option|perpetual|swap/.test(normalized));
+        }));
+        setProviders(supported);
+        const selection = purposeResult.items.find(item => item.purpose === "backtest_data");
+        setAccounts(selection?.accounts ?? []);
+        setSessions(historyResult.items);
+        const preferred = supported.some(item => item.id === historicalProviderId(provider, venue))
+          ? historicalProviderId(provider, venue) : supported[0]?.id ?? "";
+        setProviderId(preferred);
+        const firstAccount = (selection?.accounts ?? []).find(account => account.broker_id === preferred);
+        setAccountId(firstAccount?.account_id ?? "");
+        setStatus(supported.length ? "Historical provider inventory loaded." : "No supported historical provider is available for this instrument class.");
+      })
+      .catch(reason => { if (active) { setError(reason instanceof Error ? reason.message : "Historical provider inventory is unavailable."); setStatus("Provider inventory unavailable."); } })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [authenticated, assetClass, provider, venue]);
+
+  useEffect(() => {
+    if (!session || terminal) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const next = await getQoinBacktestSession(session.session_id);
+        if (active) {
+          setSession(next);
+          setSessions(current => [next, ...current.filter(item => item.session_id !== next.session_id)]);
+          setStatus("Backtest session · " + next.status);
+        }
+      } catch (reason) {
+        if (active) setError(reason instanceof Error ? reason.message : "Backtest session refresh failed.");
+      }
+    };
+    const timer = setInterval(() => void poll(), 2000);
+    void poll();
+    return () => { active = false; clearInterval(timer); };
+  }, [session?.session_id, session?.status, terminal]);
+
+  const run = async () => {
+    if (!authenticated) { onRequireAuth(); return; }
+    const startMs = Date.parse(from);
+    const endMs = Date.parse(to);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs <= 0 || endMs <= startMs) {
+      setError("Enter a valid bounded start and end date.");
+      return;
+    }
+    if (!selectedProvider || !selectedProvider.historical) {
+      setError("The selected provider has no supported historical adapter.");
+      return;
+    }
+    if (accountRequired && !accountId) {
+      setError("Select an account saved for the backtest_data purpose in Broker settings.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setSession(null);
+    try {
+      let request: Record<string, unknown>;
+      if (providerId === "exness") {
+        if (assetClass !== "forex") throw new Error("Exness historical backtests support forex instruments only.");
+        request = { account_id: accountId, instrument: symbol, asset_class: "forex", timeframe: "M1", from_ms: startMs, to_ms: endMs, max_events: 250000, window_minutes: 5 };
+      } else {
+        request = { symbol, from_ms: startMs, to_ms: endMs, max_events: 250000, window_minutes: 5 };
+      }
+      const created = await startQoinBacktestSession(providerId, request, 60);
+      const next = await getQoinBacktestSession(created.session_id);
+      setSession(next);
+      setSessions(current => [next, ...current.filter(item => item.session_id !== next.session_id)]);
+      setStatus("Backtest session queued. Waiting for backend progress.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Backtest could not be started.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stop = async () => {
+    if (!session || terminal) return;
+    setBusy(true);
+    setError("");
+    try {
+      await cancelQoinBacktestSession(session.session_id);
+      const next = await getQoinBacktestSession(session.session_id);
+      setSession(next);
+      setStatus("Cancellation requested; waiting for backend confirmation.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Backtest cancellation failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const latest = session?.latest_result;
+  const runId = latest?.run.run_id ?? "";
+  const diagnosticMetrics = (runSummary?.aggregate_metrics && typeof runSummary.aggregate_metrics === "object" ? (runSummary.aggregate_metrics as Record<string, unknown>).diagnostics : null) as Record<string, unknown> | null;
+  const reloadReplay = async () => {
+    if (!runId) return;
+    setReplayBusy(true);
+    setError("");
+    try {
+      const [summary, eq, fill, decisionPage] = await Promise.all([
+        getQoinBacktestRunSummary(runId),
+        getQoinBacktestEquity(runId, { limit: 100 }),
+        getQoinBacktestTrades(runId, { limit: 100 }),
+        getQoinBacktestDecisions(runId, { limit: 100 }),
+      ]);
+      setRunSummary(summary);
+      setEquity((((eq as unknown as { points?: unknown[] }).points) ?? []) as Array<Record<string, unknown>>);
+      setTrades((((fill as unknown as { trades?: unknown[] }).trades) ?? []) as Array<Record<string, unknown>>);
+      setDecisions((((decisionPage as unknown as { decisions?: unknown[] }).decisions) ?? []) as Array<Record<string, unknown>>);
+      setReplayCursors({ equity: eq.next_cursor, trades: fill.next_cursor, decisions: decisionPage.next_cursor });
+      setReplayMore({ equity: eq.has_more, trades: fill.has_more, decisions: decisionPage.has_more });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Persisted replay diagnostics are unavailable.");
+    } finally {
+      setReplayBusy(false);
+    }
+  };
+  const loadReplayMore = async (kind: "equity" | "trades" | "decisions") => {
+    if (!runId || !replayCursors[kind] || replayBusy) return;
+    setReplayBusy(true);
+    try {
+      const page = kind === "equity"
+        ? await getQoinBacktestEquity(runId, { cursor: replayCursors.equity ?? undefined, limit: 100 })
+        : kind === "trades"
+          ? await getQoinBacktestTrades(runId, { cursor: replayCursors.trades ?? undefined, limit: 100 })
+          : await getQoinBacktestDecisions(runId, { cursor: replayCursors.decisions ?? undefined, limit: 100 });
+      const pageData = page as unknown as { points?: unknown[]; trades?: unknown[]; decisions?: unknown[] };
+      const items = ((kind === "equity" ? pageData.points : kind === "trades" ? pageData.trades : pageData.decisions) ?? []) as Array<Record<string, unknown>>;
+      if (kind === "equity") setEquity(current => [...current, ...items]);
+      else if (kind === "trades") setTrades(current => [...current, ...items]);
+      else setDecisions(current => [...current, ...items]);
+      setReplayCursors(current => ({ ...current, [kind]: page.next_cursor }));
+      setReplayMore(current => ({ ...current, [kind]: page.has_more }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Replay page could not be loaded.");
+    } finally {
+      setReplayBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!runId) {
+      setRunSummary(null); setEquity([]); setTrades([]); setDecisions([]);
+      setReplayCursors({equity:null,trades:null,decisions:null});
+      setReplayMore({equity:false,trades:false,decisions:false});
+      return;
+    }
+    void reloadReplay();
+  }, [runId]);
+  useEffect(() => {
+    if (!walkForwardRunId) return;
+    let active = true;
+    const poll = async () => {
+      try { const value = await getQoinBacktestWalkForwardStatus(walkForwardRunId); if (active) setWalkForwardStatus(value); }
+      catch (reason) { if (active) setError(reason instanceof Error ? reason.message : "Walk-forward status unavailable."); }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 2500);
+    return () => { active = false; clearInterval(timer); };
+  }, [walkForwardRunId]);
+  useEffect(() => {
+    if (!feeSweepRunId) return;
+    let active = true;
+    const poll = async () => {
+      try { const value = await getQoinBacktestFeeSweepStatus(feeSweepRunId); if (active) setFeeSweepStatus(value); }
+      catch (reason) { if (active) setError(reason instanceof Error ? reason.message : "Fee-sweep status unavailable."); }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 2500);
+    return () => { active = false; clearInterval(timer); };
+  }, [feeSweepRunId]);
+  const runAnalysis = async (kind: "walk-forward" | "fee-sweep") => {
+    if (!authenticated) { onRequireAuth(); return; }
+    if (!latest || !runId || !session || !selectedProvider) { setError("Complete a simulated backtest before running additional analysis."); return; }
+    const startMs = Date.parse(from), endMs = Date.parse(to);
+    const train = Number(trainDays), evaluate = Number(evaluateDays), step = Number(stepDays), holdout = Number(holdoutDays), folds = Number(foldCount);
+    if (![startMs,endMs].every(Number.isFinite) || endMs <= startMs || ![train,evaluate,step,holdout,folds].every(Number.isInteger) || train < 1 || evaluate < 1 || step < 1 || holdout < 1 || folds < 2 || folds > 20) {
+      setError("Check the date range and chronological fold configuration."); return;
+    }
+    const holdoutStart = endMs - holdout * 86_400_000;
+    if (holdoutStart <= startMs) { setError("The hold-out period must leave an earlier in-sample period."); return; }
+    const request: Record<string, unknown> = { ...(session.request ?? {}), symbol, from_ms: startMs, to_ms: endMs };
+    const feeThresholds = feeValues.split(",").map(value => Number(value.trim())).filter(value => Number.isFinite(value) && value >= 0 && value <= 500);
+    if (kind === "fee-sweep" && (!feeThresholds.length || feeThresholds.length > 20)) { setError("Enter between 1 and 20 fee values from 0 to 500 basis points."); return; }
+    setAnalysisBusy(true); setError("");
+    try {
+      if (kind === "walk-forward") {
+        const result = await startQoinBacktestWalkForward({
+          run_id: runId, provider: providerId, request, session_id: session.session_id,
+          config: { from_ms: startMs, to_ms: endMs, train_ms: train * 86_400_000, evaluate_ms: evaluate * 86_400_000, step_ms: step * 86_400_000, holdout_ms: holdout * 86_400_000, folds, carry_state: carryState },
+        });
+        setWalkForwardRunId(result.run_id);
+        setWalkForwardStatus({ run_id: result.run_id, status: "queued" });
+      } else {
+        const result = await runQoinBacktestFeeSweep({
+          run_id: runId, provider: providerId, request, session_id: session.session_id,
+          config: { thresholds: feeThresholds, max_trials: feeThresholds.length }, holdout_start_ms: holdoutStart,
+        });
+        setFeeSweepRunId(result.run_id);
+        setFeeSweepStatus({ run_id: result.run_id, status: "queued" });
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Backtest analysis could not be started.");
+    } finally { setAnalysisBusy(false); }
   };
   return <View style={styles.mobileBacktest}>
-    <Text style={styles.attentionTitle}>Backtest</Text>
+    <Text style={styles.attentionTitle}>Backtest · simulated only</Text>
+    <Text style={styles.attentionCaption}>Selected instrument: {symbol} · {assetClass}. No live orders are submitted by this workflow.</Text>
     <View style={styles.backtestInputs}>
-      {[["Start date · YYYY-MM-DD",from,setFrom],["End date · YYYY-MM-DD",to,setTo]].map(([label,value,setter])=><View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput} placeholder="YYYY-MM-DD"/></View>)}
+      {[[ "Start date · YYYY-MM-DD", from, setFrom ], [ "End date · YYYY-MM-DD", to, setTo ]].map(([label, value, setter]) => (
+        <View key={label as string} style={styles.backtestInputWrap}>
+          <Text style={styles.engineLabel}>{label as string}</Text>
+          <TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput} placeholder="YYYY-MM-DD" />
+        </View>
+      ))}
     </View>
-    <Pressable onPress={()=>void run()} disabled={busy} style={[styles.backtestRun,busy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{busy?"Running…":"Run backtest"}</Text></Pressable>
-    {status?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>:null}
-    {result?<>
+    <Text style={styles.engineLabel}>Historical provider</Text>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      {providers.map(item => <Pressable key={item.id} disabled={busy || !terminal} onPress={() => { setProviderId(item.id); const account = accounts.find(candidate => candidate.broker_id === item.id); setAccountId(account?.account_id ?? ""); }} style={{ paddingVertical: 7, paddingHorizontal: 8, opacity: providerId === item.id ? 1 : 0.65 }}>
+        <Text style={{ color: providerId === item.id ? "#F0B90B" : "#848E9C", fontSize: 10, fontWeight: "700" }}>{item.name}</Text>
+      </Pressable>)}
+    </View>
+    {accountRequired ? <View style={{ gap: 5 }}>
+      <Text style={styles.engineLabel}>Backtest data account</Text>
+      {eligibleAccounts.length ? eligibleAccounts.map(account => <Pressable key={account.account_id} disabled={busy || !terminal} onPress={() => setAccountId(account.account_id)} style={{ paddingVertical: 7 }}>
+        <Text style={{ color: accountId === account.account_id ? "#F0B90B" : "#848E9C", fontSize: 10 }}>{account.account_name || account.account_id} · {account.account_id}</Text>
+      </Pressable>) : <Text style={styles.disclaimer}>No account is assigned to this provider under the backtest_data purpose. Select it in Broker settings first.</Text>}
+    </View> : null}
+    <Pressable onPress={() => void run()} disabled={busy || loading || !terminal || !selectedProvider} style={[styles.backtestRun, (busy || loading || !terminal || !selectedProvider) && styles.backtestDisabled]}>
+      <Text style={styles.backtestRunText}>{busy ? "Working…" : loading ? "Loading providers…" : "Start simulated backtest"}</Text>
+    </Pressable>
+    {session && !terminal ? <Pressable onPress={() => void stop()} disabled={busy} style={styles.backtestRun}><Text style={styles.backtestRunText}>Stop backtest</Text></Pressable> : null}
+    <Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>
+    {error ? <Text accessibilityRole="alert" style={styles.disclaimer}>{error}</Text> : null}
+    {session ? <View style={styles.backtestMetrics}>
+      {[[ "Session", session.status ], [ "Checkpoints", String(session.checkpoint_index) + "/" + String(session.checkpoint_count) ], [ "Events", String(latest?.events_processed ?? session.checkpoints[session.checkpoints.length - 1]?.events_processed ?? "—") ], [ "Windows", String(latest?.windows_processed ?? session.checkpoints[session.checkpoints.length - 1]?.windows_processed ?? "—") ]].map(([label, value]) => <View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
+    </View> : null}
+    {latest ? <>
       <View style={styles.backtestMetrics}>
-        {[["Events",String(result.events_processed)],["Windows",String(result.windows_processed)],["Valid",String(result.valid_windows)],["BUY / SELL / WAIT",String(result.run.aggregate_metrics.buy_count??0)+" / "+String(result.run.aggregate_metrics.sell_count??0)+" / "+String(result.run.aggregate_metrics.wait_count??0)]].map(([label,value])=><View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
+        {[[ "Valid windows", String(latest.valid_windows) ], [ "Simulated trades", String(latest.execution.trade_count) ], [ "Net P/L", String(latest.execution.net_pnl) ], [ "Max drawdown", String(latest.execution.max_drawdown_pct) + "%" ], [ "Fees", String(latest.execution.fees_paid) ], [ "Slippage", String(latest.execution.slippage_paid) ]].map(([label, value]) => <View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
       </View>
-      {result.decisions.slice(-30).map((decision,index)=><View key={decision.decision_at_ms+":"+index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Score {decision.score==null?"—":decision.score.toFixed(5)}</Text></View>)}
-    </>:null}
+      {latest.decisions.slice(-30).map((decision,index) => <View key={decision.decision_at_ms + ":" + index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Score {decision.score == null ? "—" : decision.score.toFixed(5)}</Text></View>)}
+    </> : null}
+    {latest && runId ? <View style={{ gap: 8, marginTop: 10 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Text style={styles.attentionTitle}>Persisted replay & diagnostics</Text>
+        <Pressable disabled={replayBusy} onPress={() => void reloadReplay()}><Text style={styles.backtestRunText}>{replayBusy ? "Loading…" : "Refresh replay"}</Text></Pressable>
+      </View>
+      <Text style={styles.disclaimer}>Run {runId} · {latest.run.data_mode} data · simulated execution only · {latest.execution.orders_submitted ? "Unexpected order flag" : "orders_submitted=false"}</Text>
+      {diagnosticMetrics ? <View style={styles.backtestMetrics}>
+        {(["sortino_ratio","calmar_ratio","average_win","average_loss","expectancy_per_exit_order","average_exposure_pct","turnover","cost_share_of_gross_pnl_pct","longest_drawdown_duration_ms","brier_score"] as const).map(key => <View key={key} style={styles.backtestMetric}><Text style={styles.engineLabel}>{key.replaceAll("_"," ")}</Text><Text style={styles.engineValue}>{typeof diagnosticMetrics[key] === "number" ? Number(diagnosticMetrics[key]).toFixed(3) : "—"}</Text></View>)}
+      </View> : <Text style={styles.disclaimer}>No diagnostics summary returned yet.</Text>}
+      {diagnosticMetrics?.calibration_status ? <Text style={styles.disclaimer}>{String(diagnosticMetrics.calibration_status)}</Text> : null}
+      <Text style={styles.engineLabel}>Equity replay · {equity.length} stored points</Text>
+      {equity.slice(-24).map((point,index) => <View key={String(point.ts_ms ?? index)} style={styles.backtestFill}><Text style={styles.newsMeta}>{typeof point.ts_ms === "number" ? new Date(point.ts_ms).toLocaleString() : "—"}</Text><Text style={styles.engineValue}>Equity {String(point.equity ?? "—")} · Exposure {String(point.exposure_pct ?? "—")}%</Text></View>)}
+      {replayMore.equity ? <Pressable disabled={replayBusy} onPress={() => void loadReplayMore("equity")}><Text style={styles.backtestRunText}>Load more equity</Text></Pressable> : null}
+      <Text style={styles.engineLabel}>Trade replay · {trades.length} fills</Text>
+      {trades.slice(-20).map((trade,index) => <View key={String(trade.order_id ?? trade.event_id ?? index)} style={styles.backtestFill}><Text style={styles.newsMeta}>{String(trade.action ?? trade.side ?? "—")} · {typeof trade.ts_ms === "number" ? new Date(trade.ts_ms).toLocaleString() : "—"}</Text><Text style={styles.engineValue}>Price {String(trade.price ?? "—")} · Quantity {String(trade.quantity ?? "—")} · P/L {String(trade.realized_pnl ?? "—")}</Text></View>)}
+      {replayMore.trades ? <Pressable disabled={replayBusy} onPress={() => void loadReplayMore("trades")}><Text style={styles.backtestRunText}>Load more trades</Text></Pressable> : null}
+      <Text style={styles.engineLabel}>Decision replay · {decisions.length} records</Text>
+      {decisions.slice(-20).map((decision,index) => <Pressable key={String(decision.decision_event_id ?? decision.decision_at_ms ?? index)} onPress={() => onOpenDecision(runId,String(decision.decision_event_id ?? ""))} style={styles.backtestFill}><Text style={styles.newsMeta}>{typeof decision.decision_at_ms === "number" ? new Date(decision.decision_at_ms).toLocaleString() : "—"} · {String(decision.action ?? "WAIT")}</Text><Text style={styles.engineValue}>Score {String(decision.score ?? "—")} · Warm-up {String(decision.warmup_complete ?? "—")} · Next window {String(decision.realized_next_window_direction ?? "pending")} · Open Mechanics →</Text></Pressable>)}
+      {replayMore.decisions ? <Pressable disabled={replayBusy} onPress={() => void loadReplayMore("decisions")}><Text style={styles.backtestRunText}>Load more decisions</Text></Pressable> : null}
+      <View style={{ gap: 6, marginTop: 8 }}>
+        <Text style={styles.attentionTitle}>Chronological walk-forward & fee sensitivity</Text>
+        <Text style={styles.disclaimer}>Training and fee trials use only the in-sample portion. The final hold-out remains separate and cannot authorize live promotion.</Text>
+        {[[ "Training days", trainDays, setTrainDays ], [ "Evaluation days", evaluateDays, setEvaluateDays ], [ "Step days", stepDays, setStepDays ], [ "Hold-out days", holdoutDays, setHoldoutDays ], [ "Fold count", foldCount, setFoldCount ]].map(([label,value,setter]) => <View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} keyboardType="number-pad" style={styles.backtestInput}/></View>)}
+        <Pressable accessibilityRole="button" onPress={() => setCarryState(value => !value)} style={{ paddingVertical: 6 }}><Text style={styles.engineValue}>Carry learner state across folds: {carryState ? "ON" : "OFF"}</Text></Pressable>
+        <Text style={styles.engineLabel}>Fee sweep values · basis points</Text>
+        <TextInput accessibilityLabel="Fee sweep values in basis points" value={feeValues} onChangeText={setFeeValues} autoCapitalize="none" style={styles.backtestInput}/>
+        <Pressable disabled={analysisBusy || !terminal} onPress={() => void runAnalysis("walk-forward")} style={[styles.backtestRun,(analysisBusy || !terminal)&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{analysisBusy ? "Working…" : "Run walk-forward validation"}</Text></Pressable>
+        {walkForwardStatus ? <View style={styles.backtestFill}><Text style={styles.engineValue}>Walk-forward · {walkForwardStatus.status} · {walkForwardStatus.progress?.completed_folds ?? 0}/{walkForwardStatus.progress?.total_folds ?? 0} folds</Text><Text selectable style={styles.newsMeta}>{JSON.stringify(walkForwardStatus.result ?? walkForwardStatus.error ?? {})}</Text></View> : null}
+        <Pressable disabled={analysisBusy || !terminal} onPress={() => void runAnalysis("fee-sweep")} style={[styles.backtestRun,(analysisBusy || !terminal)&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{analysisBusy ? "Working…" : "Run in-sample fee sweep"}</Text></Pressable>
+        {feeSweepStatus ? <View style={styles.backtestFill}><Text style={styles.engineValue}>Fee sweep · {feeSweepStatus.status} · {feeSweepStatus.progress?.completed_trials ?? 0}/{feeSweepStatus.progress?.total_trials ?? 0} trials</Text><Text style={styles.newsMeta}>Chosen fee: {String(feeSweepStatus.chosen_threshold ?? "—")} bps</Text></View> : null}
+      </View>
+    </View> : null}
+    <View style={{ gap: 6, marginTop: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <Text style={styles.attentionTitle}>Backtest session history</Text>
+        <Pressable disabled={loading} onPress={() => void refreshHistory()}><Text style={styles.backtestRunText}>Refresh</Text></Pressable>
+      </View>
+      {sessions.filter(item => item.request?.symbol === symbol || item.request?.instrument === symbol).length ? sessions.filter(item => item.request?.symbol === symbol || item.request?.instrument === symbol).slice(0, 10).map(item => <Pressable key={item.session_id} onPress={() => { setSession(item); setStatus("Loaded saved session " + item.session_id); }} style={{ paddingVertical: 7 }}>
+        <Text style={styles.engineValue}>{item.provider} · {item.status}</Text>
+        <Text style={styles.newsMeta}>{new Date(item.started_at_ms).toLocaleString()} · {item.checkpoint_index}/{item.checkpoint_count} checkpoints</Text>
+      </Pressable>) : <Text style={styles.disclaimer}>No persisted sessions were returned for this instrument.</Text>}
+    </View>
   </View>;
 }
-const MOBILE_BROKER_DIRECTORY = [
-  {id:"binance_usdm",name:"Binance USD-M",kind:"Crypto exchange",status:"Qoin execution adapter pending",selectable:true},
-  {id:"coinbase_advanced_trade",name:"Coinbase Advanced Trade",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"kraken_spot",name:"Kraken Spot",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"bybit",name:"Bybit",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"okx",name:"OKX",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"bitget",name:"Bitget",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"gate_io",name:"Gate.io",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"kucoin",name:"KuCoin",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"deribit",name:"Deribit",kind:"Crypto exchange",status:"API listed · Qoin adapter pending",selectable:true},
-  {id:"hyperliquid",name:"Hyperliquid",kind:"Crypto exchange",status:"Wallet authorization and adapter pending",selectable:true},
-  {id:"oanda",name:"OANDA",kind:"Forex broker",status:"v20 API listed · Qoin adapter pending",selectable:true},
-  {id:"ig",name:"IG",kind:"Forex broker",status:"API listed · account eligibility and adapter pending",selectable:true},
-  {id:"fxcm",name:"FXCM",kind:"Forex broker",status:"Trading API listed · Qoin adapter pending",selectable:true},
-  {id:"capital_com",name:"Capital.com",kind:"Forex broker",status:"REST/WebSocket API listed · adapter pending",selectable:true},
-  {id:"deriv",name:"Deriv",kind:"Forex broker",status:"WebSocket API listed · account authorization pending",selectable:true},
-  {id:"xtb",name:"XTB",kind:"Forex broker",status:"xAPI access must be confirmed",selectable:true},
-  {id:"pepperstone",name:"Pepperstone",kind:"Forex broker",status:"cTrader API route · Qoin adapter pending",selectable:true},
-  {id:"ic_markets",name:"IC Markets",kind:"Forex broker",status:"cTrader API route · Qoin adapter pending",selectable:true},
-  {id:"forex_com",name:"FOREX.com",kind:"Forex broker",status:"REST API · regional eligibility pending",selectable:true},
-  {id:"cmc_markets",name:"CMC Markets",kind:"Forex broker",status:"API access and Qoin adapter pending",selectable:true},
-  {id:"exness",name:"Exness",kind:"Forex broker",status:"Native signed market-data API · order execution disabled",selectable:true,minimumDeposit:"$10 (published estimate)",fundingStatus:"above_kes_200_target"},
-] as const;
-
 function MobileBrokerCollectionPanel() {
-  const [directory,setDirectory]=useState<Array<{id:string;name:string;kind:string;status:string;selectable:boolean;minimumDeposit?:string;fundingStatus?:string}>>([...MOBILE_BROKER_DIRECTORY]);
+  const [directory,setDirectory]=useState<Array<{id:string;name:string;kind:string;status:string;selectable:boolean;minimumDeposit?:string;fundingStatus?:string}>>([]);
+  const [catalogueStatus,setCatalogueStatus]=useState<"loading"|"ready"|"empty"|"error">("loading");
   const [selected,setSelected]=useState<string[]>([]);
   const [capital,setCapital]=useState("200");
   const [currency,setCurrency]=useState("KES");
@@ -232,10 +518,10 @@ function MobileBrokerCollectionPanel() {
   const [readiness,setReadiness]=useState<{selected_count:number;execution_ready_count:number;connected_account_count:number;can_submit:boolean;dispatch_enabled:boolean;message:string;blockers:string[]}|null>(null);
   useEffect(()=>{
     let active=true;
-    void getQoinBrokerCatalogue().then((catalogue)=>{if(active)setDirectory(catalogue.items.map((broker)=>({id:broker.id,name:broker.name,kind:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:"Qoin "+broker.execution_status.replaceAll("_"," "),selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status})));}).catch(()=>undefined);
+    void getQoinBrokerCatalogue().then((catalogue)=>{if(active){const entries=catalogue.items.map((broker)=>({id:broker.id,name:broker.name,kind:broker.provider_kind==="exchange"?"Crypto exchange":"Forex broker",status:"Qoin "+broker.execution_status.replaceAll("_"," "),selectable:broker.selectable,minimumDeposit:broker.published_minimum_deposit,fundingStatus:broker.kes_200_funding_status}));setDirectory(entries);setCatalogueStatus(entries.length?"ready":"empty");}}).catch(()=>{if(active)setCatalogueStatus("error");});
     void AsyncStorage.getItem("qoin:broker-routing-preferences").then((raw)=>{
       if(!active||!raw)return;
-      try{const parsed:unknown=JSON.parse(raw);if(Array.isArray(parsed))setSelected(parsed.filter((id):id is string=>typeof id==="string"&&MOBILE_BROKER_DIRECTORY.some((broker)=>broker.id===id&&broker.selectable)).slice(0,20));}catch{/* Ignore invalid local preference data. */}
+      try{const parsed:unknown=JSON.parse(raw);if(Array.isArray(parsed))setSelected(parsed.filter((id):id is string=>typeof id==="string").slice(0,20));}catch{/* Ignore invalid local preference data. */}
     }).catch(()=>undefined).then(async()=>{try{const remote=await getQoinBrokerSelections();if(active&&remote.length)setSelected(remote);}catch{/* Guest users retain device-local preferences. */}}).finally(()=>{if(active)setPreferencesReady(true);});
     return()=>{active=false;};
   },[]);
@@ -248,8 +534,8 @@ function MobileBrokerCollectionPanel() {
   const amount=Number(capital),valid=Number.isFinite(amount)&&amount>0;
   const perAccount=valid&&selected.length?amount/selected.length:null;
   return <View style={{gap:11,padding:14,borderWidth:0,borderColor:"transparent",borderRadius:0,backgroundColor:"transparent"}}>
-    <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers for Qoin’s execution-readiness check. Users verify their email with Qoin; broker credentials are provisioned by the operator and are not entered here. Trades remain blocked until each selected account is verified.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
-    {directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:0,borderTopColor:"transparent"}}>
+    <View style={{flexDirection:"row",justifyContent:"space-between",gap:8,alignItems:"center"}}><View style={{flex:1,gap:4}}><Text style={styles.kicker}>EXECUTION VENUES</Text><Text style={styles.newsTitle}>Broker collection</Text><Text style={styles.noteCopy}>Choose providers returned by Qoin’s broker catalogue. This list records provider preferences only; account linking, credential entry and subaccount discovery are managed in Broker & trading settings.</Text></View><Text style={styles.coverageStatus}>{selected.length}/20</Text></View>
+    {catalogueStatus==="loading"?<Text style={styles.noteCopy}>Loading broker catalogue…</Text>:catalogueStatus==="error"?<Text accessibilityRole="alert" style={styles.noteCopy}>Broker catalogue unavailable. No static provider list is substituted.</Text>:catalogueStatus==="empty"?<Text style={styles.noteCopy}>The backend returned no available broker providers.</Text>:directory.map((broker)=><View key={broker.id} style={{gap:6,paddingVertical:10,borderTopWidth:0,borderTopColor:"transparent"}}>
       <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8}}><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>{broker.name}</Text><Text style={{color: "#848E9C",fontSize:8}}>{broker.kind}</Text></View>
         {broker.selectable?<Pressable accessibilityRole="button" accessibilityState={{selected:selected.includes(broker.id)}} onPress={()=>setSelected((current)=>current.includes(broker.id)?current.filter((id)=>id!==broker.id):current.length<20?[...current,broker.id]:current)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:20,backgroundColor:selected.includes(broker.id)?"rgba(240,185,11,0.12)":"rgba(240,185,11,0.08)"}}><Text style={{color:selected.includes(broker.id)?"#F0B90B":"#F0B90B",fontSize:9,fontWeight:"800"}}>{selected.includes(broker.id)?"Selected":"Select"}</Text></Pressable>:<Text style={{color: "#848E9C",fontSize:8,fontWeight:"800"}}>DATA ONLY</Text>}
       </View>
@@ -337,20 +623,6 @@ function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }:
 
 
 
-function DemoMechanicsChatLibrary() {
-  const [expanded,setExpanded]=useState<string|null>(null);
-  return <View style={{marginTop:18,padding:12,borderRadius:0,backgroundColor:"transparent",borderWidth:0,borderColor:"transparent",gap:8}}>
-    <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>MECHANICS LIBRARY · SAMPLE</Text>
-    <Text style={{color: "#EAECEF",fontSize:16,fontWeight:"800"}}>Research conversations</Text>
-    <Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>Twenty structured examples covering model mechanics, market data, risk and research validation.</Text>
-    {DEMO_MECHANICS_CHATS.map((chat,index)=><View key={chat.id} style={{borderRadius:0,backgroundColor:"transparent",overflow:"hidden"}}>
-      <Pressable onPress={()=>setExpanded((current)=>current===chat.id?null:chat.id)} style={{padding:11,flexDirection:"row",alignItems:"center",gap:9}}><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>{String(index+1).padStart(2,"0")}</Text><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:10,fontWeight:"800"}}>{chat.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.topic} · {chat.updated}</Text></View><Text style={{color: "#F0B90B",fontSize:16}}>{expanded===chat.id?"−":"+"}</Text></Pressable>
-      {expanded===chat.id?<View style={{padding:10,paddingTop:0,gap:8}}><View style={{padding:9,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QUESTION</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14,marginTop:4}}>{chat.prompt}</Text></View><View style={{padding:9,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QOIN EXPLANATION · SAMPLE</Text><Text style={{color: "#EAECEF",fontSize:9,lineHeight:14,marginTop:4}}>{chat.response}</Text></View><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>NEXT CHECK</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{chat.followUp}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.method}</Text></View>:null}
-    </View>)}
-    <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
-  </View>;
-}
-
 export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested, onSettingsRequested, onPositionsRequested, onHeaderVisibilityChange, onNavigateTab }: Props) {
   const insets = useSafeAreaInsets();
   const lastScrollYRef = useRef(0);
@@ -386,7 +658,12 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [searchFocused, setSearchFocused] = useState(false);
   const [stockRegistrySymbols, setStockRegistrySymbols] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<Instrument | null>(null);
+  const [openChartOnSelect, setOpenChartOnSelect] = useState(false);
+  useEffect(() => { if (!selected) setOpenChartOnSelect(false); }, [selected]);
+  useEffect(() => { onHeaderVisibilityChange?.(!selected); }, [selected, onHeaderVisibilityChange]);
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
+  const [replayDecisionForMechanics, setReplayDecisionForMechanics] = useState<QoinVectorDecision | null>(null);
+  const [replayMechanicsOpen, setReplayMechanicsOpen] = useState(false);
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
   const [vectorLoading, setVectorLoading] = useState(false);
@@ -405,19 +682,20 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [notificationPreferences, setNotificationPreferences] = useState<QoinNotificationPreferences | null>(null);
   const [notificationPreferencesStatus, setNotificationPreferencesStatus] = useState("loading");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationActionBusy, setNotificationActionBusy] = useState(false);
   const [brokerListOpen, setBrokerListOpen] = useState(false);
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
   const [scannerSyncStatus, setScannerSyncStatus] = useState<"syncing" | "connected" | "offline" | "disconnected">("syncing");
   const [scannerLastSyncAtMs, setScannerLastSyncAtMs] = useState<number | null>(null);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const [scannerBusy, setScannerBusy] = useState(false);
+  const [scannerDetailsOpen, setScannerDetailsOpen] = useState(false);
+  const [scannerInstrumentTelemetry, setScannerInstrumentTelemetry] = useState<Array<{symbol:string;venue:string;coverage?:QoinMarketDataCoverage;health?:QoinMarketProviderHealth;error?:string}>>([]);
+  const [scannerTelemetryLoading, setScannerTelemetryLoading] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
-  const [cardSocial, setCardSocial] = useState<Record<string, MarketCardSocial>>({});
-  const [cardSocialReady, setCardSocialReady] = useState(false);
   const [commentsTarget, setCommentsTarget] = useState<Instrument | null>(null);
-  const [commentDraft, setCommentDraft] = useState("");
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string, 0 | 1>>({});
   const [selectedAlgorithmBySymbol, setSelectedAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
@@ -425,39 +703,10 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const selectedAlgorithmId = selected ? (selectedAlgorithmBySymbol[selected.engineSymbol] === "qoin-measure-ledger-v2" ? "qoin-vector-baseline" : selectedAlgorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
   const selectedAlgorithm = catalogue?.algorithms.find((item)=>item.algorithm_id===selectedAlgorithmId);
   const [viewModeBySymbol, setViewModeBySymbol] = useState<Record<string, "live" | "backtest">>({});
+  const [activeInstrumentMode, setActiveInstrumentMode] = useState<"live" | "backtest">("live");
   const [viewModesReady, setViewModesReady] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    void AsyncStorage.getItem("qoin:explore-social:v1").then((raw) => {
-      if (!active) return;
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw) as Record<string, Partial<MarketCardSocial>>;
-          const normalized: Record<string, MarketCardSocial> = {};
-          for (const [key, value] of Object.entries(parsed)) {
-            normalized[key] = {
-              liked: Boolean(value?.liked),
-              likes: Math.max(0, Number(value?.likes) || 0),
-              comments: Array.isArray(value?.comments) ? value.comments.filter((comment): comment is MarketCardComment =>
-                Boolean(comment && typeof comment.id === "string" && typeof comment.author === "string" &&
-                  typeof comment.body === "string" && typeof comment.createdAt === "number")) : [],
-            };
-          }
-          setCardSocial(normalized);
-        } catch {
-          setCardSocial({});
-        }
-      }
-      setCardSocialReady(true);
-    }).catch(() => { if (active) setCardSocialReady(true); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    if (cardSocialReady) void AsyncStorage.setItem("qoin:explore-social:v1", JSON.stringify(cardSocial)).catch(() => undefined);
-  }, [cardSocial, cardSocialReady]);
-
-  const selectedMode = selected ? (selected.demo ? "live" : viewModeBySymbol[selected.symbol] || "live") : "live";
+  const selectedMode = selected ? (selected.demo ? "live" : activeInstrumentMode) : "live";
   useEffect(() => {
     let active = true;
     void AsyncStorage.getItem("qoin:archive-card-modes").then((raw) => {
@@ -545,7 +794,42 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   },[qoinUser?.uid,items,catalogue?.algorithms]);
   const previousActionRef = useRef<Record<string, string>>({});
   const notifiedEventIdsRef = useRef<Set<string>>(new Set());
+  const markAllNotificationsRead = async () => {
+    const unread = notifications.filter(item => !item.read);
+    if (!unread.length || notificationActionBusy) return;
+    const persisted = unread.every(item => /^[a-f0-9]{24}$/i.test(item.id));
+    setNotificationActionBusy(true);
+    try {
+      await markQoinNotificationsRead(persisted ? unread.map(item => item.id) : undefined);
+      setNotifications(current => current.map(item => ({ ...item, read: true })));
+    } catch (reason) {
+      Alert.alert("Notifications not updated", reason instanceof Error ? reason.message : "The backend did not confirm the read state.");
+    } finally {
+      setNotificationActionBusy(false);
+    }
+  };
   const unreadNotifications = notifications.filter((item) => !item.read).length;
+  useEffect(() => {
+    if (!scannerDetailsOpen || !qoinUser) return;
+    let active = true;
+    const targets = validatedOpportunities.slice(0, 8).map(item => ({ symbol: item.native_symbol, venue: item.venue_id }));
+    if (!targets.length) { setScannerInstrumentTelemetry([]); setScannerTelemetryLoading(false); return; }
+    setScannerTelemetryLoading(true);
+    Promise.all(targets.map(async target => {
+      const [coverage, health] = await Promise.allSettled([
+        getQoinMarketDataCoverage(target.symbol, target.venue),
+        getQoinMarketProviderHealth(target.symbol, target.venue),
+      ]);
+      return {
+        ...target,
+        coverage: coverage.status === "fulfilled" ? coverage.value : undefined,
+        health: health.status === "fulfilled" ? health.value : undefined,
+        error: coverage.status === "rejected" && health.status === "rejected" ? "Coverage and provider health endpoints are unavailable." : undefined,
+      };
+    })).then(rows => { if (active) setScannerInstrumentTelemetry(rows); })
+      .finally(() => { if (active) setScannerTelemetryLoading(false); });
+    return () => { active = false; };
+  }, [scannerDetailsOpen, qoinUser?.uid, validatedOpportunities]);
   const activeLiveCount = scannerSnapshot?.active_opportunities ?? 0;
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
   const scannerStale = scannerSnapshot?.status === "stale";
@@ -558,14 +842,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     setScannerBusy(true);
     try {
       if (scannerSnapshot?.desired_state === "running") {
-        await commandQoinTradingSession("stop");
+        await stopQoinScanner();
       } else {
-        const preferences = await getQoinTradingPreferences();
-        await startQoinTradingSession({
-          selected_broker_ids: preferences.selected_broker_ids,
-          selected_instruments: preferences.selected_instruments,
-          scanner_instrument_scope: preferences.scanner_instrument_scope,
-        });
+        await startQoinScanner();
       }
       // Always render the backend-confirmed worker state, never the command response.
       const next = await getQoinScannerState();
@@ -661,7 +940,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     }
   };
   const archived = useMemo(() => {
-    if (!validatedOpportunities.length) return MOBILE_DEMO_ARCHIVE;
+    if (!validatedOpportunities.length) return [];
     return validatedOpportunities.map((opportunity) => {
     const instrument = items.find((item) =>
       item.engineVenue === opportunity.venue_id
@@ -714,39 +993,40 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     setAccountOpen(false);
     onAuthRequested();
   };
-  const cardSocialId = (item: Instrument) => mode === "Archive" ? "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase() : "market:" + item.symbol.toUpperCase();
-  const toggleCardLike = (item: Instrument) => {
-    const key = cardSocialId(item);
-    setCardSocial((current) => {
-      const previous = current[key] || { liked: false, likes: 0, comments: [] };
-      const liked = !previous.liked;
-      return { ...current, [key]: { ...previous, liked, likes: Math.max(0, previous.likes + (liked ? 1 : -1)) } };
-    });
-  };
-  const openCardComments = (item: Instrument) => {
-    setCommentsTarget(item);
-    setCommentDraft("");
-  };
-  const submitCardComment = () => {
-    if (!commentsTarget || !commentDraft.trim()) return;
-    const key = cardSocialId(commentsTarget);
-    const comment: MarketCardComment = {
-      id: "comment-" + Date.now(),
-      author: qoinUser?.displayName || qoinUser?.email?.split("@")[0] || "Guest",
-      body: commentDraft.trim(),
-      createdAt: Date.now(),
-    };
-    setCardSocial((current) => {
-      const previous = current[key] || { liked: false, likes: 0, comments: [] };
-      return { ...current, [key]: { ...previous, comments: [...previous.comments, comment] } };
-    });
-    setCommentDraft("");
+  const openCardComments = (item: Instrument) => setCommentsTarget(item);
+  const openBacktestDecision = async (item: Instrument, runId: string, decisionId: string) => {
+    try {
+      const response = await getQoinBacktestDecision(runId, decisionId);
+      const stored = response.decision;
+      const trace = stored.vector_trace && typeof stored.vector_trace === "object" ? stored.vector_trace : {};
+      const adaptive = stored.adaptive_mechanics && typeof stored.adaptive_mechanics === "object" ? stored.adaptive_mechanics : {};
+      const vectorState = stored.vector_state && typeof stored.vector_state === "object" ? stored.vector_state : {};
+      const snapshot = {
+        ...vectorState, ...adaptive, ...trace,
+        symbol: item.engineSymbol, venue: item.engineVenue,
+        decision_id: stored.decision_event_id, decision: stored.action, action: stored.action,
+        score: stored.score ?? undefined, reason: stored.reason ?? "Persisted historical decision",
+        window_start_ms: stored.window_start_ms, window_end_ms: stored.window_end_ms,
+        feature_trace: Array.isArray(trace.feature_trace) ? trace.feature_trace : Array.isArray(adaptive.feature_trace) ? adaptive.feature_trace : [],
+        feature_names: Array.isArray(trace.feature_names) ? trace.feature_names : Array.isArray(adaptive.feature_names) ? adaptive.feature_names : [],
+        vector_trace: { ...trace, adaptive_mechanics: stored.adaptive_mechanics ?? null, vector_state: stored.vector_state ?? null, interaction_state: stored.interaction_state ?? null, learned_live_contribution: stored.learned_live_contribution ?? null },
+        market_mechanics: stored.market_mechanics ?? null,
+      } as unknown as QoinVectorDecision;
+      setReplayDecisionForMechanics(snapshot);
+      setReplayMechanicsOpen(true);
+    } catch (reason) {
+      Alert.alert("Historical Mechanics unavailable", reason instanceof Error ? reason.message : "The persisted decision trace could not be loaded.");
+    }
   };
   const openInstrument = (item: Instrument) => {
+    setActiveInstrumentMode("live");
+    setOpenChartOnSelect(false);
     setSelected(item);
   };
   const switchInstrumentMode = (item: Instrument, nextMode: "live" | "backtest") => {
     setViewModeBySymbol((current) => ({ ...current, [item.symbol]: nextMode }));
+    setActiveInstrumentMode(nextMode);
+    setOpenChartOnSelect(false);
     setSelected(item);
   };
   useEffect(() => { let active = true; getQoinAlgorithmCatalogue().then((data) => { if (active) { setCatalogue(data); setCatalogueStatus("loaded"); } }).catch(() => { if (active) setCatalogueStatus("unavailable"); }); return () => { active = false; }; }, []);
@@ -916,7 +1196,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
 
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
-      <View pointerEvents={homeHeaderVisible ? "auto" : "none"} style={[styles.homeHeader, { top: insets.top, opacity: homeHeaderVisible ? 1 : 0, transform: [{ translateY: homeHeaderVisible ? 0 : -104 }] }]}>
+      <View pointerEvents={homeHeaderVisible ? "auto" : "none"} style={[styles.homeHeader, { display: selected ? "none" : "flex", top: insets.top, opacity: homeHeaderVisible ? 1 : 0, transform: [{ translateY: homeHeaderVisible ? 0 : -104 }] }]}>
         <View style={styles.topline}>
           <Text style={styles.brand}>Qoin</Text>
           <View style={styles.topActions}>
@@ -933,12 +1213,12 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
           <Pressable accessibilityRole="button" onPress={() => setBrokerListOpen(true)} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Brokers</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => { const item=selected || filteredData[0]; if(item){setSelected(item);setViewModeBySymbol(current=>({...current,[item.symbol]:"backtest"}));} else Alert.alert("Backtest","Choose an instrument from the market list first."); }} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Backtest</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => { const item=selected || filteredData[0]; if(item){setSelected(item);setViewModeBySymbol(current=>({...current,[item.symbol]:"live"}));} else Alert.alert("Live","Choose an instrument from the market list first."); }} style={styles.mobileQuickAction}><Text style={styles.mobileQuickActionText}>Live</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityState={{disabled:scannerBusy||scannerStopping}} disabled={scannerBusy||scannerStopping} onPress={() => void toggleMarketScanner()} style={[styles.mobileQuickAction,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionActive]}>
+          <Pressable accessibilityRole="button" accessibilityState={{disabled:scannerBusy||scannerStopping}} disabled={scannerBusy||scannerStopping} onLongPress={() => setScannerDetailsOpen(true)} delayLongPress={500} onPress={() => void toggleMarketScanner()} style={[styles.mobileQuickAction,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionActive]}>
             <Text style={[styles.mobileQuickActionText,(marketScanning||scannerStarting||scannerRecovering)&&styles.mobileQuickActionTextActive]}>{scannerSyncStatus==="offline"?"Scanner offline":scannerRecovering?"Recovering":scannerStarting?"Starting":scannerStopping?"Stopping":marketScanning?"Scanner on":"Scanner"}</Text>
           </Pressable>
         </View>
       </View>
-      <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
+      <ScrollView style={{ flex: 1, minHeight: 0, display: selected ? "none" : "flex" }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" onScroll={handleWorkspaceScroll} scrollEventThrottle={16}>
         {mode !== "Archive" && registryError ? <Text accessibilityRole="alert" style={styles.disclaimer}>Instrument registry unavailable: {registryError}. No sample instruments are being substituted.</Text> : null}
          {filteredData.length ? <View style={styles.instrumentList}>
           {filteredData.map((item) => {
@@ -946,8 +1226,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
             const archiveAction = mode === "Archive" ? item.validatedDecision : undefined;
             const archiveEdge = item.validatedNetEdgeBps;
-            const social = cardSocial[cardSocialId(item)] || { liked: false, likes: 0, comments: [] };
-            const latestComment = social.comments[social.comments.length - 1];
             const eventAgeMs = snapshot?.event?.ts_ms != null ? Date.now() - snapshot.event.ts_ms : null;
             const marketStatus = item.demo ? "Sample"
               : eventAgeMs != null ? (eventAgeMs >= 0 && eventAgeMs <= 15_000 ? "Live" : "Stale")
@@ -1003,29 +1281,26 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
                 </View>
 
                 <View style={styles.marketCardActivity}>
-                  <Text style={styles.marketCardActivityText}>7 variables · 7 × 7 measurements</Text>
-                  <Text style={styles.marketCardActivityText}>{social.comments.length ? social.comments.length + (social.comments.length === 1 ? " comment" : " comments") : "Market discussion"}</Text>
+                  <Text style={styles.marketCardActivityText}>Engine variables · {decision?.feature_trace?.length ?? "—"}</Text>
+                  <Text style={styles.marketCardActivityText}>Discussion unavailable · no backend API</Text>
                 </View>
 
-                <View style={styles.marketCardCommentPreview}>
-                  <Text style={styles.marketCardCommentMark}>◦</Text>
-                  <Text numberOfLines={1} style={styles.marketCardCommentText}>{latestComment ? latestComment.author + ": " + latestComment.body : "Be the first to comment on this instrument"}</Text>
-                </View>
+
               </Pressable>
 
               <View style={styles.marketCardFooter}>
                 <View style={styles.marketCardFooterTop}>
                   <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={styles.marketCardCommentPrompt}>
-                    <Text numberOfLines={1} style={styles.marketCardCommentPromptText}>{social.comments.length ? "Join the discussion" : "Add a market comment…"}</Text>
+                    <Text numberOfLines={1} style={styles.marketCardCommentPromptText}>Discussion unavailable</Text>
                   </Pressable>
                   <Text numberOfLines={1} style={styles.marketCardFooterSymbol}>{item.symbol} · {item.market}</Text>
                 </View>
                 <View style={styles.marketCardActions}>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Open live mechanics for " + item.symbol} onPress={() => switchInstrumentMode(item, "live")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Live</Text></Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Backtest " + item.symbol} onPress={() => switchInstrumentMode(item, "backtest")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>◷</Text><Text style={styles.marketCardActionLabel}>Backtest</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={"Share " + item.symbol} onPress={() => void Share.share({ message: item.symbol + " · " + item.name })} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Share</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={"Like " + item.symbol + "; " + social.likes + " likes"} accessibilityState={{ selected: social.liked }} onPress={() => toggleCardLike(item)} style={styles.marketCardAction}><Text style={[styles.marketCardActionIcon, social.liked && styles.marketCardActionLiked]}>{social.liked ? "♥" : "♡"}</Text><Text style={styles.marketCardActionLabel}>{social.likes}</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={"Open comments for " + item.symbol + "; " + social.comments.length + " comments"} onPress={() => openCardComments(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>☰</Text><Text style={styles.marketCardActionLabel}>{social.comments.length}</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Open chart for " + item.symbol} onPress={() => { setOpenChartOnSelect(true); openInstrument(item); }} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>▥</Text><Text style={styles.marketCardActionLabel}>Chart</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ disabled: true }} disabled style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>♡</Text><Text style={styles.marketCardActionLabel}>Unavailable</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Discussion unavailable for " + item.symbol} onPress={() => openCardComments(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>☰</Text><Text style={styles.marketCardActionLabel}>Info</Text></Pressable>
                 </View>
               </View>
             </View>;
@@ -1035,6 +1310,46 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
 
       </ScrollView>
 
+      <Modal visible={scannerDetailsOpen} transparent animationType="fade" onRequestClose={() => setScannerDetailsOpen(false)}>
+        <Pressable style={styles.brokerModalShade} onPress={() => setScannerDetailsOpen(false)}>
+          <Pressable style={styles.brokerModalCard} onPress={(event) => event.stopPropagation()}>
+            <View style={styles.brokerModalHeader}>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={styles.kicker}>SCANNER TELEMETRY</Text>
+                <Text style={styles.brokerModalTitle}>Scanner status</Text>
+                <Text style={styles.attentionCaption}>Connection: {scannerSyncStatus} · Last sync: {scannerLastSyncAtMs ? new Date(scannerLastSyncAtMs).toLocaleTimeString() : "not yet synchronized"}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close scanner details" onPress={() => setScannerDetailsOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable>
+            </View>
+            <ScrollView style={styles.brokerModalScroll} contentContainerStyle={{ paddingBottom: 18 }}>
+              {scannerSnapshot ? <View style={styles.backtestMetrics}>
+                {([
+                  ["Service", scannerSnapshot.status],
+                  ["Desired state", scannerSnapshot.desired_state],
+                  ["Active opportunities", String(scannerSnapshot.active_opportunities)],
+                  ["Observed instruments", String(scannerSnapshot.instruments_observed ?? "—")],
+                  ["Fresh market checks", String(scannerSnapshot.fresh_market_checks ?? "—")],
+                  ["Discovered accounts", String(scannerSnapshot.broker_accounts_discovered ?? "—")],
+                  ["Pending validation", String(scannerSnapshot.pending_validation_checks ?? "—")],
+                  ["Worker", scannerSnapshot.scanner_worker ?? "—"],
+                  ["Lease", scannerSnapshot.lease_expired ? "Expired" : scannerSnapshot.lease_owner ?? "Not reported"],
+                  ["Heartbeat", scannerSnapshot.heartbeat_at_ms ? new Date(scannerSnapshot.heartbeat_at_ms).toLocaleTimeString() : "—"],
+                ] as Array<[string,string]>).map(([label,value]) => <View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
+              </View> : <Text style={styles.noteCopy}>Scanner telemetry has not been returned by the backend.</Text>}
+              <MarketCoveragePanel />
+              <Text style={styles.engineLabel}>Validated instrument coverage & provider health</Text>
+              {scannerTelemetryLoading ? <Text style={styles.noteCopy}>Loading coverage and freshness diagnostics…</Text> : scannerInstrumentTelemetry.length ? scannerInstrumentTelemetry.map(item => <View key={item.venue+":"+item.symbol} style={styles.backtestFill}>
+                <Text style={styles.engineValue}>{item.symbol} · {item.venue}</Text>
+                <Text style={styles.newsMeta}>Coverage: {item.coverage?.status ?? "unavailable"} · historical {item.coverage?.historical_event_count ?? "—"} · live {item.coverage?.live_event_count ?? "—"}</Text>
+                <Text style={styles.newsMeta}>Provider: {item.health?.provider_configuration_status ?? "unavailable"} · freshness {item.health?.freshness_status ?? "unavailable"} · worker {item.health?.worker_lease_status ?? "—"}</Text>
+                <Text style={styles.noteCopy}>{item.health?.coverage_note ?? item.error ?? "No provider health note was returned."}</Text>
+              </View>) : <Text style={styles.noteCopy}>No validated scanner opportunities are currently available for coverage diagnostics.</Text>}
+              <Text selectable style={styles.traceJson}>{scannerSnapshot ? JSON.stringify(scannerSnapshot, null, 2) : ""}</Text>
+              <Text style={styles.noteCopy}>Scanner controls only start or stop the scanner service. They do not submit or manage orders.</Text>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
       <Modal visible={brokerListOpen} transparent animationType="fade" onRequestClose={() => setBrokerListOpen(false)}>
         <Pressable style={styles.brokerModalShade} onPress={() => setBrokerListOpen(false)}>
           <Pressable style={styles.brokerModalCard} onPress={(event) => event.stopPropagation()}>
@@ -1048,6 +1363,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
             </View>
             <ScrollView style={styles.brokerModalScroll} contentContainerStyle={{paddingBottom:18}} keyboardShouldPersistTaps="handled">
               <MobileBrokerCollectionPanel />
+              <Pressable accessibilityRole="button" onPress={() => { setBrokerListOpen(false); onSettingsRequested?.(); }} style={{ paddingVertical: 12 }}><Text style={styles.backtestRunText}>Manage linked accounts, discovery & credentials</Text></Pressable>
             </ScrollView>
           </Pressable>
         </Pressable>
@@ -1064,25 +1380,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close discussion" onPress={() => setCommentsTarget(null)} style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}><Text style={{ color: "#848E9C", fontSize: 22 }}>×</Text></Pressable>
             </View>
-            <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 12 }}>
-              {(commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).length
-                ? (commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).map((comment) => <View key={comment.id} style={{ paddingVertical: 10 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text style={{ color: "#EAECEF", fontSize: 10, fontWeight: "800" }}>{comment.author}</Text>
-                      <Text style={{ color: "#848E9C", fontSize: 8 }}>{new Date(comment.createdAt).toLocaleString()}</Text>
-                    </View>
-                    <Text style={{ color: "#B7BDC6", fontSize: 11, lineHeight: 16, marginTop: 5 }}>{comment.body}</Text>
-                  </View>)
-                : <View style={{ paddingVertical: 24, alignItems: "center", gap: 5 }}>
-                    <Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "700" }}>No comments yet</Text>
-                    <Text style={{ color: "#848E9C", fontSize: 9 }}>Be the first to join this market discussion.</Text>
-                  </View>}
-            </ScrollView>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 10 }}>
-              <TextInput value={commentDraft} onChangeText={setCommentDraft} placeholder="Write a comment…" placeholderTextColor="#848E9C" multiline selectionColor="#F0B90B" underlineColorAndroid="transparent" style={{ flex: 1, minWidth: 0, minHeight: 40, maxHeight: 90, color: "#EAECEF", fontSize: 11, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#181A20" }} />
-              <Pressable accessibilityRole="button" accessibilityLabel="Send comment" disabled={!commentDraft.trim()} onPress={submitCardComment} style={{ paddingHorizontal: 12, paddingVertical: 9, opacity: commentDraft.trim() ? 1 : .45 }}>
-                <Text style={{ color: "#F0B90B", fontSize: 10, fontWeight: "800" }}>Send</Text>
-              </Pressable>
+            <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 22 }}>
+              <Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "700", textAlign: "center" }}>Discussion is unavailable</Text>
+              <Text style={{ color: "#848E9C", fontSize: 10, lineHeight: 16, textAlign: "center", marginTop: 8 }}>The current backend contract exposes no like, comment, thread or reply endpoints. No local counts or comments are fabricated.</Text>
             </View>
           </View>
         </View>
@@ -1109,13 +1409,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
           <View style={styles.profileIdentity}><View style={styles.profileAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
           <Text style={styles.profileUidLabel}>QOIN ACCOUNT ID</Text><Text selectable style={styles.profileUid}>{qoinUser?.uid || ""}</Text>
-          <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:9}}>
-            <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color: "#EAECEF",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
-            <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color: "#848E9C",fontSize:7}}>{item.label}</Text></View>)}</View>
-            <Text style={{color: "#EAECEF",fontSize:9,fontWeight:"800"}}>Research interests</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.interests.join(" · ")}</Text>
-            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:0,borderTopColor:"transparent",gap:2}}><Text style={{color: "#F0B90B",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{item.detail}</Text></View>)}
-            <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
-          </View>
           <View style={{padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:8}}>
             <Text style={{color: "#F0B90B",fontSize:9,fontWeight:"800",letterSpacing:1}}>ACCOUNT PREFERENCES</Text>
             <Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>Research notifications</Text>
@@ -1132,18 +1425,22 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       <Modal visible={notificationsOpen} transparent animationType="slide" onRequestClose={() => setNotificationsOpen(false)}>
         <View style={styles.sheetShade}><View style={[styles.notificationModal, { paddingBottom: Math.max(12, insets.bottom) }]}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>LIVE ENGINE EVENTS</Text><Text style={styles.modalTitle}>Notifications</Text><Text style={styles.assetMeta}>{unreadNotifications} unread · saved history</Text></View><Pressable onPress={() => setNotificationsOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
-          <View style={styles.notificationActions}><Pressable onPress={() => { const unread = notifications.filter((item) => !item.read); const persisted = unread.every((item) => /^[a-f0-9]{24}$/i.test(item.id)); void markQoinNotificationsRead(persisted ? unread.map((item) => item.id) : undefined).catch(() => {}); setNotifications((current) => current.map((item) => ({ ...item, read: true }))); }}><Text style={styles.notificationActionText}>Mark all read</Text></Pressable></View>
+          <View style={styles.notificationActions}><Pressable disabled={notificationActionBusy || unreadNotifications === 0} onPress={() => void markAllNotificationsRead()}><Text style={styles.notificationActionText}>{notificationActionBusy ? "Saving…" : "Mark all read"}</Text></Pressable></View>
           <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.notificationContent}>{notifications.length ? notifications.map((item) => <View key={item.id} style={[styles.notificationItem, item.read && styles.notificationRead]}><Text style={styles.notificationMeta}>{item.kind.toUpperCase()} · {item.symbol} · {new Date(item.createdAt).toLocaleTimeString()}</Text><Text style={styles.notificationTitle}>{item.title}</Text><Text style={styles.notificationBody}>{item.body}</Text><Text style={styles.notificationPayload}>{item.details}</Text></View>) : <Text style={styles.noteCopy}>No alerts yet. Signal transitions and liquidation events from the live stream will appear here.</Text>}</ScrollView>
         </View></View>
       </Modal>
-      <Modal visible={!!selected} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>
-        {selected ? <SafeAreaView style={styles.modalShade}>{selectedMode === "live" ? <MobileMechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => setSelected(null)} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={styles.modalCard}>
+      {selected ? <View style={{flex:1,minHeight:0,backgroundColor:"#0B0E11"}}>
+        {selectedMode === "live" ? <MobileMechanicsScreen initialChartOpen={openChartOnSelect} decision={vector} marketState={marketState} streamStatus={streamStatus} chartMarket={selected.market} marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => { setSelected(null); setOpenChartOnSelect(false); }} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={{flex:1,minHeight:0,paddingTop:insets.top+12,paddingHorizontal:16,paddingBottom:Math.max(16,insets.bottom+12)}}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>BACKTEST</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "transparent" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={styles.modalContent}>
-            <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run a backtest.")} />
+            <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} market={selected.market} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run a backtest.")} onOpenDecision={(runId,decisionId) => void openBacktestDecision(selected,runId,decisionId)} />
           </ScrollView>
-          <View style={styles.modalActions}><Pressable style={styles.closeAction} onPress={() => setSelected(null)}><Text style={styles.closeActionText}>Close</Text></Pressable></View>
-        </View>}</SafeAreaView> : null}
+        </View>}
+      </View> : null}
+      <Modal visible={replayMechanicsOpen && !!selected && !!replayDecisionForMechanics} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReplayMechanicsOpen(false)}>
+        {selected && replayDecisionForMechanics ? <SafeAreaView style={styles.modalShade}>
+          <MobileMechanicsScreen decision={replayDecisionForMechanics} marketState={null} streamStatus="historical" chartMarket={selected.market} marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={false} historicalReplay symbol={selected.engineSymbol} title={selected.name} onBack={() => setReplayMechanicsOpen(false)} onNavigateTab={(nextTab) => { setReplayMechanicsOpen(false); setSelected(null); onNavigateTab?.(nextTab); }} />
+        </SafeAreaView> : null}
       </Modal>
     </SafeAreaView>
   );
@@ -1171,6 +1468,13 @@ const styles = StyleSheet.create({
   backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 0, backgroundColor: "#0B0E11" },
   backtestDisabled: { opacity: 0.55 },
   backtestRunText: { color: "#F0B90B", fontWeight: "800", fontSize: 11 },
+  backtestRunActive: { backgroundColor: "#F0B90B" },
+  backtestRunTextActive: { color: "#0B0E11" },
+  backtestRecordsHeader: { gap: 3, paddingTop: 12, paddingBottom: 6 },
+  backtestRecordRow: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#2B3139" },
+  backtestRecordCell: { width: 118, paddingHorizontal: 7, paddingVertical: 8, color: "#B7BDC6", fontSize: 8 },
+  backtestRecordAction: { fontWeight: "900" },
+  backtestRecordHead: { color: "#EAECEF", fontWeight: "900", backgroundColor: "#181A20" },
   backtestMetrics: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   backtestMetric: { width: "48%", gap: 4, padding: 9, borderRadius: 0, backgroundColor: "#0B0E11" },
   backtestFill: { paddingVertical: 8, borderBottomWidth: 0, borderBottomColor: "transparent", gap: 4 },

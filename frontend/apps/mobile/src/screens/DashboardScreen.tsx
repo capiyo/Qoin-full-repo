@@ -7,7 +7,6 @@ import { DASHBOARD_WATCHLIST, useMarketFeed } from "../useMarketFeed";
 import { StatusBadge } from "../components/StatusBadge";
 import { CandleChart } from "../components/CandleChart";
 import { FeedBanner } from "../components/FeedBanner";
-import { OrderTicket } from "../components/OrderTicket";
 import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
 
 function fmt(n: number) {
@@ -69,13 +68,10 @@ export function DashboardScreen() {
           </Text>
           <CandleChart candles={candlesBySymbol[active]} width={320} height={200} />
         </View>
-        <OrderTicket symbol={active} quote={q} />
-        {market !== "FOREX" ? (
-          <View style={styles.executionNote}>
-            <Text style={styles.executionNoteTitle}>Provider-gated execution</Text>
-            <Text style={styles.executionNoteText}>Live order entry is available only when the selected broker confirms this exact instrument, market data, trading permissions and protective-order support. Research coverage alone never enables execution.</Text>
-          </View>
-        ) : null}
+        <View style={styles.executionNote}>
+          <Text style={styles.executionNoteTitle}>LIVE EXECUTION DISABLED</Text>
+          <Text style={styles.executionNoteText}>This mobile parity build is research-only. Broker order submission is disabled; no real orders are sent from the dashboard.</Text>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );

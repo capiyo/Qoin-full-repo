@@ -1,20 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type DimensionValue } from "react-native";
+import { AccessibilityInfo, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type DimensionValue } from "react-native";
 import { Text } from "./Typography";
-import Svg, { Circle, Ellipse, G, Line, Path, Polygon, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, Ellipse, G, Line, Path, RadialGradient, Stop, Text as SvgText } from "react-native-svg";
 import {
   buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
-  resumeMechanicsMotion, selectMechanicsDecision, selectMechanicsVector,
+  resumeMechanicsMotion, selectMechanicsVector,
   updateMechanicsMotion, mechanicsMotionIsActive, type MechanicsFrame, type MechanicsSelection, type MechanicsVector,
 } from "@qoin/core";
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
-import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, getQoinAdaptiveTemporalHistory, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinTemporalCalibration, type Candle } from "@qoin/core";
+import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, getQoinAdaptiveTemporalHistory, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinTemporalCalibration, type QoinHistoricalCandles, type Candle } from "@qoin/core";
 import { CandleChart } from "./CandleChart";
-import { OrderTicket } from "./OrderTicket";
+import { TradingViewChart } from "./TradingViewChart";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
-type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; marketProfile?: "forex" | "stocks" | "derivatives"; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; onSwitchMode?: (mode: "live" | "backtest") => void };
+type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; chartMarket?: string; marketProfile?: "forex" | "stocks" | "derivatives"; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; initialChartOpen?: boolean; onSwitchMode?: (mode: "live" | "backtest") => void };
 const fmt = (value: number | null | undefined, digits = 5) => value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const clock = () => typeof performance !== "undefined" ? performance.now() : Date.now();
 
@@ -25,29 +25,50 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
 function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,outcome}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;width:number;replayPositions?:QoinReplayFrame["mechanics_3d"];outcome:string}){
   // A native, perspective-projected 3D scene. It uses the same live Mechanics
   // vectors and replay coordinates without requiring WebGL on mobile devices.
+  // Match the desktop field's continuous edge-flow clock. The scene geometry
+  // is still driven by the current engine frame; this clock only animates flow
+  // travelling over the measured relationships.
   const [rotation,setRotation]=useState(0);
   useEffect(()=>{
-    const timer=setInterval(()=>setRotation(value=>value+0.012),40);
-    return()=>clearInterval(timer);
+    let raf=0,last=0,active=true;
+    const animate=(timestamp:number)=>{
+      if(!active)return;
+      if(timestamp-last>=33){last=timestamp;setRotation(timestamp*0.00018);}
+      raf=requestAnimationFrame(animate);
+    };
+    raf=requestAnimationFrame(animate);
+    return()=>{active=false;cancelAnimationFrame(raf);};
   },[]);
   const glyphScale=Math.max(0.72,Math.min(1.08,Math.min(width/390,height/520)));
   const labelSize=Math.max(7,Math.min(10,10.5-frame.vectors.length*.08))*glyphScale;
   const center={x:500,y:350};
   const radius=Math.min(238,Math.max(150,frame.vectors.length*17));
   const replayById=new Map((replayPositions??[]).map(point=>[point.id,point]));
-  const project=(index:number)=>{
+  const project=(index:number,vector:MechanicsVector)=>{
     const replay=replayById.get(index+1);
     let x:number,y:number,z:number;
     if(replay){x=replay.x;y=replay.y;z=replay.z;}
     else{
-      const count=Math.max(1,frame.vectors.length);
-      const golden=Math.PI*(3-Math.sqrt(5));
-      const vertical=1-2*((index+0.5)/count);
+      // Engine-published variable positions are authoritative. The core frame
+      // supplies deterministic positions only when the engine has no learned
+      // layout for this decision.
+      const vertical=Math.max(-1,Math.min(1,(0.39-vector.origin.y)/0.26));
       const ring=Math.sqrt(Math.max(0,1-vertical*vertical));
-      const theta=golden*index;
+      const theta=((vector.origin.x-0.5)/0.36)*Math.PI*2;
       x=Math.cos(theta)*ring*2.15;
       y=vertical*2.15;
       z=Math.sin(theta)*ring*2.15;
+      // Engine measurements move each variable away from its neutral anchor.
+      // No synthetic variable values are introduced: absent measurements stay
+      // at the neutral anchor until the next real decision frame arrives.
+      const normalized=Number.isFinite(vector.normalizedValue)?Math.max(-1,Math.min(1,vector.normalizedValue)):0;
+      const directionX=vector.end.x-vector.origin.x;
+      const directionY=vector.end.y-vector.origin.y;
+      const directionLength=Math.hypot(directionX,directionY)||1;
+      const influence=Math.max(-1,Math.min(1,normalized));
+      x+=(directionX/directionLength)*influence*0.34;
+      y+=(directionY/directionLength)*influence*0.34;
+      z+=influence*0.22;
     }
     const cos=Math.cos(rotation),sin=Math.sin(rotation);
     const rx=x*cos-z*sin,rz=x*sin+z*cos;
@@ -55,15 +76,17 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
     const camera=7.2,scale=camera/(camera-depth);
     return {x:center.x+rx*radius/2.15*scale,y:center.y-ry*radius/2.15*scale,z:depth,scale};
   };
-  const points=frame.vectors.map((v,index)=>project(index));
-  const pairMap=new Map<string,{from:string;to:string;weight:number;count:number}>();
-  for(const wire of frame.wires){
-    if(wire.from===wire.to)continue;
-    const [from,to]=[wire.from,wire.to].sort(),key=from+"\\u0000"+to,existing=pairMap.get(key);
-    if(existing){existing.weight+=wire.weight;existing.count+=1;}
-    else pairMap.set(key,{from,to,weight:wire.weight,count:1});
+  const points=frame.vectors.map((v,index)=>project(index,v));
+  // Desktop Mechanics always renders a complete graph for the discovered
+  // variable set. Missing learned weights remain visibly weak, never fabricated.
+  const directedWeights=new Map(frame.wires.filter(wire=>wire.from!==wire.to).map(wire=>[wire.from+"\\u0000"+wire.to,wire.weight]));
+  const pairWires:Array<{from:string;to:string;weight:number}>=[];
+  for(let from=0;from<frame.vectors.length;from++)for(let to=from+1;to<frame.vectors.length;to++){
+    const a=frame.vectors[from].name,b=frame.vectors[to].name;
+    const forward=directedWeights.get(a+"\\u0000"+b),reverse=directedWeights.get(b+"\\u0000"+a);
+    const weight=forward!=null&&reverse!=null?(forward+reverse)/2:forward??reverse??0;
+    pairWires.push({from:a,to:b,weight});
   }
-  const pairWires=[...pairMap.values()].map(wire=>({...wire,weight:wire.weight/wire.count}));
   const vectorIndices=new Map<string,number>(frame.vectors.map((vector,index)=>[vector.name,index] as const));
   const ordered=frame.vectors.map((vector,index)=>({vector,index,point:points[index]})).sort((a,b)=>a.point.z-b.point.z);
   const hitPoint=(point:{x:number;y:number})=>({left:(point.x/10)+"%" as DimensionValue,top:(point.y/7)+"%" as DimensionValue});
@@ -78,7 +101,21 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
         const fromIndex=vectorIndices.get(wire.from),toIndex=vectorIndices.get(wire.to);
         if(fromIndex==null||toIndex==null)return null;
         const a=points[fromIndex],b=points[toIndex],active=selectedId==null||selectedId===wire.from||selectedId===wire.to;
-        return <Line key={"peer-"+wire.from+"-"+wire.to} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#F0B90B" strokeOpacity={active?Math.max(.12,Math.min(.38,.1+Math.abs(wire.weight)*.28)):.045} strokeWidth={Math.max(.55,Math.min(1.6,Math.abs(wire.weight)*1.4))}/>;
+        const strength=Math.max(0,Math.min(1,Math.abs(wire.weight)));
+        const bend=(fromIndex+toIndex)%2===0?1:-1;
+        const cx=(a.x+b.x)/2+(350-a.y-b.y)*0.08*bend;
+        const cy=(a.y+b.y)/2+(500-a.x-b.x)*0.08*bend;
+        const pointAt=(t:number)=>({x:(1-t)*(1-t)*a.x+2*(1-t)*t*cx+t*t*b.x,y:(1-t)*(1-t)*a.y+2*(1-t)*t*cy+t*t*b.y});
+        const phase=(rotation+((fromIndex*frame.vectors.length+toIndex)*0.137))%1;
+        const forward=pointAt(phase),forwardEnd=pointAt(Math.min(1,phase+.075));
+        const reverse=pointAt(1-phase),reverseEnd=pointAt(Math.max(0,1-phase-.075));
+        return <G key={"peer-"+wire.from+"-"+wire.to}>
+          <Path d={`M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`} fill="none" stroke="#F0B90B" strokeOpacity={active?Math.max(.12,Math.min(.38,.1+strength*.28)):.045} strokeWidth={Math.max(.55,Math.min(1.6,strength*1.4))}/>
+          {strength>.02?<G opacity={active?Math.max(.34,Math.min(.88,.3+strength*2.2)):.12}>
+            <Line x1={forward.x} y1={forward.y} x2={forwardEnd.x} y2={forwardEnd.y} stroke="#FFD76A" strokeWidth={2.2}/>
+            <Line x1={reverse.x} y1={reverse.y} x2={reverseEnd.x} y2={reverseEnd.y} stroke="#FFD76A" strokeWidth={2.2}/>
+          </G>:null}
+        </G>;
       })}
       {points.map((point,index)=><Line key={"force-"+index} x1={point.x} y1={point.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null ? 0.45 : (selectedId===frame.vectors[index].name ? 0.9 : 0.12)} strokeWidth={1.2}/>)}
       <Circle cx={500} cy={350} r={17*glyphScale} fill="#F0B90B"/>
@@ -113,7 +150,7 @@ function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
   return <View style={styles.measurements}>
     <View style={styles.measurementsHeader}>
       <Text style={styles.measurementsTitle}>Variables & measurements</Text>
-      <Text style={styles.measurementsCount}>{frame.vectors.length}/7</Text>
+      <Text style={styles.measurementsCount}>{frame.vectors.length.toLocaleString()} discovered</Text>
     </View>
     <View style={styles.measurementLabels}>
       <Text style={[styles.measurementColumnLabel,{flex:1.35}]}>VARIABLE</Text>
@@ -125,14 +162,295 @@ function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
     </View>)}
   </View>;
 }
-type AdaptiveReplayDecision = QoinVectorDecision & {feature_names?:string[];attention?:number[][];learned_relationships?:number[][];action?:string};
+type AdaptiveReplayDecision = QoinVectorDecision & {
+  feature_names?:string[];
+  feature_values?:Array<number|null>;
+  attention?:number[][];
+  learned_relationships?:number[][];
+  attended_features?:number[];
+  directional_contributions?:number[];
+  variable_positions?:Record<string,{x:number;y:number}>;
+  adaptive_v2?:{variable_positions?:Record<string,{x:number;y:number}>};
+  action?:string;
+};
 function isAdaptiveReplayDecision(decision:QoinVectorDecision|null):boolean{
   const trace=decision as AdaptiveReplayDecision|null;
   if(!trace)return false;
   const names=trace.feature_names,attention=trace.attention,learned=trace.learned_relationships;
-  if(!names?.length||!attention||!learned)return false;
+  // An explicitly empty discovered schema is real engine output. Never replace
+  // it with a fixed seven-variable template.
+  if(!Array.isArray(names)||!Array.isArray(attention)||!Array.isArray(learned))return false;
   const count=names.length;
   return attention.length===count&&attention.every(row=>row.length===count)&&learned.length===count&&learned.every(row=>row.length===count);
+}
+const FEEDERS_BY_VARIABLE:Record<string,string[]> = {
+  "order_flow_imbalance": [
+    "Aggressor buy volume",
+    "Aggressor sell volume",
+    "Signed tick volume",
+    "Trade-size imbalance",
+    "Quote-side pressure",
+    "Cumulative tick delta"
+  ],
+  "liquidity_spread": [
+    "Bid depth",
+    "Ask depth",
+    "Bid-ask spread",
+    "Spread widening",
+    "Quote replenishment",
+    "Quote withdrawal"
+  ],
+  "realized_volatility": [
+    "EWMA returns",
+    "Average true range",
+    "Intraday range",
+    "Return dispersion",
+    "Volatility regime",
+    "Volatility shock"
+  ],
+  "rate_differential": [
+    "Base policy rate",
+    "Quote policy rate",
+    "Rate spread",
+    "Rate-spread change",
+    "Short-term yield spread",
+    "Forward-rate repricing"
+  ],
+  "macro_divergence": [
+    "Inflation surprise gap",
+    "Growth surprise gap",
+    "Employment surprise gap",
+    "Central-bank repricing",
+    "Risk sentiment",
+    "Macro event shock"
+  ],
+  "session_momentum": [
+    "Asia session return",
+    "London session return",
+    "New York session return",
+    "Session range expansion",
+    "Session overlap flow",
+    "Time-of-day liquidity"
+  ],
+  "currency_risk_pressure": [
+    "Currency basket strength",
+    "Cross-pair confirmation",
+    "Safe-haven demand",
+    "Risk-on/risk-off shift",
+    "Correlated pair flow",
+    "Carry unwind pressure"
+  ],
+  "equity_order_flow": [
+    "Aggressor buy volume",
+    "Aggressor sell volume",
+    "Signed share volume",
+    "Trade-size imbalance",
+    "Block trade activity",
+    "Cumulative volume delta"
+  ],
+  "market_depth_liquidity": [
+    "Bid depth",
+    "Ask depth",
+    "Quoted spread",
+    "Effective spread",
+    "Depth replenishment",
+    "Liquidity withdrawal"
+  ],
+  "earnings_revisions": [
+    "EPS surprise",
+    "Revenue surprise",
+    "Forward EPS revisions",
+    "Guidance revisions",
+    "Estimate dispersion",
+    "Earnings drift"
+  ],
+  "valuation_pressure": [
+    "Forward P/E deviation",
+    "Price-to-sales deviation",
+    "Free-cash-flow yield",
+    "Valuation percentile",
+    "Multiple expansion",
+    "Multiple compression"
+  ],
+  "sector_relative_strength": [
+    "Stock versus sector return",
+    "Sector breadth",
+    "Industry momentum",
+    "Benchmark-relative return",
+    "Relative volume",
+    "Leadership rotation"
+  ],
+  "institutional_short_flow": [
+    "Institutional net flow",
+    "ETF creation/redemption",
+    "Short interest change",
+    "Borrow utilization",
+    "Insider transaction flow",
+    "Ownership concentration"
+  ],
+  "open_interest_change": [
+    "Current open interest",
+    "Absolute OI change",
+    "Relative OI change",
+    "Price-OI divergence",
+    "Position build-up",
+    "Position reduction"
+  ],
+  "funding_pressure": [
+    "Current funding rate",
+    "Funding acceleration",
+    "Funding persistence",
+    "Long-side carry",
+    "Short-side carry",
+    "Funding divergence"
+  ],
+  "liquidation_pressure": [
+    "Long liquidations",
+    "Short liquidations",
+    "Liquidation intensity",
+    "Long-side cascade",
+    "Short-side cascade",
+    "Forced-flow imbalance"
+  ],
+  "options_implied_volatility": [
+    "At-the-money IV",
+    "IV term structure",
+    "IV skew",
+    "Volatility-of-volatility",
+    "IV versus realized vol",
+    "Volatility risk premium"
+  ],
+  "put_call_pressure": [
+    "Put-call volume ratio",
+    "Put-call OI ratio",
+    "Call-side demand",
+    "Put-side demand",
+    "25-delta risk reversal",
+    "Options volume imbalance"
+  ],
+  "futures_basis_carry": [
+    "Spot-futures basis",
+    "Annualized basis",
+    "Basis change",
+    "Calendar spread",
+    "Perpetual premium",
+    "Cross-venue basis"
+  ],
+  "derivative_order_flow": [
+    "Aggressor buy volume",
+    "Aggressor sell volume",
+    "Signed contract volume",
+    "Trade-size imbalance",
+    "Quote-side pressure",
+    "Cumulative volume delta"
+  ]
+};
+
+function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:string[];width:number}){
+  // Native renderer mirrors the desktop FieldCanvas camera, sphere geometry,
+  // curved complete graph, guide planes, depth sorting and node lighting.
+  // Engine measurement is the only live input that deforms the feeder field.
+  const [camera,setCamera]=useState({yaw:-0.48,pitch:0.28,zoom:1});
+  const drag=useRef<{x:number;y:number;lastX:number;lastY:number;moved:boolean}|null>(null);
+  const normalized=Number.isFinite(vector.normalizedValue)?Math.max(-1,Math.min(1,vector.normalizedValue)):0;
+  const geometry=useMemo(()=>{
+    const radius=2.18, golden=Math.PI*(3-Math.sqrt(5)),distance=7.2*Math.max(1,300/Math.max(1,width)*0.88)/camera.zoom;
+    const eye:[number,number,number]=[
+      Math.sin(camera.yaw)*Math.cos(camera.pitch)*distance,
+      Math.sin(camera.pitch)*distance,
+      Math.cos(camera.yaw)*Math.cos(camera.pitch)*distance
+    ];
+    const backward=[eye[0],eye[1],eye[2]],fl=Math.hypot(...backward)||1;
+    const zAxis=backward.map(v=>v/fl);
+    const up=[0,1,0],cross=(a:number[],b:number[])=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    const norm=(v:number[])=>{const n=Math.hypot(...v)||1;return v.map(x=>x/n);};
+    const xAxis=norm(cross(up,zAxis)),yAxis=cross(zAxis,xAxis);
+    const f=1/Math.tan(Math.PI/4.1/2),aspect=Math.max(.25,width/300);
+    const project=(p:number[])=>{
+      const dx=p[0]-eye[0],dy=p[1]-eye[1],dz=p[2]-eye[2];
+      const vx=xAxis[0]*dx+xAxis[1]*dy+xAxis[2]*dz;
+      const vy=yAxis[0]*dx+yAxis[1]*dy+yAxis[2]*dz;
+      const vz=zAxis[0]*dx+zAxis[1]*dy+zAxis[2]*dz;
+      const clipW=-vz||.0001,ndcX=(f/aspect*vx)/clipW,ndcY=(f*vy)/clipW;
+      return {x:500+(ndcX*.5+.5)*1000,y:340+(.5-ndcY*.5)*680,z:vz,scale:Math.max(.25,Math.min(3,7.2/(7.2-vz)))};
+    };
+    const value=normalized,base=Array.from({length:feeders.length},(_,i)=>{
+      const y=1-(i/Math.max(1,feeders.length-1))*2,ring=Math.sqrt(Math.max(0,1-y*y)),angle=golden*i+.7;
+      const p:[number,number,number]=[
+        Math.cos(angle)*ring*radius*(1+Math.abs(value)*.12),
+        y*radius+value*.38,
+        Math.sin(angle)*ring*radius+value*.28
+      ];
+      return p;
+    });
+    const nodes=base.map((p,i)=>({id:feeders[i],point:project(p),world:p,radius:.105+Math.abs(value)*.004}));
+    const center=project([0,0,0]);
+    const add=(a:number[],b:number[])=>a.map((v,i)=>v+b[i]),mul=(a:number[],k:number)=>a.map(v=>v*k),mid=(a:number[],b:number[])=>mul(add(a,b),.5);
+    const cross3=cross;
+    const edges:Array<{d:string;opacity:number;key:string}>=[];
+    const control=(a:number[],b:number[],index:number)=>{
+      const direction=norm(b.map((v,i)=>v-a[i]));
+      let normal=norm(cross3(direction,[.23,1,.31]));
+      if(!Number.isFinite(normal[0])||Math.hypot(...normal)<.1)normal=norm(cross3(direction,[1,0,0]));
+      const outward=norm(mid(a,b));
+      return add(mid(a,b),add(mul(normal,.52*(index%2?-1:1)),mul(outward,.12)));
+    };
+    const curve=(a:number[],c:number[],b:number[],t:number)=>{
+      const u=1-t;return a.map((v,i)=>v*u*u+2*c[i]*u*t+b[i]*t*t);
+    };
+    let edgeIndex=0;
+    for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
+      const c=control(nodes[i].world,nodes[j].world,edgeIndex),samples=Array.from({length:25},(_,k)=>project(curve(nodes[i].world,c,nodes[j].world,k/24)));
+      edges.push({key:"peer-"+i+"-"+j,d:samples.map((p,k)=>(k?"L":"M")+p.x.toFixed(2)+" "+p.y.toFixed(2)).join(" "),opacity:.16});
+      edgeIndex++;
+    }
+    const spokes=nodes.map((node,i)=>({key:"spoke-"+i,d:"M"+center.x+" "+center.y+" L"+node.point.x+" "+node.point.y}));
+    // Desktop's three orthogonal 2.85-radius guide planes.
+    const guides=Array.from({length:3},(_,plane)=>{
+      const pts=Array.from({length:97},(_,step)=>{
+        const a=step/96*Math.PI*2,r=2.85;
+        const p=plane===0?[Math.cos(a)*r,Math.sin(a)*r*.55,0]:plane===1?[Math.cos(a)*r*.55,0,Math.sin(a)*r]:[0,Math.cos(a)*r,Math.sin(a)*r*.55];
+        return project(p);
+      });
+      return {key:"guide-"+plane,d:pts.map((p,k)=>(k?"L":"M")+p.x.toFixed(2)+" "+p.y.toFixed(2)).join(" ")};
+    });
+    const flowPhase=((clock*.00018)%1);
+    return {nodes,center,edges,spokes,guides,flowPhase};
+  },[feeders,width,camera,normalized]);
+  const panResponder=useMemo(()=>PanResponder.create({
+    onStartShouldSetPanResponder:()=>true,
+    onMoveShouldSetPanResponder:()=>true,
+    onPanResponderGrant:e=>{drag.current={x:e.nativeEvent.pageX,y:e.nativeEvent.pageY,lastX:e.nativeEvent.pageX,lastY:e.nativeEvent.pageY,moved:false};},
+    onPanResponderMove:e=>{
+      const d=drag.current;if(!d)return;
+      const dx=e.nativeEvent.pageX-d.lastX,dy=e.nativeEvent.pageY-d.lastY;
+      if(Math.abs(e.nativeEvent.pageX-d.x)+Math.abs(e.nativeEvent.pageY-d.y)>4)d.moved=true;
+      setCamera(c=>({ ...c,yaw:c.yaw+dx*.008,pitch:Math.max(-1.22,Math.min(1.22,c.pitch+dy*.008)) }));
+      d.lastX=e.nativeEvent.pageX;d.lastY=e.nativeEvent.pageY;
+    },
+    onPanResponderRelease:()=>{drag.current=null;},
+    onPanResponderTerminate:()=>{drag.current=null;}
+  }),[]);
+  const ordered=geometry.nodes.map((node,index)=>({node,index})).sort((a,b)=>a.node.point.z-b.node.point.z);
+  return <View {...panResponder.panHandlers} style={{height:360,width:"100%",backgroundColor:"#0B0E11",overflow:"hidden"}}>
+    <Svg width="100%" height="360" viewBox="0 0 1000 680">
+      <Defs><RadialGradient id="qoinFeederNode" cx="35%" cy="28%" r="75%"><Stop offset="0%" stopColor="#FFF2B2"/><Stop offset="42%" stopColor="#F0B90B"/><Stop offset="100%" stopColor="#9A6B00"/></RadialGradient><RadialGradient id="qoinFeederGlow"><Stop offset="0%" stopColor="#F0B90B" stopOpacity=".30"/><Stop offset="100%" stopColor="#F0B90B" stopOpacity="0"/></RadialGradient></Defs>
+      {geometry.guides.map(g=><Path key={g.key} d={g.d} fill="none" stroke="#386EA8" strokeOpacity={.16} strokeWidth={1.2}/>)}
+      {geometry.edges.map(edge=><Path key={edge.key} d={edge.d} fill="none" stroke="#F0B90B" strokeOpacity={edge.opacity} strokeWidth={1.4}/>)}
+      {geometry.spokes.map(spoke=><Path key={spoke.key} d={spoke.d} fill="none" stroke="#F0B90B" strokeOpacity={.72} strokeWidth={1.8}/>)}
+      <Circle cx={geometry.center.x} cy={geometry.center.y} r={54} fill="url(#qoinFeederGlow)"/>
+      <Circle cx={geometry.center.x} cy={geometry.center.y} r={19} fill="url(#qoinFeederNode)" stroke="#FFE08A" strokeWidth={1}/>
+      <SvgText x={geometry.center.x} y={geometry.center.y+4} fill="#0B0E11" fontSize={12} fontWeight="900" textAnchor="middle">MAIN</SvgText>
+      {ordered.map(({node,index})=><G key={node.id}>
+        <Circle cx={node.point.x} cy={node.point.y} r={Math.max(7,node.radius*100)} fill="url(#qoinFeederGlow)"/>
+        <Circle cx={node.point.x} cy={node.point.y} r={Math.max(4,node.radius*100)} fill="url(#qoinFeederNode)" stroke="#FFE08A" strokeOpacity={.9} strokeWidth={1.2}/>
+        <SvgText x={node.point.x} y={node.point.y+node.radius*100+28} fill="#EAECEF" fillOpacity={Math.max(.38,Math.min(1,1.05-Math.max(0,node.point.z)*.35))} fontSize={13} fontWeight="600" textAnchor="middle">{node.id}</SvgText>
+      </G>)}
+    </Svg>
+    <View pointerEvents="none" style={{position:"absolute",right:9,bottom:8,backgroundColor:"rgba(11,14,17,.82)",paddingHorizontal:8,paddingVertical:5,borderRadius:8}}>
+      <Text style={{color:"#848E9C",fontSize:8}}>DRAG TO ROTATE · ENGINE INPUT {fmt(vector.normalizedValue,3)}</Text>
+    </View>
+  </View>;
 }
 function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;marketProfile?:"forex"|"stocks"|"derivatives";onDismiss:()=>void}){
   const touch=useRef<number|null>(null),candidateProfile=decision?.market_mechanics;
@@ -147,8 +465,9 @@ function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:Q
   const composition=decision?.adaptive_v2?.composition;
   return <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
     <Pressable style={[StyleSheet.absoluteFill,{backgroundColor:"rgba(100,116,139,0.16)"}]} onPress={onDismiss}/>
-    <View style={styles.sheet} onTouchStart={e=>{touch.current=e.nativeEvent.pageY;}} onTouchEnd={e=>{if(touch.current!=null&&e.nativeEvent.pageY-touch.current>70)onDismiss();touch.current=null;}}>
-      <View style={styles.handle}/>
+    <View style={styles.sheet} onTouchStart={e=>{touch.current=e.nativeEvent.pageY;}} onTouchEnd={e=>{if(!(vector&&FEEDERS_BY_VARIABLE[vector.name])&&touch.current!=null&&e.nativeEvent.pageY-touch.current>70)onDismiss();touch.current=null;}}>
+      <View style={styles.feederModalHeader}><View style={{flex:1,minWidth:0}}><Text style={styles.feederKicker}>FEEDER GEOMETRY · SPACING 3</Text><Text style={styles.feederModalTitle}>{vector?.name.replaceAll("_"," ")??"Mechanics decision"}</Text><Text style={styles.feederModalCopy}>{vector&&FEEDERS_BY_VARIABLE[vector.name]?`Center vector plus ${FEEDERS_BY_VARIABLE[vector.name].length} defined feeders · each feeder connects to the center and other feeders.`:"No feeder definitions are currently published for this discovered variable."}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close feeder field" onPress={onDismiss} style={styles.feederClose}><Text style={{color:"#EAECEF",fontSize:23}}>×</Text></Pressable></View>
+      {vector&&FEEDERS_BY_VARIABLE[vector.name]?<><FeederCanvas vector={vector} feeders={FEEDERS_BY_VARIABLE[vector.name]} width={360}/><View style={styles.feederFooter}><Text style={styles.feederLegend}>● Mainstream center</Text><Text style={styles.feederLegend}>● Feeder variables</Text><Text style={styles.feederCount}>{FEEDERS_BY_VARIABLE[vector.name].length} feeders · {FEEDERS_BY_VARIABLE[vector.name].length*(FEEDERS_BY_VARIABLE[vector.name].length+1)/2} edges · no self-loops</Text></View></>:vector?<Text style={styles.detailLabel}>No feeder definitions are published for this discovered variable yet. Its engine measurements and learned interactions remain available below.</Text>:null}
       <ScrollView showsVerticalScrollIndicator contentContainerStyle={{paddingBottom:22}}>
         {vector?<><Text style={styles.sheetTitle}>{vector.name.replaceAll("_"," ")}</Text><View style={styles.detailGrid}>
           {[["Raw value",fmt(vector.rawValue)],["Normalized",fmt(vector.normalizedValue)],["Scale",fmt(vector.scale)],["Clamped",fmt(vector.clampedValue)],["Direction",fmt(vector.direction,4)+" rad"],["Magnitude",fmt(vector.magnitude)],["Weight",fmt(vector.weight)],["Spacing",fmt(vector.spacing)]].map(([label,value])=><View key={label} style={styles.detailCell}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>)}
@@ -164,11 +483,12 @@ function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:Q
     </View>
   </View>;
 }
-export default function MobileMechanicsScreen({decision,marketState,streamStatus,marketProfile:instrumentProfile,mode,demo=false,symbol,title,historicalReplay=false,replayFrames=[],onBack}:Props){
+export default function MobileMechanicsScreen({decision,marketState,streamStatus,chartMarket,marketProfile:instrumentProfile,mode,demo=false,symbol,title,initialChartOpen=false,historicalReplay=false,replayFrames=[],onBack}:Props){
   const {height,width}=useWindowDimensions(),motion=useRef(createMechanicsMotionState()),raf=useRef<number|null>(null);
   const nowMs=Date.now();
   const stale=!demo&&!historicalReplay&&(streamStatus!=="live"||!marketState?.last_event_ts_ms||marketState.last_event_ts_ms>nowMs+5_000||nowMs-marketState.last_event_ts_ms>120_000);
-  const [chartOpen,setChartOpen]=useState(false),[chartCandles,setChartCandles]=useState<Candle[]>([]),[chartLoading,setChartLoading]=useState(false),[chartError,setChartError]=useState("");
+  const [chartOpen,setChartOpen]=useState(initialChartOpen),[chartCandles,setChartCandles]=useState<Candle[]>([]),[chartHistory,setChartHistory]=useState<QoinHistoricalCandles|null>(null),[chartLoading,setChartLoading]=useState(false),[chartError,setChartError]=useState("");
+  useEffect(()=>{if(initialChartOpen)setChartOpen(true);},[initialChartOpen]);
   const [replayIndex,setReplayIndex]=useState(Math.max(0,replayFrames.length-1));
   const replayFrame=historicalReplay&&replayFrames.length?replayFrames[Math.min(replayIndex,replayFrames.length-1)]:null;
   const visibleDecision=useMemo(()=>{
@@ -184,18 +504,32 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     ?? (visibleDecision?.vector_trace?.edge_lifecycle as NonNullable<QoinVectorDecision["edge_lifecycle"]>|undefined);
   const [selection,setSelection]=useState<MechanicsSelection>(createMechanicsSelection),[frameTick,setFrameTick]=useState(0),[reducedMotion,setReducedMotion]=useState(false);
   useEffect(()=>{
-    if(!chartOpen)return;
+    if(!chartOpen || !historicalReplay){setChartLoading(false);return;}
     let active=true;
-    setChartLoading(true);setChartError("");setChartCandles([]);
+    setChartLoading(true);setChartError("");setChartCandles([]);setChartHistory(null);
     getQoinHistoricalCandles(symbol,undefined,"5m",undefined,undefined,50000)
-      .then(history=>{if(active)setChartCandles(history.items.map(item=>({time:Math.floor(item.time_ms/1000),open:item.open,high:item.high,low:item.low,close:item.close,volume:item.volume})));})
+      .then(history=>{if(active){setChartHistory(history);setChartCandles(history.items.map(item=>({time:Math.floor(item.time_ms/1000),open:item.open,high:item.high,low:item.low,close:item.close,volume:item.volume})));}})
       .catch(reason=>{if(active)setChartError(reason instanceof Error?reason.message:"Historical chart data unavailable");})
       .finally(()=>{if(active)setChartLoading(false);});
     return()=>{active=false;};
-  },[chartOpen,symbol]);
+  },[chartOpen,symbol,historicalReplay]);
 
   const mechanicsProfile=instrumentProfile??(mode==="Forex"?"forex":mode==="Stocks"?"stocks":mode==="Derivatives"?"derivatives":undefined);
-  const frame=useMemo(()=>buildMechanicsFrame(visibleDecision,mechanicsProfile),[visibleDecision,mechanicsProfile]);
+  const frame=useMemo(()=>{
+    if(isAdaptiveReplayDecision(visibleDecision)&&!visibleDecision.feature_names?.length)return {vectors:[],wires:[]};
+    const base=buildMechanicsFrame(visibleDecision,mechanicsProfile);
+    const adaptive=visibleDecision as AdaptiveReplayDecision|null;
+    const positions=adaptive?.variable_positions??adaptive?.adaptive_v2?.variable_positions;
+    if(!positions)return base;
+    return {...base,vectors:base.vectors.map(vector=>{
+      const position=positions[vector.name];
+      if(!position||!Number.isFinite(position.x)||!Number.isFinite(position.y))return vector;
+      const origin={x:Math.max(0,Math.min(1,position.x)),y:Math.max(0,Math.min(1,position.y))};
+      const length=vector.magnitude==null?0:Math.max(0,Math.min(1,Math.abs(vector.magnitude)))*0.18;
+      const end=vector.direction==null?origin:{x:origin.x+Math.cos(vector.direction)*length,y:origin.y+Math.sin(vector.direction)*length};
+      return {...vector,origin,end};
+    })};
+  },[visibleDecision,mechanicsProfile]);
   const displayFrame=useMemo(()=>getMechanicsMotionFrame(motion.current,clock()),[frameTick,frame]);
   const selected=selection.selectedId?frame.vectors.find(v=>v.name===selection.selectedId)??null:null;
   useEffect(()=>{let active=true;AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReducedMotion(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener("reduceMotionChanged",setReducedMotion);return()=>{active=false;sub.remove();};},[]);
@@ -234,12 +568,19 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const replayExecution=replayFrame?.decision.execution??null;
   const candidateProfileDecision=visibleDecision?.market_mechanics;
   const adaptiveReplay=visibleDecision as AdaptiveReplayDecision|null;
-  const isAdaptiveReplay=historicalReplay&&isAdaptiveReplayDecision(visibleDecision);
+  const isAdaptiveReplay=isAdaptiveReplayDecision(visibleDecision);
   const activeProfileDecision=mechanicsProfile&&candidateProfileDecision?.profile===mechanicsProfile?candidateProfileDecision:null;
   const decisionAction=String(isAdaptiveReplay?(adaptiveReplay?.action??visibleDecision?.decision??""):(mechanicsProfile?(activeProfileDecision?.decision??""):(visibleDecision?.decision??visibleDecision?.action??""))).toUpperCase();
   const outcome=decisionAction==="BUY"||decisionAction==="SELL"?decisionAction.toLowerCase():null;
   return <View style={styles.screen}>
-    {historicalReplay?<View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor: "#0B0E11"}}><Pressable onPress={onBack} accessibilityRole="button"><Text style={{color: "#F0B90B",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrame?new Date(replayFrame.event_ts_ms).toLocaleString():"No replay frame"}</Text><View style={{flexDirection:"row",alignItems:"center",gap:8}}><Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color: "#848E9C",fontSize:9}}>{replayFrames.length?`${replayIndex+1}/${replayFrames.length}`:"0/0"}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>›</Text></Pressable></View></View>:null}
+    {historicalReplay ? <View style={{position:"absolute",top:8,left:12,right:12,zIndex:5,flexDirection:"row",alignItems:"center",justifyContent:"space-between",padding:9,borderRadius:12,backgroundColor:"#0B0E11"}}>
+      <Pressable onPress={onBack} accessibilityRole="button"><Text style={{color:"#F0B90B",fontWeight:"800",fontSize:11}}>‹ Back to replay</Text></Pressable>
+      <Text style={{color:"#848E9C",fontSize:9}}>{replayFrame ? new Date(replayFrame.event_ts_ms).toLocaleString() : visibleDecision?.window_end_ms ? new Date(visibleDecision.window_end_ms).toLocaleString() : visibleDecision?.decision_id ? "Stored decision snapshot" : "No replay data"}</Text>
+      <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Open price chart" onPress={()=>setChartOpen(true)} style={styles.chartTrigger}><Svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="#848E9C" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4"/></Svg></Pressable>
+        {replayFrames.length ? <><Pressable disabled={replayIndex<=0} onPress={()=>setReplayIndex(i=>Math.max(0,i-1))}><Text style={{color:replayIndex<=0?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>‹</Text></Pressable><Text style={{color:"#848E9C",fontSize:9}}>{replayIndex+1}/{replayFrames.length}</Text><Pressable disabled={replayIndex>=replayFrames.length-1} onPress={()=>setReplayIndex(i=>Math.min(replayFrames.length-1,i+1))}><Text style={{color:replayIndex>=replayFrames.length-1?"#B7C0CC":"#F0B90B",fontWeight:"800"}}>›</Text></Pressable></> : <Text style={{color:"#848E9C",fontSize:8}}>Snapshot only · no stored frame stream</Text>}
+      </View>
+    </View> : null}
     {!historicalReplay?<View style={{position:"absolute",top:8,left:14,right:14,zIndex:5,height:38,flexDirection:"row",alignItems:"center",gap:14,backgroundColor:"transparent"}}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12}><Text style={{color:"#F0B90B",fontSize:25,fontWeight:"500"}}>‹</Text></Pressable>
       <Text numberOfLines={1} style={{color:"#EAECEF",fontSize:14,fontWeight:"700",flex:1}}>{title || symbol}</Text>
@@ -278,23 +619,21 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       <VariableMeasurements frame={frame}/>
       {historicalReplay || demo ? <Text style={styles.measurementsFootnote}>{demo ? "Demo data · broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : null}
     </ScrollView>
-    {!historicalReplay && !demo ? <OrderTicket symbol={symbol} /> : null}
+    {!historicalReplay && !demo ? <View accessibilityLabel="Live order placement disabled in mock and demo builds" style={styles.executionDisabledNotice}><Text style={styles.executionDisabledTitle}>LIVE EXECUTION DISABLED</Text><Text style={styles.executionDisabledCopy}>This mobile parity build is research-only. Broker order submission is disabled; no real orders are sent from Mechanics.</Text></View> : null}
     {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} marketProfile={isAdaptiveReplay?undefined:mechanicsProfile} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
-    <Modal visible={chartOpen} transparent animationType="slide" statusBarTranslucent onRequestClose={()=>setChartOpen(false)}>
-      <View style={styles.chartBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart"/>
-        <View style={styles.chartSheet}>
-          <View style={styles.chartHeader}>
-            <View><Text style={styles.chartEyebrow}>MARKET CHART · 5 MINUTE BARS</Text><Text style={styles.chartTitle}>{symbol}</Text></View>
-            <Pressable onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart" style={styles.chartClose}><Text style={styles.chartCloseText}>×</Text></Pressable>
-          </View>
-          <ScrollView style={styles.chartContent} contentContainerStyle={styles.chartContentInner} showsVerticalScrollIndicator={false}>
-            {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(240,width-32)} height={Math.max(420,Math.floor(height*0.76))}/>}
-            <Text style={styles.chartFootnote}>Historical market events · source data only</Text>
-          </ScrollView>
+    {chartOpen?<View style={styles.chartOverlay} accessibilityViewIsModal>
+      <Pressable style={StyleSheet.absoluteFill} onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart"/>
+      <View style={styles.chartSheet}>
+        <View style={styles.chartHeader}>
+          <View><Text style={styles.chartEyebrow}>{historicalReplay ? "HISTORICAL MARKET CHART · 5 MINUTE BARS" : "LIVE MARKET CHART · TRADINGVIEW"}</Text><Text style={styles.chartTitle}>{symbol}</Text></View>
+          <Pressable onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart" style={styles.chartClose}><Text style={styles.chartCloseText}>×</Text></Pressable>
         </View>
+        <ScrollView style={styles.chartContent} contentContainerStyle={styles.chartContentInner} showsVerticalScrollIndicator={false}>
+          {!historicalReplay ? <TradingViewChart symbol={symbol} market={chartMarket ?? mode}/> : chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(240,width-32)} height={Math.max(420,Math.floor(height*0.76))}/>}
+          {historicalReplay ? chartHistory ? <Text style={styles.chartFootnote}>{chartHistory.event_count.toLocaleString()} source events · {chartHistory.bar_count.toLocaleString()} bars · {chartHistory.source} · {chartHistory.first_event_ts_ms ? new Date(chartHistory.first_event_ts_ms).toLocaleString() : "start unavailable"} – {chartHistory.last_event_ts_ms ? new Date(chartHistory.last_event_ts_ms).toLocaleString() : "end unavailable"}{chartHistory.truncated ? " · result capped at 50,000 events" : ""}</Text> : <Text style={styles.chartFootnote}>Historical market events · source data only</Text> : null}{historicalReplay && chartHistory?.volume_note ? <Text style={styles.chartFootnote}>{chartHistory.volume_note}</Text> : null}
+        </ScrollView>
       </View>
-    </Modal>
+    </View>:null}
   </View>;
 }
 const styles=StyleSheet.create({
@@ -322,15 +661,19 @@ const styles=StyleSheet.create({
   measurementRow:{minHeight:25,flexDirection:"row",alignItems:"center",gap:5},
   measurementName:{color:"#EAECEF",fontSize:9,fontWeight:"600",textTransform:"capitalize"},
   measurementValue:{flex:1,color:"#B7BDC6",fontSize:8,textAlign:"right",fontVariant:["tabular-nums"]},
+  executionDisabledNotice: { gap: 5, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#181A20" },
+  executionDisabledTitle: { color: "#F0B90B", fontSize: 9, fontWeight: "800", letterSpacing: 0.8 },
+  executionDisabledCopy: { color: "#848E9C", fontSize: 10, lineHeight: 15 },
   measurementsFootnote:{color:"#848E9C",fontSize:8,marginTop:7},
 
   decisionStrip:{position:"absolute",left:10,right:10,bottom:12,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:0,borderColor:"transparent",borderRadius:0,backgroundColor:"transparent"},
   decisionState:{color: "#F0B90B",fontSize:10,fontWeight:"800"},stripText:{color: "#848E9C",fontSize:8},stripValue:{color: "#EAECEF",fontSize:8,fontWeight:"700"},stale:{color:"#F6465D",fontSize:7,fontWeight:"800"},
-  sheet:{position:"absolute",left:0,right:0,bottom:0,maxHeight:"72%",paddingHorizontal:16,paddingTop:10,paddingBottom:Math.max(24,30),borderTopWidth:0,borderColor:"transparent",borderTopLeftRadius:20,borderTopRightRadius:20,overflow:"hidden",backgroundColor:"#0B0E11"},
+  sheet:{position:"absolute",left:0,right:0,bottom:0,height:"88%",maxHeight:"88%",paddingHorizontal:16,paddingTop:0,paddingBottom:Math.max(24,30),borderTopWidth:1,borderColor:"#2B3139",borderTopLeftRadius:20,borderTopRightRadius:20,overflow:"hidden",backgroundColor:"#0B0E11"},
+  feederModalHeader:{flexDirection:"row",alignItems:"center",gap:12,paddingTop:16,paddingBottom:13,borderBottomWidth:1,borderBottomColor:"#2B3139"},feederKicker:{color:"#F0B90B",fontSize:9,fontWeight:"800",letterSpacing:1},feederModalTitle:{color:"#EAECEF",fontSize:17,fontWeight:"700",marginTop:4,textTransform:"capitalize"},feederModalCopy:{color:"#848E9C",fontSize:9,lineHeight:14,marginTop:4},feederClose:{width:34,height:34,alignItems:"center",justifyContent:"center"},feederFooter:{flexDirection:"row",flexWrap:"wrap",alignItems:"center",gap:10,paddingVertical:10,borderBottomWidth:1,borderBottomColor:"#2B3139"},feederLegend:{color:"#848E9C",fontSize:8},feederCount:{color:"#EAECEF",fontSize:8,fontWeight:"700"},
   handle:{width:42,height:4,alignSelf:"center",marginBottom:15,borderRadius:4,backgroundColor: "#2B3139"},
   sheetTitle:{color: "#EAECEF",fontSize:17,fontWeight:"800",marginBottom:14,textTransform:"capitalize"},detailGrid:{flexDirection:"row",flexWrap:"wrap",gap:10},detailCell:{width:"47%",gap:4},detailLabel:{color: "#848E9C",fontSize:9},detailValue:{color: "#EAECEF",fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]},sectionTitle:{color: "#F0B90B",fontSize:10,fontWeight:"800",marginTop:17,marginBottom:7},detailRow:{flexDirection:"row",justifyContent:"space-between",gap:12,paddingVertical:8,borderBottomWidth:0,borderBottomColor:"transparent"},
   chartTrigger:{width:34,height:34,alignItems:"center",justifyContent:"center",borderRadius:17},
-  chartBackdrop:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(0,0,0,0.38)"},
+  chartOverlay:{...StyleSheet.absoluteFillObject,zIndex:30,elevation:30,justifyContent:"flex-end",backgroundColor:"rgba(0,0,0,0.58)"},
   chartSheet:{width:"100%",height:"88%",maxHeight:"88%",minHeight:0,borderTopLeftRadius:20,borderTopRightRadius:20,overflow:"hidden",paddingTop:13,paddingBottom:0,backgroundColor:"#0B0E11"},
   chartHeader:{flexDirection:"row",flex:0,alignItems:"center",justifyContent:"space-between",paddingHorizontal:16,paddingBottom:12},
   chartContent:{flex:1,minHeight:0},
