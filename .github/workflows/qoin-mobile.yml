@@ -136,3 +136,35 @@ jobs:
         env:
           GRADLE_OPTS: -Xmx4g -XX:MaxMetaspaceSize=1g
         run: ./gradlew --no-daemon assembleDebug
+
+      - name: Install and launch the APK on a hosted Android emulator at 360dp and 320dp
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            set -euo pipefail
+            APK="frontend/apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "$APK"
+            adb install -r "$APK"
+            adb shell wm size 360x800
+            adb shell am start -n com.tech.funzy/.MainActivity
+            sleep 5
+            adb shell pidof com.tech.funzy
+            adb exec-out screencap -p > /tmp/qoin-360.png
+            adb shell wm size 320x720
+            adb shell am force-stop com.tech.funzy
+            adb shell am start -n com.tech.funzy/.MainActivity
+            sleep 5
+            adb shell pidof com.tech.funzy
+            adb exec-out screencap -p > /tmp/qoin-320.png
+            adb shell wm size reset
+      - name: Upload Android emulator screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: qoin-android-emulator-screenshots
+          path: |
+            /tmp/qoin-360.png
+            /tmp/qoin-320.png
