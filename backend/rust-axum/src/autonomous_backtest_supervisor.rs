@@ -20,6 +20,15 @@ const LEASE_MS: i64 = 90_000;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
 fn should_retry_provider_status(status:u16,attempt:i64)->bool{attempt<3 && matches!(status,408|425|429|500..=599)}
+fn normalize_discovered_symbol(value:&str)->Option<String>{
+    let symbol=value.trim().to_ascii_uppercase();
+    (!symbol.is_empty()&&symbol.len()<=128&&!symbol.chars().any(char::is_control)).then_some(symbol)
+}
+fn autonomous_parent_status(queued:i64,running:i64,completed:i64,failed:i64,cancelled:i64,cancel_requested:bool)->&'static str{
+    if queued==0&&running==0{
+        if cancel_requested{"cancelled"}else if queued+running+completed+failed+cancelled==0||failed>0&&completed==0{"failed"}else if failed>0{"completed_with_errors"}else{"completed"}
+    }else if cancel_requested{"cancelling"}else if running>0{"running"}else{"queued"}
+}
 
 #[derive(Deserialize)]
 pub(crate) struct StartAutonomousBacktest {
@@ -140,7 +149,7 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
     if !matches!(claim,Ok(ref result) if result.modified_count==1){return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"discovery is already claimed or the job is no longer discovering"}))).into_response();}
     let heartbeat_state=state.clone();let heartbeat_job=id.clone();let heartbeat_owner=owner.clone();let heartbeat_worker=discovery_worker.clone();
     let discovery_heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let jobs:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_jobs");let result=jobs.update_one(doc!{"job_id":&heartbeat_job,"owner_uid":&heartbeat_owner,"status":"discovering","discovery_lease_owner":&heartbeat_worker},doc!{"$set":{"discovery_lease_expires_at_ms":now+LEASE_MS}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}}});
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = std::collections::HashSet::<(String,String,String)>::new();
     let mut docs = Vec::new();
     // Discover from each real owner-linked account through its provider-native adapter.
     // The old guessed catalogue collection is deliberately not used: the broker
@@ -154,7 +163,7 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
         linked_account_count+=1;
         let provider=account_doc.get_str("broker_id").unwrap_or("").trim().to_ascii_lowercase();
         let account=account_doc.get_str("account_id").unwrap_or("").trim().to_owned();
-        if account.is_empty(){discovery_errors.push(serde_json::json!({"provider":provider,"reason":"linked account record omitted account_id"}));continue;}
+        if account.is_empty()||account.len()>256||account.chars().any(char::is_control){discovery_errors.push(serde_json::json!({"provider":provider,"reason":"linked account record omitted or contained an invalid account_id"}));continue;}
         if account_doc.get_str("status").unwrap_or("")!="active"{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"linked account is not active"}));continue;}
         let read_only_verified=account_doc.get_bool("market_data_verified").unwrap_or(false);
         let fully_verified=account_doc.get_bool("account_verified").unwrap_or(false)&&account_doc.get_bool("provider_account_healthy").unwrap_or(false);
@@ -171,17 +180,16 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
         let symbols=match adapter.discover_instruments(&owner,&account).await {Ok(values)=>values,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("native discovery failed: {error}")}));continue;}};
         if symbols.is_empty(){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"provider returned no eligible historical instruments"}));continue;}
         for raw_symbol in symbols {
-            let symbol=raw_symbol.trim().to_ascii_uppercase();
-            if symbol.is_empty()||symbol.len()>128||symbol.chars().any(char::is_control){
+            let Some(symbol)=normalize_discovered_symbol(&raw_symbol)else{
                 discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":raw_symbol,"reason":"provider returned an invalid or oversized instrument identity"}));
                 continue;
-            }
+            };
             let spec=match adapter.instrument_spec(&owner,&account,&symbol).await{Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":format!("provider contract validation failed: {error}")}));continue;}};
             if !spec.broker_id.eq_ignore_ascii_case(&provider)||!spec.broker_symbol.eq_ignore_ascii_case(&symbol){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":"provider contract identity did not match the discovered instrument"}));continue;}
             if let Err(error)=spec.validate(){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":format!("provider contract metadata is invalid: {error}")}));continue;}
             if !provider_accepts_instrument_asset_class(&provider,spec.asset_class){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":format!("provider descriptor does not permit the discovered {:?} asset class",spec.asset_class)}));continue;}
             if provider=="exness" && spec.asset_class!=crate::broker_contract::AssetClass::Forex{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":"Exness autonomous historical replay currently accepts forex instruments only"}));continue;}
-            let key=format!("{provider}:{account}:{symbol}");if !seen.insert(key){continue;}
+            if !seen.insert((provider.clone(),account.clone(),symbol.clone())){continue;}
             let instrument_field=if provider=="exness"{"instrument"}else{"symbol"};
             let mut request=serde_json::Map::new();request.insert("account_id".into(),serde_json::Value::String(account.clone()));request.insert(instrument_field.into(),serde_json::Value::String(symbol.clone()));request.insert("from_ms".into(),serde_json::Value::Number(input.from_ms.into()));request.insert("to_ms".into(),serde_json::Value::Number(input.to_ms.into()));request.insert("max_events".into(),serde_json::json!(crate::providers::descriptor(&provider).and_then(|descriptor|descriptor.historical_max_events).unwrap_or(100_000) as i64));
             if provider.starts_with("binance_"){request.insert("window_minutes".into(),serde_json::json!(5));}
@@ -335,7 +343,7 @@ async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str,worker:&s
  let mut cursor=children.find(doc!{"job_id":job,"owner_uid":owner},None).await?; let(mut queued,mut running,mut completed,mut failed,mut cancelled)=(0_i64,0_i64,0_i64,0_i64,0_i64);let mut provider_counts=std::collections::BTreeMap::<String,std::collections::BTreeMap<String,i64>>::new();
  while let Some(child)=cursor.try_next().await? {let status=child.get_str("status").unwrap_or("queued");match status{"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>failed+=1,}let provider=child.get_str("provider").unwrap_or("unknown").to_owned();*provider_counts.entry(provider).or_default().entry(status.to_owned()).or_default()+=1;}
  let total=queued+running+completed+failed+cancelled; let cancel=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?.and_then(|d|d.get_bool("cancel_requested").ok()).unwrap_or(false);
- let terminal=queued==0&&running==0; let status=if terminal{if cancel{"cancelled"}else if total==0||failed>0&&completed==0{"failed"}else if failed>0{"completed_with_errors"}else{"completed"}}else if cancel{"cancelling"}else if running>0{"running"}else{"queued"};
+ let terminal=queued==0&&running==0; let status=autonomous_parent_status(queued,running,completed,failed,cancelled,cancel);
  let now=chrono::Utc::now().timestamp_millis();let mut set=doc!{"queued":queued,"running":running,"completed":completed,"failed":failed,"cancelled":cancelled,"total":total,"status":status,"provider_counts":mongodb::bson::to_bson(&provider_counts).unwrap_or(Bson::Null),"updated_at_ms":now};if terminal{set.insert("active_owner_uid",Bson::Null);set.insert("finished_at_ms",now);set.insert("lease_owner",Bson::Null);set.insert("lease_expires_at_ms",0_i64);}
  jobs.update_one(doc!{"job_id":job,"owner_uid":owner,"lease_owner":worker,"parent_fencing_token":parent_fence},doc!{"$set":set},None).await?;Ok(())
 }
@@ -420,6 +428,34 @@ mod tests {
         assert_eq!(marker.get_bool("live_orders_submitted"), Ok(false));
         assert_eq!(marker.get_bool("real_account_mutations"), Ok(false));
     }
+    #[test]
+    fn discovered_symbols_are_normalized_and_provider_account_identity_is_deduplicated(){
+        let mut seen=std::collections::HashSet::new();
+        for raw in [" aapl ","AAPL","Aapl"]{
+            let symbol=normalize_discovered_symbol(raw).unwrap();
+            seen.insert(("alpaca".to_owned(),"account-1".to_owned(),symbol));
+        }
+        assert_eq!(seen.len(),1);
+        assert!(normalize_discovered_symbol(" ").is_none());
+        assert!(normalize_discovered_symbol("bad\\nsymbol").is_none());
+        assert!(normalize_discovered_symbol(&"X".repeat(129)).is_none());
+        seen.insert(("alpaca".to_owned(),"account-2".to_owned(),"AAPL".to_owned()));
+        seen.insert(("exness".to_owned(),"account-1".to_owned(),"AAPL".to_owned()));
+        assert_eq!(seen.len(),3);
+    }
+
+    #[test]
+    fn parent_terminal_status_is_derived_from_persisted_child_counts(){
+        assert_eq!(autonomous_parent_status(3,0,0,0,0,false),"queued");
+        assert_eq!(autonomous_parent_status(2,1,0,0,0,false),"running");
+        assert_eq!(autonomous_parent_status(0,1,0,0,2,true),"cancelling");
+        assert_eq!(autonomous_parent_status(0,0,0,3,0,false),"failed");
+        assert_eq!(autonomous_parent_status(0,0,2,1,0,false),"completed_with_errors");
+        assert_eq!(autonomous_parent_status(0,0,3,0,0,false),"completed");
+        assert_eq!(autonomous_parent_status(0,0,1,0,2,true),"cancelled");
+        assert_eq!(autonomous_parent_status(0,0,0,0,0,false),"failed");
+    }
+
     #[test]
     fn provider_transient_retries_are_bounded_and_permanent_errors_fail_fast(){
         assert!(should_retry_provider_status(429,1));assert!(should_retry_provider_status(503,2));
