@@ -270,7 +270,7 @@ pub(crate) async fn start(
                 "total_duration_minutes": total_duration_minutes,
                 "scanner_version": "multi-asset-v1",
                 "live_scanner_enabled": true,
-                "live_trading_enabled": true,
+                "live_trading_enabled": false,
                 "active_opportunities": 0_i64,
                 "instruments_observed": 0_i64,
                 "directional_signals_observed": 0_i64,
@@ -336,11 +336,11 @@ pub(crate) async fn command(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let now = chrono::Utc::now().timestamp_millis();
-    let (desired, enabled, status) = match command.as_str() {
-        "pause" => ("paused", false, "pausing"),
-        "resume" => ("running", true, "starting"),
-        "stop" => ("stopped", false, "stopping"),
-        "emergency_stop" => ("stopped", false, "emergency_stopped"),
+    let (desired, status) = match command.as_str() {
+        "pause" => ("paused", "pausing"),
+        "resume" => ("running", "starting"),
+        "stop" => ("stopped", "stopping"),
+        "emergency_stop" => ("stopped", "emergency_stopped"),
         _ => unreachable!(),
     };
     if command == "resume" {
@@ -407,8 +407,8 @@ pub(crate) async fn command(
         doc! {
             "$set": {
                 "desired_state": desired,
-                "execution_enabled": enabled,
-                "execution_mode": if enabled { "live" } else { "disabled" },
+                "execution_enabled": false,
+                "execution_mode": if desired == "running" { "scanner" } else { "disabled" },
                 "status": status,
                 "updated_at_ms": now,
                 "last_command": &command,
