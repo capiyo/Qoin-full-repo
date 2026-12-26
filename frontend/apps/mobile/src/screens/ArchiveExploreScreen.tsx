@@ -6,7 +6,7 @@ import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "rea
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinHistoricalBacktestProviders, getQoinBrokerAccountPurposeSelections, getQoinBacktestSessions, getQoinBacktestSession, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestRunSummary, getQoinBacktestEquity, getQoinBacktestTrades, getQoinBacktestDecisions, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, getQoinMarketDataCoverage, getQoinMarketProviderHealth, type QoinMarketDataCoverage, type QoinMarketProviderHealth, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestSession, type QoinHistoricalBacktestProvider, type QoinWalkForwardStatus, type QoinFeeSweepStatus, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinHistoricalBacktestProviders, getQoinBrokerAccountPurposeSelections, getQoinBacktestSessions, getQoinBacktestSession, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestRunSummary, getQoinBacktestDecision, getQoinBacktestEquity, getQoinBacktestTrades, getQoinBacktestDecisions, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, getQoinMarketDataCoverage, getQoinMarketProviderHealth, type QoinMarketDataCoverage, type QoinMarketProviderHealth, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinBacktestSession, type QoinHistoricalBacktestProvider, type QoinWalkForwardStatus, type QoinFeeSweepStatus, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -152,11 +152,11 @@ function backtestAssetClass(market: string, mode: "Archive" | "Forex" | "Stocks"
   return "derivatives";
 }
 
-function MobileBacktestPanel({ symbol, venue, provider, market, mode, authenticated, onRequireAuth }: {
+function MobileBacktestPanel({ symbol, venue, provider, market, mode, authenticated, onRequireAuth, onOpenDecision }: {
   symbol: string; venue: string; provider: string; market: string;
   algorithmId: string; algorithmVersion: string; algorithmName: string;
   mode: "Archive" | "Forex" | "Stocks" | "Derivatives";
-  authenticated: boolean; onRequireAuth: () => void;
+  authenticated: boolean; onRequireAuth: () => void; onOpenDecision: (runId:string,decisionId:string) => void;
 }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -481,7 +481,7 @@ function MobileBacktestPanel({ symbol, venue, provider, market, mode, authentica
       {trades.slice(-20).map((trade,index) => <View key={String(trade.order_id ?? trade.event_id ?? index)} style={styles.backtestFill}><Text style={styles.newsMeta}>{String(trade.action ?? trade.side ?? "—")} · {typeof trade.ts_ms === "number" ? new Date(trade.ts_ms).toLocaleString() : "—"}</Text><Text style={styles.engineValue}>Price {String(trade.price ?? "—")} · Quantity {String(trade.quantity ?? "—")} · P/L {String(trade.realized_pnl ?? "—")}</Text></View>)}
       {replayMore.trades ? <Pressable disabled={replayBusy} onPress={() => void loadReplayMore("trades")}><Text style={styles.backtestRunText}>Load more trades</Text></Pressable> : null}
       <Text style={styles.engineLabel}>Decision replay · {decisions.length} records</Text>
-      {decisions.slice(-20).map((decision,index) => <View key={String(decision.decision_event_id ?? decision.decision_at_ms ?? index)} style={styles.backtestFill}><Text style={styles.newsMeta}>{typeof decision.decision_at_ms === "number" ? new Date(decision.decision_at_ms).toLocaleString() : "—"} · {String(decision.action ?? "WAIT")}</Text><Text style={styles.engineValue}>Score {String(decision.score ?? "—")} · Warm-up {String(decision.warmup_complete ?? "—")} · Next window {String(decision.realized_next_window_direction ?? "pending")}</Text></View>)}
+      {decisions.slice(-20).map((decision,index) => <Pressable key={String(decision.decision_event_id ?? decision.decision_at_ms ?? index)} onPress={() => onOpenDecision(runId,String(decision.decision_event_id ?? ""))} style={styles.backtestFill}><Text style={styles.newsMeta}>{typeof decision.decision_at_ms === "number" ? new Date(decision.decision_at_ms).toLocaleString() : "—"} · {String(decision.action ?? "WAIT")}</Text><Text style={styles.engineValue}>Score {String(decision.score ?? "—")} · Warm-up {String(decision.warmup_complete ?? "—")} · Next window {String(decision.realized_next_window_direction ?? "pending")} · Open Mechanics →</Text></Pressable>)}
       {replayMore.decisions ? <Pressable disabled={replayBusy} onPress={() => void loadReplayMore("decisions")}><Text style={styles.backtestRunText}>Load more decisions</Text></Pressable> : null}
       <View style={{ gap: 6, marginTop: 8 }}>
         <Text style={styles.attentionTitle}>Chronological walk-forward & fee sensitivity</Text>
@@ -662,6 +662,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   useEffect(() => { if (!selected) setOpenChartOnSelect(false); }, [selected]);
   useEffect(() => { onHeaderVisibilityChange?.(!selected); }, [selected, onHeaderVisibilityChange]);
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
+  const [replayDecisionForMechanics, setReplayDecisionForMechanics] = useState<QoinVectorDecision | null>(null);
+  const [replayMechanicsOpen, setReplayMechanicsOpen] = useState(false);
   const [catalogue, setCatalogue] = useState<QoinAlgorithmCatalogue | null>(null);
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
   const [vectorLoading, setVectorLoading] = useState(false);
@@ -992,6 +994,30 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     onAuthRequested();
   };
   const openCardComments = (item: Instrument) => setCommentsTarget(item);
+  const openBacktestDecision = async (item: Instrument, runId: string, decisionId: string) => {
+    try {
+      const response = await getQoinBacktestDecision(runId, decisionId);
+      const stored = response.decision;
+      const trace = stored.vector_trace && typeof stored.vector_trace === "object" ? stored.vector_trace : {};
+      const adaptive = stored.adaptive_mechanics && typeof stored.adaptive_mechanics === "object" ? stored.adaptive_mechanics : {};
+      const vectorState = stored.vector_state && typeof stored.vector_state === "object" ? stored.vector_state : {};
+      const snapshot = {
+        ...vectorState, ...adaptive, ...trace,
+        symbol: item.engineSymbol, venue: item.engineVenue,
+        decision_id: stored.decision_event_id, decision: stored.action, action: stored.action,
+        score: stored.score ?? undefined, reason: stored.reason ?? "Persisted historical decision",
+        window_start_ms: stored.window_start_ms, window_end_ms: stored.window_end_ms,
+        feature_trace: Array.isArray(trace.feature_trace) ? trace.feature_trace : [],
+        feature_names: Array.isArray(trace.feature_names) ? trace.feature_names : [],
+        vector_trace: { ...trace, adaptive_mechanics: stored.adaptive_mechanics ?? null, vector_state: stored.vector_state ?? null, interaction_state: stored.interaction_state ?? null, learned_live_contribution: stored.learned_live_contribution ?? null },
+        market_mechanics: stored.market_mechanics ?? null,
+      } as unknown as QoinVectorDecision;
+      setReplayDecisionForMechanics(snapshot);
+      setReplayMechanicsOpen(true);
+    } catch (reason) {
+      Alert.alert("Historical Mechanics unavailable", reason instanceof Error ? reason.message : "The persisted decision trace could not be loaded.");
+    }
+  };
   const openInstrument = (item: Instrument) => {
     setActiveInstrumentMode("live");
     setOpenChartOnSelect(false);
@@ -1407,10 +1433,15 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
         {selectedMode === "live" ? <MobileMechanicsScreen initialChartOpen={openChartOnSelect} decision={vector} marketState={marketState} streamStatus={streamStatus} marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={Boolean(selected.demo)} symbol={selected.engineSymbol} title={selected.name} onBack={() => { setSelected(null); setOpenChartOnSelect(false); }} onSwitchMode={(nextMode) => switchInstrumentMode(selected, nextMode)} onNavigateTab={(nextTab) => { setSelected(null); onNavigateTab?.(nextTab); }} /> : <View style={{flex:1,minHeight:0,paddingTop:insets.top+12,paddingHorizontal:16,paddingBottom:Math.max(16,insets.bottom+12)}}>
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>BACKTEST</Text><Text style={styles.modalTitle}>{selected.name}</Text><Text style={styles.assetMeta}>{selected.symbol}</Text></View><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ flexDirection: "row", gap: 4, padding: 3, borderRadius: 20, backgroundColor: "transparent" }}><Pressable accessibilityRole="button" onPress={() => switchInstrumentMode(selected, "live")} style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Live</Text></Pressable><View style={{ paddingVertical: 7, paddingHorizontal: 10, borderRadius: 16, backgroundColor: "transparent" }}><Text style={{ color: "#F0B90B", fontSize: 9, fontWeight: "800" }}>Backtest</Text></View></View><Pressable onPress={() => setSelected(null)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View></View>
           <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={styles.modalContent}>
-            <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} market={selected.market} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run a backtest.")} />
+            <MobileBacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} market={selected.market} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} mode={mode} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to run a backtest.")} onOpenDecision={(runId,decisionId) => void openBacktestDecision(selected,runId,decisionId)} />
           </ScrollView>
         </View>}
       </View> : null}
+      <Modal visible={replayMechanicsOpen && !!selected && !!replayDecisionForMechanics} transparent={false} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReplayMechanicsOpen(false)}>
+        {selected && replayDecisionForMechanics ? <SafeAreaView style={styles.modalShade}>
+          <MobileMechanicsScreen decision={replayDecisionForMechanics} marketState={null} streamStatus="historical" marketProfile={selected.market === "FX" ? "forex" : selected.market === "Equities" || selected.market === "Indices" ? "stocks" : "derivatives"} mode={mode} demo={false} historicalReplay symbol={selected.engineSymbol} title={selected.name} onBack={() => setReplayMechanicsOpen(false)} onNavigateTab={(nextTab) => { setReplayMechanicsOpen(false); setSelected(null); onNavigateTab?.(nextTab); }} />
+        </SafeAreaView> : null}
+      </Modal>
     </SafeAreaView>
   );
 }
