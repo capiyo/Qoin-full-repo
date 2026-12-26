@@ -7,9 +7,15 @@ use sha2::{Digest, Sha256};
 use std::{
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+use tauri::Manager;
 use url::Url;
+
+// Keep the OAuth callback listener alive if the user closes the desktop window
+// while Google is open in the system browser.
+static GOOGLE_OAUTH_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command]
 fn simulate_vector_motion(
@@ -29,10 +35,26 @@ struct GoogleTokenResponse {
 /// Runs the installed-app OAuth authorization-code flow. The browser is external to
 /// the WebView; PKCE and a one-time state value bind the callback to this invocation.
 #[tauri::command]
-async fn google_oauth_sign_in(client_id: String, client_secret: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || google_oauth_sign_in_blocking(client_id, client_secret))
-        .await
-        .map_err(|error| format!("Google sign-in task failed: {error}"))?
+async fn google_oauth_sign_in(
+    app: tauri::AppHandle,
+    client_id: String,
+    client_secret: String,
+) -> Result<String, String> {
+    GOOGLE_OAUTH_IN_PROGRESS.store(true, Ordering::SeqCst);
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        google_oauth_sign_in_blocking(client_id, client_secret)
+    })
+    .await
+    .map_err(|error| format!("Google sign-in task failed: {error}"))?;
+    GOOGLE_OAUTH_IN_PROGRESS.store(false, Ordering::SeqCst);
+
+    // A close request during OAuth only hides the window. Restore it once the
+    // loopback callback and Firebase credential hand-off can continue.
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    result
 }
 
 fn google_oauth_sign_in_blocking(client_id: String, client_secret: String) -> Result<String, String> {
@@ -189,6 +211,14 @@ fn write_browser_response(stream: &mut TcpStream, success: bool) {
 
 fn main() {
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if GOOGLE_OAUTH_IN_PROGRESS.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             simulate_vector_motion,
             google_oauth_sign_in
