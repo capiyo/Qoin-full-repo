@@ -158,3 +158,14 @@ The following code commits were added directly to `master`:
 - `b6ff639e9143ce30159c91bdfd09516eed8c2f31`, `c0a673a27afd45a5b1a6a350b2d65fe1d2b2104e`, `b53de9df47135c5dc49a7a885dc82d95cb740cb2` — document the actual instrument, scanner and Live lifecycle boundaries.
 
 **Status:** source changes committed; no code was run as requested. This is not a completed end-to-end timing step. The engine publisher, child consumer, validated Archive integration, real-time frontend delivery, learned timing calibration, Live entry queue and position-specific exit instruction lifecycle remain incomplete and must not be marked complete until connected and verified.
+
+
+## Additional instrument/live integration commits — source only, not run
+
+- `9f70b6b443e726accb7546346439bf7e8b2f9f6c` — dead-letter retry state and durable Archive update outbox for the instrument pipeline.
+- `eacaa0307f38a426cc8dfa0cca5c9708111fc5ee`, `dfe2b96316a7709c6500b7191ae38d4fca1ca6a8`, `fd1667754d67c7fa36bd778c334efe7741e3cd19`, `c97bef47f403e126b0e6c1e5747c31f9db30bd36` — owner-scoped Archive invalidation persistence, websocket delivery, and web/mobile refetch handling.
+- `30a3ebb9874fe7686d417fd841e64af414ee6960`, `d5faaf26385095cab3ea53eff98eeb59728b1864`, `e59ccca53c71fc47103c2e790ce00958e66fd2d4`, `53ecea02621361b88aabd664a660566617d79beb`, `92dce6529a0af3c7e04f21c6e88e340defc87f60` — preserve adaptive temporal estimate, expose entry/exit readiness state, and render the pending/eligible state in web and mobile Archive.
+- `857ad40e1678b122ca1774a35a8841fa6ec8710e`, `84d9d4fc2524402789519843b99e27bf761cc160`, `f41c9bac9a52deabff05ffdf1d590ee85c6f4a4d`, `a0ab077641f15df552dd5475086d68519f2dbc18`, `c0594596d8c5efd1ee78b013237a2fcde588c586` — make Scanner Start use read-only market-data purpose and separate market-data account/broker scope from Live account/broker scope, with legacy scope fallback.
+- `86d31ab3f8117fd59e3abb23dd584cec3bbb3f18`, `cbb3836ba1f3d7ad12698d0bde4811305e9dc66e`, `0b88e843ddd91b5176efd42f56066256b9608012`, `74ef7145260d157c3575d855a4c2086d6fa485e1`, `539b5cc63d9513e6e702ff2014d1e9927037744b` — position-bound Live instruction contract, broker submission/confirmation states, causal timing outcome persistence, validation tests and deterministic execution identity.
+
+**Status:** source changes committed directly to `master`. No builds, tests, lint, formatting or CI were run, as requested. The engine-to-child outbox still needs a real publisher and consumer; timing contract production, learned calibration updates, central Live instruction dispatch, full broker reconciliation, and production-provider verification remain open.
