@@ -7,6 +7,7 @@ import MarketCoveragePanel from "./components/MarketCoveragePanel";
 import BacktestDiagnosticsPanel from "./backtest/BacktestDiagnosticsPanel";
 import BacktestWalkForwardControls from "./backtest/BacktestWalkForwardControls";
 import { buildWalkForwardConfig, parseFeeSensitivityValues } from "./backtest/backtestUiModel.mjs";
+import { LIVE_HOLD_DURATION_MS, liveHoldReleaseAction } from "./liveControlGesture";
 import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
@@ -2212,22 +2213,24 @@ export default function App() {
       liveHoldTriggeredRef.current = true;
       setLiveHoldProgress(1);
       void startLiveFromHeader();
-    }, 1_500);
+    }, LIVE_HOLD_DURATION_MS);
     liveHoldProgressTimerRef.current = window.setInterval(() => {
-      setLiveHoldProgress(Math.min(1, (Date.now() - liveHoldStartedAtRef.current) / 1_500));
+      setLiveHoldProgress(Math.min(1, (Date.now() - liveHoldStartedAtRef.current) / LIVE_HOLD_DURATION_MS));
     }, 24);
   };
 
   const handleLivePointerUp = () => {
-    const wasStopTap = liveHoldWasStopRef.current;
-    const didStart = liveHoldTriggeredRef.current;
+    const action = liveHoldReleaseAction(
+      liveHoldWasStopRef.current,
+      liveHoldTriggeredRef.current,
+    );
     clearLiveHoldTimers();
     liveHoldWasStopRef.current = false;
-    if (wasStopTap) {
+    if (action === "stop") {
       void stopLiveFromHeader();
       return;
     }
-    if (!didStart && qoinUser && liveConnectedAccountCount > 0) {
+    if (action === "cancel" && qoinUser && liveConnectedAccountCount > 0) {
       setHeaderControlMessage("Hold Live for 1.5 seconds to start.");
     }
   };
