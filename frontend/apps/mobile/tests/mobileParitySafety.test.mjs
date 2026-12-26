@@ -110,3 +110,13 @@ test("live session start and resume remain disabled in the mock/demo parity bran
   assert.match(source, /Resume disabled/);
   assert.match(source, /sendSessionCommand\("stop"\)/);
 });
+
+test("no native mobile screen can submit a real broker order in the demo parity build", () => {
+  const ticket = read("src/components/OrderTicket.tsx");
+  const mechanics = read("src/components/MobileMechanicsScreen.tsx");
+  const dashboard = read("src/screens/DashboardScreen.tsx");
+  assert.doesNotMatch(ticket, /submitQoinOrder|reconcileQoinOrder|getQoinBrokerQuote/);
+  assert.doesNotMatch(mechanics, /OrderTicket|submitQoinOrder/);
+  assert.doesNotMatch(dashboard, /OrderTicket|submitQoinOrder/);
+  assert.match(ticket, /LIVE EXECUTION DISABLED/);
+});
