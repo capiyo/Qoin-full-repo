@@ -327,52 +327,7 @@ pub(crate) fn validate_provider_account_snapshot(
     expected_account_id: &str,
     snapshot: &serde_json::Value,
 ) -> Result<(), String> {
-    let data = snapshot.get("payload").or_else(||snapshot.get("data")).unwrap_or(snapshot);
-    match provider_id {
-        "binance_usdm" => {
-            if data.get("canTrade").and_then(serde_json::Value::as_bool).is_some() {
-                // A valid read-only futures key may return canTrade=false. The
-                // connection is valid for market data, not live order dispatch.
-                Ok(())
-            } else {
-                Err("Binance USD-M API key did not return an account permission snapshot".into())
-            }
-        }
-        "alpaca" => {
-            let actual=data.get("id").and_then(serde_json::Value::as_str).unwrap_or_default();
-            if actual!=expected_account_id { return Err("Alpaca account identity does not match the submitted account ID".into()); }
-            if data.get("status").and_then(serde_json::Value::as_str)!=Some("ACTIVE")
-                || data.get("account_blocked").and_then(serde_json::Value::as_bool)!=Some(false)
-            {
-                return Err("Alpaca account is not active or is blocked".into());
-            }
-            // Credential linking proves account identity/read access. A
-            // trading_blocked account can still be useful for market data.
-            Ok(())
-        }
-        "oanda" => {
-            if snapshot.get("accounts").and_then(serde_json::Value::as_array).is_some_and(|accounts| accounts.iter().any(|account| account.get("id").and_then(serde_json::Value::as_str)==Some(expected_account_id))) { Ok(()) } else { Err("OANDA account identity was not returned for this token".into()) }
-        }
-        "ig" => {
-            if snapshot.get("accounts").and_then(serde_json::Value::as_array).is_some_and(|accounts| accounts.iter().any(|account| account.get("accountId").and_then(serde_json::Value::as_str)==Some(expected_account_id))) { Ok(()) } else { Err("IG account identity was not returned for this login".into()) }
-        }
-        "exness" => {
-            let settings=data.get("settings").unwrap_or(data);
-            let actual=["account_id","accountId","id"].iter().find_map(|key|
-                data.get(*key).or_else(||settings.get(*key)).and_then(serde_json::Value::as_str)
-            ).unwrap_or_default();
-            if actual!=expected_account_id { return Err("Exness account identity does not match the submitted account ID".into()); }
-            let status=["account_status","status"].iter().find_map(|key|settings.get(*key).or_else(||data.get(*key)).and_then(serde_json::Value::as_str))
-                .unwrap_or_default().to_ascii_lowercase();
-            if !matches!(status.as_str(),"active"|"enabled"|"open") {
-                return Err("Exness account is not active".into());
-            }
-            // Credential linking proves owner/account identity and read access.
-            // Trading permission is verified separately by the broker adapter.
-            Ok(())
-        }
-        _ => Err("provider account snapshot validation is not implemented".into()),
-    }
+    crate::providers::validate_account_snapshot(provider_id, expected_account_id, snapshot)
 }
 
 pub(crate) fn validate_envelope_shape(envelope: &SealedCredentialEnvelope) -> Result<(), String> {
