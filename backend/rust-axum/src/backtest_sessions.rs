@@ -533,6 +533,19 @@ fn historical_provider_status_is_retryable(status: StatusCode) -> bool {
         || status.as_u16() == 425
 }
 
+async fn ensure_backtest_worker_lease(
+    state: &AppState, session_id: &str, owner_uid: &str, lease_token: &str,
+) -> Result<(), String> {
+    let now=chrono::Utc::now().timestamp_millis();
+    let active=state.backtest_sessions.find_one(doc!{
+        "session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+        "worker_lease_expires_at_ms":{"$gt":now},
+        "status":{"$in":["queued","running","recovering"]},"cancel_requested":{"$ne":true}
+    },None).await.map_err(|error|format!("backtest worker lease verification failed: {error}"))?;
+    if active.is_none() { return Err("backtest worker lease expired or was cancelled".to_owned()); }
+    Ok(())
+}
+
 async fn persist_failed_symbol_checkpoint(
     collection: &Collection<Document>, id: &str, owner_uid: &str, session_id: &str,
     checkpoint_index: i64, symbol: &str, provider: &str, lease_token: &str, reason: &str,
@@ -555,6 +568,7 @@ async fn persist_symbol_cursor(
 ) -> Result<(), String> {
     let result=state.backtest_sessions.update_one(
         doc!{"session_id":session_id,"owner_uid":owner_uid,"worker_lease_token":lease_token,
+            "worker_lease_expires_at_ms":{"$gt":chrono::Utc::now().timestamp_millis()},
             "status":{"$in":["queued","running","recovering"]},
             "cancel_requested":{"$ne":true}},
         doc!{"$set":{
@@ -632,6 +646,7 @@ async fn run_provider(
                 "session_id": session_id,
                 "owner_uid": owner_uid,
                 "worker_lease_token": lease_token,
+                "worker_lease_expires_at_ms": { "$gt": chrono::Utc::now().timestamp_millis() },
                 "status": { "$in": ["queued", "running", "recovering"] },
                 "cancel_requested": { "$ne": true }
             },
@@ -671,6 +686,7 @@ async fn run_provider(
             Ok(value) => value,
             Err(error) => {
                 let reason = format!("provider returned invalid JSON ({status}): {error}");
+                ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
                 persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&reason).await?;
                 results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
                 persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
@@ -683,17 +699,20 @@ async fn run_provider(
                     value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider temporarily unavailable")));
             }
             let reason = value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed");
+            ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
             persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,reason).await?;
             results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":reason}));
             persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
             continue;
         }
         if let Err(error) = validate_checkpoint_result(&value) {
+            ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
             persist_failed_symbol_checkpoint(&symbol_checkpoints,&symbol_checkpoint_id,owner_uid,session_id,checkpoint_index,symbol,provider,lease_token,&error).await?;
             results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":error}));
             persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,instrument_index,symbol,symbols.len()).await?;
             continue;
         }
+        ensure_backtest_worker_lease(&state,session_id,owner_uid,lease_token).await?;
         let mut single = value;
         if let Some(object) = single.as_object_mut() {
             object.entry("symbol").or_insert_with(|| serde_json::json!(symbol));
@@ -708,6 +727,7 @@ async fn run_provider(
             "checkpoint_index": checkpoint_index,
             "symbol": symbol,
             "provider": provider,
+            "lease_token": lease_token,
             "status": "evaluated",
             "result": result_bson.clone(),
             "provider_run_id": compact.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default(),
@@ -725,7 +745,9 @@ async fn run_provider(
             || verified.get_str("owner_uid").ok() != Some(owner_uid)
             || verified.get_str("session_id").ok() != Some(session_id)
             || verified.get_i64("checkpoint_index").ok() != Some(checkpoint_index)
-            || verified.get_str("symbol").ok() != Some(symbol.as_str()) {
+            || verified.get_str("symbol").ok() != Some(symbol.as_str())
+            || verified.get_str("provider").ok() != Some(provider)
+            || verified.get_str("provider_run_id").ok() != Some(compact.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default()) {
             return Err(format!("symbol checkpoint {symbol} conflicts with a prior run"));
         }
         persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
