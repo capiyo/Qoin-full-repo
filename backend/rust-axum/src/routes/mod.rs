@@ -2139,6 +2139,7 @@ pub(crate) async fn run(){
     ))).expect("cTrader broker adapter registration must be unique");
     let (stream, _) = broadcast::channel(4096);
     let state=AppState{
+        task_supervisor: crate::supervised_tasks::TaskSupervisor::default(),
         stream, database: db.clone(), events,dataset_manifests,backtest_sessions,backtest_jobs,backtest_runs,backtest_fills,set_ledger_records,state_paced_decisions,session_checkpoints,positions,state_paced_sessions:Arc::new(RwLock::new(restored_state_paced_sessions)),state_paced_config,strategies,orders,trading_controls,
         users, notifications, market_vectors, instrument_weight_states, market_instrument_definitions,
         weight_book: crate::asset_universe::ConcurrentWeightBook::default(),
