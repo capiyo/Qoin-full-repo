@@ -1213,8 +1213,21 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
         .and_then(serde_json::Value::as_u64);
     let trade_count = execution.and_then(|item| item.get("trade_count"))
         .and_then(serde_json::Value::as_u64);
+    // Backtest results are an evidence boundary, not merely a display payload.
+    // Reject any provider response that claims it touched a live session, a real
+    // account, or a broker dispatch path, even if its execution mode says paper.
+    let forbidden_side_effect = [
+        "live_session_mutated",
+        "real_account_mutations",
+        "broker_dispatch_attempted",
+        "live_orders_submitted",
+    ].iter().any(|key| value.get(*key).and_then(serde_json::Value::as_bool) == Some(true))
+        || execution.is_some_and(|item| {
+            ["live_session_mutated", "real_account_mutations", "broker_dispatch_attempted", "orders_submitted"]
+                .iter().any(|key| item.get(*key).and_then(serde_json::Value::as_bool) == Some(true))
+        });
 
-    if run_id.is_none() || events_processed.is_none_or(|count| count == 0)
+    if forbidden_side_effect || run_id.is_none() || events_processed.is_none_or(|count| count == 0)
         || windows_processed.is_none_or(|count| count == 0)
         || valid_windows.is_none_or(|count| count == 0)
         || valid_windows.zip(windows_processed).is_some_and(|(valid, total)| valid > total)
@@ -1289,6 +1302,23 @@ mod checkpoint_result_tests {
                 "max_drawdown_pct":0.5
             }
         })
+    }
+
+    #[test]
+    fn backtest_rejects_any_live_or_real_account_side_effect_evidence() {
+        for (path, key) in [
+            ("root", "live_session_mutated"),
+            ("root", "real_account_mutations"),
+            ("root", "broker_dispatch_attempted"),
+            ("root", "live_orders_submitted"),
+            ("execution", "orders_submitted"),
+            ("execution", "broker_dispatch_attempted"),
+            ("execution", "real_account_mutations"),
+        ] {
+            let mut result = valid_result();
+            result[path][key] = json!(true);
+            assert!(validate_checkpoint_result(&result).is_err(), "accepted forbidden evidence: {path}.{key}");
+        }
     }
 
     #[test]
