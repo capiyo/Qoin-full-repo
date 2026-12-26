@@ -931,11 +931,15 @@ fn scanner_outcome_cost_inputs_verified(
     commission_observed_at_ms: i64,
     slippage_latest_evidence_ts_ms: i64,
     slippage_evidence_count: usize,
+    decision_ts_ms: i64,
 ) -> bool {
     commission_verified && slippage_verified
         && spread_cost_bps.is_finite() && spread_cost_bps>=0.0
-        && quote_observed_at_ms>0 && commission_observed_at_ms>0
-        && slippage_latest_evidence_ts_ms>0 && slippage_evidence_count>0
+        && decision_ts_ms>0
+        && quote_observed_at_ms>0 && quote_observed_at_ms<=decision_ts_ms.saturating_add(5_000)
+        && commission_observed_at_ms>0 && commission_observed_at_ms<=decision_ts_ms.saturating_add(5_000)
+        && slippage_latest_evidence_ts_ms>0 && slippage_latest_evidence_ts_ms<=decision_ts_ms
+        && slippage_evidence_count>0
 }
 
 fn scanner_edge_sample_id(
@@ -2723,7 +2727,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                 &native_symbol,
                                 strategy_version,
                                 decision,
-                                evidence_now_ms,
+                                candidate.get_i64("event_ts_ms").unwrap_or_default(),
                                 qoin_set_theoretic_attention::adaptive::DEFAULT_LABEL_HORIZON_MS,
                             ).await {
                                 Ok(value) => value,
@@ -2783,7 +2787,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             // theoretical spread estimates are never substituted for fills.
                             let historical_slippage = match load_historical_slippage_evidence(
                                 &broker_orders, &owner_uid, &broker_id, &account_id,
-                                &native_symbol, decision, evidence_now_ms,
+                                &native_symbol, decision, candidate.get_i64("event_ts_ms").unwrap_or_default(),
                             ).await {
                                 Ok(value) => value,
                                 Err(error) => {
@@ -2821,6 +2825,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                 quote.observed_at_ms,commission_observed_at_ms,
                                 historical_slippage.as_ref().map(|value|value.latest_evidence_ts_ms).unwrap_or_default(),
                                 historical_slippage.as_ref().map(|value|value.evidence_ids.len()).unwrap_or_default(),
+                                candidate.get_i64("event_ts_ms").unwrap_or_default(),
                             );
                             let cost_inputs_verified = net_expected_edge_verified;
                             let check = doc! {
@@ -3894,14 +3899,17 @@ mod scanner_live_dispatch_gate_tests {
 
     #[test]
     fn outcome_sample_cost_gate_is_independent_of_positive_expected_edge_and_requires_all_cost_sources() {
-        assert!(scanner_outcome_cost_inputs_verified(true,true,1.5,100,101,99,30));
-        assert!(!scanner_outcome_cost_inputs_verified(false,true,1.5,100,101,99,30));
-        assert!(!scanner_outcome_cost_inputs_verified(true,false,1.5,100,101,99,30));
-        assert!(!scanner_outcome_cost_inputs_verified(true,true,f64::NAN,100,101,99,30));
-        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,0,101,99,30));
-        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100,0,99,30));
-        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100,101,0,30));
-        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100,101,99,0));
+        assert!(scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(false,true,1.5,100_003,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,false,1.5,100_003,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,f64::NAN,100_003,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,0,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,0,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,100_004,0,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,100_004,100_000,0,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,106_000,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,106_000,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,100_004,100_001,30,100_000));
     }
 
     #[test]
