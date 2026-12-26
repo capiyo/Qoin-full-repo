@@ -64,6 +64,21 @@ Run the Rust engine, web, mobile, desktop, Drogon, and integration workflows aga
 - Back up MongoDB using an authenticated, encrypted process. Test restores periodically; an untested backup is not a verified backup.
 - On an incident, stop new ingestion if event ordering or persistence integrity is uncertain, preserve logs and source events, restore only after identifying the failure window, and document the recovery.
 
+## Autonomous backtest recovery
+
+Individual Archive sessions and AppHeader market-wide jobs have separate MongoDB lifecycles. Do not treat a parent job as an individual instrument session.
+
+- Individual sessions are persisted in `backtest_sessions`; recovery is handled by the individual session recovery worker.
+- Autonomous parents are persisted in `autonomous_backtest_jobs`, children in `autonomous_backtest_children`, and cross-instance execution coordination in `autonomous_backtest_global_leases` and `autonomous_backtest_provider_leases`.
+- Parent and child work is lease-owned and fenced. The supervisor recovery scanner runs every 30 seconds and only attempts work whose lease has expired. Lease duration is 90 seconds; active workers renew their leases.
+- A child result is accepted only when the current child lease owner and fencing token still match and the shared backtest result validator confirms simulated-only execution with `orders_submitted=false`.
+- Owner cancellation is persisted on the parent. Queued children are cancelled and active replay futures observe cancellation; lease loss returns a still-owned child to the durable queue.
+- Global execution concurrency defaults to three and can be reduced with `QOIN_AUTONOMOUS_BACKTEST_CONCURRENCY` (1–3). A provider lease serializes requests across users and instances; its minimum request interval is configured with `QOIN_AUTONOMOUS_BACKTEST_<PROVIDER>_MIN_INTERVAL_MS` (provider ID uppercased; default 1000 ms; accepted range 100–60000 ms).
+- Inspect parent status with `GET /api/v1/backtest/autonomous/:job_id`, list the owner's recent jobs with `GET /api/v1/backtest/autonomous`, inspect a child with `GET /api/v1/backtest/autonomous/:job_id/children/:child_id`, and request cancellation with `DELETE /api/v1/backtest/autonomous/:job_id`. These public Drogon routes proxy to the owner-authenticated Axum handlers.
+- Discovery errors are persisted in the parent. A provider/account that lacks credentials, native discovery capability, an active verified account, or a `backtest_data` purpose selection is skipped with a reason; never repair missing coverage by inserting guessed symbols.
+- A backend restart may leave a parent temporarily in `discovering`, `queued`, `running`, or `cancelling` while the old lease expires. Allow the recovery scanner to reclaim it. Do not manually clear a live lease or reset a fencing token.
+- Do not claim provider runtime verification from catalogue source code. Runtime verification requires a real linked owner account and valid provider credentials. Do not use real-money orders to test either backtesting workflow.
+
 ## Production release gate
 
 A successful build is not production approval. Before any public production release, independently verify authentication and authorization, network isolation, secret rotation, provider data quality, chronological out-of-sample research, portfolio-level risk, backups and restore drills, monitoring, incident response, and accessibility/security review.
