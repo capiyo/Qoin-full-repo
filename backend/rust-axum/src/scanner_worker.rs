@@ -1229,7 +1229,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     "worker_instance": &worker_id,
                     "active_opportunities": 0_i64,
                     "live_scanner_enabled": true,
-                    "live_trading_enabled": true
+                    "live_trading_enabled": false
                 }};
                 let acquired = match controls.update_one(lease_filter, lease_update, None).await {
                     Ok(result) => result.matched_count == 1,
@@ -1311,6 +1311,36 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
+                let expected_live_accounts = selected_account_ids.as_ref().map(Vec::len).unwrap_or(0);
+                if owner_account_documents.is_empty()
+                    || (expected_live_accounts > 0 && owner_account_documents.len() != expected_live_accounts)
+                {
+                    let reason = "broker_disconnected: one or more selected broker accounts are no longer active, verified, healthy and trading-enabled";
+                    let _ = controls.update_one(
+                        doc! {
+                            "owner_uid": &owner_uid,
+                            "generation": generation,
+                            "lease_owner": &worker_id,
+                            "desired_state": "running"
+                        },
+                        doc! { "$set": {
+                            "desired_state": "stopped",
+                            "status": "error",
+                            "last_error": reason,
+                            "live_trading_enabled": false,
+                            "execution_enabled": false,
+                            "execution_mode": "disabled",
+                            "lease_owner": mongodb::bson::Bson::Null,
+                            "lease_expires_at_ms": 0_i64,
+                            "active_opportunities": 0_i64,
+                            "updated_at_ms": chrono::Utc::now().timestamp_millis()
+                        }},
+                        None,
+                    ).await;
+                    tracing::warn!(owner_uid=%owner_uid, generation,
+                        "scanner stopped because a selected broker account disconnected; explicit restart required");
+                    continue;
+                }
                 // Read-only market-data accounts are a separate purpose from accounts
                 // authorized for live trading. Include them in discovery/quote ingestion,
                 // while keeping the trading-only list for dispatch and opportunity checks.
