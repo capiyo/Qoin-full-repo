@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type DimensionValue } from "react-native";
+import { AccessibilityInfo, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type DimensionValue } from "react-native";
 import { Text } from "./Typography";
-import Svg, { Circle, Ellipse, G, Line, Path, Polygon, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, G, Path, Polygon, RadialGradient, Rect, Stop, Text as SvgText } from "react-native-svg";
 import {
   buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
@@ -346,41 +346,128 @@ const FEEDERS_BY_VARIABLE:Record<string,string[]> = {
 };
 
 function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:string[];width:number}){
-  const [rotation,setRotation]=useState(0);
+  // Native renderer mirrors the desktop FieldCanvas camera, sphere geometry,
+  // curved complete graph, guide planes, depth sorting and node lighting.
+  // Engine measurement is the only live input that deforms the feeder field.
+  const [camera,setCamera]=useState({yaw:-0.48,pitch:0.28,zoom:1});
+  const [clock,setClock]=useState(0);
+  const drag=useRef<{x:number;y:number;lastX:number;lastY:number;moved:boolean}|null>(null);
   useEffect(()=>{
     let raf=0,active=true,last=0;
-    const animate=(timestamp:number)=>{if(!active)return;if(timestamp-last>=40){last=timestamp;setRotation(timestamp*0.00022);}raf=requestAnimationFrame(animate);};
+    const animate=(timestamp:number)=>{
+      if(!active)return;
+      if(timestamp-last>=33){last=timestamp;setClock(timestamp);}
+      raf=requestAnimationFrame(animate);
+    };
     raf=requestAnimationFrame(animate);
     return()=>{active=false;cancelAnimationFrame(raf);};
   },[]);
-  const center={x:500,y:340},radius=190;
-  const points=feeders.map((_,index)=>{
-    const y=1-(index/Math.max(1,feeders.length-1))*2;
-    const ring=Math.sqrt(Math.max(0,1-y*y));
-    const angle=index*Math.PI*(3-Math.sqrt(5))+0.7;
-    const x=Math.cos(angle)*ring*2.05,z=Math.sin(angle)*ring*2.05;
-    const cos=Math.cos(rotation),sin=Math.sin(rotation),rx=x*cos-z*sin,rz=x*sin+z*cos;
-    const tilt=.24,ry=y*Math.cos(tilt)-rz*Math.sin(tilt),depth=y*Math.sin(tilt)+rz*Math.cos(tilt);
-    const scale=7.2/(7.2-depth);
-    return {x:center.x+rx*radius/2.05*scale,y:center.y-ry*radius/2.05*scale,z:depth,scale};
-  });
-  const centerPoint={x:500,y:340};
   const normalized=Number.isFinite(vector.normalizedValue)?Math.max(-1,Math.min(1,vector.normalizedValue)):0;
-  const strength=Math.min(1,Math.abs(normalized));
-  const ordered=points.map((point,index)=>({point,index})).sort((a,b)=>a.point.z-b.point.z);
-  return <View style={{height:300,width:"100%",backgroundColor:"#0B0E11",borderRadius:14,overflow:"hidden"}}>
+  const geometry=useMemo(()=>{
+    const radius=2.18, golden=Math.PI*(3-Math.sqrt(5)),distance=7.2*Math.max(1,300/Math.max(1,width)*0.88)/camera.zoom;
+    const eye:[number,number,number]=[
+      Math.sin(camera.yaw)*Math.cos(camera.pitch)*distance,
+      Math.sin(camera.pitch)*distance,
+      Math.cos(camera.yaw)*Math.cos(camera.pitch)*distance
+    ];
+    const forward=[-eye[0],-eye[1],-eye[2]],fl=Math.hypot(...forward)||1;
+    const zAxis=forward.map(v=>v/fl);
+    const up=[0,1,0],cross=(a:number[],b:number[])=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    const norm=(v:number[])=>{const n=Math.hypot(...v)||1;return v.map(x=>x/n);};
+    const xAxis=norm(cross(up,zAxis)),yAxis=cross(zAxis,xAxis);
+    const f=1/Math.tan(Math.PI/4.1/2),aspect=Math.max(.25,width/300);
+    const project=(p:number[])=>{
+      const dx=p[0]-eye[0],dy=p[1]-eye[1],dz=p[2]-eye[2];
+      const vx=xAxis[0]*dx+xAxis[1]*dy+xAxis[2]*dz;
+      const vy=yAxis[0]*dx+yAxis[1]*dy+yAxis[2]*dz;
+      const vz=zAxis[0]*dx+zAxis[1]*dy+zAxis[2]*dz;
+      const clipW=-vz||.0001,ndcX=(f/aspect*vx)/clipW,ndcY=(f*vy)/clipW;
+      return {x:500+(ndcX*.5+.5)*1000,y:340+(.5-ndcY*.5)*680,z:vz,scale:Math.max(.25,Math.min(3,7.2/(7.2-vz)))};
+    };
+    const value=normalized,base=Array.from({length:feeders.length},(_,i)=>{
+      const y=1-(i/Math.max(1,feeders.length-1))*2,ring=Math.sqrt(Math.max(0,1-y*y)),angle=golden*i+.7;
+      const p:[number,number,number]=[
+        Math.cos(angle)*ring*radius*(1+Math.abs(value)*.12),
+        y*radius+value*.38,
+        Math.sin(angle)*ring*radius+value*.28
+      ];
+      return p;
+    });
+    const nodes=base.map((p,i)=>({id:feeders[i],point:project(p),world:p,radius:.105+Math.abs(value)*.004}));
+    const center=project([0,0,0]);
+    const add=(a:number[],b:number[])=>a.map((v,i)=>v+b[i]),mul=(a:number[],k:number)=>a.map(v=>v*k),mid=(a:number[],b:number[])=>mul(add(a,b),.5);
+    const cross3=cross;
+    const edges:Array<{d:string;opacity:number;key:string}>=[];
+    const control=(a:number[],b:number[],index:number)=>{
+      const direction=norm(b.map((v,i)=>v-a[i]));
+      let normal=norm(cross3(direction,[.23,1,.31]));
+      if(!Number.isFinite(normal[0])||Math.hypot(...normal)<.1)normal=norm(cross3(direction,[1,0,0]));
+      const outward=norm(mid(a,b));
+      return add(mid(a,b),add(mul(normal,.52*(index%2?-1:1)),mul(outward,.12)));
+    };
+    const curve=(a:number[],c:number[],b:number[],t:number)=>{
+      const u=1-t;return a.map((v,i)=>v*u*u+2*c[i]*u*t+b[i]*t*t);
+    };
+    let edgeIndex=0;
+    for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
+      const c=control(nodes[i].world,nodes[j].world,edgeIndex),samples=Array.from({length:25},(_,k)=>project(curve(nodes[i].world,c,nodes[j].world,k/24)));
+      edges.push({key:"peer-"+i+"-"+j,d:samples.map((p,k)=>(k?"L":"M")+p.x.toFixed(2)+" "+p.y.toFixed(2)).join(" "),opacity:.16});
+      edgeIndex++;
+    }
+    const spokes=nodes.map((node,i)=>({key:"spoke-"+i,d:"M"+center.x+" "+center.y+" L"+node.point.x+" "+node.point.y}));
+    // Desktop's three orthogonal 2.85-radius guide planes.
+    const guides=Array.from({length:3},(_,plane)=>{
+      const pts=Array.from({length:97},(_,step)=>{
+        const a=step/96*Math.PI*2,r=2.85;
+        const p=plane===0?[Math.cos(a)*r,Math.sin(a)*r*.55,0]:plane===1?[Math.cos(a)*r*.55,0,Math.sin(a)*r]:[0,Math.cos(a)*r,Math.sin(a)*r*.55];
+        return project(p);
+      });
+      return {key:"guide-"+plane,d:pts.map((p,k)=>(k?"L":"M")+p.x.toFixed(2)+" "+p.y.toFixed(2)).join(" ")};
+    });
+    const flowPhase=((clock*.00018)%1);
+    return {nodes,center,edges,spokes,guides,flowPhase};
+  },[feeders,width,camera,normalized,clock]);
+  const panResponder=useMemo(()=>PanResponder.create({
+    onStartShouldSetPanResponder:()=>true,
+    onMoveShouldSetPanResponder:()=>true,
+    onPanResponderGrant:e=>{drag.current={x:e.nativeEvent.pageX,y:e.nativeEvent.pageY,lastX:e.nativeEvent.pageX,lastY:e.nativeEvent.pageY,moved:false};},
+    onPanResponderMove:e=>{
+      const d=drag.current;if(!d)return;
+      const dx=e.nativeEvent.pageX-d.lastX,dy=e.nativeEvent.pageY-d.lastY;
+      if(Math.abs(e.nativeEvent.pageX-d.x)+Math.abs(e.nativeEvent.pageY-d.y)>4)d.moved=true;
+      setCamera(c=>({ ...c,yaw:c.yaw+dx*.008,pitch:Math.max(-1.22,Math.min(1.22,c.pitch+dy*.008)) }));
+      d.lastX=e.nativeEvent.pageX;d.lastY=e.nativeEvent.pageY;
+    },
+    onPanResponderRelease:()=>{drag.current=null;},
+    onPanResponderTerminate:()=>{drag.current=null;}
+  }),[]);
+  const ordered=geometry.nodes.map((node,index)=>({node,index})).sort((a,b)=>a.node.point.z-b.node.point.z);
+  const flowPoint=(nodeIndex:number,t:number)=>{
+    const node=geometry.nodes[nodeIndex],phase=(geometry.flowPhase+nodeIndex*.137)%1;
+    return {x:node.point.x*(1-t)+geometry.center.x*t,y:node.point.y*(1-t)+geometry.center.y*t,phase};
+  };
+  return <View {...panResponder.panHandlers} style={{height:300,width:"100%",backgroundColor:"#0B0E11",overflow:"hidden"}}>
     <Svg width="100%" height="300" viewBox="0 0 1000 680">
-      <Circle cx={500} cy={340} r={220} fill="none" stroke="#2B3139" strokeOpacity={.8}/>
-      <Ellipse cx={500} cy={340} rx={210} ry={78} fill="none" stroke="#848E9C" strokeOpacity={.25}/>
-      {points.map((point,index)=>points.slice(index+1).map((other,offset)=><Line key={"edge-"+index+"-"+offset} x1={point.x} y1={point.y} x2={other.x} y2={other.y} stroke="#F0B90B" strokeOpacity={.16+strength*.22} strokeWidth={.9}/>))}
-      {points.map((point,index)=><Line key={"spoke-"+index} x1={centerPoint.x} y1={centerPoint.y} x2={point.x} y2={point.y} stroke="#F0B90B" strokeOpacity={.42+strength*.3} strokeWidth={1.4}/> )}
-      <Circle cx={centerPoint.x} cy={centerPoint.y} r={31} fill="#F0B90B"/>
-      <SvgText x={500} y={345} fill="#0B0E11" fontSize={15} fontWeight="900" textAnchor="middle">MAIN</SvgText>
-      {ordered.map(({point,index})=><G key={feeders[index]}>
-        <Circle cx={point.x} cy={point.y} r={10*point.scale} fill="#B7BDC6" stroke="#F0B90B" strokeWidth={1.5}/>
-        <SvgText x={point.x} y={point.y+22*point.scale} fill="#EAECEF" fontSize={18} textAnchor="middle">{feeders[index]}</SvgText>
+      <Defs><RadialGradient id="qoinFeederNode" cx="35%" cy="28%" r="75%"><Stop offset="0%" stopColor="#FFF2B2"/><Stop offset="42%" stopColor="#F0B90B"/><Stop offset="100%" stopColor="#9A6B00"/></RadialGradient><RadialGradient id="qoinFeederGlow"><Stop offset="0%" stopColor="#F0B90B" stopOpacity=".30"/><Stop offset="100%" stopColor="#F0B90B" stopOpacity="0"/></RadialGradient></Defs>
+      {geometry.guides.map(g=><Path key={g.key} d={g.d} fill="none" stroke="#386EA8" strokeOpacity={.16} strokeWidth={1.2}/>)}
+      {geometry.edges.map(edge=><Path key={edge.key} d={edge.d} fill="none" stroke="#F0B90B" strokeOpacity={edge.opacity} strokeWidth={1.4}/>)}
+      {geometry.spokes.map(spoke=><Path key={spoke.key} d={spoke.d} fill="none" stroke="#F0B90B" strokeOpacity={.72} strokeWidth={1.8}/>)}
+      {geometry.nodes.map((node,index)=>{
+        const p=flowPoint(index,.48);
+        return <Circle key={"flow-"+index} cx={p.x} cy={p.y} r={2.4} fill="#FFE08A" opacity={.3+Math.abs(normalized)*.5}/>;
+      })}
+      <Circle cx={geometry.center.x} cy={geometry.center.y} r={54} fill="url(#qoinFeederGlow)"/>
+      <Circle cx={geometry.center.x} cy={geometry.center.y} r={19} fill="url(#qoinFeederNode)" stroke="#FFE08A" strokeWidth={1}/>
+      <SvgText x={geometry.center.x} y={geometry.center.y+4} fill="#0B0E11" fontSize={12} fontWeight="900" textAnchor="middle">MAIN</SvgText>
+      {ordered.map(({node,index})=><G key={node.id}>
+        <Circle cx={node.point.x} cy={node.point.y} r={Math.max(7,node.radius*100)} fill="url(#qoinFeederGlow)"/>
+        <Circle cx={node.point.x} cy={node.point.y} r={Math.max(4,node.radius*58)} fill="url(#qoinFeederNode)" stroke="#FFE08A" strokeOpacity={.9} strokeWidth={1.2}/>
+        <SvgText x={node.point.x} y={node.point.y+node.radius*100+17} fill="#EAECEF" fillOpacity={Math.max(.38,Math.min(1,1.05-Math.max(0,node.point.z)*.35))} fontSize={13} fontWeight="600" textAnchor="middle">{node.id}</SvgText>
       </G>)}
     </Svg>
+    <View pointerEvents="none" style={{position:"absolute",right:9,bottom:8,backgroundColor:"rgba(11,14,17,.82)",paddingHorizontal:8,paddingVertical:5,borderRadius:8}}>
+      <Text style={{color:"#848E9C",fontSize:8}}>DRAG TO ROTATE · ENGINE INPUT {fmt(vector.normalizedValue,3)}</Text>
+    </View>
   </View>;
 }
 function DetailSheet({decision,vector,frame,marketProfile,onDismiss}:{decision:QoinVectorDecision|null;vector:MechanicsVector|null;frame:MechanicsFrame;marketProfile?:"forex"|"stocks"|"derivatives";onDismiss:()=>void}){
