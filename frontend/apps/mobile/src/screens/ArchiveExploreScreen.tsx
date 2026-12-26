@@ -1,4 +1,3 @@
-import { DEMO_MECHANICS_CHATS, DEMO_PROFILE, DEMO_CONTENT_NOTICE } from "@qoin/core";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Alert } from "react-native";
@@ -33,22 +32,6 @@ type Instrument = {
   validationEvidenceExpiresAtMs?: number;
   portfolioRiskSnapshotId?: string;
 };
-
-const MOBILE_DEMO_ARCHIVE: Instrument[] = [
-  { symbol: "EURUSD", engineSymbol: "EURUSD", name: "Euro / US Dollar", market: "FX" as Market, detail: "Rate differentials and macro-event sensitivity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "GBPUSD", engineSymbol: "GBPUSD", name: "British Pound / US Dollar", market: "FX" as Market, detail: "UK-US rate repricing and session liquidity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "USDJPY", engineSymbol: "USDJPY", name: "US Dollar / Japanese Yen", market: "FX" as Market, detail: "Yield spread, intervention risk and carry dynamics.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "JPY", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "AUDUSD", engineSymbol: "AUDUSD", name: "Australian Dollar / US Dollar", market: "FX" as Market, detail: "Commodity sensitivity and Asia-Pacific session liquidity.", venue: "Demo FX Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "AAPL", engineSymbol: "AAPL", name: "Apple", market: "Equities" as Market, detail: "Consumer devices, services and ecosystem demand.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "MSFT", engineSymbol: "MSFT", name: "Microsoft", market: "Equities" as Market, detail: "Cloud infrastructure, software subscriptions and enterprise AI.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "NVDA", engineSymbol: "NVDA", name: "NVIDIA", market: "Equities" as Market, detail: "Accelerated computing, data-centre demand and chip supply.", venue: "Demo Equity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "SPX500", engineSymbol: "SPX500", name: "S&P 500 Index", market: "Indices" as Market, detail: "Market breadth, volatility regime and macro positioning.", venue: "Demo Index Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "XAUUSD", engineSymbol: "XAUUSD", name: "Gold / US Dollar", market: "Commodities" as Market, detail: "Real-yield sensitivity and defensive allocation research.", venue: "Demo Commodity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-  { symbol: "WTI", engineSymbol: "WTI", name: "West Texas Intermediate", market: "Commodities" as Market, detail: "Inventory events, term structure and supply risk.", venue: "Demo Commodity Markets", engineVenue: "demo", provider: "demo", providerStatus: "Sample instrument · no live market feed", quoteCurrency: "USD", archived: true, tint: "#F0B90B", demo: true },
-];
-
-type MarketCardComment = { id: string; author: string; body: string; createdAt: number };
-type MarketCardSocial = { liked: boolean; likes: number; comments: MarketCardComment[] };
 
 type Props = { mode: "Archive" | "Forex" | "Stocks" | "Derivatives"; onAuthRequested: () => void; onWalletRequested?: () => void; onSettingsRequested?: () => void; onPositionsRequested?: () => void; onHeaderVisibilityChange?: (visible: boolean) => void; onNavigateTab?: (tab: "Archive" | "Forex" | "Stocks" | "Derivatives") => void };
 
@@ -337,20 +320,6 @@ function MobileOperatingCyclePanel({ authenticated, accountKey, onRequireAuth }:
 
 
 
-function DemoMechanicsChatLibrary() {
-  const [expanded,setExpanded]=useState<string|null>(null);
-  return <View style={{marginTop:18,padding:12,borderRadius:0,backgroundColor:"transparent",borderWidth:0,borderColor:"transparent",gap:8}}>
-    <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>MECHANICS LIBRARY · SAMPLE</Text>
-    <Text style={{color: "#EAECEF",fontSize:16,fontWeight:"800"}}>Research conversations</Text>
-    <Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>Twenty structured examples covering model mechanics, market data, risk and research validation.</Text>
-    {DEMO_MECHANICS_CHATS.map((chat,index)=><View key={chat.id} style={{borderRadius:0,backgroundColor:"transparent",overflow:"hidden"}}>
-      <Pressable onPress={()=>setExpanded((current)=>current===chat.id?null:chat.id)} style={{padding:11,flexDirection:"row",alignItems:"center",gap:9}}><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>{String(index+1).padStart(2,"0")}</Text><View style={{flex:1,gap:3}}><Text style={{color: "#EAECEF",fontSize:10,fontWeight:"800"}}>{chat.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.topic} · {chat.updated}</Text></View><Text style={{color: "#F0B90B",fontSize:16}}>{expanded===chat.id?"−":"+"}</Text></Pressable>
-      {expanded===chat.id?<View style={{padding:10,paddingTop:0,gap:8}}><View style={{padding:9,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QUESTION</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14,marginTop:4}}>{chat.prompt}</Text></View><View style={{padding:9,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:7,fontWeight:"800"}}>QOIN EXPLANATION · SAMPLE</Text><Text style={{color: "#EAECEF",fontSize:9,lineHeight:14,marginTop:4}}>{chat.response}</Text></View><Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800"}}>NEXT CHECK</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{chat.followUp}</Text><Text style={{color: "#848E9C",fontSize:8}}>{chat.method}</Text></View>:null}
-    </View>)}
-    <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
-  </View>;
-}
-
 export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested, onSettingsRequested, onPositionsRequested, onHeaderVisibilityChange, onNavigateTab }: Props) {
   const insets = useSafeAreaInsets();
   const lastScrollYRef = useRef(0);
@@ -417,10 +386,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
-  const [cardSocial, setCardSocial] = useState<Record<string, MarketCardSocial>>({});
-  const [cardSocialReady, setCardSocialReady] = useState(false);
   const [commentsTarget, setCommentsTarget] = useState<Instrument | null>(null);
-  const [commentDraft, setCommentDraft] = useState("");
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string, 0 | 1>>({});
   const [selectedAlgorithmBySymbol, setSelectedAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
@@ -430,36 +396,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [viewModeBySymbol, setViewModeBySymbol] = useState<Record<string, "live" | "backtest">>({});
   const [activeInstrumentMode, setActiveInstrumentMode] = useState<"live" | "backtest">("live");
   const [viewModesReady, setViewModesReady] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void AsyncStorage.getItem("qoin:explore-social:v1").then((raw) => {
-      if (!active) return;
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw) as Record<string, Partial<MarketCardSocial>>;
-          const normalized: Record<string, MarketCardSocial> = {};
-          for (const [key, value] of Object.entries(parsed)) {
-            normalized[key] = {
-              liked: Boolean(value?.liked),
-              likes: Math.max(0, Number(value?.likes) || 0),
-              comments: Array.isArray(value?.comments) ? value.comments.filter((comment): comment is MarketCardComment =>
-                Boolean(comment && typeof comment.id === "string" && typeof comment.author === "string" &&
-                  typeof comment.body === "string" && typeof comment.createdAt === "number")) : [],
-            };
-          }
-          setCardSocial(normalized);
-        } catch {
-          setCardSocial({});
-        }
-      }
-      setCardSocialReady(true);
-    }).catch(() => { if (active) setCardSocialReady(true); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    if (cardSocialReady) void AsyncStorage.setItem("qoin:explore-social:v1", JSON.stringify(cardSocial)).catch(() => undefined);
-  }, [cardSocial, cardSocialReady]);
 
   const selectedMode = selected ? (selected.demo ? "live" : activeInstrumentMode) : "live";
   useEffect(() => {
@@ -660,7 +596,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     }
   };
   const archived = useMemo(() => {
-    if (!validatedOpportunities.length) return MOBILE_DEMO_ARCHIVE;
+    if (!validatedOpportunities.length) return [];
     return validatedOpportunities.map((opportunity) => {
     const instrument = items.find((item) =>
       item.engineVenue === opportunity.venue_id
@@ -713,34 +649,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
     setAccountOpen(false);
     onAuthRequested();
   };
-  const cardSocialId = (item: Instrument) => mode === "Archive" ? "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase() : "market:" + item.symbol.toUpperCase();
-  const toggleCardLike = (item: Instrument) => {
-    const key = cardSocialId(item);
-    setCardSocial((current) => {
-      const previous = current[key] || { liked: false, likes: 0, comments: [] };
-      const liked = !previous.liked;
-      return { ...current, [key]: { ...previous, liked, likes: Math.max(0, previous.likes + (liked ? 1 : -1)) } };
-    });
-  };
-  const openCardComments = (item: Instrument) => {
-    setCommentsTarget(item);
-    setCommentDraft("");
-  };
-  const submitCardComment = () => {
-    if (!commentsTarget || !commentDraft.trim()) return;
-    const key = cardSocialId(commentsTarget);
-    const comment: MarketCardComment = {
-      id: "comment-" + Date.now(),
-      author: qoinUser?.displayName || qoinUser?.email?.split("@")[0] || "Guest",
-      body: commentDraft.trim(),
-      createdAt: Date.now(),
-    };
-    setCardSocial((current) => {
-      const previous = current[key] || { liked: false, likes: 0, comments: [] };
-      return { ...current, [key]: { ...previous, comments: [...previous.comments, comment] } };
-    });
-    setCommentDraft("");
-  };
+  const openCardComments = (item: Instrument) => setCommentsTarget(item);
   const openInstrument = (item: Instrument) => {
     setActiveInstrumentMode("live");
     setOpenChartOnSelect(false);
@@ -949,8 +858,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
             const decision = algorithmDecisions[item.symbol] || snapshot?.decision;
             const archiveAction = mode === "Archive" ? item.validatedDecision : undefined;
             const archiveEdge = item.validatedNetEdgeBps;
-            const social = cardSocial[cardSocialId(item)] || { liked: false, likes: 0, comments: [] };
-            const latestComment = social.comments[social.comments.length - 1];
             const eventAgeMs = snapshot?.event?.ts_ms != null ? Date.now() - snapshot.event.ts_ms : null;
             const marketStatus = item.demo ? "Sample"
               : eventAgeMs != null ? (eventAgeMs >= 0 && eventAgeMs <= 15_000 ? "Live" : "Stale")
@@ -1006,20 +913,17 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
                 </View>
 
                 <View style={styles.marketCardActivity}>
-                  <Text style={styles.marketCardActivityText}>7 variables · 7 × 7 measurements</Text>
-                  <Text style={styles.marketCardActivityText}>{social.comments.length ? social.comments.length + (social.comments.length === 1 ? " comment" : " comments") : "Market discussion"}</Text>
+                  <Text style={styles.marketCardActivityText}>Engine variables · {decision?.feature_trace?.length ?? "—"}</Text>
+                  <Text style={styles.marketCardActivityText}>Discussion unavailable · no backend API</Text>
                 </View>
 
-                <View style={styles.marketCardCommentPreview}>
-                  <Text style={styles.marketCardCommentMark}>◦</Text>
-                  <Text numberOfLines={1} style={styles.marketCardCommentText}>{latestComment ? latestComment.author + ": " + latestComment.body : "Be the first to comment on this instrument"}</Text>
-                </View>
+
               </Pressable>
 
               <View style={styles.marketCardFooter}>
                 <View style={styles.marketCardFooterTop}>
                   <Pressable accessibilityRole="button" onPress={() => openCardComments(item)} style={styles.marketCardCommentPrompt}>
-                    <Text numberOfLines={1} style={styles.marketCardCommentPromptText}>{social.comments.length ? "Join the discussion" : "Add a market comment…"}</Text>
+                    <Text numberOfLines={1} style={styles.marketCardCommentPromptText}>Discussion unavailable</Text>
                   </Pressable>
                   <Text numberOfLines={1} style={styles.marketCardFooterSymbol}>{item.symbol} · {item.market}</Text>
                 </View>
@@ -1027,8 +931,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
                   <Pressable accessibilityRole="button" accessibilityLabel={"Open live mechanics for " + item.symbol} onPress={() => switchInstrumentMode(item, "live")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Live</Text></Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Backtest " + item.symbol} onPress={() => switchInstrumentMode(item, "backtest")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>◷</Text><Text style={styles.marketCardActionLabel}>Backtest</Text></Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Open chart for " + item.symbol} onPress={() => { setOpenChartOnSelect(true); openInstrument(item); }} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>▥</Text><Text style={styles.marketCardActionLabel}>Chart</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={"Like " + item.symbol + "; " + social.likes + " likes"} accessibilityState={{ selected: social.liked }} onPress={() => toggleCardLike(item)} style={styles.marketCardAction}><Text style={[styles.marketCardActionIcon, social.liked && styles.marketCardActionLiked]}>{social.liked ? "♥" : "♡"}</Text><Text style={styles.marketCardActionLabel}>{social.likes}</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={"Open comments for " + item.symbol + "; " + social.comments.length + " comments"} onPress={() => openCardComments(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>☰</Text><Text style={styles.marketCardActionLabel}>{social.comments.length}</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{ disabled: true }} disabled style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>♡</Text><Text style={styles.marketCardActionLabel}>Unavailable</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Discussion unavailable for " + item.symbol} onPress={() => openCardComments(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>☰</Text><Text style={styles.marketCardActionLabel}>Info</Text></Pressable>
                 </View>
               </View>
             </View>;
@@ -1085,25 +989,9 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close discussion" onPress={() => setCommentsTarget(null)} style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}><Text style={{ color: "#848E9C", fontSize: 22 }}>×</Text></Pressable>
             </View>
-            <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 12 }}>
-              {(commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).length
-                ? (commentsTarget ? cardSocial[cardSocialId(commentsTarget)]?.comments || [] : []).map((comment) => <View key={comment.id} style={{ paddingVertical: 10 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text style={{ color: "#EAECEF", fontSize: 10, fontWeight: "800" }}>{comment.author}</Text>
-                      <Text style={{ color: "#848E9C", fontSize: 8 }}>{new Date(comment.createdAt).toLocaleString()}</Text>
-                    </View>
-                    <Text style={{ color: "#B7BDC6", fontSize: 11, lineHeight: 16, marginTop: 5 }}>{comment.body}</Text>
-                  </View>)
-                : <View style={{ paddingVertical: 24, alignItems: "center", gap: 5 }}>
-                    <Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "700" }}>No comments yet</Text>
-                    <Text style={{ color: "#848E9C", fontSize: 9 }}>Be the first to join this market discussion.</Text>
-                  </View>}
-            </ScrollView>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 10 }}>
-              <TextInput value={commentDraft} onChangeText={setCommentDraft} placeholder="Write a comment…" placeholderTextColor="#848E9C" multiline selectionColor="#F0B90B" underlineColorAndroid="transparent" style={{ flex: 1, minWidth: 0, minHeight: 40, maxHeight: 90, color: "#EAECEF", fontSize: 11, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#181A20" }} />
-              <Pressable accessibilityRole="button" accessibilityLabel="Send comment" disabled={!commentDraft.trim()} onPress={submitCardComment} style={{ paddingHorizontal: 12, paddingVertical: 9, opacity: commentDraft.trim() ? 1 : .45 }}>
-                <Text style={{ color: "#F0B90B", fontSize: 10, fontWeight: "800" }}>Send</Text>
-              </Pressable>
+            <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 22 }}>
+              <Text style={{ color: "#EAECEF", fontSize: 12, fontWeight: "700", textAlign: "center" }}>Discussion is unavailable</Text>
+              <Text style={{ color: "#848E9C", fontSize: 10, lineHeight: 16, textAlign: "center", marginTop: 8 }}>The current backend contract exposes no like, comment, thread or reply endpoints. No local counts or comments are fabricated.</Text>
             </View>
           </View>
         </View>
@@ -1130,13 +1018,6 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
           <View style={styles.modalHeader}><View><Text style={styles.kicker}>YOUR ACCOUNT</Text><Text style={styles.modalTitle}>Profile</Text></View><Pressable onPress={() => setProfileOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable></View>
           <View style={styles.profileIdentity}><View style={styles.profileAvatar}><Text style={styles.avatarText}>{(qoinUser?.displayName || qoinUser?.email || "Q").slice(0,1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.accountName}>{qoinUser?.displayName || "Qoin member"}</Text><Text style={styles.accountEmail}>{qoinUser?.email || ""}</Text></View></View>
           <Text style={styles.profileUidLabel}>QOIN ACCOUNT ID</Text><Text selectable style={styles.profileUid}>{qoinUser?.uid || ""}</Text>
-          <View style={{marginHorizontal:14,marginBottom:12,padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:9}}>
-            <Text style={{color: "#F0B90B",fontSize:8,fontWeight:"800",letterSpacing:1}}>DEMO PROFILE · NOT ACCOUNT DATA</Text><Text style={{color: "#EAECEF",fontSize:13,fontWeight:"800"}}>{DEMO_PROFILE.name} · {DEMO_PROFILE.handle}</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.bio}</Text>
-            <View style={{flexDirection:"row",gap:7}}>{DEMO_PROFILE.stats.map((item)=><View key={item.label} style={{flex:1,padding:8,borderRadius:0,backgroundColor:"transparent"}}><Text style={{color: "#F0B90B",fontSize:15,fontWeight:"800"}}>{item.value}</Text><Text style={{color: "#848E9C",fontSize:7}}>{item.label}</Text></View>)}</View>
-            <Text style={{color: "#EAECEF",fontSize:9,fontWeight:"800"}}>Research interests</Text><Text style={{color: "#848E9C",fontSize:9,lineHeight:14}}>{DEMO_PROFILE.interests.join(" · ")}</Text>
-            {DEMO_PROFILE.activity.map((item)=><View key={item.title} style={{paddingTop:7,borderTopWidth:0,borderTopColor:"transparent",gap:2}}><Text style={{color: "#F0B90B",fontSize:7}}>{item.time} · SAMPLE ACTIVITY</Text><Text style={{color: "#EAECEF",fontSize:9,fontWeight:"700"}}>{item.title}</Text><Text style={{color: "#848E9C",fontSize:8}}>{item.detail}</Text></View>)}
-            <Text style={{color: "#848E9C",fontSize:8,lineHeight:13}}>{DEMO_CONTENT_NOTICE}</Text>
-          </View>
           <View style={{padding:12,borderRadius:0,borderWidth:0,borderColor:"transparent",backgroundColor:"transparent",gap:8}}>
             <Text style={{color: "#F0B90B",fontSize:9,fontWeight:"800",letterSpacing:1}}>ACCOUNT PREFERENCES</Text>
             <Text style={{color: "#EAECEF",fontSize:12,fontWeight:"800"}}>Research notifications</Text>
@@ -1449,3 +1330,4 @@ const styles = StyleSheet.create({
   listAdd: { width: 28, height: 28, alignItems: "center", justifyContent: "center", marginLeft: 8 },
   
 });
+0
