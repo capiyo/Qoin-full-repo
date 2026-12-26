@@ -9818,7 +9818,7 @@ pub(crate) async fn start_scanner(
         "instruments_observed":0,
         "directional_signals_observed":0,
         "live_scanner_enabled":true,
-        "live_trading_enabled":true,
+        "live_trading_enabled":false,
         "selected_broker_ids":selected_brokers,
         "selected_instruments":&selected_instruments,
         "phase_durations_minutes":&phase_durations,
