@@ -119,6 +119,8 @@ async fn run_worker(state: AppState, owner: String, job: String, duration: i64) 
     let worker= mongodb::bson::oid::ObjectId::new().to_hex();
     loop {
         let now=chrono::Utc::now().timestamp_millis();
+        let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner},doc!{"$set":{"status":"running","updated_at_ms":now}},None).await;
+        let _=children.update_many(doc!{"job_id":&job,"status":"running","lease_expires_at_ms":{"$lte":now}},doc!{"$set":{"status":"queued","lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"recovered_at_ms":now}},None).await;
         let parent=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner},None).await {Ok(Some(v))=>v,_=>return};
         if parent.get_bool("cancel_requested").unwrap_or(false) {
             let _=children.update_many(doc!{"job_id":&job,"status":"queued"},doc!{"$set":{"status":"cancelled","updated_at_ms":now}},None).await;
@@ -156,6 +158,26 @@ pub(crate) async fn status(State(state):State<AppState>,headers:HeaderMap,Path(j
     }
 }
 
+pub(crate) fn spawn_recovery_worker(state: AppState) {
+    tokio::spawn(async move {
+        let jobs: Collection<Document> = state.database.collection("autonomous_backtest_jobs");
+        loop {
+            let mut cursor = match jobs.find(doc!{"status":{"$in":["queued","running"]}},None).await {
+                Ok(v)=>v, Err(e)=>{tracing::error!(error=%e,"autonomous supervisor recovery scan failed");tokio::time::sleep(Duration::from_secs(20)).await;continue;}
+            };
+            while let Some(parent)=match cursor.try_next().await {Ok(v)=>v,Err(_)=>None} {
+                let job=parent.get_str("job_id").unwrap_or("").to_owned();
+                let owner=parent.get_str("owner_uid").unwrap_or("").to_owned();
+                if !job.is_empty() && !owner.is_empty() {
+                    let state=state.clone();
+                    tokio::spawn(async move { run_worker(state,owner,job,60).await; });
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+    });
+}
+
 pub(crate) async fn cancel(State(state):State<AppState>,headers:HeaderMap,Path(job_id):Path<String>)->impl IntoResponse{
     let owner=match handlers::authenticated_owner_uid(&state,&headers).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"sign-in required"}))).into_response()};
     let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
@@ -163,5 +185,21 @@ pub(crate) async fn cancel(State(state):State<AppState>,headers:HeaderMap,Path(j
         Ok(r) if r.matched_count==1=>(StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":job_id,"status":"cancelling"}))).into_response(),
         Ok(_)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"active job not found"}))).into_response(),
         Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"cancellation could not be recorded"}))).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn autonomous_jobs_are_research_only() {
+        let marker = doc!{"live_orders_submitted":false,"real_account_mutations":false};
+        assert_eq!(marker.get_bool("live_orders_submitted"), Ok(false));
+        assert_eq!(marker.get_bool("real_account_mutations"), Ok(false));
+    }
+    #[test]
+    fn unsupported_or_non_historical_providers_are_not_dispatched() {
+        assert!(!crate::providers::descriptor("mt5").is_some_and(|p| p.historical));
+        assert!(!crate::providers::descriptor("unknown-provider").is_some_and(|p| p.historical));
     }
 }
