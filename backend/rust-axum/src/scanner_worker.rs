@@ -590,6 +590,286 @@ fn scanner_kill_switch_block_reason(
     else if !owner_enabled { Some("owner kill switch is engaged") }
     else { None }
 }
+fn scanner_edge_learning_window_minutes(candidate: &Document) -> Option<i64> {
+    let observations = candidate.get_i64("weight_observations")
+        .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).ok()?;
+    let quality = bson_number(candidate, "data_quality")?;
+    if !quality.is_finite() || !(0.0..=1.0).contains(&quality) { return None; }
+    Some(scanner_learning_window_minutes(observations, quality))
+}
+
+fn scanner_edge_identity(candidate: &Document) -> Option<(String, i64, String)> {
+    let mechanics = candidate.get_document("adaptive_mechanics").ok()?;
+    let edge = mechanics.get_document("edge_lifecycle").ok()?;
+    let edge_id = edge.get_str("edge_id").ok()?.trim();
+    let generation = edge.get_i64("generation")
+        .or_else(|_| edge.get_i32("generation").map(i64::from)).ok()?;
+    let direction = edge.get_str("direction").ok()?.trim().to_ascii_uppercase();
+    if edge_id.is_empty() || generation <= 0 || !matches!(direction.as_str(), "BUY" | "SELL") {
+        return None;
+    }
+    Some((edge_id.to_owned(), generation, direction))
+}
+
+fn scanner_edge_sample_id(
+    owner_uid: &str, provider: &str, instrument_id: &str, edge_id: &str,
+    generation: i64, learning_window_minutes: i64, event_id: &str,
+) -> String {
+    format!("{owner_uid}|{provider}|{instrument_id}|{edge_id}|{generation}|{learning_window_minutes}|{event_id}")
+}
+
+fn scanner_signed_gross_return_bps(direction: &str, entry: f64, exit: f64) -> Option<f64> {
+    if !entry.is_finite() || entry <= 0.0 || !exit.is_finite() || exit <= 0.0 {
+        return None;
+    }
+    let gross = match direction {
+        "BUY" => (exit / entry - 1.0) * 10_000.0,
+        "SELL" => (entry / exit - 1.0) * 10_000.0,
+        _ => return None,
+    };
+    gross.is_finite().then_some(gross)
+}
+
+fn scanner_edge_net_expectancy_lower_bound(values: &[f64]) -> Option<(f64, f64)> {
+    if values.len() < 2 || values.iter().any(|value| !value.is_finite()) { return None; }
+    let count = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / count;
+    let variance = values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / (count - 1.0);
+    let lower = mean - 1.96 * (variance / count).sqrt();
+    (mean.is_finite() && lower.is_finite()).then_some((mean, lower))
+}
+
+/// Persist one immutable, edge-specific simulated trade input. Entry is taken
+/// from the exact source trade event; the scanner's selected 15/30/60-minute
+/// learning window determines when the forward label may mature. Costs must
+/// come from the verified provider/account evidence collected for this signal.
+async fn persist_scanner_edge_trade_sample(
+    state: &AppState,
+    owner_uid: &str,
+    provider: &str,
+    candidate: &Document,
+    learning_window_minutes: i64,
+    spread_cost_bps: f64,
+    commission_cost_bps: f64,
+    slippage_cost_bps: f64,
+    commission_observed_at_ms: i64,
+    slippage_evidence_ids: &[String],
+    account_id: &str,
+) -> Result<(), String> {
+    if learning_window_minutes <= 0
+        || [spread_cost_bps, commission_cost_bps, slippage_cost_bps]
+            .iter().any(|value| !value.is_finite() || *value < 0.0)
+        || commission_observed_at_ms <= 0
+        || slippage_evidence_ids.is_empty()
+    {
+        return Err("edge outcome sample is missing verified cost inputs".to_owned());
+    }
+    let instrument_id = candidate.get_str("instrument_id").map_err(|_| "edge sample instrument is missing")?;
+    let venue = candidate.get_str("venue_id").map_err(|_| "edge sample venue is missing")?;
+    let symbol = candidate.get_str("native_symbol").map_err(|_| "edge sample symbol is missing")?;
+    let event_id = candidate.get_str("event_id").map_err(|_| "edge sample event id is missing")?;
+    let decision_ts_ms = candidate.get_i64("event_ts_ms")
+        .or_else(|_| candidate.get_i32("event_ts_ms").map(i64::from))
+        .map_err(|_| "edge sample decision timestamp is missing")?;
+    let (edge_id, generation, direction) =
+        scanner_edge_identity(candidate).ok_or("edge sample lifecycle identity is invalid")?;
+    if candidate.get_str("decision").ok().unwrap_or_default() != direction {
+        return Err("edge sample decision direction does not match its lifecycle".to_owned());
+    }
+    let entry = state.events.find_one(doc! {
+        "venue": venue, "symbol": symbol, "event_id": event_id,
+        "event_type": "trade", "price": { "$gt": 0.0 }
+    }, Some(FindOneOptions::builder()
+        .projection(doc! { "price":1, "ts_ms":1, "event_id":1 })
+        .build())).await.map_err(|error| format!("edge sample entry lookup failed: {error}"))?
+        .ok_or("edge sample source trade event is unavailable")?;
+    let entry_ts_ms = entry.get_i64("ts_ms").or_else(|_| entry.get_i32("ts_ms").map(i64::from))
+        .map_err(|_| "edge sample entry timestamp is invalid")?;
+    let entry_price = bson_number(&entry, "price").ok_or("edge sample entry price is invalid")?;
+    if entry_ts_ms < decision_ts_ms || entry_ts_ms > decision_ts_ms.saturating_add(5_000)
+        || !entry_price.is_finite() || entry_price <= 0.0
+    {
+        return Err("edge sample entry event is not contemporaneous with its decision".to_owned());
+    }
+    let due_at_ms = decision_ts_ms.saturating_add(learning_window_minutes.saturating_mul(60_000));
+    let id = scanner_edge_sample_id(
+        owner_uid, provider, instrument_id, &edge_id, generation, learning_window_minutes, event_id,
+    );
+    let samples = state.database.collection::<Document>("scanner_edge_trade_outcomes");
+    samples.update_one(
+        doc! { "_id": &id },
+        doc! {
+            "$setOnInsert": {
+                "_id": &id,
+                "owner_uid": owner_uid,
+                "provider": provider,
+                "instrument_id": instrument_id,
+                "venue_id": venue,
+                "native_symbol": symbol,
+                "edge_id": &edge_id,
+                "generation": generation,
+                "direction": &direction,
+                "decision_id": event_id,
+                "decision_event_id": event_id,
+                "decision_ts_ms": decision_ts_ms,
+                "entry_event_id": entry.get_str("event_id").unwrap_or(event_id),
+                "entry_ts_ms": entry_ts_ms,
+                "entry_price": entry_price,
+                "learning_window_minutes": learning_window_minutes,
+                "learning_window_ms": learning_window_minutes.saturating_mul(60_000),
+                "outcome_due_at_ms": due_at_ms,
+                "status": "pending",
+                "out_of_sample": true,
+                "costs_verified": true,
+                "created_at_ms": chrono::Utc::now().timestamp_millis()
+            },
+            "$max": {
+                "spread_cost_bps": spread_cost_bps,
+                "commission_cost_bps": commission_cost_bps,
+                "slippage_cost_bps": slippage_cost_bps,
+                "commission_observed_at_ms": commission_observed_at_ms
+            },
+            "$addToSet": {
+                "cost_account_ids": account_id,
+                "slippage_evidence_ids": { "$each": slippage_evidence_ids }
+            }
+        },
+        Some(UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|error| format!("edge outcome sample persistence failed: {error}"))?;
+    Ok(())
+}
+
+/// Mature pending samples only after the Scanner-selected learning window.
+/// The earliest canonical trade at/after the due boundary supplies the label.
+async fn refresh_scanner_edge_outcome_validation(
+    state: &AppState,
+    owner_uid: &str,
+    provider: &str,
+    instrument_id: &str,
+    venue: &str,
+    symbol: &str,
+    edge_id: &str,
+    generation: i64,
+    learning_window_minutes: i64,
+    now_ms: i64,
+) -> Result<Option<Document>, String> {
+    const MAX_FORWARD_GAP_MS: i64 = 60_000;
+    const MAX_SAMPLES: i64 = 500;
+    const MINIMUM_TRADES: u64 = 30;
+    const MINIMUM_PASSES: u64 = 3;
+    let samples = state.database.collection::<Document>("scanner_edge_trade_outcomes");
+    let mut pending = samples.find(doc! {
+        "owner_uid":owner_uid, "provider":provider, "instrument_id":instrument_id,
+        "edge_id":edge_id, "generation":generation,
+        "learning_window_minutes":learning_window_minutes,
+        "status":"pending", "outcome_due_at_ms":{"$lte":now_ms}
+    }, Some(FindOptions::builder()
+        .sort(doc!{"decision_ts_ms":1})
+        .limit(MAX_SAMPLES)
+        .build())).await.map_err(|error|format!("pending edge outcome lookup failed: {error}"))?;
+    while let Some(sample) = pending.try_next().await.map_err(|error|format!("pending edge outcome cursor failed: {error}"))? {
+        let due_at_ms = sample.get_i64("outcome_due_at_ms").unwrap_or_default();
+        let decision_ts_ms = sample.get_i64("decision_ts_ms").unwrap_or_default();
+        let direction = sample.get_str("direction").unwrap_or_default();
+        let sample_id = sample.get_str("_id").unwrap_or_default();
+        let entry_price = bson_number(&sample,"entry_price").unwrap_or(f64::NAN);
+        let exit = state.events.find_one(doc! {
+            "venue":venue,"symbol":symbol,"event_type":"trade",
+            "ts_ms":{"$gte":due_at_ms,"$lte":due_at_ms.saturating_add(MAX_FORWARD_GAP_MS)},
+            "price":{"$gt":0.0}
+        },Some(FindOneOptions::builder()
+            .sort(doc!{"ts_ms":1,"event_id":1})
+            .projection(doc!{"price":1,"ts_ms":1,"event_id":1})
+            .build())).await.map_err(|error|format!("forward edge outcome lookup failed: {error}"))?;
+        let Some(exit) = exit else { continue; };
+        let exit_ts_ms = exit.get_i64("ts_ms").or_else(|_|exit.get_i32("ts_ms").map(i64::from))
+            .unwrap_or_default();
+        if exit_ts_ms < due_at_ms || exit_ts_ms <= decision_ts_ms { continue; }
+        let exit_price = bson_number(&exit,"price").unwrap_or(f64::NAN);
+        let Some(gross_bps) = scanner_signed_gross_return_bps(direction,entry_price,exit_price) else { continue; };
+        let spread = bson_number(&sample,"spread_cost_bps").unwrap_or(f64::NAN);
+        let commission = bson_number(&sample,"commission_cost_bps").unwrap_or(f64::NAN);
+        let slippage = bson_number(&sample,"slippage_cost_bps").unwrap_or(f64::NAN);
+        if [spread,commission,slippage].iter().any(|value| !value.is_finite() || *value < 0.0)
+            || sample.get_bool("costs_verified").ok()!=Some(true)
+            || sample.get_bool("out_of_sample").ok()!=Some(true) {
+            continue;
+        }
+        let net_bps = gross_bps - spread - commission - slippage;
+        if !net_bps.is_finite() { continue; }
+        samples.update_one(
+            doc!{"_id":sample_id,"status":"pending","outcome_due_at_ms":{"$lte":now_ms}},
+            doc!{"$set":{
+                "status":"completed","exit_event_id":exit.get_str("event_id").unwrap_or_default(),
+                "exit_ts_ms":exit_ts_ms,"exit_price":exit_price,
+                "gross_return_bps":gross_bps,"net_return_after_costs_bps":net_bps,
+                "label_available_at_ms":exit_ts_ms,"completed_at_ms":chrono::Utc::now().timestamp_millis()
+            }},None
+        ).await.map_err(|error|format!("edge outcome label persistence failed: {error}"))?;
+    }
+
+    let mut completed = samples.find(doc! {
+        "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+        "edge_id":edge_id,"generation":generation,
+        "learning_window_minutes":learning_window_minutes,
+        "status":"completed","out_of_sample":true,"costs_verified":true
+    },Some(FindOptions::builder()
+        .sort(doc!{"decision_ts_ms":1,"_id":1})
+        .limit(MAX_SAMPLES)
+        .build())).await.map_err(|error|format!("completed edge outcome lookup failed: {error}"))?;
+    let mut net_returns=Vec::<f64>::new();
+    let mut last_sample_id=String::new();
+    let mut all_costs_verified=true;
+    while let Some(sample)=completed.try_next().await.map_err(|error|format!("completed edge outcome cursor failed: {error}"))? {
+        let Some(value)=bson_number(&sample,"net_return_after_costs_bps") else { all_costs_verified=false; continue; };
+        if !value.is_finite() { all_costs_verified=false; continue; }
+        last_sample_id=sample.get_str("_id").unwrap_or_default().to_owned();
+        net_returns.push(value);
+        if sample.get_bool("costs_verified").ok()!=Some(true) { all_costs_verified=false; }
+    }
+    let trade_count=net_returns.len() as u64;
+    let (mean_net,lower_bound)=scanner_edge_net_expectancy_lower_bound(&net_returns).unwrap_or((0.0,f64::NEG_INFINITY));
+    let validation_id=format!("{owner_uid}|{provider}|{instrument_id}|{edge_id}|{generation}|{learning_window_minutes}");
+    let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
+    let previous=validations.find_one(doc!{"_id":&validation_id},None).await
+        .map_err(|error|format!("edge validation state lookup failed: {error}"))?;
+    let previous_last=previous.as_ref().and_then(|doc|doc.get_str("last_check_sample_id").ok()).unwrap_or_default();
+    let previous_passes=previous.as_ref().and_then(|doc|doc.get_i64("consecutive_passing_checks").ok()).unwrap_or(0);
+    let has_new_check=!last_sample_id.is_empty() && last_sample_id!=previous_last;
+    let enough_trades=trade_count>=MINIMUM_TRADES;
+    let positive_expectancy=enough_trades && lower_bound.is_finite() && lower_bound>0.0;
+    let consecutive_passes=if has_new_check {
+        if positive_expectancy { previous_passes.saturating_add(1).min(10_000) } else { 0 }
+    } else { previous_passes };
+    let status=if !enough_trades {"collecting"}
+        else if !positive_expectancy {"not_qualified"}
+        else if consecutive_passes<MINIMUM_PASSES as i64 {"validating"}
+        else {"qualified"};
+    let now=chrono::Utc::now().timestamp_millis();
+    validations.update_one(
+        doc!{"_id":&validation_id},
+        doc!{"$set":{
+            "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+            "venue_id":venue,"native_symbol":symbol,"edge_id":edge_id,
+            "generation":generation,"learning_window_minutes":learning_window_minutes,
+            "learning_window_ms":learning_window_minutes.saturating_mul(60_000),
+            "status":status,"out_of_sample":true,"costs_included":all_costs_verified,
+            "simulated_trade_count":trade_count as i64,
+            "mean_net_return_after_costs_bps":mean_net,
+            "net_expectancy_after_costs_bps":if lower_bound.is_finite(){lower_bound}else{mongodb::bson::Bson::Null},
+            "consecutive_passing_checks":consecutive_passes,
+            "last_check_sample_id":last_sample_id,
+            "last_check_advanced":has_new_check,
+            "minimum_simulated_trades":MINIMUM_TRADES as i64,
+            "minimum_consecutive_passes":MINIMUM_PASSES as i64,
+            "updated_at_ms":now
+        },"$setOnInsert":{"created_at_ms":now}},
+        Some(UpdateOptions::builder().upsert(true).build())
+    ).await.map_err(|error|format!("edge validation persistence failed: {error}"))?;
+    validations.find_one(doc!{"_id":validation_id},None).await
+        .map_err(|error|format!("edge validation read-after-write failed: {error}"))
+}
+
 fn edge_outcome_qualification_allows(
     edge: &Document,
     minimum_simulated_trades: u64,
