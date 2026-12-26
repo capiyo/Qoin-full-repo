@@ -2405,7 +2405,7 @@ export default function App() {
               <button className="secondary-button" disabled={!qoinUser || scannerActionBusy || scannerSnapshot?.desired_state !== "running"} onClick={() => {setScannerActionBusy(true);setScannerActionError("");void stopQoinScanner().then(setScannerSnapshot).catch(error=>setScannerActionError(error instanceof Error?error.message:"Scanner stop request failed.")).finally(()=>setScannerActionBusy(false));}}>Stop scanner</button>
             </div>
             {scannerActionError ? <p className="account-page-status" role="alert">{scannerActionError}</p> : null}
-            <p className="disclaimer">Start requires saved scanner settings, selected instruments, phase durations and the dedicated live-trading account selection. Scanner output is not an order instruction. Live execution remains governed by separate server-side authorization and risk controls.</p>
+            <p className="disclaimer">Start requires saved scanner settings, selected instruments, phase durations and eligible account selection. Scanner Start runs discovery only; it does not activate Live. Broker orders require a separately authorized server-side Live session and final risk checks.</p>
           </section>
           <section className="account-page-card">
             <div className="coverage-heading"><div><h2>Validated opportunities</h2><p>Owner-scoped, fresh opportunities that passed validation, cost and risk gates.</p></div><span className="coverage-status">{validatedOpportunities.length} available</span></div>
