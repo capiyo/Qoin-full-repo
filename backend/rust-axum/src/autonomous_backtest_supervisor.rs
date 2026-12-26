@@ -170,7 +170,12 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
         let adapter=match registered.account_scoped_adapter(&owner,&account,&state.database).await {Ok(Some(scoped))=>scoped,Ok(None)=>registered,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("account adapter unavailable: {error}")}));continue;}};
         let symbols=match adapter.discover_instruments(&owner,&account).await {Ok(values)=>values,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("native discovery failed: {error}")}));continue;}};
         if symbols.is_empty(){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"provider returned no eligible historical instruments"}));continue;}
-        for symbol in symbols.into_iter().map(|value|value.trim().to_ascii_uppercase()).filter(|value|!value.is_empty()&&value.len()<=128&&!value.chars().any(char::is_control)) {
+        for raw_symbol in symbols {
+            let symbol=raw_symbol.trim().to_ascii_uppercase();
+            if symbol.is_empty()||symbol.len()>128||symbol.chars().any(char::is_control){
+                discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":raw_symbol,"reason":"provider returned an invalid or oversized instrument identity"}));
+                continue;
+            }
             let spec=match adapter.instrument_spec(&owner,&account,&symbol).await{Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":format!("provider contract validation failed: {error}")}));continue;}};
             if !spec.broker_id.eq_ignore_ascii_case(&provider)||!spec.broker_symbol.eq_ignore_ascii_case(&symbol){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":"provider contract identity did not match the discovered instrument"}));continue;}
             if let Err(error)=spec.validate(){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":symbol,"reason":format!("provider contract metadata is invalid: {error}")}));continue;}
