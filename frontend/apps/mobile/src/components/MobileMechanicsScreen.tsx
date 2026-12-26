@@ -11,7 +11,6 @@ import {
 import type { QoinVectorDecision, QoinMarketState, QoinReplayFrame } from "@qoin/core";
 import { getQoinHistoricalCandles, getQoinDecisionExecutionAttempts, getQoinAdaptiveTemporalHistory, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, type QoinDecisionExecutionAttempt, type QoinTemporalCalibration, type Candle } from "@qoin/core";
 import { CandleChart } from "./CandleChart";
-import { OrderTicket } from "./OrderTicket";
 
 type Tab = "Archive" | "Forex" | "Stocks" | "Derivatives";
 type Props = { decision: QoinVectorDecision | null; marketState?: QoinMarketState | null; streamStatus: string; marketProfile?: "forex" | "stocks" | "derivatives"; mode: Tab; demo?: boolean; symbol: string; onNavigateTab: (tab: Tab) => void; historicalReplay?: boolean; replayFrames?: QoinReplayFrame[]; onBack?: () => void; title?: string; initialChartOpen?: boolean; onSwitchMode?: (mode: "live" | "backtest") => void };
@@ -544,7 +543,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
       <VariableMeasurements frame={frame}/>
       {historicalReplay || demo ? <Text style={styles.measurementsFootnote}>{demo ? "Demo data · broker execution is disabled." : "Historical replay · broker execution is disabled."}</Text> : null}
     </ScrollView>
-    {!historicalReplay && !demo ? <OrderTicket symbol={symbol} /> : null}
+    {!historicalReplay && !demo ? <View accessibilityLabel="Live order placement disabled in mock and demo builds" style={styles.executionDisabledNotice}><Text style={styles.executionDisabledTitle}>LIVE EXECUTION DISABLED</Text><Text style={styles.executionDisabledCopy}>This mobile parity build is research-only. Broker order submission is disabled; no real orders are sent from Mechanics.</Text></View> : null}
     {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} marketProfile={isAdaptiveReplay?undefined:mechanicsProfile} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
     {chartOpen?<View style={styles.chartOverlay} accessibilityViewIsModal>
       <Pressable style={StyleSheet.absoluteFill} onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart"/>
@@ -586,6 +585,9 @@ const styles=StyleSheet.create({
   measurementRow:{minHeight:25,flexDirection:"row",alignItems:"center",gap:5},
   measurementName:{color:"#EAECEF",fontSize:9,fontWeight:"600",textTransform:"capitalize"},
   measurementValue:{flex:1,color:"#B7BDC6",fontSize:8,textAlign:"right",fontVariant:["tabular-nums"]},
+  executionDisabledNotice: { gap: 5, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: "#2B3139", backgroundColor: "#181A20" },
+  executionDisabledTitle: { color: "#F0B90B", fontSize: 9, fontWeight: "800", letterSpacing: 0.8 },
+  executionDisabledCopy: { color: "#848E9C", fontSize: 10, lineHeight: 15 },
   measurementsFootnote:{color:"#848E9C",fontSize:8,marginTop:7},
 
   decisionStrip:{position:"absolute",left:10,right:10,bottom:12,minHeight:54,flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",borderWidth:0,borderColor:"transparent",borderRadius:0,backgroundColor:"transparent"},
