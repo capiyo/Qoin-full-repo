@@ -226,6 +226,32 @@ async fn run_live_owner(
             _ = tokio::time::sleep(std::time::Duration::from_millis(LIVE_POLL_MS)) => {}
         }
     }
+    if let Ok(Some(current)) = controls.find_one(
+        doc! { "owner_uid": &owner_uid, "lease_owner": &worker_id },
+        None,
+    ).await {
+        let desired = current.get_str("desired_state").unwrap_or("stopped");
+        let current_status = current.get_str("status").unwrap_or_default();
+        let final_status = if current_status == "error" {
+            "error"
+        } else if desired == "paused" {
+            "paused"
+        } else if desired == "running" {
+            "recovering"
+        } else {
+            "stopped"
+        };
+        let _ = controls.update_one(
+            doc! { "owner_uid": &owner_uid, "lease_owner": &worker_id },
+            doc! { "$set": {
+                "status": final_status,
+                "lease_owner": mongodb::bson::Bson::Null,
+                "lease_expires_at_ms": 0_i64,
+                "updated_at_ms": chrono::Utc::now().timestamp_millis()
+            }},
+            None,
+        ).await;
+    }
 }
 
 #[cfg(test)]
