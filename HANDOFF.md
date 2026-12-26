@@ -334,3 +334,11 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 - This closes the gap where a previously active slot could remain in MongoDB between Scanner reconciliation cycles after the underlying engine edge had already changed. CLOSE remains exempt from the watchlist gate so exits are not blocked.
 - Existing unit coverage for latest edge identity/freshness is present; the new async database dispatch branch remains untested and requires a mocked MongoDB/Live integration test.
 - No build, test command, formatter, clippy or runtime was run. No merge, deploy, Live arming or real orders. All commits remain UNTESTED.
+
+## Watchlist transition audit fail-closed behavior — continuation (UNTESTED)
+
+- Branch head before this handoff update: `51189f88fb09681ff360980fd51f44f228f21d45`.
+- If a watchlist activation/addition cannot persist its transition audit and opportunity revocation, the affected entry is moved to `paused` with new entries disabled. It is not left Live-eligible because an audit write failed.
+- Queue promotion now rolls an activated slot back to `queued` if its transition audit cannot be persisted. Removal/demotion states remain non-entry-eligible even if audit persistence fails.
+- The next Scanner cycle may revalidate and retry after persistence recovers. This preserves the five-slot cap and fail-closed Live gate; the MongoDB failure interleavings remain untested.
+- No build, test command, formatter, clippy or runtime was run. No merge, deploy, Live arming or real broker orders. All commits remain UNTESTED.
