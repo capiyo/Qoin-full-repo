@@ -1696,6 +1696,24 @@ mod checkpoint_result_tests {
     }
 
     #[test]
+    fn compact_instrument_archive_retains_trade_list_and_recent_decisions() {
+        let fills = (0..501).map(|index| json!({"fill_id":index,"ts_ms":index})).collect::<Vec<_>>();
+        let decisions = (0..120).map(|index| json!({"decision_event_id":index})).collect::<Vec<_>>();
+        let input = json!({
+            "symbol":"EURUSD",
+            "run":{"run_id":"fixture-run"},
+            "decisions":decisions,
+            "execution":{"fills":fills,"fills_total":501,"trade_count":250}
+        });
+        let compact = super::compact_instrument_result(&input);
+        assert_eq!(compact["execution"]["fills"].as_array().unwrap().len(), 500);
+        assert_eq!(compact["decisions"].as_array().unwrap().len(), 100);
+        assert_eq!(compact["symbol"], "EURUSD");
+        assert_eq!(compact["run"]["run_id"], "fixture-run");
+        assert_eq!(compact["execution"]["trade_count"], 250);
+    }
+
+    #[test]
     fn compact_multi_symbol_results_retain_bounded_trade_lists_per_instrument() {
         let fills = (0..501).map(|index| json!({"fill_id":index})).collect::<Vec<_>>();
         let input = json!({
