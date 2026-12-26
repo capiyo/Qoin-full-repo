@@ -896,9 +896,11 @@ fn scanner_signed_gross_return_bps(direction: &str, entry: f64, exit: f64) -> Op
     if !entry.is_finite() || entry <= 0.0 || !exit.is_finite() || exit <= 0.0 {
         return None;
     }
+    // Both directions use entry notional as the denominator. Using
+    // entry/exit for shorts overstates gains and losses asymmetrically.
     let gross = match direction {
-        "BUY" => (exit / entry - 1.0) * 10_000.0,
-        "SELL" => (entry / exit - 1.0) * 10_000.0,
+        "BUY" => (exit - entry) / entry * 10_000.0,
+        "SELL" => (entry - exit) / entry * 10_000.0,
         _ => return None,
     };
     gross.is_finite().then_some(gross)
@@ -1119,9 +1121,9 @@ async fn refresh_scanner_edge_outcome_validation(
     let has_new_check=!last_sample_id.is_empty() && last_sample_id!=previous_last;
     let enough_trades=trade_count>=minimum_trades;
     let positive_expectancy=enough_trades && lower_bound.is_finite() && lower_bound>0.0;
-    let consecutive_passes=if has_new_check {
-        if positive_expectancy { previous_passes.saturating_add(1).min(10_000) } else { 0 }
-    } else { previous_passes };
+    let consecutive_passes=next_scanner_edge_consecutive_passes(
+        previous_passes,has_new_check,enough_trades,positive_expectancy,
+    );
     let status=if !enough_trades {"collecting"}
         else if !positive_expectancy {"not_qualified"}
         else if consecutive_passes<minimum_passes as i64 {"validating"}
@@ -1171,6 +1173,21 @@ fn edge_outcome_qualification_allows(
         && expectancy.is_some_and(|value| value.is_finite() && value > 0.0)
         && trades.is_some_and(|value| value >= minimum_simulated_trades)
         && passes.is_some_and(|value| value >= minimum_consecutive_passes)
+}
+
+fn next_scanner_edge_consecutive_passes(
+    previous_passes: i64,
+    has_new_check: bool,
+    enough_trades: bool,
+    positive_expectancy: bool,
+) -> i64 {
+    if !has_new_check {
+        previous_passes.max(0)
+    } else if enough_trades && positive_expectancy {
+        previous_passes.max(0).saturating_add(1).min(10_000)
+    } else {
+        0
+    }
 }
 
 fn bounded_scanner_edge_outcome_policy(minimum_trades: u64, minimum_passes: u64) -> (u64,u64) {
@@ -3636,6 +3653,20 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
+    fn scanner_edge_qualification_counts_only_new_checks_and_resets_on_failure() {
+        // Replaying the same latest sample must not manufacture another pass.
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,true),2);
+        // The 30-trade baseline must be reached before a check can pass.
+        assert_eq!(next_scanner_edge_consecutive_passes(0,true,false,true),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(0,true,true,true),1);
+        assert_eq!(next_scanner_edge_consecutive_passes(1,true,true,true),2);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,true),3);
+        // A newly matured losing/negative-expectancy check breaks the streak.
+        assert_eq!(next_scanner_edge_consecutive_passes(3,true,true,false),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(3,true,false,false),0);
+    }
+
+    #[test]
     fn scanner_edge_policy_configuration_cannot_lower_product_minimums() {
         assert_eq!(bounded_scanner_edge_outcome_policy(1,1),(30,3));
         assert_eq!(bounded_scanner_edge_outcome_policy(29,2),(30,3));
@@ -3657,6 +3688,7 @@ mod scanner_live_dispatch_gate_tests {
     fn scanner_edge_outcome_returns_are_directional_and_costs_are_deducted() {
         assert_eq!(scanner_signed_gross_return_bps("BUY",100.0,101.0),Some(100.0));
         assert_eq!(scanner_signed_gross_return_bps("SELL",100.0,99.0),Some(100.0));
+        assert_eq!(scanner_signed_gross_return_bps("SELL",100.0,101.0),Some(-100.0));
         assert_eq!(scanner_signed_gross_return_bps("BUY",100.0,99.0),Some(-100.0));
         let net= scanner_signed_gross_return_bps("BUY",100.0,101.0).unwrap()
             - 1.5 - 2.0 - 0.5;
