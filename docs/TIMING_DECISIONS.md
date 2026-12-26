@@ -802,3 +802,7 @@ This is a source-level implementation record only. No local build, tests, format
 
 
 The owner-scoped Archive promotion path now creates an idempotent `archive_event_outbox` record and emits a privacy-safe `archive.opportunity.updated` stream invalidation after durable opportunity persistence. Web and React Native clients refetch their authenticated owner-scoped opportunity list immediately on receipt. This removes the 15-second polling interval as the only update mechanism, while retaining periodic refresh for recovery. The durable instrument outbox remains a separate engine-to-child transport and is not yet the active source for the current scanner signal-snapshot path.
+
+Scanner and Live account scopes are now persisted independently: scanner discovery uses the explicit read-only `market_data` purpose and its own broker/account keys; Live activation populates separate trading broker/account keys. The worker can scan without a Live account selection, while account-specific risk/cost approval and dispatch remain fail-closed without eligible trading accounts.
+
+The instrument pipeline now also defines deterministic execution identity, position-bound instruction validation/persistence, broker-submission and broker-confirmation states, and causally available timing outcome records. These primitives do not yet replace the current Live execution/position-management service; no claim is made that adaptive timing currently submits or closes broker positions.
