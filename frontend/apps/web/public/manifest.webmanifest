@@ -1,7 +1,7 @@
 {
   "name": "Qoin",
   "short_name": "Qoin",
-  "description": "Qoin quantitative intelligence and trading workspace",
+  "description": "Qoin brings market research, analysis, backtesting and broker-connected trading for forex, crypto and stock markets into one workspace.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b0e11",
