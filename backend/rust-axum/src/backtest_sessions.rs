@@ -1470,6 +1470,50 @@ mod checkpoint_result_tests {
     }
 
     #[test]
+    fn multi_symbol_learning_comparisons_keep_each_instrument_history_separate() {
+        let snapshot = |fingerprint: &str| json!({
+            "schema_fingerprint":fingerprint,
+            "variable_keys":["flow"],
+            "observations":4,
+            "pair_counts":[4],
+            "learned_relationship_weights":[[0.2]],
+            "latest_attention_weights":[[0.3]],
+            "edge_lifecycle":null
+        });
+        let checkpoints = vec![json!({
+            "status":"evaluated",
+            "instrument_snapshots":[
+                {"symbol":"EURUSD","snapshot":snapshot("fx-schema")},
+                {"symbol":"BTCUSDT","snapshot":snapshot("crypto-schema")}
+            ]
+        })];
+        let current = vec![
+            json!({"symbol":"EURUSD","snapshot":snapshot("fx-schema")}),
+            json!({"symbol":"BTCUSDT","snapshot":snapshot("crypto-schema")})
+        ];
+        let comparisons = super::compare_instrument_phase_weight_snapshots(&checkpoints, &current);
+        assert_eq!(comparisons["EURUSD"]["phase_count"], 2);
+        assert_eq!(comparisons["BTCUSDT"]["phase_count"], 2);
+        assert_eq!(comparisons["EURUSD"]["comparisons"][0]["same_schema"], true);
+        assert_eq!(comparisons["BTCUSDT"]["comparisons"][0]["same_schema"], true);
+        assert_eq!(comparisons.as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn compact_multi_symbol_results_retain_bounded_trade_lists_per_instrument() {
+        let fills = (0..501).map(|index| json!({"fill_id":index})).collect::<Vec<_>>();
+        let input = json!({
+            "instrument_results":[
+                {"symbol":"EURUSD","result":{"execution":{"fills":fills}}},
+                {"symbol":"BTCUSDT","result":{"execution":{"fills":fills}}}
+            ]
+        });
+        let compact = super::compact_result(&input);
+        assert_eq!(compact["instrument_results"][0]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
+        assert_eq!(compact["instrument_results"][1]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
+    }
+
+    #[test]
     fn legacy_single_symbol_requests_remain_compatible() {
         let mut request = json!({"instrument":"eurusd"});
         assert_eq!(normalize_backtest_symbols(&mut request).unwrap(), vec!["EURUSD"]);
