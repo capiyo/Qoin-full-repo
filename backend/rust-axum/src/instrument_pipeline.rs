@@ -10,6 +10,7 @@ use mongodb::{
     Database,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 pub const ENGINE_EVENT_COLLECTION: &str = "instrument_engine_outbox";
 pub const ARCHIVE_COLLECTION: &str = "archive_opportunities";
@@ -338,6 +339,23 @@ pub async fn persist_archive_opportunity(db: &Database, opportunity: &ArchiveOpp
 }
 
 
+/// Stable execution identity prevents duplicate intents across retries, event
+/// replay and process restarts. Every dimension is length-delimited before hashing.
+pub fn deterministic_execution_identity(owner_uid:&str,account_id:&str,instrument_id:&str,
+    opportunity_id:&str,strategy_version:&str,intent:&str)->Result<String,&'static str>
+{
+    let parts=[owner_uid,account_id,instrument_id,opportunity_id,strategy_version,intent];
+    if parts.iter().any(|part|part.trim().is_empty()||part.len()>512) {
+        return Err("execution identity dimensions are incomplete or oversized");
+    }
+    let mut hasher=Sha256::new();
+    for part in parts {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part.as_bytes());
+    }
+    Ok(format!("qoin-exec-{}",hex::encode(hasher.finalize())))
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LiveInstructionKind {
@@ -549,6 +567,18 @@ mod tests {
         assert_eq!(retry_delay_ms(1),2_000);
         assert_eq!(retry_delay_ms(2),4_000);
         assert_eq!(retry_delay_ms(8),60_000);
+    }
+
+    #[test]
+    fn execution_identity_is_deterministic_and_owner_account_scoped() {
+        let first=deterministic_execution_identity("owner-a","account-1","venue:BTCUSDT","op-1","model-v1","entry").unwrap();
+        let replay=deterministic_execution_identity("owner-a","account-1","venue:BTCUSDT","op-1","model-v1","entry").unwrap();
+        let other_owner=deterministic_execution_identity("owner-b","account-1","venue:BTCUSDT","op-1","model-v1","entry").unwrap();
+        let other_account=deterministic_execution_identity("owner-a","account-2","venue:BTCUSDT","op-1","model-v1","entry").unwrap();
+        assert_eq!(first,replay);
+        assert_ne!(first,other_owner);
+        assert_ne!(first,other_account);
+        assert!(deterministic_execution_identity("","account-1","i","o","m","entry").is_err());
     }
 
     #[test]
