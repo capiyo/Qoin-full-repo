@@ -1245,7 +1245,7 @@ async fn refresh_scanner_edge_outcome_validation(
     let mut last_sample_id=String::new();
     let mut all_costs_included=true;
     while let Some(sample)=completed.try_next().await.map_err(|error|format!("completed edge outcome cursor failed: {error}"))? {
-        let Some(value)=bson_number(&sample,"net_return_after_costs_bps") else { all_costs_verified=false; continue; };
+        let Some(value)=bson_number(&sample,"net_return_after_costs_bps") else { all_costs_included=false; continue; };
         if !value.is_finite() { all_costs_included=false; continue; }
         if last_sample_id.is_empty() {
             last_sample_id=sample.get_str("_id").unwrap_or_default().to_owned();
@@ -1285,7 +1285,7 @@ async fn refresh_scanner_edge_outcome_validation(
             "status":status,"out_of_sample":true,"costs_included":all_costs_included,
             "simulated_trade_count":trade_count as i64,
             "mean_net_return_after_costs_bps":mean_net,
-            "net_expectancy_after_costs_bps":if lower_bound.is_finite(){lower_bound}else{mongodb::bson::Bson::Null},
+            "net_expectancy_after_costs_bps":if lower_bound.is_finite(){mongodb::bson::Bson::Double(lower_bound)}else{mongodb::bson::Bson::Null},
             "consecutive_passing_checks":consecutive_passes,
             "last_check_sample_id":last_sample_id,
             "last_check_completed_sample_count":completed_sample_count as i64,
@@ -1401,10 +1401,10 @@ fn scanner_validation_matches_edge(
 ) -> bool {
     let trades=validation.get_i64("simulated_trade_count")
         .or_else(|_|validation.get_i32("simulated_trade_count").map(i64::from))
-        .and_then(|value|u64::try_from(value).ok());
+        .ok().and_then(|value|u64::try_from(value).ok());
     let passes=validation.get_i64("consecutive_passing_checks")
         .or_else(|_|validation.get_i32("consecutive_passing_checks").map(i64::from))
-        .and_then(|value|u64::try_from(value).ok());
+        .ok().and_then(|value|u64::try_from(value).ok());
     validation.get_str("owner_uid").ok()==Some(owner_uid)
         && validation.get_str("provider").ok()==Some(provider)
         && validation.get_str("instrument_id").ok()==Some(instrument_id)
@@ -3094,7 +3094,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     let Some((edge_id,generation,_))=scanner_edge_identity(&candidate) else { continue; };
                     let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
                     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
-                    let mut has_active_watchlist_slot=false;
+                    let mut active_slot: Option<(String, Document, i64)> = None;
                     for provider in &selected_broker_ids {
                         let learning_window_minutes=match load_scanner_learning_window(
                             &state,&owner_uid,provider,&candidate,generation,chrono::Utc::now().timestamp_millis(),
@@ -3171,12 +3171,14 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             }
                         };
                         if watchlist_status=="active" {
-                            has_active_watchlist_slot=true;
+                            if active_slot.is_none() {
+                                active_slot=Some((provider.to_string(),validation.clone(),learning_window_minutes));
+                            }
                         }
                     }
-                    if !has_active_watchlist_slot {
+                    let Some((broker_id,validation,learning_window_minutes))=active_slot else {
                         continue;
-                    }
+                    };
 
                     // Re-check signal/evidence freshness after the provider calls;
                     // a large account scan may outlive the timestamp captured at
@@ -3353,6 +3355,10 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             continue;
                         }
                     };
+                    // Never attach another provider's cost evidence to this slot.
+                    if owner_evidence.get_str("broker_id").is_ok_and(|id| !id.eq_ignore_ascii_case(&broker_id)) {
+                        continue;
+                    }
                     for key in [
                         "market_inputs_verified",
                         "expected_edge_verified",

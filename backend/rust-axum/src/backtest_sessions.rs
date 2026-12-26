@@ -288,11 +288,6 @@ pub(crate) async fn start(
     let minimum_period_ms = maximum_learning_window_minutes.saturating_mul(60_000)
         .saturating_add(5 * 60_000);
     let minimum_history_ms = minimum_period_ms.saturating_mul(checkpoint_count);
-    if to_ms.saturating_sub(from_ms) < minimum_history_ms {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error": format!("The historical range must contain at least three independent periods, each with up to {maximum_learning_window_minutes} minutes of causal warm-up plus one five-minute decision window.")
-        })));
-    }
     let checkpoint_interval_ms = phase_durations_ms[0];
     let provider = input.provider.trim().to_ascii_lowercase();
     if !historical_provider_supported(&provider) {
@@ -354,6 +349,11 @@ pub(crate) async fn start(
     };
     if from_ms <= 0 || to_ms <= from_ms || to_ms.saturating_sub(from_ms) < 60_000 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid historical range of at least one minute is required"})));
+    }
+    if to_ms.saturating_sub(from_ms) < minimum_history_ms {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
+            "error": format!("The historical range must contain at least three independent periods, each with up to {maximum_learning_window_minutes} minutes of causal warm-up plus one five-minute decision window.")
+        })));
     }
     // The selected universe is explicit and bounded. Each instrument is replayed
     // serially against its own causal state; no provider request can broaden to all markets.
@@ -1733,7 +1733,8 @@ async fn run_session(
             "checkpoint_index":checkpoint,
             "symbol_cursor":0_i64,
             "symbol_snapshot_keys":mongodb::bson::Bson::Array(
-                instrument_snapshots.iter().filter_map(|entry| {
+                checkpoints.last().and_then(|item| item.get("instrument_snapshots"))
+                    .and_then(serde_json::Value::as_array).into_iter().flatten().filter_map(|entry| {
                     let symbol = entry.get("symbol").and_then(serde_json::Value::as_str)?;
                     Some(mongodb::bson::Bson::String(format!("{session_id}:{checkpoint}:{symbol}")))
                 }).collect()
@@ -1803,7 +1804,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let from_ms=document.get_i64("from_ms").unwrap_or_default();
         let to_ms=document.get_i64("to_ms").unwrap_or_default();
         let completed=document.get_i64("checkpoint_index").unwrap_or_default();
-        let duration_ms=document.get_i64("duration_ms").unwrap_or_else(|| default_session_duration_minutes(crate::learning_window::configured_bounds().1)*60*1_000);
+        let duration_ms=document.get_i64("duration_ms").unwrap_or_else(|_| default_session_duration_minutes(crate::learning_window::configured_bounds().1)*60*1_000);
         let checkpoint_count=document.get_i64("checkpoint_count").unwrap_or(CHECKPOINTS);
         let phase_durations_ms=document.get_array("phase_durations_ms").ok()
             .map(|values| values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>())
