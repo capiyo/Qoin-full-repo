@@ -3626,10 +3626,12 @@ mod scanner_lease_fencing_tests {
 
     #[test]
     fn scanner_learning_window_is_selected_per_instrument_evidence() {
-        assert_eq!(super::scanner_learning_window_minutes(150, 0.97), 15);
-        assert_eq!(super::scanner_learning_window_minutes(80, 0.92), 30);
-        assert_eq!(super::scanner_learning_window_minutes(30, 0.85), 60);
-        assert_eq!(super::scanner_learning_window_minutes(150, f64::NAN), 60);
+        let sparse = crate::learning_window::select_minutes(30, 0.85, 5, 15);
+        let medium = crate::learning_window::select_minutes(80, 0.92, 5, 15);
+        let strong = crate::learning_window::select_minutes(150, 0.97, 5, 15);
+        assert!(sparse > medium && medium > strong);
+        assert_eq!(crate::learning_window::select_minutes(0, 0.0, 5, 15), 15);
+        assert_eq!(crate::learning_window::select_minutes(150, f64::NAN, 5, 15), 15);
     }
 
     #[test]
