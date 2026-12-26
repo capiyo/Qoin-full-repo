@@ -85,23 +85,6 @@ type Instrument = {
 };
 
 
-const DEMO_ARCHIVE_INSTRUMENTS: Instrument[] = [
-  ["EURUSD", "Euro / US Dollar", "FX", "Forex"],
-  ["GBPUSD", "British Pound / US Dollar", "FX", "Forex"],
-  ["USDJPY", "US Dollar / Japanese Yen", "FX", "Forex"],
-  ["AUDUSD", "Australian Dollar / US Dollar", "FX", "Forex"],
-  ["AAPL", "Apple", "Equities", "Stocks"],
-  ["MSFT", "Microsoft", "Equities", "Stocks"],
-  ["NVDA", "NVIDIA", "Equities", "Stocks"],
-  ["SPX500", "S&P 500 Index", "Indices", "Index"],
-  ["XAUUSD", "Gold / US Dollar", "Commodities", "Commodity"],
-  ["WTI", "West Texas Intermediate", "Commodities", "Commodity"],
-].map(([symbol, name, market, description], index) => ({
-  symbol, name, market: market as QoinInstrument["asset_class"], engineSymbol: symbol,
-  description: `Frontend sample · ${description} instrument · no live data or validated signal.`,
-  venue: "demo", engineVenue: "demo", provider: "demo", providerStatus: "Frontend sample",
-  archived: true, color: ["#F0B90B", "#F8D12F", "#B7BDC6"][index % 3], demo: true,
-}));
 
 type Tab = "Archive" | "Explore";
 type InstrumentMode = "live" | "backtest";
