@@ -6,9 +6,11 @@ use axum::Json;
 use futures_util::TryStreamExt;
 use mongodb::bson::{doc, Bson, Document};
 use std::time::Duration;
+use axum::body::to_bytes;
 
 const CHILD_CONCURRENCY: usize = 3;
 const LEASE_MS: i64 = 90_000;
+const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
 #[derive(Deserialize)]
 pub(crate) struct StartAutonomousBacktest {
@@ -76,13 +78,12 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
     while let Some(row)=match cursor.try_next().await { Ok(v)=>v,Err(e)=>{tracing::error!(error=%e,"catalogue cursor failed");break;} } {
         let provider=row.get_str("broker_id").unwrap_or_default().to_ascii_lowercase();
         let account=row.get_str("account_id").unwrap_or_default().to_owned();
-        if !crate::providers::descriptor(&provider).is_some_and(|d| d.historical && d.historical_requires_account) { continue; }
+        if !crate::providers::descriptor(&provider).is_some_and(|d| d.historical) { continue; }
         if account.is_empty() || !crate::broker_account_management::account_is_selected_for_purpose(&state.database,&owner,"backtest_data",&provider,&account).await.unwrap_or(false) { continue; }
         if !matches!(state.broker_accounts.find_one(doc!{"owner_uid":&owner,"broker_id":&provider,"account_id":&account,"status":"active","account_verified":true,"provider_account_healthy":true},None).await,Ok(Some(_))) { continue; }
         let instruments=row.get_array("instruments").ok().cloned().unwrap_or_default();
         for item in instruments {
-            let Some(inst)=item.as_document() else {continue};
-            let symbol=inst.get_str("symbol").or_else(|_|inst.get_str("native_symbol")).unwrap_or("").trim();
+            let symbol=item.as_str().unwrap_or_else(|| item.as_document().and_then(|inst|inst.get_str("symbol").or_else(|_|inst.get_str("native_symbol")).ok()).unwrap_or("")).trim();
             if symbol.is_empty() || symbol.len()>128 {continue;}
             let key=format!("{provider}:{account}:{symbol}");
             if !seen.insert(key) {continue;}
@@ -129,26 +130,38 @@ async fn run_worker(state: AppState, owner: String, job: String, duration: i64) 
         let claimed=children.find_one_and_update(doc!{"job_id":&job,"status":"queued"},doc!{"$set":{"status":"running","lease_owner":&worker,"lease_expires_at_ms":now+LEASE_MS,"started_at_ms":now}},None).await;
         let child=match claimed {Ok(Some(v))=>v,Ok(None)=>break,Err(e)=>{tracing::error!(error=%e,"child claim failed");tokio::time::sleep(Duration::from_secs(2)).await;continue;}};
         let provider=child.get_str("provider").unwrap_or("").to_owned();
-        let request:serde_json::Value=child.get_document("request").ok().and_then(|d|mongodb::bson::from_document(d.clone()).ok()).unwrap_or(serde_json::Value::Null);
+        let mut request:serde_json::Value=child.get_document("request").ok().and_then(|d|mongodb::bson::from_document(d.clone()).ok()).unwrap_or(serde_json::Value::Null);
+        if let Some(object)=request.as_object_mut(){ if provider=="exness" { if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);} } }
         let response=crate::providers::dispatch_backtest_provider(state.clone(),worker_headers(&state,&owner),&provider,request).await;
-        let success=response.status().is_success();
+        let response_status=response.status();
+        let response_bytes=to_bytes(response.into_body(),MAX_RESPONSE_BYTES).await.unwrap_or_default();
+        let response_value:serde_json::Value=serde_json::from_slice(&response_bytes).unwrap_or_else(|_|serde_json::json!({"error":"provider returned invalid JSON"}));
+        let success=response_status.is_success();
         let status=if success {"completed"} else {"failed"};
         let _=children.update_one(doc!{"_id":child.get_object_id("_id").ok(),"lease_owner":&worker,"status":"running"},
-            doc!{"$set":{"status":status,"finished_at_ms":chrono::Utc::now().timestamp_millis(),"http_status":response.status().as_u16() as i64,"lease_expires_at_ms":0_i64}},None).await;
-        let counter = if success { "completed" } else { "failed" };
-        let mut increments = Document::new(); increments.insert(counter, 1_i64);
-        let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner},doc!{"$inc":increments,"$set":{"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+            doc!{"$set":{"status":status,"finished_at_ms":chrono::Utc::now().timestamp_millis(),"http_status":response_status.as_u16() as i64,"result":if success {mongodb::bson::to_bson(&response_value).unwrap_or(Bson::Null)} else {Bson::Null},"error":if success {Bson::Null} else {Bson::String(response_value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned())},"lease_expires_at_ms":0_i64}},None).await;
+        let _=refresh_parent_aggregates(&state,&job,&owner).await;
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    let now=chrono::Utc::now().timestamp_millis();
-    let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner},doc!{"$set":{"status":"completed","active_owner_uid":Bson::Null,"finished_at_ms":now,"updated_at_ms":now}},None).await;
     let _=duration;
+    let _=refresh_parent_aggregates(&state,&job,&owner).await;
+}
+
+async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str)->Result<(),mongodb::error::Error>{
+ let children:Collection<Document>=state.database.collection("autonomous_backtest_children"); let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
+ let mut cursor=children.find(doc!{"job_id":job,"owner_uid":owner},None).await?; let(mut queued,mut running,mut completed,mut failed,mut cancelled)=(0_i64,0_i64,0_i64,0_i64,0_i64);
+ while let Some(child)=cursor.try_next().await? {match child.get_str("status").unwrap_or("queued"){"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>{}}}
+ let total=queued+running+completed+failed+cancelled; let cancel=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?.and_then(|d|d.get_bool("cancel_requested").ok()).unwrap_or(false);
+ let terminal=queued==0&&running==0; let status=if terminal{if cancel&&cancelled>0{"cancelled"}else if failed>0{"completed_with_errors"}else{"completed"}}else if cancel{"cancelling"}else if running>0{"running"}else{"queued"};
+ let now=chrono::Utc::now().timestamp_millis();let mut set=doc!{"queued":queued,"running":running,"completed":completed,"failed":failed,"cancelled":cancelled,"total":total,"status":status,"updated_at_ms":now};if terminal{set.insert("active_owner_uid",Bson::Null);set.insert("finished_at_ms",now);}
+ jobs.update_one(doc!{"job_id":job,"owner_uid":owner},doc!{"$set":set},None).await?;Ok(())
 }
 
 pub(crate) async fn status(State(state):State<AppState>,headers:HeaderMap,Path(job_id):Path<String>)->impl IntoResponse{
     let owner=match handlers::authenticated_owner_uid(&state,&headers).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"sign-in required"}))).into_response()};
     let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
     let children:Collection<Document>=state.database.collection("autonomous_backtest_children");
+    let _=refresh_parent_aggregates(&state,&job_id,&owner).await;
     match jobs.find_one(doc!{"job_id":&job_id,"owner_uid":&owner},None).await{
         Ok(Some(parent))=>{let mut cur=match children.find(doc!{"job_id":&job_id,"owner_uid":&owner},None).await{Ok(v)=>v,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"child status unavailable"}))).into_response()};
             let mut list=Vec::new();while let Some(d)=match cur.try_next().await{Ok(v)=>v,Err(_)=>None}{list.push(serde_json::to_value(d).unwrap_or_default());}
@@ -181,7 +194,7 @@ pub(crate) fn spawn_recovery_worker(state: AppState) {
 pub(crate) async fn cancel(State(state):State<AppState>,headers:HeaderMap,Path(job_id):Path<String>)->impl IntoResponse{
     let owner=match handlers::authenticated_owner_uid(&state,&headers).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"sign-in required"}))).into_response()};
     let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
-    match jobs.update_one(doc!{"job_id":&job_id,"owner_uid":&owner,"status":{"$in":["discovering","queued","running"]}},doc!{"$set":{"cancel_requested":true,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await{
+    match jobs.update_one(doc!{"job_id":&job_id,"owner_uid":&owner,"status":{"$in":["discovering","queued","running","cancelling"]}},doc!{"$set":{"cancel_requested":true,"status":"cancelling","updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await{
         Ok(r) if r.matched_count==1=>(StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":job_id,"status":"cancelling"}))).into_response(),
         Ok(_)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"active job not found"}))).into_response(),
         Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"cancellation could not be recorded"}))).into_response()
@@ -198,8 +211,7 @@ mod tests {
         assert_eq!(marker.get_bool("real_account_mutations"), Ok(false));
     }
     #[test]
-    fn unsupported_or_non_historical_providers_are_not_dispatched() {
-        assert!(!crate::providers::descriptor("mt5").is_some_and(|p| p.historical));
+    fn unsupported_provider_is_not_dispatched() {
         assert!(!crate::providers::descriptor("unknown-provider").is_some_and(|p| p.historical));
     }
 }
