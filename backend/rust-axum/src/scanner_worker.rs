@@ -636,6 +636,20 @@ async fn write_scanner_watchlist_event(
         }},
         Some(UpdateOptions::builder().upsert(true).build())
     ).await.map_err(|error|format!("Scanner watchlist transition event persistence failed: {error}"))?;
+    let opportunities=state.database.collection::<Document>("instrument_opportunities");
+    let mut set_fields=doc!{
+        "scanner_watchlist_state":to_status,
+        "scanner_watchlist_active":to_status=="active",
+        "scanner_watchlist_updated_at_ms":now_ms
+    };
+    if to_status!="active" { set_fields.insert("execution_authorized",false); }
+    opportunities.update_many(doc!{
+        "owner_uid":owner_uid,"instrument_id":instrument_id,
+        "strategy_version":"adaptive-mechanics-v1",
+        "adaptive_mechanics.edge_lifecycle.edge_id":edge_id,
+        "adaptive_mechanics.edge_lifecycle.generation":generation
+    },doc!{"$set":set_fields},None).await
+        .map_err(|error|format!("Scanner opportunity watchlist gate update failed: {error}"))?;
     Ok(())
 }
 
@@ -661,6 +675,27 @@ async fn upsert_scanner_watchlist_entry(
     let same_edge=previous.as_ref().is_some_and(|doc|
         doc.get_str("edge_id").ok()==Some(edge_id.as_str())
             && doc.get_i64("generation").ok()==Some(generation));
+    if !same_edge {
+        if let Some(old)=previous.as_ref() {
+            if let (Some(old_edge),Some(old_generation))=(
+                old.get_str("edge_id").ok(),
+                old.get_i64("generation").ok(),
+            ) {
+                let opportunities=state.database.collection::<Document>("instrument_opportunities");
+                opportunities.update_many(doc!{
+                    "owner_uid":owner_uid,"instrument_id":instrument_id,
+                    "strategy_version":"adaptive-mechanics-v1",
+                    "adaptive_mechanics.edge_lifecycle.edge_id":old_edge,
+                    "adaptive_mechanics.edge_lifecycle.generation":old_generation
+                },doc!{"$set":{
+                    "scanner_watchlist_state":"replaced",
+                    "scanner_watchlist_active":false,
+                    "execution_authorized":false,
+                    "scanner_watchlist_updated_at_ms":now_ms
+                }},None).await.map_err(|error|format!("replaced Scanner opportunity revocation failed: {error}"))?;
+            }
+        }
+    }
     let active_count=watchlist.count_documents(doc!{"owner_uid":owner_uid,"status":"active"},None).await
         .map_err(|error|format!("Scanner active watchlist count failed: {error}"))? as i64;
     let active_without_this=active_count.saturating_sub(
