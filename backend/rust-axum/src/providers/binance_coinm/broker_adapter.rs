@@ -52,17 +52,18 @@ impl BinanceCoinMBrokerAdapter {
 }
 
 struct BinanceCoinMAccountAdapter {
+    owner_uid: String,
     account_id: String,
     account_currency: String,
     http: Client,
 }
 
 impl BinanceCoinMAccountAdapter {
-    fn new(account_id: String, account_currency: String) -> Result<Self, ContractError> {
+    fn new(owner_uid: String, account_id: String, account_currency: String) -> Result<Self, ContractError> {
         let http = Client::builder().timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none()).build()
             .map_err(|_| ContractError::Broker("Binance COIN-M market-data client initialization failed".into()))?;
-        Ok(Self { account_id, account_currency, http })
+        Ok(Self { owner_uid, account_id, account_currency, http })
     }
 
     async fn get_json(&self, url: &str) -> Result<serde_json::Value, ContractError> {
@@ -75,8 +76,8 @@ impl BinanceCoinMAccountAdapter {
         serde_json::from_slice(&bytes).map_err(|_| ContractError::Broker("Binance COIN-M returned invalid JSON".into()))
     }
 
-    fn require_account(&self, account_id: &str) -> Result<(), ContractError> {
-        if account_id != self.account_id {
+    fn require_account(&self, owner_uid: &str, account_id: &str) -> Result<(), ContractError> {
+        if owner_uid != self.owner_uid || account_id != self.account_id {
             return Err(ContractError::InvalidAccount("COIN-M account adapter cannot be reused for another account".into()));
         }
         Ok(())
@@ -112,7 +113,7 @@ impl BrokerAdapter for BinanceCoinMBrokerAdapter {
         &self, owner_uid: &str, account_id: &str, database: &Database,
     ) -> Result<Option<Arc<dyn BrokerAdapter>>, ContractError> {
         let currency=Self::linked_account_currency(owner_uid,account_id,database).await?;
-        let scoped=BinanceCoinMAccountAdapter::new(account_id.to_owned(),currency)?;
+        let scoped=BinanceCoinMAccountAdapter::new(owner_uid.to_owned(),account_id.to_owned(),currency)?;
         Ok(Some(Arc::new(scoped)))
     }
 
@@ -146,24 +147,24 @@ impl BrokerAdapter for BinanceCoinMBrokerAdapter {
 impl BrokerAdapter for BinanceCoinMAccountAdapter {
     fn broker_id(&self) -> &'static str { "binance_coinm" }
 
-    async fn authorize_account(&self,_owner_uid:&str,account_id:&str,_environment:&BrokerEnvironment,_database:&Database)->Result<(),ContractError>{
-        self.require_account(account_id)?;
+    async fn authorize_account(&self,owner_uid:&str,account_id:&str,_environment:&BrokerEnvironment,_database:&Database)->Result<(),ContractError>{
+        self.require_account(owner_uid,account_id)?;
         Err(ContractError::Unsupported("Binance COIN-M account adapter is research-only; live trading authorization is not implemented".into()))
     }
 
     async fn authorize_market_data_account(&self,owner_uid:&str,account_id:&str,_environment:&BrokerEnvironment,_database:&Database)->Result<(),ContractError>{
         if owner_uid.trim().is_empty(){return Err(ContractError::InvalidAccount("verified owner identity is required".into()));}
-        self.require_account(account_id)
+        self.require_account(owner_uid,account_id)
     }
 
-    async fn discover_instruments(&self,_owner_uid:&str,account_id:&str)->Result<Vec<String>,ContractError>{
-        self.require_account(account_id)?;
+    async fn discover_instruments(&self,owner_uid:&str,account_id:&str)->Result<Vec<String>,ContractError>{
+        self.require_account(owner_uid,account_id)?;
         let payload=self.get_json(EXCHANGE_INFO_URL).await?;
         eligible_coinm_symbols(&payload,&self.account_currency)
     }
 
-    async fn instrument_spec(&self,_owner_uid:&str,account_id:&str,instrument_id:&str)->Result<InstrumentSpec,ContractError>{
-        self.require_account(account_id)?;
+    async fn instrument_spec(&self,owner_uid:&str,account_id:&str,instrument_id:&str)->Result<InstrumentSpec,ContractError>{
+        self.require_account(owner_uid,account_id)?;
         let symbol=instrument_id.trim().to_ascii_uppercase();
         if symbol.is_empty()||symbol.len()>64||!symbol.bytes().all(|byte|byte.is_ascii_alphanumeric()||byte==b'_'){
             return Err(ContractError::InvalidInstrument("Binance COIN-M perpetual symbol is invalid".into()));
