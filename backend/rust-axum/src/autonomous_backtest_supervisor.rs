@@ -272,6 +272,16 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
     (StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":id,"status":"queued","total":total,"live_orders_submitted":false}))).into_response()
 }
 
+async fn claim_next_child(
+    children:&Collection<Document>,job:&str,owner:&str,worker:&str,blocked_providers:&[String],now:i64,
+)->Result<Option<Document>,mongodb::error::Error>{
+    children.find_one_and_update(
+        doc!{"job_id":job,"owner_uid":owner,"provider":{"$nin":blocked_providers.to_vec()},"$or":[{"status":"queued","$or":[{"next_attempt_at_ms":{"$lte":now}},{"next_attempt_at_ms":{"$exists":false}}]},{"status":"running","lease_expires_at_ms":{"$lte":now}}]},
+        doc!{"$set":{"status":"running","lease_owner":worker,"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now,"started_at_ms":now,"updated_at_ms":now},"$inc":{"attempt":1_i64,"fencing_token":1_i64}},
+        None,
+    ).await
+}
+
 async fn run_worker(state: AppState, owner: String, job: String, _duration: i64) {
     let children: Collection<Document>=state.database.collection("autonomous_backtest_children");
     let jobs: Collection<Document>=state.database.collection("autonomous_backtest_jobs");
@@ -293,7 +303,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
         while !cancel && active.len()<concurrency {
             let claim_now=chrono::Utc::now().timestamp_millis();
             let blocked_providers=active_providers.keys().cloned().collect::<Vec<_>>();
-            let claimed=children.find_one_and_update(doc!{"job_id":&job,"owner_uid":&owner,"provider":{"$nin":blocked_providers},"$or":[{"status":"queued","$or":[{"next_attempt_at_ms":{"$lte":claim_now}},{"next_attempt_at_ms":{"$exists":false}}]},{"status":"running","lease_expires_at_ms":{"$lte":claim_now}}]},doc!{"$set":{"status":"running","lease_owner":&worker,"lease_expires_at_ms":claim_now+LEASE_MS,"heartbeat_at_ms":claim_now,"started_at_ms":claim_now,"updated_at_ms":claim_now},"$inc":{"attempt":1_i64,"fencing_token":1_i64}},None).await;
+            let claimed=claim_next_child(&children,&job,&owner,&worker,&blocked_providers,claim_now).await;
             let child=match claimed{Ok(Some(value))=>value,Ok(None)=>break,Err(error)=>{tracing::error!(error=%error,job_id=%job,"autonomous child claim failed");break;}};
             let token=child.get_i64("fencing_token").unwrap_or(0).saturating_add(1);
             let child_id=child.get_object_id("_id").ok();
@@ -522,6 +532,40 @@ mod tests {
     #[test]
     fn unsupported_provider_is_not_dispatched() {
         assert!(!crate::providers::descriptor("unknown-provider").is_some_and(|p| p.historical));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires QOIN_TEST_MONGODB_URI"]
+    async fn autonomous_child_claim_is_atomic_and_fenced_across_workers(){
+        let uri=std::env::var("QOIN_TEST_MONGODB_URI").expect("QOIN_TEST_MONGODB_URI must point to disposable MongoDB");
+        let client=mongodb::Client::with_uri_str(&uri).await.unwrap();
+        let database=client.database(&format!("qoin_autonomous_claim_test_{}",mongodb::bson::oid::ObjectId::new().to_hex()));
+        let children:Collection<Document>=database.collection("autonomous_backtest_children");
+        let child_id=mongodb::bson::oid::ObjectId::new();
+        children.insert_one(doc!{"_id":child_id,"job_id":"job-1","owner_uid":"owner-1","provider":"alpaca","account_id":"account-1","instrument":"AAPL","status":"queued","attempt":0_i64,"fencing_token":0_i64,"next_attempt_at_ms":0_i64,"lease_expires_at_ms":0_i64},None).await.unwrap();
+        let blocked=Vec::<String>::new();
+        let now=chrono::Utc::now().timestamp_millis();
+        let (first,second)=tokio::join!(
+            claim_next_child(&children,"job-1","owner-1","worker-a",&blocked,now),
+            claim_next_child(&children,"job-1","owner-1","worker-b",&blocked,now),
+        );
+        let first=first.unwrap();let second=second.unwrap();
+        assert_eq!(usize::from(first.is_some())+usize::from(second.is_some()),1,"only one backend worker may atomically claim the queued child");
+        let (claimed,first_worker)=if let Some(value)=first{(value,"worker-a")}else{(second.unwrap(),"worker-b")};
+        let first_fence=claimed.get_i64("fencing_token").unwrap_or(0)+1;
+        assert_eq!(first_fence,1);
+        let expired=children.update_one(doc!{"_id":child_id,"lease_owner":first_worker,"fencing_token":first_fence},doc!{"$set":{"lease_expires_at_ms":0_i64}},None).await.unwrap();
+        assert_eq!(expired.matched_count,1);
+        let second_claim=claim_next_child(&children,"job-1","owner-1","worker-c",&blocked,chrono::Utc::now().timestamp_millis()).await.unwrap().expect("expired child lease must be recoverable");
+        let second_fence=second_claim.get_i64("fencing_token").unwrap_or(0)+1;
+        assert_eq!(second_fence,2,"recovery must increment the fencing token");
+        let stale=children.update_one(doc!{"_id":child_id,"lease_owner":first_worker,"fencing_token":first_fence},doc!{"$set":{"status":"completed","result_ref":"stale-worker"}},None).await.unwrap();
+        assert_eq!(stale.matched_count,0,"a stale worker must not overwrite the recovered child");
+        let current=children.update_one(doc!{"_id":child_id,"lease_owner":"worker-c","fencing_token":second_fence,"status":"running"},doc!{"$set":{"status":"completed","result_ref":"current-worker"}},None).await.unwrap();
+        assert_eq!(current.matched_count,1);
+        let persisted=children.find_one(doc!{"_id":child_id},None).await.unwrap().unwrap();
+        assert_eq!(persisted.get_str("result_ref").unwrap(),"current-worker");
+        database.drop(None).await.unwrap();
     }
 
     #[test]
