@@ -1216,11 +1216,11 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     .ok().map(|values|values.iter()
                         .filter_map(|value|value.as_str().map(|value|value.trim().to_owned()))
                         .filter(|value|!value.is_empty()).collect::<HashSet<_>>().into_iter().collect());
-                let selected_market_data_broker_ids: Vec<String> = request.get_array("selected_market_data_broker_ids")
+                let selected_market_data_broker_ids: Vec<String> = request.get_array("selected_market_data_broker_ids").or_else(|_|request.get_array("selected_broker_ids"))
                     .ok().into_iter().flatten()
                     .filter_map(|value|value.as_str().map(|value|value.trim().to_ascii_lowercase()))
                     .filter(|value|!value.is_empty()).collect();
-                let selected_market_data_account_ids: Option<Vec<String>> = request.get_array("selected_market_data_account_ids")
+                let selected_market_data_account_ids: Option<Vec<String>> = request.get_array("selected_market_data_account_ids").or_else(|_|request.get_array("selected_account_ids"))
                     .ok().map(|values|values.iter()
                         .filter_map(|value|value.as_str().map(|value|value.trim().to_owned()))
                         .filter(|value|!value.is_empty()).collect::<HashSet<_>>().into_iter().collect());
