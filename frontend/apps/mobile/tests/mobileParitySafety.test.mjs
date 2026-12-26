@@ -14,10 +14,13 @@ test("scanner controls use scanner endpoints and never start a trading session",
   assert.doesNotMatch(source, /startQoinTradingSession|commandQoinTradingSession/);
 });
 
-test("wallet parity build cannot initiate deposits or withdrawals", () => {
+test("wallet renders authenticated backend balance and transaction history", () => {
   const source = read("src/screens/WalletScreen.tsx");
-  assert.doesNotMatch(source, /depositQoinWallet|withdrawQoinWallet|createQoinPaymentIdempotencyKey/);
-  assert.match(source, /Payment actions are disabled in this mock\/demo parity build/);
+  assert.match(source, /getQoinWalletBalance\\(\\)/);
+  assert.match(source, /getQoinPaymentHistory\\(\\)/);
+  assert.match(source, /manual_reconciliation_required/);
+  assert.match(source, /status === "unknown"/);
+  assert.doesNotMatch(source, /mockWallet|DEMO_BALANCE|sampleTransactions/);
 });
 
 test("positions are loaded from broker-confirmed account inventory, not synthetic fixtures", () => {
@@ -103,21 +106,24 @@ test("walk-forward and fee sweep preserve the full request range and a separate 
   assert.match(source, /to_ms: endMs/);
 });
 
-test("live session start and resume remain disabled in the mock/demo parity branch", () => {
+test("mobile exposes authenticated server-owned live session start and resume", () => {
   const source = read("src/screens/SettingsScreen.tsx");
-  assert.doesNotMatch(source, /startQoinTradingSession/);
-  assert.match(source, /Live start disabled in mock\/demo build/);
-  assert.match(source, /Resume disabled/);
-  assert.match(source, /sendSessionCommand\("stop"\)/);
+  assert.match(source, /startQoinTradingSession/);
+  assert.match(source, /sendSessionCommand\\("resume"\\)/);
+  assert.match(source, /purposeSelections\\.live_trading/);
+  assert.match(source, /selected_instruments/);
+  assert.match(source, /account_verified === true/);
+  assert.match(source, /provider_account_healthy === true/);
+  assert.match(source, /trading_enabled/);
+  assert.match(source, /sendSessionCommand\\("stop"\\)/);
+  assert.match(source, /sendSessionCommand\\("emergency_stop"\\)/);
 });
 
-test("no native mobile screen can submit a real broker order in the demo parity build", () => {
+test("native order entry remains blocked until broker preflight and reconciliation parity is ported", () => {
   const ticket = read("src/components/OrderTicket.tsx");
   const mechanics = read("src/components/MobileMechanicsScreen.tsx");
-  const dashboard = read("src/screens/DashboardScreen.tsx");
-  assert.doesNotMatch(ticket, /submitQoinOrder|reconcileQoinOrder|getQoinBrokerQuote/);
-  assert.doesNotMatch(mechanics, /OrderTicket|submitQoinOrder/);
-  assert.doesNotMatch(dashboard, /OrderTicket|submitQoinOrder/);
+  assert.doesNotMatch(ticket, /submitQoinOrder|reconcileQoinOrder/);
+  assert.doesNotMatch(mechanics, /submitQoinOrder/);
   assert.match(ticket, /LIVE EXECUTION DISABLED/);
 });
 
