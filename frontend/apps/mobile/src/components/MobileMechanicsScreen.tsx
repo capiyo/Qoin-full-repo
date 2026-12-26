@@ -23,42 +23,84 @@ function arrowHead(from: {x:number;y:number}, to: {x:number;y:number}, size: num
   return [to.x+","+to.y,(baseX+Math.cos(angle+Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle+Math.PI/2)*size*.55),(baseX+Math.cos(angle-Math.PI/2)*size*.55)+","+(baseY+Math.sin(angle-Math.PI/2)*size*.55)].join(" ");
 }
 function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,outcome}:{frame:MechanicsFrame;selectedId:string|null;onSelect:(name:string)=>void;height:number;width:number;replayPositions?:QoinReplayFrame["mechanics_3d"];outcome:string}){
-  // Keep the variable glyphs compact on narrow phones while scaling smoothly
-  // across compact, regular, and large mobile/tablet viewports.
+  // A native, perspective-projected 3D scene. It uses the same live Mechanics
+  // vectors and replay coordinates without requiring WebGL on mobile devices.
+  const [rotation,setRotation]=useState(0);
+  useEffect(()=>{
+    const timer=setInterval(()=>setRotation(value=>value+0.012),40);
+    return()=>clearInterval(timer);
+  },[]);
   const glyphScale=Math.max(0.72,Math.min(1.08,Math.min(width/390,height/520)));
   const labelSize=Math.max(7,Math.min(10,10.5-frame.vectors.length*.08))*glyphScale;
-  const project=(point:{x:number;y:number;z:number})=>({x:Math.max(54,Math.min(946,500+(point.x+point.z*.32)*142)),y:Math.max(58,Math.min(642,350+(point.y-point.z*.22)*142))});
-  const pointFor=(index:number,v:MechanicsVector)=>{
-    const spatial=replayPositions?.find(point=>point.id===index+1);
-    return spatial?project(spatial):{x:v.origin.x*1000,y:v.origin.y*700};
+  const center={x:500,y:350};
+  const radius=Math.min(238,Math.max(150,frame.vectors.length*17));
+  const replayById=new Map((replayPositions??[]).map(point=>[point.id,point]));
+  const project=(index:number)=>{
+    const replay=replayById.get(index+1);
+    let x:number,y:number,z:number;
+    if(replay){x=replay.x;y=replay.y;z=replay.z;}
+    else{
+      const count=Math.max(1,frame.vectors.length);
+      const golden=Math.PI*(3-Math.sqrt(5));
+      const vertical=1-2*((index+0.5)/count);
+      const ring=Math.sqrt(Math.max(0,1-vertical*vertical));
+      const theta=golden*index;
+      x=Math.cos(theta)*ring*2.15;
+      y=vertical*2.15;
+      z=Math.sin(theta)*ring*2.15;
+    }
+    const cos=Math.cos(rotation),sin=Math.sin(rotation);
+    const rx=x*cos-z*sin,rz=x*sin+z*cos;
+    const tilt=0.24,ry=y*Math.cos(tilt)-rz*Math.sin(tilt),depth=y*Math.sin(tilt)+rz*Math.cos(tilt);
+    const camera=7.2,scale=camera/(camera-depth);
+    return {x:center.x+rx*radius/2.15*scale,y:center.y-ry*radius/2.15*scale,z:depth,scale};
   };
-  // Render each unordered peer relationship once. The source matrix is
-  // directed; averaging both directions preserves the measured pair strength.
+  const points=frame.vectors.map((v,index)=>project(index));
   const pairMap=new Map<string,{from:string;to:string;weight:number;count:number}>();
   for(const wire of frame.wires){
     if(wire.from===wire.to)continue;
-    const [from,to]=[wire.from,wire.to].sort();
-    const key=from+"\\u0000"+to,existing=pairMap.get(key);
+    const [from,to]=[wire.from,wire.to].sort(),key=from+"\\u0000"+to,existing=pairMap.get(key);
     if(existing){existing.weight+=wire.weight;existing.count+=1;}
     else pairMap.set(key,{from,to,weight:wire.weight,count:1});
   }
   const pairWires=[...pairMap.values()].map(wire=>({...wire,weight:wire.weight/wire.count}));
   const vectorIndices=new Map<string,number>(frame.vectors.map((vector,index)=>[vector.name,index] as const));
-  return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden",borderWidth:0,borderColor:"transparent",borderRadius:0,elevation:0,shadowColor:"transparent",shadowOpacity:0}}>
-    <Svg width="100%" height={height} viewBox="0 0 1000 700" opacity={0.94}>
-      {pairWires.map(wire=>{const fromIndex=vectorIndices.get(wire.from),toIndex=vectorIndices.get(wire.to);if(fromIndex==null||toIndex==null)return null;const a=pointFor(fromIndex,frame.vectors[fromIndex]),b=pointFor(toIndex,frame.vectors[toIndex]),active=selectedId==null||selectedId===wire.from||selectedId===wire.to;return <Line key={"peer-"+wire.from+"-"+wire.to} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#F0B90B" strokeOpacity={active?Math.max(.14,Math.min(.42,.12+Math.abs(wire.weight)*.3)):.07} strokeWidth={Math.max(.65,Math.min(1.5,Math.abs(wire.weight)*1.4))*glyphScale}/>;})}
-      {frame.vectors.map((v,index)=>{const p=pointFor(index,v);return <Line key={"force-in-"+v.name} x1={p.x} y1={p.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null?.72:(selectedId===v.name?1:.2)} strokeWidth={2}/>;})}
-      <Circle cx={500} cy={350} r={13*glyphScale} fill="#F0B90B"/><SvgText x={500} y={350+22*glyphScale} fill="#F0B90B" fontSize={13*glyphScale} fontWeight="900" fontFamily="DMSans_700Bold" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome.toLowerCase():"neutral"}</SvgText>
-      {frame.vectors.map((v,index)=>{const active=selectedId===v.name,muted=selectedId!=null&&!active,o=pointFor(index,v),e={x:o.x+(v.end.x-v.origin.x)*900,y:o.y+(v.end.y-v.origin.y)*630},spatial=replayPositions?.find(point=>point.id===index+1),depth=spatial?Math.max(0,Math.min(1,(spatial.z+2)/4)):0;
-        return <G key={v.name} opacity={muted ? .22 : 1}>
-          <Circle cx={o.x} cy={o.y} r={((active?6:3.8)+depth*1.4)*glyphScale} fill="rgba(240,185,11,0.12)"/>
-          {v.direction!=null&&v.magnitude!=null?<><Line x1={o.x} y1={o.y} x2={e.x} y2={e.y} stroke={active?"#F0B90B":"#F0B90B"} strokeWidth={(v.weight==null?1.1:0.85+Math.min(1,Math.abs(v.weight))*2.8)*glyphScale}/><Polygon points={arrowHead(o,e,8*glyphScale)} fill="#F0B90B"/></>:null}
-          <SvgText x={o.x} y={o.y+24} fill={active?"#F0B90B":"#848E9C"} fontSize={active?labelSize+1.2*glyphScale:labelSize} fontWeight={active?"700":"500"} fontFamily={active?"DMSans_700Bold":"DMSans_500Medium"} textAnchor="middle">{v.name.replaceAll("_"," ")}</SvgText>
+  const ordered=frame.vectors.map((vector,index)=>({vector,index,point:points[index]})).sort((a,b)=>a.point.z-b.point.z);
+  const hitPoint=(point:{x:number;y:number})=>({left:(point.x/10)+"%" as DimensionValue,top:(point.y/7)+"%" as DimensionValue});
+  return <View style={{height,position:"relative",backgroundColor:"transparent",overflow:"hidden"}}>
+    <Svg width="100%" height={height} viewBox="0 0 1000 700">
+      <Circle cx={500} cy={350} r={radius+38} fill="none" stroke="#2B3139" strokeOpacity={0.48} strokeWidth={1}/>
+      <G rotation={rotation*18} origin="500,350">
+        <Ellipse cx={500} cy={350} rx={radius+18} ry={radius*.39} fill="none" stroke="#848E9C" strokeOpacity={0.17} strokeWidth={1}/>
+        <Ellipse cx={500} cy={350} rx={radius*.39} ry={radius+18} fill="none" stroke="#848E9C" strokeOpacity={0.12} strokeWidth={1}/>
+      </G>
+      {pairWires.map(wire=>{
+        const fromIndex=vectorIndices.get(wire.from),toIndex=vectorIndices.get(wire.to);
+        if(fromIndex==null||toIndex==null)return null;
+        const a=points[fromIndex],b=points[toIndex],active=selectedId==null||selectedId===wire.from||selectedId===wire.to;
+        return <Line key={"peer-"+wire.from+"-"+wire.to} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#F0B90B" strokeOpacity={active?Math.max(.12,Math.min(.38,.1+Math.abs(wire.weight)*.28)):.045} strokeWidth={Math.max(.55,Math.min(1.6,Math.abs(wire.weight)*1.4))}/>;
+      })}
+      {points.map((point,index)=><Line key={"force-"+index} x1={point.x} y1={point.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null?.45:(selectedId===frame.vectors[index].name?.9:.12)} strokeWidth={1.2}/>)}
+      <Circle cx={500} cy={350} r={17*glyphScale} fill="#F0B90B"/>
+      <SvgText x={500} y={350+30*glyphScale} fill="#F0B90B" fontSize={12*glyphScale} fontWeight="900" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome:"NEUTRAL"}</SvgText>
+      {ordered.map(({vector,index,point})=>{
+        const active=selectedId===vector.name,muted=selectedId!=null&&!active;
+        const depthOpacity=Math.max(.48,Math.min(1,.72+point.z*.09));
+        const r=(active?8:5)*glyphScale*point.scale;
+        const end={x:point.x+(vector.end.x-vector.origin.x)*260*point.scale,y:point.y+(vector.end.y-vector.origin.y)*260*point.scale};
+        return <G key={vector.name} opacity={muted?.2:depthOpacity}>
+          <Circle cx={point.x} cy={point.y} r={r*2.1} fill="none" stroke="#F0B90B" strokeOpacity={active?.55:.2} strokeWidth={1}/>
+          <Circle cx={point.x} cy={point.y} r={r} fill={active?"#F0B90B":"#B7BDC6"}/>
+          {vector.direction!=null&&vector.magnitude!=null?<Line x1={point.x} y1={point.y} x2={end.x} y2={end.y} stroke="#F0B90B" strokeWidth={(active?2.2:1.2)*glyphScale}/>:null}
+          <SvgText x={point.x} y={point.y+20*glyphScale*point.scale} fill={active?"#F0B90B":"#B7BDC6"} fontSize={active?labelSize+1:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{vector.name.replaceAll("_"," ")}</SvgText>
         </G>;
       })}
     </Svg>
-    {frame.vectors.map((v,index)=>{const point=pointFor(index,v);return <Pressable key={v.name} accessibilityRole="button" accessibilityLabel={"Inspect "+v.name.replaceAll("_"," ")} onPress={()=>onSelect(v.name)}
-      style={{position:"absolute",left:((point.x/10)+"%") as DimensionValue,top:((point.y/7)+"%") as DimensionValue,width:34,height:34,marginLeft:-17,marginTop:-17,borderRadius:17,backgroundColor:"transparent"}}/>;})}
+    {frame.vectors.map((vector,index)=>{
+      const point=points[index];
+      return <Pressable key={vector.name} accessibilityRole="button" accessibilityLabel={"Inspect "+vector.name.replaceAll("_"," ")} onPress={()=>onSelect(vector.name)}
+        style={{position:"absolute",...hitPoint(point),width:38,height:38,marginLeft:-19,marginTop:-19,borderRadius:19,backgroundColor:"transparent"}}/>;
+    })}
   </View>;
 }
 function VariableMeasurements({frame}:{frame:MechanicsFrame}) {
