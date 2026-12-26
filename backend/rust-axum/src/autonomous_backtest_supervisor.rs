@@ -347,17 +347,19 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                             let _=cancellation_children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"queued","error":"execution lease was lost; child returned to the durable queue","updated_at_ms":now,"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_attempt_at_ms":now+1_000},"$inc":{"attempt":-1_i64}},None).await;
                         }
                         let provider_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_provider_leases");
-                        let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_allowed_at_ms":now+provider_min_interval_ms(&provider),"updated_at_ms":now}},None).await;
+                        let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"next_allowed_at_ms":now+provider_cooldown_ms,"updated_at_ms":now}},None).await;
                         let global_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_global_leases");
                         let _=global_leases.update_one(doc!{"_id":&global_slot,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
                         return task_provider;
                     }
                 };
+                let retry_after_ms=response.headers().get("retry-after").and_then(|value|value.to_str().ok()).and_then(|value|value.parse::<i64>().ok()).map(|seconds|seconds.clamp(1,3600).saturating_mul(1_000)).unwrap_or(0);
                 let http_status=response.status();let (payload,body_valid)=match to_bytes(response.into_body(),MAX_RESPONSE_BYTES).await{Ok(bytes)=>match serde_json::from_slice::<serde_json::Value>(&bytes){Ok(value) if value.is_object()=>(value,true),_ =>(serde_json::json!({"error":"provider returned invalid JSON object"}),false)},Err(_)=>(serde_json::json!({"error":"provider response body could not be read within the size limit"}),false)};
                 heartbeat.abort();
                 let validation_error=if body_valid{crate::backtest_sessions::validate_checkpoint_result(&payload).err()}else{Some("provider response body was not a valid JSON object".to_owned())};
                 let success=http_status.is_success()&&validation_error.is_none();let retryable=matches!(http_status.as_u16(),408|425|429|500..=599);let retry=!success&&should_retry_provider_status(http_status.as_u16(),attempt);let now=chrono::Utc::now().timestamp_millis();let status=if success{"completed"}else if retry{"queued"}else{"failed"};
                 let error_message=validation_error.or_else(||payload.get("error").and_then(serde_json::Value::as_str).map(str::to_owned)).unwrap_or_else(||"provider replay failed".to_owned());
+                let provider_cooldown_ms=provider_min_interval_ms(&provider).max(retry_after_ms);
                 let children:Collection<Document>=task_state.database.collection("autonomous_backtest_children");
                 let mut fields=doc!{"status":status,"updated_at_ms":now,"http_status":http_status.as_u16() as i64,"duration_ms":now.saturating_sub(claim_now),"result_ref":payload.pointer("/run/run_id").and_then(serde_json::Value::as_str).or_else(||payload.get("run_id").and_then(serde_json::Value::as_str)).map(Bson::String).unwrap_or(Bson::Null),"result":if success{mongodb::bson::to_bson(&payload).unwrap_or(Bson::Null)}else{Bson::Null},"error":if success{Bson::Null}else{Bson::String(error_message)},"lease_expires_at_ms":0_i64,"lease_owner":Bson::Null};
                 if retry{fields.insert("next_attempt_at_ms",now+((1_i64<<attempt.min(5))*1_000));}else{fields.insert("finished_at_ms",now);}
