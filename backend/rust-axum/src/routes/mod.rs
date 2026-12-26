@@ -1938,6 +1938,36 @@ pub(crate) async fn run(){
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"signal_ts_ms":-1}).build(),None).await.expect("validated opportunity scanner index");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"instrument_id":1,"strategy_version":1,"signal_ts_ms":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("idempotent validated opportunity identity index");
     instrument_opportunities.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"status":1,"expires_at_ms":1}).build(),None).await.expect("validated opportunity expiry index");
+    let scanner_edge_trade_outcomes:Collection<Document>=db.collection("scanner_edge_trade_outcomes");
+    scanner_edge_trade_outcomes.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"edge_id":1,"generation":1,"learning_window_minutes":1,"status":1,"outcome_due_at_ms":1})
+            .build(),None
+    ).await.expect("owner/provider/instrument edge outcome maturity index");
+    let scanner_edge_validations:Collection<Document>=db.collection("owner_scanner_edge_outcome_validations");
+    scanner_edge_validations.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"status":1,"updated_at_ms":-1})
+            .build(),None
+    ).await.expect("owner/provider/instrument edge qualification lookup index");
+    let scanner_watchlist:Collection<Document>=db.collection("owner_scanner_edge_watchlist");
+    scanner_watchlist.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"status":1,"net_expectancy_after_costs_bps":-1})
+            .build(),None
+    ).await.expect("five-slot Scanner watchlist and queue index");
+    let scanner_watchlist_events:Collection<Document>=db.collection("owner_scanner_watchlist_events");
+    scanner_watchlist_events.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"instrument_id":1,"event_time_ms":-1})
+            .build(),None
+    ).await.expect("owner-scoped Scanner watchlist transition history index");
+    let scanner_learning_windows:Collection<Document>=db.collection("scanner_instrument_learning_windows");
+    scanner_learning_windows.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"scanner_generation":1,"updated_at_ms":-1})
+            .build(),None
+    ).await.expect("fresh per-provider Scanner learning-window lookup index");
     let algorithm_selections:Collection<Document>=db.collection("user_algorithm_selections");
     let operating_cycles:Collection<Document>=db.collection("operating_cycles");
     let paper_sessions:Collection<Document>=db.collection("paper_sessions");
