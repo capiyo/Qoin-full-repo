@@ -1998,10 +1998,29 @@ export type QoinPaperSessionSnapshot = {
   cycle_id: string | null; active: boolean; accounts: QoinPaperAccountSnapshot[];
   live_execution_enabled: false; note: string;
 };
+export type QoinScannerWatchlistEntry = {
+  instrument_id: string;
+  native_symbol?: string;
+  provider?: string;
+  edge_id?: string;
+  generation?: number;
+  direction?: "BUY" | "SELL" | string;
+  status: "active" | "queued" | string;
+  new_entries_allowed: boolean;
+  learning_window_minutes?: number;
+  net_expectancy_after_costs_bps?: number;
+  simulated_trade_count?: number;
+  consecutive_passing_checks?: number;
+  edge_valid_until_ms?: number;
+};
 export type QoinScannerSnapshot = {
   desired_state: "running" | "stopped";
   status: "requested" | "scanning" | "running" | "stop_requested" | "stopped" | "stale";
   active_opportunities: number;
+  active_watchlist_instruments?: number;
+  queued_watchlist_instruments?: number;
+  watchlist_capacity?: number;
+  watchlist?: QoinScannerWatchlistEntry[];
   broker_accounts_discovered?: number;
   fresh_market_checks?: number;
   commission_schedules_discovered?: number;

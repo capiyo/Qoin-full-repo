@@ -36,6 +36,8 @@ jobs:
       - run: pnpm install --no-frozen-lockfile
       - name: Typecheck shared core
         run: pnpm exec tsc --project frontend/packages/core/tsconfig.json --noEmit
+      - name: Test web controls and backtest interactions
+        run: pnpm --filter @qoin/react-web test:backtest-ui
       - name: Typecheck and build web
         run: pnpm --filter @qoin/react-web build
       - name: Run backtest UI tests

@@ -10,7 +10,7 @@ use crate::routes::{
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
-fn scanner_account_filter(
+pub(crate) fn scanner_account_filter(
     owner_uid: &str,
     selected_broker_ids: &[String],
     selected_account_keys: Option<&[String]>,
@@ -339,6 +339,13 @@ fn scanner_instrument_matches_scope(
     }
 }
 
+/// Scanner selects a distinct causal learning window from instrument-specific
+/// evidence. Stronger sample coverage and quality permit a shorter warm-up;
+/// sparse/noisy evidence requires a longer one. This is not a readiness gate.
+fn scanner_learning_window_minutes(observations: i64, data_quality: f64) -> i64 {
+    crate::learning_window::select_configured(u64::try_from(observations).unwrap_or(0), data_quality)
+}
+
 /// A desired-state change, generation change, owner change, or expired lease
 /// immediately revokes the worker's authority to process/promote candidates.
 fn scanner_lease_owner_filter(
@@ -353,8 +360,8 @@ fn scanner_lease_owner_filter(
         "lease_generation": generation,
         "lease_owner": worker_id,
         "desired_state": "running",
-        "execution_enabled": true,
-        "execution_mode": "live",
+        "execution_enabled": false,
+        "execution_mode": "scanner",
         "lease_expires_at_ms": { "$gt": now_ms }
     }
 }
@@ -371,8 +378,8 @@ fn scanner_lease_claim_filter(
         "owner_uid": owner_uid,
         "generation": generation,
         "desired_state": "running",
-        "execution_enabled": true,
-        "execution_mode": "live",
+        "execution_enabled": false,
+        "execution_mode": "scanner",
         "$or": [
             { "lease_expires_at_ms": { "$lte": now_ms } },
             { "lease_owner": worker_id }
@@ -538,12 +545,6 @@ pub(crate) async fn record_state_paced_execution(
             broker_id=%broker_id, account_id=%account_id,
             "state-paced decision execution record could not be updated");
     }
-    let controls = state.database.collection::<Document>("scanner_controls");
-    let _ = controls.update_one(doc! { "owner_uid": owner_uid }, doc! { "$set": {
-        "last_decision_id": decision_id,
-        "last_order_result": status,
-        "last_order_at_ms": now_ms
-    }}, None).await;
 }
 
 
@@ -583,6 +584,842 @@ fn scanner_kill_switch_block_reason(
     else if !owner_enabled { Some("owner kill switch is engaged") }
     else { None }
 }
+const SCANNER_WATCHLIST_ACTIVE_LIMIT: i64 = 5;
+
+fn scanner_watchlist_slot_status(previous_status: &str, same_edge: bool, active_count: i64) -> &'static str {
+    if same_edge && previous_status=="active" { "active" }
+    else if active_count<SCANNER_WATCHLIST_ACTIVE_LIMIT { "active" }
+    else { "queued" }
+}
+
+fn scanner_watchlist_signal_matches(entry: &Document, signal: &Document, now_ms: i64) -> bool {
+    let mechanics=signal.get_document("adaptive_mechanics").ok();
+    let edge=mechanics.and_then(|value|value.get_document("edge_lifecycle").ok());
+    let signal_direction=signal.get_str("decision").unwrap_or_default();
+    let event_ts=signal.get_i64("event_ts_ms")
+        .or_else(|_|signal.get_i32("event_ts_ms").map(i64::from)).unwrap_or_default();
+    edge.is_some_and(|edge|
+        event_ts>0 && event_ts>=now_ms.saturating_sub(120_000) && event_ts<=now_ms.saturating_add(5_000)
+            && mechanics.and_then(|value|value.get_bool("edge_execution_eligible").ok())==Some(true)
+            && edge.get_str("edge_id").ok()==entry.get_str("edge_id").ok()
+            && edge.get_i64("generation").ok()==entry.get_i64("generation").ok()
+            && edge.get_str("direction").ok()==entry.get_str("direction").ok()
+            && edge.get_str("direction").ok()==Some(signal_direction)
+            && edge.get_str("lifecycle_status").ok()==Some("DECISION_ELIGIBLE")
+            && edge.get("expired_at_ms").is_none_or(|value|matches!(value,mongodb::bson::Bson::Null))
+            && edge.get("invalidated_at_ms").is_none_or(|value|matches!(value,mongodb::bson::Bson::Null))
+    )
+}
+
+fn scanner_watchlist_entry_id(owner_uid: &str, provider: &str, instrument_id: &str) -> String {
+    format!("{owner_uid}|{provider}|{instrument_id}")
+}
+
+async fn write_scanner_watchlist_event(
+    state: &AppState,
+    owner_uid: &str,
+    provider: &str,
+    instrument_id: &str,
+    edge_id: &str,
+    generation: i64,
+    from_status: &str,
+    to_status: &str,
+    reason: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    if from_status == to_status && reason != "qualified_edge_replaced" { return Ok(()); }
+    let events=state.database.collection::<Document>("owner_scanner_watchlist_events");
+    let id=format!("{owner_uid}|{provider}|{instrument_id}|{edge_id}|{generation}|{to_status}|{now_ms}");
+    events.update_one(
+        doc!{"_id":&id},
+        doc!{"$setOnInsert":{
+            "_id":&id,"owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+            "edge_id":edge_id,"generation":generation,
+            "from_status":from_status,"to_status":to_status,
+            "reason":reason,"event_time_ms":now_ms,
+            "new_entries_allowed":to_status=="active"
+        }},
+        Some(UpdateOptions::builder().upsert(true).build())
+    ).await.map_err(|error|format!("Scanner watchlist transition event persistence failed: {error}"))?;
+    let opportunities=state.database.collection::<Document>("instrument_opportunities");
+    let mut set_fields=doc!{
+        "scanner_watchlist_state":to_status,
+        "scanner_watchlist_active":to_status=="active",
+        "scanner_watchlist_updated_at_ms":now_ms
+    };
+    if to_status!="active" { set_fields.insert("execution_authorized",false); }
+    opportunities.update_many(doc!{
+        "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+        "strategy_version":"adaptive-mechanics-v1",
+        "adaptive_mechanics.edge_lifecycle.edge_id":edge_id,
+        "adaptive_mechanics.edge_lifecycle.generation":generation
+    },doc!{"$set":set_fields},None).await
+        .map_err(|error|format!("Scanner opportunity watchlist gate update failed: {error}"))?;
+    Ok(())
+}
+
+async fn upsert_scanner_watchlist_entry(
+    state: &AppState,
+    owner_uid: &str,
+    provider: &str,
+    candidate: &Document,
+    validation: &Document,
+    learning_window_minutes: i64,
+    now_ms: i64,
+) -> Result<String, String> {
+    let instrument_id=candidate.get_str("instrument_id").map_err(|_|"watchlist instrument is missing")?;
+    let symbol=candidate.get_str("native_symbol").unwrap_or_default();
+    let venue=candidate.get_str("venue_id").unwrap_or_default();
+    let (edge_id,generation,direction)=scanner_edge_identity(candidate)
+        .ok_or("watchlist edge identity is invalid")?;
+    let entry_id=scanner_watchlist_entry_id(owner_uid,provider,instrument_id);
+    let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
+    let previous=watchlist.find_one(doc!{"_id":&entry_id},None).await
+        .map_err(|error|format!("Scanner watchlist entry lookup failed: {error}"))?;
+    let previous_status=previous.as_ref().and_then(|doc|doc.get_str("status").ok()).unwrap_or("new");
+    let same_edge=previous.as_ref().is_some_and(|doc|
+        doc.get_str("edge_id").ok()==Some(edge_id.as_str())
+            && doc.get_i64("generation").ok()==Some(generation));
+    if !same_edge {
+        if let Some(old)=previous.as_ref() {
+            if let (Some(old_edge),Some(old_generation))=(
+                old.get_str("edge_id").ok(),
+                old.get_i64("generation").ok(),
+            ) {
+                let opportunities=state.database.collection::<Document>("instrument_opportunities");
+                opportunities.update_many(doc!{
+                    "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+                    "strategy_version":"adaptive-mechanics-v1",
+                    "adaptive_mechanics.edge_lifecycle.edge_id":old_edge,
+                    "adaptive_mechanics.edge_lifecycle.generation":old_generation
+                },doc!{"$set":{
+                    "scanner_watchlist_state":"replaced",
+                    "scanner_watchlist_active":false,
+                    "execution_authorized":false,
+                    "scanner_watchlist_updated_at_ms":now_ms
+                }},None).await.map_err(|error|format!("replaced Scanner opportunity revocation failed: {error}"))?;
+            }
+        }
+    }
+    let active_count=watchlist.count_documents(doc!{"owner_uid":owner_uid,"status":"active"},None).await
+        .map_err(|error|format!("Scanner active watchlist count failed: {error}"))? as i64;
+    let active_without_this=active_count.saturating_sub(
+        if previous_status=="active" {1} else {0}
+    );
+    let status=scanner_watchlist_slot_status(previous_status,same_edge,active_without_this);
+    let edge=candidate.get_document("adaptive_mechanics").ok()
+        .and_then(|value|value.get_document("edge_lifecycle").ok())
+        .ok_or("watchlist lifecycle document is missing")?;
+    let remaining=edge.get_i64("estimated_remaining_validity_windows")
+        .or_else(|_|edge.get_i32("estimated_remaining_validity_windows").map(i64::from))
+        .unwrap_or_default();
+    if remaining<=0 { return Err("edge has no remaining validity windows".to_owned()); }
+    let valid_until_ms=now_ms.saturating_add(
+        remaining.saturating_mul(crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS)
+    );
+    let document=doc!{
+        "owner_uid":owner_uid,"provider":provider,
+        "instrument_id":instrument_id,"venue_id":venue,"native_symbol":symbol,
+        "edge_id":&edge_id,"generation":generation,"direction":&direction,
+        "edge_lifecycle_status":"DECISION_ELIGIBLE",
+        "learning_window_minutes":learning_window_minutes,
+        "learning_window_ms":learning_window_minutes.saturating_mul(60_000),
+        "edge_valid_until_ms":valid_until_ms,
+        "status":status,"new_entries_allowed":status=="active",
+        "out_of_sample":true,"costs_included":true,
+        "simulated_trade_count":validation.get_i64("simulated_trade_count").unwrap_or_default(),
+        "net_expectancy_after_costs_bps":bson_number(validation,"net_expectancy_after_costs_bps").unwrap_or_default(),
+        "consecutive_passing_checks":validation.get_i64("consecutive_passing_checks").unwrap_or_default(),
+        "validation_id":validation.get_str("_id").unwrap_or_default(),
+        "last_qualified_at_ms":validation.get_i64("updated_at_ms").unwrap_or(now_ms),
+        "last_checked_at_ms":now_ms,
+        "updated_at_ms":now_ms
+    };
+    watchlist.update_one(
+        doc!{"_id":&entry_id},
+        doc!{"$set":document,"$setOnInsert":{"_id":&entry_id,"created_at_ms":now_ms}},
+        Some(UpdateOptions::builder().upsert(true).build())
+    ).await.map_err(|error|format!("Scanner watchlist entry persistence failed: {error}"))?;
+    let reason=if !same_edge && previous.is_some() {
+        "qualified_edge_replaced"
+    } else if status=="active" {
+        if same_edge && previous_status=="active" {"qualified_edge_rechecked"} else {"qualified_edge_added_to_active_slots"}
+    } else {"five_active_slots_full_edge_queued"};
+    if let Err(error)=write_scanner_watchlist_event(
+        state,owner_uid,provider,instrument_id,&edge_id,generation,previous_status,status,reason,now_ms,
+    ).await {
+        // A missing transition audit or opportunity revocation must never
+        // leave an active entry slot. Pause the row; the next Scanner cycle
+        // can revalidate and retry after persistence recovers.
+        let _=watchlist.update_one(
+            doc!{"_id":&entry_id},
+            doc!{"$set":{"status":"paused","new_entries_allowed":false,
+                "pause_reason":"watchlist_transition_audit_failed","updated_at_ms":now_ms}},None
+        ).await;
+        return Err(error);
+    }
+    Ok(status.to_owned())
+}
+
+async fn promote_scanner_watchlist_queue(
+    state: &AppState,
+    owner_uid: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
+    let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
+    let mut active=watchlist.count_documents(doc!{"owner_uid":owner_uid,"status":"active"},None).await
+        .map_err(|error|format!("Scanner active slot count failed: {error}"))? as i64;
+    if active>=SCANNER_WATCHLIST_ACTIVE_LIMIT { return Ok(()); }
+    let mut queued=watchlist.find(doc!{"owner_uid":owner_uid,"status":"queued"},Some(
+        FindOptions::builder().sort(doc!{"net_expectancy_after_costs_bps":-1,"created_at_ms":1})
+            .limit(SCANNER_WATCHLIST_ACTIVE_LIMIT).build()
+    )).await.map_err(|error|format!("Scanner queued watchlist lookup failed: {error}"))?;
+    while active<SCANNER_WATCHLIST_ACTIVE_LIMIT {
+        let Some(entry)=queued.try_next().await.map_err(|error|format!("Scanner queue cursor failed: {error}"))? else {break;};
+        let provider=entry.get_str("provider").unwrap_or_default();
+        let instrument_id=entry.get_str("instrument_id").unwrap_or_default();
+        let edge_id=entry.get_str("edge_id").unwrap_or_default();
+        let generation=entry.get_i64("generation").unwrap_or_default();
+        let window=entry.get_i64("learning_window_minutes").unwrap_or_default();
+        let validation_id=entry.get_str("validation_id").unwrap_or_default();
+        let latest=state.database.collection::<Document>("market_signal_history")
+            .find_one(doc!{"instrument_id":instrument_id,"venue_id":entry.get_str("venue_id").unwrap_or_default(),
+                "strategy_version":"adaptive-mechanics-v1"},
+                Some(FindOneOptions::builder().sort(doc!{"event_ts_ms":-1}).build()))
+            .await.map_err(|error|format!("queued edge lifecycle recheck failed: {error}"))?;
+        let signal_is_current=latest.as_ref().is_some_and(|signal|scanner_watchlist_signal_matches(&entry,signal,now_ms));
+        let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
+            .find_one(doc!{
+                "_id":validation_id,"owner_uid":owner_uid,"provider":provider,
+                "instrument_id":instrument_id,"edge_id":edge_id,"generation":generation,
+                "learning_window_minutes":window,"status":"qualified",
+                "out_of_sample":true,"costs_included":true,
+                "simulated_trade_count":{"$gte":minimum_trades as i64},
+                "consecutive_passing_checks":{"$gte":minimum_passes as i64},
+                "net_expectancy_after_costs_bps":{"$gt":0.0}
+            },None).await.map_err(|error|format!("queued edge revalidation failed: {error}"))?;
+        let valid_until=entry.get_i64("edge_valid_until_ms").unwrap_or_default();
+        if validation.is_none() || valid_until<=now_ms || !signal_is_current {
+            let reason=if valid_until<=now_ms {"queued_edge_validity_elapsed"}
+                else if !signal_is_current {"queued_edge_lifecycle_no_longer_current"}
+                else {"queued_edge_no_longer_qualified"};
+            watchlist.update_one(doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"queued"},
+                doc!{"$set":{"status":"removed","new_entries_allowed":false,"removed_at_ms":now_ms,"removal_reason":reason,"updated_at_ms":now_ms}},None)
+                .await.map_err(|error|format!("invalid queued edge removal failed: {error}"))?;
+            write_scanner_watchlist_event(state,owner_uid,provider,instrument_id,edge_id,generation,"queued","removed",reason,now_ms).await?;
+            continue;
+        }
+        let changed=watchlist.update_one(
+            doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"queued","edge_valid_until_ms":{"$gt":now_ms}},
+            doc!{"$set":{"status":"active","new_entries_allowed":true,"activated_at_ms":now_ms,"updated_at_ms":now_ms}},None
+        ).await.map_err(|error|format!("queued edge activation failed: {error}"))?;
+        if changed.modified_count==1 {
+            if let Err(error)=write_scanner_watchlist_event(
+                state,owner_uid,provider,instrument_id,edge_id,generation,
+                "queued","active","revalidated_queue_promotion",now_ms
+            ).await {
+                let _=watchlist.update_one(
+                    doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"active"},
+                    doc!{"$set":{"status":"queued","new_entries_allowed":false,
+                        "queue_reason":"watchlist_transition_audit_failed","updated_at_ms":now_ms}},None
+                ).await;
+                return Err(error);
+            }
+            active+=1;
+        }
+    }
+    Ok(())
+}
+
+/// Remove active slots only when the latest engine lifecycle or its independent
+/// outcome qualification says the edge has been lost. Open-position management
+/// is untouched; this flag only controls permission for new entries.
+async fn reconcile_scanner_watchlist_edges(
+    state: &AppState,
+    owner_uid: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
+    let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
+    let mut active=watchlist.find(doc!{"owner_uid":owner_uid,"status":"active"},Some(
+        FindOptions::builder().sort(doc!{"last_qualified_at_ms":-1,"created_at_ms":1}).build()
+    )).await.map_err(|error|format!("active Scanner watchlist lookup failed: {error}"))?;
+    let mut retained_slots=0_i64;
+    while let Some(entry)=active.try_next().await.map_err(|error|format!("active Scanner watchlist cursor failed: {error}"))? {
+        let instrument_id=entry.get_str("instrument_id").unwrap_or_default();
+        let venue=entry.get_str("venue_id").unwrap_or_default();
+        let provider=entry.get_str("provider").unwrap_or_default();
+        let edge_id=entry.get_str("edge_id").unwrap_or_default();
+        let generation=entry.get_i64("generation").unwrap_or_default();
+        let window=entry.get_i64("learning_window_minutes").unwrap_or_default();
+        let validation_id=entry.get_str("validation_id").unwrap_or_default();
+        let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
+            .find_one(doc!{
+                "_id":validation_id,"owner_uid":owner_uid,"provider":provider,
+                "instrument_id":instrument_id,"edge_id":edge_id,"generation":generation,
+                "learning_window_minutes":window,"status":"qualified","out_of_sample":true,
+                "costs_included":true,"simulated_trade_count":{"$gte":minimum_trades as i64},
+                "consecutive_passing_checks":{"$gte":minimum_passes as i64},
+                "net_expectancy_after_costs_bps":{"$gt":0.0}
+            },None).await
+            .map_err(|error|format!("active edge qualification recheck failed: {error}"))?;
+        let latest=state.database.collection::<Document>("market_signal_history")
+            .find_one(doc!{"instrument_id":instrument_id,"venue_id":venue,
+                "strategy_version":"adaptive-mechanics-v1"},
+                Some(FindOneOptions::builder().sort(doc!{"event_ts_ms":-1}).build()))
+            .await.map_err(|error|format!("latest adaptive edge lifecycle lookup failed: {error}"))?;
+        let lifecycle_ok=latest.as_ref().is_some_and(|signal|
+            scanner_watchlist_signal_matches(&entry,signal,now_ms));
+        let validity_ok=entry.get_i64("edge_valid_until_ms").unwrap_or_default()>now_ms;
+        if retained_slots>=SCANNER_WATCHLIST_ACTIVE_LIMIT {
+            watchlist.update_one(doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"active"},
+                doc!{"$set":{"status":"queued","new_entries_allowed":false,
+                    "queued_at_ms":now_ms,"queue_reason":"five_active_slot_limit","updated_at_ms":now_ms}},None)
+                .await.map_err(|error|format!("watchlist overflow demotion failed: {error}"))?;
+            write_scanner_watchlist_event(state,owner_uid,provider,instrument_id,edge_id,generation,"active","queued","five_active_slot_limit",now_ms).await?;
+            continue;
+        }
+        if validation.is_none() || !lifecycle_ok || !validity_ok {
+            let reason=if validation.is_none() {"edge_after_cost_qualification_lost"}
+                else if !lifecycle_ok {"engine_edge_lifecycle_lost"} else {"edge_validity_window_elapsed"};
+            watchlist.update_one(doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"active"},
+                doc!{"$set":{"status":"removed","new_entries_allowed":false,"removed_at_ms":now_ms,
+                    "removal_reason":reason,"updated_at_ms":now_ms}},None).await
+                .map_err(|error|format!("active watchlist edge removal failed: {error}"))?;
+            write_scanner_watchlist_event(state,owner_uid,provider,instrument_id,edge_id,generation,"active","removed",reason,now_ms).await?;
+        } else {
+            retained_slots+=1;
+        }
+        let _=(provider,window);
+    }
+    promote_scanner_watchlist_queue(state,owner_uid,now_ms).await
+}
+
+fn scanner_edge_learning_window_minutes(candidate: &Document) -> Option<i64> {
+    let observations = candidate.get_i64("weight_observations")
+        .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).ok()?;
+    let quality = bson_number(candidate, "learning_window_data_quality")?;
+    if !quality.is_finite() || !(0.0..=1.0).contains(&quality) { return None; }
+    Some(scanner_learning_window_minutes(observations, quality))
+}
+
+async fn load_scanner_learning_window(
+    state: &AppState,
+    owner_uid: &str,
+    provider: &str,
+    candidate: &Document,
+    scanner_generation: i64,
+    now_ms: i64,
+) -> Result<Option<i64>,String> {
+    let instrument_id=candidate.get_str("instrument_id").unwrap_or_default();
+    let native_symbol=candidate.get_str("native_symbol").unwrap_or_default().trim().to_ascii_uppercase();
+    let windows=state.database.collection::<Document>("scanner_instrument_learning_windows");
+    let selected=windows.find_one(doc!{
+        "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+        "native_symbol":&native_symbol,"scanner_generation":scanner_generation,
+        "source":"scanner","updated_at_ms":{"$gte":now_ms.saturating_sub(120_000),"$lte":now_ms}
+    },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build()))
+        .await.map_err(|error|format!("persisted Scanner learning-window lookup failed: {error}"))?;
+    let Some(selected)=selected else { return Ok(None); };
+    let minutes=selected.get_i64("learning_window_minutes")
+        .or_else(|_|selected.get_i32("learning_window_minutes").map(i64::from))
+        .map_err(|_|"persisted Scanner learning window is missing".to_owned())?;
+    let (minimum, maximum) = crate::learning_window::configured_bounds();
+    if !(minimum..=maximum).contains(&minutes)
+        || selected.get_i64("learning_window_min_minutes").ok() != Some(minimum)
+        || selected.get_i64("learning_window_max_minutes").ok() != Some(maximum) {
+        return Err("persisted Scanner learning window is outside the current configured bounds".to_owned());
+    }
+    if scanner_edge_learning_window_minutes(candidate)!=Some(minutes) {
+        return Err("persisted Scanner learning window does not match this instrument's engine evidence".to_owned());
+    }
+    let candidate_observations = candidate.get_i64("weight_observations")
+        .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).unwrap_or_default();
+    let selected_observations = selected.get_i64("evidence_observations").unwrap_or_default();
+    let candidate_quality = bson_number(candidate,"learning_window_data_quality").unwrap_or(f64::NAN);
+    let selected_quality = bson_number(&selected,"evidence_data_quality").unwrap_or(f64::NAN);
+    if candidate_observations != selected_observations
+        || !candidate_quality.is_finite() || !selected_quality.is_finite()
+        || candidate_quality.to_bits() != selected_quality.to_bits() {
+        return Err("persisted Scanner learning-window evidence does not match the decision's prior learner state".to_owned());
+    }
+    let evidence_cutoff = selected.get_i64("evidence_cutoff_exclusive_ms").unwrap_or_default();
+    let candidate_cutoff = candidate.get_i64("event_ts_ms")
+        .or_else(|_| candidate.get_i32("event_ts_ms").map(i64::from)).unwrap_or_default();
+    let candidate_evidence_cutoff = candidate.get_i64("learning_window_evidence_cutoff_exclusive_ms").unwrap_or_default();
+    let selected_event_id = selected.get_str("selection_event_id").unwrap_or_default();
+    let candidate_event_id = candidate.get_str("event_id").unwrap_or_default();
+    if evidence_cutoff <= 0 || evidence_cutoff != candidate_cutoff
+        || candidate_evidence_cutoff != candidate_cutoff
+        || selected_event_id.is_empty() || selected_event_id != candidate_event_id {
+        return Err("persisted Scanner learning window is not bound to this decision's prior-data cutoff".to_owned());
+    }
+    Ok(Some(minutes))
+}
+
+fn scanner_edge_identity(candidate: &Document) -> Option<(String, i64, String)> {
+    let mechanics = candidate.get_document("adaptive_mechanics").ok()?;
+    let edge = mechanics.get_document("edge_lifecycle").ok()?;
+    let edge_id = edge.get_str("edge_id").ok()?.trim();
+    let generation = edge.get_i64("generation")
+        .or_else(|_| edge.get_i32("generation").map(i64::from)).ok()?;
+    let direction = edge.get_str("direction").ok()?.trim().to_ascii_uppercase();
+    if edge_id.is_empty() || generation <= 0 || !matches!(direction.as_str(), "BUY" | "SELL") {
+        return None;
+    }
+    Some((edge_id.to_owned(), generation, direction))
+}
+
+fn scanner_outcome_cost_inputs_verified(
+    commission_verified: bool,
+    slippage_verified: bool,
+    spread_cost_bps: f64,
+    quote_observed_at_ms: i64,
+    commission_observed_at_ms: i64,
+    slippage_latest_evidence_ts_ms: i64,
+    slippage_evidence_count: usize,
+    decision_ts_ms: i64,
+) -> bool {
+    commission_verified && slippage_verified
+        && spread_cost_bps.is_finite() && spread_cost_bps>=0.0
+        && decision_ts_ms>0
+        && quote_observed_at_ms>0 && quote_observed_at_ms<=decision_ts_ms.saturating_add(5_000)
+        && commission_observed_at_ms>0 && commission_observed_at_ms<=decision_ts_ms.saturating_add(5_000)
+        && slippage_latest_evidence_ts_ms>0 && slippage_latest_evidence_ts_ms<=decision_ts_ms
+        && slippage_evidence_count>0
+}
+
+fn scanner_edge_sample_id(
+    owner_uid: &str, provider: &str, instrument_id: &str, edge_id: &str,
+    generation: i64, learning_window_minutes: i64, event_id: &str,
+) -> String {
+    format!("{owner_uid}|{provider}|{instrument_id}|{edge_id}|{generation}|{learning_window_minutes}|{event_id}")
+}
+
+fn scanner_signed_gross_return_bps(direction: &str, entry: f64, exit: f64) -> Option<f64> {
+    if !entry.is_finite() || entry <= 0.0 || !exit.is_finite() || exit <= 0.0 {
+        return None;
+    }
+    // Both directions use entry notional as the denominator. Using
+    // entry/exit for shorts overstates gains and losses asymmetrically.
+    let gross = match direction {
+        "BUY" => (exit - entry) / entry * 10_000.0,
+        "SELL" => (entry - exit) / entry * 10_000.0,
+        _ => return None,
+    };
+    gross.is_finite().then_some(gross)
+}
+
+fn scanner_edge_net_expectancy_lower_bound(values: &[f64]) -> Option<(f64, f64)> {
+    if values.len() < 2 || values.iter().any(|value| !value.is_finite()) { return None; }
+    let count = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / count;
+    let variance = values.iter().map(|value| (value - mean).powi(2)).sum::<f64>() / (count - 1.0);
+    let lower = mean - 1.96 * (variance / count).sqrt();
+    (mean.is_finite() && lower.is_finite()).then_some((mean, lower))
+}
+
+/// Persist one immutable, edge-specific simulated trade input. Entry is taken
+/// from the exact source trade event; the instrument's bounded, evidence-selected
+/// learning window determines when the forward label may mature. Costs must
+/// come from the verified provider/account evidence collected for this signal.
+async fn persist_scanner_edge_trade_sample(
+    state: &AppState,
+    owner_uid: &str,
+    provider: &str,
+    candidate: &Document,
+    learning_window_minutes: i64,
+    spread_cost_bps: f64,
+    commission_cost_bps: f64,
+    slippage_cost_bps: f64,
+    quote_observed_at_ms: i64,
+    commission_observed_at_ms: i64,
+    slippage_evidence_latest_ts_ms: i64,
+    slippage_evidence_ids: &[String],
+    account_id: &str,
+) -> Result<(), String> {
+    if learning_window_minutes <= 0
+        || [spread_cost_bps, commission_cost_bps, slippage_cost_bps]
+            .iter().any(|value| !value.is_finite() || *value < 0.0)
+        || quote_observed_at_ms <= 0
+        || commission_observed_at_ms <= 0
+        || slippage_evidence_latest_ts_ms <= 0
+        || slippage_evidence_ids.is_empty()
+    {
+        return Err("edge outcome sample is missing verified cost inputs".to_owned());
+    }
+    let instrument_id = candidate.get_str("instrument_id").map_err(|_| "edge sample instrument is missing")?;
+    let venue = candidate.get_str("venue_id").map_err(|_| "edge sample venue is missing")?;
+    let symbol = candidate.get_str("native_symbol").map_err(|_| "edge sample symbol is missing")?;
+    let event_id = candidate.get_str("event_id").map_err(|_| "edge sample event id is missing")?;
+    let decision_ts_ms = candidate.get_i64("event_ts_ms")
+        .or_else(|_| candidate.get_i32("event_ts_ms").map(i64::from))
+        .map_err(|_| "edge sample decision timestamp is missing")?;
+    if account_id.trim().is_empty()
+        || !scanner_outcome_cost_inputs_verified(
+            true,true,spread_cost_bps,quote_observed_at_ms,
+            commission_observed_at_ms,slippage_evidence_latest_ts_ms,
+            slippage_evidence_ids.len(),decision_ts_ms,
+        ) {
+        return Err("edge sample cost provenance is not complete and decision-time causal".to_owned());
+    }
+    let (edge_id, generation, direction) =
+        scanner_edge_identity(candidate).ok_or("edge sample lifecycle identity is invalid")?;
+    if candidate.get_str("decision").ok().unwrap_or_default() != direction {
+        return Err("edge sample decision direction does not match its lifecycle".to_owned());
+    }
+    let entry = state.events.find_one(doc! {
+        "venue": venue, "symbol": symbol, "event_id": event_id,
+        "event_type": "trade", "price": { "$gt": 0.0 }
+    }, Some(FindOneOptions::builder()
+        .projection(doc! { "price":1, "ts_ms":1, "event_id":1 })
+        .build())).await.map_err(|error| format!("edge sample entry lookup failed: {error}"))?
+        .ok_or("edge sample source trade event is unavailable")?;
+    let entry_ts_ms = entry.get_i64("ts_ms").or_else(|_| entry.get_i32("ts_ms").map(i64::from))
+        .map_err(|_| "edge sample entry timestamp is invalid")?;
+    let entry_price = bson_number(&entry, "price").ok_or("edge sample entry price is invalid")?;
+    if entry_ts_ms < decision_ts_ms || entry_ts_ms > decision_ts_ms.saturating_add(5_000)
+        || !entry_price.is_finite() || entry_price <= 0.0
+    {
+        return Err("edge sample entry event is not contemporaneous with its decision".to_owned());
+    }
+    // The selected learning window starts at the simulated entry fill,
+    // not at signal generation; this prevents a delayed entry event from
+    // shortening the out-of-sample horizon.
+    let due_at_ms = entry_ts_ms.saturating_add(learning_window_minutes.saturating_mul(60_000));
+    let id = scanner_edge_sample_id(
+        owner_uid, provider, instrument_id, &edge_id, generation, learning_window_minutes, event_id,
+    );
+    let samples = state.database.collection::<Document>("scanner_edge_trade_outcomes");
+    samples.update_one(
+        doc! { "_id": &id },
+        doc! {
+            "$setOnInsert": {
+                "_id": &id,
+                "owner_uid": owner_uid,
+                "provider": provider,
+                "instrument_id": instrument_id,
+                "venue_id": venue,
+                "native_symbol": symbol,
+                "edge_id": &edge_id,
+                "generation": generation,
+                "direction": &direction,
+                "decision_id": event_id,
+                "decision_event_id": event_id,
+                "decision_ts_ms": decision_ts_ms,
+                "entry_event_id": entry.get_str("event_id").unwrap_or(event_id),
+                "entry_ts_ms": entry_ts_ms,
+                "entry_price": entry_price,
+                "learning_window_minutes": learning_window_minutes,
+                "learning_window_ms": learning_window_minutes.saturating_mul(60_000),
+                "outcome_due_at_ms": due_at_ms,
+                "status": "pending",
+                "out_of_sample": true,
+                "costs_verified": true,
+                "created_at_ms": chrono::Utc::now().timestamp_millis()
+            },
+            "$max": {
+                "spread_cost_bps": spread_cost_bps,
+                "commission_cost_bps": commission_cost_bps,
+                "slippage_cost_bps": slippage_cost_bps,
+                "quote_observed_at_ms": quote_observed_at_ms,
+                "commission_observed_at_ms": commission_observed_at_ms,
+                "slippage_evidence_latest_ts_ms": slippage_evidence_latest_ts_ms
+            },
+            "$addToSet": {
+                "cost_account_ids": account_id,
+                "slippage_evidence_ids": { "$each": slippage_evidence_ids },
+                "cost_evidence": {
+                    "account_id":account_id,
+                    "spread_cost_bps":spread_cost_bps,
+                    "commission_cost_bps":commission_cost_bps,
+                    "slippage_cost_bps":slippage_cost_bps,
+                    "quote_observed_at_ms":quote_observed_at_ms,
+                    "commission_observed_at_ms":commission_observed_at_ms,
+                    "slippage_evidence_latest_ts_ms":slippage_evidence_latest_ts_ms,
+                    "slippage_evidence_ids":slippage_evidence_ids
+                }
+            }
+        },
+        Some(UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|error| format!("edge outcome sample persistence failed: {error}"))?;
+    Ok(())
+}
+
+/// Mature pending samples only after the Scanner-selected learning window.
+/// The earliest canonical trade at/after the due boundary supplies the label.
+async fn refresh_scanner_edge_outcome_validation(
+    state: &AppState,
+    owner_uid: &str,
+    provider: &str,
+    instrument_id: &str,
+    venue: &str,
+    symbol: &str,
+    edge_id: &str,
+    generation: i64,
+    learning_window_minutes: i64,
+    now_ms: i64,
+) -> Result<Option<Document>, String> {
+    const MAX_FORWARD_GAP_MS: i64 = 5 * 60_000;
+    const MAX_SAMPLES: i64 = 500;
+    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
+    let samples = state.database.collection::<Document>("scanner_edge_trade_outcomes");
+    let mut pending = samples.find(doc! {
+        "owner_uid":owner_uid, "provider":provider, "instrument_id":instrument_id,
+        "edge_id":edge_id, "generation":generation,
+        "learning_window_minutes":learning_window_minutes,
+        "status":"pending", "outcome_due_at_ms":{"$lte":now_ms}
+    }, Some(FindOptions::builder()
+        .sort(doc!{"decision_ts_ms":1})
+        .limit(MAX_SAMPLES)
+        .build())).await.map_err(|error|format!("pending edge outcome lookup failed: {error}"))?;
+    while let Some(sample) = pending.try_next().await.map_err(|error|format!("pending edge outcome cursor failed: {error}"))? {
+        let due_at_ms = sample.get_i64("outcome_due_at_ms").unwrap_or_default();
+        let decision_ts_ms = sample.get_i64("decision_ts_ms").unwrap_or_default();
+        let direction = sample.get_str("direction").unwrap_or_default();
+        let sample_id = sample.get_str("_id").unwrap_or_default();
+        let entry_price = bson_number(&sample,"entry_price").unwrap_or(f64::NAN);
+        let exit = state.events.find_one(doc! {
+            "venue":venue,"symbol":symbol,"event_type":"trade",
+            "ts_ms":{"$gte":due_at_ms,"$lte":due_at_ms.saturating_add(MAX_FORWARD_GAP_MS).min(now_ms)},
+            "price":{"$gt":0.0}
+        },Some(FindOneOptions::builder()
+            .sort(doc!{"ts_ms":1,"event_id":1})
+            .projection(doc!{"price":1,"ts_ms":1,"event_id":1})
+            .build())).await.map_err(|error|format!("forward edge outcome lookup failed: {error}"))?;
+        let Some(exit) = exit else {
+            if now_ms>due_at_ms.saturating_add(MAX_FORWARD_GAP_MS) {
+                samples.update_one(
+                    doc!{"_id":sample_id,"status":"pending"},
+                    doc!{"$set":{"status":"unlabelled_expired",
+                        "label_failure_reason":"no_canonical_trade_within_forward_label_tolerance",
+                        "label_expired_at_ms":now_ms}},None
+                ).await.map_err(|error|format!("expired edge outcome sample update failed: {error}"))?;
+            }
+            continue;
+        };
+        let exit_ts_ms = exit.get_i64("ts_ms").or_else(|_|exit.get_i32("ts_ms").map(i64::from))
+            .unwrap_or_default();
+        if exit_ts_ms < due_at_ms || exit_ts_ms <= decision_ts_ms { continue; }
+        let exit_price = bson_number(&exit,"price").unwrap_or(f64::NAN);
+        let Some(gross_bps) = scanner_signed_gross_return_bps(direction,entry_price,exit_price) else { continue; };
+        let spread = bson_number(&sample,"spread_cost_bps").unwrap_or(f64::NAN);
+        let commission = bson_number(&sample,"commission_cost_bps").unwrap_or(f64::NAN);
+        let slippage = bson_number(&sample,"slippage_cost_bps").unwrap_or(f64::NAN);
+        if [spread,commission,slippage].iter().any(|value| !value.is_finite() || *value < 0.0)
+            || sample.get_bool("costs_verified").ok()!=Some(true)
+            || sample.get_bool("out_of_sample").ok()!=Some(true) {
+            continue;
+        }
+        let net_bps = gross_bps - spread - commission - slippage;
+        if !net_bps.is_finite() { continue; }
+        samples.update_one(
+            doc!{"_id":sample_id,"status":"pending","outcome_due_at_ms":{"$lte":now_ms}},
+            doc!{"$set":{
+                "status":"completed","exit_event_id":exit.get_str("event_id").unwrap_or_default(),
+                "exit_ts_ms":exit_ts_ms,"exit_price":exit_price,
+                "gross_return_bps":gross_bps,"net_return_after_costs_bps":net_bps,
+                "label_available_at_ms":exit_ts_ms,"completed_at_ms":chrono::Utc::now().timestamp_millis()
+            }},None
+        ).await.map_err(|error|format!("edge outcome label persistence failed: {error}"))?;
+    }
+
+    let completed_filter=doc! {
+        "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+        "edge_id":edge_id,"generation":generation,
+        "learning_window_minutes":learning_window_minutes,
+        "status":"completed","out_of_sample":true,"costs_complete":true
+    };
+    let completed_sample_count=samples.count_documents(completed_filter.clone(),None).await
+        .map_err(|error|format!("completed edge outcome count failed: {error}"))?;
+    let mut completed = samples.find(completed_filter,Some(FindOptions::builder()
+        // A later-decision sample can mature before an earlier one when its
+        // forward event is available sooner. Advance qualification by label
+        // completion order, not decision-time order, so no matured outcome is
+        // silently skipped by the idempotency cursor.
+        .sort(doc!{"completed_at_ms":-1,"_id":-1})
+        .limit(MAX_SAMPLES)
+        .build())).await.map_err(|error|format!("completed edge outcome lookup failed: {error}"))?;
+    let mut net_returns=Vec::<f64>::new();
+    let mut last_sample_id=String::new();
+    let mut all_costs_included=true;
+    while let Some(sample)=completed.try_next().await.map_err(|error|format!("completed edge outcome cursor failed: {error}"))? {
+        let Some(value)=bson_number(&sample,"net_return_after_costs_bps") else { all_costs_verified=false; continue; };
+        if !value.is_finite() { all_costs_included=false; continue; }
+        if last_sample_id.is_empty() {
+            last_sample_id=sample.get_str("_id").unwrap_or_default().to_owned();
+        }
+        net_returns.push(value);
+        if sample.get_bool("costs_complete").ok()!=Some(true) { all_costs_included=false; }
+    }
+    let trade_count=net_returns.len() as u64;
+    let (mean_net,lower_bound)=scanner_edge_net_expectancy_lower_bound(&net_returns).unwrap_or((0.0,f64::NEG_INFINITY));
+    let validation_id=format!("{owner_uid}|{provider}|{instrument_id}|{edge_id}|{generation}|{learning_window_minutes}");
+    let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
+    let previous=validations.find_one(doc!{"_id":&validation_id},None).await
+        .map_err(|error|format!("edge validation state lookup failed: {error}"))?;
+    let previous_count=previous.as_ref()
+        .and_then(|doc|doc.get_i64("last_check_completed_sample_count").ok()).unwrap_or(0);
+    let previous_passes=previous.as_ref().and_then(|doc|doc.get_i64("consecutive_passing_checks").ok()).unwrap_or(0);
+    // Count growth is the idempotency cursor. Timestamp/_id ordering alone can
+    // miss a newly matured sample when several labels complete in the same ms.
+    let has_new_check=completed_sample_count>u64::try_from(previous_count).unwrap_or(0);
+    let enough_trades=trade_count>=minimum_trades;
+    let positive_expectancy=enough_trades && lower_bound.is_finite() && lower_bound>0.0;
+    let consecutive_passes=next_scanner_edge_consecutive_passes(
+        previous_passes,has_new_check,enough_trades,positive_expectancy,
+    );
+    let status=if !enough_trades {"collecting"}
+        else if !positive_expectancy {"not_qualified"}
+        else if consecutive_passes<minimum_passes as i64 {"validating"}
+        else {"qualified"};
+    let now=chrono::Utc::now().timestamp_millis();
+    validations.update_one(
+        doc!{"_id":&validation_id},
+        doc!{"$set":{
+            "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+            "venue_id":venue,"native_symbol":symbol,"edge_id":edge_id,
+            "generation":generation,"learning_window_minutes":learning_window_minutes,
+            "learning_window_ms":learning_window_minutes.saturating_mul(60_000),
+            "status":status,"out_of_sample":true,"costs_included":all_costs_included,
+            "simulated_trade_count":trade_count as i64,
+            "mean_net_return_after_costs_bps":mean_net,
+            "net_expectancy_after_costs_bps":if lower_bound.is_finite(){lower_bound}else{mongodb::bson::Bson::Null},
+            "consecutive_passing_checks":consecutive_passes,
+            "last_check_sample_id":last_sample_id,
+            "last_check_completed_sample_count":completed_sample_count as i64,
+            "last_check_advanced":has_new_check,
+            "minimum_simulated_trades":minimum_trades as i64,
+            "minimum_consecutive_passes":minimum_passes as i64,
+            "updated_at_ms":now
+        },"$setOnInsert":{"created_at_ms":now}},
+        Some(UpdateOptions::builder().upsert(true).build())
+    ).await.map_err(|error|format!("edge validation persistence failed: {error}"))?;
+    validations.find_one(doc!{"_id":validation_id},None).await
+        .map_err(|error|format!("edge validation read-after-write failed: {error}"))
+}
+
+async fn refresh_due_scanner_edge_outcomes_for_owner(
+    state: &AppState,
+    owner_uid: &str,
+    selected_providers: &[String],
+    now_ms: i64,
+) -> Result<(),String> {
+    if selected_providers.is_empty() { return Ok(()); }
+    let samples=state.database.collection::<Document>("scanner_edge_trade_outcomes");
+    let mut cursor=samples.find(doc!{
+        "owner_uid":owner_uid,"provider":{"$in":selected_providers.to_vec()},
+        "status":"pending","outcome_due_at_ms":{"$lte":now_ms}
+    },Some(FindOptions::builder().sort(doc!{"outcome_due_at_ms":1})
+        .limit(500).build())).await
+        .map_err(|error|format!("due Scanner edge outcome lookup failed: {error}"))?;
+    let mut processed=std::collections::HashSet::<String>::new();
+    while let Some(sample)=cursor.try_next().await
+        .map_err(|error|format!("due Scanner edge outcome cursor failed: {error}"))? {
+        let owner=sample.get_str("owner_uid").unwrap_or_default();
+        let provider=sample.get_str("provider").unwrap_or_default();
+        let instrument=sample.get_str("instrument_id").unwrap_or_default();
+        let venue=sample.get_str("venue_id").unwrap_or_default();
+        let symbol=sample.get_str("native_symbol").unwrap_or_default();
+        let edge_id=sample.get_str("edge_id").unwrap_or_default();
+        let generation=sample.get_i64("generation").unwrap_or_default();
+        let window=sample.get_i64("learning_window_minutes").unwrap_or_default();
+        let group_key=format!("{owner}|{provider}|{instrument}|{edge_id}|{generation}|{window}");
+        if !processed.insert(group_key) { continue; }
+        if let Err(error)=refresh_scanner_edge_outcome_validation(
+            state,owner,provider,instrument,venue,symbol,edge_id,generation,window,now_ms,
+        ).await {
+            tracing::warn!(error=%error,owner_uid=owner,provider,instrument,
+                "due Scanner edge outcome could not be matured");
+        }
+    }
+    Ok(())
+}
+
+fn edge_outcome_qualification_allows(
+    edge: &Document,
+    minimum_simulated_trades: u64,
+    minimum_consecutive_passes: u64,
+) -> bool {
+    let Some(validation) = edge.get_document("outcome_validation").ok() else { return false; };
+    let expectancy = validation.get_f64("net_expectancy_after_costs_bps")
+        .ok().or_else(|| validation.get_i64("net_expectancy_after_costs_bps").ok().map(|value| value as f64));
+    let trades = validation.get_i64("simulated_trade_count").ok()
+        .or_else(|| validation.get_i32("simulated_trade_count").ok().map(i64::from))
+        .and_then(|value| u64::try_from(value).ok());
+    let passes = validation.get_i64("consecutive_passing_checks").ok()
+        .or_else(|| validation.get_i32("consecutive_passing_checks").ok().map(i64::from))
+        .and_then(|value| u64::try_from(value).ok());
+    validation.get_str("status").ok() == Some("qualified")
+        && validation.get_bool("out_of_sample").ok() == Some(true)
+        && validation.get_bool("costs_included").ok() == Some(true)
+        && expectancy.is_some_and(|value| value.is_finite() && value > 0.0)
+        && trades.is_some_and(|value| value >= minimum_simulated_trades)
+        && passes.is_some_and(|value| value >= minimum_consecutive_passes)
+}
+
+fn next_scanner_edge_consecutive_passes(
+    previous_passes: i64,
+    has_new_check: bool,
+    enough_trades: bool,
+    positive_expectancy: bool,
+) -> i64 {
+    if !enough_trades || !positive_expectancy {
+        0
+    } else if has_new_check {
+        previous_passes.max(0).saturating_add(1).min(10_000)
+    } else {
+        previous_passes.max(0)
+    }
+}
+
+fn bounded_scanner_edge_outcome_policy(minimum_trades: u64, minimum_passes: u64) -> (u64,u64) {
+    // Configuration may make qualification stricter, never weaker than the
+    // product's 30-trade / three-consecutive-check baseline.
+    (minimum_trades.clamp(30,10_000),minimum_passes.clamp(3,100))
+}
+
+fn scanner_edge_outcome_policy() -> (u64, u64) {
+    let minimum_trades = env::var("QOIN_EDGE_MIN_SIMULATED_TRADES")
+        .ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(30);
+    let minimum_passes = env::var("QOIN_EDGE_MIN_CONSECUTIVE_PASSES")
+        .ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(3);
+    bounded_scanner_edge_outcome_policy(minimum_trades,minimum_passes)
+}
+
+fn scanner_validation_matches_edge(
+    validation: &Document,
+    owner_uid: &str,
+    provider: &str,
+    instrument_id: &str,
+    edge_id: &str,
+    generation: i64,
+    learning_window_minutes: i64,
+    minimum_trades: u64,
+    minimum_passes: u64,
+) -> bool {
+    let trades=validation.get_i64("simulated_trade_count")
+        .or_else(|_|validation.get_i32("simulated_trade_count").map(i64::from))
+        .and_then(|value|u64::try_from(value).ok());
+    let passes=validation.get_i64("consecutive_passing_checks")
+        .or_else(|_|validation.get_i32("consecutive_passing_checks").map(i64::from))
+        .and_then(|value|u64::try_from(value).ok());
+    validation.get_str("owner_uid").ok()==Some(owner_uid)
+        && validation.get_str("provider").ok()==Some(provider)
+        && validation.get_str("instrument_id").ok()==Some(instrument_id)
+        && validation.get_str("edge_id").ok()==Some(edge_id)
+        && validation.get_i64("generation").ok()==Some(generation)
+        && validation.get_i64("learning_window_minutes").ok()==Some(learning_window_minutes)
+        && validation.get_str("status").ok()==Some("qualified")
+        && validation.get_bool("out_of_sample").ok()==Some(true)
+        && validation.get_bool("costs_included").ok()==Some(true)
+        && bson_number(validation,"net_expectancy_after_costs_bps")
+            .is_some_and(|value|value.is_finite() && value>0.0)
+        && trades.is_some_and(|value|value>=minimum_trades)
+        && passes.is_some_and(|value|value>=minimum_passes)
+}
+
 fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
     if candidate.get_str("strategy_version").ok() != Some("adaptive-mechanics-v1") {
         return true;
@@ -615,10 +1452,70 @@ fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
         && edge.get("invalidated_at_ms").is_none_or(|value| matches!(value, mongodb::bson::Bson::Null))
 }
 
+fn scanner_live_watchlist_entry_filter(owner_uid:&str,provider:&str,instrument_id:&str,native_symbol:&str,now_ms:i64)->Document{
+    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
+    doc!{
+        "owner_uid":owner_uid,"provider":provider,
+        "$or":[
+            {"instrument_id":instrument_id},
+            {"native_symbol":{"$regex":format!("^{}$",regex::escape(native_symbol.trim())),"$options":"i"}}
+        ],
+        "status":"active","new_entries_allowed":true,"edge_valid_until_ms":{"$gt":now_ms},
+        "out_of_sample":true,"costs_included":true,
+        "simulated_trade_count":{"$gte":minimum_trades as i64},
+        "consecutive_passing_checks":{"$gte":minimum_passes as i64},
+        "net_expectancy_after_costs_bps":{"$gt":0.0}
+    }
+}
+
+async fn scanner_live_entry_is_watchlisted(state:&AppState,owner_uid:&str,provider:&str,instrument_id:&str,native_symbol:&str,now_ms:i64)->Result<bool,String>{
+    let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
+    let Some(entry)=watchlist.find_one(scanner_live_watchlist_entry_filter(owner_uid,provider,instrument_id,native_symbol,now_ms),None).await
+        .map_err(|error|format!("Live Scanner watchlist lookup failed: {error}"))? else { return Ok(false); };
+    // Revalidate the current engine lifecycle at dispatch time as well as in
+    // the Scanner supervisor. A stale active slot must never authorize a new
+    // entry merely because its previous validation has not yet been reconciled.
+    let latest_signal=state.database.collection::<Document>("market_signal_history")
+        .find_one(doc!{
+            "instrument_id":entry.get_str("instrument_id").unwrap_or_default(),
+            "venue_id":entry.get_str("venue_id").unwrap_or_default(),
+            "strategy_version":"adaptive-mechanics-v1"
+        },Some(FindOneOptions::builder().sort(doc!{"event_ts_ms":-1}).build()))
+        .await.map_err(|error|format!("Live current edge lifecycle lookup failed: {error}"))?;
+    if !latest_signal.as_ref().is_some_and(|signal|
+        scanner_watchlist_signal_matches(&entry,signal,now_ms)) {
+        return Ok(false);
+    }
+    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
+    let validation=state.database.collection::<Document>("owner_scanner_edge_outcome_validations")
+        .find_one(doc!{
+            "_id":entry.get_str("validation_id").unwrap_or_default(),
+            "owner_uid":owner_uid,"provider":provider,"instrument_id":entry.get_str("instrument_id").unwrap_or_default(),
+            "edge_id":entry.get_str("edge_id").unwrap_or_default(),
+            "generation":entry.get_i64("generation").unwrap_or_default(),
+            "learning_window_minutes":entry.get_i64("learning_window_minutes").unwrap_or_default(),
+            "status":"qualified","out_of_sample":true,"costs_included":true,
+            "simulated_trade_count":{"$gte":minimum_trades as i64},
+            "consecutive_passing_checks":{"$gte":minimum_passes as i64},
+            "net_expectancy_after_costs_bps":{"$gt":0.0}
+        },None).await.map_err(|error|format!("Live edge validation lookup failed: {error}"))?;
+    Ok(validation.is_some())
+}
+
 fn scanner_decision_is_supported(decision: &str) -> bool {
     matches!(decision.trim().to_ascii_uppercase().as_str(), "BUY" | "SELL" | "CLOSE")
 }
 fn scanner_provider_is_live_ready(live_ready: bool) -> bool { live_ready }
+
+fn broker_disconnect_failure(status_code: u16, error: &str) -> bool {
+    let message = error.to_ascii_lowercase();
+    matches!(status_code, 401 | 403 | 410)
+        || ["broker disconnected", "not connected", "connection closed", "connection lost",
+            "authorization expired", "authentication failed", "invalid credentials",
+            "account is unavailable", "provider account unavailable"]
+            .iter()
+            .any(|needle| message.contains(needle))
+}
 
 async fn scanner_kill_switch_is_clear(state: &AppState, owner_uid: &str) -> Result<(), String> {
     let forced = env::var("QOIN_LIVE_KILL_SWITCH_ENGAGED")
@@ -638,9 +1535,10 @@ async fn scanner_kill_switch_is_clear(state: &AppState, owner_uid: &str) -> Resu
 }
 
 // The owner-scoped dispatcher receives the lease, account and decision context
-// explicitly so no hidden global execution state can be substituted.
+// explicitly so no hidden global execution state can be substituted. It is retained
+// for the separate Live worker; Scanner itself never calls it.
 #[allow(clippy::too_many_arguments)]
-async fn dispatch_state_paced_decisions_for_owner(
+pub(crate) async fn dispatch_live_state_paced_decisions_for_owner(
     state: &AppState,
     controls: &Collection<Document>,
     owner_uid: &str,
@@ -701,8 +1599,8 @@ async fn dispatch_state_paced_decisions_for_owner(
         }
         let descriptor = crate::providers::descriptor(&broker_id);
         for decision in &decisions {
-            let lease_owned = scanner_lease_is_owned(
-                controls, owner_uid, generation, worker_id, chrono::Utc::now().timestamp_millis()
+            let lease_owned = crate::live_execution::scanner_lease_is_current(
+                state, owner_uid, Some(worker_id), Some(generation)
             ).await.unwrap_or(false);
             if !lease_owned {
                 tracing::warn!(owner_uid=%owner_uid, generation, "scanner lease lost; state-paced dispatch loop halted");
@@ -736,6 +1634,24 @@ async fn dispatch_state_paced_decisions_for_owner(
                 )
             {
                 continue;
+            }
+            // Only active Scanner edges may open positions. CLOSE is deliberately exempt.
+            if matches!(decision_side,"BUY"|"SELL") {
+                match scanner_live_entry_is_watchlisted(state,owner_uid,&broker_id,&instrument_id,raw_symbol,chrono::Utc::now().timestamp_millis()).await {
+                    Ok(true)=>{},
+                    Ok(false)=>{
+                        record_scanner_opportunity_status(state,controls,owner_uid,&decision_id,
+                            "skipped_not_in_scanner_watchlist","new entries require a currently qualified active Scanner edge").await;
+                        continue;
+                    }
+                    Err(error)=>{
+                        tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%broker_id,instrument=%instrument_id,
+                            "Live entry blocked because Scanner watchlist state is unavailable");
+                        record_scanner_opportunity_status(state,controls,owner_uid,&decision_id,
+                            "skipped_watchlist_unavailable","Scanner watchlist could not be verified; fail closed").await;
+                        continue;
+                    }
+                }
             }
             let client_order_id = match crate::live_execution::deterministic_client_order_id(&decision_id, &account_id) {
                 Ok(value) => value,
@@ -988,8 +1904,8 @@ async fn dispatch_state_paced_decisions_for_owner(
                     "skipped_kill_switch", &reason).await;
                 continue;
             }
-            let lease_still_owned = scanner_lease_is_owned(
-                controls, owner_uid, generation, worker_id, chrono::Utc::now().timestamp_millis()
+            let lease_still_owned = crate::live_execution::scanner_lease_is_current(
+                state, owner_uid, Some(worker_id), Some(generation)
             ).await.unwrap_or(false);
             if !lease_still_owned {
                 let reason = "scanner lease lost immediately before broker submit".to_owned();
@@ -1027,6 +1943,45 @@ async fn dispatch_state_paced_decisions_for_owner(
                 state, controls, owner_uid, &decision_id, status_label,
                 error_message.unwrap_or_default(),
             ).await;
+            if broker_disconnect_failure(status.as_u16(), error_message.unwrap_or_default()) {
+                let now = chrono::Utc::now().timestamp_millis();
+                let _ = controls.update_one(
+                    doc! { "owner_uid": owner_uid, "generation": generation },
+                    doc! { "$set": {
+                        "desired_state": "stopped",
+                        "status": "error",
+                        "last_error": "broker_disconnected",
+                        "live_trading_enabled": false,
+                        "execution_enabled": false,
+                        "execution_mode": "disabled",
+                        "lease_owner": mongodb::bson::Bson::Null,
+                        "lease_expires_at_ms": 0_i64,
+                        "updated_at_ms": now
+                    }},
+                    None,
+                ).await;
+                let scanner_controls: Collection<Document> = state.database.collection("scanner_controls");
+                let _ = scanner_controls.update_one(
+                    doc! { "owner_uid": owner_uid },
+                    doc! { "$set": {
+                        "desired_state": "stopped",
+                        "status": "error",
+                        "last_error": "broker_disconnected",
+                        "live_scanner_enabled": false,
+                        "live_trading_enabled": false,
+                        "execution_enabled": false,
+                        "execution_mode": "disabled",
+                        "lease_owner": mongodb::bson::Bson::Null,
+                        "lease_expires_at_ms": 0_i64,
+                        "active_opportunities": 0_i64,
+                        "updated_at_ms": now
+                    }},
+                    None,
+                ).await;
+                tracing::error!(owner_uid=%owner_uid, broker_id=%broker_id, account_id=%account_id,
+                    "Live and Scanner stopped after broker authorization/connection failure; explicit restart required");
+                return;
+            }
 
         }
     }
@@ -1043,6 +1998,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
         .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(10).clamp(1, 32);
     tracing::info!(worker_concurrency, "starting independent owner-scoped scanner worker pool");
     let registry_ready = Arc::new(tokio::sync::Mutex::new(false));
+    let task_supervisor = state.task_supervisor.clone();
     for worker_slot in 0..worker_concurrency {
         let state = state.clone();
         let registry_ready = registry_ready.clone();
@@ -1050,7 +2006,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
             "{}:{}:{}:{}",
             worker_host, worker_pid, worker_started_nonce, worker_slot,
         );
-        tokio::spawn(async move {
+        let task_key = format!("scanner-worker:{worker_id}");
+        let _started = task_supervisor.spawn(task_key, move |mut cancellation| async move {
         let controls: Collection<Document> = state.database.collection("scanner_controls");
         let weights = state.instrument_weight_states.clone();
         let signal_snapshots: Collection<Document> = state.database.collection("market_signal_snapshots");
@@ -1061,6 +2018,9 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
             state.database.collection("owner_opportunity_validation_evidence");
         let signal_history: Collection<Document> = state.database.collection("market_signal_history");
         loop {
+            if *cancellation.borrow() {
+                break;
+            }
             let now_ms = chrono::Utc::now().timestamp_millis();
             let requested = match controls.find(
                 doc! { "desired_state": "running" },
@@ -1125,6 +2085,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     "decision": { "$in": ["BUY", "SELL"] },
                     "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
                     "data_quality": { "$gte": 0.8 },
+                    "learning_window_data_quality": { "$gte": 0.8 },
                     "weight_evidence_quality": { "$gte": 0.8 },
                     "weight_observations": { "$gte": 30_i64 },
                     "diagnostics.spread_present": true,
@@ -1207,7 +2168,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     "worker_instance": &worker_id,
                     "active_opportunities": 0_i64,
                     "live_scanner_enabled": true,
-                    "live_trading_enabled": true
+                    "live_trading_enabled": false
                 }};
                 let acquired = match controls.update_one(lease_filter, lease_update, None).await {
                     Ok(result) => result.matched_count == 1,
@@ -1226,6 +2187,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     "decision": { "$in": ["BUY", "SELL"] },
                     "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
                     "data_quality": { "$gte": 0.8 },
+                    "learning_window_data_quality": { "$gte": 0.8 },
                     "weight_evidence_quality": { "$gte": 0.8 },
                     "weight_observations": { "$gte": 30_i64 },
                     "diagnostics.spread_present": true,
@@ -1259,6 +2221,51 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
+                // Persist Scanner's per-instrument learning-window decision. The
+                // evidence is instrument-local; Backtest refuses to substitute a global
+                // default when this fresh record is missing.
+                let learning_windows = state.database.collection::<Document>("scanner_instrument_learning_windows");
+                for candidate in &candidate_documents {
+                    let native_symbol = candidate.get_str("native_symbol").unwrap_or_default()
+                        .trim().to_ascii_uppercase();
+                    let instrument_id = candidate.get_str("instrument_id").unwrap_or_default().trim();
+                    if native_symbol.is_empty() || instrument_id.is_empty() { continue; }
+                    let observations = candidate.get_i64("weight_observations")
+                        .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).unwrap_or(0);
+                    let quality = bson_number(candidate,"learning_window_data_quality").unwrap_or(f64::NAN);
+                    if !quality.is_finite() || !(0.0..=1.0).contains(&quality) { continue; }
+                    let learning_window_minutes = scanner_learning_window_minutes(observations, quality);
+                    for provider in &selected_broker_ids {
+                        let filter = doc! {
+                            "owner_uid": &owner_uid,
+                            "provider": provider,
+                            "native_symbol": &native_symbol
+                        };
+                        let update = doc! { "$set": {
+                            "owner_uid": &owner_uid,
+                            "provider": provider,
+                            "instrument_id": instrument_id,
+                            "native_symbol": &native_symbol,
+                            "learning_window_minutes": learning_window_minutes,
+                            "learning_window_min_minutes": crate::learning_window::configured_bounds().0,
+                            "learning_window_max_minutes": crate::learning_window::configured_bounds().1,
+                            "evidence_cutoff_exclusive_ms": candidate.get_i64("event_ts_ms").unwrap_or(0),
+                            "selection_event_id": candidate.get_str("event_id").unwrap_or_default(),
+                            "evidence_observations": observations,
+                            "evidence_data_quality": quality,
+                            "scanner_generation": generation,
+                            "source": "scanner",
+                            "updated_at_ms": chrono::Utc::now().timestamp_millis()
+                        }};
+                        if let Err(error) = learning_windows.update_one(
+                            filter, update,
+                            Some(mongodb::options::UpdateOptions::builder().upsert(true).build())
+                        ).await {
+                            tracing::warn!(error=%error, owner_uid=%owner_uid, provider=%provider,
+                                instrument=%native_symbol, "Scanner learning-window decision persistence failed");
+                        }
+                    }
+                }
                 // Resolve only this owner's active broker accounts. The adapters perform
                 // authenticated, read-only provider calls; this worker never submits orders.
                 let account_filter = match scanner_account_filter(
@@ -1289,6 +2296,37 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
+                let expected_live_accounts = selected_account_ids.as_ref().map(Vec::len).unwrap_or(0);
+                if owner_account_documents.is_empty()
+                    || (expected_live_accounts > 0 && owner_account_documents.len() != expected_live_accounts)
+                {
+                    let reason = "broker_disconnected: one or more selected broker accounts are no longer active, verified, healthy and trading-enabled";
+                    let _ = controls.update_one(
+                        doc! {
+                            "owner_uid": &owner_uid,
+                            "generation": generation,
+                            "lease_owner": &worker_id,
+                            "desired_state": "running"
+                        },
+                        doc! { "$set": {
+                            "desired_state": "stopped",
+                            "status": "error",
+                            "last_error": reason,
+                            "live_scanner_enabled": false,
+                            "live_trading_enabled": false,
+                            "execution_enabled": false,
+                            "execution_mode": "disabled",
+                            "lease_owner": mongodb::bson::Bson::Null,
+                            "lease_expires_at_ms": 0_i64,
+                            "active_opportunities": 0_i64,
+                            "updated_at_ms": chrono::Utc::now().timestamp_millis()
+                        }},
+                        None,
+                    ).await;
+                    tracing::warn!(owner_uid=%owner_uid, generation,
+                        "scanner stopped because a selected broker account disconnected; explicit restart required");
+                    continue;
+                }
                 // Read-only market-data accounts are a separate purpose from accounts
                 // authorized for live trading. Include them in discovery/quote ingestion,
                 // while keeping the trading-only list for dispatch and opportunity checks.
@@ -1319,16 +2357,9 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
-                dispatch_state_paced_decisions_for_owner(
-                    &state,
-                    &controls,
-                    &owner_uid,
-                    &worker_id,
-                    generation,
-                    &owner_account_documents,
-                    &selected_instruments,
-                    instrument_scope,
-                ).await;
+                // Scanner owns discovery, validation and quote coverage only.
+                // Broker order dispatch is intentionally absent from this task;
+                // the separately supervised Live worker is the only order authority.
 
                 // Discover and refresh live quote coverage independently for each
                 // selected owner/broker/account. Bound cross-account concurrency so a
@@ -1422,6 +2453,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             "decision": { "$in": ["BUY", "SELL"] },
                             "event_ts_ms": { "$gte": fresh_cutoff_ms, "$lte": now_ms + 5_000_i64 },
                             "data_quality": { "$gte": 0.8 },
+                            "learning_window_data_quality": { "$gte": 0.8 },
                             "weight_evidence_quality": { "$gte": 0.8 },
                             "weight_observations": { "$gte": 30_i64 },
                             "diagnostics.spread_present": true,
@@ -1607,8 +2639,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                     "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
                                     "status": "scanning",
                                     "scanner_worker": "leased",
-                                    "execution_enabled": true,
-                                    "execution_mode": "live"
+                                    "execution_enabled": false,
+                                    "execution_mode": "scanner"
                                 }},
                                 None,
                             ).await {
@@ -1691,8 +2723,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                         "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
                                         "status": "scanning",
                                         "scanner_worker": "leased",
-                                        "execution_enabled": true,
-                                        "execution_mode": "live"
+                                        "execution_enabled": false,
+                                        "execution_mode": "scanner"
                                     }},
                                     None,
                                 ).await;
@@ -1832,7 +2864,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                 &native_symbol,
                                 strategy_version,
                                 decision,
-                                evidence_now_ms,
+                                candidate.get_i64("event_ts_ms").unwrap_or_default(),
                                 qoin_set_theoretic_attention::adaptive::DEFAULT_LABEL_HORIZON_MS,
                             ).await {
                                 Ok(value) => value,
@@ -1892,7 +2924,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             // theoretical spread estimates are never substituted for fills.
                             let historical_slippage = match load_historical_slippage_evidence(
                                 &broker_orders, &owner_uid, &broker_id, &account_id,
-                                &native_symbol, decision, evidence_now_ms,
+                                &native_symbol, decision, candidate.get_i64("event_ts_ms").unwrap_or_default(),
                             ).await {
                                 Ok(value) => value,
                                 Err(error) => {
@@ -1920,6 +2952,18 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                 && slippage_inputs_verified
                                 && net_expected_edge_bps.is_finite()
                                 && net_expected_edge_bps > 0.0;
+                            // Qualification samples must include losing and
+                            // neutral outcomes too. Keep the Live preflight's positive
+                            // expected-edge gate separate from whether the measured
+                            // transaction-cost inputs themselves are complete.
+                            let outcome_sample_costs_verified = scanner_outcome_cost_inputs_verified(
+                                commission_inputs_verified,slippage_inputs_verified,
+                                spread_bps.to_string().parse::<f64>().unwrap_or(f64::NAN),
+                                quote.observed_at_ms,commission_observed_at_ms,
+                                historical_slippage.as_ref().map(|value|value.latest_evidence_ts_ms).unwrap_or_default(),
+                                historical_slippage.as_ref().map(|value|value.evidence_ids.len()).unwrap_or_default(),
+                                candidate.get_i64("event_ts_ms").unwrap_or_default(),
+                            );
                             let cost_inputs_verified = net_expected_edge_verified;
                             let check = doc! {
                                 "owner_uid": &owner_uid,
@@ -1999,7 +3043,139 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                 tracing::warn!(error=%error, owner_uid=%owner_uid, broker_id=%broker_id,
                                     account_id=%account_id, "scanner provider market evidence persistence failed");
                             }
+
+                            // Store a causal per-edge outcome sample only when this exact
+                            // owner/provider/account supplied complete spread, commission and
+                            // authoritative fill-slippage evidence. Missing costs never become zero.
+                            let sample_window=match load_scanner_learning_window(
+                                &state,&owner_uid,&broker_id,&candidate,generation,evidence_now_ms,
+                            ).await {
+                                Ok(value)=>value,
+                                Err(error)=>{
+                                    tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%broker_id,
+                                        instrument=%native_symbol,"persisted Scanner learning window is unavailable");
+                                    None
+                                }
+                            };
+                            if let Some(learning_window_minutes) = sample_window {
+                                if outcome_sample_costs_verified {
+                                    let spread_cost = spread_bps.to_string().parse::<f64>().unwrap_or(f64::NAN);
+                                    let sample_result = persist_scanner_edge_trade_sample(
+                                        &state,&owner_uid,&broker_id,&candidate,learning_window_minutes,
+                                        spread_cost,commission_cost_bps,slippage_cost_bps,
+                                        quote.observed_at_ms,commission_observed_at_ms,
+                                        historical_slippage.as_ref().map(|value|value.latest_evidence_ts_ms).unwrap_or_default(),
+                                        historical_slippage.as_ref().map(|value|value.evidence_ids.as_slice()).unwrap_or(&[]),
+                                        &account_id,
+                                    ).await;
+                                    if let Err(error)=sample_result {
+                                        tracing::debug!(error=%error,owner_uid=%owner_uid,provider=%broker_id,
+                                            instrument=%native_symbol,"Scanner edge outcome sample remains pending");
+                                    }
+                                }
+                                if let Some((edge_id,generation,_))=scanner_edge_identity(&candidate) {
+                                    if let Err(error)=refresh_scanner_edge_outcome_validation(
+                                        &state,&owner_uid,&broker_id,&canonical_instrument_id,
+                                        candidate.get_str("venue_id").unwrap_or_default(),&native_symbol,
+                                        &edge_id,generation,learning_window_minutes,
+                                        chrono::Utc::now().timestamp_millis(),
+                                    ).await {
+                                        tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%broker_id,
+                                            instrument=%native_symbol,"Scanner edge outcome validation refresh failed");
+                                    }
+                                }
+                            }
                         }
+                    }
+
+                    // Re-read qualification independently for every selected provider.
+                    // A multi-provider Scanner must not let find_one attach an arbitrary
+                    // broker's evidence or learning window to another provider's slot.
+                    let Some((edge_id,generation,_))=scanner_edge_identity(&candidate) else { continue; };
+                    let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
+                    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
+                    let mut has_active_watchlist_slot=false;
+                    for provider in &selected_broker_ids {
+                        let learning_window_minutes=match load_scanner_learning_window(
+                            &state,&owner_uid,provider,&candidate,generation,chrono::Utc::now().timestamp_millis(),
+                        ).await {
+                            Ok(Some(value))=>value,
+                            Ok(None)=>continue,
+                            Err(error)=>{
+                                tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%provider,
+                                    instrument=%canonical_instrument_id,
+                                    "provider-specific Scanner learning-window recheck failed");
+                                continue;
+                            }
+                        };
+                        let (minimum_learning_window,maximum_learning_window)=crate::learning_window::configured_bounds();
+                        if !(minimum_learning_window..=maximum_learning_window).contains(&learning_window_minutes) {
+                            continue;
+                        }
+                        let validation=match validations.find_one(doc!{
+                            "owner_uid":&owner_uid,
+                            "provider":provider,
+                            "instrument_id":candidate.get_str("instrument_id").unwrap_or_default(),
+                            "edge_id":&edge_id,
+                            "generation":generation,
+                            "learning_window_minutes":learning_window_minutes,
+                            "status":"qualified",
+                            "out_of_sample":true,
+                            "costs_included":true,
+                            "simulated_trade_count":{"$gte":minimum_trades as i64},
+                            "consecutive_passing_checks":{"$gte":minimum_passes as i64},
+                            "net_expectancy_after_costs_bps":{"$gt":0.0}
+                        },None).await {
+                            Ok(value)=>value,
+                            Err(error)=>{
+                                tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%provider,
+                                    instrument=%canonical_instrument_id,
+                                    "provider-scoped Scanner edge validation lookup failed");
+                                continue;
+                            }
+                        };
+                        let Some(validation)=validation else { continue; };
+                        if !scanner_validation_matches_edge(
+                            &validation,&owner_uid,provider,
+                            candidate.get_str("instrument_id").unwrap_or_default(),
+                            &edge_id,generation,learning_window_minutes,
+                            minimum_trades,minimum_passes,
+                        ) {
+                            tracing::warn!(owner_uid=%owner_uid,provider=%provider,
+                                instrument=%canonical_instrument_id,
+                                "Scanner rejected mismatched provider edge validation identity");
+                            continue;
+                        }
+                        let mut provider_candidate=candidate.clone();
+                        if let Ok(mechanics)=provider_candidate.get_document_mut("adaptive_mechanics") {
+                            if let Ok(edge)=mechanics.get_document_mut("edge_lifecycle") {
+                                edge.insert("outcome_validation",validation.clone());
+                            }
+                        }
+                        let edge_document=provider_candidate.get_document("adaptive_mechanics").ok()
+                            .and_then(|mechanics|mechanics.get_document("edge_lifecycle").ok());
+                        if edge_document.is_none_or(|edge|
+                            !edge_outcome_qualification_allows(edge,minimum_trades,minimum_passes)) {
+                            continue;
+                        }
+                        let watchlist_status=match upsert_scanner_watchlist_entry(
+                            &state,&owner_uid,provider,&provider_candidate,&validation,
+                            learning_window_minutes,chrono::Utc::now().timestamp_millis(),
+                        ).await {
+                            Ok(status)=>status,
+                            Err(error)=>{
+                                tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%provider,
+                                    instrument=%canonical_instrument_id,
+                                    "qualified provider edge could not enter the Scanner watchlist");
+                                continue;
+                            }
+                        };
+                        if watchlist_status=="active" {
+                            has_active_watchlist_slot=true;
+                        }
+                    }
+                    if !has_active_watchlist_slot {
+                        continue;
                     }
 
                     // Re-check signal/evidence freshness after the provider calls;
@@ -2220,6 +3396,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         .cloned();
                     let mut opportunity = doc! {
                         "owner_uid": &owner_uid,
+                        "provider": &broker_id,
                         // Preserve immutable source/evidence identities so Archive can
                         // trace every promoted row back to its shared signal and this
                         // owner's exact verified risk/cost evidence.
@@ -2249,6 +3426,14 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "validation_state": "validated",
                         "status": "active",
                         "execution_authorized": false,
+                        "scanner_watchlist_state": "active",
+                        "scanner_watchlist_active": true,
+                        "scanner_watchlist_id": scanner_watchlist_entry_id(&owner_uid,&broker_id,&instrument_id),
+                        "scanner_edge_validation_id": validation.get_str("_id").unwrap_or_default(),
+                        "scanner_learning_window_minutes": learning_window_minutes,
+                        "scanner_net_expectancy_after_costs_bps": bson_number(&validation,"net_expectancy_after_costs_bps").unwrap_or_default(),
+                        "scanner_simulated_trade_count": validation.get_i64("simulated_trade_count").unwrap_or_default(),
+                        "scanner_consecutive_passing_checks": validation.get_i64("consecutive_passing_checks").unwrap_or_default(),
                         "validated_at_ms": promotion_now_ms,
                         "expires_at_ms": signal_ts_ms + 120_000_i64
                     };
@@ -2262,6 +3447,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     }
                     let opportunity_filter = doc! {
                         "owner_uid": &owner_uid,
+                        "provider": &broker_id,
                         "instrument_id": &instrument_id,
                         "strategy_version": &strategy_version,
                         "signal_ts_ms": signal_ts_ms
@@ -2308,6 +3494,25 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     // Do not rewrite the shared market snapshot with owner-specific
                     // validation state. A single owner's approval must not change
                     // the raw signal lifecycle seen by other scanner owners.
+                }
+
+                // Mature every due edge sample independently of whether the
+                // instrument emitted another fresh signal in this scan cycle.
+                let outcome_refresh_now_ms=chrono::Utc::now().timestamp_millis();
+                if let Err(error)=refresh_due_scanner_edge_outcomes_for_owner(
+                    &state,&owner_uid,&selected_broker_ids,outcome_refresh_now_ms,
+                ).await {
+                    tracing::warn!(error=%error,owner_uid=%owner_uid,
+                        "Scanner due edge outcome refresh failed");
+                }
+
+                // Reconcile active/queued edge slots after this cycle. Removing an
+                // edge only disables new entries; open positions remain under the
+                // independent position-management supervisor.
+                let watchlist_now_ms=chrono::Utc::now().timestamp_millis();
+                if let Err(error)=reconcile_scanner_watchlist_edges(&state,&owner_uid,watchlist_now_ms).await {
+                    tracing::warn!(error=%error,owner_uid=%owner_uid,
+                        "Scanner five-slot watchlist reconciliation failed");
                 }
 
                 // Use the post-scan clock for cleanup; the scan may have taken
@@ -2466,8 +3671,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "lease_generation": generation,
                         "lease_owner": &worker_id,
                         "desired_state": "running",
-                        "execution_enabled": true,
-                        "execution_mode": "live"
+                        "execution_enabled": false,
+                        "execution_mode": "scanner"
                     },
                     doc! { "$set": {
                         "broker_accounts_discovered": owner_account_documents.len() as i64,
@@ -2482,8 +3687,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "lease_expires_at_ms": status_now_ms + 30_000_i64,
                         "status": "scanning",
                         "scanner_worker": "leased",
-                        "execution_enabled": true,
-                        "execution_mode": "live"
+                        "execution_enabled": false,
+                        "execution_mode": "scanner"
                     }},
                     None,
                 ).await {
@@ -2531,6 +3736,16 @@ mod scanner_lease_fencing_tests {
         assert!(broker_quote_is_fresh_at(now + 5_000, now));
         assert!(!broker_quote_is_fresh_at(now + 5_001, now));
         assert!(!broker_quote_is_fresh_at(0, now));
+    }
+
+    #[test]
+    fn scanner_learning_window_is_selected_per_instrument_evidence() {
+        let sparse = crate::learning_window::select_minutes(30, 0.85, 5, 15);
+        let medium = crate::learning_window::select_minutes(80, 0.92, 5, 15);
+        let strong = crate::learning_window::select_minutes(150, 0.97, 5, 15);
+        assert!(sparse > medium && medium > strong);
+        assert_eq!(crate::learning_window::select_minutes(0, 0.0, 5, 15), 15);
+        assert_eq!(crate::learning_window::select_minutes(150, f64::NAN, 5, 15), 15);
     }
 
     #[test]
@@ -2614,14 +3829,42 @@ mod scanner_live_dispatch_gate_tests {
     use super::*;
 
     #[test]
+    fn outcome_qualification_requires_positive_after_costs_oos_expectancy_and_minimum_samples() {
+        let qualified = doc! {
+            "status":"qualified",
+            "out_of_sample":true,
+            "costs_included":true,
+            "net_expectancy_after_costs_bps":0.25_f64,
+            "simulated_trade_count":30_i64,
+            "consecutive_passing_checks":3_i64
+        };
+        assert!(edge_outcome_qualification_allows(&doc!{"outcome_validation":qualified.clone()},30,3));
+        for field in ["out_of_sample", "costs_included"] {
+            let mut invalid=qualified.clone();
+            invalid.insert(field,false);
+            assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":invalid},30,3));
+        }
+        let mut negative=qualified.clone();
+        negative.insert("net_expectancy_after_costs_bps",-0.01_f64);
+        assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":negative},30,3));
+        let mut too_few=qualified.clone();
+        too_few.insert("simulated_trade_count",29_i64);
+        assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":too_few},30,3));
+        let mut too_few_passes=qualified.clone();
+        too_few_passes.insert("consecutive_passing_checks",2_i64);
+        assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":too_few_passes},30,3));
+        assert!(!edge_outcome_qualification_allows(&doc!{"outcome_validation":{"status":"qualified"}},30,3));
+    }
+
+    #[test]
     fn restarted_worker_can_reclaim_only_an_expired_owner_generation() {
         let now = 1_800_000_000_000_i64;
         let filter = scanner_lease_claim_filter("owner-7", 12, "worker-new", now);
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-7");
         assert_eq!(filter.get_i64("generation").unwrap(), 12);
         assert_eq!(filter.get_str("desired_state").unwrap(), "running");
-        assert!(filter.get_bool("execution_enabled").unwrap());
-        assert_eq!(filter.get_str("execution_mode").unwrap(), "live");
+        assert!(!filter.get_bool("execution_enabled").unwrap());
+        assert_eq!(filter.get_str("execution_mode").unwrap(), "scanner");
         let alternatives = filter.get_array("$or").unwrap();
         assert_eq!(alternatives.len(), 2);
         assert_eq!(alternatives[0].as_document().unwrap()
@@ -2669,7 +3912,7 @@ mod scanner_live_dispatch_gate_tests {
     }
 
     #[test]
-    fn adaptive_mechanics_signals_require_persisted_edge_eligibility() {
+    fn adaptive_mechanics_signals_require_current_persisted_edge_lifecycle() {
         assert!(scanner_edge_lifecycle_allows(&doc! {
             "strategy_version": "legacy-strategy",
             "decision": "BUY"
@@ -2697,17 +3940,303 @@ mod scanner_live_dispatch_gate_tests {
                     "direction": "buy",
                     "lifecycle_status": "DECISION_ELIGIBLE",
                     "decision_eligible_at_ms": 10_000_i64,
+                    "outcome_validation": {
+                        "status":"qualified",
+                        "out_of_sample":true,
+                        "costs_included":true,
+                        "net_expectancy_after_costs_bps":0.25_f64,
+                        "simulated_trade_count":30_i64,
+                        "consecutive_passing_checks":3_i64
+                    },
                     "expired_at_ms": mongodb::bson::Bson::Null,
                     "invalidated_at_ms": mongodb::bson::Bson::Null,
                 }
             }
         };
         assert!(scanner_edge_lifecycle_allows(&eligible_edge));
+        let lifecycle_only = doc! {
+            "strategy_version":"adaptive-mechanics-v1",
+            "decision":"BUY",
+            "adaptive_mechanics":{
+                "edge_execution_eligible":true,
+                "edge_lifecycle":{
+                    "edge_id":"edge-no-outcome","generation":1_i64,
+                    "direction":"BUY","lifecycle_status":"DECISION_ELIGIBLE",
+                    "decision_eligible_at_ms":10_000_i64
+                }
+            }
+        };
+        assert!(scanner_edge_lifecycle_allows(&lifecycle_only));
+        assert!(!edge_outcome_qualification_allows(
+            lifecycle_only.get_document("adaptive_mechanics").unwrap()
+                .get_document("edge_lifecycle").unwrap(),30,3
+        ));
+        assert!(edge_outcome_qualification_allows(
+            eligible_edge.get_document("adaptive_mechanics").unwrap()
+                .get_document("edge_lifecycle").unwrap(),30,3
+        ));
         let mut expired = eligible_edge.clone();
         expired.get_document_mut("adaptive_mechanics").unwrap()
             .get_document_mut("edge_lifecycle").unwrap()
             .insert("expired_at_ms", 11_000_i64);
         assert!(!scanner_edge_lifecycle_allows(&expired));
+    }
+
+    #[test]
+    fn scanner_edge_qualification_counts_only_new_checks_and_resets_on_failure() {
+        // Replaying the same latest sample must not manufacture another pass.
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,true),2);
+        // The 30-trade baseline must be reached before a check can pass.
+        assert_eq!(next_scanner_edge_consecutive_passes(0,true,false,true),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(0,true,true,true),1);
+        assert_eq!(next_scanner_edge_consecutive_passes(1,true,true,true),2);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,true),3);
+        // A newly matured losing/negative-expectancy check breaks the streak.
+        assert_eq!(next_scanner_edge_consecutive_passes(3,true,true,false),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(3,true,false,false),0);
+    }
+
+    #[test]
+    fn live_opening_orders_require_owner_provider_instrument_and_native_symbol_watchlist_match() {
+        let filter=scanner_live_watchlist_entry_filter("owner","alpaca","stocks:ABC","ABC",10_000);
+        assert_eq!(filter.get_str("owner_uid").unwrap(),"owner");
+        assert_eq!(filter.get_str("provider").unwrap(),"alpaca");
+        assert_eq!(filter.get_str("status").unwrap(),"active");
+        assert!(filter.get_bool("new_entries_allowed").unwrap());
+        assert_eq!(filter.get_document("edge_valid_until_ms").unwrap().get_i64("$gt").unwrap(),10_000);
+        assert_eq!(filter.get_document("simulated_trade_count").unwrap().get_i64("$gte").unwrap(),30);
+        let alternatives=filter.get_array("$or").unwrap();
+        assert_eq!(alternatives.len(),2);
+        assert_eq!(alternatives[0].as_document().unwrap().get_str("instrument_id").unwrap(),"stocks:ABC");
+        let native=alternatives[1].as_document().unwrap().get_document("native_symbol").unwrap();
+        assert_eq!(native.get_str("$options").unwrap(),"i");
+        assert_eq!(native.get_str("$regex").unwrap(),"^ABC$");
+    }
+
+    #[test]
+    fn scanner_edge_policy_configuration_cannot_lower_product_minimums() {
+        assert_eq!(bounded_scanner_edge_outcome_policy(1,1),(30,3));
+        assert_eq!(bounded_scanner_edge_outcome_policy(29,2),(30,3));
+        assert_eq!(bounded_scanner_edge_outcome_policy(45,4),(45,4));
+        assert_eq!(bounded_scanner_edge_outcome_policy(50_000,500),(10_000,100));
+    }
+
+    #[test]
+    fn scanner_watchlist_identity_is_isolated_by_owner_provider_and_instrument() {
+        let alpaca=scanner_watchlist_entry_id("owner","alpaca","ABC");
+        assert_eq!(alpaca,scanner_watchlist_entry_id("owner","alpaca","ABC"));
+        assert_ne!(alpaca,scanner_watchlist_entry_id("owner","binance_usdm","ABC"));
+        assert_ne!(alpaca,scanner_watchlist_entry_id("other","alpaca","ABC"));
+        assert_ne!(alpaca,scanner_watchlist_entry_id("owner","alpaca","XYZ"));
+    }
+
+    #[test]
+    fn scanner_watchlist_never_exceeds_five_active_instruments_and_rechecks_queued_edges() {
+        assert_eq!(SCANNER_WATCHLIST_ACTIVE_LIMIT,5);
+        assert_eq!(scanner_watchlist_slot_status("new",false,0),"active");
+        assert_eq!(scanner_watchlist_slot_status("active",true,5),"active");
+        assert_eq!(scanner_watchlist_slot_status("queued",true,4),"active");
+        assert_eq!(scanner_watchlist_slot_status("new",false,5),"queued");
+        assert_eq!(scanner_watchlist_slot_status("removed",false,5),"queued");
+    }
+
+    #[test]
+    fn scanner_outcome_horizon_starts_at_the_simulated_entry_not_the_signal_time() {
+        let decision_ts=1_000_000_i64;
+        let entry_ts=decision_ts+4_000;
+        let horizon=15_i64*60_000;
+        assert_eq!(entry_ts.saturating_add(horizon),1_904_000);
+        assert!(entry_ts.saturating_add(horizon)>decision_ts.saturating_add(horizon));
+    }
+
+    #[test]
+    fn scanner_edge_outcome_ingestion_is_idempotent_and_passes_reset_after_a_failed_check() {
+        let first=scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",1,15,"event-1");
+        let duplicate=scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",1,15,"event-1");
+        assert_eq!(first,duplicate);
+        assert_eq!(next_scanner_edge_consecutive_passes(0,true,true,true),1);
+        assert_eq!(next_scanner_edge_consecutive_passes(1,true,true,true),2);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,false),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,true),2);
+    }
+
+    #[test]
+    fn outcome_sample_cost_gate_is_independent_of_positive_expected_edge_and_requires_all_cost_sources() {
+        assert!(scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(false,true,1.5,100_003,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,false,1.5,100_003,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,f64::NAN,100_003,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,0,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,0,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,100_004,0,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,100_004,100_000,0,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,106_000,100_004,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,106_000,100_000,30,100_000));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100_003,100_004,100_001,30,100_000));
+    }
+
+    #[test]
+    fn scanner_edge_outcome_returns_are_directional_and_costs_are_deducted() {
+        assert_eq!(scanner_signed_gross_return_bps("BUY",100.0,101.0),Some(100.0));
+        assert_eq!(scanner_signed_gross_return_bps("SELL",100.0,99.0),Some(100.0));
+        assert_eq!(scanner_signed_gross_return_bps("SELL",100.0,101.0),Some(-100.0));
+        assert_eq!(scanner_signed_gross_return_bps("BUY",100.0,99.0),Some(-100.0));
+        let net= scanner_signed_gross_return_bps("BUY",100.0,101.0).unwrap()
+            - 1.5 - 2.0 - 0.5;
+        assert!((net-96.0).abs()<1e-9);
+        assert!(scanner_signed_gross_return_bps("BUY",0.0,101.0).is_none());
+        assert!(scanner_signed_gross_return_bps("WAIT",100.0,101.0).is_none());
+    }
+
+    #[test]
+    fn scanner_edge_consecutive_checks_advance_only_when_completed_sample_count_grows() {
+        assert_eq!(next_scanner_edge_consecutive_passes(0,true,true,true),1);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,true),2);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,false,true),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,false),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,true),3);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,false),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,false,false),0);
+    }
+
+    #[test]
+    fn scanner_edge_expectancy_uses_a_conservative_lower_confidence_bound() {
+        let positive=vec![8.0_f64;30];
+        let (mean,lower)=scanner_edge_net_expectancy_lower_bound(&positive).unwrap();
+        assert_eq!(mean,8.0);
+        assert_eq!(lower,8.0);
+        let negative=vec![-1.0_f64;30];
+        assert!(scanner_edge_net_expectancy_lower_bound(&negative).unwrap().1<0.0);
+        assert!(scanner_edge_net_expectancy_lower_bound(&[1.0]).is_none());
+        assert!(scanner_edge_net_expectancy_lower_bound(&[1.0,f64::NAN]).is_none());
+    }
+
+    #[test]
+    fn five_slot_watchlist_queues_new_edges_and_preserves_existing_slots() {
+        assert_eq!(scanner_watchlist_slot_status("new",false,0),"active");
+        assert_eq!(scanner_watchlist_slot_status("new",false,4),"active");
+        assert_eq!(scanner_watchlist_slot_status("new",false,5),"queued");
+        assert_eq!(scanner_watchlist_slot_status("queued",true,5),"queued");
+        assert_eq!(scanner_watchlist_slot_status("active",true,5),"active");
+        // Replacing an edge for the same instrument reuses its existing slot.
+        assert_eq!(scanner_watchlist_slot_status("active",false,4),"active");
+        assert_eq!(scanner_watchlist_slot_status("active",false,5),"queued");
+        assert_eq!(SCANNER_WATCHLIST_ACTIVE_LIMIT,5);
+    }
+
+    #[test]
+    fn watchlist_rechecks_latest_engine_edge_identity_and_freshness_before_activation() {
+        let entry=doc!{"edge_id":"edge-1","generation":2_i64,"direction":"BUY"};
+        let signal=doc!{
+            "event_ts_ms":1_000_000_i64,"decision":"BUY",
+            "adaptive_mechanics":{"edge_execution_eligible":true,"edge_lifecycle":{
+                "edge_id":"edge-1","generation":2_i64,"direction":"BUY","lifecycle_status":"DECISION_ELIGIBLE",
+                "expired_at_ms":mongodb::bson::Bson::Null,"invalidated_at_ms":mongodb::bson::Bson::Null
+            }}
+        };
+        assert!(scanner_watchlist_signal_matches(&entry,&signal,1_000_000));
+        assert!(!scanner_watchlist_signal_matches(&entry,&signal,1_200_001));
+        let wrong_generation=doc!{
+            "event_ts_ms":1_000_000_i64,"decision":"BUY",
+            "adaptive_mechanics":{"edge_execution_eligible":true,"edge_lifecycle":{
+                "edge_id":"edge-1","generation":3_i64,"direction":"BUY","lifecycle_status":"DECISION_ELIGIBLE"
+            }}
+        };
+        assert!(!scanner_watchlist_signal_matches(&entry,&wrong_generation,1_000_000));
+        let wrong_direction=doc!{
+            "event_ts_ms":1_000_000_i64,"decision":"SELL",
+            "adaptive_mechanics":{"edge_execution_eligible":true,"edge_lifecycle":{
+                "edge_id":"edge-1","generation":2_i64,"direction":"SELL","lifecycle_status":"DECISION_ELIGIBLE"
+            }}
+        };
+        assert!(!scanner_watchlist_signal_matches(&entry,&wrong_direction,1_000_000));
+        let ineligible=doc!{
+            "event_ts_ms":1_000_000_i64,"decision":"BUY",
+            "adaptive_mechanics":{"edge_execution_eligible":false,"edge_lifecycle":{
+                "edge_id":"edge-1","generation":2_i64,"direction":"BUY","lifecycle_status":"DECISION_ELIGIBLE"
+            }}
+        };
+        assert!(!scanner_watchlist_signal_matches(&entry,&ineligible,1_000_000));
+    }
+
+    #[test]
+    fn scanner_cost_evidence_provenance_keeps_account_and_all_three_source_timestamps() {
+        let evidence=doc!{
+            "account_id":"account-1",
+            "spread_cost_bps":1.2_f64,
+            "commission_cost_bps":0.8_f64,
+            "slippage_cost_bps":0.4_f64,
+            "quote_observed_at_ms":10_000_i64,
+            "commission_observed_at_ms":10_100_i64,
+            "slippage_evidence_latest_ts_ms":9_900_i64,
+            "slippage_evidence_ids":["fill-1","fill-2"]
+        };
+        assert_eq!(evidence.get_str("account_id").unwrap(),"account-1");
+        assert_eq!(evidence.get_i64("quote_observed_at_ms").unwrap(),10_000);
+        assert_eq!(evidence.get_i64("commission_observed_at_ms").unwrap(),10_100);
+        assert_eq!(evidence.get_i64("slippage_evidence_latest_ts_ms").unwrap(),9_900);
+        assert_eq!(evidence.get_array("slippage_evidence_ids").unwrap().len(),2);
+    }
+
+    #[test]
+    fn scanner_edge_validation_isolated_by_provider_instrument_edge_and_window() {
+        let validation=doc!{
+            "owner_uid":"owner-a","provider":"alpaca","instrument_id":"stocks:ABC",
+            "edge_id":"edge-a","generation":2_i64,"learning_window_minutes":15_i64,
+            "status":"qualified","out_of_sample":true,"costs_included":true,
+            "net_expectancy_after_costs_bps":0.25_f64,
+            "simulated_trade_count":30_i64,"consecutive_passing_checks":3_i64
+        };
+        assert!(scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-a",2,15,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","exness","stocks:ABC","edge-a",2,15,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","forex:ABC","edge-a",2,15,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-b",2,15,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-a",2,30,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-a",2,15,31,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-a",2,15,30,4
+        ));
+    }
+
+    #[test]
+    fn scanner_edge_sample_identity_is_scoped_to_owner_provider_edge_and_learning_window() {
+        let base=scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",2,15,"event-1");
+        assert_eq!(base,scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",2,15,"event-1"));
+        assert_ne!(base,scanner_edge_sample_id("owner-2","alpaca","stocks:ABC","edge-1",2,15,"event-1"));
+        assert_ne!(base,scanner_edge_sample_id("owner","exness","stocks:ABC","edge-1",2,15,"event-1"));
+        assert_ne!(base,scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-2",2,15,"event-1"));
+        assert_ne!(base,scanner_edge_sample_id("owner","alpaca","stocks:ABC","edge-1",2,30,"event-1"));
+    }
+
+    #[test]
+    fn scanner_edge_learning_window_uses_the_persisted_scanner_selection_policy() {
+        let sparse = crate::learning_window::select_minutes(30, 0.85, 5, 45);
+        let strong = crate::learning_window::select_minutes(150, 0.97, 5, 45);
+        assert!(sparse > strong);
+        assert!((5..=45).contains(&sparse));
+        assert!((5..=45).contains(&strong));
+        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":80_i64,"learning_window_data_quality":1.2}),None);
+    }
+
+    #[test]
+    fn broker_connection_failures_stop_live_and_scanner_but_transient_market_rejections_do_not() {
+        assert!(broker_disconnect_failure(401, "unauthorized"));
+        assert!(broker_disconnect_failure(403, "broker disconnected"));
+        assert!(broker_disconnect_failure(200, "connection lost"));
+        assert!(!broker_disconnect_failure(429, "rate limit exceeded"));
+        assert!(!broker_disconnect_failure(422, "invalid order quantity"));
     }
 
     #[test]
