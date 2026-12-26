@@ -30,3 +30,7 @@ A child scanner lease grants market discovery/validation authority only. It does
 ## Integration status
 
 The durable event schema, outbox persistence/claim/ack/retry primitives, Archive record contract, timing validation and startup indexes are implemented. The current provider ingestion and signal-snapshot flow has not yet been converted end-to-end to publish every engine decision through this outbox. The existing owner-scoped scanner opportunity promotion remains the active Archive path. Do not describe the durable outbox as fully connected until the engine publisher, child consumer, Archive event publisher and frontend subscription are connected and covered by integration evidence.
+
+## Archive delivery
+
+Owner opportunity promotion persists an idempotent `archive_event_outbox` record and emits a privacy-safe websocket invalidation. Web and React Native Archive views react to the event by refetching the authenticated owner-scoped opportunity endpoint. Opportunity data itself is never broadcast to other users. The durable event record is retained for recovery; the current client fallback remains periodic authenticated refresh.
