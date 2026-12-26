@@ -134,3 +134,20 @@ This handoff reflects source inspection and UNTESTED code edits only. No build o
 - ALL commits remain marked UNTESTED. No build, test command, formatter, clippy, or runtime was run, per instruction.
 - No merge, deployment, Live arming or real broker orders.
 - Latest branch head is the code head above until this handoff commit is created. Re-fetch the branch head before further edits because this work branch has received concurrent commits during the continuation.
+
+
+## Superseding branch checkpoint — 2026-12-26 (UNTESTED)
+
+- Current code head before this handoff update: fc2dd109dca73cd75d51047fa7a5f9d2012ca37c. This supersedes the older b664d9d reference above.
+- Live BUY/SELL dispatch now checks the active owner/provider watchlist and revalidates the persisted edge record before reaching broker execution. Matching supports both canonical instrument ID and provider-native symbol; CLOSE bypasses the entry gate to preserve exit capability.
+- Cost evidence is bound to the candidate decision timestamp: quote and commission observations must be no later than the decision plus the small synchronization allowance, and realized-slippage evidence must predate the decision. Historical strategy and slippage evidence lookups use the decision timestamp rather than wall-clock now.
+- Scanner's persisted learning-window selection is bound to the exact decision event ID and event-time cutoff; a stale or mismatched selection cannot qualify another candidate.
+- Backtest source now partitions the requested historical interval into at least three deterministic, non-overlapping evaluation periods, stores period-indexed learner snapshots/results, and requires the period count on recovery. This is source-level work only; review that each period has a strictly prior warm-up prefix and no cross-period label/learner leakage before treating it as complete.
+- Added tests for three-period range coverage, period minimums, decision-time cost provenance, and Live native-symbol/canonical-ID watchlist matching. Tests remain unexecuted.
+
+### Current state
+
+- Scanner edge producer, five-active-slot queue/recheck, stop revocation, and Live entry gating are implemented in source; do not describe them as runtime-verified.
+- Autonomous Backtest multi-period partitioning is implemented in source but still requires a focused causality/recovery review and tests.
+- Remaining: execution feedback and batch-20 confidence learning; CPU isolation; explicit stale/late-entry, partial-fill, reduce-only exit and protective-stop tests; Backtest/Live structural isolation; mounted gesture and disconnect integration tests; eventual authorized builds/tests.
+- No builds or tests were run. Every commit is marked UNTESTED. No merge, deployment, Live arming, or real broker orders.
