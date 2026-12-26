@@ -1159,6 +1159,43 @@ async fn refresh_scanner_edge_outcome_validation(
         .map_err(|error|format!("edge validation read-after-write failed: {error}"))
 }
 
+async fn refresh_due_scanner_edge_outcomes_for_owner(
+    state: &AppState,
+    owner_uid: &str,
+    selected_providers: &[String],
+    now_ms: i64,
+) -> Result<(),String> {
+    if selected_providers.is_empty() { return Ok(()); }
+    let samples=state.database.collection::<Document>("scanner_edge_trade_outcomes");
+    let mut cursor=samples.find(doc!{
+        "owner_uid":owner_uid,"provider":{"$in":selected_providers.to_vec()},
+        "status":"pending","outcome_due_at_ms":{"$lte":now_ms}
+    },Some(FindOptions::builder().sort(doc!{"outcome_due_at_ms":1})
+        .limit(500).build())).await
+        .map_err(|error|format!("due Scanner edge outcome lookup failed: {error}"))?;
+    let mut processed=std::collections::HashSet::<String>::new();
+    while let Some(sample)=cursor.try_next().await
+        .map_err(|error|format!("due Scanner edge outcome cursor failed: {error}"))? {
+        let owner=sample.get_str("owner_uid").unwrap_or_default();
+        let provider=sample.get_str("provider").unwrap_or_default();
+        let instrument=sample.get_str("instrument_id").unwrap_or_default();
+        let venue=sample.get_str("venue_id").unwrap_or_default();
+        let symbol=sample.get_str("native_symbol").unwrap_or_default();
+        let edge_id=sample.get_str("edge_id").unwrap_or_default();
+        let generation=sample.get_i64("generation").unwrap_or_default();
+        let window=sample.get_i64("learning_window_minutes").unwrap_or_default();
+        let group_key=format!("{owner}|{provider}|{instrument}|{edge_id}|{generation}|{window}");
+        if !processed.insert(group_key) { continue; }
+        if let Err(error)=refresh_scanner_edge_outcome_validation(
+            state,owner,provider,instrument,venue,symbol,edge_id,generation,window,now_ms,
+        ).await {
+            tracing::warn!(error=%error,owner_uid=owner,provider,instrument,
+                "due Scanner edge outcome could not be matured");
+        }
+    }
+    Ok(())
+}
+
 fn edge_outcome_qualification_allows(
     edge: &Document,
     minimum_simulated_trades: u64,
@@ -3187,6 +3224,16 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     // Do not rewrite the shared market snapshot with owner-specific
                     // validation state. A single owner's approval must not change
                     // the raw signal lifecycle seen by other scanner owners.
+                }
+
+                // Mature every due edge sample independently of whether the
+                // instrument emitted another fresh signal in this scan cycle.
+                let outcome_refresh_now_ms=chrono::Utc::now().timestamp_millis();
+                if let Err(error)=refresh_due_scanner_edge_outcomes_for_owner(
+                    &state,&owner_uid,&selected_broker_ids,outcome_refresh_now_ms,
+                ).await {
+                    tracing::warn!(error=%error,owner_uid=%owner_uid,
+                        "Scanner due edge outcome refresh failed");
                 }
 
                 // Reconcile active/queued edge slots after this cycle. Removing an
