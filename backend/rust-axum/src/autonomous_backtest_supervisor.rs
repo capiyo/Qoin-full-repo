@@ -265,15 +265,23 @@ pub(crate) fn spawn_recovery_worker(state: AppState) {
     tokio::spawn(async move {
         let jobs: Collection<Document> = state.database.collection("autonomous_backtest_jobs");
         loop {
-            let mut cursor = match jobs.find(doc!{"status":{"$in":["queued","running","cancelling"]}},None).await {
+            let mut cursor = match jobs.find(doc!{"status":{"$in":["discovering","queued","running","cancelling"]}},None).await {
                 Ok(v)=>v, Err(e)=>{tracing::error!(error=%e,"autonomous supervisor recovery scan failed");tokio::time::sleep(Duration::from_secs(20)).await;continue;}
             };
             while let Some(parent)=match cursor.try_next().await {Ok(v)=>v,Err(_)=>None} {
                 let job=parent.get_str("job_id").unwrap_or("").to_owned();
                 let owner=parent.get_str("owner_uid").unwrap_or("").to_owned();
-                if !job.is_empty() && !owner.is_empty() {
-                    let state=state.clone();
-                    tokio::spawn(async move { run_worker(state,owner,job,60).await; });
+                if job.is_empty()||owner.is_empty(){continue;}
+                let state=state.clone();
+                if parent.get_str("status").unwrap_or("")=="discovering" {
+                    let input=StartAutonomousBacktest{
+                        from_ms:parent.get_i64("from_ms").unwrap_or(0),
+                        to_ms:parent.get_i64("to_ms").unwrap_or(0),
+                        duration_minutes:parent.get_i64("duration_minutes").unwrap_or(60),
+                    };
+                    tokio::spawn(async move{let _=discover_and_queue(state,owner,job,input).await;});
+                } else {
+                    tokio::spawn(async move{run_worker(state,owner,job,60).await;});
                 }
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
