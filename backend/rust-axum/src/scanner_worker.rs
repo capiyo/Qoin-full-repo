@@ -1225,12 +1225,15 @@ async fn refresh_scanner_edge_outcome_validation(
         ).await.map_err(|error|format!("edge outcome label persistence failed: {error}"))?;
     }
 
-    let mut completed = samples.find(doc! {
+    let completed_filter=doc! {
         "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
         "edge_id":edge_id,"generation":generation,
         "learning_window_minutes":learning_window_minutes,
         "status":"completed","out_of_sample":true,"costs_verified":true
-    },Some(FindOptions::builder()
+    };
+    let completed_sample_count=samples.count_documents(completed_filter.clone(),None).await
+        .map_err(|error|format!("completed edge outcome count failed: {error}"))?;
+    let mut completed = samples.find(completed_filter,Some(FindOptions::builder()
         // A later-decision sample can mature before an earlier one when its
         // forward event is available sooner. Advance qualification by label
         // completion order, not decision-time order, so no matured outcome is
@@ -1256,9 +1259,12 @@ async fn refresh_scanner_edge_outcome_validation(
     let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
     let previous=validations.find_one(doc!{"_id":&validation_id},None).await
         .map_err(|error|format!("edge validation state lookup failed: {error}"))?;
-    let previous_last=previous.as_ref().and_then(|doc|doc.get_str("last_check_sample_id").ok()).unwrap_or_default();
+    let previous_count=previous.as_ref()
+        .and_then(|doc|doc.get_i64("last_check_completed_sample_count").ok()).unwrap_or(0);
     let previous_passes=previous.as_ref().and_then(|doc|doc.get_i64("consecutive_passing_checks").ok()).unwrap_or(0);
-    let has_new_check=!last_sample_id.is_empty() && last_sample_id!=previous_last;
+    // Count growth is the idempotency cursor. Timestamp/_id ordering alone can
+    // miss a newly matured sample when several labels complete in the same ms.
+    let has_new_check=completed_sample_count>u64::try_from(previous_count).unwrap_or(0);
     let enough_trades=trade_count>=minimum_trades;
     let positive_expectancy=enough_trades && lower_bound.is_finite() && lower_bound>0.0;
     let consecutive_passes=next_scanner_edge_consecutive_passes(
@@ -1282,6 +1288,7 @@ async fn refresh_scanner_edge_outcome_validation(
             "net_expectancy_after_costs_bps":if lower_bound.is_finite(){lower_bound}else{mongodb::bson::Bson::Null},
             "consecutive_passing_checks":consecutive_passes,
             "last_check_sample_id":last_sample_id,
+            "last_check_completed_sample_count":completed_sample_count as i64,
             "last_check_advanced":has_new_check,
             "minimum_simulated_trades":minimum_trades as i64,
             "minimum_consecutive_passes":minimum_passes as i64,
@@ -4079,6 +4086,15 @@ mod scanner_live_dispatch_gate_tests {
         assert!((net-96.0).abs()<1e-9);
         assert!(scanner_signed_gross_return_bps("BUY",0.0,101.0).is_none());
         assert!(scanner_signed_gross_return_bps("WAIT",100.0,101.0).is_none());
+    }
+
+    #[test]
+    fn scanner_edge_consecutive_checks_advance_only_when_completed_sample_count_grows() {
+        assert_eq!(next_scanner_edge_consecutive_passes(0,true,true,true),1);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,true),2);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,true),3);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,false),0);
+        assert_eq!(next_scanner_edge_consecutive_passes(2,true,false,false),0);
     }
 
     #[test]
