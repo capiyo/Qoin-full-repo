@@ -9,7 +9,8 @@ use mongodb::options::{FindOptions, UpdateOptions};
 use std::time::Duration;
 use axum::body::to_bytes;
 
-const CHILD_CONCURRENCY: usize = 3;
+const DEFAULT_CHILD_CONCURRENCY: usize = 3;
+fn child_concurrency()->usize{std::env::var("QOIN_AUTONOMOUS_BACKTEST_CONCURRENCY").ok().and_then(|value|value.parse::<usize>().ok()).unwrap_or(DEFAULT_CHILD_CONCURRENCY).clamp(1,DEFAULT_CHILD_CONCURRENCY)}
 const LEASE_MS: i64 = 90_000;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
@@ -132,6 +133,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
     if !matches!(parent_claim,Ok(ref result) if result.modified_count==1){return;}
     let heartbeat_state=state.clone();let heartbeat_job=job.clone();let heartbeat_owner=owner.clone();let heartbeat_worker=worker.clone();
     let parent_heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_jobs");let result=collection.update_one(doc!{"job_id":&heartbeat_job,"owner_uid":&heartbeat_owner,"lease_owner":&heartbeat_worker,"status":{"$in":["queued","running","cancelling"]}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}}});
+    let concurrency=child_concurrency();
     let mut active=tokio::task::JoinSet::new();
     let mut active_providers=std::collections::HashMap::<String,usize>::new();
     loop {
@@ -139,7 +141,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
         let parent=match jobs.find_one(doc!{"job_id":&job,"owner_uid":&owner,"lease_owner":&worker},None).await{Ok(Some(value))=>value,_=>break};
         let cancel=parent.get_bool("cancel_requested").unwrap_or(false);
         if cancel{let _=children.update_many(doc!{"job_id":&job,"owner_uid":&owner,"status":"queued"},doc!{"$set":{"status":"cancelled","finished_at_ms":now,"updated_at_ms":now}},None).await;}
-        while !cancel && active.len()<CHILD_CONCURRENCY {
+        while !cancel && active.len()<concurrency {
             let claim_now=chrono::Utc::now().timestamp_millis();
             let blocked_providers=active_providers.keys().cloned().collect::<Vec<_>>();
             let claimed=children.find_one_and_update(doc!{"job_id":&job,"owner_uid":&owner,"provider":{"$nin":blocked_providers},"$or":[{"status":"queued","$or":[{"next_attempt_at_ms":{"$lte":claim_now}},{"next_attempt_at_ms":{"$exists":false}}]},{"status":"running","lease_expires_at_ms":{"$lte":claim_now}}]},doc!{"$set":{"status":"running","lease_owner":&worker,"lease_expires_at_ms":claim_now+LEASE_MS,"heartbeat_at_ms":claim_now,"started_at_ms":claim_now,"updated_at_ms":claim_now},"$inc":{"attempt":1_i64,"fencing_token":1_i64}},None).await;
@@ -151,7 +153,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
             let attempt=child.get_i64("attempt").unwrap_or(0).saturating_add(1);
             let global_leases:Collection<Document>=state.database.collection("autonomous_backtest_global_leases");
             let mut global_slot=None;
-            for slot in 0..CHILD_CONCURRENCY {
+            for slot in 0..concurrency {
                 let slot_id=format!("slot-{slot}");
                 let acquired=global_leases.update_one(doc!{"_id":&slot_id,"$or":[{"lease_expires_at_ms":{"$lte":claim_now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},doc!{"$set":{"lease_owner":&worker,"lease_token":token,"lease_expires_at_ms":claim_now+LEASE_MS,"provider":&provider,"updated_at_ms":claim_now}},Some(UpdateOptions::builder().upsert(true).build())).await;
                 if matches!(acquired,Ok(ref result) if result.matched_count==1 || result.upserted_id.is_some()){global_slot=Some(slot_id);break;}
