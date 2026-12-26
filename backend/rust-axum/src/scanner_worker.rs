@@ -924,16 +924,8 @@ async fn load_scanner_learning_window(
         .or_else(|_| candidate.get_i32("event_ts_ms").map(i64::from)).unwrap_or_default();
     let selected_event_id = selected.get_str("selection_event_id").unwrap_or_default();
     let candidate_event_id = candidate.get_str("event_id").unwrap_or_default();
-    let candidate_observations=candidate.get_i64("weight_observations")
-        .or_else(|_|candidate.get_i32("weight_observations").map(i64::from)).unwrap_or_default();
-    let selected_observations=selected.get_i64("evidence_observations").unwrap_or_default();
-    let candidate_quality=bson_number(candidate,"learning_window_data_quality").unwrap_or(f64::NAN);
-    let selected_quality=bson_number(&selected,"evidence_data_quality").unwrap_or(f64::NAN);
     if evidence_cutoff <= 0 || evidence_cutoff != candidate_cutoff
-        || selected_event_id.is_empty() || selected_event_id != candidate_event_id
-        || selected_observations!=candidate_observations
-        || !candidate_quality.is_finite() || !selected_quality.is_finite()
-        || (selected_quality-candidate_quality).abs()>1e-9 {
+        || selected_event_id.is_empty() || selected_event_id != candidate_event_id {
         return Err("persisted Scanner learning window is not bound to this decision's prior-data cutoff".to_owned());
     }
     Ok(Some(minutes))
