@@ -16,6 +16,7 @@ import {
   getQoinTradingPreferences,
   saveQoinTradingPreferences,
   getQoinTradingSessions,
+  startQoinTradingSession,
   commandQoinTradingSession,
   type QoinTradingSession,
   type QoinTradingPreferences,
@@ -203,6 +204,43 @@ export function SettingsScreen() {
     }
   }
 
+
+  async function startLiveSession() {
+    if (!preferences || sessionBusy) return;
+    const selectedKeys = purposeSelections.live_trading;
+    const selectedInstruments = preferences.selected_instruments.filter(Boolean);
+    const selectedAccounts = selectedKeys.map(key => {
+      const separator = key.indexOf(":");
+      return { broker_id: key.slice(0, separator), account_id: key.slice(separator + 1) };
+    });
+    const eligible = selectedAccounts.length > 0 && selectedAccounts.every(selected => accounts.some(account =>
+      account.broker_id === selected.broker_id && account.account_id === selected.account_id
+      && account.account_type === "live" && account.status === "active" && account.trading_enabled
+      && account.account_verified === true && account.provider_account_healthy === true));
+    if (!eligible || selectedInstruments.length === 0) {
+      setSessionMessage("Select and save at least one verified, healthy live-trading account and one instrument before requesting a session.");
+      return;
+    }
+    setSessionBusy(true);
+    setSessionMessage("Requesting an owner-authenticated backend live session. Backend release and risk gates remain authoritative…");
+    try {
+      const result = await startQoinTradingSession({
+        selected_broker_ids: Array.from(new Set(selectedAccounts.map(account => account.broker_id))),
+        selected_account_ids: selectedAccounts.map(account => account.broker_id + ":" + account.account_id),
+        selected_instruments: selectedInstruments,
+        scanner_instrument_scope: preferences.scanner_instrument_scope,
+      });
+      const current = await getQoinTradingSessions();
+      setLiveSession(current.items[0] ?? result.session);
+      setSessionMessage(result.accepted
+        ? "Backend accepted the live-session request. Order dispatch remains subject to server-side funding, capability, risk, protection, reconciliation and release gates."
+        : result.message || "Backend did not accept the live-session request.");
+    } catch (error) {
+      setSessionMessage(error instanceof Error ? error.message : "Live session request was rejected; backend safeguards remain in force.");
+    } finally {
+      setSessionBusy(false);
+    }
+  }
 
   async function sendSessionCommand(command: "pause" | "resume" | "stop" | "emergency_stop") {
     setSessionBusy(true);
@@ -564,14 +602,14 @@ export function SettingsScreen() {
           <Text style={styles.hint}>Last worker heartbeat: {liveSession?.heartbeat_at_ms ? new Date(liveSession.heartbeat_at_ms).toLocaleString() : "Not yet reported"}</Text>
           <Text style={styles.hint}>Last backend update: {liveSession?.updated_at_ms ? new Date(liveSession.updated_at_ms).toLocaleString() : "Not available"}</Text>
           <Pressable accessibilityRole="button"
-            disabled
-            accessibilityState={{ disabled: true }}
-            style={[styles.saveButton, styles.saveButtonDisabled]}>
-            <Text style={styles.saveButtonText}>Live start disabled in mock/demo build</Text>
+            disabled={sessionBusy || loading || !preferences || liveSession?.desired_state === "running"}
+            onPress={() => void startLiveSession()}
+            style={({ pressed }) => [styles.saveButton, pressed && styles.saveButtonPressed, (sessionBusy || loading || !preferences || liveSession?.desired_state === "running") && styles.saveButtonDisabled]}>
+            {sessionBusy ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.saveButtonText}>Start live trading session</Text>}
           </Pressable>
           <View style={styles.row}>
             <Pressable disabled={sessionBusy || liveSession?.desired_state !== "running"} onPress={() => void sendSessionCommand("pause")}><Text style={styles.verifyText}>Pause</Text></Pressable>
-            <Pressable disabled><Text style={styles.verifyText}>Resume disabled</Text></Pressable>
+            <Pressable disabled={sessionBusy || !liveSession || liveSession.desired_state !== "paused"} onPress={() => void sendSessionCommand("resume")}><Text style={styles.verifyText}>Resume</Text></Pressable>
             <Pressable disabled={sessionBusy || !liveSession || liveSession.desired_state === "stopped"} onPress={() => void sendSessionCommand("stop")}><Text style={styles.verifyText}>Stop</Text></Pressable>
             <Pressable disabled={sessionBusy || !liveSession || liveSession.desired_state === "stopped"} onPress={() => void sendSessionCommand("emergency_stop")}><Text style={styles.emergencyText}>Emergency stop</Text></Pressable>
           </View>
