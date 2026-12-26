@@ -9546,9 +9546,44 @@ pub(crate) async fn get_scanner_state(
             document.remove("owner_uid");
             let now_ms = chrono::Utc::now().timestamp_millis();
             let suppress_live_count = scanner_lease_should_suppress_live_count(&document, now_ms);
+            let watchlist: Collection<Document> = s.database.collection("owner_scanner_edge_watchlist");
+            let active_watchlist_count = watchlist.count_documents(
+                doc!{"owner_uid":&owner_uid,"status":"active","new_entries_allowed":true},None
+            ).await.unwrap_or(0);
+            let queued_watchlist_count = watchlist.count_documents(
+                doc!{"owner_uid":&owner_uid,"status":"queued"},None
+            ).await.unwrap_or(0);
+            let mut watchlist_cursor = watchlist.find(
+                doc!{"owner_uid":&owner_uid,"status":{"$in":["active","queued"]}},
+                Some(FindOptions::builder().sort(doc!{"status":1,"net_expectancy_after_costs_bps":-1}).limit(10).build())
+            ).await.ok();
+            let mut watchlist_items=Vec::<serde_json::Value>::new();
+            if let Some(cursor)=watchlist_cursor.as_mut() {
+                while let Ok(Some(entry))=cursor.try_next().await {
+                    watchlist_items.push(serde_json::json!({
+                        "instrument_id":entry.get_str("instrument_id").ok(),
+                        "native_symbol":entry.get_str("native_symbol").ok(),
+                        "provider":entry.get_str("provider").ok(),
+                        "edge_id":entry.get_str("edge_id").ok(),
+                        "generation":entry.get_i64("generation").ok(),
+                        "direction":entry.get_str("direction").ok(),
+                        "status":entry.get_str("status").ok(),
+                        "new_entries_allowed":entry.get_bool("new_entries_allowed").unwrap_or(false),
+                        "learning_window_minutes":entry.get_i64("learning_window_minutes").ok(),
+                        "net_expectancy_after_costs_bps":entry.get_f64("net_expectancy_after_costs_bps").ok(),
+                        "simulated_trade_count":entry.get_i64("simulated_trade_count").ok(),
+                        "consecutive_passing_checks":entry.get_i64("consecutive_passing_checks").ok(),
+                        "edge_valid_until_ms":entry.get_i64("edge_valid_until_ms").ok()
+                    }));
+                }
+            }
             let mut state = serde_json::to_value(document).unwrap_or_default();
             if let Some(object) = state.as_object_mut() {
                 object.insert("kill_switch".into(), kill_switch_state.clone());
+                object.insert("active_watchlist_instruments".into(), serde_json::Value::from(active_watchlist_count));
+                object.insert("queued_watchlist_instruments".into(), serde_json::Value::from(queued_watchlist_count));
+                object.insert("watchlist_capacity".into(), serde_json::Value::from(5));
+                object.insert("watchlist".into(), serde_json::Value::Array(watchlist_items));
             }
             // A crashed or disconnected worker must never leave a stale Live N
             // visible indefinitely. Keep desired_state intact so a recovered
@@ -9895,6 +9930,18 @@ pub(crate) async fn stop_scanner(
     };
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
+    let watchlist: Collection<Document> = s.database.collection("owner_scanner_edge_watchlist");
+    if let Err(error)=watchlist.update_many(
+        doc!{"owner_uid":&owner_uid,"status":{"$in":["active","queued"]}},
+        doc!{"$set":{"status":"paused","new_entries_allowed":false,
+            "paused_at_ms":now_ms,"pause_reason":"scanner_stopped","updated_at_ms":now_ms}},
+        None
+    ).await {
+        tracing::warn!(error=%error,owner_uid=%owner_uid,"Scanner watchlist could not be paused on stop");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
+            "error":"Scanner watchlist could not be safely paused"
+        })));
+    }
     match controls.update_one(doc!{"owner_uid":&owner_uid},
         doc!{"$set":{
             "desired_state":"stopped",
