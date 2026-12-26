@@ -1526,6 +1526,9 @@ export default function App() {
       && account.provider_account_healthy === true && account.trading_enabled === true
   ).length;
   const scannerInstrumentCount = scannerSnapshot?.instruments_observed ?? 0;
+  const scannerConnectedBrokerCount = headerBrokerAccounts.filter(account =>
+    account.status === "active" && account.account_verified === true && account.provider_account_healthy === true
+  ).length;
   const backtestSessionCount = activeHeaderBacktests.length;
   useEffect(() => {
     setValidatedOpportunities([]);
@@ -2238,6 +2241,10 @@ export default function App() {
   const toggleScannerFromHeader = async () => {
     if (!qoinUser) { requireAuthentication("Sign in before starting Scanner."); return; }
     setHeaderControlMessage("");
+    if (scannerSnapshot?.desired_state !== "running" && scannerConnectedBrokerCount === 0) {
+      setHeaderControlMessage("Connect a broker");
+      return;
+    }
     try {
       const next = scannerSnapshot?.desired_state === "running"
         ? await stopQoinScanner()
