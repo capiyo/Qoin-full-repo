@@ -2951,7 +2951,10 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     let learning_window_minutes=learning_window_record.get_i64("learning_window_minutes")
                         .or_else(|_|learning_window_record.get_i32("learning_window_minutes").map(i64::from))
                         .unwrap_or_default();
-                    if !matches!(learning_window_minutes,15|30|60) { continue; }
+                    let (minimum_learning_window,maximum_learning_window)=crate::learning_window::configured_bounds();
+                    if !(minimum_learning_window..=maximum_learning_window).contains(&learning_window_minutes) {
+                        continue;
+                    }
                     let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
                     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
                     let validation=match validations.find_one(doc!{
