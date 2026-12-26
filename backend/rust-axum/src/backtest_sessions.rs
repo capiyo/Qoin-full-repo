@@ -6,6 +6,56 @@ const MIN_DURATION_MINUTES: i64 = 60;
 const MAX_DURATION_MINUTES: i64 = 720;
 const CHECKPOINTS: i64 = 6;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
+const MAX_BACKTEST_INSTRUMENTS: usize = 50;
+
+/// Normalize an explicitly selected same-provider universe. Legacy scalar
+/// symbol/instrument requests remain valid; omitted universes never mean all.
+fn normalize_backtest_symbols(request: &mut serde_json::Value) -> Result<Vec<String>, &'static str> {
+    let object = request.as_object_mut().ok_or("backtest request must be a JSON object")?;
+    let has_symbol = object.contains_key("symbol");
+    let has_instrument = object.contains_key("instrument");
+    let has_symbols = object.contains_key("symbols");
+    let has_instruments = object.contains_key("instruments");
+    if (has_symbol as u8 + has_instrument as u8 + has_symbols as u8 + has_instruments as u8) != 1 {
+        return Err("provide exactly one of symbol, instrument, symbols or instruments");
+    }
+    let raw: Vec<String> = if has_symbols || has_instruments {
+        let key = if has_symbols { "symbols" } else { "instruments" };
+        let values = object.get(key).and_then(serde_json::Value::as_array)
+            .ok_or("symbols/instruments must be an array")?;
+        if values.is_empty() || values.len() > MAX_BACKTEST_INSTRUMENTS {
+            return Err("multi-symbol backtests require between 1 and 50 instruments");
+        }
+        values.iter().map(|value| value.as_str().map(str::to_owned)
+            .ok_or("every backtest instrument must be a string"))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        let key = if has_symbol { "symbol" } else { "instrument" };
+        vec![object.get(key).and_then(serde_json::Value::as_str)
+            .ok_or("the selected backtest instrument must be a string")?.to_owned()]
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut symbols = Vec::with_capacity(raw.len());
+    for value in raw {
+        let symbol = value.trim().to_ascii_uppercase();
+        if symbol.is_empty() || symbol.len() > 128
+            || symbol.chars().any(char::is_control)
+            || !seen.insert(symbol.clone()) {
+            return Err("backtest instruments must be non-empty, unique, valid symbols");
+        }
+        symbols.push(symbol);
+    }
+    object.remove("symbol");
+    object.remove("instrument");
+    object.remove("instruments");
+    if symbols.len() == 1 {
+        object.insert("symbol".to_owned(), serde_json::json!(symbols[0]));
+        object.remove("symbols");
+    } else {
+        object.insert("symbols".to_owned(), serde_json::json!(symbols));
+    }
+    Ok(symbols)
+}
 
 fn historical_provider_supported(provider: &str) -> bool {
     crate::providers::descriptor(provider).is_some_and(|descriptor| descriptor.historical)
@@ -152,25 +202,11 @@ pub(crate) async fn start(
     if from_ms <= 0 || to_ms <= from_ms || to_ms.saturating_sub(from_ms) < 60_000 {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":"a valid historical range of at least one minute is required"})));
     }
-    // A session is always scoped to exactly one explicitly selected instrument.
-    // Reject missing, blank, array-valued, or ambiguous multi-instrument requests;
-    // never interpret an omitted instrument as "all".
-    let has_symbol = session_request.get("symbol").is_some();
-    let has_instrument = session_request.get("instrument").is_some();
-    if has_symbol == has_instrument {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"exactly one selected instrument is required (symbol or instrument); all-instrument backtests are not supported"
-        })));
-    }
-    let selected_instrument = session_request.get("symbol")
-        .or_else(|| session_request.get("instrument"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && value.len() <= 128);
-    let Some(selected_instrument) = selected_instrument else {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error":"the selected backtest instrument must be a non-empty string"
-        })));
+    // The selected universe is explicit and bounded. Each instrument is replayed
+    // serially against its own causal state; no provider request can broaden to all markets.
+    let selected_instruments = match normalize_backtest_symbols(&mut session_request) {
+        Ok(symbols) => symbols,
+        Err(reason) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":reason}))),
     };
     // Enforce one active autonomous backtest per owner at the database level.
     // The read below is useful for a friendly response, but alone is racy when
@@ -209,7 +245,7 @@ pub(crate) async fn start(
     };
     let document = doc! {
         "session_id": &session_id, "owner_uid": &owner_uid, "active_owner_uid": &owner_uid, "provider": &provider,
-        "request": request_bson, "selected_instrument": selected_instrument,
+        "request": request_bson, "selected_instruments": &selected_instruments,
         "from_ms": from_ms, "to_ms": to_ms,
         "status": "queued", "duration_minutes": duration_minutes,
         "duration_ms": duration_ms, "checkpoint_interval_ms": checkpoint_interval_ms,
@@ -427,15 +463,83 @@ pub(crate) async fn get(
 async fn run_provider(
     state: AppState, headers: HeaderMap, provider: &str, request: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let response = crate::providers::dispatch_backtest_provider(state, headers, provider, request).await;
-    let status = response.status();
-    let bytes = to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await.map_err(|error|error.to_string())?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error|format!("provider returned invalid JSON ({status}): {error}"))?;
-    if !status.is_success() {
-        return Err(value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed").to_owned());
+    let symbols = request.get("symbols").and_then(serde_json::Value::as_array)
+        .map(|values| values.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect::<Vec<_>>())
+        .unwrap_or_else(|| request.get("symbol").or_else(|| request.get("instrument"))
+            .and_then(serde_json::Value::as_str).map(|symbol| vec![symbol.to_owned()]).unwrap_or_default());
+    if symbols.is_empty() || symbols.len() > MAX_BACKTEST_INSTRUMENTS {
+        return Err("backtest session has no valid bounded instrument universe".to_owned());
     }
-    validate_checkpoint_result(&value)?;
-    Ok(value)
+    let mut results = Vec::with_capacity(symbols.len());
+    // Deliberately serial: one five-minute engine window is evaluated for one
+    // instrument at a time, with no shared mutable learner state between symbols.
+    for symbol in &symbols {
+        let mut instrument_request = request.clone();
+        if let Some(object) = instrument_request.as_object_mut() {
+            object.remove("symbols");
+            object.remove("instruments");
+            object.remove("instrument");
+            object.insert("symbol".to_owned(), serde_json::json!(symbol));
+        }
+        let response = crate::providers::dispatch_backtest_provider(
+            state.clone(), headers.clone(), provider, instrument_request,
+        ).await;
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await
+            .map_err(|error| error.to_string())?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|error| format!("provider returned invalid JSON ({status}): {error}"))?;
+        if !status.is_success() {
+            return Err(format!("{symbol}: {}", value.get("error")
+                .and_then(serde_json::Value::as_str).unwrap_or("provider replay failed")));
+        }
+        validate_checkpoint_result(&value)
+            .map_err(|error| format!("{symbol}: {error}"))?;
+        results.push(serde_json::json!({"symbol":symbol,"result":value}));
+    }
+    if results.len() == 1 {
+        return results.into_iter().next().and_then(|entry| entry.get("result").cloned())
+            .ok_or_else(|| "single-symbol backtest result disappeared".to_owned());
+    }
+    let first = results[0].get("result").cloned()
+        .ok_or_else(|| "first instrument result is invalid".to_owned())?;
+    let sum_u64 = |pointer: &str| results.iter().filter_map(|entry|
+        entry.pointer(&format!("/result/{pointer}")).and_then(serde_json::Value::as_u64)
+    ).sum::<u64>();
+    let sum_f64 = |pointer: &str| results.iter().filter_map(|entry|
+        entry.pointer(&format!("/result/{pointer}")).and_then(serde_json::Value::as_f64)
+    ).sum::<f64>();
+    let mut aggregate = first;
+    aggregate["run"]["run_id"] = serde_json::json!(format!("multi:{}", symbols.join(",")));
+    aggregate["events_processed"] = serde_json::json!(sum_u64("events_processed"));
+    aggregate["windows_processed"] = serde_json::json!(sum_u64("windows_processed"));
+    aggregate["valid_windows"] = serde_json::json!(sum_u64("valid_windows"));
+    aggregate["instrument_results"] = serde_json::Value::Array(results.clone());
+    aggregate["adaptive_learning_snapshots"] = serde_json::Value::Array(results.iter().filter_map(|entry| {
+        Some(serde_json::json!({
+            "symbol": entry.get("symbol")?,
+            "snapshot": entry.pointer("/result/adaptive_learning_snapshot")?
+        }))
+    }).collect());
+    for metric in ["fills_total", "trade_count"] {
+        aggregate["execution"][metric] = serde_json::json!(sum_u64(&format!("execution/{metric}")));
+    }
+    for metric in ["net_pnl", "fees_paid", "slippage_paid", "final_equity", "initial_capital"] {
+        aggregate["execution"][metric] = serde_json::json!(sum_f64(&format!("execution/{metric}")));
+    }
+    let max_drawdown = results.iter().filter_map(|entry|
+        entry.pointer("/result/execution/max_drawdown_pct").and_then(serde_json::Value::as_f64)
+    ).fold(0.0_f64, f64::max);
+    aggregate["execution"]["max_drawdown_pct"] = serde_json::json!(max_drawdown);
+    aggregate["execution"]["orders_submitted"] = serde_json::Value::Bool(false);
+    aggregate["execution"]["mode"] = serde_json::json!("simulated_only");
+    let initial = aggregate.pointer("/execution/initial_capital").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    let final_equity = aggregate.pointer("/execution/final_equity").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    aggregate["execution"]["net_return_pct"] = serde_json::json!(
+        if initial > 0.0 { (final_equity / initial - 1.0) * 100.0 } else { 0.0 }
+    );
+    aggregate["execution"]["net_pnl"] = serde_json::json!(sum_f64("execution/net_pnl"));
+    Ok(aggregate)
 }
 
 /// Verify that full-prefix replay used to recover a backtest session preserves
@@ -664,16 +768,17 @@ async fn persist_phase_weight_snapshot_once(
     collection: &mongodb::Collection<Document>,
     owner_uid: &str,
     session_id: &str,
+    instrument: &str,
     phase_index: i64,
     run_id: &str,
     snapshot: &serde_json::Value,
 ) -> Result<(), String> {
     if owner_uid.trim().is_empty() || session_id.trim().is_empty()
-        || phase_index <= 0 || run_id.trim().is_empty() || !snapshot.is_object()
+        || instrument.trim().is_empty() || phase_index <= 0 || run_id.trim().is_empty() || !snapshot.is_object()
     {
         return Err("phase weight persistence identity or snapshot is invalid".to_owned());
     }
-    let id = format!("{owner_uid}:{session_id}:{phase_index}");
+    let id = format!("{owner_uid}:{session_id}:{instrument}:{phase_index}");
     let snapshot_bson = mongodb::bson::to_bson(snapshot)
         .map_err(|error| format!("phase weight snapshot serialization failed: {error}"))?;
     let filter = doc! { "_id": &id };
@@ -914,6 +1019,13 @@ async fn run_session(
                 let fills = value.pointer("/execution/fills_total").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let pnl = value.pointer("/execution/net_pnl").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                 let learning_snapshot = value.get("adaptive_learning_snapshot").cloned();
+                let instrument_snapshots = value.get("adaptive_learning_snapshots")
+                    .and_then(serde_json::Value::as_array).cloned().unwrap_or_else(|| {
+                        vec![serde_json::json!({
+                            "symbol": value.get("symbol").cloned().unwrap_or(serde_json::Value::Null),
+                            "snapshot": learning_snapshot.clone().unwrap_or(serde_json::Value::Null)
+                        })]
+                    });
                 let Some(snapshot) = learning_snapshot.as_ref() else {
                     tracing::error!(session_id=%session_id, checkpoint, "provider result omitted its required adaptive learner snapshot");
                     let _ = state.backtest_sessions.update_one(
@@ -928,35 +1040,59 @@ async fn run_session(
                     ).await;
                     return;
                 };
-                if let Some(previous_snapshot) = checkpoints.iter().rev()
-                    .filter(|item| item.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
-                    .find_map(|item| item.get("learning_snapshot").filter(|value| value.is_object()))
-                {
-                    match validate_replayed_checkpoint_continuity(previous_snapshot, snapshot) {
-                        Ok(true) => {}
-                        Ok(false) => tracing::warn!(session_id=%session_id, checkpoint,
-                            "backtest replay schema changed; starting a new schema-scoped learner"),
-                        Err(error) => {
-                            tracing::error!(error=%error, session_id=%session_id, checkpoint,
-                                "backtest replay failed to recover prior learner evidence");
-                            let _ = state.backtest_sessions.update_one(
-                                filter.clone(),
-                                doc! { "$set": {
-                                    "status":"failed",
-                                    "error":&error,
-                                    "active_owner_uid":mongodb::bson::Bson::Null,
-                                    "worker_lease_expires_at_ms":0_i64,
-                                    "updated_at_ms":completed_at
-                                } }, None
-                            ).await;
-                            return;
+                for entry in &instrument_snapshots {
+                    let instrument = entry.get("symbol").and_then(serde_json::Value::as_str).unwrap_or_default();
+                    let current_snapshot = entry.get("snapshot").filter(|value| value.is_object());
+                    let Some(current_snapshot) = current_snapshot else { continue; };
+                    let previous_snapshot = checkpoints.iter().rev()
+                        .filter(|item| item.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
+                        .flat_map(|item| item.get("instrument_snapshots").and_then(serde_json::Value::as_array)
+                            .into_iter().flatten())
+                        .find(|previous| previous.get("symbol").and_then(serde_json::Value::as_str) == Some(instrument))
+                        .and_then(|previous| previous.get("snapshot").filter(|value| value.is_object()));
+                    if let Some(previous_snapshot) = previous_snapshot {
+                        match validate_replayed_checkpoint_continuity(previous_snapshot, current_snapshot) {
+                            Ok(true) => {}
+                            Ok(false) => tracing::warn!(session_id=%session_id, checkpoint, instrument,
+                                "backtest instrument schema changed; starting a new schema-scoped learner"),
+                            Err(error) => {
+                                tracing::error!(error=%error, session_id=%session_id, checkpoint, instrument,
+                                    "backtest replay failed to recover instrument learner evidence");
+                                let _ = state.backtest_sessions.update_one(
+                                    filter.clone(),
+                                    doc! { "$set": {
+                                        "status":"failed", "error":&error,
+                                        "active_owner_uid":mongodb::bson::Bson::Null,
+                                        "worker_lease_expires_at_ms":0_i64,
+                                        "updated_at_ms":completed_at
+                                    } }, None
+                                ).await;
+                                return;
+                            }
                         }
                     }
+                    let instrument_run_id = value.pointer(&format!("/instrument_results/{}/result/run/run_id",
+                        instrument_snapshots.iter().position(|candidate|
+                            candidate.get("symbol").and_then(serde_json::Value::as_str) == Some(instrument)).unwrap_or(0)))
+                        .and_then(serde_json::Value::as_str).unwrap_or(run_id);
+                    let phase_collection = state.database.collection::<Document>("backtest_phase_weights");
+                    if let Err(error) = persist_phase_weight_snapshot_once(
+                        &phase_collection, &owner_uid, &session_id, instrument, checkpoint, instrument_run_id, current_snapshot,
+                    ).await {
+                        tracing::error!(error=%error, session_id=%session_id, checkpoint, instrument,
+                            "per-instrument phase learner snapshot could not be durably persisted");
+                        let _ = state.backtest_sessions.update_one(
+                            filter.clone(),
+                            doc! { "$set": {
+                                "status":"failed", "error":&error,
+                                "active_owner_uid":mongodb::bson::Bson::Null,
+                                "worker_lease_expires_at_ms":0_i64,
+                                "updated_at_ms":completed_at
+                            } }, None
+                        ).await;
+                        return;
+                    }
                 }
-                let phase_collection = state.database.collection::<Document>("backtest_phase_weights");
-                if let Err(error) = persist_phase_weight_snapshot_once(
-                    &phase_collection, &owner_uid, &session_id, checkpoint, run_id, snapshot,
-                ).await {
                     tracing::error!(error=%error, session_id=%session_id, checkpoint, "phase learner snapshot could not be durably persisted");
                     let _ = state.backtest_sessions.update_one(
                         filter.clone(),
@@ -977,6 +1113,7 @@ async fn run_session(
                     "windows_processed":windows,"valid_windows":valid_windows,
                     "simulated_fills":fills,"net_pnl":pnl,
                     "learning_snapshot":learning_snapshot,
+                    "instrument_snapshots":instrument_snapshots,
                     "weight_comparison":weight_comparison
                 }));
                 latest_result = result;
@@ -1251,7 +1388,7 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
-    use super::enforce_five_minute_window;
+    use super::{enforce_five_minute_window, normalize_backtest_symbols, MAX_BACKTEST_INSTRUMENTS};
     use serde_json::json;
 
     #[test]
@@ -1265,6 +1402,31 @@ mod checkpoint_result_tests {
 
         let mut wrong_window = json!({"symbol":"EURUSD","window_minutes":15});
         assert!(enforce_five_minute_window(&mut wrong_window).is_err());
+    }
+
+    #[test]
+    fn multi_symbol_universe_is_bounded_normalized_and_unique() {
+        let mut request = json!({"symbols":[" aapl ", "BTCUSDT"]});
+        let symbols = normalize_backtest_symbols(&mut request).unwrap();
+        assert_eq!(symbols, vec!["AAPL", "BTCUSDT"]);
+        assert_eq!(request["symbols"], json!(["AAPL", "BTCUSDT"]));
+
+        let mut duplicate = json!({"symbols":["EURUSD", "eurusd"]});
+        assert!(normalize_backtest_symbols(&mut duplicate).is_err());
+        let mut empty = json!({"symbols":[]});
+        assert!(normalize_backtest_symbols(&mut empty).is_err());
+        let mut too_many = json!({"symbols":(0..=MAX_BACKTEST_INSTRUMENTS).map(|i| format!("S{i}")).collect::<Vec<_>>()});
+        assert!(normalize_backtest_symbols(&mut too_many).is_err());
+        let mut ambiguous = json!({"symbol":"EURUSD","symbols":["GBPUSD"]});
+        assert!(normalize_backtest_symbols(&mut ambiguous).is_err());
+    }
+
+    #[test]
+    fn legacy_single_symbol_requests_remain_compatible() {
+        let mut request = json!({"instrument":"eurusd"});
+        assert_eq!(normalize_backtest_symbols(&mut request).unwrap(), vec!["EURUSD"]);
+        assert_eq!(request["symbol"], "EURUSD");
+        assert!(request.get("instrument").is_none());
     }
 
     use super::{build_final_session_context, compare_phase_weight_snapshots, historical_provider_supported, phase_elapsed_ms, validate_checkpoint_result, validate_replayed_checkpoint_continuity};
