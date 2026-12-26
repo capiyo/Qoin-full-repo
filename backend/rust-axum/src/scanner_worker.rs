@@ -927,10 +927,6 @@ fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
         && matches!(direction.as_str(), "BUY" | "SELL")
         && direction == signal_direction
         && edge.get_str("lifecycle_status").ok() == Some("DECISION_ELIGIBLE")
-        && {
-            let (minimum_trades, minimum_passes) = scanner_edge_outcome_policy();
-            edge_outcome_qualification_allows(edge, minimum_trades, minimum_passes)
-        }
         && eligible_at_ms > 0
         && edge.get("expired_at_ms").is_none_or(|value| matches!(value, mongodb::bson::Bson::Null))
         && edge.get("invalidated_at_ms").is_none_or(|value| matches!(value, mongodb::bson::Bson::Null))
@@ -2471,6 +2467,47 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                 }
                             }
                         }
+                    }
+
+                    // Re-read the owner/provider-scoped validation generated from
+                    // matured, after-cost outcomes. Shared market signals never carry
+                    // another owner's qualification evidence.
+                    let Some((edge_id,generation,_))=scanner_edge_identity(&candidate) else { continue; };
+                    let Some(learning_window_minutes)=scanner_edge_learning_window_minutes(&candidate) else { continue; };
+                    let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
+                    let validation=match validations.find_one(doc!{
+                        "owner_uid":&owner_uid,
+                        "provider":{"$in":selected_broker_ids.clone()},
+                        "instrument_id":candidate.get_str("instrument_id").unwrap_or_default(),
+                        "edge_id":&edge_id,
+                        "generation":generation,
+                        "learning_window_minutes":learning_window_minutes,
+                        "status":"qualified",
+                        "out_of_sample":true,
+                        "costs_included":true,
+                        "simulated_trade_count":{"$gte":30_i64},
+                        "consecutive_passing_checks":{"$gte":3_i64},
+                        "net_expectancy_after_costs_bps":{"$gt":0.0}
+                    },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build())).await {
+                        Ok(value)=>value,
+                        Err(error)=>{
+                            tracing::warn!(error=%error,owner_uid=%owner_uid,instrument=%canonical_instrument_id,
+                                "owner-scoped Scanner edge validation lookup failed");
+                            continue;
+                        }
+                    };
+                    let Some(validation)=validation else { continue; };
+                    if let Ok(mechanics)=candidate.get_document_mut("adaptive_mechanics") {
+                        if let Ok(edge)=mechanics.get_document_mut("edge_lifecycle") {
+                            edge.insert("outcome_validation",validation.clone());
+                        }
+                    }
+                    let edge_document=candidate.get_document("adaptive_mechanics").ok()
+                        .and_then(|mechanics|mechanics.get_document("edge_lifecycle").ok());
+                    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
+                    if edge_document.is_none_or(|edge|
+                        !edge_outcome_qualification_allows(edge,minimum_trades,minimum_passes)) {
+                        continue;
                     }
 
                     // Re-check signal/evidence freshness after the provider calls;
