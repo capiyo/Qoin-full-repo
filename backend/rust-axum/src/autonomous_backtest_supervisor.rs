@@ -437,7 +437,7 @@ mod tests {
         }
         assert_eq!(seen.len(),1);
         assert!(normalize_discovered_symbol(" ").is_none());
-        assert!(normalize_discovered_symbol("bad\\nsymbol").is_none());
+        assert!(normalize_discovered_symbol("bad\nsymbol").is_none());
         assert!(normalize_discovered_symbol(&"X".repeat(129)).is_none());
         seen.insert(("alpaca".to_owned(),"account-2".to_owned(),"AAPL".to_owned()));
         seen.insert(("exness".to_owned(),"account-1".to_owned(),"AAPL".to_owned()));
