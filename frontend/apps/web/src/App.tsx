@@ -2356,7 +2356,28 @@ export default function App() {
         timeframe: "M1" as HistoricalBacktestTimeframe,
       };
       const sessionRequest = adapter.sessionRequest(input);
-      const started = await startQoinBacktestSession(sessionRequest.provider, sessionRequest.request, 60);
+      // Run a bounded same-provider, same-asset-class universe as one autonomous
+      // session. The backend serializes these symbols so every replay window has
+      // an independent causal learner and no concurrent provider fan-out.
+      const providerUniverse = instruments.filter(candidate =>
+        !candidate.archived
+        && historicalProviderId(candidate.provider, candidate.engineVenue) === sourceProvider
+        && normalizeHistoricalAssetClass(candidate.market, sourceProvider) === normalizedAssetClass
+        && historicalProviderSupportsAssetClass(providerInfo, candidate.market, candidate.contractType)
+      );
+      const symbols = [...new Set([
+        instrument,
+        ...providerUniverse.map(candidate => {
+          const raw = candidate.engineSymbol.trim();
+          return raw.toUpperCase().endsWith(providerSuffix)
+            ? raw.slice(0, -providerSuffix.length)
+            : raw;
+        }),
+      ].map(value => value.trim().toUpperCase()).filter(Boolean))].slice(0, 50);
+      const multiSymbolRequest = { ...sessionRequest.request, symbols };
+      delete (multiSymbolRequest as Record<string, unknown>).symbol;
+      delete (multiSymbolRequest as Record<string, unknown>).instrument;
+      const started = await startQoinBacktestSession(sessionRequest.provider, multiSymbolRequest, 60);
       setHeaderControlMessage("");
       const result = await getQoinBacktestSessions();
       setHeaderBacktestSessions(result.items || []);
