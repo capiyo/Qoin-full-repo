@@ -1056,6 +1056,14 @@ async fn persist_scanner_edge_trade_sample(
     let decision_ts_ms = candidate.get_i64("event_ts_ms")
         .or_else(|_| candidate.get_i32("event_ts_ms").map(i64::from))
         .map_err(|_| "edge sample decision timestamp is missing")?;
+    if account_id.trim().is_empty()
+        || !scanner_outcome_cost_inputs_verified(
+            true,true,spread_cost_bps,quote_observed_at_ms,
+            commission_observed_at_ms,slippage_evidence_latest_ts_ms,
+            slippage_evidence_ids.len(),decision_ts_ms,
+        ) {
+        return Err("edge sample cost provenance is not complete and decision-time causal".to_owned());
+    }
     let (edge_id, generation, direction) =
         scanner_edge_identity(candidate).ok_or("edge sample lifecycle identity is invalid")?;
     if candidate.get_str("decision").ok().unwrap_or_default() != direction {
