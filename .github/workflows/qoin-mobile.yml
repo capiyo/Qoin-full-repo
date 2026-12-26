@@ -99,6 +99,8 @@ jobs:
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
       - name: Install workspace dependencies
         run: pnpm install --no-frozen-lockfile
+      - name: Synchronize canonical Qoin icon assets
+        run: pnpm --filter @qoin/mobile qoin:assets
       - name: Generate native project from Expo SDK 51
         working-directory: frontend/apps/mobile
         env:
