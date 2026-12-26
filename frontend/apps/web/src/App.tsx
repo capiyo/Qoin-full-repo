@@ -1525,7 +1525,7 @@ export default function App() {
     ? "#3b82f6"
     : activeHeaderBacktests.length ? "#f59e0b"
       : latestHeaderBacktest?.status === "failed" ? "#ef4444" : "#737b86";
-  const scannerStatusColor = scannerSnapshot?.status === "stale" || scannerSnapshot?.status === "error"
+  const scannerStatusColor = scannerSnapshot?.status === "stale" || (scannerSnapshot?.status as string | undefined) === "error"
     ? "#ef4444"
     : ["requested", "stop_requested"].includes(scannerSnapshot?.status || "")
       ? "#f59e0b"

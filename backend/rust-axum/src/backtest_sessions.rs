@@ -2195,7 +2195,7 @@ mod checkpoint_result_tests {
             ("execution", "real_account_mutations"),
         ] {
             let mut result = valid_result();
-            result[path][key] = json!(true);
+            if path == "root" { result[key] = json!(true); } else { result[path][key] = json!(true); }
             assert!(validate_checkpoint_result(&result).is_err(), "accepted forbidden evidence: {path}.{key}");
         }
     }

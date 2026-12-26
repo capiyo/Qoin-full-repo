@@ -9,7 +9,8 @@ export function buildBacktestSymbolUniverse(selectedSymbol, candidates, maximum 
   const normalize = (value) => typeof value === "string"
     ? value.trim().toUpperCase()
     : "";
-  const selected = normalize(selectedSymbol);
+  const hasControl = typeof selectedSymbol === "string" && /[\u0000-\u001f\u007f]/.test(selectedSymbol);
+  const selected = hasControl ? "" : normalize(selectedSymbol);
   if (!selected || selected.length > 128 || /[\u0000-\u001f\u007f]/.test(selected)) {
     throw new TypeError("A valid selected Backtest instrument is required.");
   }
