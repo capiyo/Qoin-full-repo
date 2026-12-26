@@ -5042,3 +5042,48 @@ html, body, #root, #root * {
     padding: 32px 22px 24px !important;
   }
 }
+
+
+/* Authentication feedback is transient and overlays the workspace instead of
+   expanding the sign-in dialog or inserting a page-level error panel. */
+.qoin-snackbar{
+  position:fixed;
+  z-index:10000;
+  left:50%;
+  bottom:calc(24px + env(safe-area-inset-bottom, 0px));
+  transform:translateX(-50%);
+  display:flex;
+  align-items:center;
+  gap:16px;
+  width:max-content;
+  max-width:min(560px,calc(100vw - 32px));
+  padding:13px 16px;
+  border:1px solid #3A414B;
+  border-radius:10px;
+  background:#20252D;
+  color:#F1F3F5;
+  box-shadow:0 12px 36px rgba(0,0,0,.38);
+  font-size:12px;
+  line-height:1.5;
+}
+.qoin-snackbar span{min-width:0;overflow-wrap:anywhere}
+.qoin-snackbar button{
+  flex:0 0 auto;
+  width:24px;
+  height:24px;
+  padding:0;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  color:#B7BDC6;
+  font-size:20px;
+  line-height:1;
+  cursor:pointer;
+}
+.qoin-snackbar button:hover{background:#303741;color:#FFFFFF}
+@media(max-width:650px){
+  .qoin-snackbar{
+    bottom:calc(88px + env(safe-area-inset-bottom, 0px));
+    max-width:calc(100vw - 24px);
+  }
+}
