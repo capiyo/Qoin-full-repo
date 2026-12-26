@@ -161,7 +161,7 @@ try {
         if (-not (Test-Path $MetroConfigPath)) {
             Stop-Build "Metro configuration is missing: $MetroConfigPath"
         }
-        $MetroCheck = (& node --print "const c=require('./metro.config.js'); JSON.stringify({symlinks:c.resolver.unstable_enableSymlinks,virtualStore:c.watchFolders.includes(process.env.npm_config_virtual_store_dir),runtime:c.resolver.extraNodeModules['@babel/runtime']})" 2>&1 | Out-String).Trim()
+        $MetroCheck = (& node -e "const c=require('./metro.config.js'); console.log(JSON.stringify({symlinks:c.resolver.unstable_enableSymlinks,virtualStore:c.watchFolders.includes(process.env.npm_config_virtual_store_dir),runtime:c.resolver.extraNodeModules['@babel/runtime']}))" 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or -not $MetroCheck) {
             Stop-Build "Metro pnpm resolver configuration could not be loaded: $MetroCheck"
         }
