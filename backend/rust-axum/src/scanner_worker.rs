@@ -339,6 +339,19 @@ fn scanner_instrument_matches_scope(
     }
 }
 
+/// Scanner selects a distinct causal learning window from instrument-specific
+/// evidence. Stronger sample coverage and quality permit a shorter warm-up;
+/// sparse/noisy evidence requires a longer one. This is not a readiness gate.
+fn scanner_learning_window_minutes(observations: i64, data_quality: f64) -> i64 {
+    if observations >= 120 && data_quality >= 0.95 {
+        15
+    } else if observations >= 60 && data_quality >= 0.90 {
+        30
+    } else {
+        60
+    }
+}
+
 /// A desired-state change, generation change, owner change, or expired lease
 /// immediately revokes the worker's authority to process/promote candidates.
 fn scanner_lease_owner_filter(
@@ -1342,6 +1355,46 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
+                // Persist Scanner's per-instrument learning-window decision. The
+                // evidence is instrument-local; Backtest refuses to substitute a global
+                // default when this fresh record is missing.
+                let learning_windows = state.database.collection::<Document>("scanner_instrument_learning_windows");
+                for candidate in &candidate_documents {
+                    let native_symbol = candidate.get_str("native_symbol").unwrap_or_default()
+                        .trim().to_ascii_uppercase();
+                    let instrument_id = candidate.get_str("instrument_id").unwrap_or_default().trim();
+                    if native_symbol.is_empty() || instrument_id.is_empty() { continue; }
+                    let observations = candidate.get_i64("weight_observations").unwrap_or(0);
+                    let quality = candidate.get_f64("data_quality").unwrap_or(0.0);
+                    if !quality.is_finite() || !(0.0..=1.0).contains(&quality) { continue; }
+                    let learning_window_minutes = scanner_learning_window_minutes(observations, quality);
+                    for provider in &selected_broker_ids {
+                        let filter = doc! {
+                            "owner_uid": &owner_uid,
+                            "provider": provider,
+                            "native_symbol": &native_symbol
+                        };
+                        let update = doc! { "$set": {
+                            "owner_uid": &owner_uid,
+                            "provider": provider,
+                            "instrument_id": instrument_id,
+                            "native_symbol": &native_symbol,
+                            "learning_window_minutes": learning_window_minutes,
+                            "evidence_observations": observations,
+                            "evidence_data_quality": quality,
+                            "scanner_generation": generation,
+                            "source": "scanner",
+                            "updated_at_ms": chrono::Utc::now().timestamp_millis()
+                        }};
+                        if let Err(error) = learning_windows.update_one(
+                            filter, update,
+                            Some(mongodb::options::UpdateOptions::builder().upsert(true).build())
+                        ).await {
+                            tracing::warn!(error=%error, owner_uid=%owner_uid, provider=%provider,
+                                instrument=%native_symbol, "Scanner learning-window decision persistence failed");
+                        }
+                    }
+                }
                 // Resolve only this owner's active broker accounts. The adapters perform
                 // authenticated, read-only provider calls; this worker never submits orders.
                 let account_filter = match scanner_account_filter(
@@ -2638,6 +2691,14 @@ mod scanner_lease_fencing_tests {
         assert!(broker_quote_is_fresh_at(now + 5_000, now));
         assert!(!broker_quote_is_fresh_at(now + 5_001, now));
         assert!(!broker_quote_is_fresh_at(0, now));
+    }
+
+    #[test]
+    fn scanner_learning_window_is_selected_per_instrument_evidence() {
+        assert_eq!(super::scanner_learning_window_minutes(150, 0.97), 15);
+        assert_eq!(super::scanner_learning_window_minutes(80, 0.92), 30);
+        assert_eq!(super::scanner_learning_window_minutes(30, 0.85), 60);
+        assert_eq!(super::scanner_learning_window_minutes(150, f64::NAN), 60);
     }
 
     #[test]
