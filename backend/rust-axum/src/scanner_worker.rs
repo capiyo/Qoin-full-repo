@@ -1098,7 +1098,11 @@ async fn refresh_scanner_edge_outcome_validation(
         "learning_window_minutes":learning_window_minutes,
         "status":"completed","out_of_sample":true,"costs_verified":true
     },Some(FindOptions::builder()
-        .sort(doc!{"decision_ts_ms":-1,"_id":-1})
+        // A later-decision sample can mature before an earlier one when its
+        // forward event is available sooner. Advance qualification by label
+        // completion order, not decision-time order, so no matured outcome is
+        // silently skipped by the idempotency cursor.
+        .sort(doc!{"completed_at_ms":-1,"_id":-1})
         .limit(MAX_SAMPLES)
         .build())).await.map_err(|error|format!("completed edge outcome lookup failed: {error}"))?;
     let mut net_returns=Vec::<f64>::new();
