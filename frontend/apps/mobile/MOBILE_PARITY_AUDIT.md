@@ -1,6 +1,6 @@
 # Qoin Mobile Parity Audit
 
-Baseline: `master` at `74eecf4bbeda7eae67d5ff391ddb07ea262c9ea2` at `d4a04d079f568a114c7e746e22a73fb46728cde7`
+Baseline before this implementation: `74eecf4bbeda7eae67d5ff391ddb07ea262c9ea2`; current implementation is on `master`.
 Scope: React Native Android compared with the React web application and its shared product workflows.
 Rule: desktop/web source is the behavior reference; native screens must use React Native-compatible UI and preserve backend contracts. Desktop files must not be changed for mobile-only parity work.
 
@@ -210,7 +210,7 @@ Web references: `BacktestDiagnosticsPanel.tsx`, `BacktestWalkForwardControls.tsx
 
 Native now calls the existing provider-backed session APIs (`startQoinBacktestSession`, `getQoinBacktestSession`, `cancelQoinBacktestSession`) rather than the retired generic replay route. The panel additionally calls owner-scoped persisted run summary, equity, trade and decision pagination APIs, plus the existing walk-forward and fee-sweep APIs. The backend response keys are `points`, `trades` and `decisions` (not a generic `items` array). Implementation exists but remains UNTESTED until typecheck, tests, APK and emulator evidence pass.
 
-## 5.7 Live session (mock/demo only in this parity branch)
+## 5.7 Live session (server-owned lifecycle; native order-entry parity remains incomplete)
 
 Web reference: `LiveTradingPanel.tsx` plus broker order/position, quote, readiness, kill-switch and reconciliation controls. Native source: paper/session controls in `ArchiveExploreScreen.tsx`, settings session controls.
 
@@ -222,7 +222,7 @@ Web reference: `LiveTradingPanel.tsx` plus broker order/position, quote, readine
 | LIVE-04 | Tap stop | Server stop request and confirmed stopped state | UNTESTED |
 | LIVE-05 | Server-side session status | Session survives app process death but does not auto-resume on client launch | UNTESTED |
 | LIVE-06 | Risk/readiness/quote gates | All backend gates fail closed; stale quote and kill-switch states visible | UNTESTED |
-| LIVE-07 | Order/position actions | This branch must not enable real orders; controls remain disabled in mock/demo | UNTESTED |
+| LIVE-07 | Native broker order/position actions | BLOCKED — native Mechanics order ticket is still a placeholder; port the web quote/readiness, order, protection, cancellation and reconciliation flow before enabling mobile order submission | BLOCKED |
 | LIVE-08 | Reconciliation and history | Mock/demo fixtures only; real provider receipts never fabricated | UNTESTED |
 | LIVE-09 | Session ownership | Another user's session/account is never exposed | UNTESTED |
 
@@ -255,13 +255,13 @@ Web reference: account, portfolio and wallet workflows. Native: `WalletScreen.ts
 | ID | Control / state | Acceptance check | Status |
 |---|---|---|---|
 | ACCT-01 | Wallet balance/history refresh | Signed-in loading, empty, error and current balance state | UNTESTED |
-| ACCT-02 | Deposit/withdraw form | Task scope is mock/demo only; payment buttons must not initiate provider payments | UNTESTED |
+| ACCT-02 | Deposit/withdraw form | Native wallet currently displays backend balance/history only; connect provider-backed STK Push/B2C flows and callback reconciliation before enabling payment controls | BLOCKED |
 | ACCT-03 | Payment idempotency/history | No real payment request; only deterministic mock contract tests | UNTESTED |
 | ACCT-04 | Positions account selection/list | Backend-backed positions; explicit loading/empty/error | UNTESTED |
 | ACCT-05 | Position details/close/protection | Mock/demo only; no live close/modify requests | UNTESTED |
 | ACCT-06 | Trading preferences | Load/save and server validation errors | UNTESTED |
 | ACCT-07 | Broker credential fields | Secure text entry, validation and no secret logging | UNTESTED |
-| ACCT-08 | Session settings | Start/stop controls remain mock/demo and do not auto-resume | UNTESTED |
+| ACCT-08 | Session settings | Authenticated backend start/resume/pause/stop/emergency-stop lifecycle; start requires explicitly selected verified live accounts and instruments | UNTESTED |
 
 Native wallet source is read-only and does not import or invoke deposit/withdraw mutations. It uses explicit refresh with loading/error/empty states; verify these states and pull-to-refresh on device.
 
@@ -321,7 +321,7 @@ Dedicated scanner start/stop endpoints are wired. A 500ms long-press opens scann
 
 ### Live/order isolation implementation note (UNTESTED)
 
-The mock/demo parity branch removes the native `OrderTicket` broker quote/readiness/order/reconciliation path from Mechanics and replaces it with a disabled notice. The legacy native Dashboard also no longer mounts an order ticket. `OrderTicket.tsx` itself is now an inert notice with no broker/order API imports, so accidental reuse cannot submit an order. A static regression test checks all three surfaces. Live session start/resume remain disabled; pause/stop/emergency-stop remain backend session safety controls. Commits `1ee1e6d6`, `e42bde3d`, `511a140f`, test `d095a934`. All remain UNTESTED until CI passes.
+Mobile Settings now calls the existing owner-authenticated backend session creation endpoint and exposes resume for paused sessions. Start requires selected instruments plus explicit `live_trading` account-purpose selections; each selected account must be live, active, trading-enabled, provider-verified and healthy. The backend remains authoritative for funding, capability, risk, protective-order, idempotency, reconciliation and release gates. The phone does not own the session lifecycle. Native `OrderTicket.tsx` remains an inert placeholder and the native Mechanics order path is not yet ported; do not claim mobile broker order-entry parity. Wallet remains read-only until native M-Pesa provider flows and callback reconciliation are wired. All changes remain UNTESTED until CI and device evidence pass.
 
 
 ### Mechanics 3D feeder-field parity implementation (source-complete, runtime UNTESTED)
