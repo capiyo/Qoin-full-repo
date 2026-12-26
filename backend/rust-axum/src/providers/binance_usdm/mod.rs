@@ -8,3 +8,18 @@ pub mod historical_stream;
 pub fn adaptive_feature_keys() -> &'static [&'static str] {
     &["open_interest_change", "funding_pressure", "derivative_order_flow"]
 }
+
+/// Validate the permission snapshot returned by Binance USD-M.
+pub fn validate_account_snapshot(
+    _expected_account_id: &str,
+    _snapshot: &serde_json::Value,
+    data: &serde_json::Value,
+) -> Result<(), String> {
+    if data.get("canTrade").and_then(serde_json::Value::as_bool).is_some() {
+        // A valid read-only futures key may return canTrade=false. The
+        // connection is valid for market data, not live order dispatch.
+        Ok(())
+    } else {
+        Err("Binance USD-M API key did not return an account permission snapshot".into())
+    }
+}
