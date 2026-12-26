@@ -124,7 +124,23 @@ try {
     if (-not (Test-Path $MobileEnvFile)) { $MobileEnvFile = Join-Path $MobileDir ".env.example" }
     if (Test-Path $MobileEnvFile) {
         foreach ($EnvLine in [System.IO.File]::ReadAllLines($MobileEnvFile)) {
-            if ($EnvLine -match '^\\s*(?:export\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.*)\\s*
+            $TrimmedEnvLine = $EnvLine.Trim()
+            if (-not $TrimmedEnvLine -or $TrimmedEnvLine.StartsWith("#")) { continue }
+            if ($TrimmedEnvLine.StartsWith("export ")) { $TrimmedEnvLine = $TrimmedEnvLine.Substring(7).Trim() }
+            $Separator = $TrimmedEnvLine.IndexOf("=")
+            if ($Separator -le 0) { continue }
+            $EnvName = $TrimmedEnvLine.Substring(0, $Separator).Trim()
+            $EnvValue = $TrimmedEnvLine.Substring($Separator + 1).Trim()
+            if ($EnvValue.Length -ge 2 -and (($EnvValue.StartsWith('"') -and $EnvValue.EndsWith('"')) -or ($EnvValue.StartsWith("'") -and $EnvValue.EndsWith("'")))) {
+                $EnvValue = $EnvValue.Substring(1, $EnvValue.Length - 2)
+            }
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($EnvName, "Process"))) {
+                [Environment]::SetEnvironmentVariable($EnvName, $EnvValue, "Process")
+            }
+        }
+        Write-Host "Loaded Expo public configuration from: $MobileEnvFile"
+    }
+
     $MissingFirebase = @($FirebaseVars | Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
     if ($MissingFirebase.Count -gt 0) { Write-Warning "Firebase values missing from this PowerShell session: $($MissingFirebase -join ', '). Firebase features may not initialize." }
 
