@@ -25,3 +25,37 @@ GitHub Actions were created for commit `bc1aff5e2a8c68f1be4e41da0f480293d4ce5be3
 - Keep desktop and web unchanged during native-only work.
 
 Do not interpret this progress note as a completion certificate.
+
+
+---
+
+## Branch work/mobile-parity implementation update
+
+Branch base: `master` at `3df7ad9c754901c807ac81854af33d76a6230a1d`.
+Current branch head at this note: `344476ee4ef287f8acca9800ab1932e951a5152b`.
+
+### Code changes made (all remain UNTESTED until CI/device evidence)
+
+- Replaced scanner start/stop calls that incorrectly invoked trading-session APIs with the dedicated `startQoinScanner` / `stopQoinScanner` endpoints. Added a scanner telemetry sheet opened by long-press.
+- Disabled live-session start and resume in the mock/demo parity build. Existing stop/emergency-stop controls remain available for an already-running server session.
+- Replaced the retired generic backtest endpoint (which always rejects) with provider-backed, simulated backtest sessions. The native panel now loads supported historical providers, respects the separate `backtest_data` account-purpose selection, starts/cancels sessions, polls backend status, shows checkpoints/results, and lists persisted sessions for the selected instrument.
+- Removed the sample archive fallback, sample profile/activity content, and local-only fabricated social likes/comments. Archive now shows only validated backend opportunities; comments explicitly report the absent backend social contract rather than inventing counts.
+- Wallet is read-only in this branch: deposit and withdrawal mutations are removed. Positions now load broker-confirmed positions from linked account APIs; synthetic `mockPositions` usage was removed from the native feed hook.
+- Aligned Android package ID to `com.tech.funzy`, matching the Firebase app identity.
+- Added static safety regression tests for scanner/order isolation, payment mutation absence, real positions, absence of sample/social fixtures, provider-backed backtest sessions and Android package identity.
+- Expanded `MOBILE_PARITY_AUDIT.md` into screen-by-screen controls/API/state/evidence checklists. Every item remains UNTESTED until device and screenshot evidence exists.
+- Scoped mobile workflow push/lockfile writes to `work/mobile-parity`, never `master`; added hosted emulator install/launch/screenshot steps at 360dp and 320dp.
+
+### Verification state
+
+GitHub Actions runs `51946189487`, `51946249850`, and `51946256441` were observed queued. No typecheck, test, APK, hosted-emulator, screenshot, or visual-comparison result has been confirmed. No local emulator is accessible from this repository session. Code-only changes are not DONE.
+
+### Known API blockers
+
+- Archive likes/comments/threads/replies: no corresponding like/comment/social API functions or route contracts were found in `frontend/packages/core/src/qoinApi.ts`. Native controls are disabled or show the missing-contract state.
+- Extended profile fields/activity/avatar upload: no account-profile read/update contract was established during this pass; the fabricated profile sample was removed.
+- Full native backtest parity still lacks walk-forward/fee-sweep controls, diagnostics, full paged decision/equity/trade replay and chart-to-replay navigation.
+- Full scanner coverage/health/worker lifecycle detail and long-press contextual detail beyond the available scanner snapshot remain unverified.
+- Login, OAuth and account workflows require configured provider services for end-to-end device verification.
+
+Do not mark any feature DONE until the checklist evidence matrix is updated with passing typecheck/tests, successful APK install/launch, 320dp and 360dp screenshots, and mobile-web comparison. Do not execute real orders or payments.
