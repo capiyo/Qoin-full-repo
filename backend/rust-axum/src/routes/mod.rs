@@ -1939,9 +1939,20 @@ pub(crate) async fn run(){
     // Provider is part of the opportunity identity: the same canonical
     // instrument and signal timestamp may be independently evaluated by more
     // than one connected broker. Retire the previous provider-blind unique key.
-    let _ = instrument_opportunities.drop_index(
-        "owner_uid_1_instrument_id_1_strategy_version_1_signal_ts_ms_1",None
-    ).await;
+    let mut opportunity_indexes=instrument_opportunities.list_indexes(None).await
+        .expect("list instrument opportunity indexes before provider identity migration");
+    let mut legacy_provider_blind_indexes=Vec::new();
+    while let Some(index)=opportunity_indexes.try_next().await
+        .expect("read instrument opportunity index metadata") {
+        if index.options.as_ref().and_then(|options|options.name.as_deref())
+            ==Some("owner_uid_1_instrument_id_1_strategy_version_1_signal_ts_ms_1") {
+            legacy_provider_blind_indexes.push("owner_uid_1_instrument_id_1_strategy_version_1_signal_ts_ms_1".to_owned());
+        }
+    }
+    for index_name in legacy_provider_blind_indexes {
+        instrument_opportunities.drop_index(&index_name,None).await
+            .expect("drop provider-blind opportunity identity index");
+    }
     instrument_opportunities.create_index(
         mongodb::IndexModel::builder()
             .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"strategy_version":1,"signal_ts_ms":1})
