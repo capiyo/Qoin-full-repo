@@ -22,10 +22,10 @@
 
 - Discover instruments from each selected broker's canonical catalogue, scoped to the provider/venue and selected account permissions.
 - Keep instrument IDs and native broker symbols distinct; reject invalid or cross-provider definitions.
-- For each instrument, Scanner chooses a learning window from that instrument's own observed data/evidence. Do not impose a universal 60-minute warm-up.
-- Persist the decision by owner, provider, instrument ID/native symbol and scanner generation, together with the evidence and timestamp used to choose it.
-- Re-evaluate the choice when fresh evidence changes; stale or missing decisions must fail closed rather than silently use a fixed duration.
-- Scanner remains execution-disabled.
+- Scanner may display its own per-instrument learning-window estimate, but Backtest must not require a running Scanner or consume Scanner state.
+- Backtest independently selects each instrument's learning window from completed historical observations strictly earlier than the decision/test window.
+- Use the shared selector thresholds: 15 minutes at >=120 prior observations and >=0.95 data quality; 30 minutes at >=60 and >=0.90; otherwise 60 minutes.
+- Persist the selected duration and prior-evidence count/quality in replay decision output. Do not use the current decision window or future events to select its own warm-up.
 
 ## Step 3 — Live qualification and execution boundary
 
@@ -42,8 +42,8 @@
 
 ## Step 5 — Per-instrument learning and replay
 
-- Resolve the Scanner-selected learning window separately for every discovered instrument.
-- Pass the exact instrument-specific window into that instrument's historical replay; never substitute a global 60-minute default.
+- Resolve the learning window separately inside each instrument's historical replay from prior completed windows; no Scanner DB lookup or active Scanner dependency.
+- Apply the selected duration to the actual replay warm-up gate. Until both the selected duration and adaptive evidence-readiness gate pass, decisions remain neutral and execution-ineligible.
 - Keep five-minute decision windows, causal event-time ordering, no lookahead, and fees/spread/slippage in simulated execution.
 - Each instrument has an independent learner state and snapshot identity.
 
@@ -64,7 +64,7 @@
 ## Step 8 — Regression coverage
 
 - Cover automatic catalogue discovery, provider scoping, selected-symbol-first ordering, deduplication and universe bounds.
-- Cover different Scanner learning windows for different symbols and missing/stale-window fail-closed behavior.
+- Cover per-instrument Backtest selection thresholds, prior-only evidence, selected-duration warm-up gating and no Scanner dependency.
 - Cover interruption after symbol N, durable-write-before-cursor ordering, duplicate retries, stale-lease fencing, changed schema fingerprints and deterministic aggregation.
 - Prove Backtest cannot mutate Live controls or reach a broker order adapter.
 - Keep all order-related tests mocked; no real orders.
