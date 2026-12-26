@@ -296,6 +296,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 let global_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_global_leases");let _=global_leases.update_one(doc!{"_id":&global_slot,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
                 task_provider
             });
+            let _=refresh_parent_aggregates(&state,&job,&owner,&worker,parent_fence).await;
         }
         if let Some(joined)=active.join_next().await{match joined{Ok(provider)=>{let remove=if let Some(count)=active_providers.get_mut(&provider){*count=count.saturating_sub(1);*count==0}else{false};if remove{active_providers.remove(&provider);}},Err(error)=>tracing::error!(error=%error,job_id=%job,"autonomous child worker task failed")};let _=refresh_parent_aggregates(&state,&job,&owner,&worker,parent_fence).await;continue;}
         let remaining=children.count_documents(doc!{"job_id":&job,"owner_uid":&owner,"status":{"$in":["queued","running"]}},None).await.unwrap_or(0);
