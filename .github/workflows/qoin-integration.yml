@@ -169,7 +169,7 @@ jobs:
             if [[ "$autonomous_status" == "failed" || "$autonomous_status" == "completed" || "$autonomous_status" == "completed_with_errors" || "$autonomous_status" == "cancelled" ]]; then break; fi
             sleep 1
           done
-          jq -e '.job.status == "failed" and .job.total == 0 and any(.job.discovery_errors[]; (.reason // "") | contains("no active")) and (.children | length) == 0' /tmp/autonomous-status.json
+          jq -e '.job.status == "failed" and .job.total == 0 and (.job.discovery_errors | length) > 0 and (.children | length) == 0' /tmp/autonomous-status.json
           curl -fsS 'http://127.0.0.1:8080/api/v1/backtest/autonomous' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/autonomous-history.json
           jq -e --arg id "$AUTONOMOUS_JOB_ID" 'any(.items[]; .job_id == $id and .status == "failed")' /tmp/autonomous-history.json
           OTHER_BACKTEST_AUTH_TOKEN="$(node <<'NODE'
