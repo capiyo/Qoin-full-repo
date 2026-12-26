@@ -5,11 +5,12 @@
 - Repository: `capiyo/Qoin-full-repo`
 - Branch: `work/supervised-live-backtest-scanner`
 - User-supplied base: `bd061359a2906689c729fb19a38b80813d32b3ae`
-- Latest branch head at this handoff: `2e06f1274eb721264f1f9a3086e4cc885e3fe42f`
+- Branch head observed before this handoff refresh: `52efacd18179bb4f04d777c42ae28fbdd7888d9e`
 - All changes remain on this work branch. No merge or deployment.
 - User explicitly prohibited builds and test execution; none were run.
 - No real broker orders were placed and no Live session was armed.
 - Every code/test/handoff commit in this continuation is marked `UNTESTED`.
+- Replay-local warm-up implementation commits: `e84691b`, `74b7440`, `f2f31bf`, `2e06f12`; handoff refresh commit follows this list.
 
 ## Implemented in this continuation
 
