@@ -2727,6 +2727,21 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         !edge_outcome_qualification_allows(edge,minimum_trades,minimum_passes)) {
                         continue;
                     }
+                    let watchlist_status=match upsert_scanner_watchlist_entry(
+                        &state,&owner_uid,
+                        validation.get_str("provider").unwrap_or_default(),
+                        &candidate,&validation,learning_window_minutes,chrono::Utc::now().timestamp_millis(),
+                    ).await {
+                        Ok(status)=>status,
+                        Err(error)=>{
+                            tracing::warn!(error=%error,owner_uid=%owner_uid,instrument=%canonical_instrument_id,
+                                "qualified Scanner edge could not enter the watchlist");
+                            continue;
+                        }
+                    };
+                    if watchlist_status!="active" {
+                        continue;
+                    }
 
                     // Re-check signal/evidence freshness after the provider calls;
                     // a large account scan may outlive the timestamp captured at
@@ -2975,6 +2990,14 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "validation_state": "validated",
                         "status": "active",
                         "execution_authorized": false,
+                        "scanner_watchlist_state": "active",
+                        "scanner_watchlist_active": true,
+                        "scanner_watchlist_id": scanner_watchlist_entry_id(&owner_uid,&instrument_id),
+                        "scanner_edge_validation_id": validation.get_str("_id").unwrap_or_default(),
+                        "scanner_learning_window_minutes": learning_window_minutes,
+                        "scanner_net_expectancy_after_costs_bps": bson_number(&validation,"net_expectancy_after_costs_bps").unwrap_or_default(),
+                        "scanner_simulated_trade_count": validation.get_i64("simulated_trade_count").unwrap_or_default(),
+                        "scanner_consecutive_passing_checks": validation.get_i64("consecutive_passing_checks").unwrap_or_default(),
                         "validated_at_ms": promotion_now_ms,
                         "expires_at_ms": signal_ts_ms + 120_000_i64
                     };
@@ -3034,6 +3057,15 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     // Do not rewrite the shared market snapshot with owner-specific
                     // validation state. A single owner's approval must not change
                     // the raw signal lifecycle seen by other scanner owners.
+                }
+
+                // Reconcile active/queued edge slots after this cycle. Removing an
+                // edge only disables new entries; open positions remain under the
+                // independent position-management supervisor.
+                let watchlist_now_ms=chrono::Utc::now().timestamp_millis();
+                if let Err(error)=reconcile_scanner_watchlist_edges(&state,&owner_uid,watchlist_now_ms).await {
+                    tracing::warn!(error=%error,owner_uid=%owner_uid,
+                        "Scanner five-slot watchlist reconciliation failed");
                 }
 
                 // Use the post-scan clock for cleanup; the scan may have taken
