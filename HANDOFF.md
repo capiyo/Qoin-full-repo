@@ -56,6 +56,40 @@ File changed:
 - Legacy single-symbol request compatibility.
 - Existing multi-symbol compact-result and learner-comparison tests remain in place.
 
+## Additional continuation changes after the multi-symbol discovery commits
+
+All commits below are **UNTESTED**. No build or test command was run.
+
+- `882e7940` — Backtest long-press gesture rules and unit tests.
+- `b0eef9e6` — running Backtest long-press opens a read-only details modal; normal tap still cancels.
+- `0825f879` — repair multi-symbol learner snapshot persistence control flow.
+- `645c2dbc` — keep per-symbol learner comparisons separate and recursively compact results.
+- `8e4fa938` — require a connected, verified broker and source the selected universe from its owner-scoped instrument catalogue.
+- `05ddc25a` — render Backtest progress, per-instrument cards, failed reasons and retained simulated fills.
+- `120fc03f` — correct modal conditional JSX closure found during source review.
+- `2d07a066` — persist current instrument and per-instrument progress under the active worker lease.
+- `395d40b8` — record failed instruments individually and continue evaluating later symbols.
+- `50465e7a` — retain bounded per-instrument decisions and simulated fills in the result archive.
+- `1033367e` — bind legacy single-symbol learner snapshots to their requested instrument.
+- `7be39cbb` — add regression coverage for retained per-instrument trade history.
+
+### Additional implemented behavior
+
+- Header Backtest requires a healthy connected account for the selected provider; account-backed historical providers additionally require the explicit `backtest_data` account-purpose selection.
+- Backtest catalogue discovery uses the connected account's native instrument endpoint; the selected symbol is first and the universe is bounded to 50.
+- A running Backtest supports a 1.5-second hold to open details without cancellation; a short tap retains the stop action.
+- The modal reports session status, current instrument, checkpoint progress, elapsed time, tested/passed/failed counts and per-symbol simulated results/trade fills when returned by the backend.
+- Per-instrument replay failures are retained with reasons and do not prevent later symbols from being attempted.
+- Current instrument progress writes are fenced by session owner, worker lease token, active status and cancellation flag.
+- Multi-symbol archive results retain a bounded tail of decisions and up to 500 simulated fills per instrument.
+
+### Tests added in this continuation (not run)
+
+- Backtest hold threshold and long-press-open versus tap-stop behavior.
+- Long-press synthetic click suppression and keyboard activation behavior.
+- Per-symbol learner comparison isolation.
+- Bounded per-instrument trade-list retention.
+
 ## Still unfinished
 
 1. **True per-symbol checkpoint cursor/recovery:** the current checkpoint is committed atomically after all symbols complete. It does not yet durably store each symbol's full result and learner snapshot before advancing a per-symbol cursor. Recovery therefore safely replays the entire interrupted checkpoint rather than resuming at the next unfinished symbol. Implement a durable per-symbol checkpoint subdocument/collection with lease-guarded insert-once results, then advance the cursor only after that symbol's result and learner snapshot are durable.
@@ -65,6 +99,8 @@ File changed:
 5. **Mounted header gesture test:** add mounted React pointer/fake-timer test if supported by the current test harness.
 6. **Broker disconnect integration tests:** prove Scanner and Live stop on disconnect, existing positions remain open, no auto-resume occurs, and startup/disconnect races cannot duplicate tasks.
 7. **Full verification:** builds and tests remain unverified by explicit user instruction. Do not claim success. A separately authorized verification pass is required.
+8. **Separate historical evaluation periods:** current replay evaluates the selected historical range as a full-prefix replay. It does not yet partition each instrument into several disjoint periods, enforce a fresh 60-minute learning segment per period, and report period-level results. Add deterministic period generation that is independent of observed performance, then replay every symbol across every period without selecting only favorable ranges. Persist period identity in each per-symbol checkpoint key and expose period-level results in the modal.
+9. **Failed-instrument result coverage:** failure records are returned and retained for the latest checkpoint, but verify they remain visible across restart and all completed periods once per-symbol durable checkpoint storage is implemented.
 
 ## Exact next implementation step
 
