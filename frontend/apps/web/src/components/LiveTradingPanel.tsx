@@ -594,6 +594,30 @@ export default function LiveTradingPanel({ symbol, name, assetClass }: Props) {
         <div><strong>Last order</strong><span>{scannerState?.last_order_result ?? "—"}</span></div>
         {scannerState?.last_opportunity_skip_reason ? <div><strong>Skip reason</strong><span>{scannerState.last_opportunity_skip_reason}</span></div> : null}
       </div>
+      <section className="qoin-scanner-watchlist" aria-label="Scanner edge watchlist">
+        <div className="qoin-scanner-watchlist-heading">
+          <strong>Edge watchlist</strong>
+          <span>{scannerState?.active_watchlist_instruments ?? 0}/{scannerState?.watchlist_capacity ?? 5} active · {scannerState?.queued_watchlist_instruments ?? 0} queued</span>
+        </div>
+        {scannerState?.watchlist?.length ? (
+          <div className="qoin-scanner-watchlist-items">
+            {scannerState.watchlist.map((edge) => (
+              <article className="qoin-scanner-watchlist-item" key={edge.instrument_id}>
+                <div>
+                  <strong>{edge.native_symbol ?? edge.instrument_id}</strong>
+                  <span>{edge.direction ?? "—"} · {edge.provider ?? "provider"} · {edge.status}</span>
+                </div>
+                <div>
+                  <strong>{typeof edge.net_expectancy_after_costs_bps === "number" ? \`${edge.net_expectancy_after_costs_bps.toFixed(2)} bps\` : "—"}</strong>
+                  <span>{edge.simulated_trade_count ?? 0} trades · {edge.consecutive_passing_checks ?? 0}/3 checks · {edge.learning_window_minutes ?? "—"}m window</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p>No edge has passed the out-of-sample after-cost qualification gate yet.</p>
+        )}
+      </section>
       <div className="qoin-live-kill-switches">
         <div><strong>Owner kill switch</strong><span>{ownerKillSwitch?.engaged ? "ENGAGED" : "released"}</span>
           <button type="button" disabled={killSwitchBusy || !ownerKillSwitch} onClick={() => void updateKillSwitch("owner")}>
