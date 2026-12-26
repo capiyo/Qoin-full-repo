@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 pub const ENGINE_EVENT_COLLECTION: &str = "instrument_engine_outbox";
 pub const ARCHIVE_COLLECTION: &str = "archive_opportunities";
 pub const ARCHIVE_EVENT_COLLECTION: &str = "archive_event_outbox";
+pub const LIVE_INSTRUCTION_COLLECTION: &str = "live_position_instructions";
+pub const TIMING_OUTCOME_COLLECTION: &str = "instrument_timing_outcomes";
 pub const PIPELINE_SCHEMA_VERSION: u32 = 1;
 const MAX_LEASE_MS: i64 = 300_000;
 const MAX_EVENT_ID_LEN: usize = 192;
@@ -203,6 +205,18 @@ pub async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     db.collection::<Document>(ARCHIVE_EVENT_COLLECTION)
         .create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"created_at_ms":-1})
             .options(IndexOptions::builder().name("archive_owner_event_feed").build()).build(),None).await?;
+    db.collection::<Document>(LIVE_INSTRUCTION_COLLECTION)
+        .create_index(mongodb::IndexModel::builder().keys(doc!{"instruction_id":1})
+            .options(IndexOptions::builder().unique(true).name("uq_live_position_instruction").build()).build(),None).await?;
+    db.collection::<Document>(LIVE_INSTRUCTION_COLLECTION)
+        .create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"account_id":1,"position_id":1,"status":1})
+            .options(IndexOptions::builder().name("live_position_instruction_queue").build()).build(),None).await?;
+    db.collection::<Document>(TIMING_OUTCOME_COLLECTION)
+        .create_index(mongodb::IndexModel::builder().keys(doc!{"outcome_id":1})
+            .options(IndexOptions::builder().unique(true).name("uq_instrument_timing_outcome").build()).build(),None).await?;
+    db.collection::<Document>(TIMING_OUTCOME_COLLECTION)
+        .create_index(mongodb::IndexModel::builder().keys(doc!{"instrument_id":1,"available_at_ms":1})
+            .options(IndexOptions::builder().name("instrument_timing_outcome_history").build()).build(),None).await?;
     Ok(())
 }
 
@@ -321,6 +335,148 @@ pub async fn persist_archive_opportunity(db: &Database, opportunity: &ArchiveOpp
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build())
     ).await.map_err(|e|format!("archive notification outbox write failed: {e}"))?;
     Ok(created)
+}
+
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveInstructionKind {
+    EntryEligible,
+    EntryWindowOpen,
+    EntryWindowExpired,
+    Hold,
+    Reassess,
+    ReduceExposure,
+    ExitRequested,
+    Invalidated,
+    Expired,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LivePositionInstruction {
+    pub instruction_id: String,
+    pub owner_uid: String,
+    pub account_id: String,
+    pub instrument_id: String,
+    pub position_id: Option<String>,
+    pub source_opportunity_id: String,
+    pub kind: LiveInstructionKind,
+    pub timing_model_version: String,
+    pub calculated_at_ms: i64,
+    pub expires_at_ms: i64,
+    pub reason: String,
+    pub trigger_conditions: Vec<String>,
+    pub risk_context: Document,
+}
+
+impl LivePositionInstruction {
+    pub fn validate(&self, now_ms: i64) -> Result<(), &'static str> {
+        if self.instruction_id.trim().is_empty() || self.owner_uid.trim().is_empty()
+            || self.account_id.trim().is_empty() || self.instrument_id.trim().is_empty()
+            || self.source_opportunity_id.trim().is_empty()
+            || self.timing_model_version.trim().is_empty()
+        { return Err("Live instruction identity is incomplete"); }
+        if self.calculated_at_ms <= 0 || self.expires_at_ms <= self.calculated_at_ms
+            || self.calculated_at_ms > now_ms.saturating_add(5_000)
+            || now_ms > self.expires_at_ms
+        { return Err("Live instruction is stale or has invalid expiry"); }
+        if self.reason.trim().is_empty() || self.trigger_conditions.is_empty() {
+            return Err("Live instruction requires an explicit reason and trigger");
+        }
+        if matches!(self.kind,LiveInstructionKind::Hold|LiveInstructionKind::Reassess
+            |LiveInstructionKind::ReduceExposure|LiveInstructionKind::ExitRequested
+            |LiveInstructionKind::Invalidated|LiveInstructionKind::Expired)
+            && self.position_id.as_deref().is_none_or(str::is_empty)
+        { return Err("position-management instruction requires an exact position identity"); }
+        Ok(())
+    }
+}
+
+/// Persist a server-side instruction only. This function never calls a broker.
+/// The execution service must revalidate the owner/account/position and then
+/// transition to awaiting_broker_confirmation after a real provider submission.
+pub async fn persist_live_instruction(db:&Database,instruction:&LivePositionInstruction,now_ms:i64)
+    -> Result<bool,String>
+{
+    instruction.validate(now_ms).map_err(str::to_owned)?;
+    let mut document=mongodb::bson::to_document(instruction).map_err(|e|e.to_string())?;
+    document.insert("status","pending");
+    document.insert("created_at_ms",now_ms);
+    document.insert("execution_authorized",false);
+    match db.collection::<Document>(LIVE_INSTRUCTION_COLLECTION).insert_one(document,None).await {
+        Ok(_)=>Ok(true),
+        Err(error) if error.to_string().contains("E11000")||error.to_string().contains("duplicate key")=>Ok(false),
+        Err(error)=>Err(error.to_string()),
+    }
+}
+
+/// An instruction becomes confirmed only after the provider has supplied a
+/// broker execution identity and the reconciliation layer has confirmed it.
+pub async fn confirm_live_instruction(db:&Database,instruction_id:&str,broker_execution_id:&str,
+    reconciliation_status:&str,confirmed_at_ms:i64)->Result<bool,String>
+{
+    if instruction_id.trim().is_empty()||broker_execution_id.trim().is_empty()
+        ||reconciliation_status!="confirmed"||confirmed_at_ms<=0 {
+        return Err("broker confirmation evidence is incomplete".into());
+    }
+    let result=db.collection::<Document>(LIVE_INSTRUCTION_COLLECTION).update_one(
+        doc!{"instruction_id":instruction_id,"status":"awaiting_broker_confirmation"},
+        doc!{"$set":{"status":"confirmed","broker_execution_id":broker_execution_id,
+            "reconciliation_status":"confirmed","confirmed_at_ms":confirmed_at_ms}},
+        None
+    ).await.map_err(|e|e.to_string())?;
+    Ok(result.modified_count==1)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstrumentTimingOutcome {
+    pub outcome_id: String,
+    pub instrument_id: String,
+    pub edge_id: String,
+    pub timing_model_version: String,
+    pub decision_at_ms: i64,
+    pub available_at_ms: i64,
+    pub evidence_id: String,
+    pub predicted_entry_quality: Option<f64>,
+    pub actual_entry_quality: Option<f64>,
+    pub predicted_edge_duration_ms: Option<u64>,
+    pub actual_edge_duration_ms: Option<u64>,
+    pub predicted_holding_ms: Option<u64>,
+    pub actual_holding_ms: Option<u64>,
+    pub predicted_exit_quality: Option<f64>,
+    pub actual_exit_quality: Option<f64>,
+    pub slippage_bps: Option<f64>,
+}
+
+impl InstrumentTimingOutcome {
+    pub fn validate(&self)->Result<(), &'static str>{
+        if self.outcome_id.trim().is_empty()||self.instrument_id.trim().is_empty()
+            ||self.edge_id.trim().is_empty()||self.timing_model_version.trim().is_empty()
+            ||self.evidence_id.trim().is_empty(){return Err("timing outcome identity is incomplete");}
+        if self.decision_at_ms<=0||self.available_at_ms<=self.decision_at_ms {
+            return Err("timing outcome must be recorded only after its evidence becomes available");
+        }
+        for value in [self.predicted_entry_quality,self.actual_entry_quality,
+            self.predicted_exit_quality,self.actual_exit_quality] {
+            if value.is_some_and(|v|!v.is_finite()||!(0.0..=1.0).contains(&v)) {
+                return Err("timing outcome quality is invalid");
+            }
+        }
+        if self.slippage_bps.is_some_and(|v|!v.is_finite()||v<0.0) {
+            return Err("timing outcome slippage is invalid");
+        }
+        Ok(())
+    }
+}
+
+pub async fn persist_timing_outcome(db:&Database,outcome:&InstrumentTimingOutcome)->Result<bool,String>{
+    outcome.validate().map_err(str::to_owned)?;
+    let document=mongodb::bson::to_document(outcome).map_err(|e|e.to_string())?;
+    match db.collection::<Document>(TIMING_OUTCOME_COLLECTION).insert_one(document,None).await {
+        Ok(_)=>Ok(true),
+        Err(error) if error.to_string().contains("E11000")||error.to_string().contains("duplicate key")=>Ok(false),
+        Err(error)=>Err(error.to_string()),
+    }
 }
 
 #[cfg(test)]
