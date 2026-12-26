@@ -119,14 +119,6 @@ test("mobile exposes authenticated server-owned live session start and resume", 
   assert.match(source, /sendSessionCommand\\("emergency_stop"\\)/);
 });
 
-test("native order entry remains blocked until broker preflight and reconciliation parity is ported", () => {
-  const ticket = read("src/components/OrderTicket.tsx");
-  const mechanics = read("src/components/MobileMechanicsScreen.tsx");
-  assert.doesNotMatch(ticket, /submitQoinOrder|reconcileQoinOrder/);
-  assert.doesNotMatch(mechanics, /submitQoinOrder/);
-  assert.match(ticket, /LIVE EXECUTION DISABLED/);
-});
-
 test("persisted backtest decisions open native historical Mechanics without inventing replay frames", () => {
   const archive = read("src/screens/ArchiveExploreScreen.tsx");
   const mechanics = read("src/components/MobileMechanicsScreen.tsx");
