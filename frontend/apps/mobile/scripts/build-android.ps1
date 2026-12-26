@@ -69,7 +69,6 @@ try {
         PNPM_STORE_DIR = $PnpmStore
         COREPACK_HOME = $CorepackHome
         npm_config_cache = $NpmCache
-        NPM_CONFIG_CACHE = $NpmCache
         npm_config_tmp = $TempHome
         EXPO_HOME = $ExpoHome
         XDG_CACHE_HOME = $CacheHome
