@@ -1201,33 +1201,34 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                 // Scanner execution is constrained by the user's persisted Settings.
                 // Empty broker selections fail closed; an empty instrument selection
                 // must never silently widen the scanner to the entire market.
+                // Market-data scope and Live execution scope are independent.
+                // Scanner Start populates only market-data selections; Live Start
+                // later populates the exact trading-account fields.
                 let selected_broker_ids: Vec<String> = request.get_array("selected_broker_ids")
-                    .ok()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|value| value.as_str().map(|value| value.trim().to_ascii_lowercase()))
-                    .filter(|value| !value.is_empty())
-                    .collect();
+                    .ok().into_iter().flatten()
+                    .filter_map(|value|value.as_str().map(|value|value.trim().to_ascii_lowercase()))
+                    .filter(|value|!value.is_empty()).collect();
                 let selected_instruments: std::collections::HashSet<String> = request.get_array("selected_instruments")
-                    .ok()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|value| value.as_str().map(|value| value.trim().to_ascii_uppercase()))
-                    .filter(|value| !value.is_empty())
-                    .collect();
+                    .ok().into_iter().flatten()
+                    .filter_map(|value|value.as_str().map(|value|value.trim().to_ascii_uppercase()))
+                    .filter(|value|!value.is_empty()).collect();
                 let selected_account_ids: Option<Vec<String>> = request.get_array("selected_account_ids")
-                    .ok()
-                    .map(|values| values.iter()
-                        .filter_map(|value| value.as_str().map(|value| value.trim().to_owned()))
-                        .filter(|value| !value.is_empty())
-                        .collect::<HashSet<_>>()
-                        .into_iter()
-                        .collect::<Vec<_>>());
+                    .ok().map(|values|values.iter()
+                        .filter_map(|value|value.as_str().map(|value|value.trim().to_owned()))
+                        .filter(|value|!value.is_empty()).collect::<HashSet<_>>().into_iter().collect());
+                let selected_market_data_broker_ids: Vec<String> = request.get_array("selected_market_data_broker_ids")
+                    .ok().into_iter().flatten()
+                    .filter_map(|value|value.as_str().map(|value|value.trim().to_ascii_lowercase()))
+                    .filter(|value|!value.is_empty()).collect();
+                let selected_market_data_account_ids: Option<Vec<String>> = request.get_array("selected_market_data_account_ids")
+                    .ok().map(|values|values.iter()
+                        .filter_map(|value|value.as_str().map(|value|value.trim().to_owned()))
+                        .filter(|value|!value.is_empty()).collect::<HashSet<_>>().into_iter().collect());
                 let instrument_scope = request.get_str("scanner_instrument_scope")
                     .unwrap_or("selected_only");
-                if selected_broker_ids.is_empty()
+                if selected_market_data_broker_ids.is_empty()
                     || selected_instruments.is_empty()
-                    || selected_account_ids.as_ref().is_none_or(|ids| ids.is_empty())
+                    || selected_market_data_account_ids.as_ref().is_none_or(|ids| ids.is_empty())
                     || !matches!(instrument_scope, "selected_only" | "discover_more")
                 {
                     tracing::warn!(owner_uid=%owner_uid, "scanner settings are incomplete or invalid; refusing broad discovery");
@@ -1253,7 +1254,6 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     "worker_instance": &worker_id,
                     "active_opportunities": 0_i64,
                     "live_scanner_enabled": true,
-                    "live_trading_enabled": true
                 }};
                 let acquired = match controls.update_one(lease_filter, lease_update, None).await {
                     Ok(result) => result.matched_count == 1,
@@ -1307,39 +1307,41 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                 };
                 // Resolve only this owner's active broker accounts. The adapters perform
                 // authenticated, read-only provider calls; this worker never submits orders.
-                let account_filter = match scanner_account_filter(
-                    &owner_uid, &selected_broker_ids, selected_account_ids.as_deref(),
-                ) {
-                    Ok(filter) => filter,
-                    Err(error) => {
-                        tracing::warn!(owner_uid=%owner_uid,error, "scanner account selection rejected");
-                        continue;
-                    }
-                };
-                let owner_accounts = match state.broker_accounts.find(
-                    account_filter,
-                    Some(FindOptions::builder().limit(50).build()),
-                ).await {
-                    Ok(cursor) => cursor,
-                    Err(error) => {
-                        tracing::warn!(error=%error, owner_uid=%owner_uid,
-                            "scanner could not load owner broker accounts");
-                        continue;
-                    }
-                };
-                let owner_account_documents: Vec<Document> = match owner_accounts.try_collect().await {
-                    Ok(documents) => documents,
-                    Err(error) => {
-                        tracing::warn!(error=%error, owner_uid=%owner_uid,
-                            "scanner broker-account cursor failed");
-                        continue;
-                    }
-                };
+                let owner_account_documents: Vec<Document> =
+                    if !selected_broker_ids.is_empty() && selected_account_ids.as_ref().is_some_and(|ids|!ids.is_empty()) {
+                        let account_filter=match scanner_account_filter(
+                            &owner_uid,&selected_broker_ids,selected_account_ids.as_deref(),
+                        ) {
+                            Ok(filter)=>filter,
+                            Err(error)=>{
+                                tracing::warn!(owner_uid=%owner_uid,error,"scanner live account selection rejected");
+                                continue;
+                            }
+                        };
+                        let cursor=match state.broker_accounts.find(
+                            account_filter,Some(FindOptions::builder().limit(50).build()),
+                        ).await {
+                            Ok(cursor)=>cursor,
+                            Err(error)=>{
+                                tracing::warn!(error=%error,owner_uid=%owner_uid,
+                                    "scanner could not load selected Live accounts");
+                                continue;
+                            }
+                        };
+                        match cursor.try_collect().await {
+                            Ok(documents)=>documents,
+                            Err(error)=>{
+                                tracing::warn!(error=%error,owner_uid=%owner_uid,
+                                    "scanner Live account cursor failed");
+                                continue;
+                            }
+                        }
+                    } else { Vec::new() };
                 // Read-only market-data accounts are a separate purpose from accounts
                 // authorized for live trading. Include them in discovery/quote ingestion,
                 // while keeping the trading-only list for dispatch and opportunity checks.
                 let market_data_filter=match scanner_market_data_account_filter(
-                    &owner_uid,&selected_broker_ids,selected_account_ids.as_deref(),
+                    &owner_uid,&selected_market_data_broker_ids,selected_market_data_account_ids.as_deref(),
                 ) {
                     Ok(filter)=>filter,
                     Err(error)=>{
