@@ -312,3 +312,7 @@ Dedicated scanner start/stop endpoints are wired. A 500ms long-press opens scann
 
 - The broker quick modal now renders only the backend broker catalogue; the hardcoded provider fallback list was removed. Catalogue loading/empty/error states are explicit, and a direct action opens Settings for credential entry, linked-account discovery and purpose-specific account selection. Static regression coverage added. Commit `868417b5`, test `0a25894d`, account settings route link `ef3d0d79`.
 - Positions are now restricted to exact accounts selected for `portfolio_reporting`, not every active linked account. Commit `cdb49ba4`.
+
+### Live/order isolation implementation note (UNTESTED)
+
+The mock/demo parity branch removes the native `OrderTicket` broker quote/readiness/order/reconciliation path from Mechanics and replaces it with a disabled notice. The legacy native Dashboard also no longer mounts an order ticket. `OrderTicket.tsx` itself is now an inert notice with no broker/order API imports, so accidental reuse cannot submit an order. A static regression test checks all three surfaces. Live session start/resume remain disabled; pause/stop/emergency-stop remain backend session safety controls. Commits `1ee1e6d6`, `e42bde3d`, `511a140f`, test `d095a934`. All remain UNTESTED until CI passes.
