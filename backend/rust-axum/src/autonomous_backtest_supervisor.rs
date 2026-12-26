@@ -542,7 +542,7 @@ mod tests {
         let database=client.database(&format!("qoin_autonomous_claim_test_{}",mongodb::bson::oid::ObjectId::new().to_hex()));
         let children:Collection<Document>=database.collection("autonomous_backtest_children");
         let child_id=mongodb::bson::oid::ObjectId::new();
-        children.insert_one(doc!{"_id":child_id,"job_id":"job-1","owner_uid":"owner-1","provider":"alpaca","account_id":"account-1","instrument":"AAPL","status":"queued","attempt":0_i64,"fencing_token":0_i64,"next_attempt_at_ms":0_i64,"lease_expires_at_ms":0_i64},None).await.unwrap();
+        children.insert_one(doc!{"_id":child_id.clone(),"job_id":"job-1","owner_uid":"owner-1","provider":"alpaca","account_id":"account-1","instrument":"AAPL","status":"queued","attempt":0_i64,"fencing_token":0_i64,"next_attempt_at_ms":0_i64,"lease_expires_at_ms":0_i64},None).await.unwrap();
         let blocked=Vec::<String>::new();
         let now=chrono::Utc::now().timestamp_millis();
         let (first,second)=tokio::join!(
@@ -550,20 +550,20 @@ mod tests {
             claim_next_child(&children,"job-1","owner-1","worker-b",&blocked,now),
         );
         let first=first.unwrap();let second=second.unwrap();
-        assert_eq!(usize::from(first.is_some())+usize::from(second.is_some()),1,"only one backend worker may atomically claim the queued child");
+        assert_eq!((first.is_some() as usize)+(second.is_some() as usize),1,"only one backend worker may atomically claim the queued child");
         let (claimed,first_worker)=if let Some(value)=first{(value,"worker-a")}else{(second.unwrap(),"worker-b")};
         let first_fence=claimed.get_i64("fencing_token").unwrap_or(0)+1;
         assert_eq!(first_fence,1);
-        let expired=children.update_one(doc!{"_id":child_id,"lease_owner":first_worker,"fencing_token":first_fence},doc!{"$set":{"lease_expires_at_ms":0_i64}},None).await.unwrap();
+        let expired=children.update_one(doc!{"_id":child_id.clone(),"lease_owner":first_worker,"fencing_token":first_fence},doc!{"$set":{"lease_expires_at_ms":0_i64}},None).await.unwrap();
         assert_eq!(expired.matched_count,1);
         let second_claim=claim_next_child(&children,"job-1","owner-1","worker-c",&blocked,chrono::Utc::now().timestamp_millis()).await.unwrap().expect("expired child lease must be recoverable");
         let second_fence=second_claim.get_i64("fencing_token").unwrap_or(0)+1;
         assert_eq!(second_fence,2,"recovery must increment the fencing token");
-        let stale=children.update_one(doc!{"_id":child_id,"lease_owner":first_worker,"fencing_token":first_fence},doc!{"$set":{"status":"completed","result_ref":"stale-worker"}},None).await.unwrap();
+        let stale=children.update_one(doc!{"_id":child_id.clone(),"lease_owner":first_worker,"fencing_token":first_fence},doc!{"$set":{"status":"completed","result_ref":"stale-worker"}},None).await.unwrap();
         assert_eq!(stale.matched_count,0,"a stale worker must not overwrite the recovered child");
-        let current=children.update_one(doc!{"_id":child_id,"lease_owner":"worker-c","fencing_token":second_fence,"status":"running"},doc!{"$set":{"status":"completed","result_ref":"current-worker"}},None).await.unwrap();
+        let current=children.update_one(doc!{"_id":child_id.clone(),"lease_owner":"worker-c","fencing_token":second_fence,"status":"running"},doc!{"$set":{"status":"completed","result_ref":"current-worker"}},None).await.unwrap();
         assert_eq!(current.matched_count,1);
-        let persisted=children.find_one(doc!{"_id":child_id},None).await.unwrap().unwrap();
+        let persisted=children.find_one(doc!{"_id":child_id.clone()},None).await.unwrap().unwrap();
         assert_eq!(persisted.get_str("result_ref").unwrap(),"current-worker");
         database.drop(None).await.unwrap();
     }
