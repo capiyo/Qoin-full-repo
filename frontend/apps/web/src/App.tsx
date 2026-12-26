@@ -1368,6 +1368,14 @@ export default function App() {
   const [showRawEvents, setShowRawEvents] = useState(true);
   const [liveBySymbol, setLiveBySymbol] = useState<Record<string, { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"]; updatedAtMs?: number }>>({});
   const [scannerSnapshot, setScannerSnapshot] = useState<QoinScannerSnapshot | null>(null);
+  const [liveSessions, setLiveSessions] = useState<QoinTradingSession[]>([]);
+  const [headerBacktestSessions, setHeaderBacktestSessions] = useState<QoinBacktestSession[]>([]);
+  const [headerControlMessage, setHeaderControlMessage] = useState("");
+  const [liveHoldProgress, setLiveHoldProgress] = useState(0);
+  const liveHoldTimerRef = useRef<number | null>(null);
+  const liveHoldProgressTimerRef = useRef<number | null>(null);
+  const liveHoldStartedAtRef = useRef(0);
+  const liveHoldTriggeredRef = useRef(false);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
