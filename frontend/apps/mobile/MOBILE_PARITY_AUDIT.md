@@ -316,3 +316,17 @@ Dedicated scanner start/stop endpoints are wired. A 500ms long-press opens scann
 ### Live/order isolation implementation note (UNTESTED)
 
 The mock/demo parity branch removes the native `OrderTicket` broker quote/readiness/order/reconciliation path from Mechanics and replaces it with a disabled notice. The legacy native Dashboard also no longer mounts an order ticket. `OrderTicket.tsx` itself is now an inert notice with no broker/order API imports, so accidental reuse cannot submit an order. A static regression test checks all three surfaces. Live session start/resume remain disabled; pause/stop/emergency-stop remain backend session safety controls. Commits `1ee1e6d6`, `e42bde3d`, `511a140f`, test `d095a934`. All remain UNTESTED until CI passes.
+
+
+### Mechanics 3D feeder-field parity implementation (source-complete, runtime UNTESTED)
+
+The mobile Mechanics variable-selection surface now follows the desktop feeder-field composition and geometry in `MobileMechanicsScreen.tsx`:
+
+- The native modal uses the desktop `FEEDER GEOMETRY · SPACING 3` header, selected-variable title/description, center/feeder legend, and complete-graph edge count.
+- Feeder node positions use the same six-point Fibonacci-sphere construction (radius 2.18, phase 0.7) and the same signed live-measurement deformation terms as desktop. The main center remains at the origin.
+- The mobile projection ports the desktop perspective camera (45-degree-class field of view, yaw/pitch defaults, portrait camera-distance fit, and depth sorting). The three orthogonal guide planes, quadratic curved peer links, center spokes, node scale, labels and depth treatment are rendered with native SVG so the screen does not depend on browser WebGL.
+- Drag gestures rotate the field with desktop-equivalent yaw/pitch sensitivity. The feeder sheet no longer interprets a rotation drag as a swipe-to-dismiss. Close/backdrop dismissal remains available.
+- The field receives the selected live/replay Mechanics vector. Only its actual normalized engine measurement deforms the geometry; feeder inputs remain labels/structure, not invented measurements. Unknown adaptive variables still do not receive fabricated feeder definitions.
+- Desktop/web source was not modified.
+
+**Important limitation:** this is a native SVG perspective renderer, not the desktop WebGL shader pipeline. Camera, scene geometry, connections, depth ordering, labels and interactions are aligned, but GPU lighting/material rendering is an approximation. MEC-01 and MEC-05 remain UNTESTED until Android typecheck/build and 320dp/360dp emulator visual checks pass; do not mark visual parity DONE from source inspection alone.
