@@ -24,6 +24,23 @@ const payload = (count) => {
   };
 };
 
+test("market selection builds the native Mechanics scene before a decision exists", () => {
+  for (const profile of ["forex", "stocks", "derivatives"]) {
+    const frame = buildMechanicsFrame(null, profile);
+    assert.equal(frame.vectors.length, 7, profile + " must render its seven market forces");
+    assert.ok(frame.vectors.every(vector => vector.rawValue === null && vector.normalizedValue === null));
+    assert.equal(frame.wires.length, 0, "unobserved relationships must not be fabricated");
+  }
+});
+
+test("native Mechanics receives the selected instrument market even while Archive is active", () => {
+  const screen = readFileSync(new URL("../../../apps/mobile/src/screens/ArchiveExploreScreen.tsx", import.meta.url), "utf8");
+  const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
+  assert.match(screen, /marketProfile=\{selected\.market === "FX" \? "forex" : selected\.market === "Equities" \? "stocks" : "derivatives"\}/);
+  assert.match(mobile, /marketProfile\?: "forex" \| "stocks" \| "derivatives"/);
+  assert.match(mobile, /buildMechanicsFrame\(visibleDecision,mechanicsProfile\)/);
+});
+
 test("golden positions are identical for web, mobile and desktop renderers", () => {
   const frame = buildMechanicsFrame(payload(7));
   const golden = [
