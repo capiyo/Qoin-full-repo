@@ -113,15 +113,11 @@ try {
     Write-Host "Preserving shared Funzy/Future Firebase Android identity: $PackageId" -ForegroundColor DarkGray
 
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-    $SdkRoot = $env:ANDROID_SDK_ROOT
-    if (-not $SdkRoot) { $SdkRoot = $env:ANDROID_HOME }
-    if (-not $SdkRoot) {
-        $Candidate = Join-Path $env:LOCALAPPDATA "Android\Sdk"
-        if (Test-Path $Candidate) { $SdkRoot = $Candidate }
+    $SdkRoot = Join-Path "D:\AxonBuild" "android-sdk"
+    if ($env:ANDROID_SDK_ROOT -ne $SdkRoot -or $env:ANDROID_HOME -ne $SdkRoot) {
+        Stop-Build "Android SDK environment drift detected. This build is restricted to $SdkRoot on D:."
     }
-    if (-not $SdkRoot -or -not (Test-Path $SdkRoot)) { Stop-Build "Android SDK not found. Install Android Studio/SDK or set ANDROID_HOME / ANDROID_SDK_ROOT." }
-    $env:ANDROID_HOME = $SdkRoot
-    $env:ANDROID_SDK_ROOT = $SdkRoot
+    if (-not (Test-Path $SdkRoot)) { Stop-Build "Android SDK not found on D: at $SdkRoot." }
     Write-Host "Android SDK: $SdkRoot"
 
     $FirebaseVars = @("EXPO_PUBLIC_FIREBASE_API_KEY","EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN","EXPO_PUBLIC_FIREBASE_PROJECT_ID","EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET","EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID","EXPO_PUBLIC_FIREBASE_APP_ID")
