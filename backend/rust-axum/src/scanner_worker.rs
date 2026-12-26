@@ -614,6 +614,7 @@ fn scanner_watchlist_entry_id(owner_uid: &str, provider: &str, instrument_id: &s
 async fn write_scanner_watchlist_event(
     state: &AppState,
     owner_uid: &str,
+    provider: &str,
     instrument_id: &str,
     edge_id: &str,
     generation: i64,
@@ -624,11 +625,11 @@ async fn write_scanner_watchlist_event(
 ) -> Result<(), String> {
     if from_status == to_status && reason != "qualified_edge_replaced" { return Ok(()); }
     let events=state.database.collection::<Document>("owner_scanner_watchlist_events");
-    let id=format!("{owner_uid}|{instrument_id}|{edge_id}|{generation}|{to_status}|{now_ms}");
+    let id=format!("{owner_uid}|{provider}|{instrument_id}|{edge_id}|{generation}|{to_status}|{now_ms}");
     events.update_one(
         doc!{"_id":&id},
         doc!{"$setOnInsert":{
-            "_id":&id,"owner_uid":owner_uid,"instrument_id":instrument_id,
+            "_id":&id,"owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
             "edge_id":edge_id,"generation":generation,
             "from_status":from_status,"to_status":to_status,
             "reason":reason,"event_time_ms":now_ms,
@@ -644,7 +645,7 @@ async fn write_scanner_watchlist_event(
     };
     if to_status!="active" { set_fields.insert("execution_authorized",false); }
     opportunities.update_many(doc!{
-        "owner_uid":owner_uid,"instrument_id":instrument_id,
+        "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
         "strategy_version":"adaptive-mechanics-v1",
         "adaptive_mechanics.edge_lifecycle.edge_id":edge_id,
         "adaptive_mechanics.edge_lifecycle.generation":generation
@@ -741,7 +742,7 @@ async fn upsert_scanner_watchlist_entry(
         if same_edge && previous_status=="active" {"qualified_edge_rechecked"} else {"qualified_edge_added_to_active_slots"}
     } else {"five_active_slots_full_edge_queued"};
     write_scanner_watchlist_event(
-        state,owner_uid,instrument_id,&edge_id,generation,previous_status,status,reason,now_ms,
+        state,owner_uid,provider,instrument_id,&edge_id,generation,previous_status,status,reason,now_ms,
     ).await?;
     Ok(status.to_owned())
 }
@@ -792,7 +793,7 @@ async fn promote_scanner_watchlist_queue(
             watchlist.update_one(doc!{"_id":entry.get_str("_id").unwrap_or_default(),"status":"queued"},
                 doc!{"$set":{"status":"removed","new_entries_allowed":false,"removed_at_ms":now_ms,"removal_reason":reason,"updated_at_ms":now_ms}},None)
                 .await.map_err(|error|format!("invalid queued edge removal failed: {error}"))?;
-            write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"queued","removed",reason,now_ms).await?;
+            write_scanner_watchlist_event(state,owner_uid,provider,instrument_id,edge_id,generation,"queued","removed",reason,now_ms).await?;
             continue;
         }
         let changed=watchlist.update_one(
@@ -801,7 +802,7 @@ async fn promote_scanner_watchlist_queue(
         ).await.map_err(|error|format!("queued edge activation failed: {error}"))?;
         if changed.modified_count==1 {
             active+=1;
-            write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"queued","active","revalidated_queue_promotion",now_ms).await?;
+            write_scanner_watchlist_event(state,owner_uid,provider,instrument_id,edge_id,generation,"queued","active","revalidated_queue_promotion",now_ms).await?;
         }
     }
     Ok(())
@@ -852,7 +853,7 @@ async fn reconcile_scanner_watchlist_edges(
                 doc!{"$set":{"status":"queued","new_entries_allowed":false,
                     "queued_at_ms":now_ms,"queue_reason":"five_active_slot_limit","updated_at_ms":now_ms}},None)
                 .await.map_err(|error|format!("watchlist overflow demotion failed: {error}"))?;
-            write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"active","queued","five_active_slot_limit",now_ms).await?;
+            write_scanner_watchlist_event(state,owner_uid,provider,instrument_id,edge_id,generation,"active","queued","five_active_slot_limit",now_ms).await?;
             continue;
         }
         if validation.is_none() || !lifecycle_ok || !validity_ok {
@@ -862,7 +863,7 @@ async fn reconcile_scanner_watchlist_edges(
                 doc!{"$set":{"status":"removed","new_entries_allowed":false,"removed_at_ms":now_ms,
                     "removal_reason":reason,"updated_at_ms":now_ms}},None).await
                 .map_err(|error|format!("active watchlist edge removal failed: {error}"))?;
-            write_scanner_watchlist_event(state,owner_uid,instrument_id,edge_id,generation,"active","removed",reason,now_ms).await?;
+            write_scanner_watchlist_event(state,owner_uid,provider,instrument_id,edge_id,generation,"active","removed",reason,now_ms).await?;
         } else {
             retained_slots+=1;
         }
