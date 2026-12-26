@@ -2138,8 +2138,9 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         .trim().to_ascii_uppercase();
                     let instrument_id = candidate.get_str("instrument_id").unwrap_or_default().trim();
                     if native_symbol.is_empty() || instrument_id.is_empty() { continue; }
-                    let observations = candidate.get_i64("weight_observations").unwrap_or(0);
-                    let quality = candidate.get_f64("data_quality").unwrap_or(0.0);
+                    let observations = candidate.get_i64("weight_observations")
+                        .or_else(|_| candidate.get_i32("weight_observations").map(i64::from)).unwrap_or(0);
+                    let quality = bson_number(candidate,"data_quality").unwrap_or(f64::NAN);
                     if !quality.is_finite() || !(0.0..=1.0).contains(&quality) { continue; }
                     let learning_window_minutes = scanner_learning_window_minutes(observations, quality);
                     for provider in &selected_broker_ids {
