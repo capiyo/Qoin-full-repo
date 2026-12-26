@@ -41,11 +41,10 @@ async fn google_oauth_sign_in(
     client_secret: String,
 ) -> Result<String, String> {
     GOOGLE_OAUTH_IN_PROGRESS.store(true, Ordering::SeqCst);
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let task_result = tauri::async_runtime::spawn_blocking(move || {
         google_oauth_sign_in_blocking(client_id, client_secret)
     })
-    .await
-    .map_err(|error| format!("Google sign-in task failed: {error}"))?;
+    .await;
     GOOGLE_OAUTH_IN_PROGRESS.store(false, Ordering::SeqCst);
 
     // A close request during OAuth only hides the window. Restore it once the
@@ -54,7 +53,7 @@ async fn google_oauth_sign_in(
         let _ = window.show();
         let _ = window.set_focus();
     }
-    result
+    task_result.map_err(|error| format!("Google sign-in task failed: {error}"))?
 }
 
 fn google_oauth_sign_in_blocking(client_id: String, client_secret: String) -> Result<String, String> {
