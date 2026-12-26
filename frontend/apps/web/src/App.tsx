@@ -1,4 +1,3 @@
-import qoinBrandIcon from "../../../assets/qoin.png";
 import "./firebase";
 import { signInWithGoogle } from "./firebase";
 import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
@@ -2106,26 +2105,26 @@ export default function App() {
       )}
       {authPromptOpen && !qoinUser && <div className="auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelAuthenticationPrompt(); }}>
         <section className="auth-dialog qoin-google-auth" role="dialog" aria-modal="true" aria-labelledby="qoin-auth-title" aria-describedby="qoin-auth-description">
-          <div className="qoin-auth-sheet-handle" aria-hidden="true" />
           <button type="button" className="auth-dialog-close qoin-auth-dismiss" aria-label="Close sign in" disabled={authBusy} onClick={cancelAuthenticationPrompt}>×</button>
-          <img className="qoin-auth-brand" src={qoinBrandIcon} alt="Qoin" />
-          <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
-          <h2 id="qoin-auth-title">Welcome to Qoin</h2>
-          <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
-          <form onSubmit={(event) => { event.preventDefault(); if (authCodeSent) void verifyEmailCode(); else void requestEmailVerificationCode(); }}>
-            <label htmlFor="qoin-auth-email" style={{ display:"block", color:"#848E9C", fontSize:13, marginBottom:6 }}>Email address</label>
-            <input id="qoin-auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #2B3139", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#181A20", color:"#EAECEF" }} />
+          <div className="qoin-auth-heading">
+            <p className="eyebrow">YOUR MARKETS. YOUR RESEARCH.</p>
+            <h2 id="qoin-auth-title">Welcome to Qoin</h2>
+            <p id="qoin-auth-description" className="auth-gate-copy">{authPromptReason} Your Archive and market research remain available to explore without an account.</p>
+          </div>
+          <form className="qoin-auth-form" onSubmit={(event) => { event.preventDefault(); if (authCodeSent) void verifyEmailCode(); else void requestEmailVerificationCode(); }}>
+            <label htmlFor="qoin-auth-email">Email address</label>
+            <input id="qoin-auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="you@example.com" disabled={authBusy} required />
             {authCodeSent ? <>
               <p className="auth-gate-copy">Enter the six-digit code sent to {authEmail}. It expires in 10 minutes.</p>
-              <input aria-label="Six-digit email verification code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/[^0-9]/g,"").slice(0,6))} placeholder="000000" disabled={authBusy} required style={{ boxSizing:"border-box", width:"100%", minHeight:46, border:"1px solid #2B3139", borderRadius:10, padding:"0 13px", marginBottom:10, background:"#181A20", color:"#EAECEF", letterSpacing:6, textAlign:"center" }} />
+              <input className="qoin-auth-code" aria-label="Six-digit email verification code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={authCode} onChange={(event) => setAuthCode(event.target.value.replace(/[^0-9]/g,"").slice(0,6))} placeholder="000000" disabled={authBusy} required />
             </> : null}
             <button type="submit" className="qoin-email-auth-button" disabled={authBusy || (authCodeSent && authCode.length !== 6)}>
               {authBusy ? "Please wait…" : authCodeSent ? "Verify email and continue" : "Continue with email"}
             </button>
           </form>
-          {authCodeSent ? <button type="button" onClick={() => void requestEmailVerificationCode()} disabled={authBusy} style={{ background:"none", border:0, color:"#F0B90B", padding:"10px 0", cursor:"pointer" }}>Resend code</button> : null}
-          <div style={{ display:"flex", alignItems:"center", gap:12, margin:"16px 0", color:"#848E9C", fontSize:11 }}><span style={{ flex:1, height:1, background:"#2B3139" }} />OR<span style={{ flex:1, height:1, background:"#2B3139" }} /></div>
-          <button type="button" className="qoin-email-auth-button" onClick={() => void continueWithGoogle()} disabled={authBusy}>
+          {authCodeSent ? <button type="button" className="qoin-auth-resend" onClick={() => void requestEmailVerificationCode()} disabled={authBusy}>Resend code</button> : null}
+          <div className="qoin-auth-divider"><span />OR<span /></div>
+          <button type="button" className="qoin-email-auth-button qoin-google-auth-button" onClick={() => void continueWithGoogle()} disabled={authBusy}>
             {authBusy ? "Connecting…" : "Continue with Google"}
           </button>
           {authError && <p className="auth-gate-error" role="alert">{authError}</p>}
