@@ -639,8 +639,9 @@ async fn run_provider(
     if reset_cursor.matched_count!=1 {
         return Err("backtest worker lost its lease before symbol replay".to_owned());
     }
-    // Deliberately serial: each symbol gets an independent full-prefix replay
-    // and causal learner. A bad symbol is recorded and does not hide later ones.
+    // Deliberately serial: each symbol gets an independent replay for this
+    // disjoint period and a fresh causal learner. A bad symbol is recorded
+    // and does not hide later instruments or later periods.
     for (instrument_index, symbol) in symbols.iter().enumerate() {
         let symbol_checkpoint_id = symbol_checkpoint_id(owner_uid, session_id, checkpoint_index, symbol);
         if let Some(stored) = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None)
@@ -868,9 +869,9 @@ async fn run_provider(
     Ok(aggregate)
 }
 
-/// Verify that full-prefix replay used to recover a backtest session preserves
-/// all prior learner evidence when the schema identity is unchanged. A changed
-/// fingerprint is an explicit cold-start boundary, never a blended checkpoint.
+/// Legacy validator retained for historical full-prefix checkpoint compatibility.
+/// Independent-period replay uses validate_independent_period_schema instead;
+/// learner weights and observation counts are never carried between periods.
 fn validate_replayed_checkpoint_continuity(
     previous: &serde_json::Value,
     current: &serde_json::Value,
