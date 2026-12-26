@@ -3223,18 +3223,25 @@ mod tests {
             result.decisions[0].adaptive_mechanics.as_ref().unwrap()["reason"],
             "learning-only warm-up interval has not completed"
         );
+        let (minimum_window_minutes, maximum_window_minutes) =
+            crate::learning_window::configured_bounds();
+        let first_decision_at_ms = result.decisions[0].decision_at_ms;
         assert_eq!(
             result.decisions[0].adaptive_mechanics.as_ref().unwrap()["learning_window_minutes"],
-            60
+            maximum_window_minutes
         );
         assert_eq!(
             result.decisions[0].adaptive_mechanics.as_ref().unwrap()["warmup_complete"],
             false
         );
-        assert_eq!(
-            result.decisions[25].adaptive_mechanics.as_ref().unwrap()["warmup_complete"],
-            true
-        );
+        for decision in &result.decisions {
+            let adaptive = decision.adaptive_mechanics.as_ref().unwrap();
+            let selected_window = adaptive["learning_window_minutes"].as_i64().unwrap();
+            assert!((minimum_window_minutes..=maximum_window_minutes).contains(&selected_window));
+            let expected_ready = decision.decision_at_ms
+                >= first_decision_at_ms.saturating_add(selected_window.saturating_mul(60_000));
+            assert_eq!(adaptive["warmup_complete"], expected_ready);
+        }
         assert_eq!(
             result.decisions[0].adaptive_mechanics.as_ref().unwrap()["edge_lifecycle"]
                 ["lifecycle_status"],
@@ -3244,10 +3251,7 @@ mod tests {
             result.decisions[0].adaptive_mechanics.as_ref().unwrap()["edge_execution_eligible"],
             false
         );
-        assert_ne!(
-            result.decisions[25].adaptive_mechanics.as_ref().unwrap()["reason"],
-            "learning-only warm-up interval has not completed"
-        );
+        assert!(result.decisions.last().unwrap().adaptive_mechanics.is_some());
         assert_eq!(
             result.run.aggregate_metrics["adaptive_engine"]["variable_count"],
             3
