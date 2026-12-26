@@ -9825,8 +9825,8 @@ pub(crate) async fn start_scanner(
         "phase_count":phase_durations.len() as i64,
         "total_duration_minutes":phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>(),
         "scanner_instrument_scope":scope,
-        "execution_enabled":true,
-        "execution_mode":"live",
+        "execution_enabled":false,
+        "execution_mode":"scanner",
         "scanner_version":"multi-asset-v1"
     };
     if !selected_account_ids.is_empty() {
@@ -9853,8 +9853,8 @@ pub(crate) async fn start_scanner(
                 return (StatusCode::ACCEPTED, Json(serde_json::json!({
                     "desired_state":"running",
                     "status":"already_running",
-                    "execution_enabled":true,
-                    "execution_mode":"live",
+                    "execution_enabled":false,
+                    "execution_mode":"scanner",
                     "message":"Scanner is already requested or running; its generation was not changed."
                 })));
             }
@@ -9875,8 +9875,8 @@ pub(crate) async fn start_scanner(
         "instruments_observed":0,
         "directional_signals_observed":0,
         "scanner_worker":"requested",
-        "execution_enabled":true,
-        "execution_mode":"live",
+        "execution_enabled":false,
+        "execution_mode":"scanner",
         "message":"Scanner start requested. A worker must acquire a MongoDB lease before scanning is reported active."
     })))
 }
