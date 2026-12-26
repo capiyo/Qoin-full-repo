@@ -60,7 +60,7 @@ Source-level implementation and unit tests are committed with the supervisor. Do
 
 ## Verification boundaries
 
-The repository includes unit tests for the exact-one-instrument individual request validator, autonomous provider eligibility filter, bounded retry policy, provider capability registry, and provider request-interval bounds. These tests are source-level regression coverage; they do not prove multi-instance MongoDB races or live provider availability. GitHub Actions is the authoritative build/test evidence. At the time of this documentation update, the current `master` workflows had been created but were still queued; no green CI result is claimed here.
+The repository includes unit tests for the exact-one-instrument individual request validator, autonomous active-account eligibility filter, provider asset-class capability matching, normalized provider/account/instrument deduplication, parent terminal-state derivation, bounded retry policy, provider capability registry, provider request-interval bounds, and the shared simulated-only result validator (including rejection when `orders_submitted=true`). These tests are source-level regression coverage; they do not prove multi-instance MongoDB races or live provider availability. GitHub Actions is the authoritative build/test evidence. At the time of this documentation update, the current `master` workflows had been created but were still queued; no green CI result is claimed here.
 
 Provider adapters contain native catalogue implementations and account-specific authorization:
 
