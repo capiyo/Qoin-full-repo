@@ -218,6 +218,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
   const nowMs=Date.now();
   const stale=!demo&&!historicalReplay&&(streamStatus!=="live"||!marketState?.last_event_ts_ms||marketState.last_event_ts_ms>nowMs+5_000||nowMs-marketState.last_event_ts_ms>120_000);
   const [chartOpen,setChartOpen]=useState(initialChartOpen),[chartCandles,setChartCandles]=useState<Candle[]>([]),[chartLoading,setChartLoading]=useState(false),[chartError,setChartError]=useState("");
+  useEffect(()=>{if(initialChartOpen)setChartOpen(true);},[initialChartOpen]);
   const [replayIndex,setReplayIndex]=useState(Math.max(0,replayFrames.length-1));
   const replayFrame=historicalReplay&&replayFrames.length?replayFrames[Math.min(replayIndex,replayFrames.length-1)]:null;
   const visibleDecision=useMemo(()=>{
@@ -236,7 +237,7 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     if(!chartOpen)return;
     let active=true;
     setChartLoading(true);setChartError("");setChartCandles([]);
-    getQoinHistoricalCandles(symbol,undefined,"5m",undefined,undefined,50000)
+    getQoinHistoricalCandles(symbol,undefined,"5m",undefined,undefined,2000)
       .then(history=>{if(active)setChartCandles(history.items.map(item=>({time:Math.floor(item.time_ms/1000),open:item.open,high:item.high,low:item.low,close:item.close,volume:item.volume})));})
       .catch(reason=>{if(active)setChartError(reason instanceof Error?reason.message:"Historical chart data unavailable");})
       .finally(()=>{if(active)setChartLoading(false);});
