@@ -863,6 +863,53 @@ fn build_final_session_context(
     })
 }
 
+/// Compare learner evolution independently for every instrument. A symbol's
+/// phase history must never be compared with another symbol's feature schema.
+fn compare_instrument_phase_weight_snapshots(
+    checkpoints: &[serde_json::Value],
+    current: &[serde_json::Value],
+) -> serde_json::Value {
+    let mut symbols = std::collections::BTreeSet::new();
+    for checkpoint in checkpoints {
+        if let Some(entries) = checkpoint.get("instrument_snapshots").and_then(serde_json::Value::as_array) {
+            for entry in entries {
+                if let Some(symbol) = entry.get("symbol").and_then(serde_json::Value::as_str) {
+                    symbols.insert(symbol.to_owned());
+                }
+            }
+        }
+    }
+    for entry in current {
+        if let Some(symbol) = entry.get("symbol").and_then(serde_json::Value::as_str) {
+            symbols.insert(symbol.to_owned());
+        }
+    }
+    let mut output = serde_json::Map::new();
+    for symbol in symbols {
+        let mut phases = Vec::new();
+        for checkpoint in checkpoints.iter().filter(|item|
+            item.get("status").and_then(serde_json::Value::as_str) == Some("evaluated"))
+        {
+            let snapshot = checkpoint.get("instrument_snapshots")
+                .and_then(serde_json::Value::as_array)
+                .into_iter().flatten()
+                .find(|entry| entry.get("symbol").and_then(serde_json::Value::as_str) == Some(symbol.as_str()))
+                .and_then(|entry| entry.get("snapshot").filter(|value| value.is_object()));
+            if let Some(snapshot) = snapshot {
+                phases.push(serde_json::json!({"status":"evaluated","learning_snapshot":snapshot}));
+            }
+        }
+        if let Some(snapshot) = current.iter()
+            .find(|entry| entry.get("symbol").and_then(serde_json::Value::as_str) == Some(symbol.as_str()))
+            .and_then(|entry| entry.get("snapshot").filter(|value| value.is_object()))
+        {
+            phases.push(serde_json::json!({"status":"evaluated","learning_snapshot":snapshot}));
+        }
+        output.insert(symbol, compare_phase_weight_snapshots(&phases, None));
+    }
+    serde_json::Value::Object(output)
+}
+
 fn compact_result(value: &serde_json::Value) -> serde_json::Value {
     let mut result = value.clone();
     if let Some(object) = result.as_object_mut() {
@@ -875,6 +922,16 @@ fn compact_result(value: &serde_json::Value) -> serde_json::Value {
             }
             if let Some(curve) = execution.get_mut("equity_curve").and_then(serde_json::Value::as_array_mut) {
                 if curve.len() > 500 { *curve = curve.split_off(curve.len()-500); }
+            }
+        }
+        // Multi-instrument result payloads keep each symbol's own fills and
+        // equity curve. Apply the same bounded retention recursively rather
+        // than compacting only the first symbol's compatibility summary.
+        if let Some(instruments) = object.get_mut("instrument_results").and_then(serde_json::Value::as_array_mut) {
+            for instrument in instruments {
+                if let Some(child) = instrument.get_mut("result") {
+                    *child = compact_result(child);
+                }
             }
         }
     }
@@ -1095,6 +1152,7 @@ async fn run_session(
                     }
                 }
                 let weight_comparison = compare_phase_weight_snapshots(&checkpoints, learning_snapshot.as_ref());
+                let instrument_weight_comparison = compare_instrument_phase_weight_snapshots(&checkpoints, &instrument_snapshots);
                 checkpoints.push(serde_json::json!({
                     "index":checkpoint,"at_ms":completed_at,"historical_to_ms":cutoff,
                     "status":"evaluated","run_id":run_id,"events_processed":events,
@@ -1102,7 +1160,8 @@ async fn run_session(
                     "simulated_fills":fills,"net_pnl":pnl,
                     "learning_snapshot":learning_snapshot,
                     "instrument_snapshots":instrument_snapshots,
-                    "weight_comparison":weight_comparison
+                    "weight_comparison":weight_comparison,
+                    "instrument_weight_comparison":instrument_weight_comparison
                 }));
                 latest_result = result;
             }
