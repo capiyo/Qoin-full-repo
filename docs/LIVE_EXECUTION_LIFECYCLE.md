@@ -27,3 +27,9 @@ The server-side owner control and worker lease are stored in MongoDB. The browse
 ## Remaining integration work
 
 This separation corrects the Scanner Start / Live authorization coupling. It does not, by itself, complete the requested persistent Live opportunity queue, timing-instruction lifecycle, order/fill/partial-fill reconciliation, or end-to-end mobile/web Archive push updates. Those integrations must be completed and independently verified before production-live completion is claimed.
+
+## Separate account scopes and instruction evidence
+
+The scanner's market-data account selection is independent of the Live trading account selection. Scanner Start stores the market-data broker/account keys separately and leaves the Live account list empty. Live Start supplies the exact owner-authorized trading accounts without overwriting the market-data selection.
+
+`instrument_pipeline.rs` also defines position-bound Live instruction persistence, deterministic owner/account/instrument/opportunity/strategy execution identities, provider-submission acknowledgement, broker-confirmation-only completion and append-only timing outcome evidence. Position-management instructions require an exact position identity. These are durable contracts and persistence primitives; they are not yet wired as the sole entry/exit dispatcher or the full broker fill/partial-fill reconciliation path.
