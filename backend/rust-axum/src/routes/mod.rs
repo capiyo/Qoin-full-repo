@@ -2178,6 +2178,7 @@ pub(crate) async fn run(){
     crate::trading_sessions::spawn_status_reconciler(state.clone());
     crate::backtest_sessions::spawn_recovery_worker(state.clone());
     crate::scanner_worker::spawn_scanner_worker(state.clone());
+    crate::live_execution_worker::spawn_live_execution_worker(state.clone());
     handlers::spawn_broker_execution_recovery_worker(state.clone());
     payments::initialize(&state).await.expect("Qoin payment indexes must be ready");
     broker_funding::initialize(&state).await.expect("broker funding indexes must be ready");
