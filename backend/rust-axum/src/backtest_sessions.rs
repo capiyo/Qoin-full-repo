@@ -1979,9 +1979,18 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
-    use super::{enforce_five_minute_window, normalize_backtest_symbols, ensure_multiple_evaluation_periods, evaluation_period_bounds, validate_independent_period_schema, MAX_BACKTEST_INSTRUMENTS};
+    use super::{default_session_duration_minutes, minimum_session_duration_minutes, enforce_five_minute_window, normalize_backtest_symbols, ensure_multiple_evaluation_periods, evaluation_period_bounds, validate_independent_period_schema, MAX_BACKTEST_INSTRUMENTS};
     use axum::http::StatusCode;
     use serde_json::json;
+
+    #[test]
+    fn session_schedule_bounds_follow_configured_learning_window_not_a_fixed_hour() {
+        assert_eq!(minimum_session_duration_minutes(5), 15);
+        assert_eq!(default_session_duration_minutes(15), 45);
+        assert_eq!(minimum_session_duration_minutes(9), 27);
+        assert_eq!(default_session_duration_minutes(24), 72);
+        assert_eq!(default_session_duration_minutes(720), 720);
+    }
 
     #[test]
     fn historical_provider_rate_limits_and_server_failures_are_retried() {

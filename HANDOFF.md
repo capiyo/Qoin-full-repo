@@ -311,3 +311,18 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 - All changes are **UNTESTED**. No build, test, formatter, clippy or runtime was run. No merge, deployment, Live arming or real broker orders.
 - If a stale record wins the unique insert race after an uncommitted record is cleared, the current attempt fails verification and the retry/recovery path must clear it again; it is never accepted without the session commit marker.
 
+
+
+## Adaptive learning window and independent-period follow-through — UNTESTED
+
+- Resumed from branch head `08d41bc8e8675e9ce282705056f9e738707d9af6`; the branch had already advanced beyond the previous handoff. The current source confirms the edge-evidence producer is implemented and wired into Scanner qualification, and the Live watchlist card displays each edge's selected learning-window duration.
+- Confirmed Scanner selects each instrument's window from prior-event learner observations and quality only. The prior snapshot is captured before the current event is applied; persisted decisions retain the exclusive event-time cutoff, exact event ID, evidence count/quality, configured bounds and selected duration. Backtest independently selects from only prior replay observations within each disjoint period.
+- Confirmed autonomous Backtest partitions the requested historical range into three deterministic half-open periods, runs each instrument separately with a fresh learner, stores period-scoped instrument results, and retains failed symbols per period. Historical requests are rejected unless each period can contain the configured maximum warm-up plus a five-minute decision interval.
+- Removed the remaining fixed 60-minute Backtest session default/minimum. Session checkpoint scheduling now derives its default and minimum from the configured maximum/minimum adaptive learning-window bounds; this schedule does not set a learner warm-up. The old regression assertion expecting a 60-minute learning window was replaced with per-decision checks that the recorded window is within configured bounds and that readiness follows that exact selected duration.
+- The one-hour rolling session-momentum variable remains a feature-specific lookback, not a learner warm-up. The five-minute market decision window remains a separate explicit invariant.
+- Added a regression test for adaptive session-schedule bounds. Tests were written but not run.
+
+### Remaining caution
+
+- Period recovery, provider boundary inclusivity, period-by-period failed-symbol retention, warm-up fill exclusion, and Scanner evidence maturation still need mocked integration verification.
+- Do not treat source presence as runtime proof. No build, formatter, clippy, test command or runtime was run. All commits remain UNTESTED. No merge, deployment or real broker orders.
