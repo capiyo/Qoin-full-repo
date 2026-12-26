@@ -1354,6 +1354,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             "desired_state": "stopped",
                             "status": "error",
                             "last_error": reason,
+                            "live_scanner_enabled": false,
                             "live_trading_enabled": false,
                             "execution_enabled": false,
                             "execution_mode": "disabled",
