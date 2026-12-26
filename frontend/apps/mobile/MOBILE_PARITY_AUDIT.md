@@ -179,7 +179,7 @@ Web reference: `MarketCoveragePanel.tsx`, scanner status/coverage controls. Nati
 | SCN-08 | Refresh / retry / empty coverage | Missing data is explicit; no synthetic zero coverage | UNTESTED |
 | SCN-09 | Scanner isolation | Scanner can observe/produce research signals only; no order submission path | UNTESTED |
 
-Native API calls: `getQoinScannerState`, `getQoinValidatedOpportunities`, `getQoinOperatingCycle`, `configureQoinOperatingCycle`, `startQoinOperatingCycle`, `stopQoinOperatingCycle`, `subscribeQoinStream`. Scanner-to-order isolation requires source-level and test evidence, not merely hiding order controls.
+Native scanner quick action calls only `startQoinScanner` / `stopQoinScanner`; long-press opens the backend snapshot, the existing `MarketCoveragePanel` (global catalogue/worker coverage), and per-validated-instrument `getQoinMarketDataCoverage` / `getQoinMarketProviderHealth` diagnostics. The backend snapshot does not expose every provider circuit-breaker/rate-limit field; those remain BLOCKED unless a supported API is added. Scanner-to-order isolation is covered by a static safety test but remains UNTESTED until CI passes.
 
 ## 5.6 Backtest (simulated only)
 
@@ -296,3 +296,8 @@ The native panel now:
 - Does not add a new backend route or claim live-promotion authorization.
 
 Code/test commits: `4c468723`, `94c9c41a`, `cb6dabfb`. Static tests were extended for the existing replay and analysis API wiring. All BT items remain UNTESTED pending actual CI and device evidence; Mechanics handoff from a selected replay decision and richer chart/diagnostic visual parity remain open.
+
+
+### Scanner implementation note (UNTESTED)
+
+Dedicated scanner start/stop endpoints are wired. A 500ms long-press opens scanner telemetry, the already-implemented global coverage panel (manager/child counts, queue, fresh coverage, stale/failure/lease totals), and per-validated-opportunity coverage/provider freshness details. Provider rate-limit/circuit-breaker specifics are not present in the returned core types and are not fabricated. No scanner order controls were added. See commits `09052b09` and `7e2ef9f0`.
