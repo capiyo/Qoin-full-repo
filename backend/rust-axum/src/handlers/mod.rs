@@ -9908,6 +9908,7 @@ pub(crate) async fn start_scanner(
         "live_scanner_enabled":true,
         "live_trading_enabled":false,
         "live_session_state":"inactive",
+        "live_session_status":"inactive",
         "selected_broker_ids":selected_live_brokers,
         "selected_account_ids":selected_live_account_ids,
         "selected_market_data_broker_ids":selected_market_data_brokers,
@@ -9991,12 +9992,13 @@ pub(crate) async fn stop_scanner(
             "directional_signals_observed":0,
             "execution_enabled":false,
             "execution_mode":"disabled",
-            "live_session_state":"stopped"
+            "live_session_state":"stopped",
+            "live_session_status":"stopped"
         }}, None).await {
         Ok(result) if result.matched_count == 0 => (StatusCode::OK, Json(serde_json::json!({
             "desired_state":"stopped","status":"stopped","active_opportunities":0,
             "instruments_observed":0,"directional_signals_observed":0,
-            "execution_enabled":false,"execution_mode":"disabled","live_session_state":"stopped","message":"Scanner was already stopped."
+            "execution_enabled":false,"execution_mode":"disabled","live_session_state":"stopped","live_session_status":"stopped","message":"Scanner was already stopped."
         }))),
         Ok(_) => (StatusCode::ACCEPTED, Json(serde_json::json!({
             "desired_state":"stopped",
