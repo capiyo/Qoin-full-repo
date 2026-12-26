@@ -1070,6 +1070,25 @@ int main() {
         proxyGet(req, std::move(cb), "/internal/backtest/sessions/" + drogon::utils::urlEncode(sessionId));
     }, {drogon::Get});
 
+    // Autonomous market-wide backtesting is a separate parent/child workflow.
+    // Keep every method owner-authenticated by forwarding the caller's bearer token.
+    drogon::app().registerHandler("/api/v1/backtest/autonomous", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+        if (req->method() == drogon::Get) proxyGet(req, std::move(cb), "/internal/backtest/autonomous");
+        else if (req->method() == drogon::Post) proxyPostJson(req, std::move(cb), "/internal/backtest/autonomous");
+    }, {drogon::Get, drogon::Post});
+    drogon::app().registerHandler("/api/v1/backtest/autonomous/{1}/children/{2}", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId, const std::string& childId) {
+        proxyGet(req, std::move(cb), "/internal/backtest/autonomous/" + drogon::utils::urlEncode(jobId)
+            + "/children/" + drogon::utils::urlEncode(childId));
+    }, {drogon::Get});
+    drogon::app().registerHandler("/api/v1/backtest/autonomous/{1}", [](const drogon::HttpRequestPtr& req,
+        std::function<void(const drogon::HttpResponsePtr&)>&& cb, const std::string& jobId) {
+        const auto path = "/internal/backtest/autonomous/" + drogon::utils::urlEncode(jobId);
+        if (req->method() == drogon::Delete) proxyDelete(req, std::move(cb), path);
+        else if (req->method() == drogon::Get) proxyGet(req, std::move(cb), path);
+    }, {drogon::Get, drogon::Delete});
+
     // Historical state-paced replay reads only the explicitly selected Mongo dataset.
     drogon::app().registerHandler("/api/v1/backtest/state-paced", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
