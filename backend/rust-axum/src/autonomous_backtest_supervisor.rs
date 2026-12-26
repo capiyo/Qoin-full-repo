@@ -77,7 +77,7 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
     // The old guessed catalogue collection is deliberately not used: the broker
     // registry is the source of provider capability and instrument inventory.
     let accounts:Collection<Document>=state.database.collection("broker_accounts");
-    let mut account_cursor=match accounts.find(doc!{"owner_uid":&owner,"status":"active","account_verified":true,"provider_account_healthy":true},None).await {
+    let mut account_cursor=match accounts.find(doc!{"owner_uid":&owner,"$or":[{"market_data_verified":true,"status":{"$in":["active","pending_verification"]}},{"status":"active","account_verified":true,"provider_account_healthy":true}]},None).await {
         Ok(cursor)=>cursor,Err(error)=>{let _=jobs.update_one(doc!{"job_id":&id},doc!{"$set":{"status":"failed","error":"linked account discovery unavailable","active_owner_uid":Bson::Null}},None).await;tracing::error!(error=%error,"autonomous backtest account discovery failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"linked account discovery unavailable"}))).into_response();}
     };
     let mut discovery_errors=Vec::<serde_json::Value>::new();
