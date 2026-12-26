@@ -463,7 +463,7 @@ int main() {
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/scanner");
     }, {drogon::Get});
-    drogon::app().registerHandler("/api/v1/scanner/opportunities", [](const drogon::HttpRequestPtr& req,
+    drogon::app().registerHandler("/api/v1/scanner/global", [](const drogon::HttpRequestPtr& req,\n        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {\n        proxyGet(req, std::move(cb), "/internal/scanner/global");\n    }, {drogon::Get});\n    drogon::app().registerHandler("/api/v1/scanner/opportunities", [](const drogon::HttpRequestPtr& req,
         std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
         proxyGet(req, std::move(cb), "/internal/scanner/opportunities");
     }, {drogon::Get});
