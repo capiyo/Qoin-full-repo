@@ -147,6 +147,22 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
     (StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":id,"status":"discovering","total":0,"live_orders_submitted":false}))).into_response()
 }
 
+async fn finish_cancelled_discovery(state:&AppState,job:&str,owner:&str,worker:&str)->Result<bool,mongodb::error::Error>{
+    let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
+    let children:Collection<Document>=state.database.collection("autonomous_backtest_children");
+    let parent=jobs.find_one(doc!{"job_id":job,"owner_uid":owner,"discovery_lease_owner":worker},None).await?;
+    let Some(parent)=parent else{return Ok(true);};
+    if !parent.get_bool("cancel_requested").unwrap_or(false){return Ok(false);}
+    let now=chrono::Utc::now().timestamp_millis();
+    let _=children.update_many(doc!{"job_id":job,"owner_uid":owner,"status":"queued"},doc!{"$set":{"status":"cancelled","error":"cancelled during provider discovery","finished_at_ms":now,"updated_at_ms":now}},None).await?;
+    let total=children.count_documents(doc!{"job_id":job,"owner_uid":owner},None).await? as i64;
+    let cancelled=children.count_documents(doc!{"job_id":job,"owner_uid":owner,"status":"cancelled"},None).await? as i64;
+    let completed=children.count_documents(doc!{"job_id":job,"owner_uid":owner,"status":"completed"},None).await? as i64;
+    let failed=children.count_documents(doc!{"job_id":job,"owner_uid":owner,"status":"failed"},None).await? as i64;
+    let _=jobs.update_one(doc!{"job_id":job,"owner_uid":owner,"discovery_lease_owner":worker,"cancel_requested":true},doc!{"$set":{"status":"cancelled","total":total,"queued":0_i64,"running":0_i64,"completed":completed,"failed":failed,"cancelled":cancelled,"active_owner_uid":Bson::Null,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64,"finished_at_ms":now,"updated_at_ms":now}},None).await?;
+    Ok(true)
+}
+
 async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAutonomousBacktest)->axum::response::Response{
     let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
     let children:Collection<Document>=state.database.collection("autonomous_backtest_children");
@@ -167,6 +183,11 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
     };
     let mut discovery_errors=Vec::<serde_json::Value>::new();let mut linked_account_count=0usize;
     while let Some(account_doc)=match account_cursor.try_next().await {Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"reason":error.to_string()}));break;}} {
+        match finish_cancelled_discovery(&state,&id,&owner,&discovery_worker).await{
+            Ok(true)=>{discovery_heartbeat.abort();return (StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":id,"status":"cancelled"}))).into_response();},
+            Ok(false)=>{},
+            Err(error)=>{discovery_heartbeat.abort();tracing::error!(error=%error,job_id=%id,"discovery cancellation check failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"discovery cancellation state unavailable"}))).into_response();}
+        }
         linked_account_count+=1;
         let provider=account_doc.get_str("broker_id").unwrap_or("").trim().to_ascii_lowercase();
         let account=account_doc.get_str("account_id").unwrap_or("").trim().to_owned();
@@ -187,6 +208,11 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
         let symbols=match adapter.discover_instruments(&owner,&account).await {Ok(values)=>values,Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("native discovery failed: {error}")}));continue;}};
         if symbols.is_empty(){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"provider returned no eligible historical instruments"}));continue;}
         for raw_symbol in symbols {
+            match finish_cancelled_discovery(&state,&id,&owner,&discovery_worker).await{
+                Ok(true)=>{discovery_heartbeat.abort();return (StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":id,"status":"cancelled"}))).into_response();},
+                Ok(false)=>{},
+                Err(error)=>{discovery_heartbeat.abort();tracing::error!(error=%error,job_id=%id,"discovery cancellation check failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"discovery cancellation state unavailable"}))).into_response();}
+            }
             let Some(symbol)=normalize_discovered_symbol(&raw_symbol)else{
                 discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"instrument":raw_symbol,"reason":"provider returned an invalid or oversized instrument identity"}));
                 continue;
@@ -211,6 +237,11 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
         return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"discovery diagnostics could not be persisted; recovery will retry"}))).into_response();
     }
     for child in docs {
+        match finish_cancelled_discovery(&state,&id,&owner,&discovery_worker).await{
+            Ok(true)=>{discovery_heartbeat.abort();return (StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":id,"status":"cancelled"}))).into_response();},
+            Ok(false)=>{},
+            Err(error)=>{discovery_heartbeat.abort();tracing::error!(error=%error,job_id=%id,"discovery cancellation check failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"discovery cancellation state unavailable"}))).into_response();}
+        }
         let identity=doc!{"job_id":child.get_str("job_id").unwrap_or(""),"owner_uid":child.get_str("owner_uid").unwrap_or(""),"provider":child.get_str("provider").unwrap_or(""),"account_id":child.get_str("account_id").unwrap_or(""),"instrument":child.get_str("instrument").unwrap_or("")};
         if let Err(error)=children.update_one(identity,doc!{"$setOnInsert":child},Some(UpdateOptions::builder().upsert(true).build())).await {
             discovery_heartbeat.abort();
