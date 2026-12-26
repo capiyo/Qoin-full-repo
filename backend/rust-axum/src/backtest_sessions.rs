@@ -1328,9 +1328,8 @@ fn phase_elapsed_ms(phase_durations_ms: &[i64], completed_phases: usize) -> i64 
     phase_durations_ms.iter().take(completed_phases).sum()
 }
 
-/// Keep at least three deterministic, disjoint evaluation periods. Existing
-/// saved phase totals remain the worker schedule; when fewer than three phases
-/// exist, divide that same total evenly without changing elapsed duration.
+/// Normalize the saved session schedule into exactly three deterministic,
+/// disjoint evaluation periods while preserving the total elapsed duration.
 fn ensure_multiple_evaluation_periods(durations_ms: &[i64]) -> Vec<i64> {
     let total = durations_ms.iter().copied().sum::<i64>();
     let base = total / 3;
