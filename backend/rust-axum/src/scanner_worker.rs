@@ -843,7 +843,7 @@ async fn reconcile_scanner_watchlist_edges(
     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
     let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
     let mut active=watchlist.find(doc!{"owner_uid":owner_uid,"status":"active"},Some(
-        FindOptions::builder().sort(doc!{"last_qualified_at_ms":-1,"created_at_ms":1}).limit(25).build()
+        FindOptions::builder().sort(doc!{"last_qualified_at_ms":-1,"created_at_ms":1}).build()
     )).await.map_err(|error|format!("active Scanner watchlist lookup failed: {error}"))?;
     let mut retained_slots=0_i64;
     while let Some(entry)=active.try_next().await.map_err(|error|format!("active Scanner watchlist cursor failed: {error}"))? {
@@ -4091,6 +4091,19 @@ mod scanner_live_dispatch_gate_tests {
         assert!(scanner_edge_net_expectancy_lower_bound(&negative).unwrap().1<0.0);
         assert!(scanner_edge_net_expectancy_lower_bound(&[1.0]).is_none());
         assert!(scanner_edge_net_expectancy_lower_bound(&[1.0,f64::NAN]).is_none());
+    }
+
+    #[test]
+    fn five_slot_watchlist_queues_new_edges_and_preserves_existing_slots() {
+        assert_eq!(scanner_watchlist_slot_status("new",false,0),"active");
+        assert_eq!(scanner_watchlist_slot_status("new",false,4),"active");
+        assert_eq!(scanner_watchlist_slot_status("new",false,5),"queued");
+        assert_eq!(scanner_watchlist_slot_status("queued",true,5),"queued");
+        assert_eq!(scanner_watchlist_slot_status("active",true,5),"active");
+        // Replacing an edge for the same instrument reuses its existing slot.
+        assert_eq!(scanner_watchlist_slot_status("active",false,4),"active");
+        assert_eq!(scanner_watchlist_slot_status("active",false,5),"queued");
+        assert_eq!(SCANNER_WATCHLIST_ACTIVE_LIMIT,5);
     }
 
     #[test]
