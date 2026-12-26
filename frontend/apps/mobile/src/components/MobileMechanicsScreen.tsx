@@ -350,18 +350,7 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
   // curved complete graph, guide planes, depth sorting and node lighting.
   // Engine measurement is the only live input that deforms the feeder field.
   const [camera,setCamera]=useState({yaw:-0.48,pitch:0.28,zoom:1});
-  const [clock,setClock]=useState(0);
   const drag=useRef<{x:number;y:number;lastX:number;lastY:number;moved:boolean}|null>(null);
-  useEffect(()=>{
-    let raf=0,active=true,last=0;
-    const animate=(timestamp:number)=>{
-      if(!active)return;
-      if(timestamp-last>=33){last=timestamp;setClock(timestamp);}
-      raf=requestAnimationFrame(animate);
-    };
-    raf=requestAnimationFrame(animate);
-    return()=>{active=false;cancelAnimationFrame(raf);};
-  },[]);
   const normalized=Number.isFinite(vector.normalizedValue)?Math.max(-1,Math.min(1,vector.normalizedValue)):0;
   const geometry=useMemo(()=>{
     const radius=2.18, golden=Math.PI*(3-Math.sqrt(5)),distance=7.2*Math.max(1,300/Math.max(1,width)*0.88)/camera.zoom;
@@ -426,7 +415,7 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
     });
     const flowPhase=((clock*.00018)%1);
     return {nodes,center,edges,spokes,guides,flowPhase};
-  },[feeders,width,camera,normalized,clock]);
+  },[feeders,width,camera,normalized]);
   const panResponder=useMemo(()=>PanResponder.create({
     onStartShouldSetPanResponder:()=>true,
     onMoveShouldSetPanResponder:()=>true,
@@ -442,20 +431,12 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
     onPanResponderTerminate:()=>{drag.current=null;}
   }),[]);
   const ordered=geometry.nodes.map((node,index)=>({node,index})).sort((a,b)=>a.node.point.z-b.node.point.z);
-  const flowPoint=(nodeIndex:number,t:number)=>{
-    const node=geometry.nodes[nodeIndex],phase=(geometry.flowPhase+nodeIndex*.137)%1;
-    return {x:node.point.x*(1-t)+geometry.center.x*t,y:node.point.y*(1-t)+geometry.center.y*t,phase};
-  };
   return <View {...panResponder.panHandlers} style={{height:360,width:"100%",backgroundColor:"#0B0E11",overflow:"hidden"}}>
     <Svg width="100%" height="360" viewBox="0 0 1000 680">
       <Defs><RadialGradient id="qoinFeederNode" cx="35%" cy="28%" r="75%"><Stop offset="0%" stopColor="#FFF2B2"/><Stop offset="42%" stopColor="#F0B90B"/><Stop offset="100%" stopColor="#9A6B00"/></RadialGradient><RadialGradient id="qoinFeederGlow"><Stop offset="0%" stopColor="#F0B90B" stopOpacity=".30"/><Stop offset="100%" stopColor="#F0B90B" stopOpacity="0"/></RadialGradient></Defs>
       {geometry.guides.map(g=><Path key={g.key} d={g.d} fill="none" stroke="#386EA8" strokeOpacity={.16} strokeWidth={1.2}/>)}
       {geometry.edges.map(edge=><Path key={edge.key} d={edge.d} fill="none" stroke="#F0B90B" strokeOpacity={edge.opacity} strokeWidth={1.4}/>)}
       {geometry.spokes.map(spoke=><Path key={spoke.key} d={spoke.d} fill="none" stroke="#F0B90B" strokeOpacity={.72} strokeWidth={1.8}/>)}
-      {geometry.nodes.map((node,index)=>{
-        const p=flowPoint(index,.48);
-        return <Circle key={"flow-"+index} cx={p.x} cy={p.y} r={2.4} fill="#FFE08A" opacity={.3+Math.abs(normalized)*.5}/>;
-      })}
       <Circle cx={geometry.center.x} cy={geometry.center.y} r={54} fill="url(#qoinFeederGlow)"/>
       <Circle cx={geometry.center.x} cy={geometry.center.y} r={19} fill="url(#qoinFeederNode)" stroke="#FFE08A" strokeWidth={1}/>
       <SvgText x={geometry.center.x} y={geometry.center.y+4} fill="#0B0E11" fontSize={12} fontWeight="900" textAnchor="middle">MAIN</SvgText>
