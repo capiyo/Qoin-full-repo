@@ -188,7 +188,14 @@ try {
         # required for buildscript classpath dependency substitution
         # (AGP/Kotlin/RN Gradle plugin) used by the Expo SDK 51 template.
         $RootProjectInclude = "includeBuild('$PluginBuildDirectory')"
-        if ($SettingsText -notmatch '(?m)^includeBuild\\(') {
+        $HasRootProjectInclude = $false
+        foreach ($SettingsLine in $SettingsText.Split([char]10)) {
+            if ($SettingsLine.TrimEnd([char]13).StartsWith('includeBuild(')) {
+                $HasRootProjectInclude = $true
+                break
+            }
+        }
+        if (-not $HasRootProjectInclude) {
             $SettingsText = $SettingsText.TrimEnd() + [Environment]::NewLine + $RootProjectInclude + [Environment]::NewLine
         }
         [System.IO.File]::WriteAllText($SettingsFile, $SettingsText, ([System.Text.UTF8Encoding]::new($false)))
