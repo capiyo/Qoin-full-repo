@@ -1,57 +1,43 @@
-# Qoin supervised execution controls — handoff
+# Qoin supervised execution — UNTESTED handoff
 
 ## Branch and safety
 
+- Repository: `capiyo/Qoin-full-repo`
 - Branch: `work/supervised-live-backtest-scanner`
-- Base: `master` at `cd517edf2468137d8e1785cb6261fd5a5bbe59b2`
-- Work remains isolated on this branch.
-- No merge or deployment was performed.
-- No Live session was armed from this work and no real broker order was placed.
+- Starting point supplied by user: `bd061359a2906689c729fb19a38b80813d32b3ae`
+- Branch head before this continuation: `50b6e51c8a055099e84ad56487c1c0b700d6844c` (three commits ahead of bd061359).
+- This continuation commits on the existing work branch only.
+- No builds, test commands, local execution, merge, or deployment were performed.
+- No real broker orders were placed and no Live session was armed.
 
-## Decisions implemented
+## Commits in this continuation
 
-- Scanner state remains in `scanner_controls`; Live state now has its own `live_controls` collection and owner/lease indexes.
-- Scanner owns discovery, validation and quote coverage. Its order-dispatch call was removed.
-- Only the separately supervised Live owner task calls the Live dispatcher. It requires a current `live_controls` lease with `desired_state=running`, `execution_enabled=true`, and `execution_mode=live`.
-- Live start is an explicit authenticated action and validates selected, active, verified, healthy, trading-enabled broker accounts on the backend.
-- Scanner and Live stop fail-closed when selected accounts become unhealthy. Live broker authorization/connection failures stop both Live and Scanner, set an error state, and require an explicit restart.
-- Stopping Live disables new dispatch; it does not close existing positions.
-- `TaskSupervisor` provides per-key duplicate prevention and cooperative cancellation. Scanner workers, Backtest session workers and Live owner workers use it.
-- Backtest session cancellation now signals both its durable MongoDB cancellation flag and its local supervised task.
-- Backtest start enforces a 60-minute first learning phase, five-minute windows, simulated-only results, and finite fee/slippage evidence. The existing state-paced replay retains causal event-time checks.
+- `5dba4784399beb007c21fa466545e82a954483ec` — **UNTESTED**: reject backtest result evidence that reports live-session mutation, real-account mutation, broker dispatch attempts, or submitted orders.
+- Added regression test `backtest_rejects_any_live_or_real_account_side_effect_evidence` for root-level and execution-level side-effect flags.
+- The test is written but was not run, as explicitly instructed.
 
-## Header count definitions
+## Existing implementation carried forward
 
-- **Live count:** number of connected, active, verified, healthy accounts selected for the `live_trading` purpose.
-- **Backtest count:** number of queued/running/recovering Backtest sessions returned by the backend.
-- **Scanner count:** backend `instruments_observed`.
-- Labels are fixed: Live, Backtest, Scanner. State is conveyed by dot and text color.
-- Live requires a 1.5-second hold to start; releasing early cancels. Tapping an active Live control stops it.
-- Backtest and Scanner toggle on tap.
+- Scanner, Live and Backtest have supervised task lifecycle and cooperative cancellation.
+- Scanner has no broker-order dispatch call; Live worker is the only authorized broker dispatch owner.
+- Live start validates selected, active, verified, healthy, trading-enabled accounts.
+- Live/Scanner stop on unhealthy/disconnected broker state and do not auto-resume.
+- Backtest response validation requires simulated-only execution, `orders_submitted=false`, finite fee/slippage metrics and a valid adaptive-learning snapshot.
+- Autonomous session enforces a 60-minute first learning phase and exactly five-minute decision windows.
+- Header has fixed Live / Backtest / Scanner labels, status colors/dots, backend counts, and 1.5-second Live hold gesture.
 
-## Tests added or extended
+## Remaining work — not complete
 
-- Tokio task supervisor: duplicate start rejected; cancellation delivered.
-- Live: broker-account gate, explicit Live lease filters, and broker-disconnect classification.
-- Scanner: scanner lease stays in scanner mode with execution disabled; scanner worker has no dispatch invocation.
-- Backtest: five-minute window enforcement; rejects non-simulated execution, submitted orders, and missing fee/slippage metrics.
-- Web: Live hold duration, early-release cancellation, completed-hold release, and tap-to-stop helper tests; added to the React-web CI test command.
+1. **Multi-symbol autonomous Backtest:** current API still accepts exactly one `symbol` or `instrument`. Implement a bounded same-provider symbol universe, sequential symbol replay within each checkpoint, per-symbol learner continuity, and unique per-symbol phase snapshot IDs. Update recovery to restore the symbol cursor and per-symbol snapshots. Update the header/modal to submit the selected provider's eligible instrument universe.
+2. **CPU work isolation:** move the actual pure CPU-heavy vector/relationship calculation path to `spawn_blocking` or a bounded worker pool. Keep MongoDB and provider I/O async and outside blocking closures. Preserve cancellation and bounded concurrency.
+3. **Backtest/Live isolation:** the new response validator rejects reported side effects, but add stronger structural isolation tests proving Backtest cannot mutate `live_controls`, invoke any broker adapter, or reach the Live dispatcher. Keep the simulated executor a separate type/path with no broker adapter dependency.
+4. **Mounted header gesture test:** current gesture tests cover extracted hold/release rules; add a mounted component test with pointer events and fake timers if supported by the existing React test setup.
+5. **Disconnect integration tests:** add Mongo/provider-mocked tests proving a broker disconnect stops both Scanner and Live, disables new Live dispatch, preserves existing positions, and requires explicit Live restart. Cover disconnect racing with task startup and ensure no duplicate task.
+6. **Full step 1–9 reconciliation:** inspect the user's original nine-step specification before claiming all nine are implemented. The branch handoff and seven-step order do not contain a complete numbered nine-step checklist.
+7. **No verification:** do not run builds or tests in this task. All new commits must contain `UNTESTED` in the commit message. Never claim test/build success. A later explicitly authorized verification pass is required.
 
-## Unfinished — do not mark DONE
+## Exact next implementation step
 
-1. **Multi-symbol Backtest is not implemented yet.** The backend still validates a single `symbol` or `instrument`; the header starts a backtest for the selected instrument only. Next implement a bounded `symbols`/`instruments` array (same provider per session), serial symbol replay within each five-minute checkpoint, per-symbol learner continuity, and per-symbol insert-once phase snapshot IDs. Then have the header pass the same-provider instrument universe.
-2. **CPU-heavy vector work has not been moved to `spawn_blocking` or a dedicated CPU worker pool.** Identify the actual synchronous vector hot path and move only pure CPU computation, not Mongo/provider I/O.
-3. **Backtest/Live mutable-state isolation is not yet proven end to end.** The backtest response gate enforces `simulated_only` and `orders_submitted=false`, but add tests showing backtest replay cannot mutate Live session state or reach any broker adapter.
-4. **The long-press tests exercise the extracted gesture rules, not a mounted header pointer interaction.** Add a component-level pointer/fake-timer test if the existing React test harness supports it.
-5. **Broker disconnect integration tests with MongoDB/provider mocks are still required** for both Live and Scanner, including the no-auto-resume invariant.
-6. **Build/test results are not yet verified for the latest head.** GitHub Actions were queued when this handoff was written. Do not claim build or test success until the latest branch head has completed all relevant jobs. A local clone/build was unavailable in this execution environment, so use the branch's CI jobs.
+Start with item 1: add a validated bounded `symbols` request field while retaining backward compatibility for a single `symbol`/`instrument`; persist normalized symbols and a per-symbol cursor; implement sequential, cancellation-aware per-symbol replay at each five-minute checkpoint; persist each symbol's learner snapshot under a unique (session, checkpoint, symbol, run) key; update recovery to resume without replaying or skipping a symbol. Add unit tests for bounds, duplicate symbols, provider consistency, sequential cursor progression, cancellation between symbols, and idempotent snapshot persistence. Commit that coherent step with `UNTESTED` in the message, then continue with item 2.
 
-## Exact next step
-
-1. Poll Actions for the latest branch head: Qoin Rust workspace, Qoin live workspace checks, Qoin React web, Qoin React Native, Desktop, Axum-Drogon MongoDB integration, container build and engine checks.
-2. Fix any compile/type/test failures without deleting or weakening tests; commit each coherent fix on this branch.
-3. Implement multi-symbol session orchestration and per-symbol snapshots as described above.
-4. Move the synchronous vector hot path to a bounded CPU worker pool and add Backtest/Live isolation plus mocked disconnect/no-auto-resume tests.
-5. Re-run the complete CI matrix. Only call the work DONE when all requested builds and tests pass.
-
-Do not merge or deploy this branch. Keep all broker-order tests mocked or demo-only.
+Do not merge or deploy. Keep all broker execution mocked; never submit real orders.
