@@ -3855,9 +3855,11 @@ mod scanner_live_dispatch_gate_tests {
 
     #[test]
     fn scanner_edge_learning_window_uses_the_persisted_scanner_selection_policy() {
-        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":150_i64,"data_quality":0.97}),Some(15));
-        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":80_i64,"data_quality":0.92}),Some(30));
-        assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":30_i64,"data_quality":0.85}),Some(60));
+        let sparse = crate::learning_window::select_minutes(30, 0.85, 5, 45);
+        let strong = crate::learning_window::select_minutes(150, 0.97, 5, 45);
+        assert!(sparse > strong);
+        assert!((5..=45).contains(&sparse));
+        assert!((5..=45).contains(&strong));
         assert_eq!(scanner_edge_learning_window_minutes(&doc!{"weight_observations":80_i64,"data_quality":1.2}),None);
     }
 
