@@ -1171,7 +1171,8 @@ fn prior_replay_data_quality(relationships: &crate::adaptive_mechanics::Adaptive
 }
 
 fn replay_learning_window_complete(started_at_ms: i64, event_ts_ms: i64, minutes: i64) -> bool {
-    (1..=720).contains(&minutes)
+    let (minimum, maximum) = crate::learning_window::configured_bounds();
+    (minimum..=maximum).contains(&minutes)
         && event_ts_ms >= started_at_ms.saturating_add(minutes.saturating_mul(60_000))
 }
 
@@ -3184,13 +3185,12 @@ mod tests {
     #[test]
     fn replay_warmup_gate_uses_selected_duration_and_event_time() {
         const START: i64 = 1_700_000_000_000;
-        assert!(!replay_learning_window_complete(START, START + 14 * 60_000, 15));
-        assert!(replay_learning_window_complete(START, START + 15 * 60_000, 15));
-        assert!(!replay_learning_window_complete(START, START + 29 * 60_000, 30));
-        assert!(replay_learning_window_complete(START, START + 30 * 60_000, 30));
-        assert!(!replay_learning_window_complete(START, START + 59 * 60_000, 60));
-        assert!(replay_learning_window_complete(START, START + 60 * 60_000, 60));
-        assert!(!replay_learning_window_complete(START, START + 60 * 60_000, 0));
+        assert!(!replay_learning_window_complete(START, START + 4 * 60_000, 5));
+        assert!(replay_learning_window_complete(START, START + 5 * 60_000, 5));
+        assert!(!replay_learning_window_complete(START, START + 44 * 60_000, 45));
+        assert!(replay_learning_window_complete(START, START + 45 * 60_000, 45));
+        assert!(!replay_learning_window_complete(START, START + 60 * 60_000, 60));
+        assert!(!replay_learning_window_complete(START, START + 45 * 60_000, 0));
     }
 
     #[tokio::test]
