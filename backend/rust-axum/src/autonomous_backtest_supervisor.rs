@@ -202,6 +202,8 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
 
 async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str)->Result<(),mongodb::error::Error>{
  let children:Collection<Document>=state.database.collection("autonomous_backtest_children"); let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
+ let parent=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?;let Some(parent)=parent else{return Ok(());};
+ if matches!(parent.get_str("status").unwrap_or(""),"failed"|"completed"|"completed_with_errors"|"cancelled"){return Ok(());}
  let mut cursor=children.find(doc!{"job_id":job,"owner_uid":owner},None).await?; let(mut queued,mut running,mut completed,mut failed,mut cancelled)=(0_i64,0_i64,0_i64,0_i64,0_i64);let mut provider_counts=std::collections::BTreeMap::<String,std::collections::BTreeMap<String,i64>>::new();
  while let Some(child)=cursor.try_next().await? {let status=child.get_str("status").unwrap_or("queued");match status{"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>{}}let provider=child.get_str("provider").unwrap_or("unknown").to_owned();*provider_counts.entry(provider).or_default().entry(status.to_owned()).or_default()+=1;}
  let total=queued+running+completed+failed+cancelled; let cancel=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?.and_then(|d|d.get_bool("cancel_requested").ok()).unwrap_or(false);
