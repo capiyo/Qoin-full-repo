@@ -495,7 +495,7 @@ async fn run_provider(
         }
         validate_checkpoint_result(&value)
             .map_err(|error| format!("{symbol}: {error}"))?;
-        let stored_result = if symbols.len() == 1 { value.clone() } else { compact_result(&value) };
+        let stored_result = if symbols.len() == 1 { value.clone() } else { compact_instrument_result(&value) };
         results.push(serde_json::json!({"symbol":symbol,"result":stored_result}));
     }
     if results.len() == 1 {
@@ -910,6 +910,32 @@ fn compare_instrument_phase_weight_snapshots(
         output.insert(symbol, compare_phase_weight_snapshots(&phases, None));
     }
     serde_json::Value::Object(output)
+}
+
+/// Persist a bounded per-instrument summary rather than copying every
+/// decision/frame/fill array into the aggregate multi-symbol MongoDB document.
+fn compact_instrument_result(value: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "symbol": value.get("symbol"),
+        "run": value.get("run"),
+        "events_processed": value.get("events_processed"),
+        "windows_processed": value.get("windows_processed"),
+        "valid_windows": value.get("valid_windows"),
+        "adaptive_learning_snapshot": value.get("adaptive_learning_snapshot"),
+        "execution": {
+            "mode": value.pointer("/execution/mode"),
+            "orders_submitted": value.pointer("/execution/orders_submitted"),
+            "fills_total": value.pointer("/execution/fills_total"),
+            "trade_count": value.pointer("/execution/trade_count"),
+            "net_pnl": value.pointer("/execution/net_pnl"),
+            "initial_capital": value.pointer("/execution/initial_capital"),
+            "final_equity": value.pointer("/execution/final_equity"),
+            "net_return_pct": value.pointer("/execution/net_return_pct"),
+            "max_drawdown_pct": value.pointer("/execution/max_drawdown_pct"),
+            "fees_paid": value.pointer("/execution/fees_paid"),
+            "slippage_paid": value.pointer("/execution/slippage_paid")
+        }
+    })
 }
 
 fn compact_result(value: &serde_json::Value) -> serde_json::Value {
