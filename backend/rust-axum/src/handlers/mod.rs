@@ -5282,8 +5282,8 @@ pub(crate) async fn ingest(
                                             } else { 0.0 },
                                             updated_at_ms: event.ts_ms,
                                         };
-                                        match s.weight_book.update(update) {
-                                            Ok(weight_state) => {
+                                        match s.weight_book.update_with_prior(update) {
+                                            Ok((prior_weight_state, weight_state)) => {
                                                 if let Err(error) = crate::asset_universe::persist_weight_state(
                                                     &s.instrument_weight_states, &weight_state,
                                                 ).await {
@@ -5346,7 +5346,14 @@ pub(crate) async fn ingest(
                                                         signal_document.insert("event_ts_ms", event.ts_ms);
                                                         signal_document.insert("received_at_ms", received_at_ms);
                                                         signal_document.insert("data_quality", snapshot.state_quality.clamp(0.0, 1.0));
-                                                        signal_document.insert("weight_observations", weight_state.observations as i64);
+                                                        // Learning-window selection is based strictly on the state
+                                                        // before this event was applied. Out-of-order events receive
+                                                        // zero prior evidence rather than borrowing a newer snapshot.
+                                                        signal_document.insert("weight_observations", prior_weight_state.as_ref()
+                                                            .map(|prior| prior.observations as i64).unwrap_or(0));
+                                                        signal_document.insert("learning_window_data_quality", prior_weight_state.as_ref()
+                                                            .map(|prior| prior.evidence_quality).unwrap_or(0.0));
+                                                        signal_document.insert("learning_window_evidence_cutoff_exclusive_ms", event.ts_ms);
                                                         signal_document.insert("weight_direction", weight_state.direction as i32);
                                                         signal_document.insert("weight_magnitude", weight_state.magnitude);
                                                         signal_document.insert("weight_evidence_quality", weight_state.evidence_quality);
