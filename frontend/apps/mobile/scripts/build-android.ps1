@@ -32,7 +32,6 @@ try {
     $AndroidUserHome = "D:\AndroidUser"
     $TempHome = "D:\QoinTemp"
     $PnpmStore = "D:\PnpmStore"
-    $PnpmCache = "D:\PnpmCache"
     $PnpmHome = "D:\PnpmHome"
     $CorepackHome = "D:\CorepackCache"
     $NpmCache = "D:\NpmCache"
@@ -41,7 +40,7 @@ try {
     $SdkRoot = Join-Path "D:\AxonBuild" "android-sdk"
     $BuildDirectories = @(
         $OutputDir, $GradleHome, $AndroidUserHome, $TempHome, $PnpmStore,
-        $PnpmCache, $PnpmHome, $CorepackHome, $NpmCache, $ExpoHome, $CacheHome, $SdkRoot
+        $PnpmHome, $CorepackHome, $NpmCache, $ExpoHome, $CacheHome, $SdkRoot
     )
     foreach ($Directory in $BuildDirectories) {
         New-Item -ItemType Directory -Force -Path $Directory | Out-Null
@@ -86,7 +85,7 @@ try {
     Write-Host "Gradle cache: $GradleHome"
     Write-Host "Android SDK: $SdkRoot"
     Write-Host "Temporary files: $TempHome"
-    Write-Host "pnpm store/cache: $PnpmStore / $PnpmCache"
+    Write-Host "pnpm store: $PnpmStore; shared tool cache: $CacheHome"
 
     foreach ($Path in @($RepoRoot, $MobileDir, $KeystorePath, $PasswordCache)) {
         if (-not (Test-Path $Path)) { Stop-Build "Required path not found: $Path" }
