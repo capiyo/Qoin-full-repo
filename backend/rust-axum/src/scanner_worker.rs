@@ -923,6 +923,21 @@ fn scanner_edge_identity(candidate: &Document) -> Option<(String, i64, String)> 
     Some((edge_id.to_owned(), generation, direction))
 }
 
+fn scanner_outcome_cost_inputs_verified(
+    commission_verified: bool,
+    slippage_verified: bool,
+    spread_cost_bps: f64,
+    quote_observed_at_ms: i64,
+    commission_observed_at_ms: i64,
+    slippage_latest_evidence_ts_ms: i64,
+    slippage_evidence_count: usize,
+) -> bool {
+    commission_verified && slippage_verified
+        && spread_cost_bps.is_finite() && spread_cost_bps>=0.0
+        && quote_observed_at_ms>0 && commission_observed_at_ms>0
+        && slippage_latest_evidence_ts_ms>0 && slippage_evidence_count>0
+}
+
 fn scanner_edge_sample_id(
     owner_uid: &str, provider: &str, instrument_id: &str, edge_id: &str,
     generation: i64, learning_window_minutes: i64, event_id: &str,
@@ -2797,10 +2812,13 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             // neutral outcomes too. Keep the Live preflight's positive
                             // expected-edge gate separate from whether the measured
                             // transaction-cost inputs themselves are complete.
-                            let outcome_sample_costs_verified =
-                                commission_inputs_verified && slippage_inputs_verified
-                                && spread_bps.to_string().parse::<f64>().is_ok_and(|value|value.is_finite() && value>=0.0)
-                                && quote.observed_at_ms>0 && commission_observed_at_ms>0;
+                            let outcome_sample_costs_verified = scanner_outcome_cost_inputs_verified(
+                                commission_inputs_verified,slippage_inputs_verified,
+                                spread_bps.to_string().parse::<f64>().unwrap_or(f64::NAN),
+                                quote.observed_at_ms,commission_observed_at_ms,
+                                historical_slippage.as_ref().map(|value|value.latest_evidence_ts_ms).unwrap_or_default(),
+                                historical_slippage.as_ref().map(|value|value.evidence_ids.len()).unwrap_or_default(),
+                            );
                             let cost_inputs_verified = net_expected_edge_verified;
                             let check = doc! {
                                 "owner_uid": &owner_uid,
@@ -3860,6 +3878,18 @@ mod scanner_live_dispatch_gate_tests {
         assert_eq!(next_scanner_edge_consecutive_passes(1,true,true,true),2);
         assert_eq!(next_scanner_edge_consecutive_passes(2,true,true,false),0);
         assert_eq!(next_scanner_edge_consecutive_passes(2,false,true,true),2);
+    }
+
+    #[test]
+    fn outcome_sample_cost_gate_is_independent_of_positive_expected_edge_and_requires_all_cost_sources() {
+        assert!(scanner_outcome_cost_inputs_verified(true,true,1.5,100,101,99,30));
+        assert!(!scanner_outcome_cost_inputs_verified(false,true,1.5,100,101,99,30));
+        assert!(!scanner_outcome_cost_inputs_verified(true,false,1.5,100,101,99,30));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,f64::NAN,100,101,99,30));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,0,101,99,30));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100,0,99,30));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100,101,0,30));
+        assert!(!scanner_outcome_cost_inputs_verified(true,true,1.5,100,101,99,0));
     }
 
     #[test]
