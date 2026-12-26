@@ -134,7 +134,7 @@ test("persisted backtest decisions open native historical Mechanics without inve
 test("native chart matches live TradingView and historical event-chart modes", () => {
   const mechanics = read("src/components/MobileMechanicsScreen.tsx");
   const chart = read("src/components/TradingViewChart.tsx");
-  assert.match(mechanics, /<TradingViewChart symbol=\{symbol\} market=\{chartMarket \?\? mode\} \/>/);
+  assert.match(mechanics, /<TradingViewChart symbol=\{symbol\} market=\{chartMarket \?\? mode\}\/\>/);
   assert.match(mechanics, /historicalReplay \? chartHistory/);
   assert.match(chart, /tradingview\.com\/widgetembed/);
   assert.match(chart, /originWhitelist/);
