@@ -172,13 +172,31 @@ function MobileBacktestPanel({ symbol, venue, provider, mode, authenticated, onR
     <View style={styles.backtestInputs}>
       {[["Start date · YYYY-MM-DD",from,setFrom],["End date · YYYY-MM-DD",to,setTo]].map(([label,value,setter])=><View key={label as string} style={styles.backtestInputWrap}><Text style={styles.engineLabel}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (value:string)=>void} autoCapitalize="none" style={styles.backtestInput} placeholder="YYYY-MM-DD"/></View>)}
     </View>
-    <Pressable onPress={()=>void run()} disabled={busy} style={[styles.backtestRun,busy&&styles.backtestDisabled]}><Text style={styles.backtestRunText}>{busy?"Running…":"Run backtest"}</Text></Pressable>
+    <Pressable onPress={()=>void run()} disabled={busy} style={[styles.backtestRun,(busy||Boolean(result))&&styles.backtestRunActive,busy&&styles.backtestDisabled]}><Text style={[styles.backtestRunText,(busy||Boolean(result))&&styles.backtestRunTextActive]}>{busy?"Backtest running…":result?"Backtest complete · Run again":"Start backtest"}</Text></Pressable>
     {status?<Text accessibilityLiveRegion="polite" style={styles.disclaimer}>{status}</Text>:null}
     {result?<>
       <View style={styles.backtestMetrics}>
         {[["Events",String(result.events_processed)],["Windows",String(result.windows_processed)],["Valid",String(result.valid_windows)],["BUY / SELL / WAIT",String(result.run.aggregate_metrics.buy_count??0)+" / "+String(result.run.aggregate_metrics.sell_count??0)+" / "+String(result.run.aggregate_metrics.wait_count??0)]].map(([label,value])=><View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
       </View>
-      {result.decisions.slice(-30).map((decision,index)=><View key={decision.decision_at_ms+":"+index} style={styles.backtestFill}><Text style={styles.newsMeta}>{new Date(decision.decision_at_ms).toLocaleString()} · {decision.action.toUpperCase()}</Text><Text style={styles.engineValue}>Score {decision.score==null?"—":decision.score.toFixed(5)}</Text></View>)}
+      <View style={styles.backtestRecordsHeader}><Text style={styles.attentionTitle}>Backtest records</Text><Text style={styles.disclaimer}>{result.decisions.length.toLocaleString()} returned decisions · complete response</Text></View>
+      <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
+        <View>
+          <View style={styles.backtestRecordRow}>
+            {["Decision time","Window","Valid","Action","Mechanics","Coverage","Unavailable inputs","Score","Reason"].map(label=><Text key={label} style={[styles.backtestRecordCell,styles.backtestRecordHead]}>{label}</Text>)}
+          </View>
+          {result.decisions.map((decision,index)=><View key={decision.decision_at_ms+":"+index} style={styles.backtestRecordRow}>
+            <Text style={styles.backtestRecordCell}>{new Date(decision.decision_at_ms).toLocaleString()}</Text>
+            <Text style={styles.backtestRecordCell}>{new Date(decision.window_start_ms).toLocaleTimeString()}–{new Date(decision.window_end_ms).toLocaleTimeString()}</Text>
+            <Text style={styles.backtestRecordCell}>{decision.valid_windows}</Text>
+            <Text style={[styles.backtestRecordCell,styles.backtestRecordAction,{color:decision.action.toUpperCase()==="BUY"?"#0ECB81":decision.action.toUpperCase()==="SELL"?"#F6465D":"#848E9C"}]}>{decision.action.toUpperCase()}</Text>
+            <Text style={styles.backtestRecordCell}>{decision.market_mechanics?.decision||"WAIT"}</Text>
+            <Text style={styles.backtestRecordCell}>{decision.market_mechanics?Math.round(decision.market_mechanics.coverage*100)+"%":"0%"}</Text>
+            <Text style={styles.backtestRecordCell}>{decision.market_mechanics?.unavailable_features?.length?decision.market_mechanics.unavailable_features.join(", "):decision.market_mechanics?"—":"No canonical profile"}</Text>
+            <Text style={styles.backtestRecordCell}>{decision.score==null?"—":decision.score.toFixed(5)}</Text>
+            <Text style={styles.backtestRecordCell}>{decision.reason||"—"}</Text>
+          </View>)}
+        </View>
+      </ScrollView>
     </>:null}
   </View>;
 }
@@ -1073,6 +1091,13 @@ const styles = StyleSheet.create({
   backtestRun: { alignItems: "center", paddingVertical: 11, borderRadius: 0, backgroundColor: "#0B0E11" },
   backtestDisabled: { opacity: 0.55 },
   backtestRunText: { color: "#F0B90B", fontWeight: "800", fontSize: 11 },
+  backtestRunActive: { backgroundColor: "#F0B90B" },
+  backtestRunTextActive: { color: "#0B0E11" },
+  backtestRecordsHeader: { gap: 3, paddingTop: 12, paddingBottom: 6 },
+  backtestRecordRow: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#2B3139" },
+  backtestRecordCell: { width: 118, paddingHorizontal: 7, paddingVertical: 8, color: "#B7BDC6", fontSize: 8 },
+  backtestRecordAction: { fontWeight: "900" },
+  backtestRecordHead: { color: "#EAECEF", fontWeight: "900", backgroundColor: "#181A20" },
   backtestMetrics: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   backtestMetric: { width: "48%", gap: 4, padding: 9, borderRadius: 0, backgroundColor: "#0B0E11" },
   backtestFill: { paddingVertical: 8, borderBottomWidth: 0, borderBottomColor: "transparent", gap: 4 },
