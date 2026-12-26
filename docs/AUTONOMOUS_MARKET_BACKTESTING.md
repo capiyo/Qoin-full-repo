@@ -17,6 +17,8 @@ Neither workflow is a live-trading or scanner action.
 - `GET /api/v1/backtest/autonomous/:job_id/children/:child_id` — read one owner-scoped child result.
 - `DELETE /api/v1/backtest/autonomous/:job_id` — persist a cancellation request.
 
+The C++ Drogon gateway explicitly proxies the collection GET/POST, parent GET/DELETE, and child-detail GET routes to the corresponding Axum `/internal/backtest/autonomous` handlers. The gateway forwards the caller's bearer token and does not inject live-execution credentials.
+
 All reads and mutations are owner-scoped. The active-parent partial unique index prevents multiple active autonomous jobs for one owner.
 
 ## Discovery and eligibility
