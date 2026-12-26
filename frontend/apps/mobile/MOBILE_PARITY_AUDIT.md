@@ -260,7 +260,7 @@ Web reference: account, portfolio and wallet workflows. Native: `WalletScreen.ts
 | ACCT-07 | Broker credential fields | Secure text entry, validation and no secret logging | UNTESTED |
 | ACCT-08 | Session settings | Start/stop controls remain mock/demo and do not auto-resume | UNTESTED |
 
-Native wallet source currently imports `depositQoinWallet` and `withdrawQoinWallet`; those actions are out of scope for execution and must be guarded/disabled in this branch. A periodic timer currently refreshes wallet state; lifecycle cleanup and stale/error UI require device verification.
+Native wallet source is read-only and does not import or invoke deposit/withdraw mutations. It uses explicit refresh with loading/error/empty states; verify these states and pull-to-refresh on device.
 
 ## 5.10 Cross-screen evidence matrix
 
