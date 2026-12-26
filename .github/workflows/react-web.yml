@@ -38,6 +38,8 @@ jobs:
         run: pnpm exec tsc --project frontend/packages/core/tsconfig.json --noEmit
       - name: Typecheck and build web
         run: pnpm --filter @qoin/react-web build
+      - name: Run backtest UI tests
+        run: pnpm --filter @qoin/react-web test:backtest-ui
       - name: Verify the web bundle embeds the production gateway
         env:
           EXPECTED_QOIN_API_URL: https://qoin-full-repo.onrender.com
