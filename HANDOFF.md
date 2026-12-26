@@ -29,3 +29,34 @@ Do not change the Live gate. The existing expected-edge preflight requires five 
 - PR #41 targets only `work/fix-and-parity`; do not merge it until conflicts are resolved.
 - No deployment.
 - Mark a step DONE only after its requested check has passed. Source edits alone are not test evidence.
+
+
+## User continuation — Steps 8–10 (2026-12-26)
+
+Execution order is mandatory: **finish Step 4, then Step 9 immediately, then Step 8 and Step 10**. Do not start Step 5/new trading work before Step 9 has passed.
+
+### Step 4 remains blocked
+- PR #41 (work/supervised-live-backtest-scanner -> work/fix-and-parity) remains open and draft.
+- GitHub reported mergeable=false, mergeable_state=dirty; branches were 236 commits ahead / 20 behind at last compare.
+- Do not bypass conflicts or force-merge. Resolve conflicts on the work branch only, then run Step 4's Rust, web, and mobile checks.
+
+### Step 9 preliminary safety audit — NOT IMPLEMENTED / NOT TESTED
+Inspected the supervised branch:
+- Scanner start handler in backend/rust-axum/src/handlers/mod.rs writes execution_enabled:false and execution_mode:scanner; the independent Live session start in backend/rust-axum/src/trading_sessions.rs is the path that writes execution_enabled:true and execution_mode:live. Preserve this separation and add a regression test proving Scanner start never arms Live.
+- Web Live control in frontend/apps/web/src/App.tsx uses a 1.5-second pointer hold and checks explicitly selected, active, verified, healthy, trading-enabled Live accounts before calling startQoinTradingSession. Verify the actual hold behavior and add/retain tests for cancellation, pointer leave/cancel, and no-broker cases.
+- Live worker in backend/rust-axum/src/live_execution_worker.rs stops the durable session when selected broker accounts become unhealthy/disconnected; verify it cannot auto-resume and requires a fresh explicit start.
+- CRITICAL likely defect: backend/rust-axum/src/live_execution.rs calls live_dispatch_kill_switch_clear at the start of dispatch_state_paced_order before it branches on submission.order.reduce_only. This appears to block reduce-only exits when a kill switch is engaged, contrary to the requested block-new-entries / allow-exits behavior. The Scanner worker also checks scanner_kill_switch_is_clear before dispatch without an apparent reduce-only exemption. Rework both boundaries narrowly so kill switches reject new exposure but still allow validated reduce-only exits; retain account connectivity, ownership, idempotency, provider, and risk checks. Add mock tests proving entry blocked and exit allowed under both owner/global switches.
+- Step 9 must have separate mock tests for: Scanner start never arms execution; Live cannot start without a healthy connected selected broker; long-press is required (ordinary click/short hold cannot arm); owner/global kill switch blocks new entries; reduce-only exits remain possible; disconnect stops Live and never auto-resumes without another explicit long-press start.
+- No real orders or broker keys. Step 9 is not complete until targeted tests and required CI checks pass.
+
+### Step 8 — queued after Step 9
+- One shared vector/decision engine must serve Scanner, Live, and Backtest.
+- Choose each instrument's learning window from historical data strictly earlier than the decision timestamp. Add no-lookahead tests and deterministic replay tests (same input/config/version -> identical decision).
+- Audit every market-vector client call against gateway and Axum. Hook missing routes or remove genuinely unused client calls; do not leave dead requests.
+- Preserve identical feature normalization, vector construction, model/version selection, and replay provenance across all three execution contexts.
+
+### Step 10 — queued after Step 9
+- Audit existing web funding and withdrawal journeys end-to-end: UI -> gateway -> Axum -> provider -> webhook/status reconciliation -> UI. Verify idempotency and provider-confirmed final states.
+- Add corresponding mobile journeys using the broker/provider's official flow only.
+- Never display funds as received/sent until authenticated provider confirmation/reconciliation establishes the final state. Repeated taps/retries must not create duplicate intents or transfers.
+- Mocks only; no real money or credentials. Test pending, confirmed, rejected, timeout, duplicate, and late webhook cases.
