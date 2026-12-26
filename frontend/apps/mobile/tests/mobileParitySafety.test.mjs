@@ -130,3 +130,14 @@ test("persisted backtest decisions open native historical Mechanics without inve
   assert.match(mechanics, /Snapshot only · no stored frame stream/);
   assert.match(mechanics, /visibleDecision\?\.window_end_ms/);
 });
+
+test("native chart matches live TradingView and historical event-chart modes", () => {
+  const mechanics = read("src/components/MobileMechanicsScreen.tsx");
+  const chart = read("src/components/TradingViewChart.tsx");
+  assert.match(mechanics, /<TradingViewChart symbol=\{symbol\} market=\{chartMarket \?\? mode\} \/>/);
+  assert.match(mechanics, /historicalReplay \? chartHistory/);
+  assert.match(chart, /tradingview\.com\/widgetembed/);
+  assert.match(chart, /originWhitelist/);
+  const config = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
+  assert.equal(config.dependencies["react-native-webview"], "13.8.6");
+});
