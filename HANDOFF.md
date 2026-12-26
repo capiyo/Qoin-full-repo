@@ -1,43 +1,50 @@
 # Qoin Android mobile parity handoff
 
-Branch: `work/mobile-parity`  
-Repository: `capiyo/Qoin-full-repo`  
-Base: `master` at `3df7ad9c754901c807ac81854af33d76a6230a1d`  
-Current head before this handoff: `344476ee4ef287f8acca9800ab1932e951a5152b`
+Repository: capiyo/Qoin-full-repo  
+Branch: work/mobile-parity  
+Base: master at 3df7ad9c754901c807ac81854af33d76a6230a1d (master has not moved).  
+Current head: 35f35f2018ed830a69cf95b098cd415e1ab66f1b.
 
 ## Exact next item
 
-**Wait for and inspect GitHub Actions run `51946256441` (and the preceding `51946249850`) before making another implementation change.** Retrieve all jobs and logs. Fix every TypeScript, static safety test, Expo bundle, Gradle, APK install, activity launch or emulator failure on this branch. Do not mark any check passed based on queued status. The run should exercise the updated `qoin-mobile.yml` workflow, including the static mobile parity tests and hosted emulator at 360dp/320dp.
+**Inspect GitHub Actions run 51947385305 first.** Its mobile-typecheck, Expo SDK 51 generated Android build, and canonical pnpm lockfile jobs were queued at the last check. Fetch job steps/logs as soon as runners assign them. Fix all TypeScript, safety-test, Expo bundle, Gradle, APK install, activity launch or emulator errors on this branch. Do not infer success from queued status. The hosted emulator step must install and launch the APK at 360dp and 320dp and upload screenshots.
 
-After the CI/build blocker is resolved, continue with **Backtest parity item BT-10: native diagnostics, paged equity/trade/decision replay, and walk-forward/fee-sweep controls**, using only existing `@qoin/core` API contracts and the web adapter implementations. Add focused tests and update the checklist evidence. Then continue in the user's requested order.
+After build/emulator verification, continue with MEC-06/MEC-09: selected persisted backtest decision → Mechanics replay handoff, variable trace/diagnostics and replay seek parity, using existing core APIs and MobileMechanicsScreen contracts. Then continue charts, account/profile, and remaining checklist rows in the requested order.
 
-## Current implementation state
+## Implemented since the previous handoff (still UNTESTED)
 
-Implemented but UNTESTED:
-- Scanner actions now call dedicated scanner start/stop APIs; scanner long-press opens backend telemetry.
-- Live start/resume are disabled in this mock/demo build; no order path was added.
-- Backtest uses provider-backed simulated session APIs with account-purpose selection, cancellation, polling, checkpoint results and instrument-filtered history.
-- Removed fake archive sample fallback, sample profile activity, local fake social counts/comments.
-- Wallet is read-only; payment mutation APIs are not called.
-- Positions use broker-confirmed linked-account positions; synthetic positions were removed from the market feed hook.
-- Android package identity corrected to `com.tech.funzy`.
-- Added safety regression tests and expanded the feature-by-feature parity audit.
-- CI workflow is scoped to push/lockfile writes on this branch; do not allow it to push to `master`.
+- Backtest: provider-backed simulated sessions/cancellation, backend polling/checkpoints, instrument-scoped history, owner-scoped run summary, paged equity/trades/decisions, stored diagnostics, walk-forward config/status and in-sample fee sweep/status. Provider request retains the full requested date range; hold-out boundary is passed separately. Actual API response keys points, trades and decisions are consumed.
+- Scanner: dedicated scanner-only start/stop APIs. Long-press opens snapshot telemetry, global scanner coverage and per-validated-instrument coverage/provider freshness. No order API is called. Circuit-breaker/rate-limit detail is unavailable in current API response types.
+- Brokers: removed hardcoded broker-directory fallback. Only backend catalogue entries are shown, with loading/empty/error states. Broker modal links to Settings for credentials, account discovery and purpose selection.
+- Positions: only exact accounts selected for portfolio_reporting are queried.
+- Notifications: mark-all-read updates local state only after backend confirmation; errors are surfaced.
+- Live/order safety: live-session start and resume remain disabled. Native Mechanics and legacy Dashboard no longer expose a real order ticket. OrderTicket.tsx is inert and has no broker/order/reconciliation API imports. Static regression tests enforce this.
+- Archive: removed sample instrument fallback, fake profile activity and fabricated local social counts/comments. Missing social API remains explicit.
+- Wallet: read-only; no deposit/withdrawal mutation APIs.
+- Android package ID is com.tech.funzy.
+- Workflow lockfile commits are scoped to work/mobile-parity; web and desktop source are unchanged.
 
-## Must remain BLOCKED / UNTESTED until contracts or evidence exist
+## Verification state
 
-- Likes/comments/replies: no social API contract was found in core API source; do not fabricate local counts or pretend the feature works.
-- Extended profile fields/activity/avatar update: backend profile contract not established.
-- Backtest diagnostics, paged replay, walk-forward and fee sweep: still not implemented natively.
-- Full scanner worker health/coverage details and contextual long-press sheet: only the available scanner snapshot is shown; broader parity is unverified.
-- Visual parity: no paired mobile-web/Android screenshots have been captured or compared.
-- Emulator runtime: no successful hosted emulator evidence yet; this environment cannot access the user's local Windows emulator.
+Latest check suite for head 35f35f2018ed830a69cf95b098cd415e1ab66f1b is run 51947385305. At handoff all three jobs were queued: mobile-typecheck, Expo SDK 51 generated Android build, and Generate and verify canonical pnpm lockfile.
+
+No passing typecheck, test, APK, emulator launch, screenshot or visual-comparison evidence has been confirmed. GitHub returned no job logs because jobs had not started. This repository session cannot access the user's local Windows emulator.
+
+## Remaining known blockers / UNTESTED items
+
+- Archive social likes/comments/replies: no supported backend API contract found.
+- Extended profile edit/avatar upload: no supported core API contract established.
+- Full native backtest decision selection → Mechanics replay frame handoff remains open.
+- Provider rate-limit/circuit-breaker detail is absent from the scanner health API response currently exposed to core.
+- Paired mobile-web/Android screenshots and visual comparison are not yet available.
+- Device-auth end-to-end requires configured Firebase/OAuth and email-provider services.
+- All checklist items remain UNTESTED until evidence is added. Missing contracts must be marked BLOCKED with exact API absence; never fabricate.
 
 ## Safety and scope
 
-- No merge, pull request, deployment or changes to `master`.
-- No real broker orders, live execution starts, deposits or withdrawals.
+- No merge, PR, deployment, or changes to master.
+- No real broker orders, deposits, withdrawals or payments.
 - Keep desktop and web source unchanged.
 - Keep MT5 absent.
-- Never weaken existing tests. Code written but not run is UNTESTED.
-- Update `frontend/apps/mobile/MOBILE_PARITY_AUDIT.md` and this handoff as evidence changes.
+- Never weaken tests. Code written but not run is UNTESTED.
+- Update frontend/apps/mobile/MOBILE_PARITY_AUDIT.md after each evidence-backed change.
