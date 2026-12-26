@@ -192,7 +192,7 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 
 ## User continuation — edge evidence producer and five-slot watchlist (UNTESTED)
 
-- Current code head before this handoff update: `7acc86a55c2621d89efb834091408d779893be19`. This supersedes earlier branch-head references above.
+- Current code head before this handoff update: `d1eea29b` (test-module imports for independent-period helpers). This supersedes earlier branch-head references above.
 - Source changes in this continuation touched:
   - `backend/rust-axum/src/scanner_worker.rs`
   - `backend/rust-axum/src/handlers/mod.rs`
