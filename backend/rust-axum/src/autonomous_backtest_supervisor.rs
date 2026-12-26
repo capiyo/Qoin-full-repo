@@ -151,6 +151,15 @@ async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str)->Result<
  jobs.update_one(doc!{"job_id":job,"owner_uid":owner},doc!{"$set":set},None).await?;Ok(())
 }
 
+pub(crate) async fn list(State(state):State<AppState>,headers:HeaderMap)->impl IntoResponse{
+ let owner=match handlers::authenticated_owner_uid(&state,&headers).await{Ok(value)=>value,Err(status)=>return(status,Json(serde_json::json!({"error":"sign-in required"}))).into_response()};
+ let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
+ let options=FindOptions::builder().sort(doc!{"created_at_ms":-1}).limit(30).build();
+ let mut cursor=match jobs.find(doc!{"owner_uid":&owner},options).await{Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"job history unavailable"}))).into_response()};
+ let mut items=Vec::new();while let Some(mut value)=match cursor.try_next().await{Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"job history read failed"}))).into_response()}{value.remove("_id");items.push(mongodb::bson::from_document::<serde_json::Value>(value).unwrap_or_default());}
+ (StatusCode::OK,Json(serde_json::json!({"items":items,"count":items.len()}))).into_response()
+}
+
 pub(crate) async fn status(State(state):State<AppState>,headers:HeaderMap,Path(job_id):Path<String>)->impl IntoResponse{
     let owner=match handlers::authenticated_owner_uid(&state,&headers).await{Ok(v)=>v,Err(s)=>return(s,Json(serde_json::json!({"error":"sign-in required"}))).into_response()};
     let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
@@ -158,7 +167,7 @@ pub(crate) async fn status(State(state):State<AppState>,headers:HeaderMap,Path(j
     let _=refresh_parent_aggregates(&state,&job_id,&owner).await;
     match jobs.find_one(doc!{"job_id":&job_id,"owner_uid":&owner},None).await{
         Ok(Some(parent))=>{let mut cur=match children.find(doc!{"job_id":&job_id,"owner_uid":&owner},None).await{Ok(v)=>v,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"child status unavailable"}))).into_response()};
-            let mut list=Vec::new();while let Some(d)=match cur.try_next().await{Ok(v)=>v,Err(_)=>None}{list.push(serde_json::to_value(d).unwrap_or_default());}
+            let mut list=Vec::new();while let Some(mut d)=match cur.try_next().await{Ok(v)=>v,Err(_)=>None}{d.remove("_id");list.push(mongodb::bson::from_document::<serde_json::Value>(d).unwrap_or_default());}
             (StatusCode::OK,Json(serde_json::json!({"job":parent,"children":list}))).into_response()},
         Ok(None)=>(StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"job not found"}))).into_response(),
         Err(_)=>(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"job storage unavailable"}))).into_response()
