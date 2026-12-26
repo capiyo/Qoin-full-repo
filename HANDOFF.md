@@ -9,7 +9,7 @@ Current head before this handoff update: 98c0a4714625749360b64b08fac60a3c6d87ad2
 
 **Inspect the latest Qoin React Native workflow for the current branch head first.** Run 51947520479 was triggered for earlier code head `bc97386e78d0356647521f8f1d04f3358f842717`; at last check its mobile-typecheck, Expo SDK 51 generated Android build, and canonical pnpm lockfile jobs were queued. Later source/audit/handoff commits require a fresh workflow run. Fetch job steps/logs as soon as runners assign them. Fix all TypeScript, safety-test, Expo bundle, Gradle, APK install, activity launch or emulator errors on this branch. Do not infer success from queued status. The hosted emulator step must install and launch the APK at 360dp and 320dp and upload screenshots.
 
-After build/emulator verification, continue with MEC-06/MEC-09: selected persisted backtest decision → Mechanics replay handoff, variable trace/diagnostics and replay seek parity, using existing core APIs and MobileMechanicsScreen contracts. Then continue charts, account/profile, and remaining checklist rows in the requested order.
+After build/emulator verification, continue with native chart parity (timeframe controls, candle freshness, crosshair/selection, loading/error states) and Mechanics variable trace/diagnostics visual comparison. The persisted-decision → Mechanics snapshot handoff is now wired; continuous replay-frame seek remains BLOCKED because the backend has no replay-frame endpoint or stored mechanics_3d frame sequence. Do not synthesize frames. Then continue account/profile and remaining checklist rows.
 
 ## Implemented since the previous handoff (still UNTESTED)
 
@@ -34,7 +34,7 @@ No passing typecheck, test, APK, emulator launch, screenshot or visual-compariso
 
 - Archive social likes/comments/replies: no supported backend API contract found.
 - Extended profile edit/avatar upload: no supported core API contract established.
-- Full native backtest decision selection → Mechanics replay frame handoff remains open.
+- Continuous historical Mechanics frame playback/seek remains blocked: current backend exposes only paged decision/equity/trade records, not persisted replay frames or mechanics_3d sequences. A single stored decision snapshot can open in Mechanics.
 - Provider rate-limit/circuit-breaker detail is absent from the scanner health API response currently exposed to core.
 - Paired mobile-web/Android screenshots and visual comparison are not yet available.
 - Device-auth end-to-end requires configured Firebase/OAuth and email-provider services.
