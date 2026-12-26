@@ -1,4 +1,6 @@
 import "./firebase";
+
+const QOIN_DEFAULT_AVATAR_URL = "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=160&h=160&fit=crop&crop=faces&auto=format";
 import { signInWithGoogle } from "./firebase";
 import { DemoMechanicsChats, DemoProfileSummary } from "./components/DemoContent";
 import MechanicsScreen from "./components/MechanicsScreen";
@@ -2162,7 +2164,7 @@ export default function App() {
               }}>{broker.name}</button>;
             })}
           </section> : null}
-          <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || "https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/file-uploads/themes/2163398284/settings_images/2a0a20-d6a2-cb17-5ca0-578a45a3f14c_Facebook_Profile_Picture_in_Auburn_Beige_Modern_Elegance_Style_-_2026-03-12T123821.058.png"} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="qoin-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="qoin-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
+          <div className="topbar-right"><button type="button" className="header-notifications" aria-label="Notifications" onClick={() => openAccountPage("notifications")}>🔔</button><button className="avatar" aria-label="Account menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((value) => !value)}><img src={qoinUser?.photoURL || QOIN_DEFAULT_AVATAR_URL} alt="" referrerPolicy="no-referrer" /></button>{isTauriDesktop && <div className="qoin-native-window-actions" role="group" aria-label="Window controls"><button type="button" aria-label="Minimize Qoin" title="Minimize" onClick={() => { void minimizeDesktopWindow(); }}>−</button><button type="button" aria-label="Maximize or restore Qoin" title="Maximize / restore" onClick={() => { void toggleDesktopWindowSize(); }}>□</button><button type="button" className="qoin-native-close" aria-label="Close Qoin" title="Close" onClick={() => { void closeDesktopWindow(); }}>×</button></div>}</div>
         </div>
         {accountOpen && <section className="account-menu" aria-label="Account menu">
           <div className="account-identity"><strong>{qoinUser?.displayName || qoinUser?.email || "Guest"}</strong><small>{qoinUser ? "Signed in with email" : "Not signed in"}</small></div>
@@ -2218,7 +2220,7 @@ export default function App() {
         <div className="account-page-heading"><div><p className="eyebrow">QOIN ACCOUNT</p><h1>Profile</h1><p>{qoinUser ? "Your identity and account overview." : "Guest preview · explore before creating an account."}</p></div><button className="secondary-button" onClick={() => setAccountPage(null)}>Back</button></div>
         <section className="account-page-card qoin-profile-hero">
           <div className="account-page-identity">
-            <div className="account-page-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || (qoinUser ? qoinUser.email : "John Doe")).slice(0,1).toUpperCase()}</div>
+            <div className="account-page-avatar"><img src={qoinUser?.photoURL || QOIN_DEFAULT_AVATAR_URL} alt="" referrerPolicy="no-referrer" /></div>
             <div className="qoin-profile-name"><h2>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "John Doe")}</h2><p>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</p><span className={qoinUser ? "profile-status-member" : "profile-status-guest"}>{qoinUser ? "Verified account" : "GUEST ACCOUNT"}</span></div>
           </div>
           {!qoinUser && <button className="qoin-profile-join" onClick={() => requireAuthentication("Create or sign in to your Qoin account.")}>Sign in / Join</button>}
@@ -2411,7 +2413,7 @@ export default function App() {
         </main>}
         <aside className="desktop-profile-column" aria-label="Profile">
           <div className="desktop-profile-identity">
-            <div className="desktop-profile-avatar">{qoinUser?.photoURL ? <img src={qoinUser.photoURL} alt="" /> : (qoinUser?.displayName || (qoinUser ? qoinUser.email : "John Doe")).slice(0,1).toUpperCase()}</div>
+            <div className="desktop-profile-avatar"><img src={qoinUser?.photoURL || QOIN_DEFAULT_AVATAR_URL} alt="" referrerPolicy="no-referrer" /></div>
             <div className="desktop-profile-copy">
               <strong>{qoinUser?.displayName || (qoinUser ? "Qoin member" : "John Doe")}</strong>
               <span>{qoinUser?.email || (qoinUser ? "Email unavailable" : "@guest_fan")}</span>
