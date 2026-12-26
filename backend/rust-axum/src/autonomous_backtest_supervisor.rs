@@ -150,10 +150,10 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
 async fn finish_cancelled_discovery(state:&AppState,job:&str,owner:&str,worker:&str)->Result<bool,mongodb::error::Error>{
     let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
     let children:Collection<Document>=state.database.collection("autonomous_backtest_children");
-    let parent=jobs.find_one(doc!{"job_id":job,"owner_uid":owner,"discovery_lease_owner":worker},None).await?;
+    let now=chrono::Utc::now().timestamp_millis();
+    let parent=jobs.find_one(doc!{"job_id":job,"owner_uid":owner,"discovery_lease_owner":worker,"discovery_lease_expires_at_ms":{"$gt":now}},None).await?;
     let Some(parent)=parent else{return Ok(true);};
     if !parent.get_bool("cancel_requested").unwrap_or(false){return Ok(false);}
-    let now=chrono::Utc::now().timestamp_millis();
     let _=children.update_many(doc!{"job_id":job,"owner_uid":owner,"status":"queued"},doc!{"$set":{"status":"cancelled","error":"cancelled during provider discovery","finished_at_ms":now,"updated_at_ms":now}},None).await?;
     let total=children.count_documents(doc!{"job_id":job,"owner_uid":owner},None).await? as i64;
     let cancelled=children.count_documents(doc!{"job_id":job,"owner_uid":owner,"status":"cancelled"},None).await? as i64;
