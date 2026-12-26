@@ -1372,7 +1372,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
       </Modal>
       <Modal visible={Boolean(commentsTarget)} transparent animationType="slide" onRequestClose={() => setCommentsTarget(null)}>
         <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.68)" }}>
-          <Pressable style={{ flex: 1 }} onPress={() => setCommentsTarget(null)} />
+          <Pressable style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} onPress={() => setCommentsTarget(null)} />
           <View style={{ flex: 1, width: "100%", height: "100%", maxHeight: "100%", backgroundColor: "#0B0E11", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: 13, paddingHorizontal: 16, paddingBottom: 18 }}>
             <View style={{ width: 34, height: 4, borderRadius: 3, alignSelf: "center", backgroundColor: "#2B3139", marginBottom: 14 }} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingBottom: 12 }}>
