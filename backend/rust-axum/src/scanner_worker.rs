@@ -358,8 +358,8 @@ fn scanner_lease_owner_filter(
         "lease_generation": generation,
         "lease_owner": worker_id,
         "desired_state": "running",
-        "execution_enabled": true,
-        "execution_mode": "live",
+        "execution_enabled": false,
+        "execution_mode": "scanner",
         "lease_expires_at_ms": { "$gt": now_ms }
     }
 }
@@ -376,8 +376,8 @@ fn scanner_lease_claim_filter(
         "owner_uid": owner_uid,
         "generation": generation,
         "desired_state": "running",
-        "execution_enabled": true,
-        "execution_mode": "live",
+        "execution_enabled": false,
+        "execution_mode": "scanner",
         "$or": [
             { "lease_expires_at_ms": { "$lte": now_ms } },
             { "lease_owner": worker_id }
@@ -1623,8 +1623,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                     "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
                                     "status": "scanning",
                                     "scanner_worker": "leased",
-                                    "execution_enabled": true,
-                                    "execution_mode": "live"
+                                    "execution_enabled": false,
+                                    "execution_mode": "scanner"
                                 }},
                                 None,
                             ).await {
@@ -1707,8 +1707,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                                         "lease_expires_at_ms": heartbeat_now_ms + 30_000_i64,
                                         "status": "scanning",
                                         "scanner_worker": "leased",
-                                        "execution_enabled": true,
-                                        "execution_mode": "live"
+                                        "execution_enabled": false,
+                                        "execution_mode": "scanner"
                                     }},
                                     None,
                                 ).await;
@@ -2482,8 +2482,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "lease_generation": generation,
                         "lease_owner": &worker_id,
                         "desired_state": "running",
-                        "execution_enabled": true,
-                        "execution_mode": "live"
+                        "execution_enabled": false,
+                        "execution_mode": "scanner"
                     },
                     doc! { "$set": {
                         "broker_accounts_discovered": owner_account_documents.len() as i64,
@@ -2498,8 +2498,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "lease_expires_at_ms": status_now_ms + 30_000_i64,
                         "status": "scanning",
                         "scanner_worker": "leased",
-                        "execution_enabled": true,
-                        "execution_mode": "live"
+                        "execution_enabled": false,
+                        "execution_mode": "scanner"
                     }},
                     None,
                 ).await {
@@ -2641,8 +2641,8 @@ mod scanner_live_dispatch_gate_tests {
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-7");
         assert_eq!(filter.get_i64("generation").unwrap(), 12);
         assert_eq!(filter.get_str("desired_state").unwrap(), "running");
-        assert!(filter.get_bool("execution_enabled").unwrap());
-        assert_eq!(filter.get_str("execution_mode").unwrap(), "live");
+        assert!(!filter.get_bool("execution_enabled").unwrap());
+        assert_eq!(filter.get_str("execution_mode").unwrap(), "scanner");
         let alternatives = filter.get_array("$or").unwrap();
         assert_eq!(alternatives.len(), 2);
         assert_eq!(alternatives[0].as_document().unwrap()
