@@ -897,6 +897,17 @@ async fn load_scanner_learning_window(
     },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build()))
         .await.map_err(|error|format!("persisted Scanner learning-window lookup failed: {error}"))?;
     let Some(selected)=selected else { return Ok(None); };
+    let decision_ts_ms=candidate.get_i64("event_ts_ms").unwrap_or_default();
+    let decision_event_id=candidate.get_str("event_id").unwrap_or_default();
+    let evidence_observations=candidate.get_i64("weight_observations").unwrap_or_default();
+    let evidence_quality=bson_number(candidate,"data_quality").unwrap_or(f64::NAN);
+    if selected.get_i64("evidence_cutoff_exclusive_ms").ok()!=Some(decision_ts_ms)
+        || selected.get_str("selection_event_id").ok()!=Some(decision_event_id)
+        || selected.get_i64("evidence_observations").ok()!=Some(evidence_observations)
+        || bson_number(&selected,"evidence_data_quality").is_none_or(|value|
+            !value.is_finite() || (value-evidence_quality).abs()>1e-9) {
+        return Err("persisted Scanner learning window is not tied to this exact decision snapshot".to_owned());
+    }
     let minutes=selected.get_i64("learning_window_minutes")
         .or_else(|_|selected.get_i32("learning_window_minutes").map(i64::from))
         .map_err(|_|"persisted Scanner learning window is missing".to_owned())?;
@@ -2985,6 +2996,8 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             "instrument_id":candidate.get_str("instrument_id").unwrap_or_default(),
                             "native_symbol":candidate.get_str("native_symbol").unwrap_or_default().trim().to_ascii_uppercase(),
                             "scanner_generation":generation,"source":"scanner",
+                            "selection_event_id":candidate.get_str("event_id").unwrap_or_default(),
+                            "evidence_cutoff_exclusive_ms":candidate.get_i64("event_ts_ms").unwrap_or_default(),
                             "updated_at_ms":{"$gte":chrono::Utc::now().timestamp_millis().saturating_sub(120_000),
                                 "$lte":chrono::Utc::now().timestamp_millis()}
                         },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build())).await;
