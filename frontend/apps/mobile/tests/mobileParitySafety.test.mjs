@@ -69,3 +69,20 @@ test("scanner long-press exposes global coverage and per-instrument freshness di
   assert.match(source, /getQoinMarketProviderHealth/);
   assert.match(source, /Scanner controls only start or stop the scanner service/);
 });
+
+test("positions respect explicit portfolio-reporting purpose selection", () => {
+  const source = read("src/screens/PositionsScreen.tsx");
+  assert.match(source, /getQoinBrokerAccountPurposeSelections/);
+  assert.match(source, /purpose === "portfolio_reporting"/);
+  assert.match(source, /selectedKeys\.has/);
+});
+
+test("notification read state changes only after backend confirmation", () => {
+  const source = read("src/screens/ArchiveExploreScreen.tsx");
+  const start = source.indexOf("const markAllNotificationsRead");
+  const end = source.indexOf("const unreadNotifications", start);
+  assert.ok(start >= 0 && end > start);
+  const handler = source.slice(start, end);
+  assert.ok(handler.indexOf("await markQoinNotificationsRead") < handler.indexOf("setNotifications(current"));
+  assert.match(handler, /catch/);
+});
