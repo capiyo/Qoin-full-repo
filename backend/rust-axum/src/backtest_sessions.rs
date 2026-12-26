@@ -525,8 +525,8 @@ async fn run_provider(
         return Err("backtest session has no valid bounded instrument universe".to_owned());
     }
     let mut results = Vec::with_capacity(symbols.len());
-    // Deliberately serial: one five-minute engine window is evaluated for one
-    // instrument at a time, with no shared mutable learner state between symbols.
+    // Deliberately serial: each symbol gets an independent full-prefix replay
+    // and causal learner. A bad symbol is recorded and does not hide later ones.
     for symbol in &symbols {
         let mut instrument_request = request.clone();
         if let Some(object) = instrument_request.as_object_mut() {
@@ -539,36 +539,81 @@ async fn run_provider(
             state.clone(), headers.clone(), provider, instrument_request,
         ).await;
         let status = response.status();
-        let bytes = to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await
-            .map_err(|error| error.to_string())?;
-        let value: serde_json::Value = serde_json::from_slice(&bytes)
-            .map_err(|error| format!("provider returned invalid JSON ({status}): {error}"))?;
+        let bytes = match to_bytes(response.into_body(), MAX_RESPONSE_BYTES).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":format!("provider response read failed: {error}")}));
+                continue;
+            }
+        };
+        let value: serde_json::Value = match serde_json::from_slice(&bytes) {
+            Ok(value) => value,
+            Err(error) => {
+                results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":format!("provider returned invalid JSON ({status}): {error}")}));
+                continue;
+            }
+        };
         if !status.is_success() {
-            return Err(format!("{symbol}: {}", value.get("error")
-                .and_then(serde_json::Value::as_str).unwrap_or("provider replay failed")));
+            results.push(serde_json::json!({
+                "symbol":symbol,"status":"failed",
+                "reason":value.get("error").and_then(serde_json::Value::as_str).unwrap_or("provider replay failed")
+            }));
+            continue;
         }
-        validate_checkpoint_result(&value)
-            .map_err(|error| format!("{symbol}: {error}"))?;
-        let stored_result = if symbols.len() == 1 { value.clone() } else { compact_instrument_result(&value) };
-        results.push(serde_json::json!({"symbol":symbol,"result":stored_result}));
+        if let Err(error) = validate_checkpoint_result(&value) {
+            results.push(serde_json::json!({"symbol":symbol,"status":"failed","reason":error}));
+            continue;
+        }
+        if symbols.len() == 1 {
+            return Ok(value);
+        }
+        results.push(serde_json::json!({
+            "symbol":symbol,"status":"evaluated","result":compact_instrument_result(&value)
+        }));
     }
-    if results.len() == 1 {
-        return results.into_iter().next().and_then(|entry| entry.get("result").cloned())
-            .ok_or_else(|| "single-symbol backtest result disappeared".to_owned());
+    if symbols.len() == 1 {
+        let failure = results.into_iter().next().unwrap_or_else(|| serde_json::json!({
+            "symbol":symbols[0],"status":"failed","reason":"provider replay returned no result"
+        }));
+        return Ok(serde_json::json!({
+            "symbol":symbols[0],"run":{"run_id":format!("failed:{}",symbols[0]),
+                "from_ms":request.get("from_ms"),"to_ms":request.get("to_ms")},
+            "events_processed":0,"windows_processed":0,"valid_windows":0,
+            "instrument_count":1,"instrument_tested":1,"instrument_passed":0,"instrument_failed":1,
+            "instrument_results":[failure],"adaptive_learning_snapshots":[],
+            "execution":{"mode":"simulated_only","orders_submitted":false,"fills_total":0,
+                "trade_count":0,"net_pnl":0.0,"fees_paid":0.0,"slippage_paid":0.0,
+                "initial_capital":0.0,"final_equity":0.0,"net_return_pct":0.0,"max_drawdown_pct":0.0}
+        }));
     }
-    let first = results[0].get("result").cloned()
-        .ok_or_else(|| "first instrument result is invalid".to_owned())?;
-    let sum_u64 = |pointer: &str| results.iter().filter_map(|entry|
-        entry.pointer(&format!("/result/{pointer}")).and_then(serde_json::Value::as_u64)
+    let successful = results.iter().filter(|entry|
+        entry.get("status").and_then(serde_json::Value::as_str) == Some("evaluated")
+    ).collect::<Vec<_>>();
+    let first = successful.first().and_then(|entry| entry.get("result")).cloned();
+    let mut aggregate = first.unwrap_or_else(|| serde_json::json!({
+        "symbol":symbols[0],
+        "run":{"run_id":format!("multi:{}",symbols.join(",")),
+            "from_ms":request.get("from_ms"),"to_ms":request.get("to_ms")},
+        "events_processed":0,"windows_processed":0,"valid_windows":0,
+        "execution":{"mode":"simulated_only","orders_submitted":false,"fills_total":0,
+            "trade_count":0,"net_pnl":0.0,"fees_paid":0.0,"slippage_paid":0.0,
+            "initial_capital":0.0,"final_equity":0.0,"net_return_pct":0.0,"max_drawdown_pct":0.0}
+    }));
+    let successful_results = results.iter().filter_map(|entry| entry.get("result")).collect::<Vec<_>>();
+    let sum_u64 = |pointer: &str| successful_results.iter().filter_map(|result|
+        result.pointer(pointer).and_then(serde_json::Value::as_u64)
     ).sum::<u64>();
-    let sum_f64 = |pointer: &str| results.iter().filter_map(|entry|
-        entry.pointer(&format!("/result/{pointer}")).and_then(serde_json::Value::as_f64)
+    let sum_f64 = |pointer: &str| successful_results.iter().filter_map(|result|
+        result.pointer(pointer).and_then(serde_json::Value::as_f64)
     ).sum::<f64>();
-    let mut aggregate = first;
     aggregate["run"]["run_id"] = serde_json::json!(format!("multi:{}", symbols.join(",")));
-    aggregate["events_processed"] = serde_json::json!(sum_u64("events_processed"));
-    aggregate["windows_processed"] = serde_json::json!(sum_u64("windows_processed"));
-    aggregate["valid_windows"] = serde_json::json!(sum_u64("valid_windows"));
+    aggregate["events_processed"] = serde_json::json!(sum_u64("/events_processed"));
+    aggregate["windows_processed"] = serde_json::json!(sum_u64("/windows_processed"));
+    aggregate["valid_windows"] = serde_json::json!(sum_u64("/valid_windows"));
+    aggregate["instrument_count"] = serde_json::json!(symbols.len());
+    aggregate["instrument_tested"] = serde_json::json!(results.len());
+    aggregate["instrument_passed"] = serde_json::json!(successful.len());
+    aggregate["instrument_failed"] = serde_json::json!(results.len() - successful.len());
     aggregate["instrument_results"] = serde_json::Value::Array(results.clone());
     aggregate["adaptive_learning_snapshots"] = serde_json::Value::Array(results.iter().filter_map(|entry| {
         Some(serde_json::json!({
@@ -577,13 +622,13 @@ async fn run_provider(
         }))
     }).collect());
     for metric in ["fills_total", "trade_count"] {
-        aggregate["execution"][metric] = serde_json::json!(sum_u64(&format!("execution/{metric}")));
+        aggregate["execution"][metric] = serde_json::json!(sum_u64(&format!("/execution/{metric}")));
     }
     for metric in ["net_pnl", "fees_paid", "slippage_paid", "final_equity", "initial_capital"] {
-        aggregate["execution"][metric] = serde_json::json!(sum_f64(&format!("execution/{metric}")));
+        aggregate["execution"][metric] = serde_json::json!(sum_f64(&format!("/execution/{metric}")));
     }
-    let max_drawdown = results.iter().filter_map(|entry|
-        entry.pointer("/result/execution/max_drawdown_pct").and_then(serde_json::Value::as_f64)
+    let max_drawdown = successful_results.iter().filter_map(|result|
+        result.pointer("/execution/max_drawdown_pct").and_then(serde_json::Value::as_f64)
     ).fold(0.0_f64, f64::max);
     aggregate["execution"]["max_drawdown_pct"] = serde_json::json!(max_drawdown);
     aggregate["execution"]["orders_submitted"] = serde_json::Value::Bool(false);
@@ -593,7 +638,7 @@ async fn run_provider(
     aggregate["execution"]["net_return_pct"] = serde_json::json!(
         if initial > 0.0 { (final_equity / initial - 1.0) * 100.0 } else { 0.0 }
     );
-    aggregate["execution"]["net_pnl"] = serde_json::json!(sum_f64("execution/net_pnl"));
+    aggregate["execution"]["net_pnl"] = serde_json::json!(sum_f64("/execution/net_pnl"));
     Ok(aggregate)
 }
 
@@ -1182,20 +1227,6 @@ async fn run_session(
                             "snapshot": learning_snapshot.clone().unwrap_or(serde_json::Value::Null)
                         })]
                     });
-                let Some(snapshot) = learning_snapshot.as_ref() else {
-                    tracing::error!(session_id=%session_id, checkpoint, "provider result omitted its required adaptive learner snapshot");
-                    let _ = state.backtest_sessions.update_one(
-                        filter.clone(),
-                        doc! { "$set": {
-                            "status":"failed",
-                            "error":"provider result omitted its required adaptive learner snapshot",
-                            "active_owner_uid":mongodb::bson::Bson::Null,
-                            "worker_lease_expires_at_ms":0_i64,
-                            "updated_at_ms":completed_at
-                        } }, None
-                    ).await;
-                    return;
-                };
                 for entry in &instrument_snapshots {
                     let instrument = entry.get("symbol").and_then(serde_json::Value::as_str).unwrap_or_default();
                     let current_snapshot = entry.get("snapshot").filter(|value| value.is_object());
@@ -1227,9 +1258,11 @@ async fn run_session(
                             }
                         }
                     }
-                    let instrument_run_id = value.pointer(&format!("/instrument_results/{}/result/run/run_id",
-                        instrument_snapshots.iter().position(|candidate|
-                            candidate.get("symbol").and_then(serde_json::Value::as_str) == Some(instrument)).unwrap_or(0)))
+                    let instrument_run_id = value.get("instrument_results")
+                        .and_then(serde_json::Value::as_array)
+                        .and_then(|items| items.iter().find(|item|
+                            item.get("symbol").and_then(serde_json::Value::as_str) == Some(instrument)))
+                        .and_then(|item| item.pointer("/result/run/run_id"))
                         .and_then(serde_json::Value::as_str).unwrap_or(run_id);
                     let phase_collection = state.database.collection::<Document>("backtest_phase_weights");
                     if let Err(error) = persist_phase_weight_snapshot_once(
