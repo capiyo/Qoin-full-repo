@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-
 import { Text } from "../components/Typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "../theme";
-import { getQoinBrokerAccounts, getQoinBrokerPositions, type QoinBrokerPosition } from "@qoin/core";
+import { getQoinBrokerAccounts, getQoinBrokerPositions, getQoinBrokerAccountPurposeSelections, type QoinBrokerPosition } from "@qoin/core";
 
 type PositionRow = QoinBrokerPosition & { account_name: string };
 
@@ -23,8 +23,10 @@ export function PositionsScreen() {
     setError("");
     setRefreshing(true);
     try {
-      const accountResult = await getQoinBrokerAccounts();
-      const activeAccounts = accountResult.items.filter(account => account.status === "active");
+      const [accountResult, purposeResult] = await Promise.all([getQoinBrokerAccounts(), getQoinBrokerAccountPurposeSelections()]);
+      const reportingSelection = purposeResult.items.find(item => item.purpose === "portfolio_reporting");
+      const selectedKeys = new Set((reportingSelection?.accounts ?? []).map(account => account.broker_id + ":" + account.account_id));
+      const activeAccounts = accountResult.items.filter(account => account.status === "active" && selectedKeys.has(account.broker_id + ":" + account.account_id));
       const results = await Promise.all(activeAccounts.map(async account => {
         const result = await getQoinBrokerPositions(account.broker_id, account.account_id);
         return result.items.map(position => ({ ...position, account_name: account.account_name || account.account_id }));
@@ -67,7 +69,7 @@ export function PositionsScreen() {
               </View>
             </View>
           )}
-          ListEmptyComponent={<Text style={styles.muted}>{error ? "Positions could not be loaded." : "No broker-confirmed open positions were returned."}</Text>}
+          ListEmptyComponent={<Text style={styles.muted}>{error ? "Positions could not be loaded." : "No broker-confirmed open positions were returned for accounts assigned to portfolio reporting."}</Text>}
           contentContainerStyle={positions.length ? undefined : styles.empty}
           onRefresh={() => void load()}
           refreshing={refreshing}
