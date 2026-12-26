@@ -5,7 +5,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type Text
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinHistoricalBacktestProviders, getQoinBrokerAccounts, getQoinBrokerAccountPurposeSelections, getQoinBacktestSessions, getQoinBacktestSession, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestRunSummary, getQoinBacktestEquity, getQoinBacktestTrades, getQoinBacktestDecisions, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinBacktestSession, type QoinHistoricalBacktestProvider, type QoinWalkForwardStatus, type QoinFeeSweepStatus, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
+import { subscribeQoinAuth, signOutQoinUser, getQoinBrokerSelections, saveQoinBrokerSelections, getQoinBrokerReadiness, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, getQoinAlgorithmDecision, getInstrumentVector, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getQoinCalendar, getQoinInstruments, getQoinStocksInstruments, getQoinNews, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinHistoricalBacktestProviders, getQoinBrokerAccounts, getQoinBrokerAccountPurposeSelections, getQoinBacktestSessions, getQoinBacktestSession, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestRunSummary, getQoinBacktestEquity, getQoinBacktestTrades, getQoinBacktestDecisions, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, getQoinInvestmentPlan, saveQoinInvestmentPlan, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, getQoinMarketDataCoverage, getQoinMarketProviderHealth, type QoinMarketDataCoverage, type QoinMarketProviderHealth, type QoinScannerSnapshot, startQoinScanner, stopQoinScanner, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinStatePacedBacktestResult, type QoinBacktestSession, type QoinHistoricalBacktestProvider, type QoinWalkForwardStatus, type QoinFeeSweepStatus, type QoinVectorDecision, type QoinMarketState, type QoinNewsItem, type QoinInstrument, type QoinStreamUpdate, type QoinMacroEvent, type QoinNotificationPreferences, type QoinUser } from "@qoin/core";
 
 type Market = QoinInstrument["asset_class"];
 type Instrument = {
@@ -708,6 +708,8 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const [scannerBusy, setScannerBusy] = useState(false);
   const [scannerDetailsOpen, setScannerDetailsOpen] = useState(false);
+  const [scannerInstrumentTelemetry, setScannerInstrumentTelemetry] = useState<Array<{symbol:string;venue:string;coverage?:QoinMarketDataCoverage;health?:QoinMarketProviderHealth;error?:string}>>([]);
+  const [scannerTelemetryLoading, setScannerTelemetryLoading] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [qoinUser, setQoinUser] = useState<QoinUser | null>(null);
@@ -811,6 +813,27 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
   const previousActionRef = useRef<Record<string, string>>({});
   const notifiedEventIdsRef = useRef<Set<string>>(new Set());
   const unreadNotifications = notifications.filter((item) => !item.read).length;
+  useEffect(() => {
+    if (!scannerDetailsOpen || !qoinUser) return;
+    let active = true;
+    const targets = validatedOpportunities.slice(0, 8).map(item => ({ symbol: item.native_symbol, venue: item.venue_id }));
+    if (!targets.length) { setScannerInstrumentTelemetry([]); return; }
+    setScannerTelemetryLoading(true);
+    Promise.all(targets.map(async target => {
+      const [coverage, health] = await Promise.allSettled([
+        getQoinMarketDataCoverage(target.symbol, target.venue),
+        getQoinMarketProviderHealth(target.symbol, target.venue),
+      ]);
+      return {
+        ...target,
+        coverage: coverage.status === "fulfilled" ? coverage.value : undefined,
+        health: health.status === "fulfilled" ? health.value : undefined,
+        error: coverage.status === "rejected" && health.status === "rejected" ? "Coverage and provider health endpoints are unavailable." : undefined,
+      };
+    })).then(rows => { if (active) setScannerInstrumentTelemetry(rows); })
+      .finally(() => { if (active) setScannerTelemetryLoading(false); });
+    return () => { active = false; };
+  }, [scannerDetailsOpen, qoinUser?.uid, validatedOpportunities]);
   const activeLiveCount = scannerSnapshot?.active_opportunities ?? 0;
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
   const scannerStale = scannerSnapshot?.status === "stale";
@@ -1279,7 +1302,28 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
               <Pressable accessibilityRole="button" accessibilityLabel="Close scanner details" onPress={() => setScannerDetailsOpen(false)} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable>
             </View>
             <ScrollView style={styles.brokerModalScroll} contentContainerStyle={{ paddingBottom: 18 }}>
-              {scannerSnapshot ? <Text selectable style={styles.traceJson}>{JSON.stringify(scannerSnapshot, null, 2)}</Text> : <Text style={styles.noteCopy}>Scanner telemetry has not been returned by the backend.</Text>}
+              {scannerSnapshot ? <View style={styles.backtestMetrics}>
+                {([
+                  ["Service", scannerSnapshot.status],
+                  ["Desired state", scannerSnapshot.desired_state],
+                  ["Active opportunities", String(scannerSnapshot.active_opportunities)],
+                  ["Observed instruments", String(scannerSnapshot.instruments_observed ?? "—")],
+                  ["Fresh market checks", String(scannerSnapshot.fresh_market_checks ?? "—")],
+                  ["Discovered accounts", String(scannerSnapshot.broker_accounts_discovered ?? "—")],
+                  ["Pending validation", String(scannerSnapshot.pending_validation_checks ?? "—")],
+                  ["Worker", scannerSnapshot.scanner_worker ?? "—"],
+                  ["Lease", scannerSnapshot.lease_expired ? "Expired" : scannerSnapshot.lease_owner ?? "Not reported"],
+                  ["Heartbeat", scannerSnapshot.heartbeat_at_ms ? new Date(scannerSnapshot.heartbeat_at_ms).toLocaleTimeString() : "—"],
+                ] as Array<[string,string]>).map(([label,value]) => <View key={label} style={styles.backtestMetric}><Text style={styles.engineLabel}>{label}</Text><Text style={styles.engineValue}>{value}</Text></View>)}
+              </View> : <Text style={styles.noteCopy}>Scanner telemetry has not been returned by the backend.</Text>}
+              <Text style={styles.engineLabel}>Validated instrument coverage & provider health</Text>
+              {scannerTelemetryLoading ? <Text style={styles.noteCopy}>Loading coverage and freshness diagnostics…</Text> : scannerInstrumentTelemetry.length ? scannerInstrumentTelemetry.map(item => <View key={item.venue+":"+item.symbol} style={styles.backtestFill}>
+                <Text style={styles.engineValue}>{item.symbol} · {item.venue}</Text>
+                <Text style={styles.newsMeta}>Coverage: {item.coverage?.status ?? "unavailable"} · historical {item.coverage?.historical_event_count ?? "—"} · live {item.coverage?.live_event_count ?? "—"}</Text>
+                <Text style={styles.newsMeta}>Provider: {item.health?.provider_configuration_status ?? "unavailable"} · freshness {item.health?.freshness_status ?? "unavailable"} · worker {item.health?.worker_lease_status ?? "—"}</Text>
+                <Text style={styles.noteCopy}>{item.health?.coverage_note ?? item.error ?? "No provider health note was returned."}</Text>
+              </View>) : <Text style={styles.noteCopy}>No validated scanner opportunities are currently available for coverage diagnostics.</Text>}
+              <Text selectable style={styles.traceJson}>{scannerSnapshot ? JSON.stringify(scannerSnapshot, null, 2) : ""}</Text>
               <Text style={styles.noteCopy}>Scanner controls only start or stop the scanner service. They do not submit or manage orders.</Text>
             </ScrollView>
           </Pressable>
