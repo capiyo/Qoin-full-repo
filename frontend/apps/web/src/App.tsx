@@ -11,7 +11,7 @@ import PaymentsPage from "./components/PaymentsPage";
 import TradingChart from "./components/TradingChart";
 import BinanceSpotCredentialConnect from "./components/BinanceSpotCredentialConnect";
 import BrokerCredentialConnect from "./components/BrokerCredentialConnect";
-import { Fragment, useEffect, useMemo, useRef, useState,  } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { clearQoinPrivateCache } from "@qoin/cache";
@@ -2193,7 +2193,7 @@ export default function App() {
     setLiveHoldProgress(0);
   };
 
-  const handleLivePointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+  const handleLivePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
     setHeaderControlMessage("");
     liveHoldTriggeredRef.current = false;
