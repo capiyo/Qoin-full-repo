@@ -197,7 +197,7 @@ pub(crate) async fn list(State(state):State<AppState>,headers:HeaderMap)->impl I
  let owner=match handlers::authenticated_owner_uid(&state,&headers).await{Ok(value)=>value,Err(status)=>return(status,Json(serde_json::json!({"error":"sign-in required"}))).into_response()};
  let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
  let options=FindOptions::builder().sort(doc!{"created_at_ms":-1}).limit(30).build();
- let mut cursor=match jobs.find(doc!{"owner_uid":&owner},options).await{Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"job history unavailable"}))).into_response()};
+ let mut cursor=match jobs.find(doc!{"owner_uid":&owner},Some(options)).await{Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"job history unavailable"}))).into_response()};
  let mut items=Vec::new();while let Some(mut value)=match cursor.try_next().await{Ok(value)=>value,Err(_)=>return(StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"job history read failed"}))).into_response()}{value.remove("_id");items.push(mongodb::bson::from_document::<serde_json::Value>(value).unwrap_or_default());}
  (StatusCode::OK,Json(serde_json::json!({"items":items,"count":items.len()}))).into_response()
 }
