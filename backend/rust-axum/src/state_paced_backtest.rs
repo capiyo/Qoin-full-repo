@@ -1153,6 +1153,34 @@ fn market_profile_decision(
         .and_then(|decision| serde_json::to_value(decision).ok())
 }
 
+/// Same thresholds as Scanner, applied to this instrument's already-observed
+/// replay history. Callers must pass only learner state from earlier windows.
+fn select_backtest_learning_window_minutes(observations: u64, data_quality: f64) -> i64 {
+    if observations >= 120 && data_quality.is_finite() && data_quality >= 0.95 {
+        15
+    } else if observations >= 60 && data_quality.is_finite() && data_quality >= 0.90 {
+        30
+    } else {
+        60
+    }
+}
+
+fn prior_replay_data_quality(relationships: &crate::adaptive_mechanics::AdaptiveRelationshipState) -> f64 {
+    let n = relationships.variable_keys.len();
+    if n == 0 || relationships.observations == 0 {
+        return 0.0;
+    }
+    let observed = (0..n)
+        .filter(|index| relationships.pair_counts[*index * n + *index] >= relationships.observations)
+        .count();
+    observed as f64 / n as f64
+}
+
+fn replay_learning_window_complete(started_at_ms: i64, event_ts_ms: i64, minutes: i64) -> bool {
+    (1..=720).contains(&minutes)
+        && event_ts_ms >= started_at_ms.saturating_add(minutes.saturating_mul(60_000))
+}
+
 // This boundary deliberately receives each causal input separately; bundling them
 // would obscure the event/availability-time distinction used for replay parity.
 #[allow(clippy::too_many_arguments)]
@@ -1224,6 +1252,15 @@ fn decision_from_boundary(
             if relationships.first_window_start_ms.is_none() {
                 relationships.first_window_start_ms = Some(started_at_ms);
             }
+            // Select from prior completed windows only. The current event/window
+            // is not observed until after this decision has been evaluated.
+            let prior_observations = relationships.observations;
+            let prior_quality = prior_replay_data_quality(relationships);
+            let learning_window_minutes =
+                select_backtest_learning_window_minutes(prior_observations, prior_quality);
+            let learning_window_complete = replay_learning_window_complete(
+                started_at_ms, event.ts_ms, learning_window_minutes,
+            );
             let decision =
                 evaluate_adaptive_snapshot(schema, relationships, &snapshot, adaptive_config)
                     .map_err(|error| {
@@ -1352,8 +1389,17 @@ fn decision_from_boundary(
                 .map_err(|error| format!("adaptive decision serialization failed: {error}"))?;
             decision_value["edge_lifecycle"] = serde_json::to_value(&next_edge)
                 .map_err(|error| format!("edge lifecycle serialization failed: {error}"))?;
-            decision_value["edge_execution_eligible"] = serde_json::Value::Bool(edge_eligible);
-            if !edge_eligible {
+            decision_value["edge_execution_eligible"] = serde_json::Value::Bool(edge_eligible && learning_window_complete);
+            decision_value["learning_window_minutes"] = serde_json::json!(learning_window_minutes);
+            decision_value["learning_window_observations"] = serde_json::json!(prior_observations);
+            decision_value["learning_window_data_quality"] = serde_json::json!(prior_quality);
+            decision_value["warmup_complete"] = serde_json::Value::Bool(learning_window_complete);
+            if !learning_window_complete {
+                decision_value["action"] = serde_json::Value::String("neutral".into());
+                decision_value["reason"] = serde_json::Value::String(
+                    "learning-only warm-up interval has not completed".into(),
+                );
+            } else if !edge_eligible {
                 decision_value["action"] = serde_json::Value::String("neutral".into());
                 decision_value["reason"] = serde_json::Value::String(
                     "edge lifecycle has not independently established decision eligibility".into(),
@@ -3130,6 +3176,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn backtest_learning_window_selector_uses_only_prior_history_counts_and_quality() {
+        assert_eq!(select_backtest_learning_window_minutes(119, 1.0), 60);
+        assert_eq!(select_backtest_learning_window_minutes(120, 0.95), 15);
+        assert_eq!(select_backtest_learning_window_minutes(60, 0.90), 30);
+        assert_eq!(select_backtest_learning_window_minutes(60, 0.89), 60);
+        assert_eq!(select_backtest_learning_window_minutes(500, f64::NAN), 60);
+    }
+
+    #[test]
+    fn replay_warmup_gate_uses_selected_duration_and_event_time() {
+        const START: i64 = 1_700_000_000_000;
+        assert!(!replay_learning_window_complete(START, START + 14 * 60_000, 15));
+        assert!(replay_learning_window_complete(START, START + 15 * 60_000, 15));
+        assert!(!replay_learning_window_complete(START, START + 29 * 60_000, 30));
+        assert!(replay_learning_window_complete(START, START + 30 * 60_000, 30));
+        assert!(!replay_learning_window_complete(START, START + 59 * 60_000, 60));
+        assert!(replay_learning_window_complete(START, START + 60 * 60_000, 60));
+        assert!(!replay_learning_window_complete(START, START + 60 * 60_000, 0));
     }
 
     #[tokio::test]
