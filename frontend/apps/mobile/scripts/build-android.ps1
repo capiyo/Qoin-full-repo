@@ -160,13 +160,19 @@ try {
     Write-Host "--- Install locked workspace dependencies (D: caches) ---" -ForegroundColor Cyan
     Push-Location $RepoRoot
     try {
-        & pnpm install --frozen-lockfile --store-dir $PnpmStore
+        & pnpm install --frozen-lockfile --prod=false --store-dir $PnpmStore
         if ($LASTEXITCODE -ne 0) { Stop-Build "pnpm install failed (exit $LASTEXITCODE)." }
     }
     finally { Pop-Location }
 
     Push-Location $MobileDir
     try {
+        $BabelPresetPath = (& node --print "require.resolve('babel-preset-expo')" 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $BabelPresetPath -or -not (Test-Path $BabelPresetPath)) {
+            Stop-Build "babel-preset-expo is not resolvable from the mobile app after pnpm install."
+        }
+        Write-Host "Verified Babel preset: $BabelPresetPath" -ForegroundColor DarkGray
+
         Write-Host "--- Synchronize canonical Qoin icon assets ---" -ForegroundColor Cyan
         & pnpm qoin:assets
         if ($LASTEXITCODE -ne 0) { Stop-Build "Qoin icon synchronization failed (exit $LASTEXITCODE)." }
