@@ -163,7 +163,7 @@ try {
         if ($LASTEXITCODE -ne 0 -or -not $PluginPackageJson -or -not (Test-Path $PluginPackageJson)) {
             Stop-Build "Cannot resolve installed @react-native/gradle-plugin/package.json from $MobileDir. pnpm dependencies are incomplete."
         }
-        $PluginBuildDirectory = (Resolve-Path (Split-Path $PluginPackageJson -Parent)).Path.Replace('', '/')
+        $PluginBuildDirectory = (Resolve-Path (Split-Path $PluginPackageJson -Parent)).Path.Replace('\', '/')
         $CorrectInclude = "  includeBuild('$PluginBuildDirectory')"
         $SettingsText = [System.IO.File]::ReadAllText($SettingsFile)
         $SettingsLines = $SettingsText -split "`r?`n"
