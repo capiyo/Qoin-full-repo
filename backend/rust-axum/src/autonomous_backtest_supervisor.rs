@@ -133,7 +133,9 @@ async fn run_worker(state: AppState, owner: String, job: String, duration: i64) 
         let status=if success {"completed"} else {"failed"};
         let _=children.update_one(doc!{"_id":child.get_object_id("_id").ok(),"lease_owner":&worker,"status":"running"},
             doc!{"$set":{"status":status,"finished_at_ms":chrono::Utc::now().timestamp_millis(),"http_status":response.status().as_u16() as i64,"lease_expires_at_ms":0_i64}},None).await;
-        let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner},doc!{"$inc":{if success {"completed"} else {"failed"}:1_i64},"$set":{"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+        let counter = if success { "completed" } else { "failed" };
+        let mut increments = Document::new(); increments.insert(counter, 1_i64);
+        let _=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner},doc!{"$inc":increments,"$set":{"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     let now=chrono::Utc::now().timestamp_millis();
