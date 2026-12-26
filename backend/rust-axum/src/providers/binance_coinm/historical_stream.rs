@@ -3,7 +3,8 @@
 use async_trait::async_trait;
 use axum::{extract::State, http::{HeaderMap, StatusCode}, response::IntoResponse, Json};
 use serde_json::Value;
-use std::{collections::VecDeque, time::Duration};
+use std::{collections::VecDeque, sync::OnceLock, time::{Duration, Instant}};
+use tokio::sync::Mutex;
 
 use super::config::*;
 use crate::{models::{AppState, MarketEvent}, state_paced::{BacktestDataMode, DEFAULT_MODEL_VERSION},
