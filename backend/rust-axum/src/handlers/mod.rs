@@ -9778,8 +9778,8 @@ pub(crate) async fn start_scanner(
     if selected_pairs.is_empty() || selected_pairs.len() > 50 {
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Market Data requires between 1 and 50 explicitly selected broker accounts."})));
     }
-    let mut selected_brokers: Vec<String> = Vec::new();
-    let mut selected_account_ids: Vec<String> = Vec::new();
+    let mut selected_market_data_brokers: Vec<String> = Vec::new();
+    let mut selected_market_data_account_ids: Vec<String> = Vec::new();
     for pair in selected_pairs {
         let Some(pair) = pair.as_document() else {
             return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Saved market-data account selection is malformed; save it again."})));
@@ -9825,10 +9825,10 @@ pub(crate) async fn start_scanner(
                 "account_id":account_id
             })));
         }
-        if !selected_brokers.iter().any(|value| value == &broker_id) {
-            selected_brokers.push(broker_id.clone());
+        if !selected_market_data_brokers.iter().any(|value| value == &broker_id) {
+            selected_market_data_brokers.push(broker_id.clone());
         }
-        selected_account_ids.push(format!("{broker_id}:{account_id}"));
+        selected_market_data_account_ids.push(format!("{broker_id}:{account_id}"));
     }
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
@@ -9844,7 +9844,10 @@ pub(crate) async fn start_scanner(
         "live_scanner_enabled":true,
         "live_trading_enabled":false,
         "live_session_state":"inactive",
-        "selected_broker_ids":selected_brokers,
+        "selected_broker_ids":mongodb::bson::Bson::Array(Vec::new()),
+        "selected_account_ids":mongodb::bson::Bson::Array(Vec::new()),
+        "selected_market_data_broker_ids":selected_market_data_brokers,
+        "selected_market_data_account_ids":selected_market_data_account_ids,
         "selected_instruments":&selected_instruments,
         "phase_durations_minutes":&phase_durations,
         "phase_count":phase_durations.len() as i64,
@@ -9854,9 +9857,6 @@ pub(crate) async fn start_scanner(
         "execution_mode":"disabled",
         "scanner_version":"multi-asset-v1"
     };
-    if !selected_account_ids.is_empty() {
-        scanner_set_fields.insert("selected_account_ids", selected_account_ids);
-    }
     let update = doc!{"$set": scanner_set_fields, "$setOnInsert":{
         "created_at_ms":now_ms,
         "lease_owner":mongodb::bson::Bson::Null,
