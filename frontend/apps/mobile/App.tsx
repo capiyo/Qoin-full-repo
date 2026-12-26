@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import "./src/firebase";
 import { StatusBar } from "expo-status-bar";
-import { NavigationContainer } from "@react-navigation/native";
+import { NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 import { clearQoinPrivateCache } from "@qoin/cache";
 import { QoinQueryProvider } from "../../packages/cache/src/QueryProvider";
@@ -15,14 +15,15 @@ import { setQoinAuthStorage, subscribeQoinAuth } from "@qoin/core";
 
 setQoinAuthStorage(AsyncStorage);
 
-
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { ArchiveExploreScreen } from "./src/screens/ArchiveExploreScreen";
 import { WalletScreen } from "./src/screens/WalletScreen";
+import { SettingsScreen } from "./src/screens/SettingsScreen";
+import { PositionsScreen } from "./src/screens/PositionsScreen";
 
-
-export type RootStackParamList = { Login: undefined; Dashboard: undefined; Wallet: undefined };
+export type RootStackParamList = { Login: undefined; Dashboard: undefined; Wallet: undefined; Settings: undefined; Positions: undefined };
 const Stack = createNativeStackNavigator<RootStackParamList>();
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 type MainTab = "Archive" | "Forex" | "Stocks" | "Derivatives";
 type MainTabsProps = NativeStackScreenProps<RootStackParamList, "Dashboard">;
@@ -40,23 +41,13 @@ function TabBar({ current, onChange, visible, bottomInset }: { current: MainTab;
         return (
           <Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab} accessibilityState={{ selected: active }} onPress={() => onChange(tab)} style={[styles.tabItem, active && styles.tabItemActive]}>
             {tab === "Archive" ? (
-              <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
-              </Svg>
+              <Svg width={19} height={19} viewBox="0 0 24 24"><Path d="M4 7.5h16v12H4zM3 4.5h18v3H3zM9 11.5h6" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /></Svg>
             ) : tab === "Forex" ? (
-              <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Circle cx={12} cy={12} r={8.5} fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.7} />
-                <Path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.5} />
-              </Svg>
+              <Svg width={19} height={19} viewBox="0 0 24 24"><Circle cx={12} cy={12} r={8.5} fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.7} /><Path d="M4 12h16M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5S9.8 5.8 12 3.5Z" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.5} /></Svg>
             ) : tab === "Stocks" ? (
-              <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
-              </Svg>
+              <Svg width={19} height={19} viewBox="0 0 24 24"><Path d="M4 19.5V13M10 19.5V8M16 19.5V4.5M22 19.5H2" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /></Svg>
             ) : (
-              <Svg width={19} height={19} viewBox="0 0 24 24">
-                <Path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
-                <Path d="M4 21h16" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.5} strokeLinecap="round" />
-              </Svg>
+              <Svg width={19} height={19} viewBox="0 0 24 24"><Path d="M4 18.5 9 13l3 2.5 7-8M14 7.5h5v5" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /><Path d="M4 21h16" fill="none" stroke={active ? "#F0B90B" : "#848E9C"} strokeWidth={1.5} strokeLinecap="round" /></Svg>
             )}
           </Pressable>
         );
@@ -72,7 +63,13 @@ function MainTabs({ navigation }: MainTabsProps) {
   return (
     <View style={styles.main}>
       <View style={styles.screen}>
-        <ArchiveExploreScreen mode={tab} onAuthRequested={() => navigation.navigate("Login")} onWalletRequested={() => navigation.navigate("Wallet")} onHeaderVisibilityChange={setChromeVisible} onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
+        <ArchiveExploreScreen mode={tab}
+          onAuthRequested={() => navigation.navigate("Login")}
+          onWalletRequested={() => navigation.navigate("Wallet")}
+          onSettingsRequested={() => navigation.navigate("Settings")}
+          onPositionsRequested={() => navigation.navigate("Positions")}
+          onHeaderVisibilityChange={setChromeVisible}
+          onNavigateTab={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} />
       </View>
       <TabBar bottomInset={insets.bottom} current={tab} onChange={(nextTab) => { setChromeVisible(true); setTab(nextTab); }} visible={chromeVisible} />
     </View>
@@ -96,6 +93,12 @@ export default function App() {
       }
       if (requestGeneration !== generation) return;
       setAuthReady(true);
+      // Complete the native sign-in/sign-out navigation lifecycle. A successful
+      // email-code or Google authentication returns the user to the public app;
+      // sign-out also clears any protected route left on the stack.
+      if (accountChanged && navigationRef.isReady()) {
+        navigationRef.resetRoot({ index: 0, routes: [{ name: "Dashboard" }] });
+      }
     });
   }, []);
 
@@ -104,13 +107,15 @@ export default function App() {
   return (
     <QoinQueryProvider persister={nativeQoinPersister} synchronousHydration>
       <SafeAreaProvider>
-        <NavigationContainer>
+        <NavigationContainer ref={navigationRef}>
           <StatusBar style="light" backgroundColor="#0B0E11" />
           {authReady ? (
             <Stack.Navigator initialRouteName="Dashboard" screenOptions={{ headerShown: false }}>
               <Stack.Screen name="Dashboard" component={MainTabs} />
-              <Stack.Screen name="Login" component={LoginScreen} options={{ animation: "slide_from_right" }} />
+              <Stack.Screen name="Login" component={LoginScreen} options={{ animation: "slide_from_bottom", presentation: "modal" }} />
               <Stack.Screen name="Wallet" component={WalletRoute} options={{ headerShown: false, animation: "slide_from_right" }} />
+              <Stack.Screen name="Settings" component={SettingsScreen} options={{ headerShown: false, animation: "slide_from_right" }} />
+              <Stack.Screen name="Positions" component={PositionsScreen} options={{ headerShown: false, animation: "slide_from_right" }} />
             </Stack.Navigator>
           ) : null}
         </NavigationContainer>
