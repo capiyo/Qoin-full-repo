@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const read = path => readFileSync(resolve(root, path), "utf8");
+
+test("scanner controls use scanner endpoints and never start a trading session", () => {
+  const source = read("src/screens/ArchiveExploreScreen.tsx");
+  assert.match(source, /await startQoinScanner\(\)/);
+  assert.match(source, /await stopQoinScanner\(\)/);
+  assert.doesNotMatch(source, /startQoinTradingSession|commandQoinTradingSession/);
+});
+
+test("wallet parity build cannot initiate deposits or withdrawals", () => {
+  const source = read("src/screens/WalletScreen.tsx");
+  assert.doesNotMatch(source, /depositQoinWallet|withdrawQoinWallet|createQoinPaymentIdempotencyKey/);
+  assert.match(source, /Payment actions are disabled in this mock\/demo parity build/);
+});
+
+test("positions are loaded from broker-confirmed account inventory, not synthetic fixtures", () => {
+  const source = read("src/screens/PositionsScreen.tsx");
+  assert.match(source, /getQoinBrokerAccounts/);
+  assert.match(source, /getQoinBrokerPositions/);
+  assert.doesNotMatch(read("src/useMarketFeed.ts"), /mockPositions/);
+});
+
+test("archive does not fabricate demo instruments, profile activity or social counters", () => {
+  const source = read("src/screens/ArchiveExploreScreen.tsx");
+  assert.doesNotMatch(source, /MOBILE_DEMO_ARCHIVE|DEMO_PROFILE|DEMO_MECHANICS_CHATS|qoin:explore-social:v1|toggleCardLike|submitCardComment/);
+  assert.match(source, /Discussion is unavailable/);
+});
+
+test("backtests use provider-backed simulated sessions, not the retired generic replay endpoint", () => {
+  const source = read("src/screens/ArchiveExploreScreen.tsx");
+  assert.match(source, /startQoinBacktestSession/);
+  assert.match(source, /cancelQoinBacktestSession/);
+  assert.match(source, /getQoinBacktestSession/);
+  assert.doesNotMatch(source, /runQoinStatePacedBacktest/);
+});
+
+test("Android package identity matches the Firebase application identity", () => {
+  const config = JSON.parse(readFileSync(resolve(root, "app.json"), "utf8"));
+  assert.equal(config.expo.android.package, "com.tech.funzy");
+});
