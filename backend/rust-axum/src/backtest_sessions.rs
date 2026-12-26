@@ -618,11 +618,23 @@ async fn run_provider(
         let symbol_checkpoint_id = symbol_checkpoint_id(owner_uid, session_id, checkpoint_index, symbol);
         if let Some(stored) = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None)
             .await.map_err(|error| format!("symbol checkpoint lookup failed: {error}"))? {
+            if stored.get_str("owner_uid").ok() != Some(owner_uid)
+                || stored.get_str("session_id").ok() != Some(session_id)
+                || stored.get_i64("checkpoint_index").ok() != Some(checkpoint_index)
+                || stored.get_str("symbol").ok() != Some(symbol.as_str())
+                || stored.get_str("provider").ok() != Some(provider) {
+                return Err(format!("stored symbol checkpoint identity mismatch for {symbol}"));
+            }
             if stored.get_str("status").ok() == Some("evaluated") {
                 let result_bson = stored.get("result").cloned()
                     .ok_or_else(|| format!("stored symbol checkpoint {symbol} omitted its result"))?;
                 let stored_result: serde_json::Value = mongodb::bson::from_bson(result_bson)
                     .map_err(|error| format!("stored symbol checkpoint {symbol} is invalid: {error}"))?;
+                validate_checkpoint_result(&stored_result)
+                    .map_err(|error| format!("stored symbol checkpoint {symbol} failed validation: {error}"))?;
+                if stored_result.get("symbol").and_then(serde_json::Value::as_str) != Some(symbol.as_str()) {
+                    return Err(format!("stored symbol checkpoint returned a different instrument for {symbol}"));
+                }
                 if symbols.len() == 1 {
                     persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
                         instrument_index,symbol,symbols.len()).await?;
@@ -747,7 +759,8 @@ async fn run_provider(
             || verified.get_i64("checkpoint_index").ok() != Some(checkpoint_index)
             || verified.get_str("symbol").ok() != Some(symbol.as_str())
             || verified.get_str("provider").ok() != Some(provider)
-            || verified.get_str("provider_run_id").ok() != Some(compact.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default()) {
+            || verified.get_str("provider_run_id").ok() != Some(compact.pointer("/run/run_id").and_then(serde_json::Value::as_str).unwrap_or_default())
+            || verified.get_str("lease_token").ok() != Some(lease_token) {
             return Err(format!("symbol checkpoint {symbol} conflicts with a prior run"));
         }
         persist_symbol_cursor(&state,session_id,owner_uid,lease_token,checkpoint_index,
