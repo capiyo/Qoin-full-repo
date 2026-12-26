@@ -1378,6 +1378,10 @@ export default function App() {
   const liveHoldStartedAtRef = useRef(0);
   const liveHoldTriggeredRef = useRef(false);
   const liveHoldWasStopRef = useRef(false);
+  useEffect(() => () => {
+    if (liveHoldTimerRef.current !== null) window.clearTimeout(liveHoldTimerRef.current);
+    if (liveHoldProgressTimerRef.current !== null) window.clearInterval(liveHoldProgressTimerRef.current);
+  }, []);
   const [validatedOpportunities, setValidatedOpportunities] = useState<QoinValidatedOpportunity[]>([]);
   const marketScanning = scannerSnapshot?.desired_state === "running" && scannerSnapshot?.status === "scanning";
   const [marketState, setMarketState] = useState<QoinMarketState | null>(null);
