@@ -378,9 +378,17 @@ impl BrokerAdapter for BinanceSpotBrokerAdapter {
         self.authorize_account(owner_uid, account_id).await.map(|_| ())
     }
 
+    async fn authorize_market_data_account(
+        &self, owner_uid: &str, account_id: &str,
+        _environment: &BrokerEnvironment, _database: &mongodb::Database,
+    ) -> Result<(), ContractError> {
+        // Credential ownership is verified, but historical discovery must not
+        // require trading permission on a read-only linked account.
+        self.authorize_account(owner_uid, account_id).await.map(|_| ())
+    }
+
     async fn discover_instruments(&self, owner_uid: &str, account_id: &str) -> Result<Vec<String>, ContractError> {
         let account_currency = self.authorize_account(owner_uid, account_id).await?;
-        self.verify_trading_account(owner_uid, account_id).await?;
         let payload = self.get_json("/api/v3/exchangeInfo", &[]).await?;
         Self::eligible_symbols(&payload, &account_currency)
     }
