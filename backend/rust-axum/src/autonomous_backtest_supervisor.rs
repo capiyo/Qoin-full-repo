@@ -349,8 +349,12 @@ pub(crate) fn spawn_recovery_worker(state: AppState) {
                 let owner=parent.get_str("owner_uid").unwrap_or("").to_owned();
                 if job.is_empty()||owner.is_empty(){continue;}
                 let state=state.clone();
-                if parent.get_str("status").unwrap_or("")=="cancelling"&&parent.get_i64("discovery_lease_expires_at_ms").unwrap_or(0)>chrono::Utc::now().timestamp_millis()&&!parent.get_str("discovery_lease_owner").unwrap_or("").is_empty(){continue;}
-                if parent.get_str("status").unwrap_or("")=="discovering" {
+                let now=chrono::Utc::now().timestamp_millis();
+                let status=parent.get_str("status").unwrap_or("");
+                let discovery_owned=parent.get_i64("discovery_lease_expires_at_ms").unwrap_or(0)>now&&!parent.get_str("discovery_lease_owner").unwrap_or("").is_empty();
+                let execution_owned=parent.get_i64("lease_expires_at_ms").unwrap_or(0)>now&&!parent.get_str("lease_owner").unwrap_or("").is_empty();
+                if discovery_owned||execution_owned{continue;}
+                if status=="discovering" {
                     let input=StartAutonomousBacktest{
                         from_ms:parent.get_i64("from_ms").unwrap_or(0),
                         to_ms:parent.get_i64("to_ms").unwrap_or(0),
