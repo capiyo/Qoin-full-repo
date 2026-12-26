@@ -25,3 +25,5 @@ The owner-scoped scanner opportunity promotion now writes a deterministic owner-
 ## Independent account purposes
 
 Scanner discovery reads the owner's explicit `market_data` purpose selection. It does not require a live account or dealing permission. MongoDB controls persist `selected_market_data_broker_ids` and `selected_market_data_account_ids` separately from `selected_broker_ids` and `selected_account_ids`, which are populated only by Live session activation. This prevents Live account selection from silently changing market-data coverage and allows read-only accounts to support discovery.
+
+Scanner Start now also preserves an optional, separately verified `live_trading` account selection for owner-specific cost/risk validation and Archive promotion. Those accounts do not authorize orders: Live flags remain disabled until the explicit Live session endpoint is called. If no eligible Live account is selected, discovery continues using `market_data` accounts while owner-specific opportunity approval remains pending.
