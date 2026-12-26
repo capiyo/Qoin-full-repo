@@ -105,6 +105,7 @@ use qoin_vector_engine::{aggregate_horizon, decide as decide_signal, evaluate_mu
 mod models;
 mod handlers;
 mod live_execution;
+mod live_execution_worker;
 mod routes;
 mod scanner_worker;
 mod scanner_hierarchy;
