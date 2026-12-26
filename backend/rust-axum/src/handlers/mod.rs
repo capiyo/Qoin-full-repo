@@ -9593,6 +9593,17 @@ pub(crate) async fn get_scanner_state(
                     object.insert("status".into(), serde_json::Value::String("stale".into()));
                     object.insert("scanner_worker".into(), serde_json::Value::String("lease_expired".into()));
                     object.insert("active_opportunities".into(), serde_json::Value::from(0));
+                    object.insert("active_watchlist_instruments".into(), serde_json::Value::from(0));
+                    if let Some(entries)=object.get_mut("watchlist").and_then(serde_json::Value::as_array_mut) {
+                        for entry in entries {
+                            if entry.get("status").and_then(serde_json::Value::as_str)==Some("active") {
+                                if let Some(item)=entry.as_object_mut() {
+                                    item.insert("status".into(),serde_json::Value::String("stale".into()));
+                                    item.insert("new_entries_allowed".into(),serde_json::Value::Bool(false));
+                                }
+                            }
+                        }
+                    }
                     object.insert("lease_expired".into(), serde_json::Value::Bool(true));
                     object.insert("message".into(), serde_json::Value::String(
                         "Scanner heartbeat expired. No active opportunities are being reported until a worker reacquires its lease.".into()
