@@ -1243,7 +1243,7 @@ export default function App() {
   const [mobileBrokerListOpen, setMobileBrokerListOpen] = useState(false);
   const [researchExperiments] = useState<QoinResearchExperiment[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [instrumentSearch, setInstrumentSearch] = useState("");
+  const instrumentSearch = "";
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountPage, setAccountPage] = useState<"profile" | "notifications" | "payments" | "settings" | null>(null);
   const [paymentInitialMode, setPaymentInitialMode] = useState<"deposit" | "withdraw">("deposit");
