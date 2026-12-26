@@ -94,3 +94,11 @@ test("broker quick modal renders only backend catalogue results and links accoun
   assert.match(source, /No static provider list is substituted/);
   assert.match(source, /Manage linked accounts, discovery & credentials/);
 });
+
+test("walk-forward and fee sweep preserve the full request range and a separate holdout boundary", () => {
+  const source = read("src/screens/ArchiveExploreScreen.tsx");
+  assert.match(source, /from_ms: startMs, to_ms: endMs/);
+  assert.match(source, /config: \{ from_ms: startMs, to_ms: endMs/);
+  assert.match(source, /holdout_start_ms: holdoutStart/);
+  assert.match(source, /to_ms: endMs/);
+});
