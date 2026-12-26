@@ -262,9 +262,10 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                         heartbeat.abort();
                         let now=chrono::Utc::now().timestamp_millis();
                         let task_jobs:Collection<Document>=task_state.database.collection("autonomous_backtest_jobs");
+                        let cancellation_children:Collection<Document>=task_state.database.collection("autonomous_backtest_children");
                         let cancelled=task_jobs.find_one(doc!{"job_id":&task_job,"owner_uid":&task_owner,"cancel_requested":true},None).await.ok().flatten().is_some();
                         if cancelled{
-                            let _=children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"cancelled","error":"cancelled by owner","finished_at_ms":now,"updated_at_ms":now,"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
+                            let _=cancellation_children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"cancelled","error":"cancelled by owner","finished_at_ms":now,"updated_at_ms":now,"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
                         }
                         let provider_leases:Collection<Document>=task_state.database.collection("autonomous_backtest_provider_leases");
                         let _=provider_leases.update_one(doc!{"_id":&provider,"lease_owner":&task_worker,"lease_token":token},doc!{"$set":{"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;
