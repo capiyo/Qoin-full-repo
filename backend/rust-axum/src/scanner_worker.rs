@@ -1381,6 +1381,38 @@ fn scanner_edge_outcome_policy() -> (u64, u64) {
     bounded_scanner_edge_outcome_policy(minimum_trades,minimum_passes)
 }
 
+fn scanner_validation_matches_edge(
+    validation: &Document,
+    owner_uid: &str,
+    provider: &str,
+    instrument_id: &str,
+    edge_id: &str,
+    generation: i64,
+    learning_window_minutes: i64,
+    minimum_trades: u64,
+    minimum_passes: u64,
+) -> bool {
+    let trades=validation.get_i64("simulated_trade_count")
+        .or_else(|_|validation.get_i32("simulated_trade_count").map(i64::from))
+        .and_then(|value|u64::try_from(value).ok());
+    let passes=validation.get_i64("consecutive_passing_checks")
+        .or_else(|_|validation.get_i32("consecutive_passing_checks").map(i64::from))
+        .and_then(|value|u64::try_from(value).ok());
+    validation.get_str("owner_uid").ok()==Some(owner_uid)
+        && validation.get_str("provider").ok()==Some(provider)
+        && validation.get_str("instrument_id").ok()==Some(instrument_id)
+        && validation.get_str("edge_id").ok()==Some(edge_id)
+        && validation.get_i64("generation").ok()==Some(generation)
+        && validation.get_i64("learning_window_minutes").ok()==Some(learning_window_minutes)
+        && validation.get_str("status").ok()==Some("qualified")
+        && validation.get_bool("out_of_sample").ok()==Some(true)
+        && validation.get_bool("costs_included").ok()==Some(true)
+        && bson_number(validation,"net_expectancy_after_costs_bps")
+            .is_some_and(|value|value.is_finite() && value>0.0)
+        && trades.is_some_and(|value|value>=minimum_trades)
+        && passes.is_some_and(|value|value>=minimum_passes)
+}
+
 fn scanner_edge_lifecycle_allows(candidate: &Document) -> bool {
     if candidate.get_str("strategy_version").ok() != Some("adaptive-mechanics-v1") {
         return true;
@@ -3049,87 +3081,93 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         }
                     }
 
-                    // Re-read the owner/provider-scoped validation generated from
-                    // matured, after-cost outcomes. Shared market signals never carry
-                    // another owner's qualification evidence.
+                    // Re-read qualification independently for every selected provider.
+                    // A multi-provider Scanner must not let find_one attach an arbitrary
+                    // broker's evidence or learning window to another provider's slot.
                     let Some((edge_id,generation,_))=scanner_edge_identity(&candidate) else { continue; };
-                    let learning_window_record=state.database.collection::<Document>("scanner_instrument_learning_windows")
-                        .find_one(doc!{
-                            "owner_uid":&owner_uid,
-                            "provider":{"$in":selected_broker_ids.clone()},
-                            "instrument_id":candidate.get_str("instrument_id").unwrap_or_default(),
-                            "native_symbol":candidate.get_str("native_symbol").unwrap_or_default().trim().to_ascii_uppercase(),
-                            "scanner_generation":generation,"source":"scanner",
-                            "selection_event_id":candidate.get_str("event_id").unwrap_or_default(),
-                            "evidence_cutoff_exclusive_ms":candidate.get_i64("event_ts_ms").unwrap_or_default(),
-                            "updated_at_ms":{"$gte":chrono::Utc::now().timestamp_millis().saturating_sub(120_000),
-                                "$lte":chrono::Utc::now().timestamp_millis()}
-                        },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build())).await;
-                    let learning_window_record=match learning_window_record {
-                        Ok(Some(value))=>value,
-                        Ok(None)=>continue,
-                        Err(error)=>{
-                            tracing::warn!(error=%error,owner_uid=%owner_uid,instrument=%canonical_instrument_id,
-                                "persisted Scanner learning-window recheck failed");
-                            continue;
-                        }
-                    };
-                    let learning_window_minutes=learning_window_record.get_i64("learning_window_minutes")
-                        .or_else(|_|learning_window_record.get_i32("learning_window_minutes").map(i64::from))
-                        .unwrap_or_default();
-                    let (minimum_learning_window,maximum_learning_window)=crate::learning_window::configured_bounds();
-                    if !(minimum_learning_window..=maximum_learning_window).contains(&learning_window_minutes) {
-                        continue;
-                    }
                     let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
                     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
-                    let validation=match validations.find_one(doc!{
-                        "owner_uid":&owner_uid,
-                        "provider":{"$in":selected_broker_ids.clone()},
-                        "instrument_id":candidate.get_str("instrument_id").unwrap_or_default(),
-                        "edge_id":&edge_id,
-                        "generation":generation,
-                        "learning_window_minutes":learning_window_minutes,
-                        "status":"qualified",
-                        "out_of_sample":true,
-                        "costs_included":true,
-                        "simulated_trade_count":{"$gte":minimum_trades as i64},
-                        "consecutive_passing_checks":{"$gte":minimum_passes as i64},
-                        "net_expectancy_after_costs_bps":{"$gt":0.0}
-                    },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build())).await {
-                        Ok(value)=>value,
-                        Err(error)=>{
-                            tracing::warn!(error=%error,owner_uid=%owner_uid,instrument=%canonical_instrument_id,
-                                "owner-scoped Scanner edge validation lookup failed");
+                    let mut has_active_watchlist_slot=false;
+                    for provider in &selected_broker_ids {
+                        let learning_window_minutes=match load_scanner_learning_window(
+                            &state,&owner_uid,provider,&candidate,generation,chrono::Utc::now().timestamp_millis(),
+                        ).await {
+                            Ok(Some(value))=>value,
+                            Ok(None)=>continue,
+                            Err(error)=>{
+                                tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%provider,
+                                    instrument=%canonical_instrument_id,
+                                    "provider-specific Scanner learning-window recheck failed");
+                                continue;
+                            }
+                        };
+                        let (minimum_learning_window,maximum_learning_window)=crate::learning_window::configured_bounds();
+                        if !(minimum_learning_window..=maximum_learning_window).contains(&learning_window_minutes) {
                             continue;
                         }
-                    };
-                    let Some(validation)=validation else { continue; };
-                    if let Ok(mechanics)=candidate.get_document_mut("adaptive_mechanics") {
-                        if let Ok(edge)=mechanics.get_document_mut("edge_lifecycle") {
-                            edge.insert("outcome_validation",validation.clone());
-                        }
-                    }
-                    let edge_document=candidate.get_document("adaptive_mechanics").ok()
-                        .and_then(|mechanics|mechanics.get_document("edge_lifecycle").ok());
-                    let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
-                    if edge_document.is_none_or(|edge|
-                        !edge_outcome_qualification_allows(edge,minimum_trades,minimum_passes)) {
-                        continue;
-                    }
-                    let watchlist_status=match upsert_scanner_watchlist_entry(
-                        &state,&owner_uid,
-                        validation.get_str("provider").unwrap_or_default(),
-                        &candidate,&validation,learning_window_minutes,chrono::Utc::now().timestamp_millis(),
-                    ).await {
-                        Ok(status)=>status,
-                        Err(error)=>{
-                            tracing::warn!(error=%error,owner_uid=%owner_uid,instrument=%canonical_instrument_id,
-                                "qualified Scanner edge could not enter the watchlist");
+                        let validation=match validations.find_one(doc!{
+                            "owner_uid":&owner_uid,
+                            "provider":provider,
+                            "instrument_id":candidate.get_str("instrument_id").unwrap_or_default(),
+                            "edge_id":&edge_id,
+                            "generation":generation,
+                            "learning_window_minutes":learning_window_minutes,
+                            "status":"qualified",
+                            "out_of_sample":true,
+                            "costs_included":true,
+                            "simulated_trade_count":{"$gte":minimum_trades as i64},
+                            "consecutive_passing_checks":{"$gte":minimum_passes as i64},
+                            "net_expectancy_after_costs_bps":{"$gt":0.0}
+                        },None).await {
+                            Ok(value)=>value,
+                            Err(error)=>{
+                                tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%provider,
+                                    instrument=%canonical_instrument_id,
+                                    "provider-scoped Scanner edge validation lookup failed");
+                                continue;
+                            }
+                        };
+                        let Some(validation)=validation else { continue; };
+                        if !scanner_validation_matches_edge(
+                            &validation,&owner_uid,provider,
+                            candidate.get_str("instrument_id").unwrap_or_default(),
+                            &edge_id,generation,learning_window_minutes,
+                            minimum_trades,minimum_passes,
+                        ) {
+                            tracing::warn!(owner_uid=%owner_uid,provider=%provider,
+                                instrument=%canonical_instrument_id,
+                                "Scanner rejected mismatched provider edge validation identity");
                             continue;
                         }
-                    };
-                    if watchlist_status!="active" {
+                        let mut provider_candidate=candidate.clone();
+                        if let Ok(mechanics)=provider_candidate.get_document_mut("adaptive_mechanics") {
+                            if let Ok(edge)=mechanics.get_document_mut("edge_lifecycle") {
+                                edge.insert("outcome_validation",validation.clone());
+                            }
+                        }
+                        let edge_document=provider_candidate.get_document("adaptive_mechanics").ok()
+                            .and_then(|mechanics|mechanics.get_document("edge_lifecycle").ok());
+                        if edge_document.is_none_or(|edge|
+                            !edge_outcome_qualification_allows(edge,minimum_trades,minimum_passes)) {
+                            continue;
+                        }
+                        let watchlist_status=match upsert_scanner_watchlist_entry(
+                            &state,&owner_uid,provider,&provider_candidate,&validation,
+                            learning_window_minutes,chrono::Utc::now().timestamp_millis(),
+                        ).await {
+                            Ok(status)=>status,
+                            Err(error)=>{
+                                tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%provider,
+                                    instrument=%canonical_instrument_id,
+                                    "qualified provider edge could not enter the Scanner watchlist");
+                                continue;
+                            }
+                        };
+                        if watchlist_status=="active" {
+                            has_active_watchlist_slot=true;
+                        }
+                    }
+                    if !has_active_watchlist_slot {
                         continue;
                     }
 
@@ -4107,6 +4145,38 @@ mod scanner_live_dispatch_gate_tests {
         assert_eq!(evidence.get_i64("commission_observed_at_ms").unwrap(),10_100);
         assert_eq!(evidence.get_i64("slippage_evidence_latest_ts_ms").unwrap(),9_900);
         assert_eq!(evidence.get_array("slippage_evidence_ids").unwrap().len(),2);
+    }
+
+    #[test]
+    fn scanner_edge_validation_isolated_by_provider_instrument_edge_and_window() {
+        let validation=doc!{
+            "owner_uid":"owner-a","provider":"alpaca","instrument_id":"stocks:ABC",
+            "edge_id":"edge-a","generation":2_i64,"learning_window_minutes":15_i64,
+            "status":"qualified","out_of_sample":true,"costs_included":true,
+            "net_expectancy_after_costs_bps":0.25_f64,
+            "simulated_trade_count":30_i64,"consecutive_passing_checks":3_i64
+        };
+        assert!(scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-a",2,15,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","exness","stocks:ABC","edge-a",2,15,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","forex:ABC","edge-a",2,15,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-b",2,15,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-a",2,30,30,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-a",2,15,31,3
+        ));
+        assert!(!scanner_validation_matches_edge(
+            &validation,"owner-a","alpaca","stocks:ABC","edge-a",2,15,30,4
+        ));
     }
 
     #[test]
