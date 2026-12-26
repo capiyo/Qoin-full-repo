@@ -10,6 +10,11 @@ use crate::routes::{
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
+/// Live dispatch stays hard-disabled on this work branch until a separately
+/// supervised Live controller, release approval and dedicated test evidence exist.
+/// Scanner workers may collect and validate evidence but cannot place broker orders.
+fn scanner_live_dispatch_release_enabled() -> bool { false }
+
 fn scanner_account_filter(
     owner_uid: &str,
     selected_broker_ids: &[String],
@@ -999,6 +1004,17 @@ async fn dispatch_state_paced_decisions_for_owner(
                 record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
                     "skipped_lease_lost", &reason).await;
                 return;
+            }
+            if !scanner_live_dispatch_release_enabled() {
+                let reason = "live dispatch is disabled: scanner is an evidence-only task; start of a scanner never authorizes broker orders".to_owned();
+                record_state_paced_execution(
+                    state, owner_uid, &decision_id, &broker_id, &account_id,
+                    "blocked_live_release_gate", Some(&reason), Some(&client_order_id),
+                    chrono::Utc::now().timestamp_millis(), &serde_json::Value::Null,
+                ).await;
+                record_scanner_opportunity_status(state, controls, owner_uid, &decision_id,
+                    "blocked_live_release_gate", &reason).await;
+                continue;
             }
             let dispatched_at_ms = chrono::Utc::now().timestamp_millis();
             let response = crate::live_execution::dispatch_state_paced_order(
@@ -2612,6 +2628,11 @@ mod bounded_scanner_worker_tests {
 #[cfg(test)]
 mod scanner_live_dispatch_gate_tests {
     use super::*;
+
+    #[test]
+    fn scanner_never_dispatches_real_broker_orders_without_separate_release() {
+        assert!(!scanner_live_dispatch_release_enabled());
+    }
 
     #[test]
     fn restarted_worker_can_reclaim_only_an_expired_owner_generation() {
