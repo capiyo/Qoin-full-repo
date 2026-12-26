@@ -6,13 +6,14 @@
 //! worker restart cannot silently lose an engine decision.
 use mongodb::{
     bson::{doc, Document},
-    options::{FindOneAndUpdateOptions, IndexOptions, ReturnDocument, UpdateOptions},
+    options::{FindOneAndUpdateOptions, IndexOptions, ReturnDocument},
     Database,
 };
 use serde::{Deserialize, Serialize};
 
 pub const ENGINE_EVENT_COLLECTION: &str = "instrument_engine_outbox";
 pub const ARCHIVE_COLLECTION: &str = "archive_opportunities";
+pub const ARCHIVE_EVENT_COLLECTION: &str = "archive_event_outbox";
 pub const PIPELINE_SCHEMA_VERSION: u32 = 1;
 const MAX_LEASE_MS: i64 = 300_000;
 const MAX_EVENT_ID_LEN: usize = 192;
@@ -142,6 +143,7 @@ impl InstrumentEngineEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArchiveOpportunity {
+    pub owner_uid: String,
     pub opportunity_id: String,
     pub event_id: String,
     pub instrument_id: String,
@@ -195,6 +197,12 @@ pub async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
         .options(IndexOptions::builder().unique(true).name("uq_archive_opportunity").build()).build(), None).await?;
     archive.create_index(mongodb::IndexModel::builder().keys(doc!{"instrument_id":1,"created_at_ms":-1})
         .options(IndexOptions::builder().name("archive_instrument_history").build()).build(), None).await?;
+    db.collection::<Document>(ARCHIVE_EVENT_COLLECTION)
+        .create_index(mongodb::IndexModel::builder().keys(doc!{"event_id":1})
+            .options(IndexOptions::builder().unique(true).name("uq_archive_event").build()).build(),None).await?;
+    db.collection::<Document>(ARCHIVE_EVENT_COLLECTION)
+        .create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"created_at_ms":-1})
+            .options(IndexOptions::builder().name("archive_owner_event_feed").build()).build(),None).await?;
     Ok(())
 }
 
@@ -250,19 +258,34 @@ pub async fn acknowledge_engine_event(db: &Database, event_id: &str, worker_id: 
     Ok(result.modified_count == 1)
 }
 
+fn retry_delay_ms(attempt: i64) -> i64 {
+    let exponent = attempt.saturating_sub(1).clamp(0, 5) as u32;
+    2_000_i64.saturating_mul(1_i64 << exponent).min(60_000)
+}
+
 pub async fn retry_engine_event(db: &Database, event_id: &str, worker_id: &str,
     lease_generation: i64, now_ms: i64, error_code: &str) -> mongodb::error::Result<bool>
 {
-    let current = db.collection::<Document>(ENGINE_EVENT_COLLECTION);
-    let result = current.update_one(
-        doc!{"event_id":event_id,"delivery_state":"leased","lease_owner":worker_id,
-            "lease_generation":lease_generation},
-        doc!{"$set":{"delivery_state":"retry","next_attempt_at_ms":now_ms.saturating_add(2_000),
-            "last_error_code":error_code.chars().take(64).collect::<String>()},
-            "$unset":{"lease_owner":"","lease_expires_at_ms":""}},
-        None
-    ).await?;
-    Ok(result.modified_count == 1)
+    let collection = db.collection::<Document>(ENGINE_EVENT_COLLECTION);
+    let filter = doc!{"event_id":event_id,"delivery_state":"leased","lease_owner":worker_id,
+        "lease_generation":lease_generation,"lease_expires_at_ms":{"$gt":now_ms}};
+    let Some(current) = collection.find_one(filter.clone(),None).await? else { return Ok(false); };
+    let attempts = current.get_i64("attempt_count").unwrap_or(1);
+    let dead_letter = attempts >= 8;
+    let state = if dead_letter { "dead_letter" } else { "retry" };
+    let mut update = doc!{"$set":{"delivery_state":state,
+        "last_error_code":error_code.chars().take(64).collect::<String>()},
+        "$unset":{"lease_owner":"","lease_expires_at_ms":""}};
+    if !dead_letter {
+        update.insert("$set",doc!{"delivery_state":state,
+            "next_attempt_at_ms":now_ms.saturating_add(retry_delay_ms(attempts)),
+            "last_error_code":error_code.chars().take(64).collect::<String>()});
+    } else {
+        update.insert("$set",doc!{"delivery_state":state,"dead_lettered_at_ms":now_ms,
+            "last_error_code":error_code.chars().take(64).collect::<String>()});
+    }
+    let result=collection.update_one(filter,update,None).await?;
+    Ok(result.modified_count==1)
 }
 
 /// Archive insertion is idempotent on the deterministic opportunity identity.
@@ -273,15 +296,31 @@ pub async fn persist_archive_opportunity(db: &Database, opportunity: &ArchiveOpp
 {
     opportunity.validate_economics().map_err(str::to_owned)?;
     opportunity.timing.validate(opportunity.created_at_ms).map_err(str::to_owned)?;
-    if opportunity.opportunity_id.trim().is_empty() || opportunity.event_id.trim().is_empty()
+    if opportunity.owner_uid.trim().is_empty() || opportunity.opportunity_id.trim().is_empty()
+        || opportunity.event_id.trim().is_empty() || opportunity.direction == OpportunityDirection::Neutral
         || opportunity.validation_status != "validated"
-    { return Err("only fully validated opportunities may enter the Archive".into()); }
+    { return Err("only fully validated, directional, owner-scoped opportunities may enter the Archive".into()); }
+    let collection=db.collection::<Document>(ARCHIVE_COLLECTION);
     let document = mongodb::bson::to_document(opportunity).map_err(|e| e.to_string())?;
-    match db.collection::<Document>(ARCHIVE_COLLECTION).insert_one(document, None).await {
-        Ok(_) => Ok(true),
-        Err(error) if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") => Ok(false),
-        Err(error) => Err(error.to_string()),
-    }
+    let created=match collection.insert_one(document, None).await {
+        Ok(_) => true,
+        Err(error) if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") => false,
+        Err(error) => return Err(error.to_string()),
+    };
+    // Durable owner-scoped notification is upserted even on a replay, so a prior
+    // Archive insert followed by a notification outage is repaired on retry.
+    let event_id=format!("archive:{}",opportunity.opportunity_id);
+    db.collection::<Document>(ARCHIVE_EVENT_COLLECTION).update_one(
+        doc!{"event_id":&event_id},
+        doc!{"$setOnInsert":{
+            "event_id":&event_id,"event_type":"opportunity_validated",
+            "owner_uid":&opportunity.owner_uid,"opportunity_id":&opportunity.opportunity_id,
+            "instrument_id":&opportunity.instrument_id,"created_at_ms":opportunity.created_at_ms,
+            "delivery_state":"pending","attempt_count":0_i64
+        }},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build())
+    ).await.map_err(|e|format!("archive notification outbox write failed: {e}"))?;
+    Ok(created)
 }
 
 #[cfg(test)]
@@ -332,9 +371,16 @@ mod tests {
     }
 
     #[test]
+    fn retry_backoff_is_bounded_and_exhaustion_threshold_is_explicit() {
+        assert_eq!(retry_delay_ms(1),2_000);
+        assert_eq!(retry_delay_ms(2),4_000);
+        assert_eq!(retry_delay_ms(8),60_000);
+    }
+
+    #[test]
     fn archive_costs_are_mandatory_and_net_edge_must_reconcile() {
         let base=ArchiveOpportunity {
-            opportunity_id:"op-1".into(),event_id:"evt-1".into(),instrument_id:"venue:BTCUSDT".into(),
+            owner_uid:"owner-1".into(),opportunity_id:"op-1".into(),event_id:"evt-1".into(),instrument_id:"venue:BTCUSDT".into(),
             provider_id:"binance_usdm".into(),provider_instrument_id:"BTCUSDT".into(),
             direction:OpportunityDirection::Long,engine_version:"engine-v1".into(),model_version:"model-v1".into(),
             vector_evidence:doc!{"v":1},edge_evidence:doc!{"edge":0.8},
