@@ -43,7 +43,7 @@ The start endpoint persists the parent and immediately returns a job ID; provide
 
 Transient HTTP failures (timeouts, rate limits and server errors) are retried at most twice after the initial attempt. Repeated transient failures open a shared provider circuit breaker for a cooldown period; successful dispatch resets the failure counter. Permanent authorization and request-validation failures are not retried indefinitely. A process restart is recovered by the startup recovery loop, which scans queued, running and cancelling parent jobs and attempts an atomic parent lease claim.
 
-Cancellation is durable. Queued children are marked cancelled; in-flight provider requests finish before the parent reaches a terminal state. The app is not required to remain connected for backend execution to continue.
+Cancellation is durable. Queued children are marked cancelled. In-flight replay futures poll the parent cancellation flag and all parent/child/provider/global lease ownership; an owner cancellation drops the replay future and persists the child as cancelled under its fencing token. Lease loss drops the stale future and returns a still-owned child to the durable queue. The app is not required to remain connected for backend execution to continue.
 
 ## Research-only boundary
 
@@ -51,7 +51,7 @@ The supervisor dispatches only through the historical provider replay registry. 
 
 ## Client integration
 
-The web/Tauri header starts the parent workflow, persists the most recent job ID locally for quick restoration, and polls the owner-scoped status API. It displays aggregate counters, child outcomes and cancellation. Mobile uses the same API contract, restores the latest job from server history, and polls status while the app is open. Closing the app does not cancel the server-owned job.
+The web/Tauri header starts the parent workflow, restores the latest owner-scoped job from server history after authentication restoration, and polls the status API. It displays aggregate counters, child outcomes and cancellation. Mobile uses the same API contract, restores the latest job from server history, and polls status while the app is open. Client state is cleared when the authenticated owner changes. Closing the app does not cancel the server-owned job.
 
 ## Verification
 
@@ -62,4 +62,12 @@ Source-level implementation and unit tests are committed with the supervisor. Do
 
 The repository includes unit tests for the exact-one-instrument individual request validator, autonomous provider eligibility filter, bounded retry policy, provider capability registry, and provider request-interval bounds. These tests are source-level regression coverage; they do not prove multi-instance MongoDB races or live provider availability. GitHub Actions is the authoritative build/test evidence. At the time of this documentation update, the current `master` workflows had been created but were still queued; no green CI result is claimed here.
 
-Provider adapters contain native catalogue implementations (Alpaca `/v2/assets`, Binance USD-M `/fapi/v1/exchangeInfo`, Binance Spot `/api/v3/exchangeInfo`, and Binance COIN-M `/dapi/v1/exchangeInfo`; Exness delegates to its authenticated Trader API instrument catalogue). Actual runtime verification still requires real owner-linked provider accounts and valid credentials in the deployment environment. A public catalogue response alone does not verify account authorization or historical replay availability.
+Provider adapters contain native catalogue implementations and account-specific authorization:
+
+- **Alpaca:** authenticated owner-scoped API session; `GET /v2/assets?status=active&asset_class=us_equity`; account identity and paper/live environment are checked against the linked connection.
+- **Exness:** owner/account-scoped Trader API client; native `get_instruments()` catalogue plus per-instrument contract conditions; provider account identity and active status are rechecked.
+- **Binance USD-M:** owner-scoped signed API credentials authorize market-data access; public `GET /fapi/v1/exchangeInfo` discovers trading perpetual contracts, and the linked settlement currency is validated.
+- **Binance Spot:** owner-scoped API credentials authorize read-only account access; public `GET /api/v3/exchangeInfo` is filtered against the linked account's quote currency and eligible symbols.
+- **Binance COIN-M:** public `GET /dapi/v1/exchangeInfo` is filtered using the linked account's settlement currency; contract multiplier, tick, quantity and funding terms are checked through native metadata. This adapter is research-only and has no live order support.
+
+These are code-level endpoint/authentication paths, not provider runtime verification. Runtime verification still requires real owner-linked provider accounts and valid credentials in the deployment environment. A public catalogue response alone does not verify account authorization or historical replay availability.
