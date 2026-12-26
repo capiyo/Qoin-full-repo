@@ -9855,7 +9855,7 @@ pub(crate) async fn start_scanner(
                     "status":"already_running",
                     "execution_enabled":false,
                     "execution_mode":"disabled",
-                    "message":"Scanner is already requested or running; its generation was not changed."
+                    "message":"Scanner discovery is already requested or running; Live authorization remains separate."
                 })));
             }
             Ok(None) => {
