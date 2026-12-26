@@ -1,7 +1,7 @@
 name: Qoin React Native
 on:
   push:
-    branches: [work/mobile-parity]
+    branches: [master]
   pull_request:
     branches: [master]
   workflow_dispatch:
