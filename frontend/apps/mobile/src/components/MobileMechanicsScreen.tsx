@@ -370,8 +370,8 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
       Math.sin(camera.pitch)*distance,
       Math.cos(camera.yaw)*Math.cos(camera.pitch)*distance
     ];
-    const forward=[-eye[0],-eye[1],-eye[2]],fl=Math.hypot(...forward)||1;
-    const zAxis=forward.map(v=>v/fl);
+    const backward=[eye[0],eye[1],eye[2]],fl=Math.hypot(...backward)||1;
+    const zAxis=backward.map(v=>v/fl);
     const up=[0,1,0],cross=(a:number[],b:number[])=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
     const norm=(v:number[])=>{const n=Math.hypot(...v)||1;return v.map(x=>x/n);};
     const xAxis=norm(cross(up,zAxis)),yAxis=cross(zAxis,xAxis);
@@ -461,8 +461,8 @@ function FeederCanvas({vector,feeders,width}:{vector:MechanicsVector;feeders:str
       <SvgText x={geometry.center.x} y={geometry.center.y+4} fill="#0B0E11" fontSize={12} fontWeight="900" textAnchor="middle">MAIN</SvgText>
       {ordered.map(({node,index})=><G key={node.id}>
         <Circle cx={node.point.x} cy={node.point.y} r={Math.max(7,node.radius*100)} fill="url(#qoinFeederGlow)"/>
-        <Circle cx={node.point.x} cy={node.point.y} r={Math.max(4,node.radius*58)} fill="url(#qoinFeederNode)" stroke="#FFE08A" strokeOpacity={.9} strokeWidth={1.2}/>
-        <SvgText x={node.point.x} y={node.point.y+node.radius*100+17} fill="#EAECEF" fillOpacity={Math.max(.38,Math.min(1,1.05-Math.max(0,node.point.z)*.35))} fontSize={13} fontWeight="600" textAnchor="middle">{node.id}</SvgText>
+        <Circle cx={node.point.x} cy={node.point.y} r={Math.max(4,node.radius*100)} fill="url(#qoinFeederNode)" stroke="#FFE08A" strokeOpacity={.9} strokeWidth={1.2}/>
+        <SvgText x={node.point.x} y={node.point.y+node.radius*100+28} fill="#EAECEF" fillOpacity={Math.max(.38,Math.min(1,1.05-Math.max(0,node.point.z)*.35))} fontSize={13} fontWeight="600" textAnchor="middle">{node.id}</SvgText>
       </G>)}
     </Svg>
     <View pointerEvents="none" style={{position:"absolute",right:9,bottom:8,backgroundColor:"rgba(11,14,17,.82)",paddingHorizontal:8,paddingVertical:5,borderRadius:8}}>
