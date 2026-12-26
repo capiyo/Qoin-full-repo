@@ -190,7 +190,7 @@ pub(crate) async fn start(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"backtest learning phase settings are unavailable"})));
         }
     };
-    let mut phase_durations_minutes: Vec<i64> = match saved_preferences.as_ref().and_then(|document| document.get_array("phase_durations_minutes").ok()) {
+    let saved_phase_durations_minutes: Vec<i64> = match saved_preferences.as_ref().and_then(|document| document.get_array("phase_durations_minutes").ok()) {
         Some(values) => {
             let parsed = values.iter().filter_map(|value| value.as_i64()).collect::<Vec<_>>();
             if parsed.len() != values.len() || parsed.is_empty() || parsed.len() > 24
@@ -202,18 +202,23 @@ pub(crate) async fn start(
         }
         None => vec![requested_duration_minutes],
     };
-    // Backtest selects its own per-instrument learning window from causal
-    // replay history. It never depends on Scanner being active or on Scanner DB rows.
-    let duration_minutes = phase_durations_minutes.iter().sum::<i64>();
+    // A backtest always evaluates at least three disjoint historical periods.
+    // Preserve the configured total runtime while expanding one/two saved phases.
+    let saved_duration_minutes = saved_phase_durations_minutes.iter().sum::<i64>();
+    let saved_phase_durations_ms = saved_phase_durations_minutes.iter()
+        .map(|minutes| minutes * 60 * 1_000).collect::<Vec<_>>();
+    let phase_durations_ms = ensure_multiple_evaluation_periods(&saved_phase_durations_ms);
+    let phase_durations_minutes = phase_durations_ms.iter().map(|duration| duration / 60_000).collect::<Vec<_>>();
+    // Backtest selects its per-instrument learning window from prior observations
+    // inside each independent period; Scanner records are not required.
+    let duration_minutes = saved_duration_minutes;
     if !(MIN_DURATION_MINUTES..=MAX_DURATION_MINUTES).contains(&duration_minutes) {
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({
             "error":"The total of saved learning phase durations must be between 60 and 720 minutes."
         })));
     }
-    // These elapsed checkpoints only schedule cumulative historical-prefix replay
-    // and progress/report snapshots. They never grant readiness or execution eligibility;
-    // every replayed decision is gated by the shared evidence-readiness evaluator.
-    let phase_durations_ms = phase_durations_minutes.iter().map(|minutes| minutes * 60 * 1_000).collect::<Vec<_>>();
+    // These elapsed checkpoints schedule the independent evaluation periods.
+    // They are not learning-window durations and never grant execution eligibility.
     let duration_ms = duration_minutes * 60 * 1_000;
     let checkpoint_count = phase_durations_ms.len() as i64;
     let checkpoint_interval_ms = phase_durations_ms[0];
@@ -2159,12 +2164,16 @@ mod checkpoint_result_tests {
     }
 
     #[test]
-    fn saved_phase_durations_define_cumulative_checkpoint_boundaries() {
-        let phases = [10 * 60_000, 20 * 60_000, 30 * 60_000];
-        assert_eq!(phase_elapsed_ms(&phases, 0), 0);
-        assert_eq!(phase_elapsed_ms(&phases, 1), 10 * 60_000);
-        assert_eq!(phase_elapsed_ms(&phases, 2), 30 * 60_000);
-        assert_eq!(phase_elapsed_ms(&phases, 3), 60 * 60_000);
+    fn evaluation_periods_are_three_or_more_disjoint_and_cover_the_range_exactly() {
+        let periods = (0..3).map(|index| evaluation_period_bounds(1_000, 10_000, index, 3).unwrap()).collect::<Vec<_>>();
+        assert_eq!(periods[0].0, 1_000);
+        assert_eq!(periods[0].1, periods[1].0);
+        assert_eq!(periods[1].1, periods[2].0);
+        assert_eq!(periods[2].1, 10_000);
+        assert!(evaluation_period_bounds(1_000, 10_000, 0, 2).is_none());
+        assert_eq!(ensure_multiple_evaluation_periods(&[60_000]), vec![20_000; 3]);
+        assert_eq!(ensure_multiple_evaluation_periods(&[30_000, 30_000]), vec![20_000; 3]);
+        assert_eq!(ensure_multiple_evaluation_periods(&[10_000, 20_000, 30_000]), vec![10_000, 20_000, 30_000]);
     }
 
     #[test]
