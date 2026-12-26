@@ -179,7 +179,7 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
     // registry is the source of provider capability and instrument inventory.
     let accounts:Collection<Document>=state.database.collection("broker_accounts");
     let mut account_cursor=match accounts.find(doc!{"owner_uid":&owner},None).await {
-        Ok(cursor)=>cursor,Err(error)=>{let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"status":"failed","error":"linked account discovery unavailable","active_owner_uid":Bson::Null,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64}},None).await;discovery_heartbeat.abort();tracing::error!(error=%error,"autonomous backtest account discovery failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"linked account discovery unavailable"}))).into_response();}
+        Ok(cursor)=>cursor,Err(error)=>{discovery_heartbeat.abort();tracing::error!(error=%error,job_id=%id,"autonomous backtest account discovery failed; recovery will retry");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"linked account discovery unavailable; recovery will retry"}))).into_response();}
     };
     let mut discovery_errors=Vec::<serde_json::Value>::new();let mut linked_account_count=0usize;
     while let Some(account_doc)=match account_cursor.try_next().await {Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"reason":error.to_string()}));break;}} {
