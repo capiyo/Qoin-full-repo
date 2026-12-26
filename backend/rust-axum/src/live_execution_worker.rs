@@ -37,12 +37,12 @@ fn live_claim_filter(owner_uid: &str, generation: i64, worker_id: &str, now_ms: 
     }
 }
 
-fn stop_live_for_broker_disconnect(
+async fn stop_live_for_broker_disconnect(
     controls: &Collection<Document>,
     owner_uid: &str,
     generation: i64,
     now_ms: i64,
-) -> impl std::future::Future<Output = Result<(), mongodb::error::Error>> + '_ {
+) -> Result<(), mongodb::error::Error> {
     controls.update_one(
         doc! {
             "owner_uid": owner_uid,
@@ -64,7 +64,7 @@ fn stop_live_for_broker_disconnect(
             "updated_at_ms": now_ms
         }},
         None,
-    )
+    ).await.map(|_| ())
 }
 
 pub(crate) fn spawn_live_execution_worker(state: AppState) {
