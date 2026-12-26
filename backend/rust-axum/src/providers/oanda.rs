@@ -534,3 +534,20 @@ mod tests {
         assert!(parse_oanda_quote(&serde_json::json!({"status":"non-tradeable"})).is_err());
     }
 }
+
+/// Validate the account identity returned by OANDA's account-list endpoint.
+pub fn validate_account_snapshot(
+    expected_account_id: &str,
+    snapshot: &serde_json::Value,
+    _data: &serde_json::Value,
+) -> Result<(), String> {
+    if snapshot.get("accounts").and_then(serde_json::Value::as_array).is_some_and(|accounts|
+        accounts.iter().any(|account|
+            account.get("id").and_then(serde_json::Value::as_str) == Some(expected_account_id)
+        )
+    ) {
+        Ok(())
+    } else {
+        Err("OANDA account identity was not returned for this token".into())
+    }
+}
