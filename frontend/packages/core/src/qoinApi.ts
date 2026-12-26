@@ -2341,7 +2341,7 @@ export async function commandQoinTradingSession(
 }
 
 export type QoinAutonomousBacktestChild = {
-  provider: string; account_id: string; instrument: string;
+  child_id: string; provider: string; account_id: string; instrument: string;
   status: "queued" | "running" | "completed" | "failed" | "cancelled" | string;
   http_status?: number; error?: string | null; duration_ms?: number; result_ref?: string | null;
 };
@@ -2359,6 +2359,9 @@ export async function listQoinAutonomousBacktests():Promise<{items:Array<Record<
 }
 export async function getQoinAutonomousBacktest(jobId:string):Promise<{job:Record<string,unknown>;children:QoinAutonomousBacktestChild[]}> {
   return authenticatedQoinRequest("/api/v1/backtest/autonomous/"+encodeURIComponent(jobId));
+}
+export async function getQoinAutonomousBacktestChild(jobId:string,childId:string):Promise<QoinAutonomousBacktestChild & Record<string,unknown>> {
+  return authenticatedQoinRequest("/api/v1/backtest/autonomous/"+encodeURIComponent(jobId)+"/children/"+encodeURIComponent(childId));
 }
 export async function cancelQoinAutonomousBacktest(jobId:string):Promise<{job_id:string;status:string}> {
   return authenticatedQoinRequest("/api/v1/backtest/autonomous/"+encodeURIComponent(jobId),{method:"DELETE"});
