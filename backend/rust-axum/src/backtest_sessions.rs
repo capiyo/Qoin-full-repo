@@ -495,7 +495,8 @@ async fn run_provider(
         }
         validate_checkpoint_result(&value)
             .map_err(|error| format!("{symbol}: {error}"))?;
-        results.push(serde_json::json!({"symbol":symbol,"result":value}));
+        let stored_result = if symbols.len() == 1 { value.clone() } else { compact_result(&value) };
+        results.push(serde_json::json!({"symbol":symbol,"result":stored_result}));
     }
     if results.len() == 1 {
         return results.into_iter().next().and_then(|entry| entry.get("result").cloned())
