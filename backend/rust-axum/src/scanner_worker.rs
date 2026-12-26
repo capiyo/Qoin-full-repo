@@ -1335,16 +1335,9 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         continue;
                     }
                 };
-                dispatch_state_paced_decisions_for_owner(
-                    &state,
-                    &controls,
-                    &owner_uid,
-                    &worker_id,
-                    generation,
-                    &owner_account_documents,
-                    &selected_instruments,
-                    instrument_scope,
-                ).await;
+                // Scanner owns discovery, validation and quote coverage only.
+                // Broker order dispatch is intentionally absent from this task;
+                // the separately supervised Live worker is the only order authority.
 
                 // Discover and refresh live quote coverage independently for each
                 // selected owner/broker/account. Bound cross-account concurrency so a
