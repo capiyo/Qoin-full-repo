@@ -5,6 +5,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use futures_util::TryStreamExt;
 use mongodb::bson::{doc, Bson, Document};
+use mongodb::options::FindOptions;
 use std::time::Duration;
 use axum::body::to_bytes;
 
@@ -46,6 +47,11 @@ pub(crate) async fn start(State(state): State<AppState>, headers: HeaderMap, Jso
         tracing::error!(error=%e,"autonomous backtest uniqueness index unavailable");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"supervisor concurrency control unavailable"}))).into_response();
     }
+    if let Err(error)=children.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1,"owner_uid":1,"provider":1,"account_id":1,"instrument":1}).options(mongodb::options::IndexOptions::builder().unique(true).name("uq_autonomous_backtest_child_identity".to_owned()).build()).build(),None).await {
+        tracing::error!(error=%error,"autonomous child identity index unavailable");
+        return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"child queue idempotency unavailable"}))).into_response();
+    }
+    let _=children.create_index(mongodb::IndexModel::builder().keys(doc!{"job_id":1,"owner_uid":1,"status":1,"lease_expires_at_ms":1}).build(),None).await;
     let id = mongodb::bson::oid::ObjectId::new().to_hex();
     let insert = jobs.insert_one(doc!{
         "job_id":&id,"owner_uid":&owner,"active_owner_uid":&owner,"status":"discovering",
@@ -116,7 +122,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
     let jobs: Collection<Document>=state.database.collection("autonomous_backtest_jobs");
     let worker=mongodb::bson::oid::ObjectId::new().to_hex();
     let now=chrono::Utc::now().timestamp_millis();
-    let parent_claim=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner,"status":{"$in":["queued","running"]},"$or":[{"lease_expires_at_ms":{"$lte":now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},doc!{"$set":{"lease_owner":&worker,"lease_expires_at_ms":now+LEASE_MS,"status":"running","updated_at_ms":now},"$inc":{"parent_fencing_token":1_i64}},None).await;
+    let parent_claim=jobs.update_one(doc!{"job_id":&job,"owner_uid":&owner,"status":{"$in":["queued","running","cancelling"]},"$or":[{"lease_expires_at_ms":{"$lte":now}},{"lease_owner":{"$exists":false}},{"lease_owner":Bson::Null}]},doc!{"$set":{"lease_owner":&worker,"lease_expires_at_ms":now+LEASE_MS,"status":"running","updated_at_ms":now},"$inc":{"parent_fencing_token":1_i64}},None).await;
     if !matches!(parent_claim,Ok(ref result) if result.modified_count==1){return;}
     let heartbeat_state=state.clone();let heartbeat_job=job.clone();let heartbeat_owner=owner.clone();let heartbeat_worker=worker.clone();
     let parent_heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_jobs");let result=collection.update_one(doc!{"job_id":&heartbeat_job,"owner_uid":&heartbeat_owner,"lease_owner":&heartbeat_worker,"status":{"$in":["queued","running","cancelling"]}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}}});
@@ -136,7 +142,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
             let request=child.get_document("request").ok().and_then(|doc|mongodb::bson::from_document::<serde_json::Value>(doc.clone()).ok()).unwrap_or(serde_json::Value::Null);
             let task_state=state.clone();let task_owner=owner.clone();let task_job=job.clone();let task_worker=worker.clone();
             active.spawn(async move{
-                let heartbeat_state=task_state.clone();let heartbeat_id=child_id;let heartbeat_worker=task_worker.clone();
+                let heartbeat_state=task_state.clone();let heartbeat_id=child_id.clone();let heartbeat_worker=task_worker.clone();
                 let heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_children");let result=collection.update_one(doc!{"_id":heartbeat_id,"lease_owner":&heartbeat_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}}});
                 let mut replay_request=request;
                 if let Some(object)=replay_request.as_object_mut(){if provider=="exness"{if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);}}}
@@ -197,7 +203,7 @@ pub(crate) fn spawn_recovery_worker(state: AppState) {
     tokio::spawn(async move {
         let jobs: Collection<Document> = state.database.collection("autonomous_backtest_jobs");
         loop {
-            let mut cursor = match jobs.find(doc!{"status":{"$in":["queued","running"]}},None).await {
+            let mut cursor = match jobs.find(doc!{"status":{"$in":["queued","running","cancelling"]}},None).await {
                 Ok(v)=>v, Err(e)=>{tracing::error!(error=%e,"autonomous supervisor recovery scan failed");tokio::time::sleep(Duration::from_secs(20)).await;continue;}
             };
             while let Some(parent)=match cursor.try_next().await {Ok(v)=>v,Err(_)=>None} {
