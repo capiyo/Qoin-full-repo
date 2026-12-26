@@ -73,6 +73,7 @@ jobs:
           cargo test --manifest-path backend/rust-axum/Cargo.toml autonomous_backtest_supervisor::tests -- --nocapture
           cargo test --manifest-path backend/rust-axum/Cargo.toml backtest_sessions::tests -- --nocapture
           cargo test --manifest-path backend/rust-axum/Cargo.toml providers::binance_coinm::broker_adapter::tests -- --nocapture
+          cargo test --manifest-path backend/rust-axum/Cargo.toml autonomous_child_claim_is_atomic_and_fenced_across_workers -- --ignored --nocapture
           cargo test --manifest-path backend/rust-axum/Cargo.toml broker_execution_mongodb_ledger_is_concurrent_immutable_and_restart_recoverable -- --ignored --nocapture
           cargo test --manifest-path backend/rust-axum/Cargo.toml broker_position_recovery_claims_are_atomic_and_fenced -- --ignored --nocapture
           cargo test --manifest-path backend/rust-axum/Cargo.toml mongodb_scanner_account_filter_isolates_owner_broker_and_exact_subaccount -- --ignored --nocapture
