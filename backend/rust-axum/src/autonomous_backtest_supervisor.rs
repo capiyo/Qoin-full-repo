@@ -163,14 +163,6 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
     }
     if linked_account_count==0{discovery_errors.push(serde_json::json!({"reason":"no active, verified and healthy linked broker accounts were found"}));}
     let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"discovery_errors":mongodb::bson::to_bson(&discovery_errors).unwrap_or(Bson::Null),"discovery_completed_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
-    if docs.is_empty() {
-        let current=jobs.find_one(doc!{"job_id":&id,"owner_uid":&owner},None).await.ok().flatten();
-        let cancelled=current.as_ref().is_some_and(|parent|parent.get_bool("cancel_requested").unwrap_or(false));
-        let terminal=if cancelled{"cancelled"}else{"failed"};
-        let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"status":terminal,"error":"no eligible instruments found in selected healthy backtest_data accounts","active_owner_uid":Bson::Null,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64,"updated_at_ms":now}},None).await;discovery_heartbeat.abort();
-        return (if cancelled{StatusCode::ACCEPTED}else{StatusCode::UNPROCESSABLE_ENTITY},Json(serde_json::json!({"job_id":id,"status":terminal,"error":"no eligible instruments found in selected healthy backtest_data accounts"}))).into_response();
-    }
-    let total=docs.len() as i64;
     for child in docs {
         let identity=doc!{"job_id":child.get_str("job_id").unwrap_or(""),"owner_uid":child.get_str("owner_uid").unwrap_or(""),"provider":child.get_str("provider").unwrap_or(""),"account_id":child.get_str("account_id").unwrap_or(""),"instrument":child.get_str("instrument").unwrap_or("")};
         if let Err(error)=children.update_one(identity,doc!{"$setOnInsert":child},Some(UpdateOptions::builder().upsert(true).build())).await {
@@ -179,7 +171,16 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
             return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"could not persist child backtest queue"}))).into_response();
         }
     }
-    let queued=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"status":"discovering","cancel_requested":false,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"status":"queued","total":total,"queued":total,"updated_at_ms":now,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64}},None).await;
+    let total=children.count_documents(doc!{"job_id":&id,"owner_uid":&owner},None).await.unwrap_or(0) as i64;
+    if total==0{
+        let current=jobs.find_one(doc!{"job_id":&id,"owner_uid":&owner},None).await.ok().flatten();
+        let cancelled=current.as_ref().is_some_and(|parent|parent.get_bool("cancel_requested").unwrap_or(false));
+        let terminal=if cancelled{"cancelled"}else{"failed"};
+        let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"status":terminal,"error":"no eligible instruments found in selected active backtest_data accounts","active_owner_uid":Bson::Null,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64,"updated_at_ms":now,"finished_at_ms":now}},None).await;discovery_heartbeat.abort();
+        return (if cancelled{StatusCode::ACCEPTED}else{StatusCode::UNPROCESSABLE_ENTITY},Json(serde_json::json!({"job_id":id,"status":terminal,"error":"no eligible instruments found in selected active backtest_data accounts"}))).into_response();
+    }
+    let queued_count=children.count_documents(doc!{"job_id":&id,"owner_uid":&owner,"status":"queued"},None).await.unwrap_or(0) as i64;
+    let queued=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"status":"discovering","cancel_requested":false,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"status":"queued","total":total,"queued":queued_count,"updated_at_ms":now,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64}},None).await;
     discovery_heartbeat.abort();
     if !matches!(queued,Ok(ref result) if result.modified_count==1){let current=jobs.find_one(doc!{"job_id":&id,"owner_uid":&owner},None).await.ok().flatten();let cancelled=current.as_ref().is_some_and(|parent|parent.get_bool("cancel_requested").unwrap_or(false)||parent.get_str("status").unwrap_or("")=="cancelling");if cancelled{let _=children.update_many(doc!{"job_id":&id,"owner_uid":&owner,"status":"queued"},doc!{"$set":{"status":"cancelled","finished_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"cancel_requested":true},doc!{"$set":{"status":"cancelled","active_owner_uid":Bson::Null,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64,"finished_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;return (StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":id,"status":"cancelled","total":total}))).into_response();}return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"discovery lease was superseded"}))).into_response();}
     let worker_state=state.clone(); let worker_owner=owner.clone(); let worker_job=id.clone();
