@@ -109,6 +109,7 @@ mod routes;
 mod scanner_worker;
 mod scanner_hierarchy;
 mod scanner_catalogue;
+mod supervised_tasks;
 mod trading_sessions;
 pub(crate) use models::*;
 
