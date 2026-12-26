@@ -1980,7 +1980,7 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod checkpoint_result_tests {
-    use super::{default_session_duration_minutes, minimum_session_duration_minutes, enforce_five_minute_window, normalize_backtest_symbols, ensure_multiple_evaluation_periods, evaluation_period_bounds, validate_independent_period_schema, MAX_BACKTEST_INSTRUMENTS};
+    use super::{symbol_checkpoint_id, phase_snapshot_id, provider_venue_matches, default_session_duration_minutes, minimum_session_duration_minutes, enforce_five_minute_window, normalize_backtest_symbols, ensure_multiple_evaluation_periods, evaluation_period_bounds, validate_independent_period_schema, MAX_BACKTEST_INSTRUMENTS};
     use axum::http::StatusCode;
     use serde_json::json;
 
@@ -2147,7 +2147,7 @@ mod checkpoint_result_tests {
     }
 
     use super::{build_final_session_context, compare_phase_weight_snapshots, historical_provider_supported, phase_elapsed_ms, validate_checkpoint_result, validate_replayed_checkpoint_continuity};
-    use serde_json::json;
+
 
     fn valid_result() -> serde_json::Value {
         json!({
