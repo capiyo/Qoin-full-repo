@@ -5087,3 +5087,88 @@ html, body, #root, #root * {
     max-width:calc(100vw - 24px);
   }
 }
+
+
+/* Mobile modal contract: every dialog is a bottom-anchored, full-height
+   sheet. Keep the viewport backdrop, but make the sheet fill the page and
+   round only its upper corners. Applies to browser and Tauri web surfaces. */
+@media (max-width: 650px) {
+  body > .modal-backdrop:not(.instrument-route-backdrop),
+  body > .auth-overlay,
+  body > .qoin-comments-backdrop,
+  body > .archive-commentary-backdrop,
+  body > .qoin-chart-sheet-backdrop,
+  body > .qoin-history-backdrop,
+  body > .qoin-mechanics-backdrop,
+  body > .backtest-mechanics-overlay,
+  body > .qoin-profile-backdrop,
+  body > .qoin-vector-modal-backdrop,
+  body > [data-modal-zone="archive"],
+  body > [data-modal-zone="mechanics"],
+  body > [data-modal-zone="profile"] {
+    position: fixed !important;
+    inset: 0 !important;
+    display: flex !important;
+    align-items: stretch !important;
+    justify-content: flex-end !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    min-height: 100dvh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    background: rgba(0, 0, 0, .68) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  body > .modal-backdrop:not(.instrument-route-backdrop) > *,
+  body > .auth-overlay > *,
+  body > .qoin-comments-backdrop > *,
+  body > .archive-commentary-backdrop > *,
+  body > .qoin-chart-sheet-backdrop > *,
+  body > .qoin-history-backdrop > *,
+  body > .qoin-mechanics-backdrop > *,
+  body > .backtest-mechanics-overlay > *,
+  body > .qoin-profile-backdrop > *,
+  body > .qoin-vector-modal-backdrop > *,
+  body > [data-modal-zone="archive"] > *,
+  body > [data-modal-zone="mechanics"] > *,
+  body > [data-modal-zone="profile"] > * {
+    position: relative !important;
+    inset: auto !important;
+    align-self: stretch !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    min-height: 100% !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-top: 1px solid #2B3139 !important;
+    border-radius: 20px 20px 0 0 !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    box-sizing: border-box !important;
+    background: #0B0E11 !important;
+  }
+
+  body > .modal-backdrop.instrument-route-backdrop {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    border-radius: 20px 20px 0 0 !important;
+  }
+  body > .modal-backdrop.instrument-route-backdrop > * {
+    width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    border-radius: 20px 20px 0 0 !important;
+    overflow: auto !important;
+  }
+}
