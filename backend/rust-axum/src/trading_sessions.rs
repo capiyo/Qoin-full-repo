@@ -437,12 +437,12 @@ mod tests {
     use super::normalized_unique;
 
     #[test]
-    fn concurrent_start_filter_excludes_an_already_running_owner_session() {
+    fn live_start_filter_allows_an_existing_scanner_but_excludes_an_active_live_session() {
         let filter = super::session_start_filter("owner-1");
         assert_eq!(filter.get_str("owner_uid").unwrap(), "owner-1");
         assert_eq!(
-            filter.get_document("desired_state").unwrap().get_str("$ne").unwrap(),
-            "running"
+            filter.get_document("live_session_state").unwrap().get_str("$ne").unwrap(),
+            "active"
         );
     }
 
