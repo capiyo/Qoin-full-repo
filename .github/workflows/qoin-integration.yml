@@ -536,4 +536,9 @@ jobs:
             runs:db.paper_session_runs.countDocuments({owner_uid:'$BACKTEST_OWNER_UID'})
           }))" >/tmp/paper-archive-preserved.json
           jq -e '.decisions == 1 and .trades == 1 and .runs == 1' /tmp/paper-archive-preserved.json
+          # The autonomous parent is MongoDB-authoritative and remains readable
+          # after the Axum and Drogon processes have both been restarted.
+          curl -fsS "http://127.0.0.1:8080/api/v1/backtest/autonomous/$AUTONOMOUS_JOB_ID" -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/autonomous-after-restart.json
+          jq -e '.job.status == "failed" and .job.total == 0 and (.children | length) == 0' /tmp/autonomous-after-restart.json
+          echo "Autonomous parent persistence survived Axum and Drogon restarts."
           echo "All Qoin Axum-Drogon integration assertions passed."
