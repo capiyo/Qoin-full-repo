@@ -221,3 +221,19 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 5. Complete structural Backtest/Live isolation tests, mounted header gesture tests and Mongo/provider mocked integration tests.
 
 All code and test commits remain marked `UNTESTED`. No build, formatter, clippy, test command or runtime was run. No merge, deployment, Live arming or real broker orders.
+
+## Boundary and evidence-provenance hardening — latest continuation (UNTESTED)
+
+- Code head before this handoff update: `01c8465425d867c6fb0b67ac91191abdae620217`.
+- Scanner's persisted window consumer now verifies not only the selected duration but also the stored minimum/maximum policy, observation count, data-quality value, exclusive event-time cutoff and exact decision event ID against the candidate being processed. BSON numeric values are normalized before persistence so integer/double encodings cannot silently change the evidence.
+- Provider range audit confirmed the historical adapters and replay API use inclusive upper bounds. The three-period planner remains half-open internally, but each provider request now receives `period_to_ms - 1` so adjacent periods cannot double-count a boundary event. Period reports retain the exclusive period end and the final context reports the complete requested historical range.
+- Corrected the deterministic remainder assertion for three-way schedule normalization and imported the period helper functions explicitly in their regression test module. All source tests remain unexecuted.
+- Scanner and replay both use the shared bounded selector. Default bounds are 5–15 minutes; there is no fixed 60-minute warm-up fallback. The one-hour session-momentum feature remains a separate feature lookback, not a learner warm-up duration.
+
+### Immediate next code-only work
+
+1. Add mocked integration coverage for period restart after a partially completed instrument list, period-boundary inclusivity, and stale worker lease rejection.
+2. Verify each instrument appears in all three periods, failed instruments are retained in every applicable period, and period metrics exclude all pre-readiness warm-up activity.
+3. Continue the remaining execution-feedback, bounded CPU worker-pool, Live disconnect and structural Backtest/Live isolation work.
+
+No build, formatter, clippy, test command or runtime was run. No merge, deployment, Live arming or real broker orders. Every commit remains marked UNTESTED.
