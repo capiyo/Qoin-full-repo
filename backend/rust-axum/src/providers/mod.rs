@@ -639,3 +639,20 @@ mod broker_credential_catalogue_tests {
     }
 }
 
+/// Provider account-snapshot validation, resolved through the registry. The shared
+/// credential code never parses a provider's response itself.
+pub(crate) fn validate_account_snapshot(
+    provider_id: &str,
+    expected_account_id: &str,
+    snapshot: &serde_json::Value,
+) -> Result<(), String> {
+    let data = snapshot.get("payload").or_else(|| snapshot.get("data")).unwrap_or(snapshot);
+    match provider_id {
+        "alpaca" => alpaca::validate_account_snapshot(expected_account_id, snapshot, data),
+        "binance_usdm" => binance_usdm::validate_account_snapshot(expected_account_id, snapshot, data),
+        "exness" => exness::validate_account_snapshot(expected_account_id, snapshot, data),
+        "oanda" => oanda::validate_account_snapshot(expected_account_id, snapshot, data),
+        "ig" => ig::validate_account_snapshot(expected_account_id, snapshot, data),
+        _ => Err("provider account snapshot validation is not implemented".into()),
+    }
+}
