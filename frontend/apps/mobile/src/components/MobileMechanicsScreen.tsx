@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type DimensionValue } from "react-native";
 import { Text } from "./Typography";
-import Svg, { Circle, G, Line, Path, Polygon, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Ellipse, G, Line, Path, Polygon, Rect, Text as SvgText } from "react-native-svg";
 import {
   buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
@@ -80,7 +80,7 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
         const a=points[fromIndex],b=points[toIndex],active=selectedId==null||selectedId===wire.from||selectedId===wire.to;
         return <Line key={"peer-"+wire.from+"-"+wire.to} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#F0B90B" strokeOpacity={active?Math.max(.12,Math.min(.38,.1+Math.abs(wire.weight)*.28)):.045} strokeWidth={Math.max(.55,Math.min(1.6,Math.abs(wire.weight)*1.4))}/>;
       })}
-      {points.map((point,index)=><Line key={"force-"+index} x1={point.x} y1={point.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null?.45:(selectedId===frame.vectors[index].name?.9:.12)} strokeWidth={1.2}/>)}
+      {points.map((point,index)=><Line key={"force-"+index} x1={point.x} y1={point.y} x2={500} y2={350} stroke="#F0B90B" strokeOpacity={selectedId==null ? 0.45 : (selectedId===frame.vectors[index].name ? 0.9 : 0.12)} strokeWidth={1.2}/>)}
       <Circle cx={500} cy={350} r={17*glyphScale} fill="#F0B90B"/>
       <SvgText x={500} y={350+30*glyphScale} fill="#F0B90B" fontSize={12*glyphScale} fontWeight="900" textAnchor="middle">{outcome==="BUY"||outcome==="SELL"?outcome:"NEUTRAL"}</SvgText>
       {ordered.map(({vector,index,point})=>{
@@ -88,8 +88,8 @@ function VectorCanvas({frame,selectedId,onSelect,height,width,replayPositions,ou
         const depthOpacity=Math.max(.48,Math.min(1,.72+point.z*.09));
         const r=(active?8:5)*glyphScale*point.scale;
         const end={x:point.x+(vector.end.x-vector.origin.x)*260*point.scale,y:point.y+(vector.end.y-vector.origin.y)*260*point.scale};
-        return <G key={vector.name} opacity={muted?.2:depthOpacity}>
-          <Circle cx={point.x} cy={point.y} r={r*2.1} fill="none" stroke="#F0B90B" strokeOpacity={active?.55:.2} strokeWidth={1}/>
+        return <G key={vector.name} opacity={muted ? 0.2 : depthOpacity}>
+          <Circle cx={point.x} cy={point.y} r={r*2.1} fill="none" stroke="#F0B90B" strokeOpacity={active ? 0.55 : 0.2} strokeWidth={1}/>
           <Circle cx={point.x} cy={point.y} r={r} fill={active?"#F0B90B":"#B7BDC6"}/>
           {vector.direction!=null&&vector.magnitude!=null?<Line x1={point.x} y1={point.y} x2={end.x} y2={end.y} stroke="#F0B90B" strokeWidth={(active?2.2:1.2)*glyphScale}/>:null}
           <SvgText x={point.x} y={point.y+20*glyphScale*point.scale} fill={active?"#F0B90B":"#B7BDC6"} fontSize={active?labelSize+1:labelSize} fontWeight={active?"700":"500"} textAnchor="middle">{vector.name.replaceAll("_"," ")}</SvgText>
