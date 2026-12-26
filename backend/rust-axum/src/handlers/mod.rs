@@ -9818,15 +9818,15 @@ pub(crate) async fn start_scanner(
         "instruments_observed":0,
         "directional_signals_observed":0,
         "live_scanner_enabled":true,
-        "live_trading_enabled":true,
+        "live_trading_enabled":false,
         "selected_broker_ids":selected_brokers,
         "selected_instruments":&selected_instruments,
         "phase_durations_minutes":&phase_durations,
         "phase_count":phase_durations.len() as i64,
         "total_duration_minutes":phase_durations.iter().filter_map(|value| value.as_i64()).sum::<i64>(),
         "scanner_instrument_scope":scope,
-        "execution_enabled":true,
-        "execution_mode":"live",
+        "execution_enabled":false,
+        "execution_mode":"disabled",
         "scanner_version":"multi-asset-v1"
     };
     if !selected_account_ids.is_empty() {
@@ -9853,8 +9853,8 @@ pub(crate) async fn start_scanner(
                 return (StatusCode::ACCEPTED, Json(serde_json::json!({
                     "desired_state":"running",
                     "status":"already_running",
-                    "execution_enabled":true,
-                    "execution_mode":"live",
+                    "execution_enabled":false,
+                    "execution_mode":"disabled",
                     "message":"Scanner is already requested or running; its generation was not changed."
                 })));
             }
@@ -9875,9 +9875,9 @@ pub(crate) async fn start_scanner(
         "instruments_observed":0,
         "directional_signals_observed":0,
         "scanner_worker":"requested",
-        "execution_enabled":true,
-        "execution_mode":"live",
-        "message":"Scanner start requested. A worker must acquire a MongoDB lease before scanning is reported active."
+        "execution_enabled":false,
+        "execution_mode":"disabled",
+        "message":"Scanner discovery requested. This does not activate Live trading or authorize broker orders; a separate Live session is required."
     })))
 }
 
