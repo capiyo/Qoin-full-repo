@@ -151,3 +151,12 @@ This handoff reflects source inspection and UNTESTED code edits only. No build o
 - Autonomous Backtest multi-period partitioning is implemented in source but still requires a focused causality/recovery review and tests.
 - Remaining: execution feedback and batch-20 confidence learning; CPU isolation; explicit stale/late-entry, partial-fill, reduce-only exit and protective-stop tests; Backtest/Live structural isolation; mounted gesture and disconnect integration tests; eventual authorized builds/tests.
 - No builds or tests were run. Every commit is marked UNTESTED. No merge, deployment, Live arming, or real broker orders.
+
+
+## Final continuation notes — latest code review (UNTESTED)
+
+- The branch now includes the follow-up causality hardening: historical strategy and slippage evidence are queried as of the candidate decision timestamp; quote/commission timestamps are bounded relative to that decision; slippage evidence must predate it. Persisted learning-window selection is tied to the exact decision event ID and exclusive evidence cutoff.
+- Forward labels are bounded to the current time. A sample with no canonical trade inside the five-minute label tolerance is retired as unlabelled rather than remaining pending forever.
+- Scanner status now suppresses active watchlist entries when the owner worker lease expires, so stale workers do not appear to authorize new entries.
+- Autonomous Backtest requires at least three independent evaluation periods and rejects historical ranges too short to provide the configured maximum learning-window warm-up plus a five-minute decision window in each period. Period durations are normalized to three equal slices while preserving total requested duration.
+- Latest code head at this review: 4f67d3d5033aab78e8d38b61b14fc6f8778ced7f. All commits are marked UNTESTED; no build, formatter, clippy, test, or runtime was executed.
