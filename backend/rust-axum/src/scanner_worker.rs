@@ -2568,6 +2568,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "lease_expires_at_ms": status_now_ms + 30_000_i64,
                         "status": "scanning",
                         "scanner_worker": "leased",
+                        "live_session_status": request.get_str("live_session_state").unwrap_or("inactive"),
                     }},
                     None,
                 ).await {
