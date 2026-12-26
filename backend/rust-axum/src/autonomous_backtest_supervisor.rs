@@ -16,6 +16,9 @@ fn provider_min_interval_ms(provider:&str)->i64{
     let key=format!("QOIN_AUTONOMOUS_BACKTEST_{}_MIN_INTERVAL_MS",suffix);
     std::env::var(key).ok().and_then(|value|value.parse::<i64>().ok()).unwrap_or(1_000).clamp(100,60_000)
 }
+fn provider_retry_after_ms(headers:&HeaderMap)->i64{
+    headers.get("retry-after").and_then(|value|value.to_str().ok()).and_then(|value|value.parse::<i64>().ok()).map(|seconds|seconds.clamp(1,3600).saturating_mul(1_000)).unwrap_or(0)
+}
 const LEASE_MS: i64 = 90_000;
 const MAX_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
@@ -353,7 +356,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                         return task_provider;
                     }
                 };
-                let retry_after_ms=response.headers().get("retry-after").and_then(|value|value.to_str().ok()).and_then(|value|value.parse::<i64>().ok()).map(|seconds|seconds.clamp(1,3600).saturating_mul(1_000)).unwrap_or(0);
+                let retry_after_ms=provider_retry_after_ms(response.headers());
                 let http_status=response.status();let (payload,body_valid)=match to_bytes(response.into_body(),MAX_RESPONSE_BYTES).await{Ok(bytes)=>match serde_json::from_slice::<serde_json::Value>(&bytes){Ok(value) if value.is_object()=>(value,true),_ =>(serde_json::json!({"error":"provider returned invalid JSON object"}),false)},Err(_)=>(serde_json::json!({"error":"provider response body could not be read within the size limit"}),false)};
                 heartbeat.abort();
                 let validation_error=if body_valid{crate::backtest_sessions::validate_checkpoint_result(&payload).err()}else{Some("provider response body was not a valid JSON object".to_owned())};
@@ -519,6 +522,19 @@ mod tests {
     #[test]
     fn unsupported_provider_is_not_dispatched() {
         assert!(!crate::providers::descriptor("unknown-provider").is_some_and(|p| p.historical));
+    }
+
+    #[test]
+    fn provider_retry_after_header_is_bounded_and_invalid_values_fail_safe(){
+        let mut headers=HeaderMap::new();
+        headers.insert("retry-after","45".parse().unwrap());
+        assert_eq!(provider_retry_after_ms(&headers),45_000);
+        headers.insert("retry-after","0".parse().unwrap());
+        assert_eq!(provider_retry_after_ms(&headers),1_000);
+        headers.insert("retry-after","99999".parse().unwrap());
+        assert_eq!(provider_retry_after_ms(&headers),3_600_000);
+        headers.insert("retry-after","not-a-number".parse().unwrap());
+        assert_eq!(provider_retry_after_ms(&headers),0);
     }
 
     #[test]
