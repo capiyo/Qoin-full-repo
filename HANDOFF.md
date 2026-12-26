@@ -5,7 +5,7 @@
 - Repository: `capiyo/Qoin-full-repo`
 - Branch: `work/supervised-live-backtest-scanner`
 - User-supplied base: `bd061359a2906689c729fb19a38b80813d32b3ae`
-- Branch head observed before this handoff refresh: `52efacd18179bb4f04d777c42ae28fbdd7888d9e`
+- Branch head observed before this handoff refresh: `2d7ec427ab49dce5cbaaa303fc160ceddaa1feb6`
 - All changes remain on this work branch. No merge or deployment.
 - User explicitly prohibited builds and test execution; none were run.
 - No real broker orders were placed and no Live session was armed.
@@ -52,7 +52,7 @@ This status maps the nine work areas in the user's request and does not claim bu
 |---|---|---|
 | 1. Inspect/build backend and frontend; fix failures | PARTIAL / UNTESTED | Source inspection and code edits only. Builds intentionally skipped. Existing 60-minute learning and five-minute window design preserved. |
 | 2. Separate supervised Scanner, Live and Backtest tasks | PARTIAL | Existing `TaskSupervisor`, durable owner controls and cooperative cancellation retained. Needs full race/integration coverage. |
-| 3. Scanner edge qualification and active watchlist | PARTIAL / FAIL-CLOSED | Outcome gate added. Qualification evidence producer, max-five active instrument cap, queueing, periodic recheck and edge-loss removal are not complete. |
+| 3. Scanner edge qualification and active watchlist | IMPLEMENTED IN SOURCE / UNTESTED | Owner/provider/edge-scoped pending samples, matured forward labels, verified spread/commission/slippage deductions, conservative after-cost lower-bound expectancy, 30-trade/3-pass floor, five active slots, queued revalidation, edge-loss removal and audit events are present. Needs integration verification. |
 | 4. Live starts Scanner and consumes eligible signals | PARTIAL | Live start ensures Scanner is on; Scanner remains non-executing and Live remains the sole broker dispatcher. Fresh-entry/expiry/price-movement and watchlist transition behavior still needs end-to-end proof. |
 | 5. Stop/disconnect/position lifecycle | PARTIAL | Existing controls stop new entries and preserve open-position management; disconnect is fail-closed and requires explicit restart. Partial-fill and broker-side protective-stop behavior still needs mocked integration evidence. |
 | 6. Execution feedback and confidence updates | MISSING / PARTIAL | Failure/cost feedback and batched outcome-trained confidence updates (batch 20, capped adjustment) are not fully integrated. |
@@ -62,19 +62,18 @@ This status maps the nine work areas in the user's request and does not claim bu
 
 ## Still unfinished — do not mark DONE
 
-1. **Outcome qualification producer:** persist edge-specific out-of-sample simulated trade count, after-cost expectancy and consecutive passing checks; replay must reconstruct the same qualification evidence. Scanner currently blocks adaptive edges without this record.
-2. **Watchlist cap and lifecycle:** implement configurable maximum five active instruments, deterministic queueing, recheck before activation, automatic add/remove logging, and edge-loss removal that blocks new entries while leaving existing positions managed.
-3. **Execution feedback:** update per-instrument cost estimates/pause on execution failures; apply closed-trade outcomes in batches of 20 with a bounded confidence adjustment; score signals Live did not take.
-4. **CPU isolation:** identify the synchronous pure vector/relationship hot path and move only that work to bounded `spawn_blocking`/worker capacity. Keep MongoDB and provider I/O async and cancellation-aware.
-5. **Live entry freshness and exits:** add explicit tests for fresh-entry-only behavior, expired/price-moved rejection, no late joins, partial fills, reduce-only exits after stop, and protective stops where provider-supported.
-6. **Structural Backtest/Live isolation:** prove Backtest cannot mutate `live_controls`, invoke broker adapters, reach Live dispatch or submit orders. Keep simulated execution on a separate type/path.
-7. **Mounted header gesture test:** use the existing React test harness to test pointer-down/up/cancel with fake timers, including release before 1.5 seconds and tap-to-stop.
-8. **Disconnect integration tests:** with Mongo/provider mocks, prove Scanner and Live stop on disconnect, entries remain disabled after reconnect until explicit restart, existing positions are still managed, and startup/disconnect races cannot duplicate workers.
-9. **Verification:** builds and tests remain unverified by explicit user instruction. Never claim success. A later authorized verification pass is required.
+1. **Deterministic disjoint multi-period replay:** replace cumulative full-prefix checkpoint evaluation with independent historical test periods for every instrument. Each period must choose its learning window from strictly earlier data, warm up only from its own pre-period prefix, persist `(owner, session, instrument, period)` results and snapshots, and recover without cross-period learner leakage.
+2. **Execution feedback:** update per-instrument cost estimates/pause on execution failures; apply closed-trade outcomes in batches of 20 with a bounded confidence adjustment; score signals Live did not take.
+3. **CPU isolation:** identify synchronous vector/relationship hot paths and move only CPU work to bounded blocking capacity; retain async Mongo/provider I/O and cancellation.
+4. **Live entry freshness and exits:** add explicit tests for fresh-entry-only behavior, expired/price-moved rejection, no late joins, partial fills, reduce-only exits after stop, and protective stops where provider-supported.
+5. **Structural Backtest/Live isolation:** prove Backtest cannot mutate `live_controls`, invoke broker adapters, reach Live dispatch or submit orders. Keep simulated execution on a separate type/path.
+6. **Mounted header gesture test:** use the existing React test harness to test pointer-down/up/cancel with fake timers, including release before 1.5 seconds and tap-to-stop.
+7. **Disconnect integration tests:** with Mongo/provider mocks, prove Scanner and Live stop on disconnect, entries remain disabled after reconnect until explicit restart, existing positions are still managed, and startup/disconnect races cannot duplicate workers.
+8. **Verification:** builds and tests remain unverified by explicit user instruction. Never claim success. A later authorized verification pass is required.
 
 ## Exact next implementation step
 
-Implement the outcome-validation producer and persistence path for each edge. Use genuinely out-of-sample simulated trade outcomes with fees/slippage included; calculate expectancy after costs, enforce the configured minimum sample size, and persist consecutive passing checks per edge identity. Replays must be deterministic and must not count the same trade twice. Add tests for duplicate outcome ingestion, edge identity isolation, fee/slippage deductions, pass reset on a failed check, and the 30-trade/3-pass defaults. Then implement the configurable five-instrument active cap, queue and recheck lifecycle.
+Implement deterministic disjoint multi-period replay for each discovered instrument. Each period must use a strictly earlier warm-up prefix to select and freeze its per-instrument learning window, exclude warm-up decisions/fills from period performance, isolate learner state between periods, and persist/recover durable period checkpoints without leaking observations across boundaries.
 
 Do not merge or deploy. Keep all broker-order tests mocked or demo-only. No real orders.
 
@@ -83,16 +82,17 @@ Do not merge or deploy. Keep all broker-order tests mocked or demo-only. No real
 - Audited from the then-current branch head `4e77449a09a8ade343cc3bff09be3d2fdea9a7e8`; the branch had advanced beyond the earlier `d4331bef` handoff while this work was being resumed.
 - The prior Backtest implementation depended on fresh Scanner records. That dependency has now been removed. Backtest selects the learning window within the replay from prior completed windows and enforces it in the replay gate; Scanner is not required.
 - Scanner may continue to publish its own estimate for display/monitoring, but it is not authoritative for Backtest warm-up selection.
-- The Scanner's `outcome_validation` gate still has no producer that writes the required edge-level evidence. There is an existing delayed directional-outcome learner: decisions are queued with edge IDs and round-trip cost estimates, then matured only after the label horizon using a later observed price. That trains directional weights, but it does not persist edge-level sample records, after-cost expectancy, or consecutive qualification checks. Do not treat it as a complete Scanner qualification producer.
+- The current Scanner source contains a separate owner/provider/instrument/edge/generation/learning-window scoped qualification producer. It persists immutable decision samples, waits until the selected forward horizon has matured, labels against a later canonical trade, deducts verified spread/commission/slippage, computes a conservative net-expectancy lower bound, and persists the qualification state read by the owner-scoped watchlist path. This is separate from the directional-weight learner.
+- Qualification uses insert-once sample identity, bounded completed samples, and a 30-trade / three-consecutive-check minimum that configuration cannot weaken. A new failed check resets the streak; duplicate latest-sample refreshes do not advance it. Completed outcomes are ordered by completion time so late-maturing earlier decisions are not skipped.
+- Scanner source also contains a five-active-slot watchlist, deterministic queued entries, revalidation against the latest engine edge identity/freshness and persisted qualification, transition audit events, and removal of invalid/expired/edge-lost entries. This is source-level status only; Mongo/provider integration behavior remains UNTESTED.
 - The existing historical strategy evidence loader also calculates conservative forward-return evidence from signal history and later market events, but it is used for risk preflight and does not populate the adaptive edge's `outcome_validation` record. Its output must not be mistaken for the missing producer.
 - Backtest's old Scanner-record lookup and first-phase maximum-window override have been removed. Existing request duration bounds and saved phase scheduling remain separate from the replay-local warm-up gate; the five-minute decision-window invariant remains.
 - Multi-period evaluation is not yet implemented. Current replay still advances cumulative full-prefix checkpoints; it does not run deterministic disjoint historical periods with independent warm-up per period and durable `(owner, session, instrument, period)` results.
 
 ### Required next implementation order
 
-1. Implement and integrate the edge-outcome evidence producer first. Consume only matured forward outcomes, preserve edge/decision identity, apply recorded round-trip costs, deduplicate by decision ID, persist bounded samples, calculate net expectancy, and maintain consecutive passing checks. Wire its persisted output into the exact edge lifecycle record read by Scanner. Add tests for future-label rejection, duplicate ingestion, edge isolation, cost deductions, failed-check reset, and promotion thresholds.
-2. Add deterministic disjoint multi-period replay for each instrument, ensuring each test period selects its learning window only from observations strictly before that period and stores independent period checkpoints/results. Current replay remains cumulative-prefix.
-3. Implement deterministic disjoint multi-period replay for every instrument, using each instrument's selected learning window, no lookahead across boundaries, independent learner warm-up per period, and durable period checkpoints/recovery. Include losing periods; never select periods based on their outcomes.
-4. Add source-level regression tests for all three areas. Do not run builds or tests unless separately authorized. Keep all commits marked `UNTESTED`; no merge, deployment, or real orders.
+1. Implement deterministic disjoint multi-period replay for every instrument, with pre-period-only selector evidence, frozen per-period window choice, independent warm-up state, no cross-boundary labels, and durable per-period checkpoints/results/recovery.
+2. Implement execution feedback and confidence updates: batch 20 matured closed-trade outcomes, cap adjustments, deduplicate executions, and include signals not taken by Live.
+3. Move synchronous vector/relationship CPU work to a bounded worker pool without moving MongoDB/provider I/O off async paths.
 
-This audit-only handoff update does not claim that the requested producer, Scanner window selector, or multi-period evaluator has been implemented.
+This handoff reflects source inspection and UNTESTED code edits only. No build or test was run.
