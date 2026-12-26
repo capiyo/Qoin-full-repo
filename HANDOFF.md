@@ -5,12 +5,13 @@
 - Repository: `capiyo/Qoin-full-repo`
 - Branch: `work/supervised-live-backtest-scanner`
 - User-supplied base: `bd061359a2906689c729fb19a38b80813d32b3ae`
-- Branch head observed before this handoff refresh: `2d7ec427ab49dce5cbaaa303fc160ceddaa1feb6`
+- Branch head observed before this handoff refresh: `76f1a2c652bd56a9f1ae585a4a9c207f8e1f66e7`
 - All changes remain on this work branch. No merge or deployment.
 - User explicitly prohibited builds and test execution; none were run.
 - No real broker orders were placed and no Live session was armed.
 - Every code/test/handoff commit in this continuation is marked `UNTESTED`.
-- Replay-local warm-up implementation commits: `e84691b`, `74b7440`, `f2f31bf`, `2e06f12`; handoff refresh commit follows this list.
+- Replay-local warm-up implementation commits: `e84691b`, `74b7440`, `f2f31bf`, `2e06f12`.
+- Scanner qualification hardening commits: `cdb0d68` (symmetric short-return denominator and streak helper/tests), `2d7ec42` (advance checks by outcome completion order), `913cd61` (handoff refresh), `e460816` (qualification/watchlist specification). The branch then received `76f1a2c` for MongoDB indexes.
 
 ## Implemented in this continuation
 
@@ -38,6 +39,16 @@
 - Successful symbol records are validated and reused on recovery; completed symbols are skipped and the worker continues to the first missing symbol.
 - The lease-guarded cursor advances only after a result/failure record is durable.
 - Aggregate results retain original universe order and the enclosing checkpoint advances only after the full symbol list is terminal.
+
+### Scanner outcome qualification audit and hardening
+
+- Confirmed that later branch commits had already implemented the edge-specific outcome producer and five-slot watchlist, although the earlier handoff still described them as missing.
+- The producer is wired into the Scanner supervisor: it stores pending owner/provider/instrument/edge/generation/window-scoped samples, waits for the forward label horizon, uses a later canonical trade, deducts verified spread/commission/fill-slippage, and persists qualification state consumed by the watchlist.
+- Five-slot active/queued lifecycle and fresh-engine revalidation are present. Branch commit `76f1a2c` adds indexes for the outcome, validation, watchlist and transition collections.
+- Corrected short-side gross return to use entry notional as the denominator, matching long-side percentage-return semantics. Added a negative short-return assertion.
+- Extracted the consecutive-check transition into a pure helper so duplicate refreshes do not advance the pass count and a newly failed check resets the streak. Added regression coverage for the 30-trade/3-pass progression.
+- Completed outcome scans now sort by label completion time rather than decision time, preventing a late-maturing earlier decision from being skipped by the latest-sample idempotency cursor.
+- These source changes and tests are **UNTESTED**. MongoDB integration, concurrent worker behavior, and runtime qualification have not been verified.
 
 ### Safety and verification
 - No builds or tests were run.
