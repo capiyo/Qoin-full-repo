@@ -231,7 +231,7 @@ mod tests{
    {"symbol":"BTCUSD_DEL","status":"DELIVERING","contractType":"PERPETUAL","marginAsset":"BTC"},
    {"symbol":"BTCUSD_PERP","status":"TRADING","contractType":"PERPETUAL","marginAsset":"BTC"}
   ]});
-  assert_eq!(eligible_coinm_symbols(&payload,"btc").unwrap(),vec!["BTCUSD_PERP"]);
+  assert_eq!(eligible_coinm_symbols(&payload,"btc").unwrap(),vec!["BTCUSD_PERP".to_owned()]);
  }
  #[test]
  fn coinm_discovery_rejects_missing_native_catalogue(){
