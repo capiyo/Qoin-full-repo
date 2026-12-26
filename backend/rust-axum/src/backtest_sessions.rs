@@ -1177,8 +1177,11 @@ fn build_final_session_context(
         "context_version": 1,
         "session_id": session_id,
         "phase_count": expected,
+        "evaluation_period_count": expected,
         "all_phases_evaluated": all_phases_evaluated,
+        "all_periods_evaluated": all_phases_evaluated,
         "phases": phases,
+        "periods": phases,
         "final_historical_range": {
             "from_ms": latest_result.pointer("/run/from_ms").cloned().unwrap_or(serde_json::Value::Null),
             "to_ms": latest_result.pointer("/run/to_ms").cloned().unwrap_or(serde_json::Value::Null)
@@ -1320,7 +1323,7 @@ fn ensure_multiple_evaluation_periods(durations_ms: &[i64]) -> Vec<i64> {
     let total = durations_ms.iter().copied().sum::<i64>();
     let base = total / 3;
     let remainder = total % 3;
-    (0..3).map(|index| base + i64::from((index as i64) < remainder)).collect()
+    (0..3).map(|index| base + if (index as i64) < remainder { 1 } else { 0 }).collect()
 }
 
 /// Partition the requested historical range into half-open, non-overlapping
@@ -1720,7 +1723,7 @@ pub(crate) async fn resume_active_sessions(state: AppState) {
         let latest_result=document.remove("latest_result")
             .and_then(|value|mongodb::bson::from_bson::<serde_json::Value>(value).ok())
             .unwrap_or(serde_json::Value::Null);
-        if session_id.is_empty() || owner_uid.is_empty() || !(1..=24).contains(&checkpoint_count)
+        if session_id.is_empty() || owner_uid.is_empty() || !(3..=24).contains(&checkpoint_count)
             || phase_durations_ms.len() != checkpoint_count as usize
             || phase_durations_ms.iter().any(|duration| *duration <= 0)
             || phase_durations_ms.iter().sum::<i64>() != duration_ms
