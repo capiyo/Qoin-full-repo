@@ -1229,7 +1229,7 @@ async fn refresh_scanner_edge_outcome_validation(
         "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
         "edge_id":edge_id,"generation":generation,
         "learning_window_minutes":learning_window_minutes,
-        "status":"completed","out_of_sample":true,"costs_verified":true
+        "status":"completed","out_of_sample":true,"costs_complete":true
     };
     let completed_sample_count=samples.count_documents(completed_filter.clone(),None).await
         .map_err(|error|format!("completed edge outcome count failed: {error}"))?;
@@ -1243,15 +1243,15 @@ async fn refresh_scanner_edge_outcome_validation(
         .build())).await.map_err(|error|format!("completed edge outcome lookup failed: {error}"))?;
     let mut net_returns=Vec::<f64>::new();
     let mut last_sample_id=String::new();
-    let mut all_costs_verified=true;
+    let mut all_costs_included=true;
     while let Some(sample)=completed.try_next().await.map_err(|error|format!("completed edge outcome cursor failed: {error}"))? {
         let Some(value)=bson_number(&sample,"net_return_after_costs_bps") else { all_costs_verified=false; continue; };
-        if !value.is_finite() { all_costs_verified=false; continue; }
+        if !value.is_finite() { all_costs_included=false; continue; }
         if last_sample_id.is_empty() {
             last_sample_id=sample.get_str("_id").unwrap_or_default().to_owned();
         }
         net_returns.push(value);
-        if sample.get_bool("costs_verified").ok()!=Some(true) { all_costs_verified=false; }
+        if sample.get_bool("costs_complete").ok()!=Some(true) { all_costs_included=false; }
     }
     let trade_count=net_returns.len() as u64;
     let (mean_net,lower_bound)=scanner_edge_net_expectancy_lower_bound(&net_returns).unwrap_or((0.0,f64::NEG_INFINITY));
@@ -1282,7 +1282,7 @@ async fn refresh_scanner_edge_outcome_validation(
             "venue_id":venue,"native_symbol":symbol,"edge_id":edge_id,
             "generation":generation,"learning_window_minutes":learning_window_minutes,
             "learning_window_ms":learning_window_minutes.saturating_mul(60_000),
-            "status":status,"out_of_sample":true,"costs_included":all_costs_verified,
+            "status":status,"out_of_sample":true,"costs_included":all_costs_included,
             "simulated_trade_count":trade_count as i64,
             "mean_net_return_after_costs_bps":mean_net,
             "net_expectancy_after_costs_bps":if lower_bound.is_finite(){lower_bound}else{mongodb::bson::Bson::Null},

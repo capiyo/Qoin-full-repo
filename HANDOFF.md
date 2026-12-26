@@ -374,3 +374,14 @@ No build, formatter, clippy, test command or runtime was run. No merge, deployme
 - Qualification floors remain **30 completed out-of-sample trades** and **3 consecutive passing checks**; configuration can only increase them.
 - The 5-slot queue remains owner-scoped and provider-isolated. Active-edge reconciliation now scans all active rows rather than stopping after 25, ensuring pre-existing overflow rows are also demoted.
 - No builds, formatters, clippy, tests or runtime were run. Changes and tests remain UNTESTED.
+
+
+## Simulated Scanner slippage bootstrap — UNTESTED
+
+- Added configurable conservative simulated-sample slippage: `QOIN_SCANNER_ESTIMATED_SLIPPAGE_BPS` (default 10 bps; accepted range 0.1–500 bps; invalid values fall back to default).
+- When no authoritative fills exist, simulated outcome samples use that estimate and persist `slippage_source=estimated`, `slippage_label=estimated`, and `slippage_estimated=true`. Estimated costs are marked complete for simulated qualification but are not marked measured/verified.
+- When authoritative fill evidence exists, subsequent samples use measured slippage and persist `slippage_source=measured`. Existing sample provenance is immutable and is not relabelled.
+- Simulated outcome qualification retains the 30 completed out-of-sample trade and three consecutive passing-check minimums. Five-slot watchlist admission remains downstream of qualified status.
+- Live expected-edge and order preflight continue to require measured historical fill slippage; the estimated value is only supplied to the simulated outcome sample path. No Live risk or order gate code was intentionally changed.
+- Added a zero-fill-to-qualified-edge/watchlist mock unit test.
+- **UNTESTED:** No build or test execution has been performed. No merge or deployment.
