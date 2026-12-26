@@ -1768,6 +1768,7 @@ fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
 #[cfg(test)]
 mod checkpoint_result_tests {
     use super::{enforce_five_minute_window, normalize_backtest_symbols, MAX_BACKTEST_INSTRUMENTS};
+    use axum::http::StatusCode;
     use serde_json::json;
 
     #[test]
