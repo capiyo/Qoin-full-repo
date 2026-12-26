@@ -2478,4 +2478,25 @@ mod checkpoint_result_tests {
             &wrong_run,"owner","session",0,"EURUSD","exness"
         ).is_err());
     }
+
+    #[test]
+    fn symbol_result_is_reusable_only_after_lease_fenced_session_commit_marker() {
+        let committed = mongodb::bson::doc! {
+            "symbol_checkpoint_commits":[
+                {"checkpoint_id":"owner:session:0:EURUSD","lease_token":"lease-1"}
+            ]
+        };
+        assert!(super::symbol_checkpoint_commit_is_recorded(
+            &committed,"owner:session:0:EURUSD","lease-1"
+        ));
+        assert!(!super::symbol_checkpoint_commit_is_recorded(
+            &committed,"owner:session:0:EURUSD","stale-lease"
+        ));
+        assert!(!super::symbol_checkpoint_commit_is_recorded(
+            &committed,"owner:session:1:EURUSD","lease-1"
+        ));
+        assert!(!super::symbol_checkpoint_commit_is_recorded(
+            &mongodb::bson::Document::new(),"owner:session:0:EURUSD","lease-1"
+        ));
+    }
 }
