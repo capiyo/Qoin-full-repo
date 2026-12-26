@@ -1330,4 +1330,3 @@ const styles = StyleSheet.create({
   listAdd: { width: 28, height: 28, alignItems: "center", justifyContent: "center", marginLeft: 8 },
   
 });
-0
