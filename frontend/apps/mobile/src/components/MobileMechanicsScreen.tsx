@@ -343,21 +343,19 @@ export default function MobileMechanicsScreen({decision,marketState,streamStatus
     </ScrollView>
     {!historicalReplay && !demo ? <OrderTicket symbol={symbol} /> : null}
     {selection.modalOpen?<DetailSheet decision={visibleDecision} vector={selected} frame={frame} marketProfile={isAdaptiveReplay?undefined:mechanicsProfile} onDismiss={()=>setSelection(dismissMechanicsSelection())}/>:null}
-    <Modal visible={chartOpen} transparent animationType="slide" statusBarTranslucent onRequestClose={()=>setChartOpen(false)}>
-      <View style={styles.chartBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart"/>
-        <View style={styles.chartSheet}>
-          <View style={styles.chartHeader}>
-            <View><Text style={styles.chartEyebrow}>MARKET CHART · 5 MINUTE BARS</Text><Text style={styles.chartTitle}>{symbol}</Text></View>
-            <Pressable onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart" style={styles.chartClose}><Text style={styles.chartCloseText}>×</Text></Pressable>
-          </View>
-          <ScrollView style={styles.chartContent} contentContainerStyle={styles.chartContentInner} showsVerticalScrollIndicator={false}>
-            {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(240,width-32)} height={Math.max(420,Math.floor(height*0.76))}/>}
-            <Text style={styles.chartFootnote}>Historical market events · source data only</Text>
-          </ScrollView>
+    {chartOpen?<View style={styles.chartOverlay} accessibilityViewIsModal>
+      <Pressable style={StyleSheet.absoluteFill} onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart"/>
+      <View style={styles.chartSheet}>
+        <View style={styles.chartHeader}>
+          <View><Text style={styles.chartEyebrow}>MARKET CHART · 5 MINUTE BARS</Text><Text style={styles.chartTitle}>{symbol}</Text></View>
+          <Pressable onPress={()=>setChartOpen(false)} accessibilityRole="button" accessibilityLabel="Close chart" style={styles.chartClose}><Text style={styles.chartCloseText}>×</Text></Pressable>
         </View>
+        <ScrollView style={styles.chartContent} contentContainerStyle={styles.chartContentInner} showsVerticalScrollIndicator={false}>
+          {chartLoading?<Text style={styles.chartMessage}>Loading market history…</Text>:chartError?<Text style={styles.chartMessage}>{chartError}</Text>:chartCandles.length===0?<Text style={styles.chartMessage}>No stored market candles are available for this instrument yet.</Text>:<CandleChart candles={chartCandles} width={Math.max(240,width-32)} height={Math.max(420,Math.floor(height*0.76))}/>}
+          <Text style={styles.chartFootnote}>Historical market events · source data only</Text>
+        </ScrollView>
       </View>
-    </Modal>
+    </View>:null}
   </View>;
 }
 const styles=StyleSheet.create({
@@ -393,7 +391,7 @@ const styles=StyleSheet.create({
   handle:{width:42,height:4,alignSelf:"center",marginBottom:15,borderRadius:4,backgroundColor: "#2B3139"},
   sheetTitle:{color: "#EAECEF",fontSize:17,fontWeight:"800",marginBottom:14,textTransform:"capitalize"},detailGrid:{flexDirection:"row",flexWrap:"wrap",gap:10},detailCell:{width:"47%",gap:4},detailLabel:{color: "#848E9C",fontSize:9},detailValue:{color: "#EAECEF",fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]},sectionTitle:{color: "#F0B90B",fontSize:10,fontWeight:"800",marginTop:17,marginBottom:7},detailRow:{flexDirection:"row",justifyContent:"space-between",gap:12,paddingVertical:8,borderBottomWidth:0,borderBottomColor:"transparent"},
   chartTrigger:{width:34,height:34,alignItems:"center",justifyContent:"center",borderRadius:17},
-  chartBackdrop:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(0,0,0,0.38)"},
+  chartOverlay:{...StyleSheet.absoluteFillObject,zIndex:30,elevation:30,justifyContent:"flex-end",backgroundColor:"rgba(0,0,0,0.58)"},
   chartSheet:{width:"100%",height:"88%",maxHeight:"88%",minHeight:0,borderTopLeftRadius:20,borderTopRightRadius:20,overflow:"hidden",paddingTop:13,paddingBottom:0,backgroundColor:"#0B0E11"},
   chartHeader:{flexDirection:"row",flex:0,alignItems:"center",justifyContent:"space-between",paddingHorizontal:16,paddingBottom:12},
   chartContent:{flex:1,minHeight:0},
