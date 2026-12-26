@@ -135,7 +135,7 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
     // The old guessed catalogue collection is deliberately not used: the broker
     // registry is the source of provider capability and instrument inventory.
     let accounts:Collection<Document>=state.database.collection("broker_accounts");
-    let mut account_cursor=match accounts.find(doc!{"owner_uid":&owner,"status":"active","$or":[{"market_data_verified":true},{"account_verified":true,"provider_account_healthy":true}]},None).await {
+    let mut account_cursor=match accounts.find(doc!{"owner_uid":&owner},None).await {
         Ok(cursor)=>cursor,Err(error)=>{let _=jobs.update_one(doc!{"job_id":&id,"owner_uid":&owner,"discovery_lease_owner":&discovery_worker},doc!{"$set":{"status":"failed","error":"linked account discovery unavailable","active_owner_uid":Bson::Null,"discovery_lease_owner":Bson::Null,"discovery_lease_expires_at_ms":0_i64}},None).await;discovery_heartbeat.abort();tracing::error!(error=%error,"autonomous backtest account discovery failed");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"linked account discovery unavailable"}))).into_response();}
     };
     let mut discovery_errors=Vec::<serde_json::Value>::new();let mut linked_account_count=0usize;
@@ -144,6 +144,10 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
         let provider=account_doc.get_str("broker_id").unwrap_or("").trim().to_ascii_lowercase();
         let account=account_doc.get_str("account_id").unwrap_or("").trim().to_owned();
         if account.is_empty(){discovery_errors.push(serde_json::json!({"provider":provider,"reason":"linked account record omitted account_id"}));continue;}
+        if account_doc.get_str("status").unwrap_or("")!="active"{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"linked account is not active"}));continue;}
+        let read_only_verified=account_doc.get_bool("market_data_verified").unwrap_or(false);
+        let fully_verified=account_doc.get_bool("account_verified").unwrap_or(false)&&account_doc.get_bool("provider_account_healthy").unwrap_or(false);
+        if !read_only_verified&&!fully_verified{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"linked account is not verified and healthy for historical market data"}));continue;}
         if !crate::providers::descriptor(&provider).is_some_and(|descriptor|descriptor.historical){discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"provider does not advertise historical replay capability"}));continue;}
         match crate::broker_account_management::account_is_selected_for_purpose(&state.database,&owner,"backtest_data",&provider,&account).await {
             Ok(true)=>{}, Ok(false)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":"account is not selected for backtest_data"}));continue;}, Err(error)=>{discovery_errors.push(serde_json::json!({"provider":provider,"account_id":account,"reason":format!("purpose selection could not be verified: {error}")}));continue;}
