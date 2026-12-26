@@ -21,3 +21,7 @@ Scanner Start starts discovery only. It does not set Live execution flags. Live 
 The existing signal-snapshot polling/join path is still present. The new outbox is not yet the exclusive engine-to-child-scanner transport, and frontend real-time Archive delivery is not yet proven. Do not remove the existing ingestion path until the new publisher/consumer has parity and recovery coverage.
 
 The owner-scoped scanner opportunity promotion now writes a deterministic owner-scoped `archive_event_outbox` invalidation after the opportunity upsert. It also emits a privacy-safe `archive.opportunity.updated` websocket event containing no owner/account data. The websocket forwards archive invalidations regardless of the current symbol subscription; authenticated web and React Native clients refetch their own opportunity list. The durable owner-scoped outbox is the recovery/audit record; the websocket is an invalidation signal, not the source of opportunity truth.
+
+## Independent account purposes
+
+Scanner discovery reads the owner's explicit `market_data` purpose selection. It does not require a live account or dealing permission. MongoDB controls persist `selected_market_data_broker_ids` and `selected_market_data_account_ids` separately from `selected_broker_ids` and `selected_account_ids`, which are populated only by Live session activation. This prevents Live account selection from silently changing market-data coverage and allows read-only accounts to support discovery.
