@@ -607,8 +607,8 @@ fn scanner_watchlist_signal_matches(entry: &Document, signal: &Document, now_ms:
     )
 }
 
-fn scanner_watchlist_entry_id(owner_uid: &str, instrument_id: &str) -> String {
-    format!("{owner_uid}|{instrument_id}")
+fn scanner_watchlist_entry_id(owner_uid: &str, provider: &str, instrument_id: &str) -> String {
+    format!("{owner_uid}|{provider}|{instrument_id}")
 }
 
 async fn write_scanner_watchlist_event(
@@ -667,7 +667,7 @@ async fn upsert_scanner_watchlist_entry(
     let venue=candidate.get_str("venue_id").unwrap_or_default();
     let (edge_id,generation,direction)=scanner_edge_identity(candidate)
         .ok_or("watchlist edge identity is invalid")?;
-    let entry_id=scanner_watchlist_entry_id(owner_uid,instrument_id);
+    let entry_id=scanner_watchlist_entry_id(owner_uid,provider,instrument_id);
     let watchlist=state.database.collection::<Document>("owner_scanner_edge_watchlist");
     let previous=watchlist.find_one(doc!{"_id":&entry_id},None).await
         .map_err(|error|format!("Scanner watchlist entry lookup failed: {error}"))?;
@@ -3325,7 +3325,7 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                         "execution_authorized": false,
                         "scanner_watchlist_state": "active",
                         "scanner_watchlist_active": true,
-                        "scanner_watchlist_id": scanner_watchlist_entry_id(&owner_uid,&instrument_id),
+                        "scanner_watchlist_id": scanner_watchlist_entry_id(&owner_uid,&broker_id,&instrument_id),
                         "scanner_edge_validation_id": validation.get_str("_id").unwrap_or_default(),
                         "scanner_learning_window_minutes": learning_window_minutes,
                         "scanner_net_expectancy_after_costs_bps": bson_number(&validation,"net_expectancy_after_costs_bps").unwrap_or_default(),
@@ -3915,6 +3915,15 @@ mod scanner_live_dispatch_gate_tests {
         assert_eq!(bounded_scanner_edge_outcome_policy(29,2),(30,3));
         assert_eq!(bounded_scanner_edge_outcome_policy(45,4),(45,4));
         assert_eq!(bounded_scanner_edge_outcome_policy(50_000,500),(10_000,100));
+    }
+
+    #[test]
+    fn scanner_watchlist_identity_is_isolated_by_owner_provider_and_instrument() {
+        let alpaca=scanner_watchlist_entry_id("owner","alpaca","ABC");
+        assert_eq!(alpaca,scanner_watchlist_entry_id("owner","alpaca","ABC"));
+        assert_ne!(alpaca,scanner_watchlist_entry_id("owner","binance_usdm","ABC"));
+        assert_ne!(alpaca,scanner_watchlist_entry_id("other","alpaca","ABC"));
+        assert_ne!(alpaca,scanner_watchlist_entry_id("owner","alpaca","XYZ"));
     }
 
     #[test]
