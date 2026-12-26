@@ -1030,18 +1030,20 @@ fn compare_instrument_phase_weight_snapshots(
 /// Persist a bounded per-instrument summary rather than copying every
 /// decision/frame/fill array into the aggregate multi-symbol MongoDB document.
 fn compact_instrument_result(value: &serde_json::Value) -> serde_json::Value {
-    serde_json::json!({
+    let mut result = serde_json::json!({
         "symbol": value.get("symbol"),
         "run": value.get("run"),
         "events_processed": value.get("events_processed"),
         "windows_processed": value.get("windows_processed"),
         "valid_windows": value.get("valid_windows"),
         "adaptive_learning_snapshot": value.get("adaptive_learning_snapshot"),
+        "decisions": value.get("decisions"),
         "execution": {
             "mode": value.pointer("/execution/mode"),
             "orders_submitted": value.pointer("/execution/orders_submitted"),
             "fills_total": value.pointer("/execution/fills_total"),
             "trade_count": value.pointer("/execution/trade_count"),
+            "fills": value.pointer("/execution/fills"),
             "net_pnl": value.pointer("/execution/net_pnl"),
             "initial_capital": value.pointer("/execution/initial_capital"),
             "final_equity": value.pointer("/execution/final_equity"),
@@ -1050,7 +1052,14 @@ fn compact_instrument_result(value: &serde_json::Value) -> serde_json::Value {
             "fees_paid": value.pointer("/execution/fees_paid"),
             "slippage_paid": value.pointer("/execution/slippage_paid")
         }
-    })
+    });
+    if let Some(decisions) = result.get_mut("decisions").and_then(serde_json::Value::as_array_mut) {
+        if decisions.len() > 100 { *decisions = decisions.split_off(decisions.len() - 100); }
+    }
+    if let Some(fills) = result.pointer_mut("/execution/fills").and_then(serde_json::Value::as_array_mut) {
+        if fills.len() > 500 { *fills = fills.split_off(fills.len() - 500); }
+    }
+    result
 }
 
 fn compact_result(value: &serde_json::Value) -> serde_json::Value {
