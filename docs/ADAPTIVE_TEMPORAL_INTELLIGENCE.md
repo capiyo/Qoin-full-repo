@@ -133,3 +133,8 @@ The Rust backend now contains `instrument_pipeline.rs`, a versioned instrument-e
 Validation fails closed for stale or contradictory timestamps, low confidence, empty trigger/invalidation evidence, missing protective stops, invalid reassessment cadence or incomplete exit conditions. Entry state is distinguished as developing, window-open or expired. This contract is a persistence/validation primitive; the current state-paced live decision producer has not yet been migrated to emit this complete contract, and no claim is made that these entry/exit instructions already control broker positions.
 
 The same module defines a durable MongoDB engine-event outbox and unique Archive opportunity identity. Outbox indexes are initialized during global scanner startup. Engine event publication, child-scanner consumption, outcome-trained timing calibration and live exit-instruction delivery remain integration work. The existing temporal estimator and edge lifecycle must remain the source of evidence; do not synthesize timing values to satisfy the new schema.
+
+
+## Archive update delivery
+
+Validated owner-scoped scanner opportunity promotion now persists a deterministic Archive invalidation record and emits a privacy-safe websocket message. Web and React Native clients refetch the authenticated owner opportunity list on receipt. The websocket message is not an opportunity payload and contains no owner/account evidence; MongoDB remains authoritative.
