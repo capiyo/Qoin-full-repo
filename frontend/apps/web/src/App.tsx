@@ -1438,8 +1438,17 @@ export default function App() {
     let active = true;
     const refreshBrokerAccounts = async () => {
       try {
-        const result = await getQoinBrokerAccounts();
-        if (active) setHeaderBrokerAccounts(result.items);
+        const [result, purposeResult] = await Promise.all([
+          getQoinBrokerAccounts(),
+          getQoinBrokerAccountPurposeSelections(),
+        ]);
+        if (!active) return;
+        setHeaderBrokerAccounts(result.items);
+        setPurposeSelections(current => {
+          const next = { ...current };
+          for (const item of purposeResult.items) next[item.purpose] = item.accounts.map(account => account.broker_id + ":" + account.account_id);
+          return next;
+        });
       } catch {
         if (active) setHeaderBrokerAccounts([]);
       }
