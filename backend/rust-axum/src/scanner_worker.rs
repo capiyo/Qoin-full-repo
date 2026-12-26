@@ -845,6 +845,33 @@ fn scanner_edge_learning_window_minutes(candidate: &Document) -> Option<i64> {
     Some(scanner_learning_window_minutes(observations, quality))
 }
 
+async fn load_scanner_learning_window(
+    state: &AppState,
+    owner_uid: &str,
+    provider: &str,
+    candidate: &Document,
+    scanner_generation: i64,
+    now_ms: i64,
+) -> Result<Option<i64>,String> {
+    let instrument_id=candidate.get_str("instrument_id").unwrap_or_default();
+    let native_symbol=candidate.get_str("native_symbol").unwrap_or_default().trim().to_ascii_uppercase();
+    let windows=state.database.collection::<Document>("scanner_instrument_learning_windows");
+    let selected=windows.find_one(doc!{
+        "owner_uid":owner_uid,"provider":provider,"instrument_id":instrument_id,
+        "native_symbol":&native_symbol,"scanner_generation":scanner_generation,
+        "source":"scanner","updated_at_ms":{"$gte":now_ms.saturating_sub(120_000),"$lte":now_ms}
+    },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build()))
+        .await.map_err(|error|format!("persisted Scanner learning-window lookup failed: {error}"))?;
+    let Some(selected)=selected else { return Ok(None); };
+    let minutes=selected.get_i64("learning_window_minutes")
+        .or_else(|_|selected.get_i32("learning_window_minutes").map(i64::from))
+        .map_err(|_|"persisted Scanner learning window is missing".to_owned())?;
+    if !matches!(minutes,15|30|60) {
+        return Err("persisted Scanner learning window is outside the supported 15/30/60-minute choices".to_owned());
+    }
+    Ok(Some(minutes))
+}
+
 fn scanner_edge_identity(candidate: &Document) -> Option<(String, i64, String)> {
     let mechanics = candidate.get_document("adaptive_mechanics").ok()?;
     let edge = mechanics.get_document("edge_lifecycle").ok()?;
@@ -2699,7 +2726,17 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             // Store a causal per-edge outcome sample only when this exact
                             // owner/provider/account supplied complete spread, commission and
                             // authoritative fill-slippage evidence. Missing costs never become zero.
-                            if let Some(learning_window_minutes) = scanner_edge_learning_window_minutes(&candidate) {
+                            let sample_window=match load_scanner_learning_window(
+                                &state,&owner_uid,&broker_id,&candidate,generation,evidence_now_ms,
+                            ).await {
+                                Ok(value)=>value,
+                                Err(error)=>{
+                                    tracing::warn!(error=%error,owner_uid=%owner_uid,provider=%broker_id,
+                                        instrument=%native_symbol,"persisted Scanner learning window is unavailable");
+                                    None
+                                }
+                            };
+                            if let Some(learning_window_minutes) = sample_window {
                                 if cost_inputs_verified {
                                     let spread_cost = spread_bps.to_string().parse::<f64>().unwrap_or(f64::NAN);
                                     let sample_result = persist_scanner_edge_trade_sample(
@@ -2734,7 +2771,28 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                     // matured, after-cost outcomes. Shared market signals never carry
                     // another owner's qualification evidence.
                     let Some((edge_id,generation,_))=scanner_edge_identity(&candidate) else { continue; };
-                    let Some(learning_window_minutes)=scanner_edge_learning_window_minutes(&candidate) else { continue; };
+                    let learning_window_record=state.database.collection::<Document>("scanner_instrument_learning_windows")
+                        .find_one(doc!{
+                            "owner_uid":&owner_uid,
+                            "provider":{"$in":selected_broker_ids.clone()},
+                            "instrument_id":candidate.get_str("instrument_id").unwrap_or_default(),
+                            "native_symbol":candidate.get_str("native_symbol").unwrap_or_default().trim().to_ascii_uppercase(),
+                            "scanner_generation":generation,"source":"scanner",
+                            "updated_at_ms":{"$gte":chrono::Utc::now().timestamp_millis().saturating_sub(120_000)}
+                        },Some(FindOneOptions::builder().sort(doc!{"updated_at_ms":-1}).build())).await;
+                    let learning_window_record=match learning_window_record {
+                        Ok(Some(value))=>value,
+                        Ok(None)=>continue,
+                        Err(error)=>{
+                            tracing::warn!(error=%error,owner_uid=%owner_uid,instrument=%canonical_instrument_id,
+                                "persisted Scanner learning-window recheck failed");
+                            continue;
+                        }
+                    };
+                    let learning_window_minutes=learning_window_record.get_i64("learning_window_minutes")
+                        .or_else(|_|learning_window_record.get_i32("learning_window_minutes").map(i64::from))
+                        .unwrap_or_default();
+                    if !matches!(learning_window_minutes,15|30|60) { continue; }
                     let validations=state.database.collection::<Document>("owner_scanner_edge_outcome_validations");
                     let (minimum_trades,minimum_passes)=scanner_edge_outcome_policy();
                     let validation=match validations.find_one(doc!{
