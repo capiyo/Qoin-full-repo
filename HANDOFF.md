@@ -189,3 +189,35 @@ This handoff reflects source inspection and UNTESTED code edits only. No build o
 4. Complete execution feedback (deduplicated matured closed-trade outcomes in batches of 20, capped confidence updates, and scoring of signals Live did not take), bounded CPU worker isolation, structural Backtest/Live isolation, mounted header gesture tests, and broker disconnect integration tests.
 
 No build, formatter, clippy, test command or runtime was run. No merge, deployment, Live arming or real broker orders. All commits remain UNTESTED.
+
+## User continuation — edge evidence producer and five-slot watchlist (UNTESTED)
+
+- Current code head before this handoff update: `7acc86a55c2621d89efb834091408d779893be19`. This supersedes earlier branch-head references above.
+- Source changes in this continuation touched:
+  - `backend/rust-axum/src/scanner_worker.rs`
+  - `backend/rust-axum/src/handlers/mod.rs`
+  - `backend/rust-axum/src/routes/mod.rs`
+  - `frontend/packages/core/src/qoinApi.ts`
+  - `frontend/apps/web/src/components/LiveTradingPanel.tsx`
+  - `frontend/apps/web/src/components/LiveTradingPanel.css`
+- Edge samples are per owner/provider/canonical instrument/edge ID/generation/decision event/selected learning window. The exact source trade event supplies entry price/time. The chosen Scanner learning window is loaded from the persisted per-instrument record and is checked against the same event ID, exclusive event-time cutoff, observation count, quality and configured bounds.
+- Samples are idempotent. They remain pending until the selected window has elapsed from the simulated entry event. The label is the first later canonical trade within the five-minute tolerance and no later than the current observation time. Missing forward prices expire as unlabelled rather than being counted as zero or left pending forever.
+- Cost inputs are separately checked from the Live positive-edge preflight so losing/flat outcomes can still be learned. Each counted sample requires verified spread, commission and broker-reconciled fill-slippage evidence. Cost timestamps are decision-time causal: quote/commission observations are limited to the small decision synchronization allowance and slippage evidence must predate the decision. Historical strategy/slippage lookups use the candidate decision timestamp, not wall-clock time.
+- The edge gate reads the persisted owner/provider-scoped validation record for the same edge generation and selected learning window. Expectancy is the conservative lower confidence bound of net returns after costs. The 30-trade and three-consecutive-distinct-check minimums remain unchanged; environment configuration is clamped so it cannot lower either minimum. Duplicate refreshes do not advance the streak; a newly failed check resets it.
+- Every due sample group is refreshed independently of whether another fresh signal arrives. This allows matured labels to complete after the chosen window without requiring a new decision event.
+- The owner watchlist has at most five active canonical instruments. Additional qualified edges are queued by net expectancy. Queue promotion rechecks the latest fresh engine lifecycle, expiry, exact owner/provider/edge validation and the same qualification floors. Active slots are rechecked and overflow is demoted; removals revoke new-entry permission and update persisted opportunity rows. Watchlist transitions are durably audited.
+- Scanner stop pauses active/queued watchlist entries and revokes adaptive opportunities. A stale Scanner lease reports zero active slots and stale entries. The opportunities API requires a live Scanner lease and fails closed on state lookup errors.
+- Live BUY/SELL dispatch is gated by an active, unexpired, owner/provider-scoped qualified watchlist record. Matching accepts canonical instrument ID or exact provider-native symbol. CLOSE is intentionally exempt so exits remain possible after Scanner stop or edge loss.
+- MongoDB indexes were added for edge outcome maturity, validation lookup, watchlist/queue ordering, transition history and persisted learning-window lookup. The Live panel now displays active slots, queued count, and per-edge expectancy/trades/checks/window.
+- Added source tests for directional return calculations, cost deductions and causality, sample identity, cost completeness independent of expected-edge sign, qualification streak reset/deduplication, immutable 30/3 floors, configured learning-window policy, five-slot decisions and current-engine revalidation.
+- Autonomous Backtest has also advanced in this branch: three deterministic non-overlapping evaluation periods, per-period fresh learner state, period-scoped instrument results/checkpoints, schema continuity checks and range validation are present in source. Recovery and boundary behavior still need mocked integration verification.
+
+### Remaining implementation and verification
+
+1. Audit Backtest interruption/recovery at every period and symbol boundary, provider range inclusivity, duplicate boundary events, losing-period retention, warm-up fill exclusion and per-period learner isolation.
+2. Complete execution feedback: update/pause per-instrument cost estimates on failures; deduplicate matured closed-trade outcomes in batches of 20; cap confidence adjustments; score signals Live did not take.
+3. Move synchronous vector/relationship CPU work to bounded blocking capacity without moving MongoDB/provider I/O off async paths.
+4. Complete explicit Live tests for stale/late entries, price movement, partial fills, reduce-only exits after stop, protective stops, and scanner-disconnect/reconnect races.
+5. Complete structural Backtest/Live isolation tests, mounted header gesture tests and Mongo/provider mocked integration tests.
+
+All code and test commits remain marked `UNTESTED`. No build, formatter, clippy, test command or runtime was run. No merge, deployment, Live arming or real broker orders.
