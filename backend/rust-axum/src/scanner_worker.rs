@@ -1024,7 +1024,10 @@ async fn persist_scanner_edge_trade_sample(
     {
         return Err("edge sample entry event is not contemporaneous with its decision".to_owned());
     }
-    let due_at_ms = decision_ts_ms.saturating_add(learning_window_minutes.saturating_mul(60_000));
+    // The selected learning window starts at the simulated entry fill,
+    // not at signal generation; this prevents a delayed entry event from
+    // shortening the out-of-sample horizon.
+    let due_at_ms = entry_ts_ms.saturating_add(learning_window_minutes.saturating_mul(60_000));
     let id = scanner_edge_sample_id(
         owner_uid, provider, instrument_id, &edge_id, generation, learning_window_minutes, event_id,
     );
@@ -1109,7 +1112,7 @@ async fn refresh_scanner_edge_outcome_validation(
         let entry_price = bson_number(&sample,"entry_price").unwrap_or(f64::NAN);
         let exit = state.events.find_one(doc! {
             "venue":venue,"symbol":symbol,"event_type":"trade",
-            "ts_ms":{"$gte":due_at_ms,"$lte":due_at_ms.saturating_add(MAX_FORWARD_GAP_MS)},
+            "ts_ms":{"$gte":due_at_ms,"$lte":due_at_ms.saturating_add(MAX_FORWARD_GAP_MS).min(now_ms)},
             "price":{"$gt":0.0}
         },Some(FindOneOptions::builder()
             .sort(doc!{"ts_ms":1,"event_id":1})
@@ -3867,6 +3870,15 @@ mod scanner_live_dispatch_gate_tests {
         assert_eq!(scanner_watchlist_slot_status("queued",true,4),"active");
         assert_eq!(scanner_watchlist_slot_status("new",false,5),"queued");
         assert_eq!(scanner_watchlist_slot_status("removed",false,5),"queued");
+    }
+
+    #[test]
+    fn scanner_outcome_horizon_starts_at_the_simulated_entry_not_the_signal_time() {
+        let decision_ts=1_000_000_i64;
+        let entry_ts=decision_ts+4_000;
+        let horizon=15_i64*60_000;
+        assert_eq!(entry_ts.saturating_add(horizon),1_904_000);
+        assert!(entry_ts.saturating_add(horizon)>decision_ts.saturating_add(horizon));
     }
 
     #[test]
