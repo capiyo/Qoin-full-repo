@@ -145,6 +145,10 @@ try {
 
     Push-Location $MobileDir
     try {
+        Write-Host "--- Synchronize canonical Qoin icon assets ---" -ForegroundColor Cyan
+        & pnpm qoin:assets
+        if ($LASTEXITCODE -ne 0) { Stop-Build "Qoin icon synchronization failed (exit $LASTEXITCODE)." }
+
         if (-not $SkipPrebuild -or -not (Test-Path $AndroidDir)) {
             Write-Host "--- Expo prebuild: Android ---" -ForegroundColor Cyan
             $PreviousCI = $env:CI
