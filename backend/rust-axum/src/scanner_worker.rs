@@ -343,13 +343,7 @@ fn scanner_instrument_matches_scope(
 /// evidence. Stronger sample coverage and quality permit a shorter warm-up;
 /// sparse/noisy evidence requires a longer one. This is not a readiness gate.
 fn scanner_learning_window_minutes(observations: i64, data_quality: f64) -> i64 {
-    if observations >= 120 && data_quality >= 0.95 {
-        15
-    } else if observations >= 60 && data_quality >= 0.90 {
-        30
-    } else {
-        60
-    }
+    crate::learning_window::select_configured(u64::try_from(observations).unwrap_or(0), data_quality)
 }
 
 /// A desired-state change, generation change, owner change, or expired lease
@@ -924,7 +918,7 @@ fn scanner_edge_net_expectancy_lower_bound(values: &[f64]) -> Option<(f64, f64)>
 }
 
 /// Persist one immutable, edge-specific simulated trade input. Entry is taken
-/// from the exact source trade event; the scanner's selected 15/30/60-minute
+/// from the exact source trade event; the instrument's bounded, evidence-selected
 /// learning window determines when the forward label may mature. Costs must
 /// come from the verified provider/account evidence collected for this signal.
 async fn persist_scanner_edge_trade_sample(
@@ -1972,6 +1966,10 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
                             "instrument_id": instrument_id,
                             "native_symbol": &native_symbol,
                             "learning_window_minutes": learning_window_minutes,
+                            "learning_window_min_minutes": crate::learning_window::configured_bounds().0,
+                            "learning_window_max_minutes": crate::learning_window::configured_bounds().1,
+                            "evidence_cutoff_exclusive_ms": candidate.get_i64("event_ts_ms").unwrap_or(0),
+                            "selection_event_id": candidate.get_str("event_id").unwrap_or_default(),
                             "evidence_observations": observations,
                             "evidence_data_quality": quality,
                             "scanner_generation": generation,
