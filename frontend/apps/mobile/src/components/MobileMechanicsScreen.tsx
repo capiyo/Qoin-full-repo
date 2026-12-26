@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type DimensionValue } from "react-native";
 import { Text } from "./Typography";
-import Svg, { Circle, Defs, G, Path, Polygon, RadialGradient, Rect, Stop, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, Ellipse, G, Line, Path, Polygon, RadialGradient, Rect, Stop, Text as SvgText } from "react-native-svg";
 import {
   buildMechanicsFrame, createMechanicsMotionState, createMechanicsSelection,
   dismissMechanicsSelection, getMechanicsMotionFrame, markMechanicsStale,
