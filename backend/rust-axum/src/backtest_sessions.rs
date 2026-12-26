@@ -60,6 +60,9 @@ fn normalize_backtest_symbols(request: &mut serde_json::Value) -> Result<Vec<Str
 fn phase_snapshot_id(owner_uid: &str, session_id: &str, phase_index: i64, instrument: &str, run_id: &str) -> String {
     format!("{owner_uid}:{session_id}:{phase_index}:{instrument}:{run_id}")
 }
+fn symbol_checkpoint_id(owner_uid: &str, session_id: &str, checkpoint_index: i64, instrument: &str) -> String {
+    format!("{owner_uid}:{session_id}:{checkpoint_index}:{instrument}")
+}
 
 fn provider_venue_matches(provider: &str, venue_id: &str) -> bool {
     let provider = provider.trim().to_ascii_lowercase();
@@ -578,7 +581,7 @@ async fn run_provider(
     // Deliberately serial: each symbol gets an independent full-prefix replay
     // and causal learner. A bad symbol is recorded and does not hide later ones.
     for (instrument_index, symbol) in symbols.iter().enumerate() {
-        let symbol_checkpoint_id = format!("{owner_uid}:{session_id}:{checkpoint_index}:{symbol}");
+        let symbol_checkpoint_id = symbol_checkpoint_id(owner_uid, session_id, checkpoint_index, symbol);
         if let Some(stored) = symbol_checkpoints.find_one(doc! { "_id": &symbol_checkpoint_id }, None)
             .await.map_err(|error| format!("symbol checkpoint lookup failed: {error}"))? {
             if stored.get_str("status").ok() == Some("evaluated") {
@@ -1830,6 +1833,16 @@ mod checkpoint_result_tests {
         let compact = super::compact_result(&input);
         assert_eq!(compact["instrument_results"][0]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
         assert_eq!(compact["instrument_results"][1]["result"]["execution"]["fills"].as_array().unwrap().len(), 500);
+    }
+
+    #[test]
+    fn symbol_checkpoint_identity_is_unique_per_owner_session_phase_and_instrument() {
+        let first = symbol_checkpoint_id("owner", "session", 1, "EURUSD");
+        assert_eq!(first, symbol_checkpoint_id("owner", "session", 1, "EURUSD"));
+        assert_ne!(first, symbol_checkpoint_id("owner-2", "session", 1, "EURUSD"));
+        assert_ne!(first, symbol_checkpoint_id("owner", "session-2", 1, "EURUSD"));
+        assert_ne!(first, symbol_checkpoint_id("owner", "session", 2, "EURUSD"));
+        assert_ne!(first, symbol_checkpoint_id("owner", "session", 1, "BTCUSDT"));
     }
 
     #[test]
