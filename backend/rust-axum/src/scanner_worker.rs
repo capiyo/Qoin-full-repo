@@ -714,7 +714,7 @@ async fn upsert_scanner_watchlist_entry(
         remaining.saturating_mul(crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS)
     );
     let document=doc!{
-        "_id":&entry_id,"owner_uid":owner_uid,"provider":provider,
+        "owner_uid":owner_uid,"provider":provider,
         "instrument_id":instrument_id,"venue_id":venue,"native_symbol":symbol,
         "edge_id":&edge_id,"generation":generation,"direction":&direction,
         "edge_lifecycle_status":"DECISION_ELIGIBLE",
@@ -733,7 +733,7 @@ async fn upsert_scanner_watchlist_entry(
     };
     watchlist.update_one(
         doc!{"_id":&entry_id},
-        doc!{"$set":document,"$setOnInsert":{"created_at_ms":now_ms}},
+        doc!{"$set":document,"$setOnInsert":{"_id":&entry_id,"created_at_ms":now_ms}},
         Some(UpdateOptions::builder().upsert(true).build())
     ).await.map_err(|error|format!("Scanner watchlist entry persistence failed: {error}"))?;
     let reason=if !same_edge && previous.is_some() {
