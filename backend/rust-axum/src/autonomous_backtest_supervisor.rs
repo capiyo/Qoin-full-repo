@@ -254,7 +254,8 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                     _=wait_for_autonomous_child_stop(stop_state,stop_job,stop_owner,stop_child,stop_worker,token)=>{
                         heartbeat.abort();
                         let now=chrono::Utc::now().timestamp_millis();
-                        let cancelled=jobs.find_one(doc!{"job_id":&task_job,"owner_uid":&task_owner,"cancel_requested":true},None).await.ok().flatten().is_some();
+                        let task_jobs:Collection<Document>=task_state.database.collection("autonomous_backtest_jobs");
+                        let cancelled=task_jobs.find_one(doc!{"job_id":&task_job,"owner_uid":&task_owner,"cancel_requested":true},None).await.ok().flatten().is_some();
                         if cancelled{
                             let _=children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running"},doc!{"$set":{"status":"cancelled","error":"cancelled by owner","finished_at_ms":now,"updated_at_ms":now,"lease_owner":Bson::Null,"lease_expires_at_ms":0_i64}},None).await;
                         }
