@@ -1114,7 +1114,7 @@ pub(crate) fn spawn_recovery_worker(state: AppState) {
 
 /// Validate the provider contract before a checkpoint can become durable success.
 /// A successful HTTP response with no usable evaluation windows is not a backtest.
-fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
+pub(crate) fn validate_checkpoint_result(value: &serde_json::Value) -> Result<(), String> {
     let run_id = value.pointer("/run/run_id").and_then(serde_json::Value::as_str)
         .filter(|id| !id.trim().is_empty());
     let events_processed = value.get("events_processed").and_then(serde_json::Value::as_u64);
