@@ -40,9 +40,10 @@ impl BinanceCoinMBrokerAdapter {
             "owner_uid": owner_uid,
             "broker_id": "binance_coinm",
             "account_id": account_id,
-            "status": "active",
-            "account_verified": true,
-            "provider_account_healthy": true,
+            "$or": [
+                { "market_data_verified": true, "status": { "$in": ["active", "pending_verification"] } },
+                { "status": "active", "account_verified": true, "provider_account_healthy": true }
+            ],
         }, None).await.map_err(|_| ContractError::Broker("Binance COIN-M linked account lookup failed".into()))?
             .ok_or_else(|| ContractError::InvalidAccount("Binance COIN-M account is not active, verified and healthy for this owner".into()))?;
         row.get_str("base_currency").map(str::trim).map(str::to_ascii_uppercase)
