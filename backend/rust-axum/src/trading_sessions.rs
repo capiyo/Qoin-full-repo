@@ -74,7 +74,7 @@ fn normalize_account_keys(values: &[String]) -> Result<Vec<String>, StatusCode> 
 fn session_start_filter(owner_uid: &str) -> Document {
     doc! {
         "owner_uid": owner_uid,
-        "desired_state": { "$ne": "running" }
+        "live_session_state": { "$ne": "active" }
     }
 }
 
@@ -250,7 +250,7 @@ pub(crate) async fn start(
     let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
     let existing = controls.find_one(doc! { "owner_uid": &uid }, None).await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    if existing.as_ref().and_then(|d| d.get_str("desired_state").ok()) == Some("running") {
+    if existing.as_ref().and_then(|d| d.get_str("live_session_state").ok()) == Some("active") {
         return Err(StatusCode::CONFLICT);
     }
 
@@ -276,6 +276,7 @@ pub(crate) async fn start(
                 "directional_signals_observed": 0_i64,
                 "scanner_instrument_scope": scope,
                 "desired_state": "running",
+                "live_session_state": "active",
                 "execution_enabled": true,
                 "execution_mode": "live",
                 "status": "starting",
@@ -298,7 +299,7 @@ pub(crate) async fn start(
             // A concurrent request may have won the unique owner-scoped upsert.
             // Report a state conflict rather than falsely acknowledging a second start.
             let already_running = controls.find_one(
-                doc! { "owner_uid": &uid, "desired_state": "running" }, None,
+                doc! { "owner_uid": &uid, "live_session_state": "active" }, None,
             ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.is_some();
             if already_running { return Err(StatusCode::CONFLICT); }
             tracing::error!(error=%error, owner_uid=%uid, "durable scanner session start failed");
@@ -337,10 +338,10 @@ pub(crate) async fn command(
         .ok_or(StatusCode::NOT_FOUND)?;
     let now = chrono::Utc::now().timestamp_millis();
     let (desired, enabled, status) = match command.as_str() {
-        "pause" => ("paused", false, "pausing"),
+        "pause" => ("running", false, "pausing"),
         "resume" => ("running", true, "starting"),
-        "stop" => ("stopped", false, "stopping"),
-        "emergency_stop" => ("stopped", false, "emergency_stopped"),
+        "stop" => ("running", false, "stopping"),
+        "emergency_stop" => ("running", false, "emergency_stopped"),
         _ => unreachable!(),
     };
     if command == "resume" {
@@ -406,7 +407,7 @@ pub(crate) async fn command(
         doc! { "owner_uid": &uid },
         doc! {
             "$set": {
-                "desired_state": desired,
+                "live_session_state": if enabled { "active" } else if command == "pause" { "paused" } else { "stopped" },
                 "execution_enabled": enabled,
                 "execution_mode": if enabled { "live" } else { "disabled" },
                 "status": status,
