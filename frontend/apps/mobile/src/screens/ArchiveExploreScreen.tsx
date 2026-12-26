@@ -1360,6 +1360,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
             </View>
             <ScrollView style={styles.brokerModalScroll} contentContainerStyle={{paddingBottom:18}} keyboardShouldPersistTaps="handled">
               <MobileBrokerCollectionPanel />
+              <Pressable accessibilityRole="button" onPress={() => { setBrokerListOpen(false); onSettingsRequested?.(); }} style={{ paddingVertical: 12 }}><Text style={styles.backtestRunText}>Manage linked accounts, discovery & credentials</Text></Pressable>
             </ScrollView>
           </Pressable>
         </Pressable>
