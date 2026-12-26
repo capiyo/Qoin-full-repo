@@ -36,7 +36,7 @@ test("market selection builds the native Mechanics scene before a decision exist
 test("native Mechanics receives the selected instrument market even while Archive is active", () => {
   const screen = readFileSync(new URL("../../../apps/mobile/src/screens/ArchiveExploreScreen.tsx", import.meta.url), "utf8");
   const mobile = readFileSync(new URL("../../../apps/mobile/src/components/MobileMechanicsScreen.tsx", import.meta.url), "utf8");
-  assert.match(screen, /marketProfile=\{selected\.market === "FX" \? "forex" : selected\.market === "Equities" \? "stocks" : "derivatives"\}/);
+  assert.match(screen, /marketProfile=\{selected\.market === "FX" \? "forex" : selected\.market === "Equities" \|\| selected\.market === "Indices" \? "stocks" : "derivatives"\}/);
   assert.match(mobile, /marketProfile\?: "forex" \| "stocks" \| "derivatives"/);
   assert.match(mobile, /buildMechanicsFrame\(visibleDecision,mechanicsProfile\)/);
 });
