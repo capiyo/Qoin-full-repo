@@ -1,7 +1,7 @@
 import { DEMO_MECHANICS_CHATS, DEMO_PROFILE, DEMO_CONTENT_NOTICE } from "@qoin/core";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, Share } from "react-native";
+import { Alert } from "react-native";
 import { Modal, Pressable, ScrollView, StyleSheet, Text as NativeText, type TextProps, TextInput as NativeTextInput, type TextInputProps, View } from "react-native";
 import Svg, { Circle, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import MobileMechanicsScreen from "../components/MobileMechanicsScreen";
@@ -1023,7 +1023,7 @@ export function ArchiveExploreScreen({ mode, onAuthRequested, onWalletRequested,
                 <View style={styles.marketCardActions}>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Open live mechanics for " + item.symbol} onPress={() => switchInstrumentMode(item, "live")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Live</Text></Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Backtest " + item.symbol} onPress={() => switchInstrumentMode(item, "backtest")} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>◷</Text><Text style={styles.marketCardActionLabel}>Backtest</Text></Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={"Share " + item.symbol} onPress={() => void Share.share({ message: item.symbol + " · " + item.name })} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>↗</Text><Text style={styles.marketCardActionLabel}>Share</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={"Open chart for " + item.symbol} onPress={() => openInstrument(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>▥</Text><Text style={styles.marketCardActionLabel}>Chart</Text></Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Like " + item.symbol + "; " + social.likes + " likes"} accessibilityState={{ selected: social.liked }} onPress={() => toggleCardLike(item)} style={styles.marketCardAction}><Text style={[styles.marketCardActionIcon, social.liked && styles.marketCardActionLiked]}>{social.liked ? "♥" : "♡"}</Text><Text style={styles.marketCardActionLabel}>{social.likes}</Text></Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel={"Open comments for " + item.symbol + "; " + social.comments.length + " comments"} onPress={() => openCardComments(item)} style={styles.marketCardAction}><Text style={styles.marketCardActionIcon}>☰</Text><Text style={styles.marketCardActionLabel}>{social.comments.length}</Text></Pressable>
                 </View>
