@@ -1173,6 +1173,7 @@ fn build_final_session_context(
             "learning_snapshot_persisted": phase.get("learning_snapshot").is_some_and(serde_json::Value::is_object),
             "instrument_phase_weights": instrument_phase_weights,
             "instrument_weight_comparison": phase.get("instrument_weight_comparison").cloned().unwrap_or(serde_json::Value::Null),
+            "instrument_results": phase.get("instrument_results").cloned().unwrap_or(serde_json::Value::Null),
             "phase_weight_record": format!("{session_id}:{index}")
         }))
     }).collect::<Vec<_>>();
@@ -1496,6 +1497,7 @@ async fn run_session(
                 let fills = value.pointer("/execution/fills_total").and_then(serde_json::Value::as_u64).unwrap_or(0);
                 let pnl = value.pointer("/execution/net_pnl").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                 let learning_snapshot = value.get("adaptive_learning_snapshot").cloned();
+                let period_instrument_results = value.get("instrument_results").cloned().unwrap_or_else(|| serde_json::Value::Array(vec![]));
                 let instrument_snapshots = value.get("adaptive_learning_snapshots")
                     .and_then(serde_json::Value::as_array).cloned().unwrap_or_else(|| {
                         vec![serde_json::json!({
@@ -1568,6 +1570,7 @@ async fn run_session(
                     "simulated_fills":fills,"net_pnl":pnl,
                     "learning_snapshot":learning_snapshot,
                     "instrument_snapshots":instrument_snapshots,
+                    "instrument_results":period_instrument_results,
                     "weight_comparison":weight_comparison,
                     "instrument_weight_comparison":instrument_weight_comparison
                 }));
@@ -2150,6 +2153,15 @@ mod checkpoint_result_tests {
         current["pair_counts"] = json!([12]);
         current["edge_lifecycle"] = serde_json::Value::Null;
         assert!(validate_replayed_checkpoint_continuity(&previous, &current).is_err());
+    }
+
+    #[test]
+    fn independent_periods_allow_fresh_learning_but_reject_schema_drift_as_carryover() {
+        let previous = json!({"schema_fingerprint":"schema-a","variable_keys":["flow"],"observations":500});
+        let fresh = json!({"schema_fingerprint":"schema-a","variable_keys":["flow"],"observations":2});
+        assert_eq!(validate_independent_period_schema(&previous,&fresh),Ok(true));
+        let changed = json!({"schema_fingerprint":"schema-b","variable_keys":["flow"],"observations":1});
+        assert_eq!(validate_independent_period_schema(&previous,&changed),Ok(false));
     }
 
     #[test]
