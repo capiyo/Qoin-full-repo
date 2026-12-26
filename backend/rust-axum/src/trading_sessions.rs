@@ -80,7 +80,7 @@ fn session_start_filter(owner_uid: &str) -> Document {
 
 pub(crate) fn spawn_status_reconciler(state: AppState) {
     tokio::spawn(async move {
-        let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+        let controls: mongodb::Collection<Document> = state.database.collection("live_controls");
         loop {
             let now = chrono::Utc::now().timestamp_millis();
             let cursor = controls.find(
@@ -135,7 +135,7 @@ pub(crate) async fn list(
     State(state): State<AppState>, headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let uid = owner(&state, &headers).await?;
-    let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+    let controls: mongodb::Collection<Document> = state.database.collection("live_controls");
     let record = controls.find_one(doc! { "owner_uid": &uid }, None).await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let Some(mut session) = record else {
@@ -247,7 +247,7 @@ pub(crate) async fn start(
         return Err(StatusCode::FORBIDDEN);
     }
     let now = chrono::Utc::now().timestamp_millis();
-    let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+    let controls: mongodb::Collection<Document> = state.database.collection("live_controls");
     let existing = controls.find_one(doc! { "owner_uid": &uid }, None).await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if existing.as_ref().and_then(|d| d.get_str("desired_state").ok()) == Some("running") {
@@ -269,15 +269,15 @@ pub(crate) async fn start(
                 "phase_count": phase_count,
                 "total_duration_minutes": total_duration_minutes,
                 "scanner_version": "multi-asset-v1",
-                "live_scanner_enabled": true,
-                "live_trading_enabled": false,
+                "live_scanner_enabled": false,
+                "live_trading_enabled": true,
                 "active_opportunities": 0_i64,
                 "instruments_observed": 0_i64,
                 "directional_signals_observed": 0_i64,
                 "scanner_instrument_scope": scope,
                 "desired_state": "running",
-                "execution_enabled": false,
-                "execution_mode": "scanner",
+                "execution_enabled": true,
+                "execution_mode": "live",
                 "status": "starting",
                 "last_error": mongodb::bson::Bson::Null,
                 "requested_at_ms": now,
@@ -331,7 +331,7 @@ pub(crate) async fn command(
     if !matches!(command.as_str(), "pause" | "resume" | "stop" | "emergency_stop") {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let controls: mongodb::Collection<Document> = state.database.collection("scanner_controls");
+    let controls: mongodb::Collection<Document> = state.database.collection("live_controls");
     let existing = controls.find_one(doc! { "owner_uid": &uid }, None).await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::NOT_FOUND)?;
@@ -407,8 +407,10 @@ pub(crate) async fn command(
         doc! {
             "$set": {
                 "desired_state": desired,
-                "execution_enabled": false,
-                "execution_mode": if desired == "running" { "scanner" } else { "disabled" },
+                "execution_enabled": desired == "running",
+                "execution_mode": if desired == "running" { "live" } else { "disabled" },
+                "live_trading_enabled": desired == "running",
+                "live_scanner_enabled": false,
                 "status": status,
                 "updated_at_ms": now,
                 "last_command": &command,
