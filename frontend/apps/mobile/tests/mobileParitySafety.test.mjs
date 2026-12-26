@@ -16,8 +16,8 @@ test("scanner controls use scanner endpoints and never start a trading session",
 
 test("wallet renders authenticated backend balance and transaction history", () => {
   const source = read("src/screens/WalletScreen.tsx");
-  assert.match(source, /getQoinWalletBalance\\(\\)/);
-  assert.match(source, /getQoinPaymentHistory\\(\\)/);
+  assert.match(source, /getQoinWalletBalance\(\)/);
+  assert.match(source, /getQoinPaymentHistory\(\)/);
   assert.match(source, /manual_reconciliation_required/);
   assert.match(source, /status === "unknown"/);
   assert.doesNotMatch(source, /mockWallet|DEMO_BALANCE|sampleTransactions/);
@@ -109,14 +109,14 @@ test("walk-forward and fee sweep preserve the full request range and a separate 
 test("mobile exposes authenticated server-owned live session start and resume", () => {
   const source = read("src/screens/SettingsScreen.tsx");
   assert.match(source, /startQoinTradingSession/);
-  assert.match(source, /sendSessionCommand\\("resume"\\)/);
-  assert.match(source, /purposeSelections\\.live_trading/);
+  assert.match(source, /sendSessionCommand\("resume"\)/);
+  assert.match(source, /purposeSelections\.live_trading/);
   assert.match(source, /selected_instruments/);
   assert.match(source, /account_verified === true/);
   assert.match(source, /provider_account_healthy === true/);
   assert.match(source, /trading_enabled/);
-  assert.match(source, /sendSessionCommand\\("stop"\\)/);
-  assert.match(source, /sendSessionCommand\\("emergency_stop"\\)/);
+  assert.match(source, /sendSessionCommand\("stop"\)/);
+  assert.match(source, /sendSessionCommand\("emergency_stop"\)/);
 });
 
 test("persisted backtest decisions open native historical Mechanics without inventing replay frames", () => {
