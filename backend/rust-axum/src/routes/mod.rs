@@ -2238,6 +2238,8 @@ pub(crate) async fn run(){
         .route("/internal/live/brokers/:broker_id/quote",get(broker_env_api::get_broker_quote))
         .route("/internal/brokers/exness/candles",get(exness_api::get_candles))
         .route("/internal/backtest/sessions",post(crate::backtest_sessions::start).get(crate::backtest_sessions::list))
+        .route("/internal/backtest/autonomous",post(crate::autonomous_backtest_supervisor::start))
+        .route("/internal/backtest/autonomous/:job_id",get(crate::autonomous_backtest_supervisor::status).delete(crate::autonomous_backtest_supervisor::cancel))
         .route("/internal/backtest/providers",get(crate::providers::backtest_catalogue))
         .route("/internal/backtest/sessions/cancel",post(crate::backtest_sessions::cancel))
         .route("/internal/backtest/sessions/active",get(crate::backtest_sessions::get_active))
