@@ -1944,6 +1944,11 @@ pub(crate) async fn run(){
             .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"edge_id":1,"generation":1,"learning_window_minutes":1,"status":1,"outcome_due_at_ms":1})
             .build(),None
     ).await.expect("owner/provider/instrument edge outcome maturity index");
+    scanner_edge_trade_outcomes.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"edge_id":1,"generation":1,"learning_window_minutes":1,"status":1,"completed_at_ms":-1})
+            .build(),None
+    ).await.expect("owner/provider/instrument completed edge outcome qualification index");
     let scanner_edge_validations:Collection<Document>=db.collection("owner_scanner_edge_outcome_validations");
     scanner_edge_validations.create_index(
         mongodb::IndexModel::builder()
@@ -1959,7 +1964,7 @@ pub(crate) async fn run(){
     let scanner_watchlist_events:Collection<Document>=db.collection("owner_scanner_watchlist_events");
     scanner_watchlist_events.create_index(
         mongodb::IndexModel::builder()
-            .keys(doc!{"owner_uid":1,"instrument_id":1,"event_time_ms":-1})
+            .keys(doc!{"owner_uid":1,"provider":1,"instrument_id":1,"event_time_ms":-1})
             .build(),None
     ).await.expect("owner-scoped Scanner watchlist transition history index");
     let scanner_learning_windows:Collection<Document>=db.collection("scanner_instrument_learning_windows");
