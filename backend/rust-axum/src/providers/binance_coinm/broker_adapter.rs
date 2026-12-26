@@ -46,7 +46,7 @@ impl BinanceCoinMBrokerAdapter {
             ],
         }, None).await.map_err(|_| ContractError::Broker("Binance COIN-M linked account lookup failed".into()))?
             .ok_or_else(|| ContractError::InvalidAccount("Binance COIN-M account is not active, verified and healthy for this owner".into()))?;
-        row.get_str("base_currency").map(str::trim).map(str::to_ascii_uppercase)
+        row.get_str("base_currency").or_else(|_|row.get_str("account_currency")).or_else(|_|row.get_str("currency")).map(str::trim).map(str::to_ascii_uppercase)
             .map_err(|_| ContractError::InvalidAccount("Binance COIN-M account settlement currency is unavailable".into()))
     }
 }
