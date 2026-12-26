@@ -107,3 +107,30 @@ Do not merge or deploy. Keep all broker-order tests mocked or demo-only. No real
 3. Move synchronous vector/relationship CPU work to a bounded worker pool without moving MongoDB/provider I/O off async paths.
 
 This handoff reflects source inspection and UNTESTED code edits only. No build or test was run.
+
+## Latest continuation — Scanner edge evidence, five-slot queue, and Live gate (UNTESTED)
+
+- Starting from the then-current branch head bd061359a2906689c729fb19a38b80813d32b3ae; all work remains on work/supervised-live-backtest-scanner.
+- Latest code head before this handoff refresh: b664d9d20124f543ad07d02a2f3d704fa8db05a7.
+- Edge evidence is now produced from Scanner candidate decisions using the selected per-instrument learning window. Samples are idempotently keyed by owner, provider, instrument, edge generation, window and decision event; the sample is persisted once and matured only after the forward horizon from its simulated entry event.
+- Matured labels use a later canonical trade event, reject future observations, deduct verified spread, round-trip commission and broker-reconciled slippage, and store gross/net return plus label provenance. Completed samples are bounded and edge-scoped; qualification uses a conservative lower confidence bound, with the existing 30-trade and three-consecutive-passing-check minimums. Configuration is clamped so it cannot lower either threshold.
+- Negative and neutral outcomes are eligible for sampling whenever cost inputs are verified. The separate Live preflight still retains its positive expected-edge requirement; this avoids selecting only already-positive predictions for Scanner learning evidence.
+- The selected learning window is loaded from Scanner's persisted per-instrument learning-window policy and carried into sample and qualification identity. The forward label horizon starts at the simulated entry event rather than signal time, and the label lookup upper bound is capped at the current time.
+- A five-active-instrument owner watchlist is persisted separately from the opportunity archive. Additional qualified edges enter a deterministic expectancy-ranked queue. Queue promotion rechecks current edge identity/freshness, validity, owner/provider-scoped validation and unchanged thresholds. Edge loss or expiry removes new-entry permission and records transition events. Scanner stop revokes active/queued new-entry permission and persisted adaptive opportunities.
+- Live's broker dispatcher now fails closed for BUY/SELL unless the owner/provider/instrument has an active, unexpired watchlist record whose persisted validation still meets the minimum sample, consecutive-pass and positive after-cost expectancy conditions. CLOSE is intentionally exempt so an existing position can still be exited after Scanner stops or an edge is removed.
+- Added source tests for directional returns, cost deductions, sample identity/deduplication, failed-check streak reset, configured threshold floors, five-slot decisions, watchlist filters, learning-window policy and entry-relative outcome horizon.
+- The previous handoff's items “outcome qualification producer” and “five-active-slot cap/queue” are no longer missing at source level. They remain UNTESTED and require integration/runtime verification.
+
+### Remaining work
+
+1. Deterministic disjoint multi-period Backtest replay with period-isolated warm-up, labels, checkpoints and recovery.
+2. Execution feedback: update/pause per-instrument cost estimates on failures; apply closed-trade outcomes in batches of 20 with capped confidence changes; score signals Live did not take.
+3. Move synchronous vector/relationship CPU work to bounded blocking capacity while keeping Mongo/provider I/O async and cancellation-aware.
+4. Complete explicit Live tests for fresh-entry-only behavior, expiry/price movement, no late joins, partial fills, reduce-only exits after stop, and provider-supported protective stops.
+5. Complete structural Backtest/Live isolation tests, mounted header gesture tests, and Mongo/provider disconnect/restart integration tests.
+
+### Verification and safety
+
+- ALL commits remain marked UNTESTED. No build, test command, formatter, clippy, or runtime was run, per instruction.
+- No merge, deployment, Live arming or real broker orders.
+- Latest branch head is the code head above until this handoff commit is created. Re-fetch the branch head before further edits because this work branch has received concurrent commits during the continuation.
