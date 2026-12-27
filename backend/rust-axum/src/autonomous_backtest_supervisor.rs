@@ -186,7 +186,15 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
         Ok(cursor)=>cursor,Err(error)=>{discovery_heartbeat.abort();tracing::error!(error=%error,job_id=%id,"autonomous backtest account discovery failed; recovery will retry");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"linked account discovery unavailable; recovery will retry"}))).into_response();}
     };
     let mut discovery_errors=Vec::<serde_json::Value>::new();let mut linked_account_count=0usize;
-    while let Some(account_doc)=match account_cursor.try_next().await {Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"reason":error.to_string()}));break;}} {
+    loop {
+        let account_doc = match account_cursor.try_next().await {
+            Ok(Some(value)) => value,
+            Ok(None) => break,
+            Err(error) => {
+                discovery_errors.push(serde_json::json!({"reason": error.to_string()}));
+                break;
+            }
+        };
         match finish_cancelled_discovery(&state,&id,&owner,&discovery_worker,discovery_fence).await{
             Ok(true)=>{discovery_heartbeat.abort();return (StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":id,"status":"cancelled"}))).into_response();},
             Ok(false)=>{},
@@ -337,7 +345,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 let heartbeat_provider=provider.clone();let heartbeat_slot=global_slot.clone();let heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_children");let result=collection.update_one(doc!{"_id":heartbeat_id,"lease_owner":&heartbeat_worker,"fencing_token":token,"status":"running","lease_expires_at_ms":{"$gt":now}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}let provider_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_provider_leases");let provider_renewal=provider_leases.update_one(doc!{"_id":&heartbeat_provider,"lease_owner":&heartbeat_worker,"lease_token":token,"lease_expires_at_ms":{"$gt":now}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;if !matches!(provider_renewal,Ok(ref value) if value.matched_count==1){break;}let global_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_global_leases");let global_renewal=global_leases.update_one(doc!{"_id":&heartbeat_slot,"lease_owner":&heartbeat_worker,"lease_token":token,"lease_expires_at_ms":{"$gt":now}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;if !matches!(global_renewal,Ok(ref value) if value.matched_count==1){break;}}});
                 let mut replay_request=request;
                 if let Some(object)=replay_request.as_object_mut(){if provider=="exness"{if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);}}}
-                let account_id=replay_request.get("account_id").and_then(serde_json::Value::as_str).unwrap_or("");
+                let account_id=replay_request.get("account_id").and_then(|value| value.as_str()).unwrap_or("");
                 let replay=async{
                     match validate_autonomous_replay_account(&task_state,&task_owner,&provider,account_id).await{
                         Ok(())=>crate::providers::dispatch_backtest_provider(task_state.clone(),worker_headers(&task_state,&task_owner),&provider,replay_request).await,
@@ -371,10 +379,10 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 heartbeat.abort();
                 let validation_error=if body_valid{crate::backtest_sessions::validate_checkpoint_result(&payload).err()}else{Some("provider response body was not a valid JSON object".to_owned())};
                 let success=http_status.is_success()&&validation_error.is_none();let retryable=matches!(http_status.as_u16(),408|425|429|500..=599);let retry=!success&&should_retry_provider_status(http_status.as_u16(),attempt);let now=chrono::Utc::now().timestamp_millis();let status=if success{"completed"}else if retry{"queued"}else{"failed"};
-                let error_message=validation_error.or_else(||payload.get("error").and_then(serde_json::Value::as_str).map(str::to_owned)).unwrap_or_else(||"provider replay failed".to_owned());
+                let error_message=validation_error.or_else(||payload.get("error").and_then(|value| value.as_str()).map(str::to_owned)).unwrap_or_else(||"provider replay failed".to_owned());
                 let provider_cooldown_ms=provider_min_interval_ms(&provider).max(retry_after_ms);
                 let children:Collection<Document>=task_state.database.collection("autonomous_backtest_children");
-                let mut fields=doc!{"status":status,"updated_at_ms":now,"http_status":http_status.as_u16() as i64,"duration_ms":now.saturating_sub(claim_now),"result_ref":payload.pointer("/run/run_id").and_then(serde_json::Value::as_str).or_else(||payload.get("run_id").and_then(serde_json::Value::as_str)).map(Bson::String).unwrap_or(Bson::Null),"result":if success{mongodb::bson::to_bson(&payload).unwrap_or(Bson::Null)}else{Bson::Null},"error":if success{Bson::Null}else{Bson::String(error_message)},"lease_expires_at_ms":0_i64,"lease_owner":Bson::Null};
+                let mut fields=doc!{"status":status,"updated_at_ms":now,"http_status":http_status.as_u16() as i64,"duration_ms":now.saturating_sub(claim_now),"result_ref":payload.pointer("/run/run_id").and_then(|value| value.as_str()).or_else(||payload.get("run_id").and_then(|value| value.as_str())).map(Bson::String).unwrap_or(Bson::Null),"result":if success{mongodb::bson::to_bson(&payload).unwrap_or(Bson::Null)}else{Bson::Null},"error":if success{Bson::Null}else{Bson::String(error_message)},"lease_expires_at_ms":0_i64,"lease_owner":Bson::Null};
                 if retry{fields.insert("next_attempt_at_ms",now+((1_i64<<attempt.min(5))*1_000).max(retry_after_ms).max(provider_cooldown_ms));}else{fields.insert("finished_at_ms",now);}
                 let update=children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running","lease_expires_at_ms":{"$gt":now}},doc!{"$set":fields},None).await;
                 if let Err(error)=update{tracing::error!(error=%error,job_id=%task_job,"autonomous child result persistence failed");}
