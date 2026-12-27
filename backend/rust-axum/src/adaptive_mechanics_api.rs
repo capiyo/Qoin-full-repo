@@ -198,6 +198,10 @@ pub(super) async fn temporal_history(
         "account_id": &query.account_id, "status": "active"
     }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if linked.is_none() { return Err(StatusCode::FORBIDDEN); }
+    let selected = crate::routes::account_is_selected_for_market_data(
+        &state.database, &owner_uid, &query.broker_id, &query.account_id,
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !selected { return Err(StatusCode::FORBIDDEN); }
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let mut items = Vec::<Value>::new();
 
@@ -366,6 +370,13 @@ pub(super) async fn observe(
         "account_id": &request.account_id, "status": "active"
     }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if linked_account.is_none() { return Err(StatusCode::FORBIDDEN); }
+    if request.broker_id != request.broker_id.trim().to_ascii_lowercase()
+        || request.account_id != request.account_id.trim()
+    { return Err(StatusCode::BAD_REQUEST); }
+    let selected = crate::routes::account_is_selected_for_market_data(
+        &state.database, &owner_uid, &request.broker_id, &request.account_id,
+    ).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !selected { return Err(StatusCode::FORBIDDEN); }
     let definition = require_canonical_instrument(&state, &request.instrument).await?;
     let profile = market_profile_for_definition(&definition)
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
