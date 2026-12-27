@@ -166,7 +166,8 @@ impl InstrumentWorkerSupervisor {
     /// The collection stores compact model/scanner state only; market ticks are never written.
     pub fn new_with_database(database: Database) -> Self {
         let max_active = std::env::var("QOIN_INSTRUMENT_WORKER_MAX_ACTIVE")
-            .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(256).clamp(1, 2_048);
+            .ok().and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(DEFAULT_MAX_ACTIVE_INSTRUMENTS).clamp(1, 2_048);
         let cpu_concurrency = std::env::var("QOIN_INSTRUMENT_WORKER_CPU_CONCURRENCY")
             .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(DEFAULT_CPU_CONCURRENCY).clamp(1, 32);
         let mut supervisor = Self::new(Some(max_active), Some(cpu_concurrency));
@@ -208,7 +209,13 @@ impl InstrumentWorkerSupervisor {
             acquire_worker_lease(database, &key, self.lease_duration_ms).await?
         } else { (format!("local:{}", std::process::id()), 0) };
         let persisted = if let Some(database) = self.database.as_ref() {
-            load_worker_state(database, &key).await?
+            match load_worker_state(database, &key).await {
+                Ok(state) => state,
+                Err(error) => {
+                    release_worker_lease(database, &key, &lease_owner, fencing_generation).await;
+                    return Err(error);
+                }
+            }
         } else { None };
         let state = persisted.or_else(|| restored.map(|snapshot| snapshot.state)).unwrap_or_default();
         let (tx, rx) = mpsc::channel(64);
@@ -463,6 +470,23 @@ async fn load_worker_state(
     Ok(Some(state))
 }
 
+async fn release_worker_lease(
+    database: &Database,
+    key: &InstrumentWorkerKey,
+    lease_owner: &str,
+    fencing_generation: i64,
+) {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let _ = database.collection::<Document>("instrument_worker_leases").update_one(
+        doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
+            "account_id": &key.account, "instrument_id": &key.instrument,
+            "lease_owner": lease_owner, "fencing_generation": fencing_generation},
+        doc! {"$set": {"lease_owner": mongodb::bson::Bson::Null,
+            "lease_expires_at_ms": 0_i64, "heartbeat_at_ms": now_ms}},
+        None,
+    ).await;
+}
+
 async fn persist_worker_state(
     database: &Database,
     key: &InstrumentWorkerKey,
@@ -707,10 +731,6 @@ async fn run_worker(
                             if accepted {
                                 refresh_worker_model_weights(runtime, &spec, &mut state).await;
                             }
-                            let _ = crate::scanner_hierarchy::record_account_instrument_scan_result(
-                                &runtime.database, &key.owner, &key.broker, &key.account,
-                                &key.instrument, &scanner_lease_owner, accepted,
-                            ).await;
                             accepted
                         } else { false }
                     } else { false }
@@ -741,6 +761,15 @@ async fn run_worker(
                 state.revision = state.revision.saturating_add(1);
                 // This event is a research signal for the shared Live coordinator.
                 // It carries the full owner/account/instrument key and cannot dispatch.
+                if let Some(database) = database.as_ref() {
+                    if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
+                        tracing::error!(owner=%key.owner, broker=%key.broker, account=%key.account,
+                            instrument=%key.instrument, error=%error,
+                            "instrument worker checkpoint failed; worker stopped to avoid losing learned state");
+                        let _ = reply.send(false);
+                        break;
+                    }
+                }
                 let signal = WorkerSignal {
                     key: key.clone(),
                     signal_id: format!("{}:{}:{}", key.instrument, at_ms, state.revision),
@@ -751,14 +780,6 @@ async fn run_worker(
                     }),
                 };
                 let _ = signals.send(signal);
-                if let Some(database) = database.as_ref() {
-                    if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
-                        tracing::error!(owner=%key.owner, broker=%key.broker, account=%key.account,
-                            instrument=%key.instrument, error=%error,
-                            "instrument worker checkpoint failed; worker stopped to avoid losing learned state");
-                        break;
-                    }
-                }
                 let _ = reply.send(true);
             }
             WorkerCommand::Fill(fill) => {
@@ -939,6 +960,9 @@ async fn run_worker(
                 let _ = reply.send(WorkerSnapshot { key: key.clone(), state: state.clone() });
             }
             WorkerCommand::Stop(reply) => {
+                if let Some(database) = database.as_ref() {
+                    release_worker_lease(database, &key, &lease_owner, fencing_generation).await;
+                }
                 let _ = reply.send(());
                 break;
             }
@@ -946,12 +970,9 @@ async fn run_worker(
     }
     drop(lease_heartbeat);
     if let Some(database) = database.as_ref() {
-        let _ = database.collection::<Document>("instrument_worker_leases").delete_one(
-            doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
-                "account_id": &key.account, "instrument_id": &key.instrument,
-                "lease_owner": &lease_owner, "fencing_generation": fencing_generation},
-            None,
-        ).await;
+        // Keep the monotonically increasing generation. Deleting the lease row
+        // would allow a restarted worker to reuse an old fencing token.
+        release_worker_lease(database, &key, &lease_owner, fencing_generation).await;
     }
 }
 
