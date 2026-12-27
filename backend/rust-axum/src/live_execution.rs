@@ -137,6 +137,7 @@ struct AdaptiveEdgeExecutionLink {
     generation: i64,
     direction: String,
     venue_id: String,
+    relationship_fingerprint: String,
     eligible_at_ms: i64,
 }
 
@@ -162,6 +163,7 @@ fn adaptive_opportunity_execution_link(
     let edge_instrument = edge.get_str("instrument_id").unwrap_or_default();
     let edge_venue = edge.get_str("venue_id").unwrap_or_default();
     let direction = edge.get_str("direction").unwrap_or_default().to_ascii_lowercase();
+    let relationship_fingerprint = edge.get_str("relationship_fingerprint").unwrap_or_default().trim();
     let expected_direction = match side {
         crate::broker_contract::OrderSide::Buy => "buy",
         crate::broker_contract::OrderSide::Sell => "sell",
@@ -178,6 +180,7 @@ fn adaptive_opportunity_execution_link(
         .or_else(|_| edge.get_i32("generation").map(i64::from))
         .unwrap_or_default();
     if edge_id.is_empty() || edge_id.len() > 160
+        || relationship_fingerprint.is_empty() || relationship_fingerprint.len() > 192
         || canonical_symbol(edge_instrument) != canonical_symbol(instrument_id)
         || edge_venue != venue_id
         || direction != expected_direction
@@ -198,6 +201,7 @@ fn adaptive_opportunity_execution_link(
         generation,
         direction,
         venue_id: edge_venue.to_owned(),
+        relationship_fingerprint: relationship_fingerprint.to_owned(),
         eligible_at_ms,
     }))
 }
@@ -1930,6 +1934,59 @@ pub(crate) async fn dispatch_state_paced_order(
             "dispatch_started":false
         }))).into_response(),
     };
+
+    // Every opening order must be backed by both the persisted Mechanics edge
+    // and the exact owner's validated, fresh adaptive timing state. Reduce-only
+    // exits bypass this entry gate and remain available when timing has faded.
+    if !submission.order.reduce_only {
+        let Some(edge) = adaptive_edge_link.as_ref() else {
+            return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"a current adaptive Mechanics edge is required for new entries",
+                "dispatch_started":false
+            }))).into_response();
+        };
+        let capabilities = match adapter.capabilities(
+            &owner_uid, account_id, &submission.order.instrument_id,
+        ).await {
+            Ok(value) => value,
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":format!("broker protective-stop capability could not be verified: {error}"),
+                "dispatch_started":false
+            }))).into_response(),
+        };
+        let stop_guaranteed = submission.preflight.protective_stop_price.is_some()
+            && capabilities.native_protective_orders;
+        if !stop_guaranteed {
+            return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"adaptive timing entries require a provider-guaranteed native protective stop",
+                "dispatch_started":false
+            }))).into_response();
+        }
+        let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+            owner: owner_uid.clone(),
+            broker: broker_id.clone(),
+            account: account_id.to_owned(),
+            instrument: submission.order.instrument_id.clone(),
+        };
+        match state.instrument_workers.timing_entry_eligible_for_pattern(
+            &worker_key, &edge.relationship_fingerprint, now_ms, max_age_ms, stop_guaranteed,
+        ).await {
+            Ok(true) => {}
+            Ok(false) => return (StatusCode::CONFLICT, Json(serde_json::json!({
+                "error":"the owning instrument timing learner has not validated a fresh, persistent, positive-net edge",
+                "dispatch_started":false
+            }))).into_response(),
+            Err(error) => {
+                tracing::warn!(owner_uid=%owner_uid, broker_id=%broker_id, account_id=%account_id,
+                    instrument=%submission.order.instrument_id, error=%error,
+                    "adaptive timing entry evidence unavailable; blocking new entry");
+                return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                    "error":"the owning instrument timing learner is unavailable; no order was submitted",
+                    "dispatch_started":false
+                }))).into_response();
+            }
+        }
+    }
     let risk_lock_enabled = match owner_portfolio_risk_lock_enabled() {
         Ok(value) => value,
         Err(error) => return (StatusCode::LOCKED, Json(serde_json::json!({
@@ -2323,7 +2380,8 @@ mod tests {
                 "edge_lifecycle": {
                     "edge_id": "edge-1", "generation": 2_i64,
                     "instrument_id": "fx:EURUSD", "venue_id": "exness",
-                    "direction": "buy", "lifecycle_status": "DECISION_ELIGIBLE",
+                    "direction": "buy", "relationship_fingerprint": "relationship-1",
+                    "lifecycle_status": "DECISION_ELIGIBLE",
                     "decision_eligible_at_ms": 10_000_i64,
                     "last_event_time_ms": 10_500_i64,
                     "expired_at_ms": mongodb::bson::Bson::Null,
@@ -2337,6 +2395,7 @@ mod tests {
         ).unwrap().unwrap();
         assert_eq!(link.edge_id, "edge-1");
         assert_eq!(link.generation, 2);
+        assert_eq!(link.relationship_fingerprint, "relationship-1");
         assert!(adaptive_opportunity_execution_link(
             &opportunity, "EURUSD", "exness",
             crate::broker_contract::OrderSide::Sell, 11_000, 2_000,
