@@ -5,6 +5,7 @@
 //! This module is deliberately mock/demo-only: it never submits broker orders.
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use serde::{Deserialize, Serialize};
+use mongodb::{bson::{doc, Document}, options::IndexOptions, Database};
 use tokio::{
     sync::{broadcast, mpsc, oneshot, Mutex, OwnedSemaphorePermit, Semaphore},
     task::JoinHandle,
@@ -99,6 +100,7 @@ pub struct InstrumentWorkerSupervisor {
     cpu: Arc<Semaphore>,
     live_signals: broadcast::Sender<WorkerSignal>,
     max_active: usize,
+    database: Option<Database>,
 }
 impl InstrumentWorkerSupervisor {
     pub fn new(max_active: Option<usize>, cpu_concurrency: Option<usize>) -> Self {
@@ -108,7 +110,16 @@ impl InstrumentWorkerSupervisor {
             cpu: Arc::new(Semaphore::new(cpu_concurrency.unwrap_or(DEFAULT_CPU_CONCURRENCY).max(1))),
             live_signals,
             max_active: max_active.unwrap_or(DEFAULT_MAX_ACTIVE_INSTRUMENTS).max(1),
+            database: None,
         }
+    }
+
+    /// Construct a supervisor whose worker snapshots are durable in MongoDB.
+    /// The collection stores compact model/scanner state only; market ticks are never written.
+    pub fn new_with_database(database: Database) -> Self {
+        let mut supervisor = Self::new(None, None);
+        supervisor.database = Some(database);
+        supervisor
     }
 
     pub fn subscribe_live(&self) -> broadcast::Receiver<WorkerSignal> {
@@ -129,13 +140,17 @@ impl InstrumentWorkerSupervisor {
         if restored.as_ref().is_some_and(|snapshot| snapshot.key != key) {
             return Err("snapshot identity does not match worker key");
         }
-        let state = restored.map(|snapshot| snapshot.state).unwrap_or_default();
+        let persisted = if let Some(database) = self.database.as_ref() {
+            load_worker_state(database, &key).await?
+        } else { None };
+        let state = persisted.or_else(|| restored.map(|snapshot| snapshot.state)).unwrap_or_default();
         let (tx, rx) = mpsc::channel(64);
         let cpu = self.cpu.clone();
         let signals = self.live_signals.clone();
+        let database = self.database.clone();
         let task_key = key.clone();
         let join = tokio::spawn(async move {
-            run_worker(task_key, state, rx, cpu, signals).await;
+            run_worker(task_key, state, rx, cpu, signals, database).await;
         });
         workers.insert(key, WorkerHandle { tx, join });
         Ok(true)
@@ -183,6 +198,76 @@ impl InstrumentWorkerSupervisor {
     }
 }
 
+
+/// Exact identity filter: a worker for one owner/account/instrument can never
+/// restore or overwrite another worker's learned state.
+fn worker_checkpoint_filter(key: &InstrumentWorkerKey) -> Document {
+    doc! {
+        "owner_uid": &key.owner,
+        "broker_id": &key.broker,
+        "account_id": &key.account,
+        "instrument_id": &key.instrument
+    }
+}
+
+async fn load_worker_state(
+    database: &Database,
+    key: &InstrumentWorkerKey,
+) -> Result<Option<InstrumentWorkerState>, &'static str> {
+    let collection = database.collection::<Document>("instrument_worker_checkpoints");
+    collection.create_index(
+        mongodb::IndexModel::builder()
+            .keys(doc! {"owner_uid": 1, "broker_id": 1, "account_id": 1, "instrument_id": 1})
+            .options(IndexOptions::builder().unique(true)
+                .name(Some("uq_instrument_worker_checkpoint".to_owned())).build())
+            .build(),
+        None,
+    ).await.map_err(|_| "worker checkpoint index initialization failed")?;
+    let Some(document) = collection.find_one(worker_checkpoint_filter(key), None).await
+        .map_err(|_| "worker checkpoint read failed")? else {
+        return Ok(None);
+    };
+    let state_document = document.get_document("state")
+        .map_err(|_| "worker checkpoint state is missing")?.clone();
+    let state: InstrumentWorkerState = mongodb::bson::from_document(state_document)
+        .map_err(|_| "worker checkpoint state is invalid")?;
+    if state.schema_version != 1 {
+        return Err("worker checkpoint schema version is unsupported");
+    }
+    Ok(Some(state))
+}
+
+async fn persist_worker_state(
+    database: &Database,
+    key: &InstrumentWorkerKey,
+    state: &InstrumentWorkerState,
+) -> Result<(), String> {
+    if state.schema_version != 1 {
+        return Err("unsupported worker checkpoint schema".to_owned());
+    }
+    if state.learned_weights.values().any(|weight| !weight.is_finite())
+        || state.thresholds.values().any(|threshold| !threshold.is_finite()) {
+        return Err("worker checkpoint contains non-finite learned values".to_owned());
+    }
+    let state_document = mongodb::bson::to_document(state).map_err(|error| error.to_string())?;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    database.collection::<Document>("instrument_worker_checkpoints").update_one(
+        worker_checkpoint_filter(key),
+        doc! {"$set": {
+            "owner_uid": &key.owner,
+            "broker_id": &key.broker,
+            "account_id": &key.account,
+            "instrument_id": &key.instrument,
+            "schema_version": state.schema_version as i64,
+            "revision": i64::try_from(state.revision).unwrap_or(i64::MAX),
+            "state": state_document,
+            "updated_at_ms": now_ms
+        }},
+        Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+    ).await.map_err(|error| format!("MongoDB worker checkpoint write failed: {error}"))?;
+    Ok(())
+}
+
 async fn acquire_cpu(cpu: Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
     cpu.acquire_owned().await.ok()
 }
@@ -193,6 +278,7 @@ async fn run_worker(
     mut rx: mpsc::Receiver<WorkerCommand>,
     cpu: Arc<Semaphore>,
     signals: broadcast::Sender<WorkerSignal>,
+    database: Option<Database>,
 ) {
     while let Some(command) = rx.recv().await {
         match command {
@@ -215,6 +301,14 @@ async fn run_worker(
                     }),
                 };
                 let _ = signals.send(signal);
+                if let Some(database) = database.as_ref() {
+                    if let Err(error) = persist_worker_state(database, &key, &state).await {
+                        tracing::error!(owner=%key.owner, broker=%key.broker, account=%key.account,
+                            instrument=%key.instrument, error=%error,
+                            "instrument worker checkpoint failed; worker stopped to avoid losing learned state");
+                        break;
+                    }
+                }
             }
             WorkerCommand::Fill(fill) => {
                 // Fill feedback is recorded only in this worker's own engine state.
@@ -222,6 +316,14 @@ async fn run_worker(
                     object.insert("last_fill".into(), serde_json::to_value(fill).unwrap_or_default());
                 }
                 state.revision = state.revision.saturating_add(1);
+                if let Some(database) = database.as_ref() {
+                    if let Err(error) = persist_worker_state(database, &key, &state).await {
+                        tracing::error!(owner=%key.owner, broker=%key.broker, account=%key.account,
+                            instrument=%key.instrument, error=%error,
+                            "instrument worker fill checkpoint failed; worker stopped to avoid losing feedback");
+                        break;
+                    }
+                }
             }
             WorkerCommand::Snapshot(reply) => {
                 let _ = reply.send(WorkerSnapshot { key: key.clone(), state: state.clone() });
