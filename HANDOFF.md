@@ -95,6 +95,7 @@ Connect the new supervisor to the existing authenticated Scanner start/stop path
 
 ### Explicitly not complete / not verified
 
+- `SPEC.md` is absent from the repository tree and root path; the available `HANDOFF.md` and relevant source/docs were inspected instead.
 - The new timing state machine is not yet wired to the authoritative provider tick/volume aggregation path.
 - It is not yet persisted/restored from MongoDB with a broker/account/instrument compound identity.
 - Existing five-minute `AdaptiveWindowSnapshot` validation and the adaptive Mechanics API/backtest call sites remain. The runtime has not yet completed migration from clock-window ingestion to activity bars.
@@ -107,13 +108,14 @@ Connect the new supervisor to the existing authenticated Scanner start/stop path
 
 ### Next exact step
 
-Wire `AdaptiveTimingState` into the existing live adaptive Mechanics ingestion/checkpoint path without creating another directional engine:
+Wire `AdaptiveTimingState` into the existing actor supervisor and live Mechanics path without creating another directional engine:
 
-1. In `adaptive_mechanics_api.rs` and the authoritative provider event ingestion path, aggregate forex tick-count bars and non-forex volume bars from actual provider events. Never infer bars from wall-clock minutes or synthetic data.
-2. Extend the existing MongoDB learner checkpoint in `adaptive_learning.rs` / `AdaptiveRelationshipState` to persist timing state keyed by the exact broker ID, account ID and canonical instrument ID. Add restart/replay tests proving identical predictions and state.
-3. On each completed activity bar, evaluate the existing Mechanics model first, persist the prediction plus model version, and only score/update it after a later observed bar. Reuse the existing delayed directional-outcome learner rather than duplicating directional weights.
-4. Publish entry/hold/exit timing through the existing durable instrument event/outbox. The child scanner validates the exact broker/account/instrument scope and forwards position instructions to the single Live queue.
-5. Connect per-open-trade heartbeat, broker-side stop confirmation and tighten-only stop amendments to Live. Ensure heartbeat loss blocks new entries but never blocks reduce-only exits; retain exits-first queue ordering and all current Live gates.
-6. Inspect the exact current CI logs, fix safety-related failures first without weakening assertions, then run Rust format/check/clippy/tests and MongoDB restart/idempotency tests. Run deterministic unseen-data comparison against the fixed 60-minute baseline only after integration; report the result even if adaptive timing is worse.
+1. Extend `InstrumentWorkerState` in `instrument_workers.rs` with the typed timing checkpoint and initialize its activity unit from the canonical instrument definition (forex = ticks; non-forex = volume). Preserve the full owner/broker/account/instrument worker key; do not share learner state across accounts or instruments.
+2. Feed only completed provider-derived activity bars from the existing scanner/provider ingestion path to the owning worker. Do not derive bars from wall-clock minutes, synthetic data or raw-tick retention.
+3. Persist each worker snapshot in MongoDB under the exact full key with fencing generation; restore only a matching snapshot on restart. Add restart/replay tests proving deterministic predictions and state.
+4. On each completed activity bar, evaluate the existing Mechanics model first, persist the prediction plus model version, and only score/update it after a later observed bar. Reuse the existing delayed directional-outcome learner rather than duplicating directional weights.
+5. Publish entry/hold/exit timing through the existing durable instrument event/outbox. The child scanner validates the exact key and forwards position instructions to the single shared Live queue.
+6. Connect per-open-trade heartbeat, broker-side stop confirmation and tighten-only stop amendments to Live. Ensure heartbeat loss blocks new entries but never blocks reduce-only exits; retain exits-first queue ordering and all current Live gates.
+7. Inspect exact current CI logs, fix safety-related failures first without weakening assertions, then run Rust format/check/clippy/tests and MongoDB restart/idempotency tests. Run deterministic unseen-data comparison against the fixed 60-minute baseline only after integration; report the result even if adaptive timing is worse.
 
 Do not claim DONE until those steps and exact-head CI evidence are complete. Code not run remains UNTESTED.
