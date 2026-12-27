@@ -1958,6 +1958,7 @@ mod tests {
             decision_ts_ms: 2_001, label_due_at_ms: 2_002, reference_price: 50_100.0,
             pass_id: 0, independence_key: "sample-1".into(), direction: 1,
             baseline_direction: 0, expected_move_bps: 10.0, transaction_cost_bps: 1.0,
+            transaction_cost_verified: true,
         }).unwrap();
 
         let third = provider_event("broker", "BTCUSDT", "trade-3", 2_002, "trade", 50_150.0, Some(0.5));
