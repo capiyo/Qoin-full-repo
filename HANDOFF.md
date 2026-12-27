@@ -221,3 +221,18 @@ Poll both runs `52160835461` and `52161268413`; obtain runner/job logs as soon a
 - The original run's detailed job record confirms `labels: [ubuntu-latest]`, `runner_id: 0`, empty `runner_name` and empty `runner_group_name`; it is queued before runner assignment. The workflow itself is active.
 - GitHub connector access permits run/job inspection but rejects runner inventory, Actions usage and permissions endpoints; it therefore cannot identify hosted-runner capacity, organization concurrency caps or account billing limits from this session.
 - The original run was still below 15 minutes at the last timestamp check (`2026-12-27T19:43:31Z` versus creation `19:37:04Z`). Continue polling; if it passes 15 minutes queued, check public GitHub Actions service status and available workflow/job evidence, then document any remaining inaccessible account-level cause.
+
+
+### Latest activity-checkpoint validation commits
+- `0dac1b1832e232a5e6cd75af94c7bec6796dc3d2`: builder checkpoint round-trip and invalid threshold tests.
+- `a0ff27beef4c42c3f3ef4d90b68fcbd050107bd8`: restore builder sequence from timing watermark for legacy snapshots; reject unit mismatch.
+- `116d9aed992cea1a1ecd5a92346327a4d7c0f9e8`: worker-level partial-bar snapshot/restart test.
+- `f87eced30df7a936f11a1633d51b7f40ed53cc02`: add activity builder checkpoint integrity validation.
+- `3fd5b67808a520ffd039e4fe0faf86c9097d2388`: enforce builder checkpoint validation during worker startup.
+- All remain **UNTESTED**.
+
+### Queue capacity evidence
+- Repository-wide Actions API snapshot showed **102 queued workflow runs and 535 in-progress workflow runs**. The first ten queued runs included this branch's Rust workspace checks; additional queued work included numerous master workflows.
+- The detailed Rust job has the expected `ubuntu-latest` label but `runner_id=0` and no runner name/group, confirming it has not been assigned a runner.
+- Public GitHub Status currently reports Actions operational and no incidents for Dec 27, 2026. This rules out a publicly reported general Actions incident, but does not expose repository/account concurrency limits or hosted-runner capacity allocation.
+- Best-supported diagnosis is repository/account runner-capacity or scheduling backlog under unusually high concurrent workflow volume; this is **not confirmed** as the exact root cause. No runner-label mismatch exists in the Rust job because the configured label is `ubuntu-latest`.
