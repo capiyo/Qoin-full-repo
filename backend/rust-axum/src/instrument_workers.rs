@@ -248,7 +248,7 @@ impl InstrumentWorkerSupervisor {
             acquire_worker_lease(database, &key, self.lease_duration_ms).await?
         } else { (format!("local:{}", std::process::id()), 0) };
         let persisted = if let Some(database) = self.database.as_ref() {
-            match load_worker_state(database, &key).await {
+            match load_worker_state(database, &key, fencing_generation).await {
                 Ok(state) => state,
                 Err(error) => {
                     release_worker_lease(database, &key, &lease_owner, fencing_generation).await;
@@ -256,7 +256,11 @@ impl InstrumentWorkerSupervisor {
                 }
             }
         } else { None };
-        let state = persisted.or_else(|| restored.map(|snapshot| snapshot.state)).unwrap_or_default();
+        let state = if self.database.is_some() {
+            persisted.unwrap_or_default()
+        } else {
+            restored.map(|snapshot| snapshot.state).unwrap_or_default()
+        };
         let (tx, rx) = mpsc::channel(64);
         let cpu = self.cpu.clone();
         let signals = self.live_signals.clone();
@@ -680,6 +684,7 @@ fn migrate_worker_state_schema(mut state: InstrumentWorkerState) -> Result<Instr
 async fn load_worker_state(
     database: &Database,
     key: &InstrumentWorkerKey,
+    current_fencing_generation: i64,
 ) -> Result<Option<InstrumentWorkerState>, &'static str> {
     let collection = database.collection::<Document>("instrument_worker_checkpoints");
     collection.create_index(
@@ -698,6 +703,23 @@ async fn load_worker_state(
         .map_err(|_| "worker checkpoint state is missing")?.clone();
     let state: InstrumentWorkerState = mongodb::bson::from_document(state_document)
         .map_err(|_| "worker checkpoint state is invalid")?;
+    let top_schema_version = document.get_i64("schema_version")
+        .map_err(|_| "worker checkpoint schema version is missing")?;
+    if top_schema_version != i64::from(state.schema_version) {
+        return Err("worker checkpoint schema versions do not match");
+    }
+    let top_revision = document.get_i64("revision")
+        .map_err(|_| "worker checkpoint revision is missing")?;
+    if top_revision < 0 || i64::try_from(state.revision).unwrap_or(i64::MAX) != top_revision {
+        return Err("worker checkpoint revision is corrupt or mismatched");
+    }
+    let stored_fencing_generation = document.get_i64("fencing_generation").unwrap_or(0);
+    if stored_fencing_generation < 0
+        || stored_fencing_generation > current_fencing_generation
+        || (state.schema_version >= 2 && stored_fencing_generation == 0)
+    {
+        return Err("worker checkpoint fencing generation is stale or invalid");
+    }
     Ok(Some(migrate_worker_state_schema(state)?))
 }
 
