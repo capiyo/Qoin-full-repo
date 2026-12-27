@@ -591,6 +591,34 @@ mod tests {
     }
 
     #[test]
+    fn activity_builder_checkpoint_restores_partial_bar_and_duplicate_guard() {
+        let mut builder = ActivityBarBuilder::new(ActivityUnit::Ticks, 3.0).unwrap();
+        let first = ActivityTrade {
+            event_id: "persisted-tick-1".into(), observed_at_ms: 1_000, price: 1.08, size: None,
+        };
+        assert!(builder.push_trade(&first).unwrap().is_none());
+        let encoded = serde_json::to_vec(&builder).unwrap();
+        let mut restored: ActivityBarBuilder = serde_json::from_slice(&encoded).unwrap();
+        assert!(restored.push_trade(&first).unwrap().is_none());
+        assert_eq!(restored.accumulated_activity, 1.0);
+        assert!(restored.push_trade(&ActivityTrade {
+            event_id: "persisted-tick-2".into(), observed_at_ms: 1_001, price: 1.081, size: None,
+        }).unwrap().is_none());
+        let bar = restored.push_trade(&ActivityTrade {
+            event_id: "persisted-tick-3".into(), observed_at_ms: 1_002, price: 1.082, size: None,
+        }).unwrap().unwrap();
+        assert_eq!(bar.sequence, 1);
+    }
+
+    #[test]
+    fn activity_threshold_rejects_non_integral_tick_count_and_invalid_volume() {
+        assert!(ActivityBarBuilder::new(ActivityUnit::Ticks, 1.5).is_err());
+        assert!(ActivityBarBuilder::new(ActivityUnit::Ticks, 0.0).is_err());
+        assert!(ActivityBarBuilder::new(ActivityUnit::Volume, f64::NAN).is_err());
+        assert!(ActivityBarBuilder::new(ActivityUnit::Volume, 1.0).is_ok());
+    }
+
+    #[test]
     fn forex_activity_bars_count_unique_provider_trades_not_clock_time() {
         let mut builder = ActivityBarBuilder::new(ActivityUnit::Ticks, 3.0).unwrap();
         for n in 1..=2 {
