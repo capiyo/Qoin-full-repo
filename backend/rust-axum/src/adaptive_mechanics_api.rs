@@ -212,7 +212,7 @@ pub(super) async fn temporal_history(
     if let Some(before_ms) = query.before_ms {
         research_filter.insert("event_time_ms", doc! { "$lt": before_ms });
     }
-    let research = state.database.collection::<Document>("adaptive_temporal_events");
+    let research = state.database.collection::<Document>("adaptive_account_temporal_events");
     let options = FindOptions::builder()
         .sort(doc! { "event_time_ms": -1_i32 })
         .limit(limit)
@@ -633,7 +633,8 @@ pub(super) async fn observe(
 
     // Compact, idempotent temporal audit events retain estimates and lifecycle
     // transitions without persisting raw market observations.
-    let temporal_events = state.database.collection::<Document>("adaptive_temporal_events");
+    // Keep pre-account temporal records intact; account-specific labels live separately.
+    let temporal_events = state.database.collection::<Document>("adaptive_account_temporal_events");
     let temporal_index = IndexModel::builder()
         .keys(doc! { "owner_uid": 1_i32, "broker_id": 1_i32, "account_id": 1_i32,
             "instrument_id": 1_i32, "venue_id": 1_i32, "event_time_ms": 1_i32 })
