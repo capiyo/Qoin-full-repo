@@ -231,3 +231,12 @@ All commits above are UNTESTED. No builds, tests, deploys or real orders were ru
 5. Only then connect validated worker instructions to the existing durable `instrument_engine_outbox` and the single Live coordinator. Keep exits first and available, require broker-side protective-stop confirmation, allow tighten-only stop changes, reconcile open positions before entries after restart, and preserve every existing ownership, funding, risk, idempotency, release and reconciliation gate.
 
 Do not mark this workflow complete until the account-scoped Mechanics decision is the only authoritative source for that worker, provider polling is actor-owned, Live consumes the durable outbox safely, and exact-head CI is green. No real orders or deployment are authorized.
+
+
+## Forex provider activity classification correction — UNTESTED
+
+- Commit `cdcfe9c83d4b2f4c2852cccaf7c3d61a50a84240` changes Forex activity-bar ingestion to accept only provider-confirmed `trade` events. Quote/order-book (`book`) and mark-price (`mark_price`) updates no longer increment Forex timing bars.
+- Updated worker regression coverage to assert that book and mark-price events leave the activity sequence unchanged, while unique provider trade events advance it; duplicate IDs and older timestamps remain rejected.
+- This is a narrow event-classification safety correction. It does not connect Mechanics predictions to timing, promote edges, or authorize Live entries.
+- No formatter, build, Rust test, MongoDB test, deploy or real order was run for this commit. It remains **UNTESTED**.
+- Continue the current exact next step above: derive a typed timing prediction from the account-scoped Mechanics decision and matured directional outcome evidence, assign it to the worker's observed activity-bar sequence, and score it only on a later observed provider event. Keep Live entry authorization disabled.
