@@ -5196,7 +5196,7 @@ pub(crate) async fn ingest(
                                                                                                 continue;
                                                                                             }
                                                                                             let draft = crate::adaptive_timing::TimingPredictionDraft {
-                                                                                                schema_version: 2,
+                                                                                                schema_version: 3,
                                                                                                 prediction_id: format!(
                                                                                                     "{}:{}:{}",
                                                                                                     edge_state.model_version,
@@ -5216,6 +5216,7 @@ pub(crate) async fn ingest(
                                                                                                 baseline_direction: 0,
                                                                                                 expected_move_bps: calibration.expected_move_bps,
                                                                                                 transaction_cost_bps: sample.round_trip_cost_bps,
+                                                                                                transaction_cost_verified: false,
                                                                                                 pass_id: calibration.validation_pass_id,
                                                                                                 independence_key: sample.decision_id.clone(),
                                                                                             };
