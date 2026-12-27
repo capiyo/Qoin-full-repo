@@ -186,7 +186,15 @@ async fn discover_and_queue(state:AppState,owner:String,id:String,input:StartAut
         Ok(cursor)=>cursor,Err(error)=>{discovery_heartbeat.abort();tracing::error!(error=%error,job_id=%id,"autonomous backtest account discovery failed; recovery will retry");return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"linked account discovery unavailable; recovery will retry"}))).into_response();}
     };
     let mut discovery_errors=Vec::<serde_json::Value>::new();let mut linked_account_count=0usize;
-    while let Some(account_doc)=match account_cursor.try_next().await {Ok(value)=>value,Err(error)=>{discovery_errors.push(serde_json::json!({"reason":error.to_string()}));break;}} {
+    loop {
+        let account_doc = match account_cursor.try_next().await {
+            Ok(Some(value)) => value,
+            Ok(None) => break,
+            Err(error) => {
+                discovery_errors.push(serde_json::json!({"reason": error.to_string()}));
+                break;
+            }
+        };
         match finish_cancelled_discovery(&state,&id,&owner,&discovery_worker,discovery_fence).await{
             Ok(true)=>{discovery_heartbeat.abort();return (StatusCode::ACCEPTED,Json(serde_json::json!({"job_id":id,"status":"cancelled"}))).into_response();},
             Ok(false)=>{},
@@ -374,7 +382,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 let error_message=validation_error.or_else(||payload.get("error").and_then(serde_json::Value::as_str).map(str::to_owned)).unwrap_or_else(||"provider replay failed".to_owned());
                 let provider_cooldown_ms=provider_min_interval_ms(&provider).max(retry_after_ms);
                 let children:Collection<Document>=task_state.database.collection("autonomous_backtest_children");
-                let mut fields=doc!{"status":status,"updated_at_ms":now,"http_status":http_status.as_u16() as i64,"duration_ms":now.saturating_sub(claim_now),"result_ref":payload.pointer("/run/run_id").and_then(serde_json::Value::as_str).or_else(||payload.get("run_id").and_then(serde_json::Value::as_str)).map(Bson::String).unwrap_or(Bson::Null),"result":if success{mongodb::bson::to_bson(&payload).unwrap_or(Bson::Null)}else{Bson::Null},"error":if success{Bson::Null}else{Bson::String(error_message)},"lease_expires_at_ms":0_i64,"lease_owner":Bson::Null};
+                let mut fields=doc!{"status":status,"updated_at_ms":now,"http_status":http_status.as_u16() as i64,"duration_ms":now.saturating_sub(claim_now),"result_ref":payload.pointer("/run/run_id").and_then(|value| value.as_str()).or_else(||payload.get("run_id").and_then(|value| value.as_str())).map(|value| Bson::String(value.to_owned())).unwrap_or(Bson::Null),"result":if success{mongodb::bson::to_bson(&payload).unwrap_or(Bson::Null)}else{Bson::Null},"error":if success{Bson::Null}else{Bson::String(error_message)},"lease_expires_at_ms":0_i64,"lease_owner":Bson::Null};
                 if retry{fields.insert("next_attempt_at_ms",now+((1_i64<<attempt.min(5))*1_000).max(retry_after_ms).max(provider_cooldown_ms));}else{fields.insert("finished_at_ms",now);}
                 let update=children.update_one(doc!{"_id":child_id,"job_id":&task_job,"owner_uid":&task_owner,"lease_owner":&task_worker,"fencing_token":token,"status":"running","lease_expires_at_ms":{"$gt":now}},doc!{"$set":fields},None).await;
                 if let Err(error)=update{tracing::error!(error=%error,job_id=%task_job,"autonomous child result persistence failed");}
