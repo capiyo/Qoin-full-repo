@@ -2,7 +2,7 @@
 
 Repository: `capiyo/Qoin-full-repo`  
 Task branch: `work/adaptive-timing`  
-Execution mode: research/paper/mock only. No real broker orders, no merge, no deployment, and no pushes to `master`.
+Execution mode: research/paper/mock only. No real broker orders or deployment. Work on `work/adaptive-timing` until all verification gates pass; then merge to `master` without force-pushing and rerun the full tests on the exact master merge commit.
 
 This file records the DESIGN and WORK requirements supplied for the adaptive-timing task. It is the working specification for this branch.
 
@@ -115,13 +115,13 @@ Complete the following in order, without pausing between steps. While CI is runn
 
 ## Completion criteria
 
-The task is DONE only when all twelve work items are connected end-to-end, exact-head Rust build/format/Clippy/tests and required integration tests pass, the held-out comparison is documented, and every change is pushed to `work/adaptive-timing`.
+The task is DONE only when all twelve work items are connected end-to-end, exact-head Rust build/format/Clippy/tests and required integration tests pass, the held-out comparison is documented, and all finished work is merged and pushed to `master` without force-pushing; the full test suite must then pass again on the exact master merge commit.
 
 Any code not executed against the relevant verification is UNTESTED. A queued/running workflow is not a pass and is not, by itself, a reason to stop. If genuinely blocked, record the exact unavailable capability, affected checklist items, evidence gathered, and the next actionable step in `HANDOFF.md`.
 
 ## Non-negotiable constraints
-- Work only on `work/adaptive-timing`.
-- No pushes to `master`, no merge, no pull request, no deployment.
+- Work on `work/adaptive-timing` during implementation and verification. Only after all checks pass, merge into `master` and push without force-pushing.
+- No deployment.
 - No real broker orders, payments, or other live money movement.
 - Do not invent provider data, costs, PnL, test results, dataset results or verification.
 - Preserve existing architecture and modules; no SQLite, no Next.js, and no MT5.
