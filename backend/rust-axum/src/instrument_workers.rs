@@ -382,7 +382,8 @@ impl InstrumentWorkerSupervisor {
                 Err(_) => {
                     let _ = collection.update_one(
                         doc! { "_id": &outbox_id, "status": "pending" },
-                        doc! { "$set": { "status": "rejected", "last_error_code": "missing_draft_document" } },
+                        doc! { "$set": { "status": "rejected", "last_error_code": "missing_draft_document",
+                            "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
                         None,
                     ).await;
                     continue;
@@ -393,7 +394,8 @@ impl InstrumentWorkerSupervisor {
                 Err(_) => {
                     let _ = collection.update_one(
                         doc! { "_id": &outbox_id, "status": "pending" },
-                        doc! { "$set": { "status": "rejected", "last_error_code": "invalid_draft_document" } },
+                        doc! { "$set": { "status": "rejected", "last_error_code": "invalid_draft_document",
+                            "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
                         None,
                     ).await;
                     continue;
@@ -410,7 +412,7 @@ impl InstrumentWorkerSupervisor {
                 let _ = collection.update_one(
                     doc! { "_id": &outbox_id, "status": "pending" },
                     doc! { "$set": { "status": "delivered",
-                        "delivered_at_ms": chrono::Utc::now().timestamp_millis(),
+                        "resolved_at_ms": chrono::Utc::now().timestamp_millis(),
                         "delivery_recovered_idempotently": true } },
                     None,
                 ).await;
@@ -435,7 +437,7 @@ impl InstrumentWorkerSupervisor {
                     let result = collection.update_one(
                         doc! { "_id": &outbox_id, "status": "pending" },
                         doc! { "$set": { "status": "delivered",
-                            "delivered_at_ms": chrono::Utc::now().timestamp_millis() } },
+                            "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
                         None,
                     ).await.map_err(|error| error.to_string())?;
                     if result.modified_count == 1 { delivered = delivered.saturating_add(1); }
