@@ -718,7 +718,9 @@ fn apply_provider_activity_event(
         return Ok(false);
     };
     let activity = match unit {
-        ActivityUnit::Ticks if matches!(event.event_type.as_str(), "trade" | "book" | "mark_price") => 1.0,
+        // Forex timing advances only on provider-confirmed executions. Quotes,
+        // order-book snapshots and mark-price updates are not traded ticks.
+        ActivityUnit::Ticks if event.event_type == "trade" => 1.0,
         ActivityUnit::Volume if event.event_type == "trade" => {
             let Some(volume) = event.size.filter(|value| value.is_finite() && *value > 0.0) else {
                 return Ok(false);
@@ -1307,21 +1309,27 @@ mod tests {
         let mut state = InstrumentWorkerState::default();
         ensure_worker_timing_state(&worker, &spec, &mut state).unwrap();
         assert_eq!(state.adaptive_timing.as_ref().unwrap().scope.instrument_id, "qoin:EURUSD");
-        let native = provider_event("exness-feed", "EUR/USD", "native-tick", 1_000, "book", 1.1, None);
+        let native = provider_event("exness-feed", "EUR/USD", "native-tick", 1_000, "trade", 1.1, Some(1.0));
         assert!(apply_provider_activity_event(&worker, &mut state, &native).unwrap());
         let broker_alias = provider_event("exness", "catalogue-symbol", "wrong-alias", 1_001, "book", 1.1, None);
         assert!(!apply_provider_activity_event(&worker, &mut state, &broker_alias).unwrap());
     }
 
     #[test]
-    fn provider_forex_ticks_ignore_duplicates_and_out_of_order_events() {
+    fn provider_forex_trade_ticks_ignore_quotes_duplicates_and_out_of_order_events() {
         let worker = key("EURUSD");
         let mut state = InstrumentWorkerState::default();
         state.adaptive_timing = Some(AdaptiveTimingState::new(
             InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
                 instrument_id: worker.instrument.clone() }, ActivityUnit::Ticks,
         ).unwrap());
-        let first = provider_event("broker", "EURUSD", "tick-1", 1_000, "book", 1.08, None);
+        let quote = provider_event("broker", "EURUSD", "quote-1", 999, "book", 1.08, None);
+        assert!(!apply_provider_activity_event(&worker, &mut state, &quote).unwrap());
+        let mark = provider_event("broker", "EURUSD", "mark-1", 999, "mark_price", 1.08, None);
+        assert!(!apply_provider_activity_event(&worker, &mut state, &mark).unwrap());
+        assert_eq!(state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 0);
+
+        let first = provider_event("broker", "EURUSD", "tick-1", 1_000, "trade", 1.08, Some(1.0));
         assert!(apply_provider_activity_event(&worker, &mut state, &first).unwrap());
         assert!(!apply_provider_activity_event(&worker, &mut state, &first).unwrap());
         let late = provider_event("broker", "EURUSD", "tick-late", 999, "trade", 1.07, Some(1.0));
