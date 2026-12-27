@@ -1969,7 +1969,9 @@ pub(crate) async fn dispatch_state_paced_order(
             instrument: submission.order.instrument_id.clone(),
         };
         match state.instrument_workers.timing_entry_eligible_for_pattern(
-            &worker_key, &edge.relationship_fingerprint, now_ms, max_age_ms, stop_guaranteed,
+            &worker_key, &edge.relationship_fingerprint,
+            if edge.direction == "buy" { 1 } else { -1 },
+            now_ms, max_age_ms, stop_guaranteed,
         ).await {
             Ok(true) => {}
             Ok(false) => return (StatusCode::CONFLICT, Json(serde_json::json!({
