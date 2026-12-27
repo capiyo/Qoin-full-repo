@@ -85,6 +85,11 @@ Connect the new supervisor to the existing authenticated Scanner start/stop path
 - `50098ec2b1e9d52ebd3c6245e29caf1aca322899` — require outcomes to come from an already observed later bar and bound rolling pattern evidence.
 - `be91b40be879cc9565a20dcee287ace6e36f369a` — require consecutive-bar persistence and keep rolling expectancy sums consistent.
 - `960fd50f3c0c1c01f20c62bc32c6f78be33a5353` — document the timing core and its integration boundary.
+- `6fef8a60fde3d0dd95c3e00f6d15c8af93e75a50` — test timing checkpoint recovery and validated entry gates.
+- `e46f0113108b7de1a98caf9d30dc04e4d93d6ff9` — merge the latest master worker-isolation foundation into this task branch while retaining adaptive timing changes.
+- `6ef5d71940e06d33225a9982bfe199708e7701e1` — align the next integration step with the master worker supervisor and record the missing SPEC.md.
+- `60f09f64e19b10a266c87023818821cab0180bf0` — add CUSUM fade regression coverage.
+- `864510068784643fd4ea1bcd4c1e68481ac8e7cb` — identify the worker actor as the timing integration boundary.
 
 ### Implemented foundation
 
