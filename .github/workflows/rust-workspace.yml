@@ -1,5 +1,12 @@
 name: Qoin Rust workspace
 
+# Keep only the newest full-workspace verification per branch. Every surviving
+# run still executes the complete format/check/clippy/test suite; superseded
+# commits are covered by the newer branch head.
+concurrency:
+  group: qoin-rust-workspace-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [master, work/adaptive-timing]
