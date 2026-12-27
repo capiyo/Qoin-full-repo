@@ -180,6 +180,10 @@ pub struct AdaptiveTimingState {
     pub activity_unit: ActivityUnit,
     pub lifecycle: LearningLifecycle,
     pub last_bar_sequence: u64,
+    /// Provider event time of the last completed activity bar; prevents a
+    /// higher sequence from carrying an earlier close timestamp.
+    #[serde(default)]
+    pub last_bar_closed_at_ms: i64,
     pub last_prediction_bar: u64,
     pub last_pattern_key: Option<String>,
     pub pattern_persistence_bars: u64,
@@ -199,6 +203,7 @@ impl AdaptiveTimingState {
             activity_unit,
             lifecycle: LearningLifecycle::Learning,
             last_bar_sequence: 0,
+            last_bar_closed_at_ms: 0,
             last_prediction_bar: 0,
             last_pattern_key: None,
             pattern_persistence_bars: 0,
@@ -219,7 +224,11 @@ impl AdaptiveTimingState {
     /// intentionally not accepted or retained by this state object.
     pub fn observe_activity_bar(&mut self, bar: &ActivityBar) -> Result<(), &'static str> {
         bar.validate(self.activity_unit, self.last_bar_sequence)?;
+        if bar.closed_at_ms <= self.last_bar_closed_at_ms {
+            return Err("activity bar close time must be strictly chronological");
+        }
         self.last_bar_sequence = bar.sequence;
+        self.last_bar_closed_at_ms = bar.closed_at_ms;
         Ok(())
     }
 
@@ -491,6 +500,23 @@ mod tests {
         }).is_err());
         let mut forex = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
         complete_bar(&mut forex, 1, ActivityUnit::Ticks);
+    }
+
+    #[test]
+    fn activity_bar_sequence_also_requires_monotonic_close_time() {
+        let mut state = AdaptiveTimingState::new(
+            scope("EURUSD"), ActivityUnit::Ticks,
+        ).unwrap();
+        state.observe_activity_bar(&ActivityBar {
+            sequence: 1, closed_at_ms: 2_000, unit: ActivityUnit::Ticks,
+            activity: 10.0, close_price: 1.1,
+        }).unwrap();
+        assert!(state.observe_activity_bar(&ActivityBar {
+            sequence: 2, closed_at_ms: 1_999, unit: ActivityUnit::Ticks,
+            activity: 11.0, close_price: 1.2,
+        }).is_err());
+        assert_eq!(state.last_bar_sequence, 1);
+        assert_eq!(state.last_bar_closed_at_ms, 2_000);
     }
 
     #[test]
