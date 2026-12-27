@@ -1,0 +1,297 @@
+//! Owner/account/instrument-scoped worker actors.
+//!
+//! Each actor owns its scanner and learner state. The supervisor shares only
+//! immutable configuration, the bounded CPU semaphore, and the Live signal bus.
+//! This module is deliberately mock/demo-only: it never submits broker orders.
+use std::{collections::HashMap, sync::Arc, time::Duration};
+use serde::{Deserialize, Serialize};
+use tokio::{
+    sync::{broadcast, mpsc, oneshot, Mutex, OwnedSemaphorePermit, Semaphore},
+    task::JoinHandle,
+};
+
+const DEFAULT_MAX_ACTIVE_INSTRUMENTS: usize = 5;
+const DEFAULT_CPU_CONCURRENCY: usize = 2;
+
+#[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstrumentWorkerKey {
+    pub owner: String,
+    pub broker: String,
+    pub account: String,
+    pub instrument: String,
+}
+impl InstrumentWorkerKey {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if [&self.owner, &self.broker, &self.account, &self.instrument]
+            .iter().any(|part| part.trim().is_empty()) {
+            return Err("worker key fields must be non-empty");
+        }
+        Ok(())
+    }
+}
+
+/// All mutable learning and scanner data is nested in this worker-local value.
+/// No instance is cloned from another instrument or stored in a global learner.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct InstrumentWorkerState {
+    pub schema_version: u32,
+    pub engine: serde_json::Value,
+    pub scanner: serde_json::Value,
+    pub learned_weights: HashMap<String, f64>,
+    pub memory_half_life_ms: u64,
+    pub patterns: HashMap<String, serde_json::Value>,
+    pub thresholds: HashMap<String, f64>,
+    pub learning_state: serde_json::Value,
+    pub open_trade: Option<serde_json::Value>,
+    pub heartbeat_at_ms: i64,
+    pub revision: u64,
+}
+impl Default for InstrumentWorkerState {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            engine: serde_json::json!({}),
+            scanner: serde_json::json!({}),
+            learned_weights: HashMap::new(),
+            memory_half_life_ms: 0,
+            patterns: HashMap::new(),
+            thresholds: HashMap::new(),
+            learning_state: serde_json::json!({"status":"warming_up"}),
+            open_trade: None,
+            heartbeat_at_ms: 0,
+            revision: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WorkerSnapshot {
+    pub key: InstrumentWorkerKey,
+    pub state: InstrumentWorkerState,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WorkerSignal {
+    pub key: InstrumentWorkerKey,
+    pub signal_id: String,
+    pub payload: serde_json::Value,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WorkerFill {
+    pub fill_id: String,
+    pub payload: serde_json::Value,
+}
+
+#[derive(Debug)]
+enum WorkerCommand {
+    MarketData { payload: serde_json::Value, at_ms: i64 },
+    Fill(WorkerFill),
+    Snapshot(oneshot::Sender<WorkerSnapshot>),
+    Stop(oneshot::Sender<()>),
+}
+
+struct WorkerHandle {
+    tx: mpsc::Sender<WorkerCommand>,
+    join: JoinHandle<()>,
+}
+#[derive(Clone)]
+pub struct InstrumentWorkerSupervisor {
+    workers: Arc<Mutex<HashMap<InstrumentWorkerKey, WorkerHandle>>>,
+    cpu: Arc<Semaphore>,
+    live_signals: broadcast::Sender<WorkerSignal>,
+    max_active: usize,
+}
+impl InstrumentWorkerSupervisor {
+    pub fn new(max_active: Option<usize>, cpu_concurrency: Option<usize>) -> Self {
+        let (live_signals, _) = broadcast::channel(256);
+        Self {
+            workers: Arc::new(Mutex::new(HashMap::new())),
+            cpu: Arc::new(Semaphore::new(cpu_concurrency.unwrap_or(DEFAULT_CPU_CONCURRENCY).max(1))),
+            live_signals,
+            max_active: max_active.unwrap_or(DEFAULT_MAX_ACTIVE_INSTRUMENTS).max(1),
+        }
+    }
+
+    pub fn subscribe_live(&self) -> broadcast::Receiver<WorkerSignal> {
+        self.live_signals.subscribe()
+    }
+
+    /// Starts exactly one actor per full owner/broker/account/instrument key.
+    /// Existing actors are returned as already-running; no duplicate task is spawned.
+    pub async fn start_worker(
+        &self,
+        key: InstrumentWorkerKey,
+        restored: Option<WorkerSnapshot>,
+    ) -> Result<bool, &'static str> {
+        key.validate()?;
+        let mut workers = self.workers.lock().await;
+        if workers.contains_key(&key) { return Ok(false); }
+        if workers.len() >= self.max_active { return Err("active instrument worker limit reached"); }
+        if restored.as_ref().is_some_and(|snapshot| snapshot.key != key) {
+            return Err("snapshot identity does not match worker key");
+        }
+        let state = restored.map(|snapshot| snapshot.state).unwrap_or_default();
+        let (tx, rx) = mpsc::channel(64);
+        let cpu = self.cpu.clone();
+        let signals = self.live_signals.clone();
+        let task_key = key.clone();
+        let join = tokio::spawn(async move {
+            run_worker(task_key, state, rx, cpu, signals).await;
+        });
+        workers.insert(key, WorkerHandle { tx, join });
+        Ok(true)
+    }
+
+    pub async fn feed_market_data(
+        &self, key: &InstrumentWorkerKey, payload: serde_json::Value, at_ms: i64,
+    ) -> Result<(), &'static str> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        worker.tx.send(WorkerCommand::MarketData { payload, at_ms }).await
+            .map_err(|_| "instrument worker channel is closed")
+    }
+
+    /// Live routes each fill with the exact originating worker key.
+    pub async fn route_fill(
+        &self, key: &InstrumentWorkerKey, fill: WorkerFill,
+    ) -> Result<(), &'static str> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("owning instrument worker is not running")?;
+        worker.tx.send(WorkerCommand::Fill(fill)).await
+            .map_err(|_| "owning instrument worker channel is closed")
+    }
+
+    pub async fn snapshot(&self, key: &InstrumentWorkerKey) -> Result<WorkerSnapshot, &'static str> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::Snapshot(tx)).await.map_err(|_| "worker stopped")?;
+        rx.await.map_err(|_| "worker snapshot unavailable")
+    }
+
+    pub async fn stop_worker(&self, key: &InstrumentWorkerKey) -> Result<bool, &'static str> {
+        let worker = self.workers.lock().await.remove(key);
+        let Some(worker) = worker else { return Ok(false); };
+        let (tx, rx) = oneshot::channel();
+        let _ = worker.tx.send(WorkerCommand::Stop(tx)).await;
+        let _ = tokio::time::timeout(Duration::from_secs(2), rx).await;
+        worker.join.abort();
+        Ok(true)
+    }
+
+    pub async fn active_keys(&self) -> Vec<InstrumentWorkerKey> {
+        self.workers.lock().await.keys().cloned().collect()
+    }
+}
+
+async fn acquire_cpu(cpu: Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
+    cpu.acquire_owned().await.ok()
+}
+
+async fn run_worker(
+    key: InstrumentWorkerKey,
+    mut state: InstrumentWorkerState,
+    mut rx: mpsc::Receiver<WorkerCommand>,
+    cpu: Arc<Semaphore>,
+    signals: broadcast::Sender<WorkerSignal>,
+) {
+    while let Some(command) = rx.recv().await {
+        match command {
+            WorkerCommand::MarketData { payload, at_ms } => {
+                // Tokio Semaphore is FIFO-fair. Only the CPU-bound state transition
+                // holds a permit; each worker remains an independent lightweight actor.
+                let Some(_permit) = acquire_cpu(cpu.clone()).await else { break; };
+                state.scanner = payload.clone();
+                state.heartbeat_at_ms = at_ms;
+                state.revision = state.revision.saturating_add(1);
+                // This event is a research signal for the shared Live coordinator.
+                // It carries the full owner/account/instrument key and cannot dispatch.
+                let signal = WorkerSignal {
+                    key: key.clone(),
+                    signal_id: format!("{}:{}:{}", key.instrument, at_ms, state.revision),
+                    payload: serde_json::json!({
+                        "market_data": payload,
+                        "worker_revision": state.revision,
+                        "execution_authorized": false
+                    }),
+                };
+                let _ = signals.send(signal);
+            }
+            WorkerCommand::Fill(fill) => {
+                // Fill feedback is recorded only in this worker's own engine state.
+                if let Some(object) = state.engine.as_object_mut() {
+                    object.insert("last_fill".into(), serde_json::to_value(fill).unwrap_or_default());
+                }
+                state.revision = state.revision.saturating_add(1);
+            }
+            WorkerCommand::Snapshot(reply) => {
+                let _ = reply.send(WorkerSnapshot { key: key.clone(), state: state.clone() });
+            }
+            WorkerCommand::Stop(reply) => {
+                let _ = reply.send(());
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn key(instrument: &str) -> InstrumentWorkerKey {
+        InstrumentWorkerKey { owner:"owner".into(), broker:"broker".into(),
+            account:"account".into(), instrument:instrument.into() }
+    }
+
+    #[tokio::test]
+    async fn feeding_a_does_not_mutate_b_and_results_are_isolated() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(5), Some(1));
+        let a = key("A"); let b = key("B");
+        supervisor.start_worker(a.clone(), None).await.unwrap();
+        supervisor.start_worker(b.clone(), None).await.unwrap();
+        supervisor.feed_market_data(&a, serde_json::json!({"price":101}), 10).await.unwrap();
+        let sa = supervisor.snapshot(&a).await.unwrap();
+        let sb = supervisor.snapshot(&b).await.unwrap();
+        assert_eq!(sa.state.scanner, serde_json::json!({"price":101}));
+        assert_eq!(sb.state.scanner, serde_json::json!({}));
+        assert_eq!(sb.state.revision, 0);
+        supervisor.stop_worker(&a).await.unwrap();
+        supervisor.stop_worker(&b).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn duplicate_start_is_idempotent_and_worker_cap_is_enforced() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        let a = key("A"); let b = key("B");
+        assert!(supervisor.start_worker(a.clone(), None).await.unwrap());
+        assert!(!supervisor.start_worker(a.clone(), None).await.unwrap());
+        assert!(supervisor.start_worker(b, None).await.is_err());
+        supervisor.stop_worker(&a).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn restart_restores_only_the_matching_worker_snapshot() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(2), Some(1));
+        let a = key("A");
+        let mut state = InstrumentWorkerState::default();
+        state.learned_weights.insert("momentum".into(), 0.7);
+        let snapshot = WorkerSnapshot { key:a.clone(), state:state.clone() };
+        supervisor.start_worker(a.clone(), Some(snapshot)).await.unwrap();
+        assert_eq!(supervisor.snapshot(&a).await.unwrap().state, state);
+        assert!(supervisor.start_worker(key("B"), Some(WorkerSnapshot { key:a, state })).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn fill_is_delivered_to_the_exact_owning_worker() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(2), Some(1));
+        let a = key("A"); let b = key("B");
+        supervisor.start_worker(a.clone(), None).await.unwrap();
+        supervisor.start_worker(b.clone(), None).await.unwrap();
+        supervisor.route_fill(&a, WorkerFill { fill_id:"fill-a".into(), payload:serde_json::json!({"qty":1}) }).await.unwrap();
+        let sa = supervisor.snapshot(&a).await.unwrap();
+        let sb = supervisor.snapshot(&b).await.unwrap();
+        assert_eq!(sa.state.engine["last_fill"]["fill_id"], "fill-a");
+        assert!(sb.state.engine.get("last_fill").is_none());
+        supervisor.stop_worker(&a).await.unwrap();
+        supervisor.stop_worker(&b).await.unwrap();
+    }
+}

@@ -2,11 +2,11 @@
 
 Repository: capiyo/Qoin-full-repo  
 Task branch: `work/adaptive-timing`  
-Base: latest `master` at `6f661814a0e6b06fb74d34678da414d7013c2e98`.
+Base master commit: `51d031e91bf85286ad9c3b687f19e0987d21ff82`.
 
 ## Current work
 
-This is a task-scoped branch created from the latest master head at task start, as explicitly requested for adaptive timing. Keep all work on `work/adaptive-timing`. Do not merge, deploy, or create a PR. The existing master-only product policy remains unchanged outside this task branch.
+This handoff is task-scoped to `work/adaptive-timing`, created from the latest master head observed during this task. Keep adaptive-timing work on this branch. Do not merge, deploy or create a PR. The repository's normal master-only policy remains unchanged outside this explicit task.
 
 ## Live trading lifecycle
 
@@ -59,6 +59,20 @@ Wallet remains read-only on mobile and displays authenticated backend balance an
 - Architecture details: `docs/AUTONOMOUS_MARKET_BACKTESTING.md`.
 - Verification remains pending for the exact commits until Rust tests, frontend checks, Android build and GitHub CI evidence are available. Do not describe this as production-verified based on source changes alone.
 
+## Per-instrument worker isolation — UNTESTED
+
+- The per-instrument worker actor foundation was added to master in commit `51d031e91bf85286ad9c3b687f19e0987d21ff82` and is retained unchanged as the base for this task branch. No merge to master or deployment is authorized.
+- Added `backend/rust-axum/src/instrument_workers.rs` and registered it from `main.rs`.
+- Introduced `InstrumentWorkerKey` keyed by owner, broker, account and canonical instrument; every actor owns a distinct scanner payload, engine state, learned weights, half-life, patterns, thresholds, learning state, open-trade slot, heartbeat and revision.
+- Added an async actor per key, idempotent duplicate-start protection, configurable active-worker cap (default 5), and a shared FIFO-fair Tokio semaphore for bounded CPU work (default 2 permits). Market data state changes are actor-local.
+- Added a research-only signal broadcast carrying the full owner/broker/account/instrument key and explicitly setting `execution_authorized=false`. This is not yet connected to the production Live coordinator and cannot dispatch orders.
+- Added exact-key fill routing into the owning actor and snapshot export/import validation. Snapshot export/import is currently in-memory/API-level only; durable MongoDB checkpoint write/read and open-position reconciliation are not yet connected.
+- Added regression tests for A/B state isolation, duplicate starts/cap enforcement, per-key snapshot restoration, and fill ownership.
+- No build, formatter, or tests were run. All changes are **UNTESTED**. No real orders were placed.
+
+### Exact next implementation step
+
+Connect the new supervisor to the existing authenticated Scanner start/stop path and persist each worker snapshot in MongoDB under a unique owner/broker/account/instrument key with fencing generation. On restart, restore only the exact matching snapshot and reconcile the open position through the existing read-only/mock provider contract before allowing the worker to publish entry-eligible signals. Then route Live fills to the same full key and add supervisor crash-isolation/recovery tests. Keep all execution mocked/demo-only; do not run tests unless separately authorized.
 
 ## Adaptive timing work — 2026-12-27
 
