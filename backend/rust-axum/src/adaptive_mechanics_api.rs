@@ -537,6 +537,7 @@ pub(super) async fn observe(
             let edge_id = sample.edge_id.as_ref()?.clone();
             let relationship_fingerprint = crate::edge_lifecycle::relationship_fingerprint(&decision);
             Some(crate::adaptive_timing::TimingPredictionDraft {
+                schema_version: 1,
                 prediction_id: decision_id.clone(),
                 edge_id,
                 pattern_key: relationship_fingerprint.clone(),
@@ -717,6 +718,7 @@ pub(super) async fn observe(
                 "broker_id": &request.broker_id,
                 "account_id": &request.account_id,
                 "instrument_id": &schema.instrument_id,
+                "schema_version": draft.schema_version as i64,
                 "decision_ts_ms": draft.decision_ts_ms,
                 "label_due_at_ms": draft.label_due_at_ms,
                 "created_at_ms": draft.decision_ts_ms,
