@@ -932,7 +932,7 @@ fn ensure_worker_timing_state(
     }
     if activity_threshold_changed {
         if let Some(timing) = state.adaptive_timing.as_mut() {
-            timing.reset_for_checkpoint_schema_v2();
+            timing.reset_learning_state();
         }
         state.provider_activity_accumulator = 0.0;
         tracing::warn!(owner=%key.owner, broker=%key.broker, account=%key.account,
