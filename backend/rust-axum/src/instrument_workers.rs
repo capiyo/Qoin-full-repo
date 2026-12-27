@@ -176,24 +176,29 @@ impl InstrumentWorkerSupervisor {
             return Err("snapshot identity does not match worker key");
         }
         let mut state = restored.map(|snapshot| snapshot.state).unwrap_or_default();
-        if let Some(unit) = activity_unit {
-            let expected_scope = InstrumentEngineScope {
-                broker_id: key.broker.clone(),
-                account_id: key.account.clone(),
-                instrument_id: key.instrument.clone(),
-            };
-            if let Some(timing) = state.adaptive_timing.as_ref() {
-                if timing.scope != expected_scope || timing.activity_unit != unit {
-                    return Err("restored adaptive timing identity or activity unit does not match worker");
-                }
-            } else {
-                state.adaptive_timing = Some(AdaptiveTimingState::new(expected_scope, unit)?);
+        let expected_scope = InstrumentEngineScope {
+            broker_id: key.broker.clone(),
+            account_id: key.account.clone(),
+            instrument_id: key.instrument.clone(),
+        };
+        if let Some(timing) = state.adaptive_timing.as_ref() {
+            if timing.scope != expected_scope
+                || activity_unit.is_some_and(|unit| timing.activity_unit != unit)
+            {
+                return Err("restored adaptive timing identity or activity unit does not match worker");
             }
-            if let Some(builder) = state.activity_bar_builder.as_ref() {
-                builder.validate_checkpoint()?;
-                if builder.unit != unit {
-                    return Err("restored activity builder unit does not match worker configuration");
-                }
+        }
+        if let Some(builder) = state.activity_bar_builder.as_ref() {
+            builder.validate_checkpoint()?;
+            if activity_unit.is_some_and(|unit| builder.unit != unit)
+                || state.adaptive_timing.as_ref().is_some_and(|timing| timing.activity_unit != builder.unit)
+            {
+                return Err("restored activity builder unit does not match worker configuration");
+            }
+        }
+        if let Some(unit) = activity_unit {
+            if state.adaptive_timing.is_none() {
+                state.adaptive_timing = Some(AdaptiveTimingState::new(expected_scope, unit)?);
             }
             if let Some(threshold) = activity_threshold {
                 if let Some(builder) = state.activity_bar_builder.as_ref() {
@@ -210,6 +215,8 @@ impl InstrumentWorkerSupervisor {
                     state.activity_bar_builder = Some(builder);
                 }
             }
+        } else if state.activity_bar_builder.is_some() && state.adaptive_timing.is_none() {
+            return Err("restored activity builder has no matching adaptive timing state");
         }
         let (tx, rx) = mpsc::channel(64);
         let cpu = self.cpu.clone();
