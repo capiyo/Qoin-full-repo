@@ -716,7 +716,8 @@ pub(super) async fn observe(
         // Length-prefix every identity component so two accounts on the same
         // instrument and timestamp cannot collide in the shared Mongo collection.
         let outbox_id = format!(
-            "{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}",
+            "{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}",
+            draft.schema_version, draft.schema_version,
             owner_uid.len(), owner_uid,
             request.broker_id.len(), request.broker_id,
             request.account_id.len(), request.account_id,
