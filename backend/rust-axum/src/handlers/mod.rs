@@ -5099,6 +5099,8 @@ pub(crate) async fn ingest(
                                                                                     "instrument_id": &edge_state.instrument_id,
                                                                                     "venue_id": &edge_state.venue_id,
                                                                                     "schema_fingerprint": &edge_state.schema_fingerprint,
+                                                                                    "model_version": &edge_state.model_version,
+                                                                                    "relationship_fingerprint": &edge_state.relationship_fingerprint,
                                                                                     "event_time_ms": edge_state.last_event_time_ms,
                                                                                     "data_availability_status": &edge_state.data_availability_status,
                                                                                     "missed_observation_windows": edge_state.missed_observation_windows as i64,
