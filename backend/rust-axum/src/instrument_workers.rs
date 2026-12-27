@@ -735,7 +735,7 @@ fn apply_provider_activity_event(
     let activity = match unit {
         // Forex timing advances only on provider-confirmed executions. Quotes,
         // order-book snapshots and mark-price updates are not traded ticks.
-        ActivityUnit::Ticks if event.event_type == "trade" => 1.0,
+        ActivityUnit::Ticks if matches!(event.event_type.as_str(), "trade" | "tick") => 1.0,
         ActivityUnit::Volume if event.event_type == "trade" => {
             let Some(volume) = event.size.filter(|value| value.is_finite() && *value > 0.0) else {
                 return Ok(false);
@@ -1409,7 +1409,7 @@ mod tests {
         assert!(!apply_provider_activity_event(&worker, &mut state, &first).unwrap());
         let late = provider_event("broker", "EURUSD", "tick-late", 999, "trade", 1.07, Some(1.0));
         assert!(!apply_provider_activity_event(&worker, &mut state, &late).unwrap());
-        let next = provider_event("broker", "EURUSD", "tick-2", 1_001, "trade", 1.09, Some(1.0));
+        let next = provider_event("broker", "EURUSD", "tick-2", 1_001, "tick", 1.09, None);
         assert!(apply_provider_activity_event(&worker, &mut state, &next).unwrap());
         let timing = state.adaptive_timing.as_ref().unwrap();
         assert_eq!(timing.last_bar_sequence, 2);
