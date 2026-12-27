@@ -6162,6 +6162,24 @@ pub(crate) async fn ingest(
         }
     }
 
+    // The canonical Mechanics decision above is evaluated before its matching
+    // provider activity event advances the worker's timing bar. Workers are
+    // selected by exact provider/instrument identity; owner/account isolation
+    // remains inside the supervisor. No raw event is retained in the checkpoint.
+    for worker_key in s.instrument_workers.active_keys().await {
+        if worker_key.broker.eq_ignore_ascii_case(&event.venue)
+            && worker_key.instrument.eq_ignore_ascii_case(&event.symbol)
+        {
+            if let Err(error) = s.instrument_workers
+                .feed_provider_activity_event(&worker_key, event.clone()).await
+            {
+                tracing::debug!(broker=%worker_key.broker, account=%worker_key.account,
+                    instrument=%worker_key.instrument, %error,
+                    "provider activity event was not advanced into instrument worker");
+            }
+        }
+    }
+
     decision_json = state_paced_live_decision_payload(decision_json);
     let update = serde_json::json!({
         "type":"market.update",
