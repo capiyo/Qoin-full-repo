@@ -134,6 +134,10 @@ struct WorkerHandle {
     tx: mpsc::Sender<WorkerCommand>,
     join: JoinHandle<()>,
 }
+struct AbortOnDrop(JoinHandle<()>);
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) { self.0.abort(); }
+}
 #[derive(Clone)]
 pub struct InstrumentWorkerSupervisor {
     workers: Arc<Mutex<HashMap<InstrumentWorkerKey, WorkerHandle>>>,
@@ -190,7 +194,12 @@ impl InstrumentWorkerSupervisor {
     ) -> Result<bool, &'static str> {
         key.validate()?;
         let mut workers = self.workers.lock().await;
-        if workers.contains_key(&key) { return Ok(false); }
+        if workers.get(&key).is_some_and(|worker| !worker.join.is_finished()) {
+            return Ok(false);
+        }
+        // A dead actor is evicted so the next scanner heartbeat can attempt
+        // lease reacquisition. Its old fencing generation cannot write state.
+        workers.remove(&key);
         if workers.len() >= self.max_active { return Err("active instrument worker limit reached"); }
         if restored.as_ref().is_some_and(|snapshot| snapshot.key != key) {
             return Err("snapshot identity does not match worker key");
@@ -635,7 +644,7 @@ async fn run_worker(
     lease_duration_ms: i64,
 ) {
     let lease_owner_for_checkpoint = lease_owner.clone();
-    let lease_heartbeat = database.clone().map(|database| {
+    let lease_heartbeat = database.clone().map(|database| AbortOnDrop(tokio::spawn(async move {
         let heartbeat_key = key.clone();
         let heartbeat_owner = lease_owner.clone();
         tokio::spawn(async move {
@@ -659,7 +668,7 @@ async fn run_worker(
                     break;
                 }
             }
-        })
+        })))
     });
     while let Some(command) = rx.recv().await {
         match command {
@@ -935,9 +944,7 @@ async fn run_worker(
             }
         }
     }
-    if let Some(heartbeat) = lease_heartbeat {
-        heartbeat.abort();
-    }
+    drop(lease_heartbeat);
     if let Some(database) = database.as_ref() {
         let _ = database.collection::<Document>("instrument_worker_leases").delete_one(
             doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
