@@ -468,12 +468,12 @@ impl AdaptiveTimingState {
         );
         let (pattern_faded, pattern_validated, pattern_has_samples) = {
             let evidence = self.patterns.entry(directional_pattern_key).or_default();
-            evidence.negative_cusum_bps = (evidence.negative_cusum_bps
-                + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
-            if evidence.negative_cusum_bps >= config.cusum_threshold_bps {
-                evidence.faded = true;
-            }
             if !evidence.independent_sample_keys.contains(&prediction.independence_key) {
+                evidence.negative_cusum_bps = (evidence.negative_cusum_bps
+                    + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
+                if evidence.negative_cusum_bps >= config.cusum_threshold_bps {
+                    evidence.faded = true;
+                }
                 evidence.independent_sample_keys.insert(prediction.independence_key.clone());
                 evidence.recent_sample_keys.push_back((
                     prediction.independence_key,
