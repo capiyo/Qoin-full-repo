@@ -133,3 +133,15 @@ Do not claim DONE until those steps and exact-head CI evidence are complete. Cod
 - The supervisor restores the exact matching checkpoint on worker start. Worker count and CPU concurrency are bounded and configurable through `QOIN_INSTRUMENT_WORKER_MAX_ACTIVE` and `QOIN_INSTRUMENT_WORKER_CPU_CONCURRENCY`.
 - This is source-level integration only. No Rust build, formatter, tests, MongoDB integration test, or restart exercise was run. Every commit in this follow-up is **UNTESTED**. No real orders or deployment were performed.
 - Remaining verification: validate multi-instance lease/fencing behavior under worker restart, confirm per-account learner isolation where the canonical engine currently shares instrument-level adaptive state, and run the worker isolation/MongoDB recovery tests.
+
+## Adaptive timing worker integration — UNTESTED
+
+- Master merge commit: `c575310a5053d4839c2290a3ccfb53a6b9632fe1` (two-parent merge; retained newer master changes and integrated `work/adaptive-timing@74a6df8`).
+- Worker commit: `103c37efe2a59f62dce1d4ca304bddf7fcdfb98a` — `InstrumentWorkerState` now carries an optional typed `AdaptiveTimingState` checkpoint. It is initialized from the validated provider `InstrumentSpec`: forex uses tick units; other asset classes use volume units. Restored scope and activity-unit mismatches reject worker ingestion. The timing state is serialized with the existing compact MongoDB worker checkpoint; no raw quote is retained in that timing state.
+- Existing engine remains authoritative: worker still calls `routes::ingest_broker_account_quote_into_engine` and refreshes weights from `AdaptiveRelationshipState`; no second directional engine was added.
+- The new timing state is currently initialized only. No completed provider volume/tick activity bars or Mechanics predictions are yet fed into it. Do not describe adaptive timing as operational.
+- All code in this section is **UNTESTED**. No builds/tests were run as requested.
+
+### Next exact step
+
+Add a typed `feed_activity_bar` command to `InstrumentWorkerSupervisor`, sourced only from provider-native completed activity bars. Trace the existing provider stream/trade-event path and extend adapters to emit real volume bars for non-forex and tick-count bars for forex; never derive volume from quotes or use clock-minute buckets. In the same actor command, obtain the prediction from the existing Mechanics decision output before recording it, then score only after a later observed bar. Persist each transition through the existing worker checkpoint. Do not authorize entries until restart position reconciliation and the Live heartbeat/stop path are connected.
