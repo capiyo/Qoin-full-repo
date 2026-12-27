@@ -462,6 +462,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn worker_restart_restores_partial_activity_bar_and_sequence() {
+        let a = key("EURUSD");
+        let first = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        first.start_worker_with_activity_bars(a.clone(), None, ActivityUnit::Ticks, 2.0).await.unwrap();
+        assert!(!first.feed_provider_trade(&a, ActivityTrade {
+            event_id: "restart-1".into(), observed_at_ms: 1_000, price: 1.08, size: None,
+        }).await.unwrap());
+        let snapshot = first.snapshot(&a).await.unwrap();
+        first.stop_worker(&a).await.unwrap();
+
+        let restarted = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        restarted.start_worker_with_activity_bars(a.clone(), Some(snapshot), ActivityUnit::Ticks, 2.0).await.unwrap();
+        assert!(restarted.feed_provider_trade(&a, ActivityTrade {
+            event_id: "restart-2".into(), observed_at_ms: 1_001, price: 1.081, size: None,
+        }).await.unwrap());
+        assert_eq!(restarted.snapshot(&a).await.unwrap().state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 1);
+        restarted.stop_worker(&a).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn activity_bar_unit_mismatch_does_not_advance_timing_state() {
         let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
         let a = key("EURUSD");
