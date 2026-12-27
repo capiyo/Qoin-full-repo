@@ -496,6 +496,17 @@ impl AdaptiveTimingState {
         if outcome_at_ms <= 0 || !outcome_price.is_finite() || outcome_price <= 0.0 {
             return Err("timing outcome observation is invalid");
         }
+        // Legacy checkpoints may contain predictions written before causal
+        // reference-price and label-horizon fields existed. Discard those
+        // incomplete pending records deterministically; never score them.
+        self.pending_predictions.retain(|prediction|
+            prediction.decision_ts_ms > 0
+                && prediction.label_due_at_ms > prediction.decision_ts_ms
+                && prediction.reference_price.is_finite()
+                && prediction.reference_price > 0.0
+                && !prediction.edge_id.trim().is_empty()
+                && !prediction.relationship_fingerprint.trim().is_empty()
+        );
         let due = self.pending_predictions.iter()
             .filter(|prediction| prediction.label_due_at_ms <= outcome_at_ms)
             .cloned().collect::<Vec<_>>();
@@ -724,6 +735,23 @@ mod tests {
         assert_eq!(outcomes[0].realized_move_bps, 10.0);
         assert_eq!(outcomes[0].net_edge_bps, 9.0);
         assert!(state.pending_predictions.is_empty());
+    }
+
+    #[test]
+    fn legacy_predictions_without_causal_reference_are_never_scored() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        complete_bar(&mut state, 1, ActivityUnit::Ticks);
+        let mut legacy = prediction("legacy-p1", 1, 0, "legacy-sample");
+        legacy.edge_id.clear();
+        legacy.relationship_fingerprint.clear();
+        legacy.label_due_at_ms = 0;
+        legacy.reference_price = 0.0;
+        state.last_prediction_bar = 1;
+        state.pending_predictions.push(legacy);
+        complete_bar(&mut state, 2, ActivityUnit::Ticks);
+        assert!(state.score_due_predictions(2_000, 1.001, &config()).unwrap().is_empty());
+        assert!(state.pending_predictions.is_empty());
+        assert!(state.outcomes.is_empty());
     }
 
     #[test]
