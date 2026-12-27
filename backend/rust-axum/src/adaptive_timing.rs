@@ -107,7 +107,7 @@ pub struct MemoryCandidate {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct PatternEvidence {
     pub independent_sample_keys: BTreeSet<String>,
-    pub recent_sample_keys: VecDeque<String>,
+    pub recent_sample_keys: VecDeque<(String, f64, f64)>,
     pub validation_passes: BTreeSet<u8>,
     pub net_expectancy_sum_bps: f64,
     pub momentum_expectancy_sum_bps: f64,
@@ -180,6 +180,7 @@ pub struct AdaptiveTimingState {
     pub activity_unit: ActivityUnit,
     pub lifecycle: LearningLifecycle,
     pub last_bar_sequence: u64,
+    pub last_prediction_bar: u64,
     pub last_pattern_key: Option<String>,
     pub pattern_persistence_bars: u64,
     pub pending_predictions: Vec<TimingPrediction>,
@@ -198,6 +199,7 @@ impl AdaptiveTimingState {
             activity_unit,
             lifecycle: LearningLifecycle::Learning,
             last_bar_sequence: 0,
+            last_prediction_bar: 0,
             last_pattern_key: None,
             pattern_persistence_bars: 0,
             pending_predictions: Vec::new(),
@@ -229,6 +231,7 @@ impl AdaptiveTimingState {
             || prediction.model_version.trim().is_empty() || prediction.model_version.len() > 96
             || prediction.independence_key.trim().is_empty()
             || prediction.decision_bar != self.last_bar_sequence
+            || prediction.decision_bar <= self.last_prediction_bar
             || prediction.pass_id > 2
             || !matches!(prediction.direction, -1 | 1)
             || !matches!(prediction.baseline_direction, -1 | 0 | 1)
@@ -241,12 +244,15 @@ impl AdaptiveTimingState {
         {
             return Err("prediction is invalid, duplicated, stale or outside the bounded queue");
         }
-        if self.last_pattern_key.as_deref() == Some(prediction.pattern_key.as_str()) {
+        if self.last_pattern_key.as_deref() == Some(prediction.pattern_key.as_str())
+            && prediction.decision_bar == self.last_prediction_bar.saturating_add(1)
+        {
             self.pattern_persistence_bars = self.pattern_persistence_bars.saturating_add(1);
         } else {
             self.last_pattern_key = Some(prediction.pattern_key.clone());
             self.pattern_persistence_bars = 1;
         }
+        self.last_prediction_bar = prediction.decision_bar;
         self.pending_predictions.push(prediction);
         Ok(())
     }
@@ -322,15 +328,21 @@ impl AdaptiveTimingState {
         let evidence = self.patterns.entry(prediction.pattern_key).or_default();
         if !evidence.independent_sample_keys.contains(&prediction.independence_key) {
             evidence.independent_sample_keys.insert(prediction.independence_key.clone());
-            evidence.recent_sample_keys.push_back(prediction.independence_key);
-            if evidence.recent_sample_keys.len() > MAX_RETAINED_OUTCOMES {
-                if let Some(expired) = evidence.recent_sample_keys.pop_front() {
-                    evidence.independent_sample_keys.remove(&expired);
-                }
-            }
+            evidence.recent_sample_keys.push_back((
+                prediction.independence_key,
+                outcome.net_edge_bps,
+                outcome.momentum_baseline_net_bps,
+            ));
             evidence.validation_passes.insert(outcome.pass_id);
             evidence.net_expectancy_sum_bps += outcome.net_edge_bps;
             evidence.momentum_expectancy_sum_bps += outcome.momentum_baseline_net_bps;
+            if evidence.recent_sample_keys.len() > MAX_RETAINED_OUTCOMES {
+                if let Some((expired, old_net, old_baseline)) = evidence.recent_sample_keys.pop_front() {
+                    evidence.independent_sample_keys.remove(&expired);
+                    evidence.net_expectancy_sum_bps -= old_net;
+                    evidence.momentum_expectancy_sum_bps -= old_baseline;
+                }
+            }
         }
         if self.outcomes.len() == MAX_RETAINED_OUTCOMES {
             self.outcomes.pop_front();
