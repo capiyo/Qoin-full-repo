@@ -152,6 +152,10 @@ pub struct PatternEvidence {
     pub validation_passes: BTreeSet<u8>,
     pub net_expectancy_sum_bps: f64,
     pub momentum_expectancy_sum_bps: f64,
+    #[serde(default)]
+    pub negative_cusum_bps: f64,
+    #[serde(default)]
+    pub faded: bool,
 }
 
 impl PatternEvidence {
@@ -170,7 +174,8 @@ impl PatternEvidence {
     }
 
     pub fn validated(&self) -> bool {
-        self.independent_samples() >= MAX_RETAINED_OUTCOMES
+        !self.faded
+            && self.independent_samples() >= MAX_RETAINED_OUTCOMES
             && self.validation_passes.len() >= 3
             && self.net_expectancy_bps().is_some_and(|value| value > 0.0)
             && self.net_expectancy_bps().zip(self.momentum_expectancy_bps())
@@ -423,34 +428,42 @@ impl AdaptiveTimingState {
         self.negative_cusum_bps = (self.negative_cusum_bps
             + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
         let directional_pattern_key = format!("{}::{}", prediction.pattern_key, prediction.direction);
-        let evidence = self.patterns.entry(directional_pattern_key).or_default();
-        if !evidence.independent_sample_keys.contains(&prediction.independence_key) {
-            evidence.independent_sample_keys.insert(prediction.independence_key.clone());
-            evidence.recent_sample_keys.push_back((
-                prediction.independence_key,
-                outcome.net_edge_bps,
-                outcome.momentum_baseline_net_bps,
-            ));
-            evidence.validation_passes.insert(outcome.pass_id);
-            evidence.net_expectancy_sum_bps += outcome.net_edge_bps;
-            evidence.momentum_expectancy_sum_bps += outcome.momentum_baseline_net_bps;
-            if evidence.recent_sample_keys.len() > MAX_RETAINED_OUTCOMES {
-                if let Some((expired, old_net, old_baseline)) = evidence.recent_sample_keys.pop_front() {
-                    evidence.independent_sample_keys.remove(&expired);
-                    evidence.net_expectancy_sum_bps -= old_net;
-                    evidence.momentum_expectancy_sum_bps -= old_baseline;
+        let (pattern_faded, pattern_validated, pattern_has_samples) = {
+            let evidence = self.patterns.entry(directional_pattern_key).or_default();
+            evidence.negative_cusum_bps = (evidence.negative_cusum_bps
+                + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
+            if evidence.negative_cusum_bps >= config.cusum_threshold_bps {
+                evidence.faded = true;
+            }
+            if !evidence.independent_sample_keys.contains(&prediction.independence_key) {
+                evidence.independent_sample_keys.insert(prediction.independence_key.clone());
+                evidence.recent_sample_keys.push_back((
+                    prediction.independence_key,
+                    outcome.net_edge_bps,
+                    outcome.momentum_baseline_net_bps,
+                ));
+                evidence.validation_passes.insert(outcome.pass_id);
+                evidence.net_expectancy_sum_bps += outcome.net_edge_bps;
+                evidence.momentum_expectancy_sum_bps += outcome.momentum_baseline_net_bps;
+                if evidence.recent_sample_keys.len() > MAX_RETAINED_OUTCOMES {
+                    if let Some((expired, old_net, old_baseline)) = evidence.recent_sample_keys.pop_front() {
+                        evidence.independent_sample_keys.remove(&expired);
+                        evidence.net_expectancy_sum_bps -= old_net;
+                        evidence.momentum_expectancy_sum_bps -= old_baseline;
+                    }
                 }
             }
-        }
+            (evidence.faded, evidence.validated(), evidence.independent_samples() > 0)
+        };
         if self.outcomes.len() == MAX_RETAINED_OUTCOMES {
             self.outcomes.pop_front();
         }
         self.outcomes.push_back(outcome.clone());
-        self.lifecycle = if self.negative_cusum_bps >= config.cusum_threshold_bps {
+        self.lifecycle = if pattern_faded {
             LearningLifecycle::Faded
-        } else if self.patterns.values().any(PatternEvidence::validated) {
+        } else if pattern_validated {
             LearningLifecycle::Validated
-        } else if self.patterns.values().any(|item| item.independent_samples() > 0) {
+        } else if pattern_has_samples {
             LearningLifecycle::Candidate
         } else {
             LearningLifecycle::Learning
@@ -560,7 +573,6 @@ impl AdaptiveTimingState {
         config: &AdaptiveTimingConfig,
     ) -> bool {
         config.validate().is_ok()
-            && self.lifecycle == LearningLifecycle::Validated
             && self.patterns.get(pattern_key).is_some_and(PatternEvidence::validated)
             && self.last_pattern_key.as_deref() == Some(pattern_key)
             && self.pattern_persistence_bars >= config.minimum_persistence_bars
