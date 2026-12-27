@@ -1151,6 +1151,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn activity_timing_is_worker_local_and_rejects_unobserved_outcomes() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(5), Some(1));
+        let a = key("EURUSD");
+        let b = key("GBPUSD");
+        supervisor.start_worker(a.clone(), None).await.unwrap();
+        supervisor.start_worker(b.clone(), None).await.unwrap();
+        supervisor.configure_timing(&a, ActivityUnit::Ticks).await.unwrap();
+        supervisor.configure_timing(&b, ActivityUnit::Ticks).await.unwrap();
+
+        supervisor.feed_activity_bar(&a, ActivityBar {
+            sequence: 1, closed_at_ms: 1_000, unit: ActivityUnit::Ticks,
+            activity: 100.0, close_price: 1.10,
+        }).await.unwrap();
+        supervisor.record_timing_prediction(&a, TimingPrediction {
+            prediction_id: "prediction-a1".into(),
+            pattern_key: "pattern-a".into(),
+            model_version: "adaptive-mechanics-v1".into(),
+            decision_bar: 1,
+            pass_id: 0,
+            independence_key: "sample-a1".into(),
+            direction: 1,
+            baseline_direction: 1,
+            expected_move_bps: 5.0,
+            transaction_cost_bps: 1.0,
+        }).await.unwrap();
+
+        // An outcome cannot be scored merely because its timestamp is later;
+        // the later provider-derived activity bar must first be observed.
+        assert!(supervisor.score_timing_outcome(&a, "prediction-a1".into(), 2, 10.0).await.is_err());
+        supervisor.feed_activity_bar(&a, ActivityBar {
+            sequence: 2, closed_at_ms: 2_000, unit: ActivityUnit::Ticks,
+            activity: 120.0, close_price: 1.101,
+        }).await.unwrap();
+        let outcome = supervisor.score_timing_outcome(&a, "prediction-a1".into(), 2, 10.0).await.unwrap();
+        assert_eq!(outcome.net_edge_bps, 9.0);
+
+        let state_a = supervisor.snapshot(&a).await.unwrap().state;
+        let state_b = supervisor.snapshot(&b).await.unwrap().state;
+        assert_eq!(state_a.adaptive_timing.as_ref().unwrap().last_bar_sequence, 2);
+        assert_eq!(state_b.adaptive_timing.as_ref().unwrap().last_bar_sequence, 0);
+        assert!(state_b.adaptive_timing.as_ref().unwrap().pending_predictions.is_empty());
+        supervisor.stop_worker(&a).await.unwrap();
+        supervisor.stop_worker(&b).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn open_trade_stop_can_only_tighten_and_heartbeat_does_not_gate_exits() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        let a = key("EURUSD");
+        supervisor.start_worker(a.clone(), None).await.unwrap();
+        supervisor.configure_timing(&a, ActivityUnit::Ticks).await.unwrap();
+        supervisor.set_open_trade_timing(&a, OpenTradeTiming {
+            trade_id: "trade-a".into(),
+            opening_model_version: "adaptive-mechanics-v1".into(),
+            direction: 1,
+            protective_stop_price: 1.0900,
+        }).await.unwrap();
+        assert!(supervisor.tighten_open_trade_stop(&a, 1.0950).await.unwrap());
+        assert!(!supervisor.tighten_open_trade_stop(&a, 1.0920).await.unwrap());
+        assert!(supervisor.timing_exit_required(&a, 0.0, false).await.unwrap());
+        let state = supervisor.snapshot(&a).await.unwrap().state;
+        assert_eq!(state.open_trade_timing.unwrap().protective_stop_price, 1.0950);
+        supervisor.stop_worker(&a).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn fill_is_delivered_to_the_exact_owning_worker() {
         let supervisor = InstrumentWorkerSupervisor::new(Some(2), Some(1));
         let a = key("A"); let b = key("B");
