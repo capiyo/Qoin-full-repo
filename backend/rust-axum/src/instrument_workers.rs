@@ -430,6 +430,25 @@ impl InstrumentWorkerSupervisor {
         rx.await.map_err(|_| "worker snapshot unavailable")
     }
 
+    /// Evaluate the current account worker's own validated timing evidence.
+    /// The caller cannot inject a score, expected move or cost estimate.
+    pub async fn timing_entry_eligible_for_pattern(
+        &self,
+        key: &InstrumentWorkerKey,
+        pattern_key: &str,
+        now_ms: i64,
+        max_age_ms: i64,
+        broker_price_stop_confirmed: bool,
+    ) -> Result<bool, String> {
+        let snapshot = self.snapshot(key).await.map_err(str::to_owned)?;
+        let timing = snapshot.state.adaptive_timing
+            .ok_or_else(|| "instrument worker timing state is not initialized".to_owned())?;
+        Ok(timing.entry_eligible_for_pattern(
+            pattern_key, now_ms, max_age_ms, broker_price_stop_confirmed,
+            &snapshot.state.timing_config,
+        ))
+    }
+
     pub async fn stop_worker(&self, key: &InstrumentWorkerKey) -> Result<bool, &'static str> {
         let worker = self.workers.lock().await.remove(key);
         let Some(worker) = worker else { return Ok(false); };
