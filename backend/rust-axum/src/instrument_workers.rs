@@ -1529,6 +1529,29 @@ mod tests {
         assert_eq!(timing.scope.broker_id, "broker");
         assert_eq!(timing.scope.account_id, "account");
         assert_eq!(timing.scope.instrument_id, "EURUSD");
+
+        state.provider_activity_accumulator = 0.25;
+        state.adaptive_timing.as_mut().unwrap().last_bar_sequence = 4;
+        state.adaptive_timing.as_mut().unwrap().patterns.insert("legacy::1".into(), Default::default());
+        let mut volume = forex.clone();
+        volume.asset_class = crate::broker_contract::AssetClass::Crypto;
+        ensure_worker_timing_state(&a, &volume, &mut state).unwrap();
+        let volume_timing = state.adaptive_timing.as_ref().unwrap();
+        assert_eq!(volume_timing.activity_unit, ActivityUnit::Volume);
+        assert_eq!(volume_timing.lifecycle, LearningLifecycle::Learning);
+        assert_eq!(volume_timing.last_bar_sequence, 0);
+        assert!(volume_timing.patterns.is_empty());
+        assert_eq!(state.provider_activity_accumulator, 0.0);
+        assert_eq!(state.provider_activity_threshold, Some(0.01));
+
+        state.provider_activity_accumulator = 0.005;
+        state.adaptive_timing.as_mut().unwrap().last_bar_sequence = 2;
+        volume.minimum_quantity = rust_decimal::Decimal::new(2, 2);
+        ensure_worker_timing_state(&a, &volume, &mut state).unwrap();
+        assert_eq!(state.provider_activity_threshold, Some(0.02));
+        assert_eq!(state.provider_activity_accumulator, 0.0);
+        assert_eq!(state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 0);
+
         let mut other = key("GBPUSD");
         other.account = "other-account".into();
         assert!(ensure_worker_timing_state(&other, &forex, &mut state).is_err());
