@@ -4031,9 +4031,10 @@ pub(crate) async fn ingest(
     // canonical Mechanics evaluation. A prediction produced below is therefore
     // associated with this completed activity bar, never with a future event.
     // Worker-local validated venue/native-symbol metadata performs the match.
-    for worker_key in s.instrument_workers.active_keys().await {
+    let active_worker_keys = s.instrument_workers.active_keys().await;
+    for worker_key in &active_worker_keys {
         if let Err(error) = s.instrument_workers
-            .feed_provider_activity_event(&worker_key, event.clone()).await
+            .feed_provider_activity_event(worker_key, event.clone()).await
         {
             tracing::debug!(broker=%worker_key.broker, account=%worker_key.account,
                 instrument=%worker_key.instrument, %error,
