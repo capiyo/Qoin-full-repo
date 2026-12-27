@@ -846,6 +846,41 @@ mod tests {
     }
 
     #[test]
+    fn directional_patterns_keep_validation_and_cusum_isolated() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        for bar in 1..=30 {
+            complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            if bar > 1 {
+                state.score_outcome(&format!("buy-p{}", bar - 1), bar, 5.0, &config()).unwrap();
+            }
+            state.record_prediction(prediction(&format!("buy-p{bar}"), bar,
+                ((bar - 1) % 3) as u8, &format!("buy-sample-{bar}"))).unwrap();
+        }
+        complete_bar(&mut state, 31, ActivityUnit::Ticks);
+        state.score_outcome("buy-p30", 31, 5.0, &config()).unwrap();
+        assert!(state.patterns["shared-pattern::1"].validated());
+
+        let mut sell = prediction("sell-p31", 31, 0, "sell-sample-31");
+        sell.pattern_key = "shared-pattern".into();
+        sell.direction = -1;
+        state.record_prediction(sell).unwrap();
+        for bar in 32..=37 {
+            complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            state.score_outcome(&format!("sell-p{}", bar - 1), bar, 5.0, &config()).unwrap();
+            if bar < 37 {
+                let mut next = prediction(&format!("sell-p{bar}"), bar,
+                    ((bar - 31) % 3) as u8, &format!("sell-sample-{bar}"));
+                next.pattern_key = "shared-pattern".into();
+                next.direction = -1;
+                state.record_prediction(next).unwrap();
+            }
+        }
+        assert!(state.patterns["shared-pattern::1"].validated());
+        assert!(state.patterns["shared-pattern::-1"].faded);
+        assert!(!state.patterns["shared-pattern::-1"].validated());
+    }
+
+    #[test]
     fn live_entry_eligibility_uses_validated_fresh_timing_evidence_and_stop_guarantee() {
         let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
         for bar in 1..=30 {
