@@ -119,7 +119,11 @@ impl InstrumentWorkerSupervisor {
     /// Construct a supervisor whose worker snapshots are durable in MongoDB.
     /// The collection stores compact model/scanner state only; market ticks are never written.
     pub fn new_with_database(database: Database) -> Self {
-        let mut supervisor = Self::new(None, None);
+        let max_active = std::env::var("QOIN_INSTRUMENT_WORKER_MAX_ACTIVE")
+            .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(256).clamp(1, 2_048);
+        let cpu_concurrency = std::env::var("QOIN_INSTRUMENT_WORKER_CPU_CONCURRENCY")
+            .ok().and_then(|value| value.parse::<usize>().ok()).unwrap_or(DEFAULT_CPU_CONCURRENCY).clamp(1, 32);
+        let mut supervisor = Self::new(Some(max_active), Some(cpu_concurrency));
         supervisor.database = Some(database);
         supervisor
     }
@@ -341,11 +345,15 @@ async fn run_worker(
                     "model_version":crate::state_paced::DEFAULT_MODEL_VERSION,
                     "last_market_data_at_ms":at_ms
                 });
-                state.scanner = serde_json::json!({
-                    "status":"fresh",
-                    "last_scan_at_ms":at_ms,
-                    "execution_authorized":false
-                });
+                state.scanner = if runtime.is_some() {
+                    serde_json::json!({
+                        "status":"fresh",
+                        "last_scan_at_ms":at_ms,
+                        "execution_authorized":false
+                    })
+                } else {
+                    payload.clone()
+                };
                 state.heartbeat_at_ms = at_ms;
                 state.revision = state.revision.saturating_add(1);
                 // This event is a research signal for the shared Live coordinator.
