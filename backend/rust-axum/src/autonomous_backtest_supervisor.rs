@@ -345,11 +345,36 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 let heartbeat_provider=provider.clone();let heartbeat_slot=global_slot.clone();let heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_children");let result=collection.update_one(doc!{"_id":heartbeat_id,"lease_owner":&heartbeat_worker,"fencing_token":token,"status":"running","lease_expires_at_ms":{"$gt":now}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}let provider_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_provider_leases");let provider_renewal=provider_leases.update_one(doc!{"_id":&heartbeat_provider,"lease_owner":&heartbeat_worker,"lease_token":token,"lease_expires_at_ms":{"$gt":now}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;if !matches!(provider_renewal,Ok(ref value) if value.matched_count==1){break;}let global_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_global_leases");let global_renewal=global_leases.update_one(doc!{"_id":&heartbeat_slot,"lease_owner":&heartbeat_worker,"lease_token":token,"lease_expires_at_ms":{"$gt":now}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;if !matches!(global_renewal,Ok(ref value) if value.matched_count==1){break;}}});
                 let mut replay_request=request;
                 if let Some(object)=replay_request.as_object_mut(){if provider=="exness"{if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);}}}
-                let account_id=replay_request.get("account_id").and_then(|value| value.as_str()).unwrap_or("");
-                let replay=async{
-                    match validate_autonomous_replay_account(&task_state,&task_owner,&provider,account_id).await{
-                        Ok(())=>crate::providers::dispatch_backtest_provider(task_state.clone(),worker_headers(&task_state,&task_owner),&provider,replay_request).await,
-                        Err(error)=>(StatusCode::FORBIDDEN,Json(serde_json::json!({"error":error}))).into_response(),
+                let account_id = replay_request
+                    .get("account_id")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("")
+                    .to_owned();
+                let replay_state = task_state.clone();
+                let replay_owner = task_owner.clone();
+                let replay_provider = provider.clone();
+                let replay = async move {
+                    match validate_autonomous_replay_account(
+                        &replay_state,
+                        &replay_owner,
+                        &replay_provider,
+                        &account_id,
+                    )
+                    .await
+                    {
+                        Ok(()) => {
+                            crate::providers::dispatch_backtest_provider(
+                                replay_state.clone(),
+                                worker_headers(&replay_state, &replay_owner),
+                                &replay_provider,
+                                replay_request,
+                            )
+                            .await
+                        }
+                        Err(error) => {
+                            (StatusCode::FORBIDDEN, Json(serde_json::json!({"error":error})))
+                                .into_response()
+                        }
                     }
                 };
                 let stop_state=task_state.clone();let stop_job=task_job.clone();let stop_owner=task_owner.clone();let stop_child=child_id.clone();let stop_worker=task_worker.clone();
