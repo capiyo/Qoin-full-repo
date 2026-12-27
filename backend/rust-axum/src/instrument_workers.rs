@@ -1867,9 +1867,12 @@ mod tests {
         supervisor.start_worker(worker.clone(), None).await.unwrap();
         supervisor.configure_timing(&worker, ActivityUnit::Ticks).await.unwrap();
 
-        assert!(supervisor.feed_provider_activity_event(&worker,
+        let first_bar = supervisor.feed_provider_activity_event_with_result(&worker,
             provider_event("broker", "EURUSD", "trade-1", 1_000, "trade", 1.0, Some(1.0))
-        ).await.unwrap());
+        ).await.unwrap();
+        assert!(first_bar.accepted && first_bar.bar_completed);
+        assert_eq!(first_bar.bar_sequence, 1);
+        assert_eq!(first_bar.closed_at_ms, 1_000);
 
         let draft = TimingPredictionDraft {
             schema_version: 2,
