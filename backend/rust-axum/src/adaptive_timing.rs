@@ -459,16 +459,15 @@ impl AdaptiveTimingState {
             .map(|(half_life, _)| half_life)
             .unwrap_or(200);
 
-        // CUSUM tracks adverse net-edge drift; it can fade an edge but never
-        // turns a loss into an entry or blocks a risk-reducing exit.
-        self.negative_cusum_bps = (self.negative_cusum_bps
-            + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
+        // CUSUM tracks adverse net-edge drift on independent matured evidence.
         let directional_pattern_key = format!(
             "{}::{}::{}", prediction.pattern_key, prediction.direction, prediction.model_version
         );
         let (pattern_faded, pattern_validated, pattern_has_samples) = {
             let evidence = self.patterns.entry(directional_pattern_key).or_default();
             if !evidence.independent_sample_keys.contains(&prediction.independence_key) {
+                self.negative_cusum_bps = (self.negative_cusum_bps
+                    + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
                 evidence.negative_cusum_bps = (evidence.negative_cusum_bps
                     + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
                 if evidence.negative_cusum_bps >= config.cusum_threshold_bps {
