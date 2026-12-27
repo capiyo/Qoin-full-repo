@@ -5,6 +5,7 @@
 //! This module is deliberately mock/demo-only: it never submits broker orders.
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use serde::{Deserialize, Serialize};
+use crate::adaptive_timing::{ActivityBar, ActivityUnit, AdaptiveTimingState, InstrumentEngineScope};
 use tokio::{
     sync::{broadcast, mpsc, oneshot, Mutex, OwnedSemaphorePermit, Semaphore},
     task::JoinHandle,
@@ -45,6 +46,9 @@ pub struct InstrumentWorkerState {
     pub open_trade: Option<serde_json::Value>,
     pub heartbeat_at_ms: i64,
     pub revision: u64,
+    /// Typed timing checkpoint owned by this exact worker identity.
+    #[serde(default)]
+    pub adaptive_timing: Option<AdaptiveTimingState>,
 }
 impl Default for InstrumentWorkerState {
     fn default() -> Self {
@@ -60,6 +64,7 @@ impl Default for InstrumentWorkerState {
             open_trade: None,
             heartbeat_at_ms: 0,
             revision: 0,
+            adaptive_timing: None,
         }
     }
 }
@@ -84,6 +89,7 @@ pub struct WorkerFill {
 #[derive(Debug)]
 enum WorkerCommand {
     MarketData { payload: serde_json::Value, at_ms: i64 },
+    ActivityBar(ActivityBar),
     Fill(WorkerFill),
     Snapshot(oneshot::Sender<WorkerSnapshot>),
     Stop(oneshot::Sender<()>),
@@ -122,6 +128,26 @@ impl InstrumentWorkerSupervisor {
         key: InstrumentWorkerKey,
         restored: Option<WorkerSnapshot>,
     ) -> Result<bool, &'static str> {
+        self.start_worker_inner(key, restored, None).await
+    }
+
+    /// Starts a worker with an explicit market activity unit derived by the
+    /// canonical instrument/provider definition. Never infer Forex from a symbol.
+    pub async fn start_worker_with_activity_unit(
+        &self,
+        key: InstrumentWorkerKey,
+        restored: Option<WorkerSnapshot>,
+        activity_unit: ActivityUnit,
+    ) -> Result<bool, &'static str> {
+        self.start_worker_inner(key, restored, Some(activity_unit)).await
+    }
+
+    async fn start_worker_inner(
+        &self,
+        key: InstrumentWorkerKey,
+        restored: Option<WorkerSnapshot>,
+        activity_unit: Option<ActivityUnit>,
+    ) -> Result<bool, &'static str> {
         key.validate()?;
         let mut workers = self.workers.lock().await;
         if workers.contains_key(&key) { return Ok(false); }
@@ -129,7 +155,21 @@ impl InstrumentWorkerSupervisor {
         if restored.as_ref().is_some_and(|snapshot| snapshot.key != key) {
             return Err("snapshot identity does not match worker key");
         }
-        let state = restored.map(|snapshot| snapshot.state).unwrap_or_default();
+        let mut state = restored.map(|snapshot| snapshot.state).unwrap_or_default();
+        if let Some(unit) = activity_unit {
+            let expected_scope = InstrumentEngineScope {
+                broker_id: key.broker.clone(),
+                account_id: key.account.clone(),
+                instrument_id: key.instrument.clone(),
+            };
+            if let Some(timing) = state.adaptive_timing.as_ref() {
+                if timing.scope != expected_scope || timing.activity_unit != unit {
+                    return Err("restored adaptive timing identity or activity unit does not match worker");
+                }
+            } else {
+                state.adaptive_timing = Some(AdaptiveTimingState::new(expected_scope, unit)?);
+            }
+        }
         let (tx, rx) = mpsc::channel(64);
         let cpu = self.cpu.clone();
         let signals = self.live_signals.clone();
@@ -151,6 +191,17 @@ impl InstrumentWorkerSupervisor {
     }
 
     /// Live routes each fill with the exact originating worker key.
+    /// Delivers only a provider-completed activity bar to its exact worker.
+    /// The caller must aggregate and validate provider events before this boundary.
+    pub async fn feed_activity_bar(
+        &self, key: &InstrumentWorkerKey, bar: ActivityBar,
+    ) -> Result<(), &'static str> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        worker.tx.send(WorkerCommand::ActivityBar(bar)).await
+            .map_err(|_| "instrument worker channel is closed")
+    }
+
     pub async fn route_fill(
         &self, key: &InstrumentWorkerKey, fill: WorkerFill,
     ) -> Result<(), &'static str> {
@@ -216,6 +267,14 @@ async fn run_worker(
                 };
                 let _ = signals.send(signal);
             }
+            WorkerCommand::ActivityBar(bar) => {
+                let Some(_permit) = acquire_cpu(cpu.clone()).await else { break; };
+                let Some(timing) = state.adaptive_timing.as_mut() else { continue; };
+                if timing.observe_activity_bar(&bar).is_ok() {
+                    state.heartbeat_at_ms = bar.closed_at_ms;
+                    state.revision = state.revision.saturating_add(1);
+                }
+            }
             WorkerCommand::Fill(fill) => {
                 // Fill feedback is recorded only in this worker's own engine state.
                 if let Some(object) = state.engine.as_object_mut() {
@@ -278,6 +337,41 @@ mod tests {
         supervisor.start_worker(a.clone(), Some(snapshot)).await.unwrap();
         assert_eq!(supervisor.snapshot(&a).await.unwrap().state, state);
         assert!(supervisor.start_worker(key("B"), Some(WorkerSnapshot { key:a, state })).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn activity_bars_advance_only_the_exact_worker_timing_state() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(2), Some(1));
+        let a = key("EURUSD");
+        let b = key("BTCUSDT");
+        supervisor.start_worker_with_activity_unit(a.clone(), None, ActivityUnit::Ticks).await.unwrap();
+        supervisor.start_worker_with_activity_unit(b.clone(), None, ActivityUnit::Volume).await.unwrap();
+        supervisor.feed_activity_bar(&a, ActivityBar {
+            sequence: 1, closed_at_ms: 1_000, unit: ActivityUnit::Ticks,
+            activity: 25.0, close_price: 1.08,
+        }).await.unwrap();
+        let sa = supervisor.snapshot(&a).await.unwrap();
+        let sb = supervisor.snapshot(&b).await.unwrap();
+        assert_eq!(sa.state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 1);
+        assert_eq!(sb.state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 0);
+        assert_eq!(sa.state.adaptive_timing.as_ref().unwrap().activity_unit, ActivityUnit::Ticks);
+        assert_eq!(sb.state.adaptive_timing.as_ref().unwrap().activity_unit, ActivityUnit::Volume);
+        supervisor.stop_worker(&a).await.unwrap();
+        supervisor.stop_worker(&b).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn activity_bar_unit_mismatch_does_not_advance_timing_state() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        let a = key("EURUSD");
+        supervisor.start_worker_with_activity_unit(a.clone(), None, ActivityUnit::Ticks).await.unwrap();
+        supervisor.feed_activity_bar(&a, ActivityBar {
+            sequence: 1, closed_at_ms: 1_000, unit: ActivityUnit::Volume,
+            activity: 25.0, close_price: 1.08,
+        }).await.unwrap();
+        let snapshot = supervisor.snapshot(&a).await.unwrap();
+        assert_eq!(snapshot.state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 0);
+        supervisor.stop_worker(&a).await.unwrap();
     }
 
     #[tokio::test]
