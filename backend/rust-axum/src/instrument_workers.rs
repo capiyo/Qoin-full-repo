@@ -1479,6 +1479,7 @@ mod tests {
         let migrated_timing = migrated.adaptive_timing.unwrap();
         assert_eq!(migrated_timing.lifecycle, LearningLifecycle::Learning);
         assert_eq!(migrated_timing.last_bar_sequence, 0);
+        assert_eq!(migrated_timing.last_bar_close_price, None);
         assert!(migrated_timing.patterns.is_empty());
         assert!(migrated_timing.pending_predictions.is_empty());
         assert!(migrate_worker_state_schema(InstrumentWorkerState {
@@ -1805,5 +1806,6 @@ mod tests {
         assert_eq!(outcomes[0].model_version, "mechanics-existing-v17");
         assert_eq!(outcomes[0].outcome_bar, 2);
         assert_eq!(state.adaptive_timing.as_ref().unwrap().outcomes.len(), 1);
+        assert_eq!(state.adaptive_timing.as_ref().unwrap().last_bar_close_price, Some(50_150.0));
     }
 }
