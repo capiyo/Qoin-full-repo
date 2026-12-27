@@ -5159,9 +5159,10 @@ pub(crate) async fn ingest(
                                                                                             && sample.decision_action == decision.action
                                                                                     ) {
                                                                                         let relationship_fingerprint = edge_state.relationship_fingerprint.clone();
-                                                                                        for (worker_key, completed_bar) in completed_worker_keys.iter().filter(|(key, _)|
-                                                                                            key.instrument == definition.instrument_id
-                                                                                        ) {
+                                                                                        for (worker_key, completed_bar) in &completed_worker_keys {
+                                                                                            if worker_key.instrument != definition.instrument_id {
+                                                                                                continue;
+                                                                                            }
                                                                                             let worker_snapshot = match s.instrument_workers.snapshot(worker_key).await {
                                                                                                 Ok(snapshot) => snapshot,
                                                                                                 Err(_) => continue,
