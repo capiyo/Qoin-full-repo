@@ -792,7 +792,7 @@ mod tests {
         }
         complete_bar(&mut state, 3, ActivityUnit::Ticks);
         state.score_outcome("p2", 3, 5.0, &config()).unwrap();
-        assert_eq!(state.patterns["pattern-a"].independent_samples(), 1);
+        assert_eq!(state.patterns["pattern-a::1"].independent_samples(), 1);
     }
 
     #[test]
