@@ -255,6 +255,8 @@ pub struct AdaptiveTimingState {
     /// higher sequence from carrying an earlier close timestamp.
     #[serde(default)]
     pub last_bar_closed_at_ms: i64,
+    #[serde(default)]
+    pub last_bar_close_price: Option<f64>,
     pub last_prediction_bar: u64,
     pub last_pattern_key: Option<String>,
     pub pattern_persistence_bars: u64,
@@ -275,6 +277,7 @@ impl AdaptiveTimingState {
             lifecycle: LearningLifecycle::Learning,
             last_bar_sequence: 0,
             last_bar_closed_at_ms: 0,
+            last_bar_close_price: None,
             last_prediction_bar: 0,
             last_pattern_key: None,
             pattern_persistence_bars: 0,
@@ -298,6 +301,7 @@ impl AdaptiveTimingState {
         self.lifecycle = LearningLifecycle::Learning;
         self.last_bar_sequence = 0;
         self.last_bar_closed_at_ms = 0;
+        self.last_bar_close_price = None;
         self.last_prediction_bar = 0;
         self.last_pattern_key = None;
         self.pattern_persistence_bars = 0;
@@ -324,6 +328,7 @@ impl AdaptiveTimingState {
         }
         self.last_bar_sequence = bar.sequence;
         self.last_bar_closed_at_ms = bar.closed_at_ms;
+        self.last_bar_close_price = Some(bar.close_price);
         Ok(())
     }
 
