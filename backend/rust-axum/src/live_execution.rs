@@ -138,6 +138,7 @@ struct AdaptiveEdgeExecutionLink {
     direction: String,
     venue_id: String,
     relationship_fingerprint: String,
+    model_version: String,
     eligible_at_ms: i64,
 }
 
@@ -164,6 +165,7 @@ fn adaptive_opportunity_execution_link(
     let edge_venue = edge.get_str("venue_id").unwrap_or_default();
     let direction = edge.get_str("direction").unwrap_or_default().to_ascii_lowercase();
     let relationship_fingerprint = edge.get_str("relationship_fingerprint").unwrap_or_default().trim();
+    let model_version = edge.get_str("model_version").unwrap_or_default().trim();
     let expected_direction = match side {
         crate::broker_contract::OrderSide::Buy => "buy",
         crate::broker_contract::OrderSide::Sell => "sell",
@@ -181,6 +183,7 @@ fn adaptive_opportunity_execution_link(
         .unwrap_or_default();
     if edge_id.is_empty() || edge_id.len() > 160
         || relationship_fingerprint.is_empty() || relationship_fingerprint.len() > 192
+        || model_version != crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION
         || canonical_symbol(edge_instrument) != canonical_symbol(instrument_id)
         || edge_venue != venue_id
         || direction != expected_direction
@@ -202,6 +205,7 @@ fn adaptive_opportunity_execution_link(
         direction,
         venue_id: edge_venue.to_owned(),
         relationship_fingerprint: relationship_fingerprint.to_owned(),
+        model_version: model_version.to_owned(),
         eligible_at_ms,
     }))
 }
@@ -1969,7 +1973,7 @@ pub(crate) async fn dispatch_state_paced_order(
             instrument: submission.order.instrument_id.clone(),
         };
         match state.instrument_workers.timing_entry_eligible_for_pattern(
-            &worker_key, &edge.relationship_fingerprint,
+            &worker_key, &edge.relationship_fingerprint, &edge.model_version,
             if edge.direction == "buy" { 1 } else { -1 },
             now_ms, max_age_ms, stop_guaranteed,
         ).await {
