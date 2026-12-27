@@ -541,70 +541,6 @@ pub(super) async fn observe(
         false
     };
 
-    // Build a timing draft only from the exact Mechanics decision and
-    // already-matured, edge-linked directional outcomes. The normalized score
-    // is never converted into an expected price move.
-    let worker_key = crate::instrument_workers::InstrumentWorkerKey {
-        owner: owner_uid.clone(),
-        broker: request.broker_id.clone(),
-        account: request.account_id.clone(),
-        instrument: schema.instrument_id.clone(),
-    };
-    let worker_timing = state.instrument_workers.snapshot(&worker_key).await.ok()
-        .and_then(|snapshot| snapshot.state.adaptive_timing);
-
-    let timing_prediction_draft = if queued_directional_outcome {
-        let direction = match decision.action.to_ascii_lowercase().as_str() {
-            "buy" => Some(1_i8),
-            "sell" => Some(-1_i8),
-            _ => None,
-        };
-        direction.and_then(|direction| {
-            let calibration = relationships.timing_calibration_for_direction(direction)?;
-            let decision_id = format!("{}:{}", schema.schema_fingerprint, request.snapshot.event_time_cutoff_ms);
-            let sample = relationships.pending_directional_outcomes.iter()
-                .find(|sample| sample.decision_id == decision_id)?;
-            let timing = worker_timing.as_ref()?;
-            let decision_ts_ms = request.snapshot.event_time_cutoff_ms;
-            let worker_close_price = timing.last_bar_close_price
-                .filter(|price| price.is_finite() && *price > 0.0)?;
-            let spread_bps = request.snapshot.spread_bps
-                .filter(|spread| spread.is_finite() && *spread >= 0.0)?;
-            let reference_deviation_bps = (sample.reference_price - worker_close_price).abs()
-                / worker_close_price * 10_000.0;
-            if timing.last_bar_sequence == 0
-                || timing.last_bar_closed_at_ms != decision_ts_ms
-                || sample.decision_ts_ms != decision_ts_ms
-                || reference_deviation_bps > spread_bps.max(0.1) + 0.1
-            {
-                return None;
-            }
-            let edge_id = sample.edge_id.as_ref()?.clone();
-            let relationship_fingerprint = crate::edge_lifecycle::relationship_fingerprint(&decision);
-            Some(crate::adaptive_timing::TimingPredictionDraft {
-                schema_version: 2,
-                prediction_id: decision_id.clone(),
-                edge_id,
-                pattern_key: relationship_fingerprint.clone(),
-                relationship_fingerprint,
-                model_version: crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION.to_owned(),
-                mechanics_score: decision.score,
-                decision_bar: timing.last_bar_sequence,
-                decision_ts_ms: timing.last_bar_closed_at_ms,
-                label_due_at_ms: sample.label_due_at_ms,
-                reference_price: sample.reference_price,
-                direction,
-                baseline_direction: 0,
-                expected_move_bps: calibration.expected_move_bps,
-                transaction_cost_bps: sample.round_trip_cost_bps,
-                pass_id: calibration.validation_pass_id,
-                independence_key: decision_id,
-            })
-        })
-    } else {
-        None
-    };
-
     // Decision first, observation second: a window can never train its own signal.
     if request.snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
         relationships.observe_window(&schema, &request.snapshot)
@@ -727,90 +663,6 @@ pub(super) async fn observe(
         return Err(StatusCode::CONFLICT);
     }
 
-    // Persist the Mechanics-to-worker handoff before delivery. The deterministic
-    // decision ID is the outbox key, so a crash between worker checkpoint and
-    // acknowledgement can be recovered idempotently.
-    let mut timing_prediction_outbox_persisted = false;
-    let mut worker_timing_recorded = false;
-    if let Some(draft) = timing_prediction_draft.as_ref() {
-        // The Mechanics decision ID is unique within its learner, not globally.
-        // Length-prefix every identity component so two accounts on the same
-        // instrument and timestamp cannot collide in the shared Mongo collection.
-        let outbox_id = format!(
-            "{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}",
-            draft.schema_version, draft.schema_version,
-            owner_uid.len(), owner_uid,
-            request.broker_id.len(), request.broker_id,
-            request.account_id.len(), request.account_id,
-            schema.instrument_id.len(), schema.instrument_id,
-            draft.model_version.len(), draft.model_version,
-            draft.edge_id.len(), draft.edge_id,
-            draft.prediction_id.len(), draft.prediction_id,
-        );
-        let outbox = state.database.collection::<Document>("adaptive_timing_prediction_outbox");
-        let outbox_index = IndexModel::builder()
-            .keys(doc! { "owner_uid": 1_i32, "broker_id": 1_i32, "account_id": 1_i32,
-                "instrument_id": 1_i32, "status": 1_i32, "created_at_ms": 1_i32 })
-            .options(IndexOptions::builder().name(Some("adaptive_timing_outbox_owner_scope".to_owned())).build())
-            .build();
-        outbox.create_index(outbox_index, None).await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let outbox_ttl_index = IndexModel::builder()
-            .keys(doc! { "resolved_at": 1_i32 })
-            .options(IndexOptions::builder()
-                .name(Some("adaptive_timing_outbox_resolved_ttl".to_owned()))
-                .expire_after(Some(std::time::Duration::from_secs(30 * 24 * 60 * 60)))
-                .build())
-            .build();
-        outbox.create_index(outbox_ttl_index, None).await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let draft_document = mongodb::bson::to_document(draft)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let outbox_write = outbox.update_one(
-            doc! {
-                "_id": &outbox_id,
-                "owner_uid": &owner_uid,
-                "broker_id": &request.broker_id,
-                "account_id": &request.account_id,
-                "instrument_id": &schema.instrument_id,
-            },
-            doc! { "$setOnInsert": {
-                "owner_uid": &owner_uid,
-                "broker_id": &request.broker_id,
-                "account_id": &request.account_id,
-                "instrument_id": &schema.instrument_id,
-                "schema_version": draft.schema_version as i64,
-                "decision_ts_ms": draft.decision_ts_ms,
-                "label_due_at_ms": draft.label_due_at_ms,
-                "created_at_ms": draft.decision_ts_ms,
-                "status": "pending",
-                "attempt_count": 0_i64,
-                "execution_authorized": false,
-                "raw_market_data_persisted": false,
-                "draft": draft_document,
-            }},
-            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
-        ).await;
-        match outbox_write {
-            Ok(_) => {
-                timing_prediction_outbox_persisted = true;
-                if let Err(error) = state.instrument_workers.drain_pending_timing_drafts(&worker_key).await {
-                    tracing::warn!(owner=%owner_uid, broker=%request.broker_id,
-                        account=%request.account_id, instrument=%schema.instrument_id,
-                        error=%error, "durable adaptive timing outbox remains pending");
-                }
-                worker_timing_recorded = outbox.find_one(
-                    doc! { "_id": &outbox_id, "status": "delivered" }, None,
-                ).await.ok().flatten().is_some();
-            }
-            Err(error) => {
-                tracing::error!(owner=%owner_uid, broker=%request.broker_id,
-                    account=%request.account_id, instrument=%schema.instrument_id,
-                    error=%error, "adaptive timing prediction outbox write failed; worker handoff was not attempted");
-            }
-        }
-    }
-
     // Compact, idempotent temporal audit events retain estimates and lifecycle
     // transitions without persisting raw market observations.
     // Keep pre-account temporal records intact; account-specific labels live separately.
@@ -853,9 +705,6 @@ pub(super) async fn observe(
         "engine": "qoin-adaptive-mechanics-v1",
         "schema_version": 2,
         "decision": decision_value,
-        "timing_prediction_draft": timing_prediction_draft,
-        "timing_prediction_outbox_persisted": timing_prediction_outbox_persisted,
-        "worker_timing_recorded": worker_timing_recorded,
         "learner": {
             "observations_after_update": relationships.observations,
             "directional_outcomes_matured": matured_directional_outcomes,
