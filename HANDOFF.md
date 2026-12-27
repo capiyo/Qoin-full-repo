@@ -242,3 +242,9 @@ Poll both runs `52160835461` and `52161268413`; obtain runner/job logs as soon a
 - Commit `275cb2153ef682cc8ee8dd4f70181d8b49cc140e` adds serialized worker commands for recording a typed Mechanics prediction and scoring its outcome. The actor delegates to the existing `AdaptiveTimingState`, rejects same-bar lookahead through the existing causal guard, and returns the matured `TimingOutcome` with the recorded model version.
 - Added an actor-level regression test for predict → reject same-bar score → observe later activity bar → score later outcome. It is **UNTESTED**.
 - Step 4 is now **PARTIAL WORKER CONTRACT / NOT CONNECTED TO THE MECHANICS EVALUATION CALL SITE**. The current Mechanics decision does not itself expose a calibrated expected move or explicit model version; the integration caller must provide those as verified inputs rather than treating `decision.score` as a price forecast.
+
+
+### CI queue fan-out mitigation
+- Commit `33079de8b6b75f47f181a7e8c0643a42de4e01a2` adds a branch-scoped concurrency group to the Rust workspace workflow with `cancel-in-progress: true`. It keeps the full format/check/Clippy/test suite intact while ensuring subsequent pushes on a branch retain only the newest verification. The group includes `github.ref`, so master and `work/adaptive-timing` are isolated.
+- This does not retroactively cancel runs created before the concurrency rule existed. Existing queued runs remain pending; the new workflow run `52162118527` for commit `33079de8b6b75f47f181a7e8c0643a42de4e01a2` was also queued at last poll.
+- Do not claim this has resolved runner capacity or that CI passed.
