@@ -781,6 +781,23 @@ impl AdaptiveRelationshipState {
         if samples.len() < DIRECTIONAL_TIMING_MIN_SAMPLES {
             return None;
         }
+        let mut decision_ids = BTreeSet::new();
+        let mut previous_available_at_ms = 0_i64;
+        if samples.iter().any(|sample| {
+            let invalid = sample.decision_id.trim().is_empty()
+                || sample.edge_id.trim().is_empty()
+                || sample.decision_ts_ms <= 0
+                || sample.available_at_ms <= sample.decision_ts_ms
+                || sample.available_at_ms < previous_available_at_ms
+                || !sample.gross_directional_move_bps.is_finite()
+                || !sample.transaction_cost_bps.is_finite()
+                || sample.transaction_cost_bps < 0.0
+                || !decision_ids.insert(sample.decision_id.as_str());
+            previous_available_at_ms = sample.available_at_ms;
+            invalid
+        }) {
+            return None;
+        }
         let mut recent = samples.iter().rev().take(30)
             .map(|sample| sample.gross_directional_move_bps)
             .collect::<Vec<_>>();
@@ -1829,7 +1846,8 @@ mod tests {
 
     #[test]
     fn timing_calibration_uses_only_matured_directional_outcomes_and_chronological_passes() {
-        let mut learner = AdaptiveRelationshipState::new(&schema()).unwrap();
+        let (schema, _) = fixture();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
         learner.directional_outcome_evidence = vec![
             DirectionalOutcomeEvidence { decision_id:"d1".into(), edge_id:"e1".into(),
                 decision_ts_ms:1, available_at_ms:2, direction:1,
