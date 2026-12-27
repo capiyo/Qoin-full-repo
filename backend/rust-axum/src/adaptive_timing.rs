@@ -47,6 +47,104 @@ pub struct ActivityBar {
     pub close_price: f64,
 }
 
+/// A single provider-confirmed trade event. Quote/book updates are not activity.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ActivityTrade {
+    pub event_id: String,
+    pub observed_at_ms: i64,
+    pub price: f64,
+    /// Required for volume markets; ignored for Forex tick-count bars.
+    pub size: Option<f64>,
+}
+
+/// Bounded, deterministic aggregator for provider trade events. It retains only
+/// a bounded set of event IDs and the current partial bar, never raw tick payloads.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ActivityBarBuilder {
+    pub unit: ActivityUnit,
+    pub threshold: f64,
+    pub accumulated_activity: f64,
+    pub last_price: Option<f64>,
+    pub last_event_at_ms: Option<i64>,
+    pub last_event_id: Option<String>,
+    pub next_sequence: u64,
+    recent_event_ids: VecDeque<String>,
+}
+
+const MAX_RECENT_ACTIVITY_EVENT_IDS: usize = 2_048;
+
+impl ActivityBarBuilder {
+    pub fn new(unit: ActivityUnit, threshold: f64) -> Result<Self, &'static str> {
+        if !threshold.is_finite() || threshold <= 0.0
+            || (unit == ActivityUnit::Ticks && threshold.fract() != 0.0)
+        {
+            return Err("activity threshold must be positive and integral for tick bars");
+        }
+        Ok(Self {
+            unit,
+            threshold,
+            accumulated_activity: 0.0,
+            last_price: None,
+            last_event_at_ms: None,
+            last_event_id: None,
+            next_sequence: 1,
+            recent_event_ids: VecDeque::with_capacity(MAX_RECENT_ACTIVITY_EVENT_IDS),
+        })
+    }
+
+    /// Returns a bar only when a provider trade closes the configured activity
+    /// threshold. Duplicate IDs are ignored; out-of-order trades are rejected.
+    pub fn push_trade(&mut self, trade: &ActivityTrade) -> Result<Option<ActivityBar>, &'static str> {
+        if trade.event_id.trim().is_empty() || trade.event_id.len() > 192
+            || trade.observed_at_ms <= 0 || !trade.price.is_finite() || trade.price <= 0.0
+        {
+            return Err("provider trade identity, timestamp or price is invalid");
+        }
+        if self.recent_event_ids.iter().any(|id| id == &trade.event_id) {
+            return Ok(None);
+        }
+        if let Some(last_ts) = self.last_event_at_ms {
+            if trade.observed_at_ms < last_ts {
+                return Err("out-of-order provider trade rejected");
+            }
+        }
+
+        let increment = match self.unit {
+            ActivityUnit::Ticks => 1.0,
+            ActivityUnit::Volume => trade.size
+                .filter(|size| size.is_finite() && *size > 0.0)
+                .ok_or("volume activity requires positive provider trade size")?,
+        };
+        let next_activity = self.accumulated_activity + increment;
+        if !next_activity.is_finite() {
+            return Err("provider activity accumulation overflowed");
+        }
+
+        self.accumulated_activity = next_activity;
+        self.last_price = Some(trade.price);
+        self.last_event_at_ms = Some(trade.observed_at_ms);
+        self.last_event_id = Some(trade.event_id.clone());
+        self.recent_event_ids.push_back(trade.event_id.clone());
+        if self.recent_event_ids.len() > MAX_RECENT_ACTIVITY_EVENT_IDS {
+            self.recent_event_ids.pop_front();
+        }
+
+        if self.accumulated_activity < self.threshold {
+            return Ok(None);
+        }
+        let bar = ActivityBar {
+            sequence: self.next_sequence,
+            closed_at_ms: trade.observed_at_ms,
+            unit: self.unit,
+            activity: self.accumulated_activity,
+            close_price: self.last_price.ok_or("completed activity bar has no close price")?,
+        };
+        self.next_sequence = self.next_sequence.saturating_add(1);
+        self.accumulated_activity = 0.0;
+        Ok(Some(bar))
+    }
+}
+
 impl ActivityBar {
     fn validate(&self, expected_unit: ActivityUnit, previous: u64) -> Result<(), &'static str> {
         if self.sequence == 0 || self.sequence <= previous || self.closed_at_ms <= 0
@@ -490,6 +588,51 @@ mod tests {
         }).is_err());
         let mut forex = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
         complete_bar(&mut forex, 1, ActivityUnit::Ticks);
+    }
+
+    #[test]
+    fn forex_activity_bars_count_unique_provider_trades_not_clock_time() {
+        let mut builder = ActivityBarBuilder::new(ActivityUnit::Ticks, 3.0).unwrap();
+        for n in 1..=2 {
+            assert!(builder.push_trade(&ActivityTrade {
+                event_id: format!("tick-{n}"), observed_at_ms: n * 86_400_000,
+                price: 1.08 + n as f64 / 10_000.0, size: None,
+            }).unwrap().is_none());
+        }
+        let bar = builder.push_trade(&ActivityTrade {
+            event_id: "tick-3".into(), observed_at_ms: 259_200_000,
+            price: 1.081, size: None,
+        }).unwrap().unwrap();
+        assert_eq!(bar.unit, ActivityUnit::Ticks);
+        assert_eq!(bar.activity, 3.0);
+        assert_eq!(bar.sequence, 1);
+    }
+
+    #[test]
+    fn volume_bars_require_real_trade_size_and_ignore_duplicate_ids() {
+        let mut builder = ActivityBarBuilder::new(ActivityUnit::Volume, 5.0).unwrap();
+        let first = ActivityTrade { event_id: "trade-1".into(), observed_at_ms: 1_000, price: 100.0, size: Some(2.0) };
+        assert!(builder.push_trade(&first).unwrap().is_none());
+        assert!(builder.push_trade(&first).unwrap().is_none());
+        let bar = builder.push_trade(&ActivityTrade {
+            event_id: "trade-2".into(), observed_at_ms: 1_001, price: 101.0, size: Some(3.0),
+        }).unwrap().unwrap();
+        assert_eq!(bar.activity, 5.0);
+        assert_eq!(bar.close_price, 101.0);
+        assert!(builder.push_trade(&ActivityTrade {
+            event_id: "trade-3".into(), observed_at_ms: 1_002, price: 102.0, size: None,
+        }).is_err());
+    }
+
+    #[test]
+    fn activity_builder_rejects_out_of_order_events_and_never_accepts_quotes() {
+        let mut builder = ActivityBarBuilder::new(ActivityUnit::Ticks, 2.0).unwrap();
+        builder.push_trade(&ActivityTrade {
+            event_id: "tick-2".into(), observed_at_ms: 2_000, price: 1.08, size: None,
+        }).unwrap();
+        assert!(builder.push_trade(&ActivityTrade {
+            event_id: "tick-1".into(), observed_at_ms: 1_000, price: 1.079, size: None,
+        }).is_err());
     }
 
     #[test]
