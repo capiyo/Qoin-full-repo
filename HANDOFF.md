@@ -207,3 +207,17 @@ Poll both runs `52160835461` and `52161268413`; obtain runner/job logs as soon a
 ### Current verification poll
 - Runs `52160835461`, `52161268413`, `52161366470`, and latest run `52161406619` were queued at the last poll; each exposes a single queued `test` job with no logs or runner assignment. The original run was still under the 15-minute threshold at the last check.
 - The workflow file is active and uses `runs-on: ubuntu-latest`; the Rust workspace job includes rustfmt check, `cargo check --workspace`, Clippy with warnings denied, and `cargo test --workspace`. The GitHub connector does not expose runner inventory, Actions usage/limits, or account-level concurrency settings; direct attempts to read the runners/usage/permissions endpoints were rejected as unsupported. No specific queue cause is confirmed.
+
+
+### Activity aggregation and checkpoint hardening (latest)
+- Commit `0dac1b1832e232a5e6cd75af94c7bec6796dc3d2` adds serialization/recovery and invalid-threshold regression tests for the bounded activity builder.
+- Commit `a0ff27beef4c42c3f3ef4d90b68fcbd050107bd8` restores the next activity-bar sequence from the timing watermark when a legacy checkpoint lacks builder state, and validates restored builder unit/threshold compatibility.
+- Commit `116d9aed992cea1a1ecd5a92346327a4d7c0f9e8` adds a worker-level restart test proving a partial tick-count bar and its sequence survive snapshot export/import.
+- Commit `f87eced30df7a936f11a1633d51b7f40ed53cc02` adds builder checkpoint integrity validation (threshold, partial accumulation, sequence, bounded unique IDs, and partial-bar metadata); worker startup rejects corrupt restored builder state.
+- Commit `3fd5b67808a520ffd039e4fe0faf86c9097d2388` wires that checkpoint validation into worker startup.
+- All tests above are **UNTESTED**. No compile or test result is available yet.
+
+### CI runner investigation
+- The original run's detailed job record confirms `labels: [ubuntu-latest]`, `runner_id: 0`, empty `runner_name` and empty `runner_group_name`; it is queued before runner assignment. The workflow itself is active.
+- GitHub connector access permits run/job inspection but rejects runner inventory, Actions usage and permissions endpoints; it therefore cannot identify hosted-runner capacity, organization concurrency caps or account billing limits from this session.
+- The original run was still below 15 minutes at the last timestamp check (`2026-12-27T19:43:31Z` versus creation `19:37:04Z`). Continue polling; if it passes 15 minutes queued, check public GitHub Actions service status and available workflow/job evidence, then document any remaining inaccessible account-level cause.
