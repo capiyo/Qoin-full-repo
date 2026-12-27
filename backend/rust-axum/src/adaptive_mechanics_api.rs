@@ -716,11 +716,13 @@ pub(super) async fn observe(
         // Length-prefix every identity component so two accounts on the same
         // instrument and timestamp cannot collide in the shared Mongo collection.
         let outbox_id = format!(
-            "{}:{}|{}:{}|{}:{}|{}:{}|{}:{}",
+            "{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}|{}:{}",
             owner_uid.len(), owner_uid,
             request.broker_id.len(), request.broker_id,
             request.account_id.len(), request.account_id,
             schema.instrument_id.len(), schema.instrument_id,
+            draft.model_version.len(), draft.model_version,
+            draft.edge_id.len(), draft.edge_id,
             draft.prediction_id.len(), draft.prediction_id,
         );
         let outbox = state.database.collection::<Document>("adaptive_timing_prediction_outbox");
