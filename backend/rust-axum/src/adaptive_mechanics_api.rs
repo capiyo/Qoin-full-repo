@@ -566,7 +566,7 @@ pub(super) async fn observe(
                 edge_id,
                 pattern_key: relationship_fingerprint.clone(),
                 relationship_fingerprint,
-                model_version: "qoin-adaptive-mechanics-v1".to_owned(),
+                model_version: "qoin-adaptive-temporal-v1".to_owned(),
                 decision_bar: timing.last_bar_sequence,
                 decision_ts_ms: timing.last_bar_closed_at_ms,
                 label_due_at_ms: sample.label_due_at_ms,
