@@ -606,6 +606,22 @@ async fn acquire_cpu(cpu: Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
     cpu.acquire_owned().await.ok()
 }
 
+async fn worker_lease_is_current(
+    runtime: &crate::AppState,
+    key: &InstrumentWorkerKey,
+    lease_owner: &str,
+    fencing_generation: i64,
+) -> bool {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    runtime.database.collection::<Document>("instrument_worker_leases").find_one(
+        doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
+            "account_id": &key.account, "instrument_id": &key.instrument,
+            "lease_owner": lease_owner, "fencing_generation": fencing_generation,
+            "lease_expires_at_ms": {"$gt": now_ms}},
+        None,
+    ).await.ok().flatten().is_some()
+}
+
 async fn run_worker(
     key: InstrumentWorkerKey,
     mut state: InstrumentWorkerState,
@@ -618,6 +634,33 @@ async fn run_worker(
     fencing_generation: i64,
     lease_duration_ms: i64,
 ) {
+    let lease_owner_for_checkpoint = lease_owner.clone();
+    let lease_heartbeat = database.clone().map(|database| {
+        let heartbeat_key = key.clone();
+        let heartbeat_owner = lease_owner.clone();
+        tokio::spawn(async move {
+            let interval_ms = (lease_duration_ms / 3).max(1_000);
+            loop {
+                tokio::time::sleep(Duration::from_millis(interval_ms as u64)).await;
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                let renewed = database.collection::<Document>("instrument_worker_leases").update_one(
+                    doc! {"owner_uid": &heartbeat_key.owner, "broker_id": &heartbeat_key.broker,
+                        "account_id": &heartbeat_key.account, "instrument_id": &heartbeat_key.instrument,
+                        "lease_owner": &heartbeat_owner, "fencing_generation": fencing_generation,
+                        "lease_expires_at_ms": {"$gt": now_ms}},
+                    doc! {"$set": {"heartbeat_at_ms": now_ms,
+                        "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms)}},
+                    None,
+                ).await;
+                if !matches!(renewed, Ok(result) if result.matched_count == 1) {
+                    tracing::warn!(owner=%heartbeat_key.owner, broker=%heartbeat_key.broker,
+                        account=%heartbeat_key.account, instrument=%heartbeat_key.instrument,
+                        fencing_generation, "instrument worker heartbeat lost its fencing lease");
+                    break;
+                }
+            }
+        })
+    });
     while let Some(command) = rx.recv().await {
         match command {
             WorkerCommand::MarketData { payload, at_ms, reply } => {
@@ -636,9 +679,12 @@ async fn run_worker(
                             .filter(|value| !value.trim().is_empty()).ok_or(())?.to_owned();
                         Ok((spec, quote, lease_owner))
                     })();
-                    if let Ok((spec, quote, lease_owner)) = parsed {
-                        let lease_owned = crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
-                            &runtime.database, &key.owner, &key.broker, &key.account, &key.instrument, &lease_owner,
+                    if let Ok((spec, quote, scanner_lease_owner)) = parsed {
+                        let worker_lease_owned = worker_lease_is_current(
+                            runtime, &key, &lease_owner_for_checkpoint, fencing_generation,
+                        ).await;
+                        let lease_owned = worker_lease_owned && crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
+                            &runtime.database, &key.owner, &key.broker, &key.account, &key.instrument, &scanner_lease_owner,
                         ).await.unwrap_or(false);
                         if lease_owned && ensure_worker_timing_state(&key, &spec, &mut state).is_ok() {
                             let accepted = crate::routes::ingest_broker_account_quote_into_engine(
@@ -646,7 +692,7 @@ async fn run_worker(
                             ).await;
                             let lease_still_owned = crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
                                 &runtime.database, &key.owner, &key.broker, &key.account,
-                                &key.instrument, &lease_owner,
+                                &key.instrument, &scanner_lease_owner,
                             ).await.unwrap_or(false);
                             let accepted = accepted && lease_still_owned;
                             if accepted {
@@ -654,7 +700,7 @@ async fn run_worker(
                             }
                             let _ = crate::scanner_hierarchy::record_account_instrument_scan_result(
                                 &runtime.database, &key.owner, &key.broker, &key.account,
-                                &key.instrument, &lease_owner, accepted,
+                                &key.instrument, &scanner_lease_owner, accepted,
                             ).await;
                             accepted
                         } else { false }
@@ -888,6 +934,17 @@ async fn run_worker(
                 break;
             }
         }
+    }
+    if let Some(heartbeat) = lease_heartbeat {
+        heartbeat.abort();
+    }
+    if let Some(database) = database.as_ref() {
+        let _ = database.collection::<Document>("instrument_worker_leases").delete_one(
+            doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
+                "account_id": &key.account, "instrument_id": &key.instrument,
+                "lease_owner": &lease_owner, "fencing_generation": fencing_generation},
+            None,
+        ).await;
     }
 }
 
