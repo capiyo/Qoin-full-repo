@@ -1283,6 +1283,37 @@ mod tests {
     }
 
     #[test]
+    fn provider_event_routing_uses_validated_venue_and_native_symbol_metadata() {
+        let worker = InstrumentWorkerKey {
+            owner: "owner".into(), broker: "exness".into(),
+            account: "account".into(), instrument: "catalogue-symbol".into(),
+        };
+        let spec = crate::broker_contract::InstrumentSpec {
+            instrument_id: "qoin:EURUSD".into(), broker_id: "exness".into(),
+            venue_id: "exness-feed".into(), broker_symbol: "EUR/USD".into(),
+            asset_class: crate::broker_contract::AssetClass::Forex,
+            base_currency: Some("EUR".into()), quote_currency: "USD".into(),
+            settlement_currency: "USD".into(),
+            quantity_unit: crate::broker_contract::QuantityUnit::Lots,
+            contract_multiplier: rust_decimal::Decimal::ONE,
+            tick_size: rust_decimal::Decimal::new(1, 5),
+            quantity_step: rust_decimal::Decimal::new(1, 2),
+            minimum_quantity: rust_decimal::Decimal::new(1, 2),
+            minimum_notional: None,
+            price_currency_to_account_rate: rust_decimal::Decimal::ONE,
+            conversion_rate_observed_at_ms: 1,
+            derivative_definition: None,
+        };
+        let mut state = InstrumentWorkerState::default();
+        ensure_worker_timing_state(&worker, &spec, &mut state).unwrap();
+        assert_eq!(state.adaptive_timing.as_ref().unwrap().scope.instrument_id, "qoin:EURUSD");
+        let native = provider_event("exness-feed", "EUR/USD", "native-tick", 1_000, "book", 1.1, None);
+        assert!(apply_provider_activity_event(&worker, &mut state, &native).unwrap());
+        let broker_alias = provider_event("exness", "catalogue-symbol", "wrong-alias", 1_001, "book", 1.1, None);
+        assert!(!apply_provider_activity_event(&worker, &mut state, &broker_alias).unwrap());
+    }
+
+    #[test]
     fn provider_forex_ticks_ignore_duplicates_and_out_of_order_events() {
         let worker = key("EURUSD");
         let mut state = InstrumentWorkerState::default();
