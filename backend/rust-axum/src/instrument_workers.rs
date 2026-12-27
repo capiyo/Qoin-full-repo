@@ -5,7 +5,7 @@
 //! This module is deliberately mock/demo-only: it never submits broker orders.
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use serde::{Deserialize, Serialize};
-use crate::adaptive_timing::{ActivityBar, ActivityUnit, AdaptiveTimingState, InstrumentEngineScope};
+use crate::adaptive_timing::{ActivityBar, ActivityBarBuilder, ActivityTrade, ActivityUnit, AdaptiveTimingState, InstrumentEngineScope};
 use tokio::{
     sync::{broadcast, mpsc, oneshot, Mutex, OwnedSemaphorePermit, Semaphore},
     task::JoinHandle,
@@ -49,6 +49,9 @@ pub struct InstrumentWorkerState {
     /// Typed timing checkpoint owned by this exact worker identity.
     #[serde(default)]
     pub adaptive_timing: Option<AdaptiveTimingState>,
+    /// Provider trade aggregator; it retains bounded IDs and a partial bar only.
+    #[serde(default)]
+    pub activity_bar_builder: Option<ActivityBarBuilder>,
 }
 impl Default for InstrumentWorkerState {
     fn default() -> Self {
@@ -65,6 +68,7 @@ impl Default for InstrumentWorkerState {
             heartbeat_at_ms: 0,
             revision: 0,
             adaptive_timing: None,
+            activity_bar_builder: None,
         }
     }
 }
@@ -90,6 +94,7 @@ pub struct WorkerFill {
 enum WorkerCommand {
     MarketData { payload: serde_json::Value, at_ms: i64 },
     ActivityBar(ActivityBar),
+    ProviderTrade { trade: ActivityTrade, reply: oneshot::Sender<Result<bool, &'static str>> },
     Fill(WorkerFill),
     Snapshot(oneshot::Sender<WorkerSnapshot>),
     Stop(oneshot::Sender<()>),
@@ -128,7 +133,7 @@ impl InstrumentWorkerSupervisor {
         key: InstrumentWorkerKey,
         restored: Option<WorkerSnapshot>,
     ) -> Result<bool, &'static str> {
-        self.start_worker_inner(key, restored, None).await
+        self.start_worker_inner(key, restored, None, None).await
     }
 
     /// Starts a worker with an explicit market activity unit derived by the
@@ -139,7 +144,19 @@ impl InstrumentWorkerSupervisor {
         restored: Option<WorkerSnapshot>,
         activity_unit: ActivityUnit,
     ) -> Result<bool, &'static str> {
-        self.start_worker_inner(key, restored, Some(activity_unit)).await
+        self.start_worker_inner(key, restored, Some(activity_unit), None).await
+    }
+
+    /// Starts an actor with explicit activity semantics and a provider-trade
+    /// threshold supplied by canonical instrument/provider metadata.
+    pub async fn start_worker_with_activity_bars(
+        &self,
+        key: InstrumentWorkerKey,
+        restored: Option<WorkerSnapshot>,
+        activity_unit: ActivityUnit,
+        activity_threshold: f64,
+    ) -> Result<bool, &'static str> {
+        self.start_worker_inner(key, restored, Some(activity_unit), Some(activity_threshold)).await
     }
 
     async fn start_worker_inner(
@@ -147,6 +164,7 @@ impl InstrumentWorkerSupervisor {
         key: InstrumentWorkerKey,
         restored: Option<WorkerSnapshot>,
         activity_unit: Option<ActivityUnit>,
+        activity_threshold: Option<f64>,
     ) -> Result<bool, &'static str> {
         key.validate()?;
         let mut workers = self.workers.lock().await;
@@ -168,6 +186,15 @@ impl InstrumentWorkerSupervisor {
                 }
             } else {
                 state.adaptive_timing = Some(AdaptiveTimingState::new(expected_scope, unit)?);
+            }
+            if let Some(threshold) = activity_threshold {
+                if let Some(builder) = state.activity_bar_builder.as_ref() {
+                    if builder.unit != unit || (builder.threshold - threshold).abs() > f64::EPSILON {
+                        return Err("restored activity builder unit or threshold does not match worker configuration");
+                    }
+                } else {
+                    state.activity_bar_builder = Some(ActivityBarBuilder::new(unit, threshold)?);
+                }
             }
         }
         let (tx, rx) = mpsc::channel(64);
@@ -191,6 +218,19 @@ impl InstrumentWorkerSupervisor {
     }
 
     /// Live routes each fill with the exact originating worker key.
+    /// Ingests one provider-confirmed trade into this worker's activity builder.
+    /// Returns true only when that trade completes an activity bar.
+    pub async fn feed_provider_trade(
+        &self, key: &InstrumentWorkerKey, trade: ActivityTrade,
+    ) -> Result<bool, &'static str> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::ProviderTrade { trade, reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker did not acknowledge provider trade")?
+    }
+
     /// Delivers only a provider-completed activity bar to its exact worker.
     /// The caller must aggregate and validate provider events before this boundary.
     pub async fn feed_activity_bar(
@@ -275,6 +315,33 @@ async fn run_worker(
                     state.revision = state.revision.saturating_add(1);
                 }
             }
+            WorkerCommand::ProviderTrade { trade, reply } => {
+                let Some(_permit) = acquire_cpu(cpu.clone()).await else {
+                    let _ = reply.send(Err("worker CPU permit unavailable"));
+                    break;
+                };
+                let Some(builder) = state.activity_bar_builder.as_mut() else {
+                    let _ = reply.send(Err("provider trade aggregator is not configured"));
+                    continue;
+                };
+                match builder.push_trade(&trade) {
+                    Ok(Some(bar)) => {
+                        let timing_result = state.adaptive_timing.as_mut()
+                            .ok_or("adaptive timing state is not configured")
+                            .and_then(|timing| timing.observe_activity_bar(&bar));
+                        match timing_result {
+                            Ok(()) => {
+                                state.heartbeat_at_ms = bar.closed_at_ms;
+                                state.revision = state.revision.saturating_add(1);
+                                let _ = reply.send(Ok(true));
+                            }
+                            Err(error) => { let _ = reply.send(Err(error)); }
+                        }
+                    }
+                    Ok(None) => { let _ = reply.send(Ok(false)); }
+                    Err(error) => { let _ = reply.send(Err(error)); }
+                }
+            }
             WorkerCommand::Fill(fill) => {
                 // Fill feedback is recorded only in this worker's own engine state.
                 if let Some(object) = state.engine.as_object_mut() {
@@ -356,6 +423,31 @@ mod tests {
         assert_eq!(sb.state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 0);
         assert_eq!(sa.state.adaptive_timing.as_ref().unwrap().activity_unit, ActivityUnit::Ticks);
         assert_eq!(sb.state.adaptive_timing.as_ref().unwrap().activity_unit, ActivityUnit::Volume);
+        supervisor.stop_worker(&a).await.unwrap();
+        supervisor.stop_worker(&b).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn provider_trades_form_activity_bars_inside_the_exact_worker() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(2), Some(1));
+        let a = key("EURUSD");
+        let b = key("BTCUSDT");
+        supervisor.start_worker_with_activity_bars(a.clone(), None, ActivityUnit::Ticks, 2.0).await.unwrap();
+        supervisor.start_worker_with_activity_bars(b.clone(), None, ActivityUnit::Volume, 5.0).await.unwrap();
+        assert!(!supervisor.feed_provider_trade(&a, ActivityTrade {
+            event_id: "eur-1".into(), observed_at_ms: 1_000, price: 1.08, size: None,
+        }).await.unwrap());
+        assert!(supervisor.feed_provider_trade(&a, ActivityTrade {
+            event_id: "eur-2".into(), observed_at_ms: 1_001, price: 1.081, size: None,
+        }).await.unwrap());
+        assert!(!supervisor.feed_provider_trade(&b, ActivityTrade {
+            event_id: "btc-1".into(), observed_at_ms: 1_000, price: 50_000.0, size: Some(2.0),
+        }).await.unwrap());
+        assert!(supervisor.feed_provider_trade(&b, ActivityTrade {
+            event_id: "btc-2".into(), observed_at_ms: 1_001, price: 50_001.0, size: Some(3.0),
+        }).await.unwrap());
+        assert_eq!(supervisor.snapshot(&a).await.unwrap().state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 1);
+        assert_eq!(supervisor.snapshot(&b).await.unwrap().state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 1);
         supervisor.stop_worker(&a).await.unwrap();
         supervisor.stop_worker(&b).await.unwrap();
     }
