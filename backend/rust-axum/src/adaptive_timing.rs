@@ -224,8 +224,10 @@ impl AdaptiveTimingState {
     /// intentionally not accepted or retained by this state object.
     pub fn observe_activity_bar(&mut self, bar: &ActivityBar) -> Result<(), &'static str> {
         bar.validate(self.activity_unit, self.last_bar_sequence)?;
-        if bar.closed_at_ms <= self.last_bar_closed_at_ms {
-            return Err("activity bar close time must be strictly chronological");
+        // Multiple distinct provider events can share a millisecond. The
+        // event cursor deduplicates IDs; this state rejects only time regression.
+        if bar.closed_at_ms < self.last_bar_closed_at_ms {
+            return Err("activity bar close time cannot move backwards");
         }
         self.last_bar_sequence = bar.sequence;
         self.last_bar_closed_at_ms = bar.closed_at_ms;
@@ -516,6 +518,19 @@ mod tests {
             activity: 11.0, close_price: 1.2,
         }).is_err());
         assert_eq!(state.last_bar_sequence, 1);
+        assert_eq!(state.last_bar_closed_at_ms, 2_000);
+    }
+
+    #[test]
+    fn distinct_provider_events_may_share_a_timestamp() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        for sequence in 1..=2 {
+            state.observe_activity_bar(&ActivityBar {
+                sequence, closed_at_ms: 2_000, unit: ActivityUnit::Ticks,
+                activity: 1.0, close_price: 1.1 + sequence as f64 / 10_000.0,
+            }).unwrap();
+        }
+        assert_eq!(state.last_bar_sequence, 2);
         assert_eq!(state.last_bar_closed_at_ms, 2_000);
     }
 
