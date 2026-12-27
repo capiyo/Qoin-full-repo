@@ -69,11 +69,34 @@ pub enum LearningLifecycle {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TimingPredictionDraft {
+    pub prediction_id: String,
+    pub edge_id: String,
+    pub pattern_key: String,
+    pub relationship_fingerprint: String,
+    pub model_version: String,
+    pub decision_ts_ms: i64,
+    pub label_due_at_ms: i64,
+    pub reference_price: f64,
+    pub pass_id: u8,
+    pub independence_key: String,
+    pub direction: i8,
+    pub baseline_direction: i8,
+    pub expected_move_bps: f64,
+    pub transaction_cost_bps: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TimingPrediction {
     pub prediction_id: String,
+    pub edge_id: String,
     pub pattern_key: String,
+    pub relationship_fingerprint: String,
     pub model_version: String,
     pub decision_bar: u64,
+    pub decision_ts_ms: i64,
+    pub label_due_at_ms: i64,
+    pub reference_price: f64,
     pub pass_id: u8,
     pub independence_key: String,
     pub direction: i8,
@@ -243,6 +266,11 @@ impl AdaptiveTimingState {
             || prediction.independence_key.trim().is_empty()
             || prediction.decision_bar != self.last_bar_sequence
             || prediction.decision_bar <= self.last_prediction_bar
+            || prediction.decision_ts_ms != self.last_bar_closed_at_ms
+            || prediction.label_due_at_ms <= prediction.decision_ts_ms
+            || !prediction.reference_price.is_finite() || prediction.reference_price <= 0.0
+            || prediction.edge_id.trim().is_empty()
+            || prediction.relationship_fingerprint.trim().is_empty()
             || prediction.pass_id > 2
             || !matches!(prediction.direction, -1 | 1)
             || !matches!(prediction.baseline_direction, -1 | 0 | 1)
@@ -371,6 +399,46 @@ impl AdaptiveTimingState {
         Ok(outcome)
     }
 
+    /// Mature due predictions only after a later provider-derived activity bar
+    /// has actually been observed at or beyond each prediction's label horizon.
+    pub fn score_due_predictions(
+        &mut self,
+        outcome_at_ms: i64,
+        outcome_price: f64,
+        config: &AdaptiveTimingConfig,
+    ) -> Result<Vec<TimingOutcome>, &'static str> {
+        config.validate()?;
+        if outcome_at_ms <= 0 || !outcome_price.is_finite() || outcome_price <= 0.0 {
+            return Err("timing outcome observation is invalid");
+        }
+        let due = self.pending_predictions.iter()
+            .filter(|prediction| prediction.label_due_at_ms <= outcome_at_ms)
+            .cloned().collect::<Vec<_>>();
+        // Validate the entire due batch before mutating any prediction state.
+        let mut realized = Vec::with_capacity(due.len());
+        for prediction in &due {
+            if outcome_at_ms <= prediction.decision_ts_ms
+                || self.last_bar_sequence <= prediction.decision_bar
+                || !prediction.reference_price.is_finite()
+                || prediction.reference_price <= 0.0
+            {
+                return Err("timing outcome is not a later, causally available observation");
+            }
+            let move_bps = (outcome_price / prediction.reference_price - 1.0) * 10_000.0;
+            if !move_bps.is_finite() {
+                return Err("timing outcome return calculation overflowed");
+            }
+            realized.push((prediction.prediction_id.clone(), move_bps));
+        }
+        let mut outcomes = Vec::with_capacity(realized.len());
+        for (prediction_id, move_bps) in realized {
+            outcomes.push(self.score_outcome(
+                &prediction_id, self.last_bar_sequence, move_bps, config,
+            )?);
+        }
+        Ok(outcomes)
+    }
+
     pub fn entry_eligible(
         &self,
         pattern_key: &str,
@@ -470,9 +538,14 @@ mod tests {
     fn prediction(id: &str, bar: u64, pass: u8, independence: &str) -> TimingPrediction {
         TimingPrediction {
             prediction_id: id.into(),
+            edge_id: "edge-a".into(),
             pattern_key: "pattern-a".into(),
+            relationship_fingerprint: "relationship-a".into(),
             model_version: "mechanics-v1".into(),
             decision_bar: bar,
+            decision_ts_ms: bar as i64 * 1_000,
+            label_due_at_ms: bar as i64 * 1_000 + 1_000,
+            reference_price: 1.0,
             pass_id: pass,
             independence_key: independence.into(),
             direction: 1,
