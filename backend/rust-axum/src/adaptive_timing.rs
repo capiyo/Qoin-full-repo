@@ -431,9 +431,10 @@ impl AdaptiveTimingState {
             realized.push((prediction.prediction_id.clone(), move_bps));
         }
         let mut outcomes = Vec::with_capacity(realized.len());
+        let outcome_bar = self.last_bar_sequence;
         for (prediction_id, move_bps) in realized {
             outcomes.push(self.score_outcome(
-                &prediction_id, self.last_bar_sequence, move_bps, config,
+                &prediction_id, outcome_bar, move_bps, config,
             )?);
         }
         Ok(outcomes)
