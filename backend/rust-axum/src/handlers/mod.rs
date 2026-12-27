@@ -4032,13 +4032,18 @@ pub(crate) async fn ingest(
     // associated with this completed activity bar, never with a future event.
     // Worker-local validated venue/native-symbol metadata performs the match.
     let active_worker_keys = s.instrument_workers.active_keys().await;
+    let mut completed_worker_keys = Vec::new();
     for worker_key in &active_worker_keys {
-        if let Err(error) = s.instrument_workers
-            .feed_provider_activity_event(worker_key, event.clone()).await
+        match s.instrument_workers
+            .feed_provider_activity_event_with_result(worker_key, event.clone()).await
         {
-            tracing::debug!(broker=%worker_key.broker, account=%worker_key.account,
+            Ok(result) if result.accepted && result.bar_completed && result.closed_at_ms == event.ts_ms => {
+                completed_worker_keys.push(worker_key.clone());
+            }
+            Ok(_) => {}
+            Err(error) => tracing::debug!(broker=%worker_key.broker, account=%worker_key.account,
                 instrument=%worker_key.instrument, %error,
-                "provider activity event was not advanced into instrument worker");
+                "provider activity event was not advanced into instrument worker"),
         }
     }
 
@@ -5154,7 +5159,7 @@ pub(crate) async fn ingest(
                                                                                             && sample.decision_action == decision.action
                                                                                     ) {
                                                                                         let relationship_fingerprint = edge_state.relationship_fingerprint.clone();
-                                                                                        for worker_key in active_worker_keys.iter().filter(|key|
+                                                                                        for worker_key in completed_worker_keys.iter().filter(|key|
                                                                                             key.instrument == definition.instrument_id
                                                                                         ) {
                                                                                             let worker_snapshot = match s.instrument_workers.snapshot(worker_key).await {
