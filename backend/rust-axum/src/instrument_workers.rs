@@ -582,7 +582,7 @@ async fn refresh_worker_model_weights(
     // Read only the canonical adaptive Mechanics session for this exact
     // owner/provider/account/instrument. Never fall back to a shared instrument
     // learner or to a different account's legacy checkpoint.
-    let collection = runtime.database.collection::<Document>("adaptive_mechanics_sessions");
+    let collection = runtime.database.collection::<Document>("adaptive_mechanics_account_sessions");
     let stored = match collection.find_one(
         doc! {
             "owner_uid": &key.owner,
