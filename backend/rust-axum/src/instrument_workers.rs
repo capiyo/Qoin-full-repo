@@ -403,11 +403,14 @@ async fn run_worker(
                     continue;
                 }
                 // Never retain the raw quote in the worker checkpoint.
-                state.engine = serde_json::json!({
-                    "status":"accepted",
-                    "model_version":crate::state_paced::DEFAULT_MODEL_VERSION,
-                    "last_market_data_at_ms":at_ms
-                });
+                if !state.engine.is_object() {
+                    state.engine = serde_json::json!({});
+                }
+                if let Some(engine) = state.engine.as_object_mut() {
+                    engine.insert("status".into(), serde_json::json!("accepted"));
+                    engine.insert("model_version".into(), serde_json::json!(crate::state_paced::DEFAULT_MODEL_VERSION));
+                    engine.insert("last_market_data_at_ms".into(), serde_json::json!(at_ms));
+                }
                 state.scanner = if runtime.is_some() {
                     serde_json::json!({
                         "status":"fresh",
