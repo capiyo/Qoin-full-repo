@@ -114,10 +114,12 @@ pub struct ProviderActivityCursor {
 
 const MAX_PROVIDER_EVENT_IDS: usize = 2_048;
 
-#[derive(Debug, Clone, Copy)]
-struct ProviderActivityResult {
-    accepted: bool,
-    bar_completed: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderActivityResult {
+    pub accepted: bool,
+    pub bar_completed: bool,
+    pub bar_sequence: u64,
+    pub closed_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -327,9 +329,9 @@ impl InstrumentWorkerSupervisor {
 
     /// Route one provider-native event into this exact worker. Forex price ticks
     /// become tick-count bars; non-Forex trade sizes become volume bars.
-    pub async fn feed_provider_activity_event(
+    pub async fn feed_provider_activity_event_with_result(
         &self, key: &InstrumentWorkerKey, event: crate::MarketEvent,
-    ) -> Result<bool, String> {
+    ) -> Result<ProviderActivityResult, String> {
         let tx = {
             let workers = self.workers.lock().await;
             workers.get(key).ok_or("instrument worker is not running")?.tx.clone()
@@ -341,7 +343,13 @@ impl InstrumentWorkerSupervisor {
         if outcome.bar_completed {
             let _ = self.drain_pending_timing_drafts(key).await;
         }
-        Ok(outcome.accepted)
+        Ok(outcome)
+    }
+
+    pub async fn feed_provider_activity_event(
+        &self, key: &InstrumentWorkerKey, event: crate::MarketEvent,
+    ) -> Result<bool, String> {
+        Ok(self.feed_provider_activity_event_with_result(key, event).await?.accepted)
     }
 
     /// Record a prediction from the existing Mechanics engine; timing never
@@ -1390,8 +1398,12 @@ async fn run_worker(
                 let bar_completed = matches!(&result, Ok(true))
                     && state.adaptive_timing.as_ref().map(|timing| timing.last_bar_sequence)
                         .unwrap_or_default() > previous_bar_sequence;
+                let bar_sequence = state.adaptive_timing.as_ref()
+                    .map(|timing| timing.last_bar_sequence).unwrap_or_default();
+                let closed_at_ms = state.adaptive_timing.as_ref()
+                    .map(|timing| timing.last_bar_closed_at_ms).unwrap_or_default();
                 let _ = reply.send(result.map(|accepted| ProviderActivityResult {
-                    accepted, bar_completed,
+                    accepted, bar_completed, bar_sequence, closed_at_ms,
                 }));
             }
             WorkerCommand::MechanicsTimingDraft { draft, reply } => {
