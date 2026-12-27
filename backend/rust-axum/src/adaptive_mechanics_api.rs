@@ -686,6 +686,22 @@ pub(super) async fn observe(
     let mut worker_timing_recorded = false;
     if let Some(draft) = timing_prediction_draft.as_ref() {
         let outbox = state.database.collection::<Document>("adaptive_timing_prediction_outbox");
+        let outbox_index = IndexModel::builder()
+            .keys(doc! { "owner_uid": 1_i32, "broker_id": 1_i32, "account_id": 1_i32,
+                "instrument_id": 1_i32, "status": 1_i32, "created_at_ms": 1_i32 })
+            .options(IndexOptions::builder().name("adaptive_timing_outbox_owner_scope".to_owned()).build())
+            .build();
+        outbox.create_index(outbox_index, None).await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let outbox_ttl_index = IndexModel::builder()
+            .keys(doc! { "resolved_at_ms": 1_i32 })
+            .options(IndexOptions::builder()
+                .name("adaptive_timing_outbox_resolved_ttl".to_owned())
+                .expire_after(std::time::Duration::from_secs(30 * 24 * 60 * 60))
+                .build())
+            .build();
+        outbox.create_index(outbox_ttl_index, None).await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let draft_document = mongodb::bson::to_document(draft)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let outbox_write = outbox.update_one(
