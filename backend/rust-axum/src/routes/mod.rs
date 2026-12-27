@@ -712,6 +712,39 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                         &state,&broker,&spec,&quote,
                     ).await;
                     if engine_accepted {
+                        // The existing canonical state-paced engine has accepted this
+                        // account-scoped quote. Attach its instrument/account scanner
+                        // lifecycle to the durable actor without persisting price ticks.
+                        let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+                            owner: owner.clone(),
+                            broker: broker.clone(),
+                            account: account.clone(),
+                            instrument: symbol.clone(),
+                        };
+                        match state.instrument_workers.start_worker(worker_key.clone(), None).await {
+                            Ok(_) => {
+                                let worker_payload = serde_json::json!({
+                                    "engine_status": "accepted",
+                                    "engine_model_version": crate::state_paced::DEFAULT_MODEL_VERSION,
+                                    "scanner_status": "fresh",
+                                    "observed_at_ms": quote.observed_at_ms,
+                                    "provider_instrument_id": spec.broker_symbol,
+                                    "execution_authorized": false
+                                });
+                                if let Err(error) = state.instrument_workers.feed_market_data(
+                                    &worker_key, worker_payload, quote.observed_at_ms,
+                                ).await {
+                                    tracing::warn!(owner_uid=%owner,broker_id=%broker,account_id=%account,
+                                        instrument=%symbol,error=%error,
+                                        "instrument worker did not accept the engine/scanner observation");
+                                }
+                            }
+                            Err(error) => {
+                                tracing::warn!(owner_uid=%owner,broker_id=%broker,account_id=%account,
+                                    instrument=%symbol,error=%error,
+                                    "instrument worker could not start for accepted account instrument");
+                            }
+                        }
                         engine_accepted=quotes.update_one(
                             filter,
                             doc! {"$set": {
