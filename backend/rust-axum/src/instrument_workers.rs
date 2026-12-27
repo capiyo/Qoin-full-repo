@@ -113,6 +113,12 @@ pub struct ProviderActivityCursor {
 
 const MAX_PROVIDER_EVENT_IDS: usize = 2_048;
 
+#[derive(Debug, Clone, Copy)]
+struct ProviderActivityResult {
+    accepted: bool,
+    bar_completed: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorkerSnapshot {
     pub key: InstrumentWorkerKey,
@@ -136,7 +142,7 @@ enum WorkerCommand {
     Fill(WorkerFill),
     ConfigureTiming { unit: ActivityUnit, reply: oneshot::Sender<Result<(), String>> },
     ActivityBar { bar: ActivityBar, reply: oneshot::Sender<Result<(), String>> },
-    ProviderActivityEvent { event: crate::MarketEvent, reply: oneshot::Sender<Result<bool, String>> },
+    ProviderActivityEvent { event: crate::MarketEvent, reply: oneshot::Sender<Result<ProviderActivityResult, String>> },
     TimingPrediction { prediction: TimingPrediction, reply: oneshot::Sender<Result<(), String>> },
     MechanicsTimingDraft { draft: TimingPredictionDraft, reply: oneshot::Sender<Result<bool, String>> },
     TimingOutcome {
@@ -326,11 +332,11 @@ impl InstrumentWorkerSupervisor {
         let (reply, rx) = oneshot::channel();
         tx.send(WorkerCommand::ProviderActivityEvent { event, reply }).await
             .map_err(|_| "instrument worker channel is closed")?;
-        let accepted = rx.await.map_err(|_| "instrument worker provider-event reply was lost")??;
-        if accepted {
+        let outcome = rx.await.map_err(|_| "instrument worker provider-event reply was lost")??;
+        if outcome.bar_completed {
             let _ = self.drain_pending_timing_drafts(key).await;
         }
-        Ok(accepted)
+        Ok(outcome.accepted)
     }
 
     /// Record a prediction from the existing Mechanics engine; timing never
@@ -1211,7 +1217,12 @@ async fn run_worker(
                         }
                     }
                 }
-                let _ = reply.send(result);
+                let bar_completed = matches!(&result, Ok(true))
+                    && state.adaptive_timing.as_ref().map(|timing| timing.last_bar_sequence)
+                        .unwrap_or_default() > previous_bar_sequence;
+                let _ = reply.send(result.map(|accepted| ProviderActivityResult {
+                    accepted, bar_completed,
+                }));
             }
             WorkerCommand::MechanicsTimingDraft { draft, reply } => {
                 let result = match state.adaptive_timing.as_mut() {
