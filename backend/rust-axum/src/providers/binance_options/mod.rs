@@ -104,7 +104,7 @@ pub fn market_data_endpoints()->(&'static str,&'static str,&'static str){
 
 /// Convert one native EAPI option trade into the shared canonical event
 /// model. EAPI encodes aggressor side as 1 (buy) or -1 (sell).
-pub fn parse_trade(
+pub(crate) fn parse_trade(
     venue:&str,
     symbol:&str,
     trade:&serde_json::Value,
@@ -200,7 +200,7 @@ pub enum CatalogueEntry {
         symbol:String,
         instrument_id:String,
         extra:mongodb::bson::Document,
-        definition:Option<crate::market_instrument::InstrumentDefinition>,
+        definition:Option<Box<crate::market_instrument::InstrumentDefinition>>,
     },
 }
 
@@ -271,7 +271,7 @@ pub fn parse_catalogue_entry(
         extra.insert("adaptive_mechanics_status",
             "canonical_option_terms_validated_quote_pipeline_pending");
     }
-    CatalogueEntry::Active{symbol:symbol.to_owned(),instrument_id,extra,definition}
+    CatalogueEntry::Active{symbol:symbol.to_owned(),instrument_id,extra,definition:definition.map(Box::new)}
 }
 
 #[cfg(test)]
