@@ -58,3 +58,18 @@ Wallet remains read-only on mobile and displays authenticated backend balance an
 - Web/Tauri and mobile headers call the same autonomous API, restore job state from server history, poll progress, show child outcomes and expose cancellation.
 - Architecture details: `docs/AUTONOMOUS_MARKET_BACKTESTING.md`.
 - Verification remains pending for the exact commits until Rust tests, frontend checks, Android build and GitHub CI evidence are available. Do not describe this as production-verified based on source changes alone.
+
+## Per-instrument worker isolation — UNTESTED
+
+- Authoritative branch for this work: `master` only. No feature branch, PR, merge or deployment.
+- Added `backend/rust-axum/src/instrument_workers.rs` and registered it from `main.rs`.
+- Introduced `InstrumentWorkerKey` keyed by owner, broker, account and canonical instrument; every actor owns a distinct scanner payload, engine state, learned weights, half-life, patterns, thresholds, learning state, open-trade slot, heartbeat and revision.
+- Added an async actor per key, idempotent duplicate-start protection, configurable active-worker cap (default 5), and a shared FIFO-fair Tokio semaphore for bounded CPU work (default 2 permits). Market data state changes are actor-local.
+- Added a research-only signal broadcast carrying the full owner/broker/account/instrument key and explicitly setting `execution_authorized=false`. This is not yet connected to the production Live coordinator and cannot dispatch orders.
+- Added exact-key fill routing into the owning actor and snapshot export/import validation. Snapshot export/import is currently in-memory/API-level only; durable MongoDB checkpoint write/read and open-position reconciliation are not yet connected.
+- Added regression tests for A/B state isolation, duplicate starts/cap enforcement, per-key snapshot restoration, and fill ownership.
+- No build, formatter, or tests were run. All changes are **UNTESTED**. No real orders were placed.
+
+### Exact next implementation step
+
+Connect the new supervisor to the existing authenticated Scanner start/stop path and persist each worker snapshot in MongoDB under a unique owner/broker/account/instrument key with fencing generation. On restart, restore only the exact matching snapshot and reconcile the open position through the existing read-only/mock provider contract before allowing the worker to publish entry-eligible signals. Then route Live fills to the same full key and add supervisor crash-isolation/recovery tests. Keep all execution mocked/demo-only; do not run tests unless separately authorized.
