@@ -286,3 +286,34 @@ Poll both runs `52160835461` and `52161268413`; obtain runner/job logs as soon a
 3. Resume from branch `work/adaptive-timing`, current code commit `5ca02edf2122a19aa1367f0a8c47025cd64264eb` (the later branch-head commit only updates this handoff). First obtain exact-head test evidence and fix any compile/test failures before proceeding with provider-to-worker and Mechanics integration.
 
 No claim of DONE is made. No real orders, merge, deployment or pushes to `master` occurred.
+
+## Actions backlog investigation and revised promotion policy — 2026-12-27
+
+### User instruction superseding earlier branch policy
+- The user explicitly replaced the earlier no-master rule: once all work is finished and exact-head build, formatting, Clippy and all tests pass, merge the completed work into `master` using a non-force merge, push, and rerun the full tests on `master`.
+- Until those gates pass, continue only on `work/adaptive-timing`. Never force-push. No deployment or real broker orders; mocks/demo only. Do not weaken tests or Live gates.
+- This supersedes the earlier task-scoped text above that forbids merge/master promotion. The original `SPEC.md` also contains an earlier no-master clause; this newer explicit user instruction takes precedence for execution policy.
+
+### Workflow/backlog findings
+- The known queued verification runs `52160835461`, `52161268413`, `52161366470`, `52161406619`, `52162118527` and `52162193116` are all Rust workspace verification attempts or branch-head retries. The inspected workflow is `.github/workflows/rust-workspace.yml`, named **Qoin Rust workspace**, with a single `test` job on `ubuntu-latest`; it runs rustfmt, `cargo check --workspace`, Clippy with `-D warnings`, and `cargo test --workspace`.
+- Its trigger is push on `master` and `work/adaptive-timing`, restricted to Rust workspace paths and the workflow file, plus pull requests targeting `master`. There is no schedule, workflow_dispatch, self-triggering API action, scraper trigger, or deploy job in this workflow. A normal push to a changed Rust path creates one run; no recursive trigger loop is evident from this workflow definition.
+- Earlier repository-wide Actions snapshots recorded 59 queued / 452 in-progress, and earlier 102 queued / 535 in-progress. These counts include multiple workflows and branches, not only Qoin Rust workspace. The available connector in this session does not expose repository-wide workflow-run listing, workflow metadata for arbitrary run IDs, cancel-run, runner inventory, or account usage/concurrency endpoints. Public Actions status was operational. The known Rust job uses a valid hosted label and remains unassigned (`runner_id=0`).
+- Therefore the exact workflow responsible for the *bulk* of the repository-wide queued/in-progress population cannot be identified with the available authenticated API surface. The only specifically attributable workflow is **Qoin Rust workspace** for the run IDs listed above; it is not proven to be the dominant source of the repository-wide backlog. Do not state a definitive root cause without the full run list.
+- No redundant runs were cancelled. This session has no exposed cancel-workflow-run action, and cancelling by guess would violate the instruction not to cancel trading, scraper or deploy work. The existing Rust workflow concurrency group `qoin-rust-workspace-${{ github.ref }}` with `cancel-in-progress: true` only coalesces future superseded Rust runs per branch; it does not clean up old pending runs or other workflows.
+
+### Exact owner action needed for complete queue attribution/cleanup
+- In GitHub, open **Actions → All workflows → Filter: queued/in progress**, export or share the run list including workflow name, run ID, event, branch, created time and status. This is needed to identify the dominant workflow and distinguish CI from trading/scraper/deploy jobs.
+- A repository administrator with Actions write access must cancel only duplicate/superseded **CI-only** runs after matching their workflow names and commit ancestry. Do not cancel any trading, scraper or deployment run. Check repository/organization Actions runner usage, concurrency limits and hosted runner allocation for the unassigned Rust job.
+- If GitHub queue state remains stuck despite available capacity, use GitHub Support with the exact run IDs; public status alone cannot diagnose account-specific scheduling.
+
+### Execution environment check
+- The active container is Debian 13 and has `git`, but no `cargo` or `rustc` binaries. `git ls-remote https://github.com/capiyo/Qoin-full-repo.git refs/heads/work/adaptive-timing` fails because this environment cannot resolve `github.com`. The container does not contain a repository checkout. Apt package metadata did not provide an immediately installable Rust toolchain. Consequently local build/test and local installation are blocked in this environment.
+- No new source changes or test results are claimed in this update. Existing code/tests remain **UNTESTED** until CI or a working checkout/toolchain supplies exact-head evidence.
+
+### Resume checklist (do not mark DONE prematurely)
+1. [ ] Identify dominant queued/in-progress workflow from full Actions run list; cancel only confirmed redundant CI runs. No cancellations made.
+2. [ ] Obtain working execution (CI runner or checkout with Cargo/Rust). Current blockers: no run-list/cancel API in connected GitHub actions and no local Rust toolchain/network checkout.
+3. [ ] Continue implementation and tests through WORK steps 2–12; retain mocks only and preserve all safety gates.
+4. [ ] Exact-head format/check/Clippy/test suite passes on `work/adaptive-timing`.
+5. [ ] Create PR/merge path only after all checks pass; merge into `master` without force-push, push the merge, and rerun the full tests on the exact master merge commit.
+6. [ ] No deploy, no real orders. If still blocked, keep all code on `work/adaptive-timing` and request the specific owner actions above.
