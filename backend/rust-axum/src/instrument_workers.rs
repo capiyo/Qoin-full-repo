@@ -9,7 +9,7 @@ use crate::adaptive_timing::{
     InstrumentEngineScope, OpenTradeTiming, TimingOutcome, TimingPrediction, TradeHeartbeat,
 };
 use serde::{Deserialize, Serialize};
-use mongodb::{bson::{doc, Document}, options::IndexOptions, Database};
+use mongodb::{bson::{doc, Document}, options::{FindOneAndUpdateOptions, IndexOptions, ReturnDocument}, Database};
 use tokio::{
     sync::{broadcast, mpsc, oneshot, Mutex, OwnedSemaphorePermit, Semaphore},
     task::JoinHandle,
@@ -142,6 +142,7 @@ pub struct InstrumentWorkerSupervisor {
     max_active: usize,
     database: Option<Database>,
     runtime: Arc<Mutex<Option<crate::AppState>>>,
+    lease_duration_ms: i64,
 }
 impl InstrumentWorkerSupervisor {
     pub fn new(max_active: Option<usize>, cpu_concurrency: Option<usize>) -> Self {
@@ -153,6 +154,7 @@ impl InstrumentWorkerSupervisor {
             max_active: max_active.unwrap_or(DEFAULT_MAX_ACTIVE_INSTRUMENTS).max(1),
             database: None,
             runtime: Arc::new(Mutex::new(None)),
+            lease_duration_ms: 60_000,
         }
     }
 
@@ -193,6 +195,9 @@ impl InstrumentWorkerSupervisor {
         if restored.as_ref().is_some_and(|snapshot| snapshot.key != key) {
             return Err("snapshot identity does not match worker key");
         }
+        let (lease_owner, fencing_generation) = if let Some(database) = self.database.as_ref() {
+            acquire_worker_lease(database, &key, self.lease_duration_ms).await?
+        } else { (format!("local:{}", std::process::id()), 0) };
         let persisted = if let Some(database) = self.database.as_ref() {
             load_worker_state(database, &key).await?
         } else { None };
@@ -204,7 +209,8 @@ impl InstrumentWorkerSupervisor {
         let runtime = self.runtime.lock().await.clone();
         let task_key = key.clone();
         let join = tokio::spawn(async move {
-            run_worker(task_key, state, rx, cpu, signals, database, runtime).await;
+            run_worker(task_key, state, rx, cpu, signals, database, runtime,
+                lease_owner, fencing_generation, 60_000).await;
         });
         workers.insert(key, WorkerHandle { tx, join });
         Ok(true)
@@ -378,6 +384,49 @@ fn worker_checkpoint_filter(key: &InstrumentWorkerKey) -> Document {
     }
 }
 
+async fn acquire_worker_lease(
+    database: &Database,
+    key: &InstrumentWorkerKey,
+    lease_duration_ms: i64,
+) -> Result<(String, i64), &'static str> {
+    use rand::RngCore;
+    let mut nonce = [0_u8; 16];
+    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    let lease_owner = format!("{}:{}", std::process::id(), hex::encode(nonce));
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let collection = database.collection::<Document>("instrument_worker_leases");
+    collection.create_index(mongodb::IndexModel::builder()
+        .keys(doc! {"owner_uid":1,"broker_id":1,"account_id":1,"instrument_id":1})
+        .options(IndexOptions::builder().unique(true)
+            .name(Some("uq_instrument_worker_lease".to_owned())).build()).build(), None)
+        .await.map_err(|_| "worker lease index initialization failed")?;
+    let mut filter = worker_checkpoint_filter(key);
+    filter.insert("$or", vec![
+        doc! {"lease_expires_at_ms": {"$lte": now_ms}},
+        doc! {"lease_expires_at_ms": {"$exists": false}},
+    ]);
+    let update = doc! {"$set": {"lease_owner": &lease_owner,
+        "heartbeat_at_ms": now_ms,
+        "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms)},
+        "$inc": {"fencing_generation": 1_i64},
+        "$setOnInsert": {"owner_uid": &key.owner,"broker_id": &key.broker,
+            "account_id": &key.account,"instrument_id": &key.instrument}};
+    let result = collection.find_one_and_update(filter, update,
+        FindOneAndUpdateOptions::builder().upsert(true)
+            .return_document(ReturnDocument::After).build()).await;
+    let document = match result {
+        Ok(Some(document)) => document,
+        Ok(None) => return Err("worker lease acquisition returned no lease"),
+        Err(error) if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") =>
+            return Err("another process currently owns this instrument worker lease"),
+        Err(_) => return Err("worker lease acquisition failed"),
+    };
+    let generation = document.get_i64("fencing_generation")
+        .map_err(|_| "worker lease fencing generation is missing")?;
+    if generation <= 0 { return Err("worker lease fencing generation is invalid"); }
+    Ok((lease_owner, generation))
+}
+
 async fn load_worker_state(
     database: &Database,
     key: &InstrumentWorkerKey,
@@ -409,6 +458,9 @@ async fn persist_worker_state(
     database: &Database,
     key: &InstrumentWorkerKey,
     state: &InstrumentWorkerState,
+    lease_owner: &str,
+    fencing_generation: i64,
+    lease_duration_ms: i64,
 ) -> Result<(), String> {
     if state.schema_version != 1 {
         return Err("unsupported worker checkpoint schema".to_owned());
@@ -419,21 +471,43 @@ async fn persist_worker_state(
     }
     let state_document = mongodb::bson::to_document(state).map_err(|error| error.to_string())?;
     let now_ms = chrono::Utc::now().timestamp_millis();
-    database.collection::<Document>("instrument_worker_checkpoints").update_one(
-        worker_checkpoint_filter(key),
+    let lease_filter = doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
+        "account_id": &key.account, "instrument_id": &key.instrument,
+        "lease_owner": lease_owner, "fencing_generation": fencing_generation,
+        "lease_expires_at_ms": {"$gt": now_ms}};
+    let renewed = database.collection::<Document>("instrument_worker_leases").update_one(
+        lease_filter, doc! {"$set": {"heartbeat_at_ms": now_ms,
+            "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms)}}, None,
+    ).await.map_err(|error| format!("worker lease renewal failed: {error}"))?;
+    if renewed.matched_count != 1 {
+        return Err("worker lease was lost or fenced by a newer generation".to_owned());
+    }
+    let checkpoint_filter = doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
+        "account_id": &key.account, "instrument_id": &key.instrument,
+        "$or": [{"revision": {"$lt": i64::try_from(state.revision).unwrap_or(i64::MAX)}},
+                 {"revision": {"$exists": false}}],
+        "$and": [{"$or": [{"fencing_generation": {"$lte": fencing_generation}},
+                            {"fencing_generation": {"$exists": false}}]}]};
+    let write = database.collection::<Document>("instrument_worker_checkpoints").update_one(
+        checkpoint_filter,
         doc! {"$set": {
-            "owner_uid": &key.owner,
-            "broker_id": &key.broker,
-            "account_id": &key.account,
-            "instrument_id": &key.instrument,
+            "owner_uid": &key.owner, "broker_id": &key.broker,
+            "account_id": &key.account, "instrument_id": &key.instrument,
             "schema_version": state.schema_version as i64,
             "revision": i64::try_from(state.revision).unwrap_or(i64::MAX),
-            "state": state_document,
+            "fencing_generation": fencing_generation,
+            "lease_owner": lease_owner, "state": state_document,
             "updated_at_ms": now_ms
         }},
         Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
-    ).await.map_err(|error| format!("MongoDB worker checkpoint write failed: {error}"))?;
-    Ok(())
+    ).await;
+    match write {
+        Ok(result) if result.matched_count == 1 || result.upserted_id.is_some() => Ok(()),
+        Ok(_) => Err("worker checkpoint revision was superseded".to_owned()),
+        Err(error) if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") =>
+            Err("stale worker checkpoint rejected by revision/fencing guard".to_owned()),
+        Err(error) => Err(format!("MongoDB worker checkpoint write failed: {error}")),
+    }
 }
 
 
@@ -540,6 +614,9 @@ async fn run_worker(
     signals: broadcast::Sender<WorkerSignal>,
     database: Option<Database>,
     runtime: Option<crate::AppState>,
+    lease_owner: String,
+    fencing_generation: i64,
+    lease_duration_ms: i64,
 ) {
     while let Some(command) = rx.recv().await {
         match command {
@@ -620,7 +697,7 @@ async fn run_worker(
                 };
                 let _ = signals.send(signal);
                 if let Some(database) = database.as_ref() {
-                    if let Err(error) = persist_worker_state(database, &key, &state).await {
+                    if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
                         tracing::error!(owner=%key.owner, broker=%key.broker, account=%key.account,
                             instrument=%key.instrument, error=%error,
                             "instrument worker checkpoint failed; worker stopped to avoid losing learned state");
@@ -636,7 +713,7 @@ async fn run_worker(
                 }
                 state.revision = state.revision.saturating_add(1);
                 if let Some(database) = database.as_ref() {
-                    if let Err(error) = persist_worker_state(database, &key, &state).await {
+                    if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
                         tracing::error!(owner=%key.owner, broker=%key.broker, account=%key.account,
                             instrument=%key.instrument, error=%error,
                             "instrument worker fill checkpoint failed; worker stopped to avoid losing feedback");
@@ -661,7 +738,7 @@ async fn run_worker(
                 if result.is_ok() {
                     state.revision = state.revision.saturating_add(1);
                     if let Some(database) = database.as_ref() {
-                        if let Err(error) = persist_worker_state(database, &key, &state).await {
+                        if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
                             let _ = reply.send(Err(error));
                             break;
                         }
@@ -678,7 +755,7 @@ async fn run_worker(
                     state.heartbeat_at_ms = bar.closed_at_ms;
                     state.revision = state.revision.saturating_add(1);
                     if let Some(database) = database.as_ref() {
-                        if let Err(error) = persist_worker_state(database, &key, &state).await {
+                        if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
                             let _ = reply.send(Err(error));
                             break;
                         }
@@ -694,7 +771,7 @@ async fn run_worker(
                 if result.is_ok() {
                     state.revision = state.revision.saturating_add(1);
                     if let Some(database) = database.as_ref() {
-                        if let Err(error) = persist_worker_state(database, &key, &state).await {
+                        if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
                             let _ = reply.send(Err(error));
                             break;
                         }
@@ -718,7 +795,7 @@ async fn run_worker(
                     });
                     state.revision = state.revision.saturating_add(1);
                     if let Some(database) = database.as_ref() {
-                        if let Err(error) = persist_worker_state(database, &key, &state).await {
+                        if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
                             let _ = reply.send(Err(error));
                             break;
                         }
@@ -756,7 +833,7 @@ async fn run_worker(
                 state.trade_heartbeat = Some(heartbeat);
                 state.revision = state.revision.saturating_add(1);
                 if let Some(database) = database.as_ref() {
-                    if let Err(error) = persist_worker_state(database, &key, &state).await {
+                    if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
                         tracing::error!(owner=%key.owner, broker=%key.broker, account=%key.account,
                             instrument=%key.instrument, error=%error,
                             "instrument worker heartbeat checkpoint failed; worker stopped");
@@ -780,7 +857,7 @@ async fn run_worker(
                 state.trade_heartbeat = None;
                 state.revision = state.revision.saturating_add(1);
                 if let Some(database) = database.as_ref() {
-                    if let Err(error) = persist_worker_state(database, &key, &state).await {
+                    if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
                         let _ = reply.send(Err(error));
                         break;
                     }
@@ -795,7 +872,7 @@ async fn run_worker(
                         .and_then(|trade| serde_json::to_value(trade).ok());
                     state.revision = state.revision.saturating_add(1);
                     if let Some(database) = database.as_ref() {
-                        if let Err(error) = persist_worker_state(database, &key, &state).await {
+                        if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
                             let _ = reply.send(false);
                             break;
                         }
