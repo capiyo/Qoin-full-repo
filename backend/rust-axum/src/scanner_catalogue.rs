@@ -589,7 +589,7 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
                 expired_count+=1;
             }
             crate::providers::binance_options::CatalogueEntry::Active {
-                symbol,instrument_id,mut extra,definition,
+                symbol,instrument_id,extra,definition,
             } => {
                 if let Some(definition)=definition {
                     persist_canonical_instrument(
