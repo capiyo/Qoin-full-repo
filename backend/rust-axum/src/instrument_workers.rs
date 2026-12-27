@@ -217,7 +217,6 @@ impl InstrumentWorkerSupervisor {
             .map_err(|_| "instrument worker channel is closed")
     }
 
-    /// Live routes each fill with the exact originating worker key.
     /// Ingests one provider-confirmed trade into this worker's activity builder.
     /// Returns true only when that trade completes an activity bar.
     pub async fn feed_provider_trade(
@@ -242,6 +241,7 @@ impl InstrumentWorkerSupervisor {
             .map_err(|_| "instrument worker channel is closed")
     }
 
+    /// Live routes each fill with the exact originating worker key.
     pub async fn route_fill(
         &self, key: &InstrumentWorkerKey, fill: WorkerFill,
     ) -> Result<(), &'static str> {
