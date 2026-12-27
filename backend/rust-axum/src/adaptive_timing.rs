@@ -328,16 +328,19 @@ impl AdaptiveTimingState {
                     || item.label_due_at_ms > prediction.decision_ts_ms
             })
             || self.pending_predictions.len() >= MAX_PENDING_PREDICTIONS
-            || (!self.patterns.contains_key(&prediction.pattern_key) && self.patterns.len() >= MAX_PATTERNS)
         {
             return Err("prediction is invalid, duplicated, stale or outside the bounded queue");
         }
-        if self.last_pattern_key.as_deref() == Some(prediction.pattern_key.as_str())
+        let directional_pattern_key = format!("{}::{}", prediction.pattern_key, prediction.direction);
+        if !self.patterns.contains_key(&directional_pattern_key) && self.patterns.len() >= MAX_PATTERNS {
+            return Err("timing pattern capacity is exhausted");
+        }
+        if self.last_pattern_key.as_deref() == Some(directional_pattern_key.as_str())
             && prediction.decision_bar == self.last_prediction_bar.saturating_add(1)
         {
             self.pattern_persistence_bars = self.pattern_persistence_bars.saturating_add(1);
         } else {
-            self.last_pattern_key = Some(prediction.pattern_key.clone());
+            self.last_pattern_key = Some(directional_pattern_key);
             self.pattern_persistence_bars = 1;
         }
         self.last_prediction_bar = prediction.decision_bar;
@@ -419,7 +422,8 @@ impl AdaptiveTimingState {
         // turns a loss into an entry or blocks a risk-reducing exit.
         self.negative_cusum_bps = (self.negative_cusum_bps
             + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
-        let evidence = self.patterns.entry(prediction.pattern_key).or_default();
+        let directional_pattern_key = format!("{}::{}", prediction.pattern_key, prediction.direction);
+        let evidence = self.patterns.entry(directional_pattern_key).or_default();
         if !evidence.independent_sample_keys.contains(&prediction.independence_key) {
             evidence.independent_sample_keys.insert(prediction.independence_key.clone());
             evidence.recent_sample_keys.push_back((
@@ -472,7 +476,8 @@ impl AdaptiveTimingState {
         {
             return false;
         }
-        let Some(pattern) = self.patterns.get(pattern_key) else { return false; };
+        let directional_pattern_key = format!("{pattern_key}::{direction}");
+        let Some(pattern) = self.patterns.get(&directional_pattern_key) else { return false; };
         let Some(score) = pattern.confidence_score() else { return false; };
         let Some(latest) = self.outcomes.iter().rev()
             .find(|outcome| outcome.pattern_key == pattern_key) else { return false; };
@@ -485,7 +490,7 @@ impl AdaptiveTimingState {
             return false;
         }
         self.entry_eligible(
-            pattern_key, score, latest.expected_move_bps,
+            &directional_pattern_key, score, latest.expected_move_bps,
             latest.transaction_cost_bps, true, broker_price_stop_confirmed, config,
         )
     }
@@ -799,9 +804,9 @@ mod tests {
         }
         complete_bar(&mut state, 31, ActivityUnit::Ticks);
         state.score_outcome("p30", 31, 5.0, &config()).unwrap();
-        assert!(state.patterns["pattern-a"].validated());
+        assert!(state.patterns["pattern-a::1"].validated());
         assert_eq!(state.lifecycle, LearningLifecycle::Validated);
-        assert!(state.entry_eligible("pattern-a", 0.8, 12.0, 2.0, true, true, &config()));
+        assert!(state.entry_eligible("pattern-a::1", 0.8, 12.0, 2.0, true, true, &config()));
     }
 
     #[test]
