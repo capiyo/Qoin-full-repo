@@ -1230,4 +1230,69 @@ mod tests {
         supervisor.stop_worker(&a).await.unwrap();
         supervisor.stop_worker(&b).await.unwrap();
     }
+
+
+    fn provider_event(
+        venue: &str, symbol: &str, event_id: &str, ts_ms: i64,
+        event_type: &str, price: f64, size: Option<f64>,
+    ) -> crate::MarketEvent {
+        crate::MarketEvent {
+            event_id: event_id.into(), venue: venue.into(), symbol: symbol.into(),
+            event_type: event_type.into(), ts_ms, price: Some(price), size,
+            side: None, bid: None, ask: None, bid_size: None, ask_size: None,
+            funding_rate: None, open_interest: None, liquidation_side: None,
+        }
+    }
+
+    #[test]
+    fn provider_forex_ticks_ignore_duplicates_and_out_of_order_events() {
+        let worker = key("EURUSD");
+        let mut state = InstrumentWorkerState::default();
+        state.adaptive_timing = Some(AdaptiveTimingState::new(
+            InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
+                instrument_id: worker.instrument.clone() }, ActivityUnit::Ticks,
+        ).unwrap());
+        let first = provider_event("broker", "EURUSD", "tick-1", 1_000, "book", 1.08, None);
+        assert!(apply_provider_activity_event(&worker, &mut state, &first).unwrap());
+        assert!(!apply_provider_activity_event(&worker, &mut state, &first).unwrap());
+        let late = provider_event("broker", "EURUSD", "tick-late", 999, "trade", 1.07, Some(1.0));
+        assert!(!apply_provider_activity_event(&worker, &mut state, &late).unwrap());
+        let next = provider_event("broker", "EURUSD", "tick-2", 1_001, "trade", 1.09, Some(1.0));
+        assert!(apply_provider_activity_event(&worker, &mut state, &next).unwrap());
+        let timing = state.adaptive_timing.as_ref().unwrap();
+        assert_eq!(timing.last_bar_sequence, 2);
+        assert_eq!(state.provider_activity_cursor.as_ref().unwrap().recent_event_ids.len(), 2);
+        assert_eq!(timing.outcomes.len(), 0);
+        assert_eq!(timing.pending_predictions.len(), 0);
+    }
+
+    #[test]
+    fn provider_volume_bars_use_trade_size_and_preserve_mechanics_prediction_version() {
+        let worker = key("BTCUSDT");
+        let mut state = InstrumentWorkerState::default();
+        state.adaptive_timing = Some(AdaptiveTimingState::new(
+            InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
+                instrument_id: worker.instrument.clone() }, ActivityUnit::Volume,
+        ).unwrap());
+        let first = provider_event("broker", "BTCUSDT", "trade-1", 2_000, "trade", 50_000.0, Some(0.25));
+        assert!(apply_provider_activity_event(&worker, &mut state, &first).unwrap());
+        let timing = state.adaptive_timing.as_mut().unwrap();
+        assert_eq!(timing.last_bar_sequence, 1);
+        assert_eq!(timing.activity_unit, ActivityUnit::Volume);
+        timing.record_prediction(TimingPrediction {
+            prediction_id: "mechanics-p1".into(), pattern_key: "edge-a".into(),
+            model_version: "mechanics-existing-v17".into(), decision_bar: 1,
+            pass_id: 0, independence_key: "sample-1".into(), direction: 1,
+            baseline_direction: 0, expected_move_bps: 10.0, transaction_cost_bps: 1.0,
+        }).unwrap();
+        let book = provider_event("broker", "BTCUSDT", "book-2", 2_001, "book", 50_001.0, None);
+        assert!(!apply_provider_activity_event(&worker, &mut state, &book).unwrap());
+        let second = provider_event("broker", "BTCUSDT", "trade-2", 2_002, "trade", 50_100.0, Some(0.5));
+        assert!(apply_provider_activity_event(&worker, &mut state, &second).unwrap());
+        let outcome = state.adaptive_timing.as_mut().unwrap()
+            .score_outcome("mechanics-p1", 2, 8.0, &AdaptiveTimingConfig::default()).unwrap();
+        assert_eq!(outcome.model_version, "mechanics-existing-v17");
+        assert_eq!(outcome.outcome_bar, 2);
+        assert_eq!(state.adaptive_timing.as_ref().unwrap().outcomes.len(), 1);
+    }
 }
