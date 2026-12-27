@@ -384,7 +384,8 @@ pub(super) async fn observe(
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
 
-    let collection = state.database.collection::<Document>("adaptive_mechanics_sessions");
+    // A separate scoped collection preserves legacy owner-only checkpoints unchanged.
+    let collection = state.database.collection::<Document>("adaptive_mechanics_account_sessions");
     let unique_key = IndexModel::builder()
         .keys(doc! {
             "owner_uid": 1_i32,
