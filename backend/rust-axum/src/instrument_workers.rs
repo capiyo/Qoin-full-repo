@@ -579,6 +579,7 @@ impl InstrumentWorkerSupervisor {
         key: &InstrumentWorkerKey,
         pattern_key: &str,
         model_version: &str,
+        edge_id: &str,
         direction: i8,
         now_ms: i64,
         max_age_ms: i64,
@@ -588,7 +589,7 @@ impl InstrumentWorkerSupervisor {
         let timing = snapshot.state.adaptive_timing
             .ok_or_else(|| "instrument worker timing state is not initialized".to_owned())?;
         Ok(timing.entry_eligible_for_pattern(
-            pattern_key, model_version, direction, now_ms, max_age_ms, broker_price_stop_confirmed,
+            pattern_key, model_version, edge_id, direction, now_ms, max_age_ms, broker_price_stop_confirmed,
             &snapshot.state.timing_config,
         ))
     }
