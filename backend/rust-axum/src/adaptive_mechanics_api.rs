@@ -706,7 +706,7 @@ pub(super) async fn observe(
         outbox.create_index(outbox_index, None).await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let outbox_ttl_index = IndexModel::builder()
-            .keys(doc! { "resolved_at_ms": 1_i32 })
+            .keys(doc! { "resolved_at": 1_i32 })
             .options(IndexOptions::builder()
                 .name(Some("adaptive_timing_outbox_resolved_ttl".to_owned()))
                 .expire_after(Some(std::time::Duration::from_secs(30 * 24 * 60 * 60)))
