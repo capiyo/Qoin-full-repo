@@ -1,0 +1,550 @@
+//! Activity-bar adaptive timing layered onto the existing instrument Mechanics engine.
+//!
+//! This module consumes predictions made by the existing engine; it does not create
+//! a second directional model. It records each prediction before its outcome exists,
+//! scores only later observations, and retains compact prediction/outcome evidence.
+//! All progression is measured in activity-bar sequence numbers, never clock minutes.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+pub const MEMORY_HALF_LIVES_BARS: [u64; 3] = [50, 200, 800];
+pub const MAX_RETAINED_OUTCOMES: usize = 30;
+pub const MAX_PENDING_PREDICTIONS: usize = 512;
+pub const MAX_PATTERNS: usize = 128;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct InstrumentEngineScope {
+    pub broker_id: String,
+    pub account_id: String,
+    pub instrument_id: String,
+}
+
+impl InstrumentEngineScope {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        for value in [&self.broker_id, &self.account_id, &self.instrument_id] {
+            if value.trim().is_empty() || value.len() > 256 || value.chars().any(char::is_control) {
+                return Err("broker, account and instrument scope must be explicit and valid");
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityUnit {
+    Volume,
+    Ticks,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ActivityBar {
+    pub sequence: u64,
+    pub closed_at_ms: i64,
+    pub unit: ActivityUnit,
+    pub activity: f64,
+    pub close_price: f64,
+}
+
+impl ActivityBar {
+    fn validate(&self, expected_unit: ActivityUnit, previous: u64) -> Result<(), &'static str> {
+        if self.sequence == 0 || self.sequence <= previous || self.closed_at_ms <= 0
+            || self.unit != expected_unit || !self.activity.is_finite() || self.activity <= 0.0
+            || !self.close_price.is_finite() || self.close_price <= 0.0
+        {
+            return Err("activity bar is invalid, out of order or uses the wrong market unit");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LearningLifecycle {
+    Learning,
+    Candidate,
+    Validated,
+    Faded,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TimingPrediction {
+    pub prediction_id: String,
+    pub pattern_key: String,
+    pub model_version: String,
+    pub decision_bar: u64,
+    pub pass_id: u8,
+    pub independence_key: String,
+    pub direction: i8,
+    pub baseline_direction: i8,
+    pub expected_move_bps: f64,
+    pub transaction_cost_bps: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TimingOutcome {
+    pub prediction_id: String,
+    pub pattern_key: String,
+    pub model_version: String,
+    pub decision_bar: u64,
+    pub outcome_bar: u64,
+    pub pass_id: u8,
+    pub independence_key: String,
+    pub realized_move_bps: f64,
+    pub net_edge_bps: f64,
+    pub momentum_baseline_net_bps: f64,
+    pub squared_prediction_error: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MemoryCandidate {
+    pub half_life_bars: u64,
+    pub mean_squared_error: Option<f64>,
+    pub observations: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct PatternEvidence {
+    pub independent_sample_keys: BTreeSet<String>,
+    pub validation_passes: BTreeSet<u8>,
+    pub net_expectancy_sum_bps: f64,
+    pub momentum_expectancy_sum_bps: f64,
+}
+
+impl PatternEvidence {
+    pub fn independent_samples(&self) -> usize {
+        self.independent_sample_keys.len()
+    }
+
+    pub fn net_expectancy_bps(&self) -> Option<f64> {
+        let count = self.independent_samples();
+        (count > 0).then_some(self.net_expectancy_sum_bps / count as f64)
+    }
+
+    pub fn momentum_expectancy_bps(&self) -> Option<f64> {
+        let count = self.independent_samples();
+        (count > 0).then_some(self.momentum_expectancy_sum_bps / count as f64)
+    }
+
+    pub fn validated(&self) -> bool {
+        self.independent_samples() >= MAX_RETAINED_OUTCOMES
+            && self.validation_passes.len() >= 3
+            && self.net_expectancy_bps().is_some_and(|value| value > 0.0)
+            && self.net_expectancy_bps().zip(self.momentum_expectancy_bps())
+                .is_some_and(|(net, baseline)| net > baseline)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveTimingConfig {
+    pub entry_threshold: f64,
+    pub exit_threshold: f64,
+    pub minimum_persistence_bars: u64,
+    pub cusum_drift_bps: f64,
+    pub cusum_threshold_bps: f64,
+}
+
+impl Default for AdaptiveTimingConfig {
+    fn default() -> Self {
+        Self {
+            entry_threshold: 0.65,
+            exit_threshold: 0.30,
+            minimum_persistence_bars: 3,
+            cusum_drift_bps: 0.5,
+            cusum_threshold_bps: 25.0,
+        }
+    }
+}
+
+impl AdaptiveTimingConfig {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !self.entry_threshold.is_finite() || !self.exit_threshold.is_finite()
+            || !(0.0..=1.0).contains(&self.exit_threshold)
+            || !(0.0..=1.0).contains(&self.entry_threshold)
+            || self.exit_threshold >= self.entry_threshold
+            || self.minimum_persistence_bars < 2
+            || !self.cusum_drift_bps.is_finite() || self.cusum_drift_bps < 0.0
+            || !self.cusum_threshold_bps.is_finite() || self.cusum_threshold_bps <= 0.0
+        {
+            return Err("adaptive timing thresholds or change-detection configuration are invalid");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveTimingState {
+    pub scope: InstrumentEngineScope,
+    pub activity_unit: ActivityUnit,
+    pub lifecycle: LearningLifecycle,
+    pub last_bar_sequence: u64,
+    pub last_pattern_key: Option<String>,
+    pub pattern_persistence_bars: u64,
+    pub pending_predictions: Vec<TimingPrediction>,
+    pub outcomes: VecDeque<TimingOutcome>,
+    pub patterns: BTreeMap<String, PatternEvidence>,
+    pub memory_candidates: Vec<MemoryCandidate>,
+    pub selected_half_life_bars: u64,
+    pub negative_cusum_bps: f64,
+}
+
+impl AdaptiveTimingState {
+    pub fn new(scope: InstrumentEngineScope, activity_unit: ActivityUnit) -> Result<Self, &'static str> {
+        scope.validate()?;
+        Ok(Self {
+            scope,
+            activity_unit,
+            lifecycle: LearningLifecycle::Learning,
+            last_bar_sequence: 0,
+            last_pattern_key: None,
+            pattern_persistence_bars: 0,
+            pending_predictions: Vec::new(),
+            outcomes: VecDeque::with_capacity(MAX_RETAINED_OUTCOMES),
+            patterns: BTreeMap::new(),
+            memory_candidates: MEMORY_HALF_LIVES_BARS.iter().map(|half_life| MemoryCandidate {
+                half_life_bars: *half_life,
+                mean_squared_error: None,
+                observations: 0,
+            }).collect(),
+            selected_half_life_bars: 200,
+            negative_cusum_bps: 0.0,
+        })
+    }
+
+    /// Advance on a completed volume bar or forex tick-count bar. Raw ticks are
+    /// intentionally not accepted or retained by this state object.
+    pub fn observe_activity_bar(&mut self, bar: &ActivityBar) -> Result<(), &'static str> {
+        bar.validate(self.activity_unit, self.last_bar_sequence)?;
+        self.last_bar_sequence = bar.sequence;
+        Ok(())
+    }
+
+    /// Store the model's prediction before its outcome is available. pass_id
+    /// identifies one of the three independent walk-forward evaluation passes.
+    pub fn record_prediction(&mut self, prediction: TimingPrediction) -> Result<(), &'static str> {
+        if prediction.prediction_id.trim().is_empty() || prediction.prediction_id.len() > 192
+            || prediction.pattern_key.trim().is_empty() || prediction.pattern_key.len() > 192
+            || prediction.model_version.trim().is_empty() || prediction.model_version.len() > 96
+            || prediction.independence_key.trim().is_empty()
+            || prediction.decision_bar != self.last_bar_sequence
+            || prediction.pass_id > 2
+            || !matches!(prediction.direction, -1 | 1)
+            || !matches!(prediction.baseline_direction, -1 | 0 | 1)
+            || !prediction.expected_move_bps.is_finite() || prediction.expected_move_bps <= 0.0
+            || !prediction.transaction_cost_bps.is_finite() || prediction.transaction_cost_bps < 0.0
+            || self.pending_predictions.iter().any(|item| item.prediction_id == prediction.prediction_id)
+            || self.outcomes.iter().any(|item| item.prediction_id == prediction.prediction_id)
+            || self.pending_predictions.len() >= MAX_PENDING_PREDICTIONS
+            || (!self.patterns.contains_key(&prediction.pattern_key) && self.patterns.len() >= MAX_PATTERNS)
+        {
+            return Err("prediction is invalid, duplicated, stale or outside the bounded queue");
+        }
+        if self.last_pattern_key.as_deref() == Some(prediction.pattern_key.as_str()) {
+            self.pattern_persistence_bars = self.pattern_persistence_bars.saturating_add(1);
+        } else {
+            self.last_pattern_key = Some(prediction.pattern_key.clone());
+            self.pattern_persistence_bars = 1;
+        }
+        self.pending_predictions.push(prediction);
+        Ok(())
+    }
+
+    /// Score only a later activity bar. Memory selection occurs after scoring,
+    /// so a prediction can never train on its own future outcome.
+    pub fn score_outcome(
+        &mut self,
+        prediction_id: &str,
+        outcome_bar: u64,
+        realized_move_bps: f64,
+        config: &AdaptiveTimingConfig,
+    ) -> Result<TimingOutcome, &'static str> {
+        config.validate()?;
+        if outcome_bar <= self.last_bar_sequence || !realized_move_bps.is_finite()
+            || self.outcomes.iter().any(|item| item.prediction_id == prediction_id)
+        {
+            return Err("outcome must be a unique, finite observation after the current decision bar");
+        }
+        let index = self.pending_predictions.iter()
+            .position(|item| item.prediction_id == prediction_id)
+            .ok_or("prediction is missing or has already been scored")?;
+        let prediction = self.pending_predictions.remove(index);
+        if outcome_bar <= prediction.decision_bar {
+            self.pending_predictions.push(prediction);
+            return Err("lookahead rejected: outcome bar must follow prediction bar");
+        }
+        let signed_prediction = prediction.direction as f64 * prediction.expected_move_bps;
+        let error = signed_prediction - realized_move_bps;
+        let net_edge_bps = prediction.direction as f64 * realized_move_bps - prediction.transaction_cost_bps;
+        let baseline_net_bps = prediction.baseline_direction as f64 * realized_move_bps
+            - prediction.transaction_cost_bps;
+        let outcome = TimingOutcome {
+            prediction_id: prediction.prediction_id,
+            pattern_key: prediction.pattern_key.clone(),
+            model_version: prediction.model_version,
+            decision_bar: prediction.decision_bar,
+            outcome_bar,
+            pass_id: prediction.pass_id,
+            independence_key: prediction.independence_key.clone(),
+            realized_move_bps,
+            net_edge_bps,
+            momentum_baseline_net_bps: baseline_net_bps,
+            squared_prediction_error: error * error,
+        };
+
+        // Three candidate forgetting horizons learn only from out-of-sample errors.
+        let elapsed_bars = outcome_bar.saturating_sub(outcome.decision_bar).max(1);
+        for candidate in &mut self.memory_candidates {
+            let alpha = 1.0 - 0.5_f64.powf(elapsed_bars as f64 / candidate.half_life_bars as f64);
+            candidate.mean_squared_error = Some(match candidate.mean_squared_error {
+                Some(previous) => previous + alpha * (outcome.squared_prediction_error - previous),
+                None => outcome.squared_prediction_error,
+            });
+            candidate.observations = candidate.observations.saturating_add(1);
+        }
+        self.selected_half_life_bars = self.memory_candidates.iter()
+            .filter_map(|candidate| candidate.mean_squared_error.map(|error| (candidate.half_life_bars, error)))
+            .min_by(|left, right| left.1.total_cmp(&right.1))
+            .map(|(half_life, _)| half_life)
+            .unwrap_or(200);
+
+        // CUSUM tracks adverse net-edge drift; it can fade an edge but never
+        // turns a loss into an entry or blocks a risk-reducing exit.
+        self.negative_cusum_bps = (self.negative_cusum_bps
+            + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
+        let evidence = self.patterns.entry(prediction.pattern_key).or_default();
+        if evidence.independent_sample_keys.insert(prediction.independence_key) {
+            evidence.validation_passes.insert(outcome.pass_id);
+            evidence.net_expectancy_sum_bps += outcome.net_edge_bps;
+            evidence.momentum_expectancy_sum_bps += outcome.momentum_baseline_net_bps;
+        }
+        if self.outcomes.len() == MAX_RETAINED_OUTCOMES {
+            self.outcomes.pop_front();
+        }
+        self.outcomes.push_back(outcome.clone());
+        self.lifecycle = if self.negative_cusum_bps >= config.cusum_threshold_bps {
+            LearningLifecycle::Faded
+        } else if self.patterns.values().any(PatternEvidence::validated) {
+            LearningLifecycle::Validated
+        } else if self.patterns.values().any(|item| item.independent_samples() > 0) {
+            LearningLifecycle::Candidate
+        } else {
+            LearningLifecycle::Learning
+        };
+        Ok(outcome)
+    }
+
+    pub fn entry_eligible(
+        &self,
+        pattern_key: &str,
+        score: f64,
+        expected_move_bps: f64,
+        estimated_cost_bps: f64,
+        signal_is_fresh: bool,
+        broker_price_stop_confirmed: bool,
+        config: &AdaptiveTimingConfig,
+    ) -> bool {
+        config.validate().is_ok()
+            && self.lifecycle == LearningLifecycle::Validated
+            && self.patterns.get(pattern_key).is_some_and(PatternEvidence::validated)
+            && self.last_pattern_key.as_deref() == Some(pattern_key)
+            && self.pattern_persistence_bars >= config.minimum_persistence_bars
+            && score.is_finite() && score >= config.entry_threshold
+            && expected_move_bps.is_finite() && estimated_cost_bps.is_finite()
+            && expected_move_bps > estimated_cost_bps && estimated_cost_bps >= 0.0
+            && signal_is_fresh && broker_price_stop_confirmed
+    }
+
+    /// Exit is a separate, lower-threshold path. It is never gated by entry
+    /// validation, scanner state, heartbeat health or a fixed elapsed duration.
+    pub fn should_exit(&self, score: f64, edge_invalidated: bool, config: &AdaptiveTimingConfig) -> bool {
+        edge_invalidated || self.lifecycle == LearningLifecycle::Faded
+            || !score.is_finite() || score <= config.exit_threshold
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OpenTradeTiming {
+    pub trade_id: String,
+    pub opening_model_version: String,
+    pub direction: i8,
+    pub protective_stop_price: f64,
+}
+
+impl OpenTradeTiming {
+    pub fn tighten_stop(&mut self, proposed_stop: f64) -> bool {
+        if !proposed_stop.is_finite() || proposed_stop <= 0.0 || !self.protective_stop_price.is_finite() {
+            return false;
+        }
+        let tightens = match self.direction {
+            1 => proposed_stop > self.protective_stop_price,
+            -1 => proposed_stop < self.protective_stop_price,
+            _ => false,
+        };
+        if tightens {
+            self.protective_stop_price = proposed_stop;
+        }
+        tightens
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeartbeatDisposition {
+    Healthy,
+    BlockNewEntriesAndAlert,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TradeHeartbeat {
+    pub trade_id: String,
+    pub last_heartbeat_at_ms: Option<i64>,
+    pub maximum_age_ms: i64,
+}
+
+impl TradeHeartbeat {
+    pub fn disposition(&self, now_ms: i64) -> HeartbeatDisposition {
+        match self.last_heartbeat_at_ms {
+            Some(last) if last > 0 && self.maximum_age_ms > 0
+                && now_ms >= last && now_ms.saturating_sub(last) <= self.maximum_age_ms =>
+                HeartbeatDisposition::Healthy,
+            _ => HeartbeatDisposition::BlockNewEntriesAndAlert,
+        }
+    }
+
+    /// A heartbeat failure blocks new exposure only. Risk-reducing exits remain allowed.
+    pub fn exits_remain_allowed(&self) -> bool { true }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scope(instrument: &str) -> InstrumentEngineScope {
+        InstrumentEngineScope {
+            broker_id: "paper-broker".into(),
+            account_id: "paper-account".into(),
+            instrument_id: instrument.into(),
+        }
+    }
+
+    fn config() -> AdaptiveTimingConfig { AdaptiveTimingConfig::default() }
+
+    fn prediction(id: &str, bar: u64, pass: u8, independence: &str) -> TimingPrediction {
+        TimingPrediction {
+            prediction_id: id.into(),
+            pattern_key: "pattern-a".into(),
+            model_version: "mechanics-v1".into(),
+            decision_bar: bar,
+            pass_id: pass,
+            independence_key: independence.into(),
+            direction: 1,
+            baseline_direction: 0,
+            expected_move_bps: 8.0,
+            transaction_cost_bps: 1.0,
+        }
+    }
+
+    fn complete_bar(state: &mut AdaptiveTimingState, sequence: u64, unit: ActivityUnit) {
+        state.observe_activity_bar(&ActivityBar {
+            sequence,
+            closed_at_ms: sequence as i64 * 1_000,
+            unit,
+            activity: 10.0,
+            close_price: 100.0 + sequence as f64,
+        }).unwrap();
+    }
+
+    #[test]
+    fn activity_units_are_volume_for_non_forex_and_ticks_for_forex() {
+        let mut crypto = AdaptiveTimingState::new(scope("BTCUSDT"), ActivityUnit::Volume).unwrap();
+        complete_bar(&mut crypto, 1, ActivityUnit::Volume);
+        assert!(crypto.observe_activity_bar(&ActivityBar {
+            sequence: 2, closed_at_ms: 2_000, unit: ActivityUnit::Ticks,
+            activity: 5.0, close_price: 101.0,
+        }).is_err());
+        let mut forex = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        complete_bar(&mut forex, 1, ActivityUnit::Ticks);
+    }
+
+    #[test]
+    fn prediction_is_recorded_before_later_outcome_and_no_lookahead_is_rejected() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        complete_bar(&mut state, 1, ActivityUnit::Ticks);
+        state.record_prediction(prediction("p1", 1, 0, "independent-1")).unwrap();
+        assert!(state.score_outcome("p1", 1, 4.0, &config()).is_err());
+        assert_eq!(state.pending_predictions.len(), 1);
+        let outcome = state.score_outcome("p1", 2, 4.0, &config()).unwrap();
+        assert_eq!(outcome.net_edge_bps, 3.0);
+        assert!(state.pending_predictions.is_empty());
+    }
+
+    #[test]
+    fn overlapping_predictions_count_as_one_independent_sample() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        for bar in 1..=2 {
+            complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            state.record_prediction(prediction(&format!("p{bar}"), bar, 0, "same-overlap")).unwrap();
+            state.score_outcome(&format!("p{bar}"), bar + 1, 5.0, &config()).unwrap();
+        }
+        assert_eq!(state.patterns["pattern-a"].independent_samples(), 1);
+    }
+
+    #[test]
+    fn validation_requires_thirty_independent_samples_three_passes_and_beats_momentum() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        for bar in 1..=30 {
+            complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            let pass = ((bar - 1) % 3) as u8;
+            state.record_prediction(prediction(&format!("p{bar}"), bar, pass, &format!("sample-{bar}"))).unwrap();
+            state.score_outcome(&format!("p{bar}"), bar + 1, 5.0, &config()).unwrap();
+        }
+        assert!(state.patterns["pattern-a"].validated());
+        assert_eq!(state.lifecycle, LearningLifecycle::Validated);
+    }
+
+    #[test]
+    fn timing_memory_selects_the_lowest_recent_out_of_sample_error() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        for bar in 1..=5 {
+            complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            state.record_prediction(prediction(&format!("p{bar}"), bar, 0, &format!("sample-{bar}"))).unwrap();
+            state.score_outcome(&format!("p{bar}"), bar + 1, 8.0, &config()).unwrap();
+        }
+        assert!(MEMORY_HALF_LIVES_BARS.contains(&state.selected_half_life_bars));
+        assert!(state.memory_candidates.iter().all(|candidate| candidate.observations == 5));
+    }
+
+    #[test]
+    fn instrument_states_are_independent() {
+        let mut eur = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        let mut btc = AdaptiveTimingState::new(scope("BTCUSDT"), ActivityUnit::Volume).unwrap();
+        complete_bar(&mut eur, 1, ActivityUnit::Ticks);
+        complete_bar(&mut btc, 1, ActivityUnit::Volume);
+        eur.record_prediction(prediction("eur-1", 1, 0, "eur-sample")).unwrap();
+        assert!(btc.pending_predictions.is_empty());
+        assert_ne!(eur.scope.instrument_id, btc.scope.instrument_id);
+    }
+
+    #[test]
+    fn exit_is_never_blocked_by_unvalidated_state_or_heartbeat_loss() {
+        let state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        assert!(state.should_exit(0.1, false, &config()));
+        let heartbeat = TradeHeartbeat { trade_id: "trade-1".into(), last_heartbeat_at_ms: None, maximum_age_ms: 5_000 };
+        assert_eq!(heartbeat.disposition(10_000), HeartbeatDisposition::BlockNewEntriesAndAlert);
+        assert!(heartbeat.exits_remain_allowed());
+    }
+
+    #[test]
+    fn open_trade_keeps_opening_model_and_stop_never_widens() {
+        let mut trade = OpenTradeTiming {
+            trade_id: "trade-1".into(),
+            opening_model_version: "mechanics-v7".into(),
+            direction: 1,
+            protective_stop_price: 90.0,
+        };
+        assert!(!trade.tighten_stop(88.0));
+        assert!(trade.tighten_stop(92.0));
+        assert_eq!(trade.protective_stop_price, 92.0);
+        assert_eq!(trade.opening_model_version, "mechanics-v7");
+    }
+}
