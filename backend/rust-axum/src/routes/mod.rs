@@ -374,7 +374,7 @@ mod broker_quote_ingestion_response_tests {
     }
 }
 
-async fn account_is_selected_for_market_data(
+pub(crate) async fn account_is_selected_for_market_data(
     db: &mongodb::Database,
     owner_uid: &str,
     broker_id: &str,
