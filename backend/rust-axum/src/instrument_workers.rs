@@ -713,7 +713,11 @@ async fn load_worker_state(
     if top_revision < 0 || i64::try_from(state.revision).unwrap_or(i64::MAX) != top_revision {
         return Err("worker checkpoint revision is corrupt or mismatched");
     }
-    let stored_fencing_generation = document.get_i64("fencing_generation").unwrap_or(0);
+    let stored_fencing_generation = match document.get_i64("fencing_generation") {
+        Ok(value) => value,
+        Err(_) if state.schema_version == 1 && !document.contains_key("fencing_generation") => 0,
+        Err(_) => return Err("worker checkpoint fencing generation is missing or invalid"),
+    };
     if stored_fencing_generation < 0
         || stored_fencing_generation > current_fencing_generation
         || (state.schema_version >= 2 && stored_fencing_generation == 0)
