@@ -532,7 +532,10 @@ impl AdaptiveTimingState {
         let Some(pattern) = self.patterns.get(&directional_pattern_key) else { return false; };
         let Some(score) = pattern.confidence_score() else { return false; };
         let Some(latest) = self.outcomes.iter().rev()
-            .find(|outcome| outcome.pattern_key == pattern_key && outcome.direction == direction)
+            .find(|outcome| outcome.pattern_key == pattern_key
+                && outcome.direction == direction
+                && outcome.model_version == model_version
+                && outcome.edge_id == edge_id)
             else { return false; };
         if latest.edge_id.trim().is_empty()
             || latest.model_version != model_version
