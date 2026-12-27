@@ -378,3 +378,16 @@ Latest code commit at this handoff update: `52a721092633da18d9436cc1da21797a9133
 - Latest source commit: `539e796d4dcaba16799933754c530a76c2d8bbfc`. The next required work is real integration, not more blanket lint suppression: attach the worker supervisor to AppState and scanner start/stop; create isolated workers from verified owner/broker/account/canonical-instrument scopes; feed only provider-confirmed trades into activity bars; connect Mechanics predictions and delayed outcomes; persist/restore worker snapshots; and deliver durable timing instructions through the single Live queue with exits always available. Also wire existing safety/entitlement/provider contract modules where their runtime contracts require them.
 - No workflow was manually cancelled. No trading, scraper or deployment run was touched. The dominant repository-wide queue workflow remains unknown without a full Actions run export; the only workflow conclusively tied to the inspected failures is **Qoin Rust workspace**.
 - No merge to master or deployment occurred. All changes remain on `work/adaptive-timing` pending exact-head Clippy and tests.
+
+
+### Master promotion attempt — 2026-12-27
+- User explicitly requested promotion to `master` before further fixes.
+- Compared `master` to `work/adaptive-timing`: refs are **diverged**, with the feature branch 45 commits ahead and 48 commits behind. Merge base is `74a6df82cc7200284f1e453642951eb67f5da010`; current master base SHA is `2e8d72a427da88f10bdc01a1b6739d027a9762c0`.
+- Opened PR #42: https://github.com/capiyo/Qoin-full-repo/pull/42 . GitHub reports `mergeable=false`.
+- Attempted a normal non-force merge using GitHub's merge API with expected head `c8c864f5fa7f6fc302b7387c3a9d4afad681865b`; GitHub rejected it with HTTP 405: **Pull Request has merge conflicts**. No force push or direct ref update was attempted.
+- Conflicting/diverged changed paths reported by compare include `.github/workflows/rust-workspace.yml`, `HANDOFF.md`, `SPEC.md`, `adaptive_timing.rs`, `autonomous_backtest_supervisor.rs`, `handlers/mod.rs`, `instrument_workers.rs`, Binance Options, OANDA, scanner catalogue/hierarchy and state-paced backtest.
+- Do not synthesize a merge tree by blindly choosing all feature-branch versions: master has 48 commits not present on the feature branch, so that could erase newer master changes in overlapping files. Safe promotion requires a true three-way conflict resolution against current master. The available GitHub file APIs do not perform local three-way merges, and the local environment previously lacked Cargo/Rust and repository network access.
+- PR #42 remains open and unmerged. No master ref was changed. Latest feature branch head remains `c8c864f5fa7f6fc302b7387c3a9d4afad681865b`.
+
+### Exact blocker / next action
+Resolve PR #42's merge conflicts by merging current `master` into `work/adaptive-timing` (or by rebasing the work onto current master) with a real Git three-way merge, preserving newer master changes in all overlapping files. Then rerun formatting, workspace check, Clippy and tests on the rebased head. Once clean, merge PR #42 normally and rerun the full suite on the exact master merge commit. Do not force-push or overwrite master files wholesale.
