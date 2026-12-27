@@ -893,13 +893,14 @@ fn ensure_worker_timing_state(
             .ok().filter(|value| value.is_finite() && *value > 0.0)
             .ok_or("provider minimum quantity cannot define a valid volume-bar threshold")?,
     };
-    if state.provider_activity_threshold.is_some_and(|existing|
-        !existing.is_finite() || existing <= 0.0 || (existing - activity_threshold).abs() > 1e-12)
-        || !state.provider_activity_accumulator.is_finite()
+    if !state.provider_activity_accumulator.is_finite()
         || state.provider_activity_accumulator < 0.0
+        || state.provider_activity_threshold.is_some_and(|existing| !existing.is_finite() || existing <= 0.0)
     {
-        return Err("restored provider activity threshold or accumulator does not match canonical metadata");
+        return Err("restored provider activity threshold or accumulator is corrupt");
     }
+    let activity_threshold_changed = state.provider_activity_threshold
+        .is_some_and(|existing| (existing - activity_threshold).abs() > 1e-12);
     let scope = InstrumentEngineScope {
         broker_id: key.broker.clone(),
         account_id: key.account.clone(),
@@ -911,8 +912,17 @@ fn ensure_worker_timing_state(
         return Err("restored provider venue or native symbol does not match the validated instrument spec");
     }
     match state.adaptive_timing.as_ref() {
-        Some(existing) if existing.scope != scope || existing.activity_unit != activity_unit =>
-            return Err("restored adaptive timing scope or activity unit does not match provider instrument"),
+        Some(existing) if existing.scope != scope =>
+            return Err("restored adaptive timing scope does not match provider instrument"),
+        Some(existing) if existing.activity_unit != activity_unit => {
+            state.adaptive_timing = Some(
+                AdaptiveTimingState::new(scope.clone(), activity_unit)
+                    .map_err(|_| "adaptive timing scope is invalid")?
+            );
+            state.provider_activity_accumulator = 0.0;
+            tracing::warn!(owner=%key.owner, broker=%key.broker, account=%key.account,
+                instrument=%key.instrument, "provider activity unit changed; timing learner reset to learning");
+        }
         Some(_) => {},
         None => {
             state.adaptive_timing = Some(
@@ -920,6 +930,14 @@ fn ensure_worker_timing_state(
                     .map_err(|_| "adaptive timing scope is invalid")?
             );
         }
+    }
+    if activity_threshold_changed {
+        if let Some(timing) = state.adaptive_timing.as_mut() {
+            timing.reset_for_checkpoint_schema_v2();
+        }
+        state.provider_activity_accumulator = 0.0;
+        tracing::warn!(owner=%key.owner, broker=%key.broker, account=%key.account,
+            instrument=%key.instrument, "provider minimum quantity changed; timing learner reset to learning");
     }
     state.provider_activity_threshold = Some(activity_threshold);
     state.provider_venue_id = Some(spec.venue_id.clone());
