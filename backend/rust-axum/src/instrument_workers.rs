@@ -646,6 +646,20 @@ async fn acquire_worker_lease(
     Ok((lease_owner, generation))
 }
 
+fn migrate_worker_state_schema(mut state: InstrumentWorkerState) -> Result<InstrumentWorkerState, &'static str> {
+    match state.schema_version {
+        1 => {
+            // Version 1 checkpoints predate provider volume accumulators and
+            // causal timing anchors. Serde defaults provide an empty accumulator;
+            // legacy predictions are discarded before scoring, never retimed.
+            state.schema_version = 2;
+        }
+        2 => {}
+        _ => return Err("worker checkpoint schema version is unsupported"),
+    }
+    Ok(state)
+}
+
 async fn load_worker_state(
     database: &Database,
     key: &InstrumentWorkerKey,
@@ -665,19 +679,9 @@ async fn load_worker_state(
     };
     let state_document = document.get_document("state")
         .map_err(|_| "worker checkpoint state is missing")?.clone();
-    let mut state: InstrumentWorkerState = mongodb::bson::from_document(state_document)
+    let state: InstrumentWorkerState = mongodb::bson::from_document(state_document)
         .map_err(|_| "worker checkpoint state is invalid")?;
-    match state.schema_version {
-        1 => {
-            // Version 1 checkpoints predate provider volume accumulators and
-            // causal timing anchors. Serde defaults provide an empty accumulator;
-            // legacy predictions are discarded before scoring, never retimed.
-            state.schema_version = 2;
-        }
-        2 => {}
-        _ => return Err("worker checkpoint schema version is unsupported"),
-    }
-    Ok(Some(state))
+    Ok(Some(migrate_worker_state_schema(state)?))
 }
 
 async fn release_worker_lease(
@@ -1405,6 +1409,23 @@ mod tests {
     fn key(instrument: &str) -> InstrumentWorkerKey {
         InstrumentWorkerKey { owner:"owner".into(), broker:"broker".into(),
             account:"account".into(), instrument:instrument.into() }
+    }
+
+    #[test]
+    fn legacy_worker_checkpoint_schema_migrates_with_empty_activity_accumulator() {
+        let mut legacy = InstrumentWorkerState::default();
+        legacy.schema_version = 1;
+        let mut document = mongodb::bson::to_document(&legacy).unwrap();
+        document.remove("provider_activity_threshold");
+        document.remove("provider_activity_accumulator");
+        let decoded: InstrumentWorkerState = mongodb::bson::from_document(document).unwrap();
+        let migrated = migrate_worker_state_schema(decoded).unwrap();
+        assert_eq!(migrated.schema_version, 2);
+        assert_eq!(migrated.provider_activity_threshold, None);
+        assert_eq!(migrated.provider_activity_accumulator, 0.0);
+        assert!(migrate_worker_state_schema(InstrumentWorkerState {
+            schema_version: 99, ..InstrumentWorkerState::default()
+        }).is_err());
     }
 
     #[test]
