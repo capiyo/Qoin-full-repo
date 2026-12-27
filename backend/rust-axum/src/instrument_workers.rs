@@ -661,8 +661,13 @@ fn migrate_worker_state_schema(mut state: InstrumentWorkerState) -> Result<Instr
     match state.schema_version {
         1 => {
             // Version 1 checkpoints predate provider volume accumulators and
-            // causal timing anchors. Serde defaults provide an empty accumulator;
-            // legacy predictions are discarded before scoring, never retimed.
+            // causal timing anchors. Reset unanchored timing evidence rather
+            // than allowing legacy aggregates to authorize an entry.
+            if let Some(timing) = state.adaptive_timing.as_mut() {
+                timing.reset_for_checkpoint_schema_v2();
+            }
+            state.provider_activity_threshold = None;
+            state.provider_activity_accumulator = 0.0;
             state.schema_version = 2;
         }
         2 => {}
@@ -1426,6 +1431,16 @@ mod tests {
     fn legacy_worker_checkpoint_schema_migrates_with_empty_activity_accumulator() {
         let mut legacy = InstrumentWorkerState::default();
         legacy.schema_version = 1;
+        let worker = key("EURUSD");
+        let mut timing = AdaptiveTimingState::new(InstrumentEngineScope {
+            broker_id: worker.broker.clone(), account_id: worker.account.clone(),
+            instrument_id: worker.instrument.clone(),
+        }, ActivityUnit::Ticks).unwrap();
+        timing.last_bar_sequence = 5;
+        timing.last_bar_closed_at_ms = 5_000;
+        timing.lifecycle = LearningLifecycle::Validated;
+        timing.patterns.insert("legacy-pattern".into(), Default::default());
+        legacy.adaptive_timing = Some(timing);
         let mut document = mongodb::bson::to_document(&legacy).unwrap();
         document.remove("provider_activity_threshold");
         document.remove("provider_activity_accumulator");
@@ -1434,6 +1449,11 @@ mod tests {
         assert_eq!(migrated.schema_version, 2);
         assert_eq!(migrated.provider_activity_threshold, None);
         assert_eq!(migrated.provider_activity_accumulator, 0.0);
+        let migrated_timing = migrated.adaptive_timing.unwrap();
+        assert_eq!(migrated_timing.lifecycle, LearningLifecycle::Learning);
+        assert_eq!(migrated_timing.last_bar_sequence, 0);
+        assert!(migrated_timing.patterns.is_empty());
+        assert!(migrated_timing.pending_predictions.is_empty());
         assert!(migrate_worker_state_schema(InstrumentWorkerState {
             schema_version: 99, ..InstrumentWorkerState::default()
         }).is_err());
