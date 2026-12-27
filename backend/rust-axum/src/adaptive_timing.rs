@@ -92,6 +92,26 @@ impl ActivityBarBuilder {
         })
     }
 
+    pub fn validate_checkpoint(&self) -> Result<(), &'static str> {
+        if !self.threshold.is_finite() || self.threshold <= 0.0
+            || (self.unit == ActivityUnit::Ticks && self.threshold.fract() != 0.0)
+            || !self.accumulated_activity.is_finite()
+            || self.accumulated_activity < 0.0
+            || self.accumulated_activity >= self.threshold
+            || self.next_sequence == 0
+            || self.recent_event_ids.len() > MAX_RECENT_ACTIVITY_EVENT_IDS
+            || self.recent_event_ids.iter().any(|id| id.trim().is_empty() || id.len() > 192)
+            || self.recent_event_ids.iter().collect::<BTreeSet<_>>().len() != self.recent_event_ids.len()
+            || (self.accumulated_activity > 0.0
+                && (self.last_price.is_none_or(|price| !price.is_finite() || price <= 0.0)
+                    || self.last_event_at_ms.is_none_or(|ts| ts <= 0)
+                    || self.last_event_id.as_deref().is_none_or(str::is_empty)))
+        {
+            return Err("activity bar builder checkpoint is invalid");
+        }
+        Ok(())
+    }
+
     /// Returns a bar only when a provider trade closes the configured activity
     /// threshold. Duplicate IDs are ignored; out-of-order trades are rejected.
     pub fn push_trade(&mut self, trade: &ActivityTrade) -> Result<Option<ActivityBar>, &'static str> {
@@ -608,6 +628,17 @@ mod tests {
             event_id: "persisted-tick-3".into(), observed_at_ms: 1_002, price: 1.082, size: None,
         }).unwrap().unwrap();
         assert_eq!(bar.sequence, 1);
+    }
+
+    #[test]
+    fn activity_builder_rejects_corrupt_checkpoint_state() {
+        let mut builder = ActivityBarBuilder::new(ActivityUnit::Ticks, 10.0).unwrap();
+        assert!(builder.validate_checkpoint().is_ok());
+        builder.accumulated_activity = 10.0;
+        assert!(builder.validate_checkpoint().is_err());
+        builder.accumulated_activity = 1.0;
+        builder.next_sequence = 0;
+        assert!(builder.validate_checkpoint().is_err());
     }
 
     #[test]
