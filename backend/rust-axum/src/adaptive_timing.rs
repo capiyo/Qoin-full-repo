@@ -70,6 +70,7 @@ pub enum LearningLifecycle {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TimingPredictionDraft {
+    pub schema_version: u32,
     pub prediction_id: String,
     pub edge_id: String,
     pub pattern_key: String,
