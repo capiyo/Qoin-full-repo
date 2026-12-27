@@ -535,6 +535,22 @@ mod tests {
     }
 
     #[test]
+    fn cusum_fades_an_edge_after_cumulative_adverse_net_outcomes() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        let mut cfg = config();
+        cfg.cusum_threshold_bps = 5.0;
+        complete_bar(&mut state, 1, ActivityUnit::Ticks);
+        state.record_prediction(prediction("loss-1", 1, 0, "loss-sample-1")).unwrap();
+        complete_bar(&mut state, 2, ActivityUnit::Ticks);
+        state.score_outcome("loss-1", 2, -2.0, &cfg).unwrap();
+        state.record_prediction(prediction("loss-2", 2, 1, "loss-sample-2")).unwrap();
+        complete_bar(&mut state, 3, ActivityUnit::Ticks);
+        state.score_outcome("loss-2", 3, -3.0, &cfg).unwrap();
+        assert_eq!(state.lifecycle, LearningLifecycle::Faded);
+        assert!(state.should_exit(0.95, false, &cfg));
+    }
+
+    #[test]
     fn timing_memory_selects_the_lowest_recent_out_of_sample_error() {
         let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
         for bar in 1..=5 {
