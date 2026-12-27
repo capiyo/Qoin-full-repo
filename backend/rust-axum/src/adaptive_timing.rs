@@ -456,12 +456,13 @@ impl AdaptiveTimingState {
     pub fn entry_eligible_for_pattern(
         &self,
         pattern_key: &str,
+        direction: i8,
         now_ms: i64,
         max_age_ms: i64,
         broker_price_stop_confirmed: bool,
         config: &AdaptiveTimingConfig,
     ) -> bool {
-        if now_ms <= 0 || max_age_ms <= 0
+        if !matches!(direction, -1 | 1) || now_ms <= 0 || max_age_ms <= 0
             || self.last_bar_closed_at_ms <= 0
             || self.last_bar_closed_at_ms > now_ms
             || now_ms.saturating_sub(self.last_bar_closed_at_ms) > max_age_ms
@@ -473,6 +474,7 @@ impl AdaptiveTimingState {
         let Some(latest) = self.outcomes.iter().rev()
             .find(|outcome| outcome.pattern_key == pattern_key) else { return false; };
         if latest.edge_id.trim().is_empty()
+            || latest.direction != direction
             || latest.label_due_at_ms <= 0 || latest.label_due_at_ms > now_ms
             || !latest.expected_move_bps.is_finite() || latest.expected_move_bps <= 0.0
             || !latest.transaction_cost_bps.is_finite() || latest.transaction_cost_bps < 0.0
@@ -812,9 +814,10 @@ mod tests {
         }
         complete_bar(&mut state, 31, ActivityUnit::Ticks);
         state.score_outcome("entry-p30", 31, 5.0, &config()).unwrap();
-        assert!(state.entry_eligible_for_pattern("pattern-a", 31_000, 1_000, true, &config()));
-        assert!(!state.entry_eligible_for_pattern("pattern-a", 33_000, 1_000, true, &config()));
-        assert!(!state.entry_eligible_for_pattern("pattern-a", 31_000, 1_000, false, &config()));
+        assert!(state.entry_eligible_for_pattern("pattern-a", 1, 31_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", -1, 31_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", 1, 33_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", 1, 31_000, 1_000, false, &config()));
     }
 
     #[test]
