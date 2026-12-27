@@ -158,3 +158,40 @@ Task branch: `work/adaptive-timing`. Do not push to or merge into `master`.
 2. Fix every baseline compile/test failure on `work/adaptive-timing`, safety-related failures first, without reducing assertions or removing tests; commit and push each repair.
 3. After baseline is green, implement step 2 by extending the existing provider event aggregation path to emit completed typed activity bars and feed the exact owner/broker/account/instrument worker. Then proceed sequentially through steps 3–12.
 4. Keep this checklist current after every commit. Do not mark an item DONE without exact verification evidence. No real orders, merge or deploy.
+
+
+## Adaptive timing resume — continued work (2026-12-27)
+
+### Specification
+- Added root `SPEC.md` on `work/adaptive-timing` at commit `36cb2a618c3e284d22917627bc43c64f837e3be3`. It records the DESIGN and WORK requirements: worker isolation, activity-based timing, causal learning, lifecycle validation, persistence/recovery, safe entry/exit, shared Live queue, tests and held-out comparison.
+- The missing original prompt text was not present as a file in the repository; the SPEC was reconstructed from the complete task requirements recorded in this handoff and the supplied 12-step work list. Treat it as the branch's authoritative task spec, and preserve any later explicit user corrections.
+
+### New worker integration change
+- Commit `34aa0eaa581e9b53d938f2f75a6197d6e0c60e86` adds a typed optional `AdaptiveTimingState` to `InstrumentWorkerState`.
+- Added `start_worker_with_activity_unit`; the caller must supply the activity unit from canonical provider/instrument metadata. The implementation deliberately does not guess Forex from a symbol string.
+- Added `feed_activity_bar` for already completed provider-derived bars. The exact worker actor validates its configured unit and sequence before advancing its timing watermark. A mismatched unit does not advance state.
+- Added unit tests for per-worker activity-bar isolation and unit mismatch. These tests are written but **UNTESTED** pending CI.
+- This is only the typed worker boundary. It does **not** yet connect the real provider aggregation path, Mechanics prediction lifecycle, MongoDB checkpointing, Scanner supervisor, or Live queue. Do not mark steps 2–10 complete.
+
+### Verification and queue status
+- Original run `52160835461` remains queued on commit `cbf81b31b2587f94c6e6a7a497c42b8cb9d65416`; its single `test` job is queued and no logs/runner assignment are available.
+- New run `52161268413` was created for worker integration commit `34aa0eaa581e9b53d938f2f75a6197d6e0c60e86`; it was also queued at last poll.
+- Local attempts: `cargo --version`, `cargo build --workspace`, and `cargo test --workspace` all fail immediately because `cargo` is not installed in the execution environment. The current container is not a repository checkout (no `.git` or workspace `Cargo.toml`), so local compilation/testing cannot be performed here.
+- At the last poll, the original workflow had been queued for approximately four minutes, below the user's 15-minute escalation threshold. No evidence yet identifies runner labels, Actions limits, or workflow configuration as the cause. Recheck and investigate those if it remains queued past 15 minutes.
+
+### Current checklist status
+1. [ ] Baseline build/tests — **UNTESTED**; local Cargo unavailable; run `52160835461` queued.
+2. [ ] Provider-derived activity bars — **NOT CONNECTED**; only typed worker ingress boundary added.
+3. [~] Worker-owned timing state — **PARTIAL / UNTESTED**; typed state and exact-key activity-bar ingress added; no production caller yet.
+4. [ ] Causal prediction lifecycle — unit foundation only; not connected to worker Mechanics.
+5. [ ] Adaptive memory/CUSUM — unit foundation only; not connected to provider/worker runtime.
+6. [ ] Learning lifecycle validation — unit foundation only; runtime economics and evidence provenance not connected.
+7. [ ] MongoDB worker persistence/recovery — not connected.
+8. [ ] Entry integration — not connected.
+9. [ ] Position lifecycle/heartbeat — not connected to Live.
+10. [ ] Single Live queue/recovery — not connected to timing instructions.
+11. [ ] Regression/E2E — partial unit coverage; newly added tests untested; no end-to-end path.
+12. [ ] Held-out comparison — not run.
+
+### Exact next action
+Poll both runs `52160835461` and `52161268413`; obtain runner/job logs as soon as assigned. If the original run is still queued beyond 15 minutes, inspect workflow job labels/configuration and available Actions runner/usage evidence, and document the exact cause if accessible. Meanwhile continue step 2 by tracing the provider trade-event aggregation and canonical instrument-definition path; emit completed volume/tick activity bars only from provider-confirmed trade events, then route them through the full owner/broker/account/instrument worker key. Do not treat quote/book updates as Forex ticks or traded volume. Keep all new code untested until CI provides exact-head evidence.
