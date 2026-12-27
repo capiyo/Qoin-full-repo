@@ -416,6 +416,7 @@ impl AdaptiveTimingState {
         let net_edge_bps = prediction.direction as f64 * realized_move_bps - prediction.transaction_cost_bps;
         let baseline_net_bps = prediction.baseline_direction as f64 * realized_move_bps
             - prediction.transaction_cost_bps;
+        let net_edge_advantage_bps = net_edge_bps - baseline_net_bps;
         let outcome = TimingOutcome {
             prediction_id: prediction.prediction_id,
             edge_id: prediction.edge_id.clone(),
@@ -467,9 +468,9 @@ impl AdaptiveTimingState {
             let evidence = self.patterns.entry(directional_pattern_key).or_default();
             if !evidence.independent_sample_keys.contains(&prediction.independence_key) {
                 self.negative_cusum_bps = (self.negative_cusum_bps
-                    + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
+                    + (-net_edge_advantage_bps - config.cusum_drift_bps)).max(0.0);
                 evidence.negative_cusum_bps = (evidence.negative_cusum_bps
-                    + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
+                    + (-net_edge_advantage_bps - config.cusum_drift_bps)).max(0.0);
                 if evidence.negative_cusum_bps >= config.cusum_threshold_bps {
                     evidence.faded = true;
                 }
