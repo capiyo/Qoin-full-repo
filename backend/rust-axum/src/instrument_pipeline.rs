@@ -190,34 +190,34 @@ impl ArchiveOpportunity {
 pub async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     let outbox = db.collection::<Document>(ENGINE_EVENT_COLLECTION);
     outbox.create_index(mongodb::IndexModel::builder().keys(doc!{"event_id":1})
-        .options(IndexOptions::builder().unique(true).name("uq_instrument_engine_event").build()).build(), None).await?;
+        .options(IndexOptions::builder().unique(true).name(String::from("uq_instrument_engine_event")).build()).build(), None).await?;
     outbox.create_index(mongodb::IndexModel::builder().keys(doc!{"delivery_state":1,"next_attempt_at_ms":1,"lease_expires_at_ms":1})
-        .options(IndexOptions::builder().name("instrument_engine_outbox_claim").build()).build(), None).await?;
+        .options(IndexOptions::builder().name(String::from("instrument_engine_outbox_claim")).build()).build(), None).await?;
     outbox.create_index(mongodb::IndexModel::builder().keys(doc!{"instrument_id":1,"occurred_at_ms":1})
-        .options(IndexOptions::builder().name("instrument_engine_event_order").build()).build(), None).await?;
+        .options(IndexOptions::builder().name(String::from("instrument_engine_event_order")).build()).build(), None).await?;
     let archive = db.collection::<Document>(ARCHIVE_COLLECTION);
     archive.create_index(mongodb::IndexModel::builder().keys(doc!{"opportunity_id":1})
-        .options(IndexOptions::builder().unique(true).name("uq_archive_opportunity").build()).build(), None).await?;
+        .options(IndexOptions::builder().unique(true).name(String::from("uq_archive_opportunity")).build()).build(), None).await?;
     archive.create_index(mongodb::IndexModel::builder().keys(doc!{"instrument_id":1,"created_at_ms":-1})
-        .options(IndexOptions::builder().name("archive_instrument_history").build()).build(), None).await?;
+        .options(IndexOptions::builder().name(String::from("archive_instrument_history")).build()).build(), None).await?;
     db.collection::<Document>(ARCHIVE_EVENT_COLLECTION)
         .create_index(mongodb::IndexModel::builder().keys(doc!{"event_id":1})
-            .options(IndexOptions::builder().unique(true).name("uq_archive_event").build()).build(),None).await?;
+            .options(IndexOptions::builder().unique(true).name(String::from("uq_archive_event")).build()).build(),None).await?;
     db.collection::<Document>(ARCHIVE_EVENT_COLLECTION)
         .create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"created_at_ms":-1})
-            .options(IndexOptions::builder().name("archive_owner_event_feed").build()).build(),None).await?;
+            .options(IndexOptions::builder().name(String::from("archive_owner_event_feed")).build()).build(),None).await?;
     db.collection::<Document>(LIVE_INSTRUCTION_COLLECTION)
         .create_index(mongodb::IndexModel::builder().keys(doc!{"instruction_id":1})
-            .options(IndexOptions::builder().unique(true).name("uq_live_position_instruction").build()).build(),None).await?;
+            .options(IndexOptions::builder().unique(true).name(String::from("uq_live_position_instruction")).build()).build(),None).await?;
     db.collection::<Document>(LIVE_INSTRUCTION_COLLECTION)
         .create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"account_id":1,"position_id":1,"status":1})
-            .options(IndexOptions::builder().name("live_position_instruction_queue").build()).build(),None).await?;
+            .options(IndexOptions::builder().name(String::from("live_position_instruction_queue")).build()).build(),None).await?;
     db.collection::<Document>(TIMING_OUTCOME_COLLECTION)
         .create_index(mongodb::IndexModel::builder().keys(doc!{"outcome_id":1})
-            .options(IndexOptions::builder().unique(true).name("uq_instrument_timing_outcome").build()).build(),None).await?;
+            .options(IndexOptions::builder().unique(true).name(String::from("uq_instrument_timing_outcome")).build()).build(),None).await?;
     db.collection::<Document>(TIMING_OUTCOME_COLLECTION)
         .create_index(mongodb::IndexModel::builder().keys(doc!{"instrument_id":1,"available_at_ms":1})
-            .options(IndexOptions::builder().name("instrument_timing_outcome_history").build()).build(),None).await?;
+            .options(IndexOptions::builder().name(String::from("instrument_timing_outcome_history")).build()).build(),None).await?;
     Ok(())
 }
 
