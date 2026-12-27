@@ -107,6 +107,7 @@ pub struct MemoryCandidate {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct PatternEvidence {
     pub independent_sample_keys: BTreeSet<String>,
+    pub recent_sample_keys: VecDeque<String>,
     pub validation_passes: BTreeSet<u8>,
     pub net_expectancy_sum_bps: f64,
     pub momentum_expectancy_sum_bps: f64,
@@ -260,7 +261,7 @@ impl AdaptiveTimingState {
         config: &AdaptiveTimingConfig,
     ) -> Result<TimingOutcome, &'static str> {
         config.validate()?;
-        if outcome_bar <= self.last_bar_sequence || !realized_move_bps.is_finite()
+        if outcome_bar > self.last_bar_sequence || !realized_move_bps.is_finite()
             || self.outcomes.iter().any(|item| item.prediction_id == prediction_id)
         {
             return Err("outcome must be a unique, finite observation after the current decision bar");
@@ -268,9 +269,9 @@ impl AdaptiveTimingState {
         let index = self.pending_predictions.iter()
             .position(|item| item.prediction_id == prediction_id)
             .ok_or("prediction is missing or has already been scored")?;
-        let prediction = self.pending_predictions.remove(index);
+        let prediction = self.pending_predictions.get(index).cloned()
+            .ok_or("prediction disappeared before scoring")?;
         if outcome_bar <= prediction.decision_bar {
-            self.pending_predictions.push(prediction);
             return Err("lookahead rejected: outcome bar must follow prediction bar");
         }
         let signed_prediction = prediction.direction as f64 * prediction.expected_move_bps;
@@ -291,6 +292,12 @@ impl AdaptiveTimingState {
             momentum_baseline_net_bps: baseline_net_bps,
             squared_prediction_error: error * error,
         };
+        if !net_edge_bps.is_finite() || !baseline_net_bps.is_finite()
+            || !outcome.squared_prediction_error.is_finite()
+        {
+            return Err("outcome scoring overflowed; prediction remains pending");
+        }
+        self.pending_predictions.remove(index);
 
         // Three candidate forgetting horizons learn only from out-of-sample errors.
         let elapsed_bars = outcome_bar.saturating_sub(outcome.decision_bar).max(1);
@@ -313,7 +320,14 @@ impl AdaptiveTimingState {
         self.negative_cusum_bps = (self.negative_cusum_bps
             + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
         let evidence = self.patterns.entry(prediction.pattern_key).or_default();
-        if evidence.independent_sample_keys.insert(prediction.independence_key) {
+        if !evidence.independent_sample_keys.contains(&prediction.independence_key) {
+            evidence.independent_sample_keys.insert(prediction.independence_key.clone());
+            evidence.recent_sample_keys.push_back(prediction.independence_key);
+            if evidence.recent_sample_keys.len() > MAX_RETAINED_OUTCOMES {
+                if let Some(expired) = evidence.recent_sample_keys.pop_front() {
+                    evidence.independent_sample_keys.remove(&expired);
+                }
+            }
             evidence.validation_passes.insert(outcome.pass_id);
             evidence.net_expectancy_sum_bps += outcome.net_edge_bps;
             evidence.momentum_expectancy_sum_bps += outcome.momentum_baseline_net_bps;
@@ -473,6 +487,7 @@ mod tests {
         state.record_prediction(prediction("p1", 1, 0, "independent-1")).unwrap();
         assert!(state.score_outcome("p1", 1, 4.0, &config()).is_err());
         assert_eq!(state.pending_predictions.len(), 1);
+        complete_bar(&mut state, 2, ActivityUnit::Ticks);
         let outcome = state.score_outcome("p1", 2, 4.0, &config()).unwrap();
         assert_eq!(outcome.net_edge_bps, 3.0);
         assert!(state.pending_predictions.is_empty());
@@ -483,9 +498,11 @@ mod tests {
         let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
         for bar in 1..=2 {
             complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            if bar > 1 { state.score_outcome("p1", bar, 5.0, &config()).unwrap(); }
             state.record_prediction(prediction(&format!("p{bar}"), bar, 0, "same-overlap")).unwrap();
-            state.score_outcome(&format!("p{bar}"), bar + 1, 5.0, &config()).unwrap();
         }
+        complete_bar(&mut state, 3, ActivityUnit::Ticks);
+        state.score_outcome("p2", 3, 5.0, &config()).unwrap();
         assert_eq!(state.patterns["pattern-a"].independent_samples(), 1);
     }
 
@@ -494,10 +511,12 @@ mod tests {
         let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
         for bar in 1..=30 {
             complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            if bar > 1 { state.score_outcome(&format!("p{}", bar - 1), bar, 5.0, &config()).unwrap(); }
             let pass = ((bar - 1) % 3) as u8;
             state.record_prediction(prediction(&format!("p{bar}"), bar, pass, &format!("sample-{bar}"))).unwrap();
-            state.score_outcome(&format!("p{bar}"), bar + 1, 5.0, &config()).unwrap();
         }
+        complete_bar(&mut state, 31, ActivityUnit::Ticks);
+        state.score_outcome("p30", 31, 5.0, &config()).unwrap();
         assert!(state.patterns["pattern-a"].validated());
         assert_eq!(state.lifecycle, LearningLifecycle::Validated);
     }
@@ -507,9 +526,11 @@ mod tests {
         let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
         for bar in 1..=5 {
             complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            if bar > 1 { state.score_outcome(&format!("p{}", bar - 1), bar, 8.0, &config()).unwrap(); }
             state.record_prediction(prediction(&format!("p{bar}"), bar, 0, &format!("sample-{bar}"))).unwrap();
-            state.score_outcome(&format!("p{bar}"), bar + 1, 8.0, &config()).unwrap();
         }
+        complete_bar(&mut state, 6, ActivityUnit::Ticks);
+        state.score_outcome("p5", 6, 8.0, &config()).unwrap();
         assert!(MEMORY_HALF_LIVES_BARS.contains(&state.selected_half_life_bars));
         assert!(state.memory_candidates.iter().all(|candidate| candidate.observations == 5));
     }
