@@ -458,6 +458,16 @@ impl InstrumentWorkerSupervisor {
                         None,
                     ).await;
                 }
+                Err(error) if !error.contains("channel") && !error.contains("reply")
+                    && !error.contains("not initialized") => {
+                    let _ = collection.update_one(
+                        doc! { "_id": &outbox_id, "status": "pending" },
+                        doc! { "$set": { "status": "rejected",
+                            "last_error_code": "worker_rejected_invalid_prediction",
+                            "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
+                        None,
+                    ).await;
+                }
                 Err(_) => break,
             }
         }
