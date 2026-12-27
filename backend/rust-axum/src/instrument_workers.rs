@@ -288,6 +288,61 @@ async fn persist_worker_state(
     Ok(())
 }
 
+
+/// Copy the canonical engine's learned directional weights into this exact
+/// worker checkpoint. The engine remains authoritative; missing or malformed
+/// evidence never becomes a zero-filled model.
+async fn refresh_worker_model_weights(
+    runtime: &crate::AppState,
+    spec: &crate::broker_contract::InstrumentSpec,
+    state: &mut InstrumentWorkerState,
+) {
+    let collection = runtime.database.collection::<Document>("adaptive_mechanics_runtime_states");
+    let stored = match collection.find_one(
+        doc! {"instrument_id": &spec.instrument_id, "venue_id": &spec.venue_id},
+        None,
+    ).await {
+        Ok(Some(document)) => document,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(instrument=%spec.instrument_id, error=%error,
+                "worker could not read the canonical adaptive learner; retaining its last checkpoint");
+            return;
+        }
+    };
+    let learner_document = match stored.get_document("learner") {
+        Ok(document) => document.clone(),
+        Err(_) => return,
+    };
+    let learner = match mongodb::bson::from_document::<crate::adaptive_mechanics::AdaptiveRelationshipState>(
+        learner_document,
+    ) {
+        Ok(learner) => learner,
+        Err(error) => {
+            tracing::warn!(instrument=%spec.instrument_id, error=%error,
+                "worker rejected malformed adaptive learner checkpoint");
+            return;
+        }
+    };
+    if learner.variable_keys.len() != learner.directional_weights.len()
+        || learner.directional_weights.iter().any(|weight| !weight.is_finite()) {
+        tracing::warn!(instrument=%spec.instrument_id,
+            "worker rejected adaptive weights with mismatched dimensions or non-finite values");
+        return;
+    }
+    state.learned_weights = learner.variable_keys.iter()
+        .cloned()
+        .zip(learner.directional_weights.iter().copied())
+        .collect();
+    state.engine = serde_json::json!({
+        "status":"accepted",
+        "model_version":crate::state_paced::DEFAULT_MODEL_VERSION,
+        "schema_fingerprint":learner.schema_fingerprint,
+        "observations":learner.observations,
+        "directional_outcomes_matured":learner.directional_outcomes_matured
+    });
+}
+
 async fn acquire_cpu(cpu: Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
     cpu.acquire_owned().await.ok()
 }
@@ -327,6 +382,14 @@ async fn run_worker(
                             let accepted = crate::routes::ingest_broker_account_quote_into_engine(
                                 runtime, &key.broker, &spec, &quote,
                             ).await;
+                            let lease_still_owned = crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
+                                &runtime.database, &key.owner, &key.broker, &key.account,
+                                &key.instrument, &lease_owner,
+                            ).await.unwrap_or(false);
+                            let accepted = accepted && lease_still_owned;
+                            if accepted {
+                                refresh_worker_model_weights(runtime, &spec, &mut state).await;
+                            }
                             let _ = crate::scanner_hierarchy::record_account_instrument_scan_result(
                                 &runtime.database, &key.owner, &key.broker, &key.account,
                                 &key.instrument, &lease_owner, accepted,
