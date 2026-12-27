@@ -117,6 +117,10 @@ pub struct TimingOutcome {
     pub model_version: String,
     pub decision_bar: u64,
     pub outcome_bar: u64,
+    #[serde(default)]
+    pub decision_ts_ms: i64,
+    #[serde(default)]
+    pub label_due_at_ms: i64,
     pub pass_id: u8,
     pub independence_key: String,
     pub realized_move_bps: f64,
@@ -281,8 +285,16 @@ impl AdaptiveTimingState {
             || !matches!(prediction.baseline_direction, -1 | 0 | 1)
             || !prediction.expected_move_bps.is_finite() || prediction.expected_move_bps <= 0.0
             || !prediction.transaction_cost_bps.is_finite() || prediction.transaction_cost_bps < 0.0
-            || self.pending_predictions.iter().any(|item| item.prediction_id == prediction.prediction_id)
-            || self.outcomes.iter().any(|item| item.prediction_id == prediction.prediction_id)
+            || self.pending_predictions.iter().any(|item| {
+                item.prediction_id == prediction.prediction_id
+                    || (item.pattern_key == prediction.pattern_key
+                        && item.label_due_at_ms > prediction.decision_ts_ms)
+            })
+            || self.outcomes.iter().any(|item| {
+                item.prediction_id == prediction.prediction_id
+                    || (item.pattern_key == prediction.pattern_key
+                        && item.label_due_at_ms > prediction.decision_ts_ms)
+            })
             || self.pending_predictions.len() >= MAX_PENDING_PREDICTIONS
             || (!self.patterns.contains_key(&prediction.pattern_key) && self.patterns.len() >= MAX_PATTERNS)
         {
@@ -335,6 +347,8 @@ impl AdaptiveTimingState {
             model_version: prediction.model_version,
             decision_bar: prediction.decision_bar,
             outcome_bar,
+            decision_ts_ms: prediction.decision_ts_ms,
+            label_due_at_ms: prediction.label_due_at_ms,
             pass_id: prediction.pass_id,
             independence_key: prediction.independence_key.clone(),
             realized_move_bps,
@@ -644,6 +658,20 @@ mod tests {
         assert_eq!(outcomes[0].realized_move_bps, 10.0);
         assert_eq!(outcomes[0].net_edge_bps, 9.0);
         assert!(state.pending_predictions.is_empty());
+    }
+
+    #[test]
+    fn overlapping_label_horizons_are_rejected_for_the_same_mechanics_pattern() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        complete_bar(&mut state, 1, ActivityUnit::Ticks);
+        let mut first = prediction("long-horizon-1", 1, 0, "independent-1");
+        first.label_due_at_ms = 5_000;
+        state.record_prediction(first).unwrap();
+
+        complete_bar(&mut state, 2, ActivityUnit::Ticks);
+        let second = prediction("overlapping-2", 2, 0, "independent-2");
+        assert!(state.record_prediction(second).is_err());
+        assert_eq!(state.pending_predictions.len(), 1);
     }
 
     #[test]
