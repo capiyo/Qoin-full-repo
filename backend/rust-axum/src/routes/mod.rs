@@ -716,9 +716,9 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                     };
                     if state.instrument_workers.start_worker(worker_key.clone(), None).await.is_ok() {
                         let worker_payload = serde_json::json!({
-                            "instrument_spec": spec,
-                            "quote": quote,
-                            "scanner_worker_id": worker_id
+                            "instrument_spec": &spec,
+                            "quote": &quote,
+                            "scanner_worker_id": &worker_id
                         });
                         engine_accepted = state.instrument_workers.feed_market_data(
                             &worker_key, worker_payload, quote.observed_at_ms,
