@@ -187,13 +187,22 @@ impl InstrumentWorkerSupervisor {
             } else {
                 state.adaptive_timing = Some(AdaptiveTimingState::new(expected_scope, unit)?);
             }
+            if state.activity_bar_builder.as_ref().is_some_and(|builder| builder.unit != unit) {
+                return Err("restored activity builder unit does not match worker configuration");
+            }
             if let Some(threshold) = activity_threshold {
                 if let Some(builder) = state.activity_bar_builder.as_ref() {
-                    if builder.unit != unit || (builder.threshold - threshold).abs() > f64::EPSILON {
-                        return Err("restored activity builder unit or threshold does not match worker configuration");
+                    if (builder.threshold - threshold).abs() > f64::EPSILON {
+                        return Err("restored activity builder threshold does not match worker configuration");
                     }
                 } else {
-                    state.activity_bar_builder = Some(ActivityBarBuilder::new(unit, threshold)?);
+                    let mut builder = ActivityBarBuilder::new(unit, threshold)?;
+                    // A legacy checkpoint may contain timing but no partial-bar state.
+                    // Resume the next monotonic sequence; never replay old bars.
+                    builder.next_sequence = state.adaptive_timing.as_ref()
+                        .map(|timing| timing.last_bar_sequence.saturating_add(1).max(1))
+                        .unwrap_or(1);
+                    state.activity_bar_builder = Some(builder);
                 }
             }
         }
