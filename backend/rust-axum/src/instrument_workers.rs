@@ -575,23 +575,35 @@ async fn persist_worker_state(
 /// evidence never becomes a zero-filled model.
 async fn refresh_worker_model_weights(
     runtime: &crate::AppState,
+    key: &InstrumentWorkerKey,
     spec: &crate::broker_contract::InstrumentSpec,
     state: &mut InstrumentWorkerState,
 ) {
-    let collection = runtime.database.collection::<Document>("adaptive_mechanics_runtime_states");
+    // Read only the canonical adaptive Mechanics session for this exact
+    // owner/provider/account/instrument. Never fall back to a shared instrument
+    // learner or to a different account's legacy checkpoint.
+    let collection = runtime.database.collection::<Document>("adaptive_mechanics_sessions");
     let stored = match collection.find_one(
-        doc! {"instrument_id": &spec.instrument_id, "venue_id": &spec.venue_id},
-        None,
+        doc! {
+            "owner_uid": &key.owner,
+            "broker_id": &key.broker,
+            "account_id": &key.account,
+            "instrument_id": &spec.instrument_id,
+            "venue_id": &spec.venue_id,
+        },
+        Some(mongodb::options::FindOneOptions::builder()
+            .sort(doc! {"updated_at_ms": -1_i32}).build()),
     ).await {
         Ok(Some(document)) => document,
         Ok(None) => return,
         Err(error) => {
-            tracing::warn!(instrument=%spec.instrument_id, error=%error,
-                "worker could not read the canonical adaptive learner; retaining its last checkpoint");
+            tracing::warn!(owner=%key.owner, broker=%key.broker, account=%key.account,
+                instrument=%spec.instrument_id, error=%error,
+                "worker could not read its account-scoped canonical adaptive learner; retaining last checkpoint");
             return;
         }
     };
-    let learner_document = match stored.get_document("learner") {
+    let learner_document = match stored.get_document("relationship_state") {
         Ok(document) => document.clone(),
         Err(_) => return,
     };
@@ -812,7 +824,7 @@ async fn run_worker(
                             ).await.unwrap_or(false);
                             let accepted = accepted && lease_still_owned;
                             if accepted {
-                                refresh_worker_model_weights(runtime, &spec, &mut state).await;
+                                refresh_worker_model_weights(runtime, &key, &spec, &mut state).await;
                             }
                             accepted
                         } else { false }
