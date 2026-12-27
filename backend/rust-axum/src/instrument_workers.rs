@@ -7,7 +7,8 @@ use std::{collections::{HashMap, VecDeque}, sync::Arc, time::Duration};
 use futures::TryStreamExt;
 use crate::adaptive_timing::{
     ActivityBar, ActivityUnit, AdaptiveTimingConfig, AdaptiveTimingState, HeartbeatDisposition,
-    InstrumentEngineScope, OpenTradeTiming, TimingOutcome, TimingPrediction, TimingPredictionDraft,
+    InstrumentEngineScope, LearningLifecycle, OpenTradeTiming, TimingOutcome, TimingPrediction,
+    TimingPredictionDraft,
     TradeHeartbeat,
 };
 use serde::{Deserialize, Serialize};
