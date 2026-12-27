@@ -86,8 +86,6 @@ pub(super) async fn discover(
     let schema_index = IndexModel::builder()
         .keys(doc! {
             "owner_uid": 1_i32,
-            "broker_id": 1_i32,
-            "account_id": 1_i32,
             "instrument_id": 1_i32,
             "venue_id": 1_i32,
             "schema_fingerprint": 1_i32,
@@ -390,6 +388,8 @@ pub(super) async fn observe(
     let unique_key = IndexModel::builder()
         .keys(doc! {
             "owner_uid": 1_i32,
+            "broker_id": 1_i32,
+            "account_id": 1_i32,
             "instrument_id": 1_i32,
             "venue_id": 1_i32,
             "schema_fingerprint": 1_i32,
