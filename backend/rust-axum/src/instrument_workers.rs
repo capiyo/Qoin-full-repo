@@ -590,6 +590,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn restored_timing_scope_must_match_full_worker_key_even_without_unit_override() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        let a = key("EURUSD");
+        let mut state = InstrumentWorkerState::default();
+        state.adaptive_timing = Some(AdaptiveTimingState::new(
+            InstrumentEngineScope {
+                broker_id: "other-broker".into(),
+                account_id: a.account.clone(),
+                instrument_id: a.instrument.clone(),
+            },
+            ActivityUnit::Ticks,
+        ).unwrap());
+        let snapshot = WorkerSnapshot { key: a.clone(), state };
+        assert!(supervisor.start_worker(a, Some(snapshot)).await.is_err());
+    }
+
+    #[tokio::test]
     async fn fill_is_delivered_to_the_exact_owning_worker() {
         let supervisor = InstrumentWorkerSupervisor::new(Some(2), Some(1));
         let a = key("A"); let b = key("B");
