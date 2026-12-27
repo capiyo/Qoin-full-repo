@@ -5196,7 +5196,12 @@ pub(crate) async fn ingest(
                                                                                             }
                                                                                             let draft = crate::adaptive_timing::TimingPredictionDraft {
                                                                                                 schema_version: 2,
-                                                                                                prediction_id: sample.decision_id.clone(),
+                                                                                                prediction_id: format!(
+                                                                                                    "{}:{}:{}",
+                                                                                                    edge_state.model_version,
+                                                                                                    edge_state.edge_id,
+                                                                                                    sample.decision_id,
+                                                                                                ),
                                                                                                 edge_id: edge_state.edge_id.clone(),
                                                                                                 pattern_key: relationship_fingerprint.clone(),
                                                                                                 relationship_fingerprint: relationship_fingerprint.clone(),
