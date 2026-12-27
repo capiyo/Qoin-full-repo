@@ -686,6 +686,17 @@ pub(super) async fn observe(
     let mut timing_prediction_outbox_persisted = false;
     let mut worker_timing_recorded = false;
     if let Some(draft) = timing_prediction_draft.as_ref() {
+        // The Mechanics decision ID is unique within its learner, not globally.
+        // Length-prefix every identity component so two accounts on the same
+        // instrument and timestamp cannot collide in the shared Mongo collection.
+        let outbox_id = format!(
+            "{}:{}|{}:{}|{}:{}|{}:{}|{}:{}",
+            owner_uid.len(), owner_uid,
+            request.broker_id.len(), request.broker_id,
+            request.account_id.len(), request.account_id,
+            schema.instrument_id.len(), schema.instrument_id,
+            draft.prediction_id.len(), draft.prediction_id,
+        );
         let outbox = state.database.collection::<Document>("adaptive_timing_prediction_outbox");
         let outbox_index = IndexModel::builder()
             .keys(doc! { "owner_uid": 1_i32, "broker_id": 1_i32, "account_id": 1_i32,
@@ -707,7 +718,7 @@ pub(super) async fn observe(
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let outbox_write = outbox.update_one(
             doc! {
-                "_id": &draft.prediction_id,
+                "_id": &outbox_id,
                 "owner_uid": &owner_uid,
                 "broker_id": &request.broker_id,
                 "account_id": &request.account_id,
@@ -745,7 +756,7 @@ pub(super) async fn observe(
                         error=%error, "durable adaptive timing outbox remains pending");
                 }
                 worker_timing_recorded = outbox.find_one(
-                    doc! { "_id": &draft.prediction_id, "status": "delivered" }, None,
+                    doc! { "_id": &outbox_id, "status": "delivered" }, None,
                 ).await.ok().flatten().is_some();
             }
             Err(error) => {
