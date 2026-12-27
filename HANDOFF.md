@@ -236,3 +236,9 @@ Poll both runs `52160835461` and `52161268413`; obtain runner/job logs as soon a
 - The detailed Rust job has the expected `ubuntu-latest` label but `runner_id=0` and no runner name/group, confirming it has not been assigned a runner.
 - Public GitHub Status currently reports Actions operational and no incidents for Dec 27, 2026. This rules out a publicly reported general Actions incident, but does not expose repository/account concurrency limits or hosted-runner capacity allocation.
 - Best-supported diagnosis is repository/account runner-capacity or scheduling backlog under unusually high concurrent workflow volume; this is **not confirmed** as the exact root cause. No runner-label mismatch exists in the Rust job because the configured label is `ubuntu-latest`.
+
+
+### Causal timing worker path (latest)
+- Commit `275cb2153ef682cc8ee8dd4f70181d8b49cc140e` adds serialized worker commands for recording a typed Mechanics prediction and scoring its outcome. The actor delegates to the existing `AdaptiveTimingState`, rejects same-bar lookahead through the existing causal guard, and returns the matured `TimingOutcome` with the recorded model version.
+- Added an actor-level regression test for predict → reject same-bar score → observe later activity bar → score later outcome. It is **UNTESTED**.
+- Step 4 is now **PARTIAL WORKER CONTRACT / NOT CONNECTED TO THE MECHANICS EVALUATION CALL SITE**. The current Mechanics decision does not itself expose a calibrated expected move or explicit model version; the integration caller must provide those as verified inputs rather than treating `decision.score` as a price forecast.
