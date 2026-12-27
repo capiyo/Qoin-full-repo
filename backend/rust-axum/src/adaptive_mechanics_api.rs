@@ -498,23 +498,45 @@ pub(super) async fn observe(
         && request.reference_price.is_some()
         && request.snapshot.spread_bps.is_some()
         && request.snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
-        && request.edge_id.as_deref().is_some_and(|value| !value.trim().is_empty() && value.len() <= 192)
     {
-        let horizon_ms = request.outcome_horizon_ms.unwrap_or_else(|| {
-            crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS.saturating_mul(
-                decision.temporal.decision_horizon_windows.clamp(1, 288) as i64,
-            )
-        });
-        let edge_id = request.edge_id.as_deref().expect("edge identity validated").trim().to_owned();
-        relationships.record_directional_decision(
-            &schema,
-            &request.snapshot,
-            &decision,
-            &edge_id,
-            request.reference_price.unwrap_or_default(),
-            horizon_ms,
-        ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-        true
+        let relationship_fingerprint = crate::edge_lifecycle::relationship_fingerprint(&decision);
+        let edge_filter = doc! {
+            "instrument_id": &schema.instrument_id,
+            "venue_id": &request.snapshot.venue_id,
+            "schema_fingerprint": &schema.schema_fingerprint,
+            "model_version": crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION,
+            "relationship_fingerprint": &relationship_fingerprint,
+            "direction": decision.action.to_ascii_lowercase(),
+            "event_time_ms": request.snapshot.event_time_cutoff_ms,
+            "lifecycle_status": "DECISION_ELIGIBLE",
+        };
+        let edge_observation = state.database
+            .collection::<Document>("adaptive_edge_observations")
+            .find_one(edge_filter, None).await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if let Some(edge_observation) = edge_observation {
+            let edge_id = edge_observation.get_str("edge_id")
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.to_owned();
+            if request.edge_id.as_deref().is_some_and(|provided| provided != edge_id) {
+                return Err(StatusCode::CONFLICT);
+            }
+            let horizon_ms = request.outcome_horizon_ms.unwrap_or_else(|| {
+                crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS.saturating_mul(
+                    decision.temporal.decision_horizon_windows.clamp(1, 288) as i64,
+                )
+            });
+            relationships.record_directional_decision(
+                &schema,
+                &request.snapshot,
+                &decision,
+                &edge_id,
+                request.reference_price.unwrap_or_default(),
+                horizon_ms,
+            ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+            true
+        } else {
+            false
+        }
     } else {
         false
     };
