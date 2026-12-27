@@ -118,6 +118,8 @@ pub struct TimingOutcome {
     pub edge_id: String,
     pub pattern_key: String,
     pub model_version: String,
+    #[serde(default)]
+    pub direction: i8,
     pub decision_bar: u64,
     pub outcome_bar: u64,
     #[serde(default)]
@@ -376,6 +378,7 @@ impl AdaptiveTimingState {
             edge_id: prediction.edge_id.clone(),
             pattern_key: prediction.pattern_key.clone(),
             model_version: prediction.model_version,
+            direction: prediction.direction,
             decision_bar: prediction.decision_bar,
             outcome_bar,
             decision_ts_ms: prediction.decision_ts_ms,
