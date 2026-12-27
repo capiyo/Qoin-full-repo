@@ -54,6 +54,12 @@ pub struct InstrumentWorkerState {
     /// Compact provider-event watermark and bounded duplicate IDs; never raw ticks.
     #[serde(default)]
     pub provider_activity_cursor: Option<ProviderActivityCursor>,
+    /// Provider venue/native symbol are metadata from the validated spec, not
+    /// part of the owner/broker/account/instrument worker identity.
+    #[serde(default)]
+    pub provider_venue_id: Option<String>,
+    #[serde(default)]
+    pub provider_native_symbol: Option<String>,
     #[serde(default)]
     pub timing_config: AdaptiveTimingConfig,
     #[serde(default)]
@@ -77,6 +83,8 @@ impl Default for InstrumentWorkerState {
             learning_state: serde_json::json!({"status":"warming_up"}),
             adaptive_timing: None,
             provider_activity_cursor: None,
+            provider_venue_id: None,
+            provider_native_symbol: None,
             timing_config: AdaptiveTimingConfig::default(),
             open_trade_timing: None,
             trade_heartbeat: None,
@@ -646,6 +654,8 @@ fn ensure_worker_timing_state(
     state: &mut InstrumentWorkerState,
 ) -> Result<(), &'static str> {
     if spec.instrument_id.trim().is_empty()
+        || spec.venue_id.trim().is_empty()
+        || spec.broker_symbol.trim().is_empty()
         || !spec.broker_id.eq_ignore_ascii_case(&key.broker)
     {
         return Err("provider instrument specification does not match worker identity");
@@ -657,20 +667,27 @@ fn ensure_worker_timing_state(
     let scope = InstrumentEngineScope {
         broker_id: key.broker.clone(),
         account_id: key.account.clone(),
-        instrument_id: key.instrument.clone(),
+        instrument_id: spec.instrument_id.clone(),
     };
+    if state.provider_venue_id.as_ref().is_some_and(|venue| venue != &spec.venue_id)
+        || state.provider_native_symbol.as_ref().is_some_and(|symbol| symbol != &spec.broker_symbol)
+    {
+        return Err("restored provider venue or native symbol does not match the validated instrument spec");
+    }
     match state.adaptive_timing.as_ref() {
         Some(existing) if existing.scope != scope || existing.activity_unit != activity_unit =>
-            Err("restored adaptive timing scope or activity unit does not match provider instrument"),
-        Some(_) => Ok(()),
+            return Err("restored adaptive timing scope or activity unit does not match provider instrument"),
+        Some(_) => {},
         None => {
             state.adaptive_timing = Some(
                 AdaptiveTimingState::new(scope, activity_unit)
                     .map_err(|_| "adaptive timing scope is invalid")?
             );
-            Ok(())
         }
     }
+    state.provider_venue_id = Some(spec.venue_id.clone());
+    state.provider_native_symbol = Some(spec.broker_symbol.clone());
+    Ok(())
 }
 
 /// Convert only provider-native, price-bearing events into compact activity bars.
@@ -681,25 +698,33 @@ fn apply_provider_activity_event(
     state: &mut InstrumentWorkerState,
     event: &crate::MarketEvent,
 ) -> Result<bool, String> {
-    if !event.venue.eq_ignore_ascii_case(&key.broker)
-        || !event.symbol.eq_ignore_ascii_case(&key.instrument)
-        || event.event_id.trim().is_empty()
+    if event.event_id.trim().is_empty()
         || event.event_id.len() > 256
         || event.event_id.chars().any(char::is_control)
         || event.ts_ms <= 0
     {
-        return Err("provider event identity does not match this instrument worker".to_owned());
+        return Err("provider event id or timestamp is invalid".to_owned());
     }
-    let timing = state.adaptive_timing.as_ref()
-        .ok_or_else(|| "worker timing state is not initialized".to_owned())?;
+    let expected_venue = state.provider_venue_id.as_deref().unwrap_or(&key.broker);
+    let expected_symbol = state.provider_native_symbol.as_deref().unwrap_or(&key.instrument);
+    if !event.venue.eq_ignore_ascii_case(expected_venue)
+        || !event.symbol.eq_ignore_ascii_case(expected_symbol)
+    {
+        return Ok(false);
+    }
+    let Some(timing) = state.adaptive_timing.as_ref() else { return Ok(false); };
     let unit = timing.activity_unit;
-    let price = event.price.filter(|value| value.is_finite() && *value > 0.0)
-        .ok_or_else(|| "provider activity event has no valid price".to_owned())?;
+    let Some(price) = event.price.filter(|value| value.is_finite() && *value > 0.0) else {
+        return Ok(false);
+    };
     let activity = match unit {
         ActivityUnit::Ticks if matches!(event.event_type.as_str(), "trade" | "book" | "mark_price") => 1.0,
-        ActivityUnit::Volume if event.event_type == "trade" => event.size
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .ok_or_else(|| "provider trade has no valid native volume".to_owned())?,
+        ActivityUnit::Volume if event.event_type == "trade" => {
+            let Some(volume) = event.size.filter(|value| value.is_finite() && *value > 0.0) else {
+                return Ok(false);
+            };
+            volume
+        },
         ActivityUnit::Ticks => return Ok(false),
         ActivityUnit::Volume => return Ok(false),
     };
