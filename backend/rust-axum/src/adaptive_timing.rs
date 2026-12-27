@@ -471,9 +471,10 @@ impl AdaptiveTimingState {
         let Some(score) = pattern.confidence_score() else { return false; };
         let Some(latest) = self.outcomes.iter().rev()
             .find(|outcome| outcome.pattern_key == pattern_key) else { return false; };
-        if latest.label_due_at_ms <= 0 || latest.label_due_at_ms > now_ms
-            || latest.expected_move_bps <= 0.0
-            || latest.transaction_cost_bps < 0.0
+        if latest.edge_id.trim().is_empty()
+            || latest.label_due_at_ms <= 0 || latest.label_due_at_ms > now_ms
+            || !latest.expected_move_bps.is_finite() || latest.expected_move_bps <= 0.0
+            || !latest.transaction_cost_bps.is_finite() || latest.transaction_cost_bps < 0.0
         {
             return false;
         }
@@ -767,6 +768,24 @@ mod tests {
         assert!(state.patterns["pattern-a"].validated());
         assert_eq!(state.lifecycle, LearningLifecycle::Validated);
         assert!(state.entry_eligible("pattern-a", 0.8, 12.0, 2.0, true, true, &config()));
+    }
+
+    #[test]
+    fn live_entry_eligibility_uses_validated_fresh_timing_evidence_and_stop_guarantee() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        for bar in 1..=30 {
+            complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            if bar > 1 {
+                state.score_outcome(&format!("entry-p{}", bar - 1), bar, 5.0, &config()).unwrap();
+            }
+            state.record_prediction(prediction(&format!("entry-p{bar}"), bar, ((bar - 1) % 3) as u8,
+                &format!("entry-sample-{bar}"))).unwrap();
+        }
+        complete_bar(&mut state, 31, ActivityUnit::Ticks);
+        state.score_outcome("entry-p30", 31, 5.0, &config()).unwrap();
+        assert!(state.entry_eligible_for_pattern("pattern-a", 31_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", 33_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", 31_000, 1_000, false, &config()));
     }
 
     #[test]
