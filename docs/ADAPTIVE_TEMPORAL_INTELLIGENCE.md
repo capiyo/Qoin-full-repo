@@ -142,3 +142,24 @@ Validated owner-scoped scanner opportunity promotion now persists a deterministi
 ## Live instruction and outcome evidence contracts
 
 The instrument pipeline defines deterministic execution identities scoped by owner, account, instrument, opportunity, strategy version and intent. Position-management instructions require an exact position identity and a live expiry. A submitted instruction remains awaiting broker confirmation; it cannot become confirmed without a provider execution identity and reconciliation status of `confirmed`. Timing outcomes are append-only, instrument/edge/model scoped and rejected unless the evidence availability timestamp is strictly later than the decision timestamp. These persistence contracts are not yet connected to the authoritative Live position manager or an outcome-trained timing parameter updater.
+
+## Activity-bar adaptive timing foundation — 2026-12-27
+
+The branch adds `backend/rust-axum/src/adaptive_timing.rs` as an extension to the existing Mechanics decision producer, not a second directional engine.
+
+- Activity progression uses monotonically increasing completed-bar sequence numbers. The state accepts volume bars for non-forex instruments and tick-count bars for forex; it does not accept or retain raw ticks.
+- A prediction is persisted in the compact state with its model version and decision-bar sequence before any outcome is available. Scoring requires the corresponding later bar to have been observed by the state; same-bar and future/unobserved outcomes are rejected.
+- The timing memory compares 50-, 200- and 800-bar half-life candidates using out-of-sample prediction error and selects the lowest-error candidate.
+- Pattern evidence keeps a rolling maximum of 30 independent samples. Repeated overlapping sample keys count once. Promotion requires 30 independent samples, all three walk-forward pass IDs, positive net expectancy after estimated costs, and net expectancy above the momentum baseline.
+- Entry requires a validated matching pattern, entry score threshold, consecutive-bar persistence, expected movement above costs, a fresh signal and confirmed broker-side price stop.
+- Exit is independent of entry validation and uses the lower exit threshold or explicit invalidation/fade. Open-trade state retains the opening model version. Protective stops can only tighten.
+- Per-trade heartbeat loss returns a block-new-entries-and-alert disposition; the heartbeat contract explicitly keeps exits allowed.
+
+**Integration boundary — not yet complete:** this is a serializable, deterministic timing core with unit tests, but it is not yet connected to the authoritative provider activity-bar aggregator, MongoDB checkpoint/restart recovery, scanner child-event transport, shared Live queue, broker-side stop amendment/confirmation, or per-open-trade heartbeat worker. Existing five-minute Mechanics snapshot validation and its API/backtest call sites still exist; do not claim that the runtime has fully switched away from clock-window ingestion until those producers and consumers are migrated. No fixed 60-minute window is introduced by this module.
+
+**Verification:** the new tests have been authored but have not been run in this environment. Treat them as UNTESTED until an exact-head GitHub workflow reports results. No real broker orders, merge or deployment are authorized.
+
+## Build blockers fixed on work/adaptive-timing
+
+The latest master CI run inspected before these changes failed during Rust compilation, before the Rust test suite could run. The branch fixes the MongoDB IndexOptions builder calls in `instrument_pipeline.rs`, rewrites the malformed account-cursor loop in `autonomous_backtest_supervisor.rs`, and replaces the incompatible serde_json method-function references with closures. These fixes are not verified until a new exact-branch CI run completes.
+The task branch is based on master commit `51d031e91bf85286ad9c3b687f19e0987d21ff82`, which adds the owner/broker/account/instrument-scoped actor supervisor in `instrument_workers.rs`. The adaptive timing core is not yet attached to `InstrumentWorkerState`; that actor-local typed checkpoint and its MongoDB recovery path are the next integration boundary.
