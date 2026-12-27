@@ -253,3 +253,36 @@ Poll both runs `52160835461` and `52161268413`; obtain runner/job logs as soon a
 ### Worker restore identity hardening
 - Commit `f38b63babcf7438fe9f73057bb4a8bed4ecdb619` validates any restored timing scope against the complete worker broker/account/instrument key, even when a caller does not override the activity unit. It also validates builder/timing unit agreement and rejects a builder checkpoint without its matching timing state.
 - Commit `5ca02edf2122a19aa1367f0a8c47025cd64264eb` adds a regression test for cross-broker timing checkpoint rejection. Test is **UNTESTED**.
+
+
+## Hard stop — execution unavailable after CI queue investigation (2026-12-27 19:52 UTC)
+
+### Exact blocker
+- The original verification run `52160835461` has remained `queued` from `2026-12-27T19:37:04Z` through at least `19:52:07Z` (more than 15 minutes). Its only job has `labels: [ubuntu-latest]`, `runner_id: 0`, empty runner name/group and no steps/logs. This is a valid GitHub-hosted runner label; it is not a self-hosted-label mismatch.
+- The latest full-workspace run for the current code, `52162193116` (commit `5ca02edf2122a19aa1367f0a8c47025cd64264eb`), is still `pending`; its job is queued with `runner_id: 0` and no assigned runner.
+- The repository-wide Actions snapshot at `19:52:07Z` showed 59 queued workflow runs and 452 in-progress workflow runs. Earlier it showed 102 queued and 535 in-progress. Multiple master workflows and this branch's Rust checks are in the same backlog.
+- The Rust workflow is active, uses `runs-on: ubuntu-latest`, and runs rustfmt, `cargo check --workspace`, Clippy with `-D warnings`, and `cargo test --workspace`. It has no runner-label mismatch. A branch-scoped concurrency group was added in commit `33079de8b6b75f47f181a7e8c0643a42de4e01a2`; it preserves the full test suite and cancels superseded runs created after that rule, but it cannot cancel older queued runs or provision a runner.
+- GitHub Status reports Actions operational and no Dec 27 incident. This does not expose this repository/account's hosted-runner allocation or concurrency limits.
+- The GitHub connector rejects runner inventory, Actions usage/permissions and account billing/concurrency endpoints. No exact account-level limit or internal runner-scheduler cause can be confirmed from this session.
+- Local `cargo --version`, `cargo build --workspace` and `cargo test --workspace` fail because Cargo is not installed. The container has no repository checkout or `.git`; a direct `git clone` attempt failed because this environment cannot resolve `github.com`. No local Rust compiler, rustfmt, Docker or alternative execution environment is available.
+
+### Final checklist at this stop
+1. [ ] Baseline build/tests — **BLOCKED / UNTESTED**. Original run queued >15 minutes; latest run pending; no local Cargo.
+2. [ ] Provider-derived activity bars — **PARTIAL FOUNDATION / NOT CONNECTED TO REAL PROVIDER INGESTION**. Added trade-only tick/volume aggregation and worker ingress, but no production provider caller or canonical per-instrument threshold wiring.
+3. [ ] Worker-owned timing state — **PARTIAL / UNTESTED**. Typed timing state and activity builder are in each worker snapshot; worker supervisor is not yet initialized/wired into authenticated Scanner lifecycle or MongoDB persistence.
+4. [ ] Causal prediction lifecycle — **PARTIAL WORKER CONTRACT / UNTESTED**. Worker accepts typed predictions and scores only later observed bars, but the existing Mechanics evaluation call site/model-version/economics path is not connected.
+5. [ ] Adaptive memory/CUSUM — **UNIT FOUNDATION ONLY / UNTESTED**. Not connected end-to-end to provider events and worker Mechanics.
+6. [ ] Learning lifecycle validation — **UNIT FOUNDATION ONLY / UNTESTED**. Not connected to verified runtime costs and the existing Mechanics model.
+7. [ ] MongoDB worker persistence/recovery — **NOT IMPLEMENTED**. Worker snapshot export/import remains in-memory; no full-key Mongo checkpoint, fencing or restart reconciliation.
+8. [ ] Entry integration — **NOT CONNECTED**.
+9. [ ] Position lifecycle/heartbeat — **NOT CONNECTED TO LIVE**.
+10. [ ] Single Live queue/recovery — **NOT CONNECTED TO TIMING INSTRUCTIONS**.
+11. [ ] Regression/end-to-end — **PARTIAL UNIT TESTS WRITTEN / ALL UNTESTED**. No end-to-end mock provider event → Live exit test.
+12. [ ] Held-out comparison — **NOT RUN**.
+
+### What the repository owner must do to unblock
+1. In GitHub repository/organization Settings → Actions, inspect hosted-runner concurrency/usage and available runner capacity. The public status page is green, so the unresolved issue is specific to the repository/account queue or hosted-runner scheduling; the connected API cannot read those account-level settings. Resolve the queue or provide an available runner before relying on CI.
+2. Alternatively, provide an accessible repository checkout in an environment with the supported Rust toolchain (`cargo`, `rustc`, `rustfmt`) and network/dependency access, then run `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` there and share the exact logs. This chat container cannot clone the repository or install a toolchain.
+3. Resume from branch `work/adaptive-timing`, current code commit `5ca02edf2122a19aa1367f0a8c47025cd64264eb` (the later branch-head commit only updates this handoff). First obtain exact-head test evidence and fix any compile/test failures before proceeding with provider-to-worker and Mechanics integration.
+
+No claim of DONE is made. No real orders, merge, deployment or pushes to `master` occurred.
