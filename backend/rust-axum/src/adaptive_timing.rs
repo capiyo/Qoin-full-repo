@@ -293,7 +293,6 @@ impl AdaptiveTimingConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct EntryEligibilityEvidence {
     pub pattern_key: String,
     pub score: f64,
@@ -303,6 +302,7 @@ pub struct EntryEligibilityEvidence {
     pub broker_price_stop_confirmed: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveTimingState {
     pub scope: InstrumentEngineScope,
     pub activity_unit: ActivityUnit,
