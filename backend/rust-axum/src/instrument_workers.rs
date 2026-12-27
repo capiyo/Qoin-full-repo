@@ -4,6 +4,7 @@
 //! immutable configuration, the bounded CPU semaphore, and the Live signal bus.
 //! This module is deliberately mock/demo-only: it never submits broker orders.
 use std::{collections::{HashMap, VecDeque}, sync::Arc, time::Duration};
+use futures::TryStreamExt;
 use crate::adaptive_timing::{
     ActivityBar, ActivityUnit, AdaptiveTimingConfig, AdaptiveTimingState, HeartbeatDisposition,
     InstrumentEngineScope, OpenTradeTiming, TimingOutcome, TimingPrediction, TimingPredictionDraft,
@@ -266,13 +267,18 @@ impl InstrumentWorkerSupervisor {
     pub async fn feed_market_data(
         &self, key: &InstrumentWorkerKey, payload: serde_json::Value, at_ms: i64,
     ) -> Result<(), &'static str> {
-        let workers = self.workers.lock().await;
-        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let tx = {
+            let workers = self.workers.lock().await;
+            workers.get(key).ok_or("instrument worker is not running")?.tx.clone()
+        };
         let (reply, result) = oneshot::channel();
-        worker.tx.send(WorkerCommand::MarketData { payload, at_ms, reply }).await
+        tx.send(WorkerCommand::MarketData { payload, at_ms, reply }).await
             .map_err(|_| "instrument worker channel is closed")?;
         match result.await {
-            Ok(true) => Ok(()),
+            Ok(true) => {
+                let _ = self.drain_pending_timing_drafts(key).await;
+                Ok(())
+            }
             Ok(false) => Err("instrument worker rejected stale, unowned, or invalid market data"),
             Err(_) => Err("instrument worker stopped before completing market data"),
         }
@@ -313,12 +319,18 @@ impl InstrumentWorkerSupervisor {
     pub async fn feed_provider_activity_event(
         &self, key: &InstrumentWorkerKey, event: crate::MarketEvent,
     ) -> Result<bool, String> {
-        let workers = self.workers.lock().await;
-        let worker = workers.get(key).ok_or("instrument worker is not running")?;
-        let (tx, rx) = oneshot::channel();
-        worker.tx.send(WorkerCommand::ProviderActivityEvent { event, reply: tx }).await
+        let tx = {
+            let workers = self.workers.lock().await;
+            workers.get(key).ok_or("instrument worker is not running")?.tx.clone()
+        };
+        let (reply, rx) = oneshot::channel();
+        tx.send(WorkerCommand::ProviderActivityEvent { event, reply }).await
             .map_err(|_| "instrument worker channel is closed")?;
-        rx.await.map_err(|_| "instrument worker provider-event reply was lost")?
+        let accepted = rx.await.map_err(|_| "instrument worker provider-event reply was lost")??;
+        if accepted {
+            let _ = self.drain_pending_timing_drafts(key).await;
+        }
+        Ok(accepted)
     }
 
     /// Record a prediction from the existing Mechanics engine; timing never
@@ -345,6 +357,90 @@ impl InstrumentWorkerSupervisor {
         worker.tx.send(WorkerCommand::MechanicsTimingDraft { draft, reply: tx }).await
             .map_err(|_| "instrument worker channel is closed")?;
         rx.await.map_err(|_| "instrument worker Mechanics timing reply was lost")?
+    }
+
+    /// Deliver durable Mechanics timing drafts only when their original
+    /// decision timestamp still equals the owning worker's current activity bar.
+    /// Future drafts remain pending; stale drafts are rejected without retiming.
+    pub async fn drain_pending_timing_drafts(
+        &self, key: &InstrumentWorkerKey,
+    ) -> Result<usize, String> {
+        let Some(database) = self.database.as_ref() else { return Ok(0); };
+        let collection = database.collection::<Document>("adaptive_timing_prediction_outbox");
+        let mut cursor = collection.find(
+            doc! { "owner_uid": &key.owner, "broker_id": &key.broker,
+                "account_id": &key.account, "instrument_id": &key.instrument,
+                "status": "pending" },
+            Some(mongodb::options::FindOptions::builder()
+                .sort(doc! { "created_at_ms": 1 }).limit(100).build()),
+        ).await.map_err(|error| error.to_string())?;
+        let mut delivered = 0_usize;
+        while let Some(document) = cursor.try_next().await.map_err(|error| error.to_string())? {
+            let outbox_id = document.get_str("_id").unwrap_or_default().to_owned();
+            let draft_document = match document.get_document("draft") {
+                Ok(value) => value.clone(),
+                Err(_) => {
+                    let _ = collection.update_one(
+                        doc! { "_id": &outbox_id, "status": "pending" },
+                        doc! { "$set": { "status": "rejected", "last_error_code": "missing_draft_document" } },
+                        None,
+                    ).await;
+                    continue;
+                }
+            };
+            let draft: TimingPredictionDraft = match mongodb::bson::from_document(draft_document) {
+                Ok(value) => value,
+                Err(_) => {
+                    let _ = collection.update_one(
+                        doc! { "_id": &outbox_id, "status": "pending" },
+                        doc! { "$set": { "status": "rejected", "last_error_code": "invalid_draft_document" } },
+                        None,
+                    ).await;
+                    continue;
+                }
+            };
+            let snapshot = match self.snapshot(key).await {
+                Ok(value) => value,
+                Err(_) => break,
+            };
+            let Some(timing) = snapshot.state.adaptive_timing else { break; };
+            if timing.last_bar_closed_at_ms < draft.decision_ts_ms {
+                break;
+            }
+            if timing.last_bar_closed_at_ms > draft.decision_ts_ms {
+                let _ = collection.update_one(
+                    doc! { "_id": &outbox_id, "status": "pending" },
+                    doc! { "$set": { "status": "rejected_stale",
+                        "last_error_code": "decision_bar_timestamp_mismatch",
+                        "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
+                    None,
+                ).await;
+                continue;
+            }
+            match self.record_mechanics_timing_draft(key, draft).await {
+                Ok(true) => {
+                    let result = collection.update_one(
+                        doc! { "_id": &outbox_id, "status": "pending" },
+                        doc! { "$set": { "status": "delivered",
+                            "delivered_at_ms": chrono::Utc::now().timestamp_millis() } },
+                        None,
+                    ).await.map_err(|error| error.to_string())?;
+                    if result.modified_count == 1 { delivered = delivered.saturating_add(1); }
+                }
+                Ok(false) => break,
+                Err(error) if error.contains("timestamp") || error.contains("current activity bar") => {
+                    let _ = collection.update_one(
+                        doc! { "_id": &outbox_id, "status": "pending" },
+                        doc! { "$set": { "status": "rejected_stale",
+                            "last_error_code": "worker_rejected_decision_bar",
+                            "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
+                        None,
+                    ).await;
+                }
+                Err(_) => break,
+            }
+        }
+        Ok(delivered)
     }
 
     pub async fn score_timing_outcome(
