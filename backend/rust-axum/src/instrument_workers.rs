@@ -1473,33 +1473,36 @@ mod tests {
     }
 
     #[test]
-    fn legacy_worker_checkpoint_schema_migrates_with_empty_activity_accumulator() {
-        let mut legacy = InstrumentWorkerState::default();
-        legacy.schema_version = 1;
-        let worker = key("EURUSD");
-        let mut timing = AdaptiveTimingState::new(InstrumentEngineScope {
-            broker_id: worker.broker.clone(), account_id: worker.account.clone(),
-            instrument_id: worker.instrument.clone(),
-        }, ActivityUnit::Ticks).unwrap();
-        timing.last_bar_sequence = 5;
-        timing.last_bar_closed_at_ms = 5_000;
-        timing.lifecycle = LearningLifecycle::Validated;
-        timing.patterns.insert("legacy-pattern".into(), Default::default());
-        legacy.adaptive_timing = Some(timing);
-        let mut document = mongodb::bson::to_document(&legacy).unwrap();
-        document.remove("provider_activity_threshold");
-        document.remove("provider_activity_accumulator");
-        let decoded: InstrumentWorkerState = mongodb::bson::from_document(document).unwrap();
-        let migrated = migrate_worker_state_schema(decoded).unwrap();
-        assert_eq!(migrated.schema_version, 3);
-        assert_eq!(migrated.provider_activity_threshold, None);
-        assert_eq!(migrated.provider_activity_accumulator, 0.0);
-        let migrated_timing = migrated.adaptive_timing.unwrap();
-        assert_eq!(migrated_timing.lifecycle, LearningLifecycle::Learning);
-        assert_eq!(migrated_timing.last_bar_sequence, 0);
-        assert_eq!(migrated_timing.last_bar_close_price, None);
-        assert!(migrated_timing.patterns.is_empty());
-        assert!(migrated_timing.pending_predictions.is_empty());
+    fn legacy_worker_checkpoint_schemas_migrate_with_empty_activity_accumulator() {
+        for legacy_version in [1, 2] {
+            let mut legacy = InstrumentWorkerState::default();
+            legacy.schema_version = legacy_version;
+            let worker = key("EURUSD");
+            let mut timing = AdaptiveTimingState::new(InstrumentEngineScope {
+                broker_id: worker.broker.clone(),
+                account_id: worker.account.clone(),
+                instrument_id: worker.instrument.clone(),
+            }, ActivityUnit::Ticks).unwrap();
+            timing.last_bar_sequence = 5;
+            timing.last_bar_closed_at_ms = 5_000;
+            timing.lifecycle = LearningLifecycle::Validated;
+            timing.patterns.insert("legacy-pattern".into(), Default::default());
+            legacy.adaptive_timing = Some(timing);
+            let mut document = mongodb::bson::to_document(&legacy).unwrap();
+            document.remove("provider_activity_threshold");
+            document.remove("provider_activity_accumulator");
+            let decoded: InstrumentWorkerState = mongodb::bson::from_document(document).unwrap();
+            let migrated = migrate_worker_state_schema(decoded).unwrap();
+            assert_eq!(migrated.schema_version, 3);
+            assert_eq!(migrated.provider_activity_threshold, None);
+            assert_eq!(migrated.provider_activity_accumulator, 0.0);
+            let migrated_timing = migrated.adaptive_timing.unwrap();
+            assert_eq!(migrated_timing.lifecycle, LearningLifecycle::Learning);
+            assert_eq!(migrated_timing.last_bar_sequence, 0);
+            assert_eq!(migrated_timing.last_bar_close_price, None);
+            assert!(migrated_timing.patterns.is_empty());
+            assert!(migrated_timing.pending_predictions.is_empty());
+        }
         assert!(migrate_worker_state_schema(InstrumentWorkerState {
             schema_version: 99, ..InstrumentWorkerState::default()
         }).is_err());
