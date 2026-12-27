@@ -4027,6 +4027,20 @@ pub(crate) async fn ingest(
         hash.wrapping_mul(31).wrapping_add(byte as usize)) % s.symbol_ingest_locks.len();
     let _symbol_guard = s.symbol_ingest_locks[lock_stripe].lock().await;
 
+    // Advance each matching worker's provider-activity cursor before the
+    // canonical Mechanics evaluation. A prediction produced below is therefore
+    // associated with this completed activity bar, never with a future event.
+    // Worker-local validated venue/native-symbol metadata performs the match.
+    for worker_key in s.instrument_workers.active_keys().await {
+        if let Err(error) = s.instrument_workers
+            .feed_provider_activity_event(&worker_key, event.clone()).await
+        {
+            tracing::debug!(broker=%worker_key.broker, account=%worker_key.account,
+                instrument=%worker_key.instrument, %error,
+                "provider activity event was not advanced into instrument worker");
+        }
+    }
+
     let config = &s.state_paced_config;
     // B-002 remains open: no authoritative daily realized-loss provider or
     // denominator has been approved, so this remains None and blocks entries
@@ -6158,24 +6172,6 @@ pub(crate) async fn ingest(
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                     "error":"paper session state persistence failed","checkpoint_persisted":checkpoint_persisted
                 })));
-            }
-        }
-    }
-
-    // The canonical Mechanics decision above is evaluated before its matching
-    // provider activity event advances the worker's timing bar. Workers are
-    // selected by exact provider/instrument identity; owner/account isolation
-    // remains inside the supervisor. No raw event is retained in the checkpoint.
-    for worker_key in s.instrument_workers.active_keys().await {
-        if worker_key.broker.eq_ignore_ascii_case(&event.venue)
-            && worker_key.instrument.eq_ignore_ascii_case(&event.symbol)
-        {
-            if let Err(error) = s.instrument_workers
-                .feed_provider_activity_event(&worker_key, event.clone()).await
-            {
-                tracing::debug!(broker=%worker_key.broker, account=%worker_key.account,
-                    instrument=%worker_key.instrument, %error,
-                    "provider activity event was not advanced into instrument worker");
             }
         }
     }
