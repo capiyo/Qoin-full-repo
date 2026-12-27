@@ -978,7 +978,7 @@ async fn run_worker(
             }
             WorkerCommand::ProviderActivityEvent { event, reply } => {
                 let mut result = apply_provider_activity_event(&key, &mut state, &event);
-                if matches!(result, Ok(true)) {
+                if matches!(&result, Ok(true)) {
                     let outcomes = match (state.adaptive_timing.as_mut(), event.price) {
                         (Some(timing), Some(price)) => timing.score_due_predictions(
                             event.ts_ms, price, &state.timing_config,
