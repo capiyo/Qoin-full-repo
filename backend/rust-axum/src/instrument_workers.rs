@@ -4,6 +4,7 @@
 //! immutable configuration, the bounded CPU semaphore, and the Live signal bus.
 //! This module is deliberately mock/demo-only: it never submits broker orders.
 use std::{collections::HashMap, sync::Arc, time::Duration};
+use crate::adaptive_timing::{ActivityUnit, AdaptiveTimingState, InstrumentEngineScope};
 use serde::{Deserialize, Serialize};
 use mongodb::{bson::{doc, Document}, options::IndexOptions, Database};
 use tokio::{
@@ -43,6 +44,10 @@ pub struct InstrumentWorkerState {
     pub patterns: HashMap<String, serde_json::Value>,
     pub thresholds: HashMap<String, f64>,
     pub learning_state: serde_json::Value,
+    /// Per-worker activity-bar timing state; absent only for legacy checkpoints
+    /// until the canonical provider instrument specification is first observed.
+    #[serde(default)]
+    pub adaptive_timing: Option<AdaptiveTimingState>,
     pub open_trade: Option<serde_json::Value>,
     pub heartbeat_at_ms: i64,
     pub revision: u64,
@@ -58,6 +63,7 @@ impl Default for InstrumentWorkerState {
             patterns: HashMap::new(),
             thresholds: HashMap::new(),
             learning_state: serde_json::json!({"status":"warming_up"}),
+            adaptive_timing: None,
             open_trade: None,
             heartbeat_at_ms: 0,
             revision: 0,
@@ -343,6 +349,43 @@ async fn refresh_worker_model_weights(
     });
 }
 
+
+/// Initialize or validate the timing state from the provider-validated canonical
+/// instrument specification. Forex uses provider tick-count bars; all other
+/// supported market classes use provider volume bars. This does not synthesize bars.
+fn ensure_worker_timing_state(
+    key: &InstrumentWorkerKey,
+    spec: &crate::broker_contract::InstrumentSpec,
+    state: &mut InstrumentWorkerState,
+) -> Result<(), &'static str> {
+    if spec.instrument_id.trim().is_empty()
+        || !spec.broker_id.eq_ignore_ascii_case(&key.broker)
+    {
+        return Err("provider instrument specification does not match worker identity");
+    }
+    let activity_unit = match spec.asset_class {
+        crate::broker_contract::AssetClass::Forex => ActivityUnit::Ticks,
+        _ => ActivityUnit::Volume,
+    };
+    let scope = InstrumentEngineScope {
+        broker_id: key.broker.clone(),
+        account_id: key.account.clone(),
+        instrument_id: key.instrument.clone(),
+    };
+    match state.adaptive_timing.as_ref() {
+        Some(existing) if existing.scope != scope || existing.activity_unit != activity_unit =>
+            Err("restored adaptive timing scope or activity unit does not match provider instrument"),
+        Some(_) => Ok(()),
+        None => {
+            state.adaptive_timing = Some(
+                AdaptiveTimingState::new(scope, activity_unit)
+                    .map_err(|_| "adaptive timing scope is invalid")?
+            );
+            Ok(())
+        }
+    }
+}
+
 async fn acquire_cpu(cpu: Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
     cpu.acquire_owned().await.ok()
 }
@@ -378,7 +421,7 @@ async fn run_worker(
                         let lease_owned = crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
                             &runtime.database, &key.owner, &key.broker, &key.account, &key.instrument, &lease_owner,
                         ).await.unwrap_or(false);
-                        if lease_owned {
+                        if lease_owned && ensure_worker_timing_state(&key, &spec, &mut state).is_ok() {
                             let accepted = crate::routes::ingest_broker_account_quote_into_engine(
                                 runtime, &key.broker, &spec, &quote,
                             ).await;
@@ -476,6 +519,37 @@ mod tests {
     fn key(instrument: &str) -> InstrumentWorkerKey {
         InstrumentWorkerKey { owner:"owner".into(), broker:"broker".into(),
             account:"account".into(), instrument:instrument.into() }
+    }
+
+    #[test]
+    fn timing_state_is_scoped_and_uses_provider_asset_class_activity_units() {
+        let a = key("EURUSD");
+        let forex = crate::broker_contract::InstrumentSpec {
+            instrument_id: "EURUSD".into(), broker_id: "broker".into(),
+            venue_id: "paper".into(), broker_symbol: "EURUSD".into(),
+            asset_class: crate::broker_contract::AssetClass::Forex,
+            base_currency: Some("EUR".into()), quote_currency: "USD".into(),
+            settlement_currency: "USD".into(),
+            quantity_unit: crate::broker_contract::QuantityUnit::Lots,
+            contract_multiplier: rust_decimal::Decimal::ONE,
+            tick_size: rust_decimal::Decimal::new(1, 5),
+            quantity_step: rust_decimal::Decimal::new(1, 2),
+            minimum_quantity: rust_decimal::Decimal::new(1, 2),
+            minimum_notional: None,
+            price_currency_to_account_rate: rust_decimal::Decimal::ONE,
+            conversion_rate_observed_at_ms: 1,
+            derivative_definition: None,
+        };
+        let mut state = InstrumentWorkerState::default();
+        ensure_worker_timing_state(&a, &forex, &mut state).unwrap();
+        let timing = state.adaptive_timing.as_ref().unwrap();
+        assert_eq!(timing.activity_unit, ActivityUnit::Ticks);
+        assert_eq!(timing.scope.broker_id, "broker");
+        assert_eq!(timing.scope.account_id, "account");
+        assert_eq!(timing.scope.instrument_id, "EURUSD");
+        let mut other = key("GBPUSD");
+        other.account = "other-account".into();
+        assert!(ensure_worker_timing_state(&other, &forex, &mut state).is_err());
     }
 
     #[tokio::test]
