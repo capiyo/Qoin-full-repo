@@ -853,8 +853,10 @@ mod tests {
             if bar > 1 {
                 state.score_outcome(&format!("buy-p{}", bar - 1), bar, 5.0, &config()).unwrap();
             }
-            state.record_prediction(prediction(&format!("buy-p{bar}"), bar,
-                ((bar - 1) % 3) as u8, &format!("buy-sample-{bar}"))).unwrap();
+            let mut buy = prediction(&format!("buy-p{bar}"), bar,
+                ((bar - 1) % 3) as u8, &format!("buy-sample-{bar}"));
+            buy.pattern_key = "shared-pattern".into();
+            state.record_prediction(buy).unwrap();
         }
         complete_bar(&mut state, 31, ActivityUnit::Ticks);
         state.score_outcome("buy-p30", 31, 5.0, &config()).unwrap();
