@@ -2159,6 +2159,7 @@ pub(crate) async fn run(){
         operating_cycles, paper_sessions, paper_session_runs, paper_session_decisions, paper_session_trades, investment_plans,
         active_cycles: Arc::new(Mutex::new(HashMap::new())),
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
+        instrument_workers: crate::instrument_workers::InstrumentWorkerSupervisor::new_with_database(db.clone()),
     };
     let (restored_weight_states, rejected_weight_states) = crate::asset_universe::restore_weight_book(
         &state.instrument_weight_states, &state.weight_book,
