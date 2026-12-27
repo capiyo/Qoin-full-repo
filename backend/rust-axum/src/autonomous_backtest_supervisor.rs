@@ -397,7 +397,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                         }
                     }
                 };
-                let stop_state=task_state.clone();let stop_job=task_job.clone();let stop_owner=task_owner.clone();let stop_child=child_id.clone();let stop_worker=task_worker.clone();
+                let stop_state=task_state.clone();let stop_job=task_job.clone();let stop_owner=task_owner.clone();let stop_child=child_id;let stop_worker=task_worker.clone();
                 let stop_provider=provider.clone();let stop_slot=global_slot.clone();
                 let response=tokio::select!{
                     response=replay=>response,
@@ -462,7 +462,7 @@ async fn refresh_parent_aggregates(state:&AppState,job:&str,owner:&str,worker:&s
  let children:Collection<Document>=state.database.collection("autonomous_backtest_children"); let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
  let now=chrono::Utc::now().timestamp_millis();
  let parent=jobs.find_one(doc!{"job_id":job,"owner_uid":owner,"lease_owner":worker,"parent_fencing_token":parent_fence,"lease_expires_at_ms":{"$gt":now}},None).await?;let Some(parent)=parent else{return Ok(());};
- let parent_status=parent.get_str("status").unwrap_or("");if matches!(parent_status,"failed"|"completed"|"completed_with_errors"|"cancelled"|"discovering"){return Ok(());} else if parent_status=="cancelling"&&parent.get_i64("discovery_lease_expires_at_ms").unwrap_or(0)>now&&!parent.get_str("discovery_lease_owner").unwrap_or("").is_empty(){return Ok(());}
+ let parent_status=parent.get_str("status").unwrap_or("");if matches!(parent_status,"failed"|"completed"|"completed_with_errors"|"cancelled"|"discovering") || (parent_status=="cancelling"&&parent.get_i64("discovery_lease_expires_at_ms").unwrap_or(0)>now&&!parent.get_str("discovery_lease_owner").unwrap_or("").is_empty()){return Ok(());}
  let mut cursor=children.find(doc!{"job_id":job,"owner_uid":owner},None).await?; let(mut queued,mut running,mut completed,mut failed,mut cancelled)=(0_i64,0_i64,0_i64,0_i64,0_i64);let mut provider_counts=std::collections::BTreeMap::<String,std::collections::BTreeMap<String,i64>>::new();
  while let Some(child)=cursor.try_next().await? {let status=child.get_str("status").unwrap_or("queued");match status{"queued"=>queued+=1,"running"=>running+=1,"completed"=>completed+=1,"failed"=>failed+=1,"cancelled"=>cancelled+=1,_=>failed+=1,}let provider=child.get_str("provider").unwrap_or("unknown").to_owned();*provider_counts.entry(provider).or_default().entry(status.to_owned()).or_default()+=1;}
  let total=queued+running+completed+failed+cancelled; let cancel=jobs.find_one(doc!{"job_id":job,"owner_uid":owner},None).await?.and_then(|d|d.get_bool("cancel_requested").ok()).unwrap_or(false);
@@ -605,7 +605,7 @@ mod tests {
         let database=client.database(&format!("qoin_autonomous_claim_test_{}",mongodb::bson::oid::ObjectId::new().to_hex()));
         let children:Collection<Document>=database.collection("autonomous_backtest_children");
         let child_id=mongodb::bson::oid::ObjectId::new();
-        children.insert_one(doc!{"_id":child_id.clone(),"job_id":"job-1","owner_uid":"owner-1","provider":"alpaca","account_id":"account-1","instrument":"AAPL","status":"queued","attempt":0_i64,"fencing_token":0_i64,"next_attempt_at_ms":0_i64,"lease_expires_at_ms":0_i64},None).await.unwrap();
+        children.insert_one(doc!{"_id":child_id,"job_id":"job-1","owner_uid":"owner-1","provider":"alpaca","account_id":"account-1","instrument":"AAPL","status":"queued","attempt":0_i64,"fencing_token":0_i64,"next_attempt_at_ms":0_i64,"lease_expires_at_ms":0_i64},None).await.unwrap();
         let blocked=Vec::<String>::new();
         let now=chrono::Utc::now().timestamp_millis();
         let (first,second)=tokio::join!(
