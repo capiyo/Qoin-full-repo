@@ -186,6 +186,7 @@ pub struct InstrumentWorkerSupervisor {
     live_signals: broadcast::Sender<WorkerSignal>,
     max_active: usize,
     database: Option<Database>,
+    outbox_indexes_ready: Arc<tokio::sync::OnceCell<()>>,
     runtime: Arc<Mutex<Option<crate::AppState>>>,
     lease_duration_ms: i64,
 }
@@ -198,6 +199,7 @@ impl InstrumentWorkerSupervisor {
             live_signals,
             max_active: max_active.unwrap_or(DEFAULT_MAX_ACTIVE_INSTRUMENTS).max(1),
             database: None,
+            outbox_indexes_ready: Arc::new(tokio::sync::OnceCell::new()),
             runtime: Arc::new(Mutex::new(None)),
             lease_duration_ms: 60_000,
         }
@@ -405,25 +407,28 @@ impl InstrumentWorkerSupervisor {
             draft.model_version.len(), draft.model_version,
             draft.edge_id.len(), draft.edge_id,
         ) + &format!("|{}:{}", draft.prediction_id.len(), draft.prediction_id);
-        let owner_scope_index = mongodb::IndexModel::builder()
-            .keys(doc! {
-                "owner_uid": 1_i32, "broker_id": 1_i32, "account_id": 1_i32,
-                "instrument_id": 1_i32, "status": 1_i32, "created_at_ms": 1_i32,
-            })
-            .options(mongodb::options::IndexOptions::builder()
-                .name(Some("adaptive_timing_outbox_owner_scope".to_owned())).build())
-            .build();
-        collection.create_index(owner_scope_index, None).await
-            .map_err(|error| format!("timing outbox scope index unavailable: {error}"))?;
-        let resolved_ttl_index = mongodb::IndexModel::builder()
-            .keys(doc! { "resolved_at": 1_i32 })
-            .options(mongodb::options::IndexOptions::builder()
-                .name(Some("adaptive_timing_outbox_resolved_ttl".to_owned()))
-                .expire_after(Some(std::time::Duration::from_secs(30 * 24 * 60 * 60)))
-                .build())
-            .build();
-        collection.create_index(resolved_ttl_index, None).await
-            .map_err(|error| format!("timing outbox TTL index unavailable: {error}"))?;
+        self.outbox_indexes_ready.get_or_try_init(|| async {
+            let owner_scope_index = mongodb::IndexModel::builder()
+                .keys(doc! {
+                    "owner_uid": 1_i32, "broker_id": 1_i32, "account_id": 1_i32,
+                    "instrument_id": 1_i32, "status": 1_i32, "created_at_ms": 1_i32,
+                })
+                .options(mongodb::options::IndexOptions::builder()
+                    .name(Some("adaptive_timing_outbox_owner_scope".to_owned())).build())
+                .build();
+            collection.create_index(owner_scope_index, None).await
+                .map_err(|error| format!("timing outbox scope index unavailable: {error}"))?;
+            let resolved_ttl_index = mongodb::IndexModel::builder()
+                .keys(doc! { "resolved_at": 1_i32 })
+                .options(mongodb::options::IndexOptions::builder()
+                    .name(Some("adaptive_timing_outbox_resolved_ttl".to_owned()))
+                    .expire_after(Some(std::time::Duration::from_secs(30 * 24 * 60 * 60)))
+                    .build())
+                .build();
+            collection.create_index(resolved_ttl_index, None).await
+                .map_err(|error| format!("timing outbox TTL index unavailable: {error}"))?;
+            Ok::<(), String>(())
+        }).await.map_err(|error| error.clone())?;
         let draft_document = mongodb::bson::to_document(&draft)
             .map_err(|error| format!("timing draft serialization failed: {error}"))?;
         collection.update_one(
