@@ -7965,10 +7965,9 @@ pub(crate) async fn spawn_exness_stream(
                 });
             }
             while let Some(result) = chunk_tasks.join_next().await {
-                if let Err(error) = result {
-                    tracing::error!(account_id=%stream_account_id,error=%error,
-                            "Exness account stream connection task failed");
-                }
+                let Err(error) = result;
+                tracing::error!(account_id=%stream_account_id,error=%error,
+                    "Exness account stream connection task failed");
             }
         });
     }
@@ -9896,7 +9895,7 @@ pub(crate) async fn start_scanner(
 
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let mut scanner_set_fields = doc!{
+    let scanner_set_fields = doc!{
         "desired_state":"running",
         "status":"requested",
         "scanner_worker":"requested",
