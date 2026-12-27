@@ -520,6 +520,46 @@ pub(super) async fn observe(
         false
     };
 
+    // Build a timing draft only from the exact Mechanics decision and
+    // already-matured, edge-linked directional outcomes. The normalized score
+    // is never converted into an expected price move.
+    let timing_prediction_draft = if queued_directional_outcome {
+        let direction = match decision.action.to_ascii_lowercase().as_str() {
+            "buy" => Some(1_i8),
+            "sell" => Some(-1_i8),
+            _ => None,
+        };
+        direction.and_then(|direction| {
+            let calibration = relationships.timing_calibration_for_direction(direction)?;
+            let decision_id = format!("{}:{}", schema.schema_fingerprint, request.snapshot.event_time_cutoff_ms);
+            let sample = relationships.pending_directional_outcomes.iter()
+                .find(|sample| sample.decision_id == decision_id)?;
+            let edge_id = sample.edge_id.as_ref()?;
+            let relationship_fingerprint = crate::edge_lifecycle::relationship_fingerprint(&decision);
+            Some(json!({
+                "prediction_id": decision_id,
+                "edge_id": edge_id,
+                "pattern_key": relationship_fingerprint,
+                "relationship_fingerprint": relationship_fingerprint,
+                "model_version": "qoin-adaptive-mechanics-v1",
+                "decision_ts_ms": sample.decision_ts_ms,
+                "label_due_at_ms": sample.label_due_at_ms,
+                "reference_price": sample.reference_price,
+                "direction": direction,
+                "baseline_direction": 0,
+                "expected_move_bps": calibration.expected_move_bps,
+                "transaction_cost_bps": sample.round_trip_cost_bps,
+                "pass_id": calibration.validation_pass_id,
+                "independence_key": decision_id,
+                "calibration_samples": calibration.independent_samples,
+                "calibration_available_at_ms": calibration.last_outcome_available_at_ms,
+                "execution_authorized": false
+            }))
+        })
+    } else {
+        None
+    };
+
     // Decision first, observation second: a window can never train its own signal.
     if request.snapshot.variables.iter().any(|item| item.value.is_some() && item.quality > 0.0) {
         relationships.observe_window(&schema, &request.snapshot)
@@ -684,6 +724,7 @@ pub(super) async fn observe(
         "engine": "qoin-adaptive-mechanics-v1",
         "schema_version": 2,
         "decision": decision_value,
+        "timing_prediction_draft": timing_prediction_draft,
         "learner": {
             "observations_after_update": relationships.observations,
             "directional_outcomes_matured": matured_directional_outcomes,
