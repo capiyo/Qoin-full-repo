@@ -76,10 +76,30 @@ async fn validate_autonomous_replay_account(state:&AppState,owner:&str,provider:
     Ok(())
 }
 
-async fn wait_for_autonomous_child_stop(
-    state:AppState,job:String,owner:String,child_id:Option<mongodb::bson::oid::ObjectId>,
-    worker:String,token:i64,parent_fence:i64,provider:String,slot:String,
-){
+struct AutonomousChildStopContext {
+    state: AppState,
+    job: String,
+    owner: String,
+    child_id: Option<mongodb::bson::oid::ObjectId>,
+    worker: String,
+    token: i64,
+    parent_fence: i64,
+    provider: String,
+    slot: String,
+}
+
+async fn wait_for_autonomous_child_stop(context: AutonomousChildStopContext) {
+    let AutonomousChildStopContext {
+        state,
+        job,
+        owner,
+        child_id,
+        worker,
+        token,
+        parent_fence,
+        provider,
+        slot,
+    } = context;
     let jobs:Collection<Document>=state.database.collection("autonomous_backtest_jobs");
     let children:Collection<Document>=state.database.collection("autonomous_backtest_children");
     let provider_leases:Collection<Document>=state.database.collection("autonomous_backtest_provider_leases");
@@ -341,7 +361,7 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
             let task_state=state.clone();let task_owner=owner.clone();let task_job=job.clone();let task_worker=worker.clone();
             *active_providers.entry(provider.clone()).or_insert(0)+=1;
             active.spawn(async move{
-                let heartbeat_state=task_state.clone();let heartbeat_id=child_id.clone();let heartbeat_worker=task_worker.clone();
+                let heartbeat_state=task_state.clone();let heartbeat_id=child_id;let heartbeat_worker=task_worker.clone();
                 let heartbeat_provider=provider.clone();let heartbeat_slot=global_slot.clone();let heartbeat=tokio::spawn(async move{let mut tick=tokio::time::interval(Duration::from_millis(LEASE_MS as u64/3));loop{tick.tick().await;let now=chrono::Utc::now().timestamp_millis();let collection:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_children");let result=collection.update_one(doc!{"_id":heartbeat_id,"lease_owner":&heartbeat_worker,"fencing_token":token,"status":"running","lease_expires_at_ms":{"$gt":now}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"heartbeat_at_ms":now}},None).await;if !matches!(result,Ok(ref value) if value.matched_count==1){break;}let provider_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_provider_leases");let provider_renewal=provider_leases.update_one(doc!{"_id":&heartbeat_provider,"lease_owner":&heartbeat_worker,"lease_token":token,"lease_expires_at_ms":{"$gt":now}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;if !matches!(provider_renewal,Ok(ref value) if value.matched_count==1){break;}let global_leases:Collection<Document>=heartbeat_state.database.collection("autonomous_backtest_global_leases");let global_renewal=global_leases.update_one(doc!{"_id":&heartbeat_slot,"lease_owner":&heartbeat_worker,"lease_token":token,"lease_expires_at_ms":{"$gt":now}},doc!{"$set":{"lease_expires_at_ms":now+LEASE_MS,"updated_at_ms":now}},None).await;if !matches!(global_renewal,Ok(ref value) if value.matched_count==1){break;}}});
                 let mut replay_request=request;
                 if let Some(object)=replay_request.as_object_mut(){if provider=="exness"{if let Some(symbol)=object.remove("symbol"){object.insert("instrument".into(),symbol);}}}
@@ -381,7 +401,17 @@ async fn run_worker(state: AppState, owner: String, job: String, _duration: i64)
                 let stop_provider=provider.clone();let stop_slot=global_slot.clone();
                 let response=tokio::select!{
                     response=replay=>response,
-                    _=wait_for_autonomous_child_stop(stop_state,stop_job,stop_owner,stop_child,stop_worker,token,parent_fence,stop_provider,stop_slot)=>{
+                    _=wait_for_autonomous_child_stop(AutonomousChildStopContext {
+                        state: stop_state,
+                        job: stop_job,
+                        owner: stop_owner,
+                        child_id: stop_child,
+                        worker: stop_worker,
+                        token,
+                        parent_fence,
+                        provider: stop_provider,
+                        slot: stop_slot,
+                    })=>{
                         heartbeat.abort();
                         let now=chrono::Utc::now().timestamp_millis();
                         let task_jobs:Collection<Document>=task_state.database.collection("autonomous_backtest_jobs");
@@ -477,7 +507,7 @@ pub(crate) fn spawn_recovery_worker(state: AppState) {
             let mut cursor = match jobs.find(doc!{"status":{"$in":["discovering","queued","running","cancelling"]}},None).await {
                 Ok(v)=>v, Err(e)=>{tracing::error!(error=%e,"autonomous supervisor recovery scan failed");tokio::time::sleep(Duration::from_secs(20)).await;continue;}
             };
-            while let Some(parent)=match cursor.try_next().await {Ok(v)=>v,Err(_)=>None} {
+            while let Some(parent) = cursor.try_next().await.unwrap_or_default() {
                 let job=parent.get_str("job_id").unwrap_or("").to_owned();
                 let owner=parent.get_str("owner_uid").unwrap_or("").to_owned();
                 if job.is_empty()||owner.is_empty(){continue;}
