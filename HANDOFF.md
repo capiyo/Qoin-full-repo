@@ -240,3 +240,10 @@ Do not mark this workflow complete until the account-scoped Mechanics decision i
 - This is a narrow event-classification safety correction. It does not connect Mechanics predictions to timing, promote edges, or authorize Live entries.
 - No formatter, build, Rust test, MongoDB test, deploy or real order was run for this commit. It remains **UNTESTED**.
 - Continue the current exact next step above: derive a typed timing prediction from the account-scoped Mechanics decision and matured directional outcome evidence, assign it to the worker's observed activity-bar sequence, and score it only on a later observed provider event. Keep Live entry authorization disabled.
+
+
+## Worker lease heartbeat compile repair — UNTESTED
+
+- The exact-master Qoin engine run `52160549528` for `2e8d72a427da88f10bdc01a1b6739d027a9762c0` failed while compiling the Rust test target. The downloaded job log reported mismatched closing delimiters in `instrument_workers.rs` around the nested worker lease-heartbeat spawn (lines 791–816 at that commit).
+- Commit `eb5bf1632ea5478bc1433c780dbad6a58709518b` rewrites the heartbeat as one task owned by the `AbortOnDrop` guard, clones its worker identity before the async move, and removes the nested detached spawn. This addresses the logged delimiter error and prevents the heartbeat renewal loop from outliving its worker task.
+- The correction is **UNTESTED** until the exact-head CI run completes. Latest observed run for this commit: `52166922798` (Qoin engine checks), queued at handoff update time. Do not infer success from queue state.
