@@ -885,6 +885,37 @@ mod tests {
     }
 
     #[test]
+    fn spread_only_cost_samples_never_validate_or_authorize_timing_entries() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        let config = config();
+        for bar in 1..=30 {
+            complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            if bar > 1 {
+                state.score_outcome(
+                    &format!("unverified-p{}", bar - 1), bar, 105.0, &config,
+                ).unwrap();
+            }
+            let mut draft = prediction(
+                &format!("unverified-p{bar}"), bar, ((bar - 1) % 3) as u8,
+                &format!("unverified-sample-{bar}"),
+            );
+            draft.transaction_cost_verified = false;
+            state.record_prediction(draft).unwrap();
+        }
+        complete_bar(&mut state, 31, ActivityUnit::Ticks);
+        state.score_outcome("unverified-p30", 31, 105.0, &config).unwrap();
+
+        let evidence = &state.patterns["pattern-a::1::mechanics-v1::edge-a"];
+        assert_eq!(evidence.verified_sample_count, 0);
+        assert!(evidence.validation_passes.is_empty());
+        assert!(!evidence.validated());
+        assert_eq!(state.lifecycle, LearningLifecycle::Learning);
+        assert!(!state.entry_eligible_for_pattern(
+            "pattern-a", "mechanics-v1", "edge-a", 1, 31_000, 1_000, true, &config,
+        ));
+    }
+
+    #[test]
     fn validation_requires_thirty_independent_samples_three_passes_and_beats_momentum() {
         let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
         for bar in 1..=30 {
