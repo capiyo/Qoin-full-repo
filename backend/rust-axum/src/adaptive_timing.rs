@@ -86,6 +86,7 @@ pub struct TimingPredictionDraft {
     pub baseline_direction: i8,
     pub expected_move_bps: f64,
     pub transaction_cost_bps: f64,
+    pub transaction_cost_verified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -112,6 +113,8 @@ pub struct TimingPrediction {
     pub baseline_direction: i8,
     pub expected_move_bps: f64,
     pub transaction_cost_bps: f64,
+    #[serde(default)]
+    pub transaction_cost_verified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -137,6 +140,8 @@ pub struct TimingOutcome {
     pub expected_move_bps: f64,
     #[serde(default)]
     pub transaction_cost_bps: f64,
+    #[serde(default)]
+    pub transaction_cost_verified: bool,
     pub realized_move_bps: f64,
     pub net_edge_bps: f64,
     pub momentum_baseline_net_bps: f64,
@@ -153,6 +158,8 @@ pub struct MemoryCandidate {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct PatternEvidence {
     pub independent_sample_keys: BTreeSet<String>,
+    #[serde(default)]
+    pub verified_sample_count: u32,
     pub recent_sample_keys: VecDeque<(String, f64, f64)>,
     pub validation_passes: BTreeSet<u8>,
     pub net_expectancy_sum_bps: f64,
@@ -169,18 +176,18 @@ impl PatternEvidence {
     }
 
     pub fn net_expectancy_bps(&self) -> Option<f64> {
-        let count = self.independent_samples();
+        let count = self.verified_sample_count as usize;
         (count > 0).then_some(self.net_expectancy_sum_bps / count as f64)
     }
 
     pub fn momentum_expectancy_bps(&self) -> Option<f64> {
-        let count = self.independent_samples();
+        let count = self.verified_sample_count as usize;
         (count > 0).then_some(self.momentum_expectancy_sum_bps / count as f64)
     }
 
     pub fn validated(&self) -> bool {
         !self.faded
-            && self.independent_samples() >= MAX_RETAINED_OUTCOMES
+            && self.verified_sample_count as usize >= MAX_RETAINED_OUTCOMES
             && self.validation_passes.len() >= 3
             && self.net_expectancy_bps().is_some_and(|value| value > 0.0)
             && self.net_expectancy_bps().zip(self.momentum_expectancy_bps())
