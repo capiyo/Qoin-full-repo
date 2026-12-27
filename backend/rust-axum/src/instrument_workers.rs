@@ -362,7 +362,7 @@ impl InstrumentWorkerSupervisor {
     pub async fn record_mechanics_timing_draft(
         &self, key: &InstrumentWorkerKey, draft: TimingPredictionDraft,
     ) -> Result<bool, String> {
-        if draft.schema_version != 1 {
+        if draft.schema_version != 2 {
             return Err("unsupported Mechanics timing draft schema".to_owned());
         }
         let workers = self.workers.lock().await;
@@ -1314,6 +1314,7 @@ async fn run_worker(
                             pattern_key: draft.pattern_key,
                             relationship_fingerprint: draft.relationship_fingerprint,
                             model_version: draft.model_version,
+                            mechanics_score: draft.mechanics_score,
                             decision_bar: timing.last_bar_sequence,
                             decision_ts_ms: draft.decision_ts_ms,
                             label_due_at_ms: draft.label_due_at_ms,
@@ -1767,12 +1768,14 @@ mod tests {
         ).await.unwrap());
 
         let draft = TimingPredictionDraft {
-            schema_version: 1,
+            schema_version: 2,
             prediction_id: "mechanics-decision-1".into(),
             edge_id: "edge-1".into(),
             pattern_key: "relationship-fingerprint-1".into(),
             relationship_fingerprint: "relationship-fingerprint-1".into(),
-            model_version: "qoin-adaptive-mechanics-v1".into(),
+            model_version: "qoin-adaptive-temporal-v1".into(),
+            mechanics_score: 0.72,
+            decision_bar: 1,
             decision_ts_ms: 1_000,
             label_due_at_ms: 2_000,
             reference_price: 1.0,
