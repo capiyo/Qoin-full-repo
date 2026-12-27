@@ -399,7 +399,8 @@ pub struct OpenTradeTiming {
 
 impl OpenTradeTiming {
     pub fn tighten_stop(&mut self, proposed_stop: f64) -> bool {
-        if !proposed_stop.is_finite() || proposed_stop <= 0.0 || !self.protective_stop_price.is_finite() {
+        if !proposed_stop.is_finite() || proposed_stop <= 0.0
+            || !self.protective_stop_price.is_finite() || self.protective_stop_price <= 0.0 {
             return false;
         }
         let tightens = match self.direction {
@@ -596,6 +597,18 @@ mod tests {
         let heartbeat = TradeHeartbeat { trade_id: "trade-1".into(), last_heartbeat_at_ms: None, maximum_age_ms: 5_000 };
         assert_eq!(heartbeat.disposition(10_000), HeartbeatDisposition::BlockNewEntriesAndAlert);
         assert!(heartbeat.exits_remain_allowed());
+    }
+
+    #[test]
+    fn invalid_existing_stop_is_never_replaced_by_a_tighten_request() {
+        let mut trade = OpenTradeTiming {
+            trade_id: "trade".into(),
+            opening_model_version: "model-v1".into(),
+            direction: 1,
+            protective_stop_price: 0.0,
+        };
+        assert!(!trade.tighten_stop(1.0));
+        assert_eq!(trade.protective_stop_price, 0.0);
     }
 
     #[test]
