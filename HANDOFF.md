@@ -125,3 +125,11 @@ Wire `AdaptiveTimingState` into the existing actor supervisor and live Mechanics
 7. Inspect exact current CI logs, fix safety-related failures first without weakening assertions, then run Rust format/check/clippy/tests and MongoDB restart/idempotency tests. Run deterministic unseen-data comparison against the fixed 60-minute baseline only after integration; report the result even if adaptive timing is worse.
 
 Do not claim DONE until those steps and exact-head CI evidence are complete. Code not run remains UNTESTED.
+## Instrument worker checkpoints — UNTESTED
+
+- Added MongoDB collection `instrument_worker_checkpoints`, uniquely keyed by owner, broker, account and canonical instrument.
+- The worker actor is started by the existing selected-account scanner path. It revalidates the account-instrument child lease, invokes the existing canonical state-paced ingestion helper, records the scanner child result, and copies the existing adaptive learner's directional weights into the worker's exact-key checkpoint.
+- Raw quote/spec payloads are transient actor messages only. Checkpoint documents contain compact model weights and metadata; no quote/tick payload is retained in the worker state.
+- The supervisor restores the exact matching checkpoint on worker start. Worker count and CPU concurrency are bounded and configurable through `QOIN_INSTRUMENT_WORKER_MAX_ACTIVE` and `QOIN_INSTRUMENT_WORKER_CPU_CONCURRENCY`.
+- This is source-level integration only. No Rust build, formatter, tests, MongoDB integration test, or restart exercise was run. Every commit in this follow-up is **UNTESTED**. No real orders or deployment were performed.
+- Remaining verification: validate multi-instance lease/fencing behavior under worker restart, confirm per-account learner isolation where the canonical engine currently shares instrument-level adaptive state, and run the worker isolation/MongoDB recovery tests.
