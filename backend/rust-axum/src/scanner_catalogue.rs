@@ -593,7 +593,7 @@ async fn discover_binance_options(db:&Database,client:&reqwest::Client)->Result<
             } => {
                 if let Some(definition)=definition {
                     persist_canonical_instrument(
-                        db,provider,source,&symbol,definition,now,extra,
+                        db,provider,source,&symbol,*definition,now,extra,
                     ).await?;
                 } else {
                     persist_incomplete_binance_option(
