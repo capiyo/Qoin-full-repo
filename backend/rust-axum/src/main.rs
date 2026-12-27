@@ -108,6 +108,7 @@ mod handlers;
 mod live_execution;
 mod routes;
 mod scanner_worker;
+mod instrument_workers;
 mod scanner_hierarchy;
 mod scanner_catalogue;
 mod trading_sessions;
