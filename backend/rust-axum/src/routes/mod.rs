@@ -127,7 +127,7 @@ fn broker_quote_market_definition(
     Some(definition)
 }
 
-async fn ingest_broker_account_quote_into_engine(
+pub(crate) async fn ingest_broker_account_quote_into_engine(
     state: &AppState,
     broker_id: &str,
     spec: &crate::broker_contract::InstrumentSpec,
@@ -708,43 +708,25 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                             "cached account quote was not published because the child lease was lost");
                         return (symbol,false);
                     }
-                    engine_accepted=ingest_broker_account_quote_into_engine(
-                        &state,&broker,&spec,&quote,
-                    ).await;
+                    let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+                        owner: owner.clone(),
+                        broker: broker.clone(),
+                        account: account.clone(),
+                        instrument: symbol.clone(),
+                    };
+                    if state.instrument_workers.start_worker(worker_key.clone(), None).await.is_ok() {
+                        let worker_payload = serde_json::json!({
+                            "instrument_spec": spec,
+                            "quote": quote,
+                            "scanner_worker_id": worker_id
+                        });
+                        engine_accepted = state.instrument_workers.feed_market_data(
+                            &worker_key, worker_payload, quote.observed_at_ms,
+                        ).await.is_ok();
+                    } else {
+                        engine_accepted = false;
+                    }
                     if engine_accepted {
-                        // The existing canonical state-paced engine has accepted this
-                        // account-scoped quote. Attach its instrument/account scanner
-                        // lifecycle to the durable actor without persisting price ticks.
-                        let worker_key = crate::instrument_workers::InstrumentWorkerKey {
-                            owner: owner.clone(),
-                            broker: broker.clone(),
-                            account: account.clone(),
-                            instrument: symbol.clone(),
-                        };
-                        match state.instrument_workers.start_worker(worker_key.clone(), None).await {
-                            Ok(_) => {
-                                let worker_payload = serde_json::json!({
-                                    "engine_status": "accepted",
-                                    "engine_model_version": crate::state_paced::DEFAULT_MODEL_VERSION,
-                                    "scanner_status": "fresh",
-                                    "observed_at_ms": quote.observed_at_ms,
-                                    "provider_instrument_id": spec.broker_symbol,
-                                    "execution_authorized": false
-                                });
-                                if let Err(error) = state.instrument_workers.feed_market_data(
-                                    &worker_key, worker_payload, quote.observed_at_ms,
-                                ).await {
-                                    tracing::warn!(owner_uid=%owner,broker_id=%broker,account_id=%account,
-                                        instrument=%symbol,error=%error,
-                                        "instrument worker did not accept the engine/scanner observation");
-                                }
-                            }
-                            Err(error) => {
-                                tracing::warn!(owner_uid=%owner,broker_id=%broker,account_id=%account,
-                                    instrument=%symbol,error=%error,
-                                    "instrument worker could not start for accepted account instrument");
-                            }
-                        }
                         engine_accepted=quotes.update_one(
                             filter,
                             doc! {"$set": {
@@ -2194,6 +2176,7 @@ pub(crate) async fn run(){
         active_paper_sessions: Arc::new(Mutex::new(HashMap::new())),
         instrument_workers: crate::instrument_workers::InstrumentWorkerSupervisor::new_with_database(db.clone()),
     };
+    state.instrument_workers.set_runtime_state(state.clone()).await;
     let (restored_weight_states, rejected_weight_states) = crate::asset_universe::restore_weight_book(
         &state.instrument_weight_states, &state.weight_book,
     ).await.expect("instrument weight state recovery must complete before market ingestion");
