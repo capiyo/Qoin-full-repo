@@ -464,8 +464,8 @@ pub(crate) fn validate_event(e: &MarketEvent) -> Result<(), String> {
     if e.event_id.len() > 256 || e.venue.len() > 64 || e.symbol.len() > 96 {
         return Err("event_id, venue, or symbol exceeds its maximum length".into());
     }
-    if !matches!(e.event_type.as_str(), "trade" | "book" | "funding" | "mark_price" | "open_interest" | "liquidation") {
-        return Err("event_type must be trade, book, funding, mark_price, open_interest, or liquidation".into());
+    if !matches!(e.event_type.as_str(), "trade" | "tick" | "book" | "funding" | "mark_price" | "open_interest" | "liquidation") {
+        return Err("event_type must be trade, tick, book, funding, mark_price, open_interest, or liquidation".into());
     }
     if e.side.as_deref().is_some_and(|side| !matches!(side, "buy" | "sell")) {
         return Err("side must be buy or sell when supplied".into());
