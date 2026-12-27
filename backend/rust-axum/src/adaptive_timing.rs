@@ -531,6 +531,7 @@ mod tests {
         state.score_outcome("p30", 31, 5.0, &config()).unwrap();
         assert!(state.patterns["pattern-a"].validated());
         assert_eq!(state.lifecycle, LearningLifecycle::Validated);
+        assert!(state.entry_eligible("pattern-a", 0.8, 12.0, 2.0, true, true, &config()));
     }
 
     #[test]
@@ -545,6 +546,20 @@ mod tests {
         state.score_outcome("p5", 6, 8.0, &config()).unwrap();
         assert!(MEMORY_HALF_LIVES_BARS.contains(&state.selected_half_life_bars));
         assert!(state.memory_candidates.iter().all(|candidate| candidate.observations == 5));
+    }
+
+    #[test]
+    fn checkpoint_round_trip_preserves_pending_prediction_and_bar_watermark() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        complete_bar(&mut state, 1, ActivityUnit::Ticks);
+        state.record_prediction(prediction("restart-pending", 1, 2, "restart-sample")).unwrap();
+        let bytes = serde_json::to_vec(&state).unwrap();
+        let mut restored: AdaptiveTimingState = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(restored, state);
+        complete_bar(&mut restored, 2, ActivityUnit::Ticks);
+        let outcome = restored.score_outcome("restart-pending", 2, 6.0, &config()).unwrap();
+        assert_eq!(outcome.model_version, "mechanics-v1");
+        assert!(restored.pending_predictions.is_empty());
     }
 
     #[test]
