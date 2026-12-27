@@ -498,15 +498,14 @@ pub(super) async fn observe(
         && request.reference_price.is_some()
         && request.snapshot.spread_bps.is_some()
         && request.snapshot.spread_age_ms.is_some_and(|age| (0..=30_000).contains(&age))
+        && request.edge_id.as_deref().is_some_and(|value| !value.trim().is_empty() && value.len() <= 192)
     {
         let horizon_ms = request.outcome_horizon_ms.unwrap_or_else(|| {
             crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS.saturating_mul(
                 decision.temporal.decision_horizon_windows.clamp(1, 288) as i64,
             )
         });
-        let edge_id = request.edge_id.as_deref().filter(|value| !value.trim().is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("adaptive:{}:{}", schema.schema_fingerprint, request.snapshot.event_time_cutoff_ms));
+        let edge_id = request.edge_id.as_deref().expect("edge identity validated").trim().to_owned();
         relationships.record_directional_decision(
             &schema,
             &request.snapshot,
