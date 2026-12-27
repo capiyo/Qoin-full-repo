@@ -561,12 +561,13 @@ pub(super) async fn observe(
             let edge_id = sample.edge_id.as_ref()?.clone();
             let relationship_fingerprint = crate::edge_lifecycle::relationship_fingerprint(&decision);
             Some(crate::adaptive_timing::TimingPredictionDraft {
-                schema_version: 1,
+                schema_version: 2,
                 prediction_id: decision_id.clone(),
                 edge_id,
                 pattern_key: relationship_fingerprint.clone(),
                 relationship_fingerprint,
                 model_version: "qoin-adaptive-temporal-v1".to_owned(),
+                mechanics_score: decision.score,
                 decision_bar: timing.last_bar_sequence,
                 decision_ts_ms: timing.last_bar_closed_at_ms,
                 label_due_at_ms: sample.label_due_at_ms,
