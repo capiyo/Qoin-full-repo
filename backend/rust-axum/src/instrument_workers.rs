@@ -187,8 +187,11 @@ impl InstrumentWorkerSupervisor {
             } else {
                 state.adaptive_timing = Some(AdaptiveTimingState::new(expected_scope, unit)?);
             }
-            if state.activity_bar_builder.as_ref().is_some_and(|builder| builder.unit != unit) {
-                return Err("restored activity builder unit does not match worker configuration");
+            if let Some(builder) = state.activity_bar_builder.as_ref() {
+                builder.validate_checkpoint()?;
+                if builder.unit != unit {
+                    return Err("restored activity builder unit does not match worker configuration");
+                }
             }
             if let Some(threshold) = activity_threshold {
                 if let Some(builder) = state.activity_bar_builder.as_ref() {
