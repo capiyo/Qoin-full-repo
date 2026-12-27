@@ -291,6 +291,28 @@ impl AdaptiveTimingState {
         })
     }
 
+    /// Version-one worker checkpoints never persisted causally anchored
+    /// Mechanics predictions. Reset the timing learner during the v2 migration
+    /// rather than treating legacy pattern aggregates as directional evidence.
+    pub fn reset_for_checkpoint_schema_v2(&mut self) {
+        self.lifecycle = LearningLifecycle::Learning;
+        self.last_bar_sequence = 0;
+        self.last_bar_closed_at_ms = 0;
+        self.last_prediction_bar = 0;
+        self.last_pattern_key = None;
+        self.pattern_persistence_bars = 0;
+        self.pending_predictions.clear();
+        self.outcomes.clear();
+        self.patterns.clear();
+        self.memory_candidates = MEMORY_HALF_LIVES_BARS.iter().map(|half_life| MemoryCandidate {
+            half_life_bars: *half_life,
+            mean_squared_error: None,
+            observations: 0,
+        }).collect();
+        self.selected_half_life_bars = 200;
+        self.negative_cusum_bps = 0.0;
+    }
+
     /// Advance on a completed volume bar or forex tick-count bar. Raw ticks are
     /// intentionally not accepted or retained by this state object.
     pub fn observe_activity_bar(&mut self, bar: &ActivityBar) -> Result<(), &'static str> {
