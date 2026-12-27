@@ -181,14 +181,14 @@ impl PatternEvidence {
             return None;
         }
         let differences = self.recent_sample_keys.iter()
-            .map(|(_, net, baseline)| net - baseline)
+            .map(|(_, net, baseline)| *net - *baseline)
             .collect::<Vec<_>>();
         if differences.iter().any(|value| !value.is_finite()) {
             return None;
         }
         let count = differences.len() as f64;
         let mean = differences.iter().sum::<f64>() / count;
-        let variance = differences.iter().map(|value| (value - mean).powi(2)).sum::<f64>()
+        let variance = differences.iter().map(|value| (*value - mean).powi(2)).sum::<f64>()
             / (count - 1.0).max(1.0);
         let standard_error = (variance / count).sqrt();
         if !mean.is_finite() || !standard_error.is_finite() || mean <= 0.0 {
