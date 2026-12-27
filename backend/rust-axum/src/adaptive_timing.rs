@@ -920,6 +920,8 @@ mod tests {
         state.score_outcome("entry-p30", 31, 5.0, &config()).unwrap();
         assert!(state.entry_eligible_for_pattern("pattern-a", "mechanics-v1", "edge-1", 1, 31_000, 1_000, true, &config()));
         assert!(!state.entry_eligible_for_pattern("pattern-a", "mechanics-v1", "edge-1", -1, 31_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", "other-model", "edge-1", 1, 31_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", "mechanics-v1", "other-edge", 1, 31_000, 1_000, true, &config()));
         assert!(!state.entry_eligible_for_pattern("pattern-a", "mechanics-v1", "edge-1", 1, 33_000, 1_000, true, &config()));
         assert!(!state.entry_eligible_for_pattern("pattern-a", "mechanics-v1", "edge-1", 1, 31_000, 1_000, false, &config()));
     }
