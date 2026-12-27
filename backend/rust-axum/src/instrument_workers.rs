@@ -55,6 +55,12 @@ pub struct InstrumentWorkerState {
     /// Compact provider-event watermark and bounded duplicate IDs; never raw ticks.
     #[serde(default)]
     pub provider_activity_cursor: Option<ProviderActivityCursor>,
+    /// Provider-native volume threshold and compact partial-bar accumulator.
+    /// The accumulator contains only summed traded volume, never raw events.
+    #[serde(default)]
+    pub provider_activity_threshold: Option<f64>,
+    #[serde(default)]
+    pub provider_activity_accumulator: f64,
     /// Provider venue/native symbol are metadata from the validated spec, not
     /// part of the owner/broker/account/instrument worker identity.
     #[serde(default)]
@@ -84,6 +90,8 @@ impl Default for InstrumentWorkerState {
             learning_state: serde_json::json!({"status":"warming_up"}),
             adaptive_timing: None,
             provider_activity_cursor: None,
+            provider_activity_threshold: None,
+            provider_activity_accumulator: 0.0,
             provider_venue_id: None,
             provider_native_symbol: None,
             timing_config: AdaptiveTimingConfig::default(),
@@ -679,6 +687,19 @@ fn ensure_worker_timing_state(
         crate::broker_contract::AssetClass::Forex => ActivityUnit::Ticks,
         _ => ActivityUnit::Volume,
     };
+    let activity_threshold = match activity_unit {
+        ActivityUnit::Ticks => 1.0,
+        ActivityUnit::Volume => spec.minimum_quantity.to_string().parse::<f64>()
+            .ok().filter(|value| value.is_finite() && *value > 0.0)
+            .ok_or("provider minimum quantity cannot define a valid volume-bar threshold")?,
+    };
+    if state.provider_activity_threshold.is_some_and(|existing|
+        !existing.is_finite() || existing <= 0.0 || (existing - activity_threshold).abs() > 1e-12)
+        || !state.provider_activity_accumulator.is_finite()
+        || state.provider_activity_accumulator < 0.0
+    {
+        return Err("restored provider activity threshold or accumulator does not match canonical metadata");
+    }
     let scope = InstrumentEngineScope {
         broker_id: key.broker.clone(),
         account_id: key.account.clone(),
@@ -700,6 +721,7 @@ fn ensure_worker_timing_state(
             );
         }
     }
+    state.provider_activity_threshold = Some(activity_threshold);
     state.provider_venue_id = Some(spec.venue_id.clone());
     state.provider_native_symbol = Some(spec.broker_symbol.clone());
     Ok(())
@@ -733,8 +755,8 @@ fn apply_provider_activity_event(
         return Ok(false);
     };
     let activity = match unit {
-        // Forex timing advances only on provider-confirmed executions. Quotes,
-        // order-book snapshots and mark-price updates are not traded ticks.
+        // Forex timing advances only on provider-confirmed executions or explicit
+        // provider ticks. Quotes, order books and mark prices are never trade ticks.
         ActivityUnit::Ticks if matches!(event.event_type.as_str(), "trade" | "tick") => 1.0,
         ActivityUnit::Volume if event.event_type == "trade" => {
             let Some(volume) = event.size.filter(|value| value.is_finite() && *value > 0.0) else {
@@ -745,30 +767,58 @@ fn apply_provider_activity_event(
         ActivityUnit::Ticks => return Ok(false),
         ActivityUnit::Volume => return Ok(false),
     };
-    let cursor = state.provider_activity_cursor.get_or_insert_with(ProviderActivityCursor::default);
-    if cursor.recent_event_ids.iter().any(|id| id == &event.event_id)
-        || event.ts_ms < cursor.last_event_ts_ms
-    {
+    if state.provider_activity_cursor.as_ref().is_some_and(|cursor|
+        cursor.recent_event_ids.iter().any(|id| id == &event.event_id)
+            || event.ts_ms < cursor.last_event_ts_ms
+    ) {
         return Ok(false);
     }
-    let timing = state.adaptive_timing.as_mut()
-        .ok_or_else(|| "worker timing state is not initialized".to_owned())?;
-    let sequence = timing.last_bar_sequence.checked_add(1)
-        .ok_or_else(|| "provider activity bar sequence exhausted".to_owned())?;
-    let bar = ActivityBar {
-        sequence,
-        closed_at_ms: event.ts_ms,
-        unit,
-        activity,
-        close_price: price,
+
+    let mut next_accumulator = state.provider_activity_accumulator;
+    let threshold = state.provider_activity_threshold
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .ok_or_else(|| "canonical provider activity threshold is unavailable".to_owned())?;
+    let completed_activity = match unit {
+        ActivityUnit::Ticks => Some(1.0),
+        ActivityUnit::Volume => {
+            next_accumulator += activity;
+            if !next_accumulator.is_finite() {
+                return Err("provider volume accumulator overflowed".to_owned());
+            }
+            if next_accumulator >= threshold {
+                let completed = next_accumulator;
+                next_accumulator = 0.0;
+                Some(completed)
+            } else {
+                None
+            }
+        }
     };
-    timing.observe_activity_bar(&bar).map_err(str::to_owned)?;
-    let cursor = state.provider_activity_cursor.as_mut().expect("cursor initialized above");
+
+    if let Some(completed_activity) = completed_activity {
+        let timing = state.adaptive_timing.as_mut()
+            .ok_or_else(|| "worker timing state is not initialized".to_owned())?;
+        let sequence = timing.last_bar_sequence.checked_add(1)
+            .ok_or_else(|| "provider activity bar sequence exhausted".to_owned())?;
+        let bar = ActivityBar {
+            sequence,
+            closed_at_ms: event.ts_ms,
+            unit,
+            activity: completed_activity,
+            close_price: price,
+        };
+        timing.observe_activity_bar(&bar).map_err(str::to_owned)?;
+    }
+    state.provider_activity_accumulator = next_accumulator;
+    let cursor = state.provider_activity_cursor.get_or_insert_with(ProviderActivityCursor::default);
     cursor.last_event_ts_ms = event.ts_ms;
     cursor.recent_event_ids.push_back(event.event_id.clone());
     while cursor.recent_event_ids.len() > MAX_PROVIDER_EVENT_IDS {
         cursor.recent_event_ids.pop_front();
     }
+    // True means a unique, correctly scoped provider trade/tick was accepted.
+    // A volume event may be accepted without completing a bar; the caller checks
+    // the bar sequence before scoring any pending prediction.
     Ok(true)
 }
 
@@ -977,13 +1027,21 @@ async fn run_worker(
                 let _ = reply.send(result);
             }
             WorkerCommand::ProviderActivityEvent { event, reply } => {
+                let previous_bar_sequence = state.adaptive_timing.as_ref()
+                    .map(|timing| timing.last_bar_sequence).unwrap_or_default();
                 let mut result = apply_provider_activity_event(&key, &mut state, &event);
                 if matches!(&result, Ok(true)) {
-                    let outcomes = match (state.adaptive_timing.as_mut(), event.price) {
-                        (Some(timing), Some(price)) => timing.score_due_predictions(
-                            event.ts_ms, price, &state.timing_config,
-                        ).map_err(str::to_owned),
-                        _ => Err("accepted provider activity event omitted its timing price".to_owned()),
+                    let current_bar_sequence = state.adaptive_timing.as_ref()
+                        .map(|timing| timing.last_bar_sequence).unwrap_or_default();
+                    let outcomes = if current_bar_sequence > previous_bar_sequence {
+                        match (state.adaptive_timing.as_mut(), event.price) {
+                            (Some(timing), Some(price)) => timing.score_due_predictions(
+                                event.ts_ms, price, &state.timing_config,
+                            ).map_err(str::to_owned),
+                            _ => Err("completed provider activity bar omitted its timing price".to_owned()),
+                        }
+                    } else {
+                        Ok(Vec::new())
                     };
                     match outcomes {
                         Ok(matured) => {
