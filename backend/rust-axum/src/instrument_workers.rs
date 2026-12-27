@@ -6,7 +6,8 @@
 use std::{collections::{HashMap, VecDeque}, sync::Arc, time::Duration};
 use crate::adaptive_timing::{
     ActivityBar, ActivityUnit, AdaptiveTimingConfig, AdaptiveTimingState, HeartbeatDisposition,
-    InstrumentEngineScope, OpenTradeTiming, TimingOutcome, TimingPrediction, TradeHeartbeat,
+    InstrumentEngineScope, OpenTradeTiming, TimingOutcome, TimingPrediction, TimingPredictionDraft,
+    TradeHeartbeat,
 };
 use serde::{Deserialize, Serialize};
 use mongodb::{bson::{doc, Document}, options::{FindOneAndUpdateOptions, IndexOptions, ReturnDocument}, Database};
@@ -128,6 +129,7 @@ enum WorkerCommand {
     ActivityBar { bar: ActivityBar, reply: oneshot::Sender<Result<(), String>> },
     ProviderActivityEvent { event: crate::MarketEvent, reply: oneshot::Sender<Result<bool, String>> },
     TimingPrediction { prediction: TimingPrediction, reply: oneshot::Sender<Result<(), String>> },
+    MechanicsTimingDraft { draft: TimingPredictionDraft, reply: oneshot::Sender<Result<bool, String>> },
     TimingOutcome {
         prediction_id: String,
         outcome_bar: u64,
@@ -322,6 +324,19 @@ impl InstrumentWorkerSupervisor {
         worker.tx.send(WorkerCommand::TimingPrediction { prediction, reply: tx }).await
             .map_err(|_| "instrument worker channel is closed")?;
         rx.await.map_err(|_| "instrument worker prediction reply was lost")?
+    }
+
+    /// Attach an account-scoped Mechanics draft to the exact activity bar
+    /// already observed by this worker. A timestamp mismatch is rejected.
+    pub async fn record_mechanics_timing_draft(
+        &self, key: &InstrumentWorkerKey, draft: TimingPredictionDraft,
+    ) -> Result<bool, String> {
+        let workers = self.workers.lock().await;
+        let Some(worker) = workers.get(key) else { return Ok(false); };
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::MechanicsTimingDraft { draft, reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker Mechanics timing reply was lost")?
     }
 
     pub async fn score_timing_outcome(
@@ -962,9 +977,44 @@ async fn run_worker(
                 let _ = reply.send(result);
             }
             WorkerCommand::ProviderActivityEvent { event, reply } => {
-                let result = apply_provider_activity_event(&key, &mut state, &event);
-                if let Ok(true) = result {
-                    state.heartbeat_at_ms = event.ts_ms;
+                let mut result = apply_provider_activity_event(&key, &mut state, &event);
+                if matches!(result, Ok(true)) {
+                    let outcomes = match (state.adaptive_timing.as_mut(), event.price) {
+                        (Some(timing), Some(price)) => timing.score_due_predictions(
+                            event.ts_ms, price, &state.timing_config,
+                        ).map_err(str::to_owned),
+                        _ => Err("accepted provider activity event omitted its timing price".to_owned()),
+                    };
+                    match outcomes {
+                        Ok(matured) => {
+                            if let Some(last) = matured.last() {
+                                state.learning_state = serde_json::json!({
+                                    "status": format!("{:?}", state.adaptive_timing.as_ref().map(|timing| timing.lifecycle)),
+                                    "matured_timing_outcomes": matured.len(),
+                                    "last_prediction_id": last.prediction_id,
+                                    "last_net_edge_bps": last.net_edge_bps
+                                });
+                            }
+                            state.heartbeat_at_ms = event.ts_ms;
+                            state.revision = state.revision.saturating_add(1);
+                            if let Some(database) = database.as_ref() {
+                                if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
+                                    let _ = reply.send(Err(error));
+                                    break;
+                                }
+                            }
+                        }
+                        Err(error) => result = Err(error),
+                    }
+                }
+                let _ = reply.send(result);
+            }
+            WorkerCommand::TimingPrediction { prediction, reply } => {
+                let result = match state.adaptive_timing.as_mut() {
+                    Some(timing) => timing.record_prediction(prediction).map_err(str::to_owned),
+                    None => Err("worker timing state is not initialized".to_owned()),
+                };
+                if result.is_ok() {
                     state.revision = state.revision.saturating_add(1);
                     if let Some(database) = database.as_ref() {
                         if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
@@ -975,9 +1025,29 @@ async fn run_worker(
                 }
                 let _ = reply.send(result);
             }
-            WorkerCommand::TimingPrediction { prediction, reply } => {
+            WorkerCommand::MechanicsTimingDraft { draft, reply } => {
                 let result = match state.adaptive_timing.as_mut() {
-                    Some(timing) => timing.record_prediction(prediction).map_err(str::to_owned),
+                    Some(timing) if timing.last_bar_closed_at_ms == draft.decision_ts_ms => {
+                        let prediction = TimingPrediction {
+                            prediction_id: draft.prediction_id,
+                            edge_id: draft.edge_id,
+                            pattern_key: draft.pattern_key,
+                            relationship_fingerprint: draft.relationship_fingerprint,
+                            model_version: draft.model_version,
+                            decision_bar: timing.last_bar_sequence,
+                            decision_ts_ms: draft.decision_ts_ms,
+                            label_due_at_ms: draft.label_due_at_ms,
+                            reference_price: draft.reference_price,
+                            pass_id: draft.pass_id,
+                            independence_key: draft.independence_key,
+                            direction: draft.direction,
+                            baseline_direction: draft.baseline_direction,
+                            expected_move_bps: draft.expected_move_bps,
+                            transaction_cost_bps: draft.transaction_cost_bps,
+                        };
+                        timing.record_prediction(prediction).map(|_| true).map_err(str::to_owned)
+                    }
+                    Some(_) => Err("Mechanics decision timestamp does not match the worker's current activity bar".to_owned()),
                     None => Err("worker timing state is not initialized".to_owned()),
                 };
                 if result.is_ok() {
@@ -1206,9 +1276,14 @@ mod tests {
         }).await.unwrap();
         supervisor.record_timing_prediction(&a, TimingPrediction {
             prediction_id: "prediction-a1".into(),
+            edge_id: "edge-a".into(),
             pattern_key: "pattern-a".into(),
+            relationship_fingerprint: "relationship-a".into(),
             model_version: "adaptive-mechanics-v1".into(),
             decision_bar: 1,
+            decision_ts_ms: 1_000,
+            label_due_at_ms: 1_500,
+            reference_price: 1.10,
             pass_id: 0,
             independence_key: "sample-a1".into(),
             direction: 1,
@@ -1357,8 +1432,10 @@ mod tests {
         assert_eq!(timing.last_bar_sequence, 1);
         assert_eq!(timing.activity_unit, ActivityUnit::Volume);
         timing.record_prediction(TimingPrediction {
-            prediction_id: "mechanics-p1".into(), pattern_key: "edge-a".into(),
+            prediction_id: "mechanics-p1".into(), edge_id: "edge-a".into(),
+            pattern_key: "edge-a".into(), relationship_fingerprint: "relationship-a".into(),
             model_version: "mechanics-existing-v17".into(), decision_bar: 1,
+            decision_ts_ms: 2_000, label_due_at_ms: 2_001, reference_price: 50_000.0,
             pass_id: 0, independence_key: "sample-1".into(), direction: 1,
             baseline_direction: 0, expected_move_bps: 10.0, transaction_cost_bps: 1.0,
         }).unwrap();
