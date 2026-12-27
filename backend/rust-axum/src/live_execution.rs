@@ -2387,6 +2387,7 @@ mod tests {
                     "edge_id": "edge-1", "generation": 2_i64,
                     "instrument_id": "fx:EURUSD", "venue_id": "exness",
                     "direction": "buy", "relationship_fingerprint": "relationship-1",
+                    "model_version": "qoin-adaptive-temporal-v1",
                     "lifecycle_status": "DECISION_ELIGIBLE",
                     "decision_eligible_at_ms": 10_000_i64,
                     "last_event_time_ms": 10_500_i64,
@@ -2402,6 +2403,7 @@ mod tests {
         assert_eq!(link.edge_id, "edge-1");
         assert_eq!(link.generation, 2);
         assert_eq!(link.relationship_fingerprint, "relationship-1");
+        assert_eq!(link.model_version, crate::adaptive_mechanics::ADAPTIVE_MECHANICS_MODEL_VERSION);
         assert!(adaptive_opportunity_execution_link(
             &opportunity, "EURUSD", "exness",
             crate::broker_contract::OrderSide::Sell, 11_000, 2_000,
