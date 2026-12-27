@@ -124,3 +124,37 @@ Wire `AdaptiveTimingState` into the existing actor supervisor and live Mechanics
 7. Inspect exact current CI logs, fix safety-related failures first without weakening assertions, then run Rust format/check/clippy/tests and MongoDB restart/idempotency tests. Run deterministic unseen-data comparison against the fixed 60-minute baseline only after integration; report the result even if adaptive timing is worse.
 
 Do not claim DONE until those steps and exact-head CI evidence are complete. Code not run remains UNTESTED.
+
+## Adaptive timing autonomous task — resumable checklist (2026-12-27)
+
+Task branch: `work/adaptive-timing`. Do not push to or merge into `master`.
+
+### Specification availability
+- [ ] Read `SPEC.md`: **BLOCKED / NOT FOUND**. Checked the repository root on this branch and the tracked `docs/` index; neither contains `SPEC.md`. Use this HANDOFF plus the user's 12-item adaptive-timing design as the interim requirements. Do not invent missing specification details.
+
+### Required work checklist
+1. [ ] **Baseline build and tests** — UNTESTED. No local Cargo execution was available in this session. Enabled the Rust workspace workflow for pushes to `work/adaptive-timing`; verification run `52160835461` at commit `cbf81b31b2587f94c6e6a7a497c42b8cb9d65416` was observed queued, with no job steps or results yet. Exact next action: poll that run, inspect its job/logs, fix compile and test failures (safety tests first), then rerun on each fix. The historical 14 failures are not proven fixed.
+2. [ ] **Provider-derived activity bars** — NOT CONNECTED. Implement completed volume bars for volume markets and tick-count bars for Forex from real provider events; no clock-minute aggregation, fabricated events or raw-tick retention.
+3. [ ] **Worker-owned timing state** — NOT CONNECTED. Add typed `AdaptiveTimingState` to each `InstrumentWorkerState`, keyed by owner/broker/account/instrument. Integrate with the existing Mechanics learner and prediction path; do not create another directional engine.
+4. [ ] **Causal prediction lifecycle** — UNIT FOUNDATION ONLY / INTEGRATION UNTESTED. Persist each Mechanics prediction with its actual model version and decision-bar watermark; score only after a later observed activity bar, then update. Preserve no-lookahead behavior in live and replay.
+5. [ ] **Adaptive memory and change detection** — UNIT FOUNDATION ONLY / INTEGRATION UNTESTED. Retain the 50/200/800-bar candidates, choose using recent out-of-sample error, use CUSUM for fade, and retain compact predictions/outcomes rather than raw ticks.
+6. [ ] **Learning lifecycle validation** — UNIT FOUNDATION ONLY / INTEGRATION UNTESTED. Enforce 30 independent samples, overlap deduplication, all three passes, positive net expectancy after verified costs, and superiority to the momentum baseline. Recheck rolling-window semantics so old samples cannot inflate the retained independent count.
+7. [ ] **MongoDB worker persistence/recovery** — NOT CONNECTED. Persist one checkpoint per full worker identity with schema and fencing generation; restore only exact identity and reconcile provider state before entry eligibility.
+8. [ ] **Entry integration** — NOT CONNECTED. Require a validated pattern, score/persistence thresholds, calibrated expected move greater than fully evidenced costs, fresh signal, and confirmed broker-side protective price stop. Missing economics must fail closed.
+9. [ ] **Position lifecycle and heartbeat** — NOT CONNECTED. Remove fixed-duration exits; route engine hold/exit from Engine through Scanner to Live. Preserve opening model identity, tighten stops only, require broker-side stop confirmation, and block new entries (not exits) on heartbeat loss while alerting.
+10. [ ] **Single Live queue and recovery** — NOT CONNECTED. One shared queue, exits first, shared exposure/daily-loss controls, durable idempotency, and broker-authoritative position reconciliation on restart. Keep all broker mutations mocked/demo-only.
+11. [ ] **Regression and end-to-end tests** — PARTIAL UNIT COVERAGE / UNTESTED. Add no-lookahead, deterministic replay, full-key isolation, lost heartbeat, restart, exits-never-blocked and one mock tick-to-exit test. Do not remove or weaken existing tests or Live gates.
+12. [ ] **Unseen-data comparison** — NOT RUN. Compare activity-bar adaptive timing with a fixed 60-minute baseline on an explicitly held-out dataset. Record dataset identity, methodology, metrics and result honestly, including a negative result.
+
+### Integration boundary verified from source
+- `adaptive_timing.rs` has a standalone activity-bar state machine and unit tests, but it is not embedded in `InstrumentWorkerState`.
+- `instrument_workers.rs` currently stores generic JSON engine/scanner/learning payloads; actor market-data messages do not create/observe activity bars or invoke Mechanics.
+- `models::AppState` and startup currently do not own/initialize the worker supervisor.
+- Existing `instrument_pipeline.rs` contains durable outbox and Live instruction primitives, but `docs/INSTRUMENT_ENGINE_LIFECYCLE.md`, `docs/SCANNER_ARCHITECTURE.md` and `docs/SCANNER_RECOVERY.md` explicitly say the provider publisher/child consumer and central Live instruction dispatch are not yet connected.
+- Existing Mechanics uses provider-completed snapshots and causal delayed labels; do not equate its normalized score with a calibrated expected move or assume unknown costs are zero.
+
+### Exact next action for the next run
+1. Poll GitHub Actions run `52160835461` and obtain its completed Rust workspace logs for commit `cbf81b31b2587f94c6e6a7a497c42b8cb9d65416`.
+2. Fix every baseline compile/test failure on `work/adaptive-timing`, safety-related failures first, without reducing assertions or removing tests; commit and push each repair.
+3. After baseline is green, implement step 2 by extending the existing provider event aggregation path to emit completed typed activity bars and feed the exact owner/broker/account/instrument worker. Then proceed sequentially through steps 3–12.
+4. Keep this checklist current after every commit. Do not mark an item DONE without exact verification evidence. No real orders, merge or deploy.
