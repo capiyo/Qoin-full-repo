@@ -113,6 +113,8 @@ pub struct TimingPrediction {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TimingOutcome {
     pub prediction_id: String,
+    #[serde(default)]
+    pub edge_id: String,
     pub pattern_key: String,
     pub model_version: String,
     pub decision_bar: u64,
@@ -123,6 +125,10 @@ pub struct TimingOutcome {
     pub label_due_at_ms: i64,
     pub pass_id: u8,
     pub independence_key: String,
+    #[serde(default)]
+    pub expected_move_bps: f64,
+    #[serde(default)]
+    pub transaction_cost_bps: f64,
     pub realized_move_bps: f64,
     pub net_edge_bps: f64,
     pub momentum_baseline_net_bps: f64,
@@ -166,6 +172,31 @@ impl PatternEvidence {
             && self.net_expectancy_bps().is_some_and(|value| value > 0.0)
             && self.net_expectancy_bps().zip(self.momentum_expectancy_bps())
                 .is_some_and(|(net, baseline)| net > baseline)
+    }
+
+    /// Empirical out-of-sample evidence score from net-edge improvement over
+    /// the momentum baseline, scaled by observed sample dispersion.
+    pub fn confidence_score(&self) -> Option<f64> {
+        if !self.validated() || self.recent_sample_keys.len() < MAX_RETAINED_OUTCOMES {
+            return None;
+        }
+        let differences = self.recent_sample_keys.iter()
+            .map(|(_, net, baseline)| net - baseline)
+            .collect::<Vec<_>>();
+        if differences.iter().any(|value| !value.is_finite()) {
+            return None;
+        }
+        let count = differences.len() as f64;
+        let mean = differences.iter().sum::<f64>() / count;
+        let variance = differences.iter().map(|value| (value - mean).powi(2)).sum::<f64>()
+            / (count - 1.0).max(1.0);
+        let standard_error = (variance / count).sqrt();
+        if !mean.is_finite() || !standard_error.is_finite() || mean <= 0.0 {
+            return None;
+        }
+        let signal_to_noise = if standard_error <= f64::EPSILON { 8.0 }
+            else { (mean / standard_error).clamp(0.0, 8.0) };
+        Some((0.5 + 0.49 * signal_to_noise / (1.0 + signal_to_noise)).clamp(0.5, 0.99))
     }
 }
 
@@ -341,6 +372,7 @@ impl AdaptiveTimingState {
             - prediction.transaction_cost_bps;
         let outcome = TimingOutcome {
             prediction_id: prediction.prediction_id,
+            edge_id: prediction.edge_id.clone(),
             pattern_key: prediction.pattern_key.clone(),
             model_version: prediction.model_version,
             decision_bar: prediction.decision_bar,
@@ -349,6 +381,8 @@ impl AdaptiveTimingState {
             label_due_at_ms: prediction.label_due_at_ms,
             pass_id: prediction.pass_id,
             independence_key: prediction.independence_key.clone(),
+            expected_move_bps: prediction.expected_move_bps,
+            transaction_cost_bps: prediction.transaction_cost_bps,
             realized_move_bps,
             net_edge_bps,
             momentum_baseline_net_bps: baseline_net_bps,
@@ -414,6 +448,39 @@ impl AdaptiveTimingState {
             LearningLifecycle::Learning
         };
         Ok(outcome)
+    }
+
+    /// Entry gate derived exclusively from this worker's validated timing
+    /// outcomes and current activity watermark. No caller-supplied score is trusted.
+    pub fn entry_eligible_for_pattern(
+        &self,
+        pattern_key: &str,
+        now_ms: i64,
+        max_age_ms: i64,
+        broker_price_stop_confirmed: bool,
+        config: &AdaptiveTimingConfig,
+    ) -> bool {
+        if now_ms <= 0 || max_age_ms <= 0
+            || self.last_bar_closed_at_ms <= 0
+            || self.last_bar_closed_at_ms > now_ms
+            || now_ms.saturating_sub(self.last_bar_closed_at_ms) > max_age_ms
+        {
+            return false;
+        }
+        let Some(pattern) = self.patterns.get(pattern_key) else { return false; };
+        let Some(score) = pattern.confidence_score() else { return false; };
+        let Some(latest) = self.outcomes.iter().rev()
+            .find(|outcome| outcome.pattern_key == pattern_key) else { return false; };
+        if latest.label_due_at_ms <= 0 || latest.label_due_at_ms > now_ms
+            || latest.expected_move_bps <= 0.0
+            || latest.transaction_cost_bps < 0.0
+        {
+            return false;
+        }
+        self.entry_eligible(
+            pattern_key, score, latest.expected_move_bps,
+            latest.transaction_cost_bps, true, broker_price_stop_confirmed, config,
+        )
     }
 
     /// Mature due predictions only after a later provider-derived activity bar
