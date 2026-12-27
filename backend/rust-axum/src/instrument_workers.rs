@@ -82,7 +82,7 @@ pub struct InstrumentWorkerState {
 impl Default for InstrumentWorkerState {
     fn default() -> Self {
         Self {
-            schema_version: 3,
+            schema_version: 4,
             engine: serde_json::json!({}),
             scanner: serde_json::json!({}),
             learned_weights: HashMap::new(),
@@ -665,17 +665,17 @@ async fn acquire_worker_lease(
 
 fn migrate_worker_state_schema(mut state: InstrumentWorkerState) -> Result<InstrumentWorkerState, &'static str> {
     match state.schema_version {
-        1 | 2 => {
-            // Versions 1 and 2 predate the fully causal, direction/model-scoped
-            // timing evidence contract. Reset that learner before accepting new bars.
+        1 | 2 | 3 => {
+            // Versions 1-3 predate the fully causal, relationship/direction/model-
+            // scoped timing evidence contract. Reset that learner before new bars.
             if let Some(timing) = state.adaptive_timing.as_mut() {
                 timing.reset_learning_state();
             }
             state.provider_activity_threshold = None;
             state.provider_activity_accumulator = 0.0;
-            state.schema_version = 3;
+            state.schema_version = 4;
         }
-        3 => {}
+        4 => {}
         _ => return Err("worker checkpoint schema version is unsupported"),
     }
     Ok(state)
@@ -752,7 +752,7 @@ async fn persist_worker_state(
     fencing_generation: i64,
     lease_duration_ms: i64,
 ) -> Result<(), String> {
-    if state.schema_version != 3 {
+    if state.schema_version != 4 {
         return Err("unsupported worker checkpoint schema".to_owned());
     }
     if state.learned_weights.values().any(|weight| !weight.is_finite())
@@ -1474,7 +1474,7 @@ mod tests {
 
     #[test]
     fn legacy_worker_checkpoint_schemas_migrate_with_empty_activity_accumulator() {
-        for legacy_version in [1, 2] {
+        for legacy_version in [1, 2, 3] {
             let mut legacy = InstrumentWorkerState::default();
             legacy.schema_version = legacy_version;
             let worker = key("EURUSD");
@@ -1493,7 +1493,7 @@ mod tests {
             document.remove("provider_activity_accumulator");
             let decoded: InstrumentWorkerState = mongodb::bson::from_document(document).unwrap();
             let migrated = migrate_worker_state_schema(decoded).unwrap();
-            assert_eq!(migrated.schema_version, 3);
+            assert_eq!(migrated.schema_version, 4);
             assert_eq!(migrated.provider_activity_threshold, None);
             assert_eq!(migrated.provider_activity_accumulator, 0.0);
             let migrated_timing = migrated.adaptive_timing.unwrap();
