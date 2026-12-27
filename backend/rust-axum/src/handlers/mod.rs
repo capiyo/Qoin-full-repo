@@ -5137,6 +5137,97 @@ pub(crate) async fn ingest(
                                                                                 "retryable":true
                                                                             })));
                                                                         }
+                                                                        // Feed the same authoritative Mechanics decision into each
+                                                                        // exact owner/account worker whose provider activity bar closed
+                                                                        // on this event. Timing state remains isolated per worker.
+                                                                        let timing_direction = match decision.action.as_str() {
+                                                                            "buy" => Some(1_i8),
+                                                                            "sell" => Some(-1_i8),
+                                                                            _ => None,
+                                                                        };
+                                                                        if decision.evidence_readiness.ready {
+                                                                            if let Some(direction) = timing_direction {
+                                                                                if let Some(calibration) = learner.timing_calibration_for_direction(direction) {
+                                                                                    if let Some(sample) = learner.pending_directional_outcomes.iter().rev().find(|sample|
+                                                                                        sample.decision_ts_ms == event.ts_ms
+                                                                                            && sample.edge_id.as_deref() == Some(edge_state.edge_id.as_str())
+                                                                                            && sample.decision_action == decision.action
+                                                                                    ) {
+                                                                                        let relationship_fingerprint = edge_state.relationship_fingerprint.clone();
+                                                                                        for worker_key in active_worker_keys.iter().filter(|key|
+                                                                                            key.instrument == definition.instrument_id
+                                                                                        ) {
+                                                                                            let worker_snapshot = match s.instrument_workers.snapshot(worker_key).await {
+                                                                                                Ok(snapshot) => snapshot,
+                                                                                                Err(_) => continue,
+                                                                                            };
+                                                                                            if worker_snapshot.state.provider_venue_id.as_deref()
+                                                                                                != Some(definition.venue_id.as_str())
+                                                                                                || worker_snapshot.state.provider_native_symbol.as_deref()
+                                                                                                    != Some(event.symbol.as_str())
+                                                                                            {
+                                                                                                continue;
+                                                                                            }
+                                                                                            let Some(timing) = worker_snapshot.state.adaptive_timing.as_ref() else {
+                                                                                                continue;
+                                                                                            };
+                                                                                            let Some(worker_close_price) = timing.last_bar_close_price
+                                                                                                .filter(|price| price.is_finite() && *price > 0.0) else {
+                                                                                                continue;
+                                                                                            };
+                                                                                            let Some(spread_bps) = adaptive_snapshot.spread_bps
+                                                                                                .filter(|spread| spread.is_finite() && *spread >= 0.0) else {
+                                                                                                continue;
+                                                                                            };
+                                                                                            let reference_deviation_bps = (sample.reference_price - worker_close_price).abs()
+                                                                                                / worker_close_price * 10_000.0;
+                                                                                            if timing.last_bar_sequence == 0
+                                                                                                || timing.last_bar_closed_at_ms != event.ts_ms
+                                                                                                || reference_deviation_bps > spread_bps.max(0.1) + 0.1
+                                                                                            {
+                                                                                                continue;
+                                                                                            }
+                                                                                            let draft = crate::adaptive_timing::TimingPredictionDraft {
+                                                                                                schema_version: 2,
+                                                                                                prediction_id: sample.decision_id.clone(),
+                                                                                                edge_id: edge_state.edge_id.clone(),
+                                                                                                pattern_key: relationship_fingerprint.clone(),
+                                                                                                relationship_fingerprint: relationship_fingerprint.clone(),
+                                                                                                model_version: edge_state.model_version.clone(),
+                                                                                                mechanics_score: decision.score,
+                                                                                                decision_bar: timing.last_bar_sequence,
+                                                                                                decision_ts_ms: event.ts_ms,
+                                                                                                label_due_at_ms: sample.label_due_at_ms,
+                                                                                                reference_price: sample.reference_price,
+                                                                                                direction,
+                                                                                                baseline_direction: 0,
+                                                                                                expected_move_bps: calibration.expected_move_bps,
+                                                                                                transaction_cost_bps: sample.round_trip_cost_bps,
+                                                                                                pass_id: calibration.validation_pass_id,
+                                                                                                independence_key: sample.decision_id.clone(),
+                                                                                            };
+                                                                                            match s.instrument_workers
+                                                                                                .persist_timing_prediction_draft(worker_key, draft).await
+                                                                                            {
+                                                                                                Ok(true) => {}
+                                                                                                Ok(false) => tracing::debug!(
+                                                                                                    owner=%worker_key.owner, broker=%worker_key.broker,
+                                                                                                    account=%worker_key.account, instrument=%worker_key.instrument,
+                                                                                                    edge_id=%edge_state.edge_id,
+                                                                                                    "Mechanics timing draft remains pending or was not accepted by its exact worker bar"
+                                                                                                ),
+                                                                                                Err(error) => tracing::warn!(
+                                                                                                    owner=%worker_key.owner, broker=%worker_key.broker,
+                                                                                                    account=%worker_key.account, instrument=%worker_key.instrument,
+                                                                                                    edge_id=%edge_state.edge_id, %error,
+                                                                                                    "durable Mechanics timing outbox write failed; Live entry remains fail-closed"
+                                                                                                ),
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
                                                                         if let Some(previous) = previous_edge.as_ref().filter(|previous|
                                                             previous.schema_fingerprint == schema.schema_fingerprint
                                                                 && (edge_state.superseded_transition.is_some()
