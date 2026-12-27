@@ -5,7 +5,7 @@
 //! This module is deliberately mock/demo-only: it never submits broker orders.
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use serde::{Deserialize, Serialize};
-use crate::adaptive_timing::{ActivityBar, ActivityBarBuilder, ActivityTrade, ActivityUnit, AdaptiveTimingState, InstrumentEngineScope};
+use crate::adaptive_timing::{ActivityBar, ActivityBarBuilder, ActivityTrade, ActivityUnit, AdaptiveTimingConfig, AdaptiveTimingState, InstrumentEngineScope, TimingOutcome, TimingPrediction};
 use tokio::{
     sync::{broadcast, mpsc, oneshot, Mutex, OwnedSemaphorePermit, Semaphore},
     task::JoinHandle,
@@ -95,6 +95,8 @@ enum WorkerCommand {
     MarketData { payload: serde_json::Value, at_ms: i64 },
     ActivityBar(ActivityBar),
     ProviderTrade { trade: ActivityTrade, reply: oneshot::Sender<Result<bool, &'static str>> },
+    RecordTimingPrediction { prediction: TimingPrediction, reply: oneshot::Sender<Result<(), &'static str>> },
+    ScoreTimingOutcome { prediction_id: String, outcome_bar: u64, realized_move_bps: f64, config: AdaptiveTimingConfig, reply: oneshot::Sender<Result<TimingOutcome, &'static str>> },
     Fill(WorkerFill),
     Snapshot(oneshot::Sender<WorkerSnapshot>),
     Stop(oneshot::Sender<()>),
@@ -242,6 +244,32 @@ impl InstrumentWorkerSupervisor {
         rx.await.map_err(|_| "instrument worker did not acknowledge provider trade")?
     }
 
+    /// Records the existing Mechanics model's prediction before its outcome exists.
+    pub async fn record_timing_prediction(
+        &self, key: &InstrumentWorkerKey, prediction: TimingPrediction,
+    ) -> Result<(), &'static str> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::RecordTimingPrediction { prediction, reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker did not acknowledge prediction")?
+    }
+
+    /// Scores only a prediction whose later activity bar has already been observed.
+    pub async fn score_timing_outcome(
+        &self, key: &InstrumentWorkerKey, prediction_id: String, outcome_bar: u64,
+        realized_move_bps: f64, config: AdaptiveTimingConfig,
+    ) -> Result<TimingOutcome, &'static str> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::ScoreTimingOutcome {
+            prediction_id, outcome_bar, realized_move_bps, config, reply: tx,
+        }).await.map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker did not acknowledge outcome")?
+    }
+
     /// Delivers only a provider-completed activity bar to its exact worker.
     /// The caller must aggregate and validate provider events before this boundary.
     pub async fn feed_activity_bar(
@@ -354,6 +382,24 @@ async fn run_worker(
                     Err(error) => { let _ = reply.send(Err(error)); }
                 }
             }
+            WorkerCommand::RecordTimingPrediction { prediction, reply } => {
+                let result = state.adaptive_timing.as_mut()
+                    .ok_or("adaptive timing state is not configured")
+                    .and_then(|timing| timing.record_prediction(prediction));
+                if result.is_ok() { state.revision = state.revision.saturating_add(1); }
+                let _ = reply.send(result);
+            }
+            WorkerCommand::ScoreTimingOutcome {
+                prediction_id, outcome_bar, realized_move_bps, config, reply,
+            } => {
+                let result = state.adaptive_timing.as_mut()
+                    .ok_or("adaptive timing state is not configured")
+                    .and_then(|timing| timing.score_outcome(
+                        &prediction_id, outcome_bar, realized_move_bps, &config,
+                    ));
+                if result.is_ok() { state.revision = state.revision.saturating_add(1); }
+                let _ = reply.send(result);
+            }
             WorkerCommand::Fill(fill) => {
                 // Fill feedback is recorded only in this worker's own engine state.
                 if let Some(object) = state.engine.as_object_mut() {
@@ -462,6 +508,44 @@ mod tests {
         assert_eq!(supervisor.snapshot(&b).await.unwrap().state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 1);
         supervisor.stop_worker(&a).await.unwrap();
         supervisor.stop_worker(&b).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn worker_timing_prediction_is_scored_only_after_a_later_observed_bar() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        let a = key("EURUSD");
+        supervisor.start_worker_with_activity_unit(a.clone(), None, ActivityUnit::Ticks).await.unwrap();
+        supervisor.feed_activity_bar(&a, ActivityBar {
+            sequence: 1, closed_at_ms: 1_000, unit: ActivityUnit::Ticks,
+            activity: 10.0, close_price: 1.08,
+        }).await.unwrap();
+        supervisor.record_timing_prediction(&a, TimingPrediction {
+            prediction_id: "causal-prediction".into(),
+            pattern_key: "pattern-a".into(),
+            model_version: "mechanics-model-42".into(),
+            decision_bar: 1,
+            pass_id: 0,
+            independence_key: "sample-a".into(),
+            direction: 1,
+            baseline_direction: 0,
+            expected_move_bps: 8.0,
+            transaction_cost_bps: 1.0,
+        }).await.unwrap();
+        assert!(supervisor.score_timing_outcome(
+            &a, "causal-prediction".into(), 1, 4.0, AdaptiveTimingConfig::default(),
+        ).await.is_err());
+        assert_eq!(supervisor.snapshot(&a).await.unwrap().state.adaptive_timing.as_ref().unwrap().pending_predictions.len(), 1);
+        supervisor.feed_activity_bar(&a, ActivityBar {
+            sequence: 2, closed_at_ms: 2_000, unit: ActivityUnit::Ticks,
+            activity: 10.0, close_price: 1.081,
+        }).await.unwrap();
+        let outcome = supervisor.score_timing_outcome(
+            &a, "causal-prediction".into(), 2, 4.0, AdaptiveTimingConfig::default(),
+        ).await.unwrap();
+        assert_eq!(outcome.model_version, "mechanics-model-42");
+        assert_eq!(outcome.decision_bar, 1);
+        assert_eq!(outcome.outcome_bar, 2);
+        supervisor.stop_worker(&a).await.unwrap();
     }
 
     #[tokio::test]
