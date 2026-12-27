@@ -1408,7 +1408,8 @@ async fn run_worker(
             }
             WorkerCommand::MechanicsTimingDraft { draft, reply } => {
                 let result = match state.adaptive_timing.as_mut() {
-                    Some(timing) if timing.last_bar_closed_at_ms == draft.decision_ts_ms => {
+                    Some(timing) if timing.last_bar_sequence == draft.decision_bar
+                        && timing.last_bar_closed_at_ms == draft.decision_ts_ms => {
                         let prediction = TimingPrediction {
                             prediction_id: draft.prediction_id,
                             edge_id: draft.edge_id,
@@ -1416,7 +1417,7 @@ async fn run_worker(
                             relationship_fingerprint: draft.relationship_fingerprint,
                             model_version: draft.model_version,
                             mechanics_score: draft.mechanics_score,
-                            decision_bar: timing.last_bar_sequence,
+                            decision_bar: draft.decision_bar,
                             decision_ts_ms: draft.decision_ts_ms,
                             label_due_at_ms: draft.label_due_at_ms,
                             reference_price: draft.reference_price,
@@ -1429,7 +1430,7 @@ async fn run_worker(
                         };
                         timing.record_prediction(prediction).map(|_| true).map_err(str::to_owned)
                     }
-                    Some(_) => Err("Mechanics decision timestamp does not match the worker's current activity bar".to_owned()),
+                    Some(_) => Err("Mechanics decision watermark does not match the worker's current activity bar".to_owned()),
                     None => Err("worker timing state is not initialized".to_owned()),
                 };
                 if result.is_ok() {
