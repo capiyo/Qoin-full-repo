@@ -4,7 +4,10 @@
 //! immutable configuration, the bounded CPU semaphore, and the Live signal bus.
 //! This module is deliberately mock/demo-only: it never submits broker orders.
 use std::{collections::HashMap, sync::Arc, time::Duration};
-use crate::adaptive_timing::{ActivityUnit, AdaptiveTimingState, InstrumentEngineScope};
+use crate::adaptive_timing::{
+    ActivityBar, ActivityUnit, AdaptiveTimingConfig, AdaptiveTimingState, HeartbeatDisposition,
+    InstrumentEngineScope, OpenTradeTiming, TimingOutcome, TimingPrediction, TradeHeartbeat,
+};
 use serde::{Deserialize, Serialize};
 use mongodb::{bson::{doc, Document}, options::IndexOptions, Database};
 use tokio::{
@@ -48,6 +51,12 @@ pub struct InstrumentWorkerState {
     /// until the canonical provider instrument specification is first observed.
     #[serde(default)]
     pub adaptive_timing: Option<AdaptiveTimingState>,
+    #[serde(default)]
+    pub timing_config: AdaptiveTimingConfig,
+    #[serde(default)]
+    pub open_trade_timing: Option<OpenTradeTiming>,
+    #[serde(default)]
+    pub trade_heartbeat: Option<TradeHeartbeat>,
     pub open_trade: Option<serde_json::Value>,
     pub heartbeat_at_ms: i64,
     pub revision: u64,
@@ -64,6 +73,9 @@ impl Default for InstrumentWorkerState {
             thresholds: HashMap::new(),
             learning_state: serde_json::json!({"status":"warming_up"}),
             adaptive_timing: None,
+            timing_config: AdaptiveTimingConfig::default(),
+            open_trade_timing: None,
+            trade_heartbeat: None,
             open_trade: None,
             heartbeat_at_ms: 0,
             revision: 0,
@@ -92,6 +104,26 @@ pub struct WorkerFill {
 enum WorkerCommand {
     MarketData { payload: serde_json::Value, at_ms: i64, reply: oneshot::Sender<bool> },
     Fill(WorkerFill),
+    ActivityBar { bar: ActivityBar, reply: oneshot::Sender<Result<(), String>> },
+    TimingPrediction { prediction: TimingPrediction, reply: oneshot::Sender<Result<(), String>> },
+    TimingOutcome {
+        prediction_id: String,
+        outcome_bar: u64,
+        realized_move_bps: f64,
+        reply: oneshot::Sender<Result<TimingOutcome, String>>,
+    },
+    TimingEntryEligibility {
+        pattern_key: String,
+        score: f64,
+        expected_move_bps: f64,
+        estimated_cost_bps: f64,
+        signal_is_fresh: bool,
+        broker_price_stop_confirmed: bool,
+        reply: oneshot::Sender<bool>,
+    },
+    TimingExitRequired { score: f64, edge_invalidated: bool, reply: oneshot::Sender<bool> },
+    SetTradeHeartbeat { heartbeat: TradeHeartbeat, reply: oneshot::Sender<()> },
+    TightenOpenTradeStop { proposed_stop: f64, reply: oneshot::Sender<bool> },
     Snapshot(oneshot::Sender<WorkerSnapshot>),
     Stop(oneshot::Sender<()>),
 }
@@ -199,6 +231,92 @@ impl InstrumentWorkerSupervisor {
         let worker = workers.get(key).ok_or("owning instrument worker is not running")?;
         worker.tx.send(WorkerCommand::Fill(fill)).await
             .map_err(|_| "owning instrument worker channel is closed")
+    }
+
+    /// Accept only completed provider-derived activity bars. This method never
+    /// creates bars from wall-clock intervals or polled quote counts.
+    pub async fn feed_activity_bar(&self, key: &InstrumentWorkerKey, bar: ActivityBar) -> Result<(), String> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::ActivityBar { bar, reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker activity-bar reply was lost")?
+    }
+
+    /// Record a prediction from the existing Mechanics engine; timing never
+    /// calculates a replacement directional signal.
+    pub async fn record_timing_prediction(
+        &self, key: &InstrumentWorkerKey, prediction: TimingPrediction,
+    ) -> Result<(), String> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::TimingPrediction { prediction, reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker prediction reply was lost")?
+    }
+
+    pub async fn score_timing_outcome(
+        &self, key: &InstrumentWorkerKey, prediction_id: String,
+        outcome_bar: u64, realized_move_bps: f64,
+    ) -> Result<TimingOutcome, String> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::TimingOutcome {
+            prediction_id, outcome_bar, realized_move_bps, reply: tx,
+        }).await.map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker outcome reply was lost")?
+    }
+
+    pub async fn timing_entry_eligible(
+        &self, key: &InstrumentWorkerKey, pattern_key: String, score: f64,
+        expected_move_bps: f64, estimated_cost_bps: f64, signal_is_fresh: bool,
+        broker_price_stop_confirmed: bool,
+    ) -> Result<bool, String> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::TimingEntryEligibility {
+            pattern_key, score, expected_move_bps, estimated_cost_bps, signal_is_fresh,
+            broker_price_stop_confirmed, reply: tx,
+        }).await.map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker eligibility reply was lost")
+    }
+
+    /// The exit path is deliberately independent of validation and heartbeat.
+    pub async fn timing_exit_required(
+        &self, key: &InstrumentWorkerKey, score: f64, edge_invalidated: bool,
+    ) -> Result<bool, String> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::TimingExitRequired { score, edge_invalidated, reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker exit reply was lost")
+    }
+
+    pub async fn update_trade_heartbeat(
+        &self, key: &InstrumentWorkerKey, heartbeat: TradeHeartbeat,
+    ) -> Result<(), String> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::SetTradeHeartbeat { heartbeat, reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker heartbeat reply was lost")
+    }
+
+    pub async fn tighten_open_trade_stop(
+        &self, key: &InstrumentWorkerKey, proposed_stop: f64,
+    ) -> Result<bool, String> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::TightenOpenTradeStop { proposed_stop, reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker stop update reply was lost")
     }
 
     pub async fn snapshot(&self, key: &InstrumentWorkerKey) -> Result<WorkerSnapshot, &'static str> {
@@ -501,6 +619,110 @@ async fn run_worker(
                         break;
                     }
                 }
+            }
+            WorkerCommand::ActivityBar { bar, reply } => {
+                let result = match state.adaptive_timing.as_mut() {
+                    Some(timing) => timing.observe_activity_bar(&bar).map_err(str::to_owned),
+                    None => Err("worker timing state is not initialized".to_owned()),
+                };
+                if result.is_ok() {
+                    state.heartbeat_at_ms = bar.closed_at_ms;
+                    state.revision = state.revision.saturating_add(1);
+                    if let Some(database) = database.as_ref() {
+                        if let Err(error) = persist_worker_state(database, &key, &state).await {
+                            let _ = reply.send(Err(error));
+                            break;
+                        }
+                    }
+                }
+                let _ = reply.send(result);
+            }
+            WorkerCommand::TimingPrediction { prediction, reply } => {
+                let result = match state.adaptive_timing.as_mut() {
+                    Some(timing) => timing.record_prediction(prediction).map_err(str::to_owned),
+                    None => Err("worker timing state is not initialized".to_owned()),
+                };
+                if result.is_ok() {
+                    state.revision = state.revision.saturating_add(1);
+                    if let Some(database) = database.as_ref() {
+                        if let Err(error) = persist_worker_state(database, &key, &state).await {
+                            let _ = reply.send(Err(error));
+                            break;
+                        }
+                    }
+                }
+                let _ = reply.send(result);
+            }
+            WorkerCommand::TimingOutcome { prediction_id, outcome_bar, realized_move_bps, reply } => {
+                let result = match state.adaptive_timing.as_mut() {
+                    Some(timing) => timing.score_outcome(
+                        &prediction_id, outcome_bar, realized_move_bps, &state.timing_config,
+                    ).map_err(str::to_owned),
+                    None => Err("worker timing state is not initialized".to_owned()),
+                };
+                if let Ok(outcome) = result.as_ref() {
+                    state.learning_state = serde_json::json!({
+                        "status": format!("{:?}", state.adaptive_timing.as_ref().map(|timing| timing.lifecycle)),
+                        "selected_half_life_bars": state.adaptive_timing.as_ref().map(|timing| timing.selected_half_life_bars).unwrap_or_default(),
+                        "prediction_id": outcome.prediction_id,
+                        "net_edge_bps": outcome.net_edge_bps
+                    });
+                    state.revision = state.revision.saturating_add(1);
+                    if let Some(database) = database.as_ref() {
+                        if let Err(error) = persist_worker_state(database, &key, &state).await {
+                            let _ = reply.send(Err(error));
+                            break;
+                        }
+                    }
+                }
+                let _ = reply.send(result);
+            }
+            WorkerCommand::TimingEntryEligibility {
+                pattern_key, score, expected_move_bps, estimated_cost_bps, signal_is_fresh,
+                broker_price_stop_confirmed, reply,
+            } => {
+                let heartbeat_ok = state.trade_heartbeat.as_ref().is_some_and(|heartbeat|
+                    heartbeat.disposition(chrono::Utc::now().timestamp_millis()) == HeartbeatDisposition::Healthy);
+                let eligible = heartbeat_ok && state.adaptive_timing.as_ref().is_some_and(|timing|
+                    timing.entry_eligible(&pattern_key, score, expected_move_bps, estimated_cost_bps,
+                        signal_is_fresh, broker_price_stop_confirmed, &state.timing_config));
+                let _ = reply.send(eligible);
+            }
+            WorkerCommand::TimingExitRequired { score, edge_invalidated, reply } => {
+                let required = state.adaptive_timing.as_ref().is_some_and(|timing|
+                    timing.should_exit(score, edge_invalidated, &state.timing_config));
+                let _ = reply.send(required);
+            }
+            WorkerCommand::SetTradeHeartbeat { heartbeat, reply } => {
+                if state.open_trade_timing.as_ref().is_some_and(|trade| trade.trade_id != heartbeat.trade_id) {
+                    let _ = reply.send(());
+                    continue;
+                }
+                state.trade_heartbeat = Some(heartbeat);
+                state.revision = state.revision.saturating_add(1);
+                if let Some(database) = database.as_ref() {
+                    if let Err(error) = persist_worker_state(database, &key, &state).await {
+                        tracing::error!(owner=%key.owner, broker=%key.broker, account=%key.account,
+                            instrument=%key.instrument, error=%error,
+                            "instrument worker heartbeat checkpoint failed; worker stopped");
+                        break;
+                    }
+                }
+                let _ = reply.send(());
+            }
+            WorkerCommand::TightenOpenTradeStop { proposed_stop, reply } => {
+                let tightened = state.open_trade_timing.as_mut()
+                    .is_some_and(|trade| trade.tighten_stop(proposed_stop));
+                if tightened {
+                    state.revision = state.revision.saturating_add(1);
+                    if let Some(database) = database.as_ref() {
+                        if let Err(error) = persist_worker_state(database, &key, &state).await {
+                            let _ = reply.send(false);
+                            break;
+                        }
+                    }
+                }
+                let _ = reply.send(tightened);
             }
             WorkerCommand::Snapshot(reply) => {
                 let _ = reply.send(WorkerSnapshot { key: key.clone(), state: state.clone() });
