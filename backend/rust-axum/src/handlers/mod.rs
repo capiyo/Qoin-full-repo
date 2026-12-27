@@ -4038,7 +4038,7 @@ pub(crate) async fn ingest(
             .feed_provider_activity_event_with_result(worker_key, event.clone()).await
         {
             Ok(result) if result.accepted && result.bar_completed && result.closed_at_ms == event.ts_ms => {
-                completed_worker_keys.push(worker_key.clone());
+                completed_worker_keys.push((worker_key.clone(), result));
             }
             Ok(_) => {}
             Err(error) => tracing::debug!(broker=%worker_key.broker, account=%worker_key.account,
@@ -5159,7 +5159,7 @@ pub(crate) async fn ingest(
                                                                                             && sample.decision_action == decision.action
                                                                                     ) {
                                                                                         let relationship_fingerprint = edge_state.relationship_fingerprint.clone();
-                                                                                        for worker_key in completed_worker_keys.iter().filter(|key|
+                                                                                        for (worker_key, completed_bar) in completed_worker_keys.iter().filter(|(key, _)|
                                                                                             key.instrument == definition.instrument_id
                                                                                         ) {
                                                                                             let worker_snapshot = match s.instrument_workers.snapshot(worker_key).await {
@@ -5187,7 +5187,9 @@ pub(crate) async fn ingest(
                                                                                             let reference_deviation_bps = (sample.reference_price - worker_close_price).abs()
                                                                                                 / worker_close_price * 10_000.0;
                                                                                             if timing.last_bar_sequence == 0
-                                                                                                || timing.last_bar_closed_at_ms != event.ts_ms
+                                                                                                || timing.last_bar_sequence != completed_bar.bar_sequence
+                                                                                                || timing.last_bar_closed_at_ms != completed_bar.closed_at_ms
+                                                                                                || completed_bar.closed_at_ms != event.ts_ms
                                                                                                 || reference_deviation_bps > spread_bps.max(0.1) + 0.1
                                                                                             {
                                                                                                 continue;
@@ -5200,7 +5202,7 @@ pub(crate) async fn ingest(
                                                                                                 relationship_fingerprint: relationship_fingerprint.clone(),
                                                                                                 model_version: edge_state.model_version.clone(),
                                                                                                 mechanics_score: decision.score,
-                                                                                                decision_bar: timing.last_bar_sequence,
+                                                                                                decision_bar: completed_bar.bar_sequence,
                                                                                                 decision_ts_ms: event.ts_ms,
                                                                                                 label_due_at_ms: sample.label_due_at_ms,
                                                                                                 reference_price: sample.reference_price,
