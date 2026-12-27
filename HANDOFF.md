@@ -285,3 +285,42 @@ Important remaining boundaries:
 - Mechanics timing draft schema is explicitly versioned. The outbox _id is a deterministic, length-prefixed composite of owner, broker, account, canonical instrument and Mechanics decision ID, preventing collisions when separate accounts observe the same instrument at the same timestamp.
 - The outbox's resolved-time TTL index now uses a BSON Date field (not an integer timestamp), so the documented 30-day TTL is enforceable by MongoDB. Pending drafts have no resolution date and are not TTL-expired.
 - These changes are UNTESTED until the exact-master Rust, MongoDB integration and quality workflows complete.
+
+
+## Current master status — server-side adaptive timing integration and verified-cost gate (2026-12-27)
+
+This section supersedes earlier HANDOFF notes that describe timing drafts as originating from `adaptive_mechanics_api::observe` or describe worker checkpoint schema 2/4. Those notes are historical.
+
+### Implemented on master — UNTESTED
+
+- **Server-side Mechanics feed:** the authoritative market-event handler now retains the exact active worker keys and receives a `ProviderActivityResult` from each worker. A timing draft is created only for workers whose provider event was accepted and actually closed an activity bar on that exact event. The result carries the completed bar sequence and close timestamp; the draft is rejected if the worker has advanced to a different sequence or timestamp.
+- **Existing Mechanics prediction:** the draft is built from the existing server-side Mechanics decision, its actual score/direction, the matured-outcome calibration, and the persisted edge's exact model version, edge ID and relationship fingerprint. It is scoped separately to each owner/broker/account/canonical-instrument worker. The account-scoped observe API no longer writes a competing timing draft; this avoids a race between two directional prediction sources.
+- **Edge identity:** edge observations now persist `model_version` and `relationship_fingerprint`. Edge IDs include the Mechanics model version, and old persisted edge states from a different model version are not reused. The account-scoped Mechanics API resolves and checks the exact persisted eligible edge observation before recording directional outcome evidence; it no longer fabricates a fallback edge ID.
+- **Durable delivery:** `InstrumentWorkerSupervisor::persist_timing_prediction_draft` writes a schema-versioned MongoDB outbox record keyed by schema, full worker identity, model, edge generation and prediction ID. Indexes are initialized once per supervisor. The worker validates the outbox schema, exact worker scope, activity-bar sequence and timestamp; it persists its checkpoint before the outbox acknowledgement. Pending records remain retryable and duplicate delivery is idempotent.
+- **Checkpoint/schema changes:** worker checkpoint schema is now **5**; versions 1–4 reset timing learning state before new evidence is accepted. Timing draft/outbox schema is now **3**. Old outbox drafts without the new verified-cost field are rejected rather than silently interpreted.
+- **Edge-specific learning:** timing pattern evidence is isolated by relationship pattern, direction, Mechanics model version and edge generation. CUSUM now measures deterioration in net-edge advantage over the baseline, not raw negative net return. Directional validation and CUSUM are isolated by edge/direction/model.
+- **Verified transaction-cost gate:** timing outcomes can still be retained for provisional timing research, but only samples marked with verified transaction costs contribute to edge validation, confidence, CUSUM or entry eligibility. The current server-side Mechanics cost evidence is spread-only; it is explicitly marked `transaction_cost_verified: false`. Consequently, no timing pattern can validate and no new state-paced Live entry can pass this timing gate until a provider/account-backed fee and execution-cost model supplies verified costs. This is an intentional fail-closed state, not a completed cost model.
+- **Live entry gate:** the existing shared Live dispatcher requires an exact persisted adaptive edge/model link, fresh validated timing evidence for that exact edge and direction, verified transaction costs, and the existing broker-confirmed protective-stop requirements. Reduce-only exits continue to bypass entry-only timing gates.
+- **Persistence documentation:** `docs/MONGODB_WRITE_ALLOWLIST.md` now covers edge observations, worker timing checkpoints and the server-side timing outbox, including the verified-cost restriction.
+
+### Tests added — UNTESTED
+
+- Exact completed provider activity-bar sequence/timestamp returned by worker ingestion.
+- Exact model and edge-generation isolation for timing entry eligibility.
+- Baseline-relative CUSUM behavior and directional pattern isolation.
+- Spread-only/unverified cost samples cannot validate an edge or authorize a Live entry.
+- Worker checkpoint migration through schema 5 and timing outbox schema validation.
+- Existing activity-bar, causal maturity, duplicate/out-of-order, checkpoint and Live entry-gate tests remain in place.
+
+### Remaining integration blockers
+
+1. **Verified transaction costs:** provider/account-backed commissions, fees, spread and execution-cost evidence are not yet wired into the Mechanics/timing evidence path. Until they are, the new entry gate deliberately blocks all timing-authorized entries.
+2. **Timing-driven exits:** the worker's open-trade timing state is not yet linked to a broker-confirmed position ID and an account-scoped durable exit instruction consumed by Scanner through the existing shared Live dispatcher. Do not guess a position ID from an order ID, do not close all positions for an instrument, and do not add a second Live dispatcher. Reduce-only exit priority and heartbeat-loss behavior must remain intact.
+3. **Full end-to-end proof:** the completed-bar → Mechanics → outbox → worker timing → validated entry/hold/exit → shared Live lifecycle still requires exact-master integration tests, including restart/reconciliation and multi-account isolation.
+
+### CI and verification status
+
+- The requested run `52160835461` completed at 19:55 UTC and failed at the state-paced formatting check; its later Rust check, Clippy and test steps were skipped. It is not evidence that this implementation passed.
+- The current code head for this increment is `cec8843034cb702ddb8a6e58c046f873838ffdae`. Its Rust workspace run `52173825861`, engine checks `52173825876`, Axum/Drogon/MongoDB integration `52173825872`, retired-reference check `52173825889`, vector quality `52173825999`, container build `52173825894`, React Native `52173825871`, and broker integration `52173825922` were queued at the latest inspection. The docs-only head `d844defcf68c6927c299b4a4022eca2bee173e55` also had queued engine, React Native, retired-reference and Live workspace runs.
+- The Rust workspace workflow uses the valid `ubuntu-latest` hosted-runner label and has no workflow-level concurrency group. The earlier run successfully acquired a GitHub-hosted runner. Current queued jobs report no runner name and no steps started. GitHub's public status page reported no incident for December 27, 2026; the available repository access does not expose the account's Actions billing/concurrency usage, so the precise hosted-runner assignment cause cannot be confirmed. No queued runs were cancelled manually.
+- **No current-head formatting, cargo check, Clippy, workspace tests, MongoDB restart tests, Scanner tests or Live safety tests are verified.** All changes above remain **UNTESTED** until the exact current master head completes the required CI workflows successfully.
