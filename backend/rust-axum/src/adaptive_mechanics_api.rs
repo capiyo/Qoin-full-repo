@@ -523,6 +523,15 @@ pub(super) async fn observe(
     // Build a timing draft only from the exact Mechanics decision and
     // already-matured, edge-linked directional outcomes. The normalized score
     // is never converted into an expected price move.
+    let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+        owner: owner_uid.clone(),
+        broker: request.broker_id.clone(),
+        account: request.account_id.clone(),
+        instrument: schema.instrument_id.clone(),
+    };
+    let worker_timing = state.instrument_workers.snapshot(&worker_key).await.ok()
+        .and_then(|snapshot| snapshot.state.adaptive_timing);
+
     let timing_prediction_draft = if queued_directional_outcome {
         let direction = match decision.action.to_ascii_lowercase().as_str() {
             "buy" => Some(1_i8),
@@ -534,6 +543,21 @@ pub(super) async fn observe(
             let decision_id = format!("{}:{}", schema.schema_fingerprint, request.snapshot.event_time_cutoff_ms);
             let sample = relationships.pending_directional_outcomes.iter()
                 .find(|sample| sample.decision_id == decision_id)?;
+            let timing = worker_timing.as_ref()?;
+            let decision_ts_ms = request.snapshot.event_time_cutoff_ms;
+            let worker_close_price = timing.last_bar_close_price
+                .filter(|price| price.is_finite() && *price > 0.0)?;
+            let spread_bps = request.snapshot.spread_bps
+                .filter(|spread| spread.is_finite() && *spread >= 0.0)?;
+            let reference_deviation_bps = (sample.reference_price - worker_close_price).abs()
+                / worker_close_price * 10_000.0;
+            if timing.last_bar_sequence == 0
+                || timing.last_bar_closed_at_ms != decision_ts_ms
+                || sample.decision_ts_ms != decision_ts_ms
+                || reference_deviation_bps > spread_bps.max(0.1) + 0.1
+            {
+                return None;
+            }
             let edge_id = sample.edge_id.as_ref()?.clone();
             let relationship_fingerprint = crate::edge_lifecycle::relationship_fingerprint(&decision);
             Some(crate::adaptive_timing::TimingPredictionDraft {
@@ -543,7 +567,8 @@ pub(super) async fn observe(
                 pattern_key: relationship_fingerprint.clone(),
                 relationship_fingerprint,
                 model_version: "qoin-adaptive-mechanics-v1".to_owned(),
-                decision_ts_ms: sample.decision_ts_ms,
+                decision_bar: timing.last_bar_sequence,
+                decision_ts_ms: timing.last_bar_closed_at_ms,
                 label_due_at_ms: sample.label_due_at_ms,
                 reference_price: sample.reference_price,
                 direction,
@@ -744,12 +769,6 @@ pub(super) async fn observe(
         match outbox_write {
             Ok(_) => {
                 timing_prediction_outbox_persisted = true;
-                let worker_key = crate::instrument_workers::InstrumentWorkerKey {
-                    owner: owner_uid.clone(),
-                    broker: request.broker_id.clone(),
-                    account: request.account_id.clone(),
-                    instrument: schema.instrument_id.clone(),
-                };
                 if let Err(error) = state.instrument_workers.drain_pending_timing_drafts(&worker_key).await {
                     tracing::warn!(owner=%owner_uid, broker=%request.broker_id,
                         account=%request.account_id, instrument=%schema.instrument_id,
