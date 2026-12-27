@@ -317,3 +317,18 @@ No claim of DONE is made. No real orders, merge, deployment or pushes to `master
 4. [ ] Exact-head format/check/Clippy/test suite passes on `work/adaptive-timing`.
 5. [ ] Create PR/merge path only after all checks pass; merge into `master` without force-push, push the merge, and rerun the full tests on the exact master merge commit.
 6. [ ] No deploy, no real orders. If still blocked, keep all code on `work/adaptive-timing` and request the specific owner actions above.
+
+
+### Rust CI log result and formatting repair — 2026-12-27
+- Rechecked jobs for runs `52160835461`, `52161268413`, `52161366470` and `52161406619`: all four are **completed / failure**, not queued. Each ran the single `test` job and failed at step 5, **Check state-paced formatting**. Steps `cargo check --workspace`, Clippy and `cargo test --workspace` were skipped. This is the concrete failure blocking baseline verification so far.
+- All four job logs identify only `backend/rust-axum/src/state_paced_backtest.rs`, at lines 3623, 3667 and 3738. The diffs are rustfmt-only formatting changes in the `provider_adaptive_schema_tests` module; no test assertion or behavior was changed.
+- Commit `72bc6745464705d4a823224c333a19b514160e8b` applies those rustfmt-equivalent changes to that test module on `work/adaptive-timing`. It is **NOT YET VERIFIED**. `fetch_commit_workflow_runs` returned no run for that SHA at the time of this update; commit status was empty. The older run `52162193116` remains queued with no assigned runner at the last poll.
+- Run `52162118527` completed as cancelled; it is a Rust workspace job, not a trading/scraper/deploy job. No cancellation was issued in this session.
+- The latest inspected logs do not show a recursive workflow trigger loop. They show a push-triggered Rust workspace formatting failure repeated across commits/runs. The broader repository queue's dominant workflow remains unidentifiable without repository-wide run listing; no trading, scraper or deploy job has been cancelled.
+- Updated `SPEC.md` in commit `df8ea1c9679bbda7a5568e88fa198a9823f21afd` to reflect the user's newer promotion rule: finish and verify on `work/adaptive-timing`, then merge/push to `master` without force-push and rerun tests on the exact master merge commit. This replaces the earlier no-master rule.
+- Local verification remains blocked: Debian container has `git` but no `cargo` or `rustc`; GitHub DNS/network access is unavailable, so no repository clone or Rust toolchain installation could be completed.
+
+### Immediate next action
+1. Obtain the workflow run created for commit `72bc6745464705d4a823224c333a19b514160e8b` (or trigger a new Rust workflow push from the branch if the API run list remains empty). Confirm the formatting step passes.
+2. Continue with `cargo check`, Clippy and tests; repair every failure without weakening tests.
+3. Continue the remaining integration steps 2–12. Do not merge to master until the complete checklist is tested and green.
