@@ -480,10 +480,12 @@ impl AdaptiveTimingState {
         let Some(pattern) = self.patterns.get(&directional_pattern_key) else { return false; };
         let Some(score) = pattern.confidence_score() else { return false; };
         let Some(latest) = self.outcomes.iter().rev()
-            .find(|outcome| outcome.pattern_key == pattern_key) else { return false; };
+            .find(|outcome| outcome.pattern_key == pattern_key && outcome.direction == direction)
+            else { return false; };
         if latest.edge_id.trim().is_empty()
-            || latest.direction != direction
             || latest.label_due_at_ms <= 0 || latest.label_due_at_ms > now_ms
+            || !latest.net_edge_bps.is_finite() || latest.net_edge_bps <= 0.0
+            || latest.net_edge_bps <= latest.momentum_baseline_net_bps
             || !latest.expected_move_bps.is_finite() || latest.expected_move_bps <= 0.0
             || !latest.transaction_cost_bps.is_finite() || latest.transaction_cost_bps < 0.0
         {
