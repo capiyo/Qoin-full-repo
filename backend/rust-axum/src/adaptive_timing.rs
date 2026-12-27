@@ -890,10 +890,10 @@ mod tests {
         sell.pattern_key = "shared-pattern".into();
         sell.direction = -1;
         state.record_prediction(sell).unwrap();
-        for bar in 32..=37 {
+        for bar in 32..=38 {
             complete_bar(&mut state, bar, ActivityUnit::Ticks);
             state.score_outcome(&format!("sell-p{}", bar - 1), bar, 5.0, &config()).unwrap();
-            if bar < 37 {
+            if bar < 38 {
                 let mut next = prediction(&format!("sell-p{bar}"), bar,
                     ((bar - 31) % 3) as u8, &format!("sell-sample-{bar}"));
                 next.pattern_key = "shared-pattern".into();
