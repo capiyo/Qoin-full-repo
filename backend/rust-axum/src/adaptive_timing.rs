@@ -160,7 +160,7 @@ pub struct PatternEvidence {
     pub independent_sample_keys: BTreeSet<String>,
     #[serde(default)]
     pub verified_sample_count: u32,
-    pub recent_sample_keys: VecDeque<(String, f64, f64)>,
+    pub recent_sample_keys: VecDeque<(String, f64, f64, bool, u8)>,
     pub validation_passes: BTreeSet<u8>,
     pub net_expectancy_sum_bps: f64,
     pub momentum_expectancy_sum_bps: f64,
@@ -197,11 +197,12 @@ impl PatternEvidence {
     /// Empirical out-of-sample evidence score from net-edge improvement over
     /// the momentum baseline, scaled by observed sample dispersion.
     pub fn confidence_score(&self) -> Option<f64> {
-        if !self.validated() || self.recent_sample_keys.len() < MAX_RETAINED_OUTCOMES {
+        if !self.validated() || self.verified_sample_count as usize < MAX_RETAINED_OUTCOMES {
             return None;
         }
         let differences = self.recent_sample_keys.iter()
-            .map(|(_, net, baseline)| *net - *baseline)
+            .filter(|(_, _, _, verified, _)| *verified)
+            .map(|(_, net, baseline, _, _)| *net - *baseline)
             .collect::<Vec<_>>();
         if differences.iter().any(|value| !value.is_finite()) {
             return None;
@@ -439,6 +440,7 @@ impl AdaptiveTimingState {
             independence_key: prediction.independence_key.clone(),
             expected_move_bps: prediction.expected_move_bps,
             transaction_cost_bps: prediction.transaction_cost_bps,
+            transaction_cost_verified: prediction.transaction_cost_verified,
             realized_move_bps,
             net_edge_bps,
             momentum_baseline_net_bps: baseline_net_bps,
@@ -474,31 +476,45 @@ impl AdaptiveTimingState {
         let (pattern_faded, pattern_validated, pattern_has_samples) = {
             let evidence = self.patterns.entry(directional_pattern_key).or_default();
             if !evidence.independent_sample_keys.contains(&prediction.independence_key) {
-                self.negative_cusum_bps = (self.negative_cusum_bps
-                    + (-net_edge_advantage_bps - config.cusum_drift_bps)).max(0.0);
-                evidence.negative_cusum_bps = (evidence.negative_cusum_bps
-                    + (-net_edge_advantage_bps - config.cusum_drift_bps)).max(0.0);
-                if evidence.negative_cusum_bps >= config.cusum_threshold_bps {
-                    evidence.faded = true;
-                }
                 evidence.independent_sample_keys.insert(prediction.independence_key.clone());
                 evidence.recent_sample_keys.push_back((
                     prediction.independence_key,
                     outcome.net_edge_bps,
                     outcome.momentum_baseline_net_bps,
+                    outcome.transaction_cost_verified,
+                    outcome.pass_id,
                 ));
-                evidence.validation_passes.insert(outcome.pass_id);
-                evidence.net_expectancy_sum_bps += outcome.net_edge_bps;
-                evidence.momentum_expectancy_sum_bps += outcome.momentum_baseline_net_bps;
+                if outcome.transaction_cost_verified {
+                    self.negative_cusum_bps = (self.negative_cusum_bps
+                        + (-net_edge_advantage_bps - config.cusum_drift_bps)).max(0.0);
+                    evidence.negative_cusum_bps = (evidence.negative_cusum_bps
+                        + (-net_edge_advantage_bps - config.cusum_drift_bps)).max(0.0);
+                    if evidence.negative_cusum_bps >= config.cusum_threshold_bps {
+                        evidence.faded = true;
+                    }
+                    evidence.verified_sample_count = evidence.verified_sample_count.saturating_add(1);
+                    evidence.validation_passes.insert(outcome.pass_id);
+                    evidence.net_expectancy_sum_bps += outcome.net_edge_bps;
+                    evidence.momentum_expectancy_sum_bps += outcome.momentum_baseline_net_bps;
+                }
                 if evidence.recent_sample_keys.len() > MAX_RETAINED_OUTCOMES {
-                    if let Some((expired, old_net, old_baseline)) = evidence.recent_sample_keys.pop_front() {
+                    if let Some((expired, old_net, old_baseline, old_verified, _)) =
+                        evidence.recent_sample_keys.pop_front()
+                    {
                         evidence.independent_sample_keys.remove(&expired);
-                        evidence.net_expectancy_sum_bps -= old_net;
-                        evidence.momentum_expectancy_sum_bps -= old_baseline;
+                        if old_verified {
+                            evidence.verified_sample_count = evidence.verified_sample_count.saturating_sub(1);
+                            evidence.net_expectancy_sum_bps -= old_net;
+                            evidence.momentum_expectancy_sum_bps -= old_baseline;
+                        }
                     }
                 }
+                evidence.validation_passes = evidence.recent_sample_keys.iter()
+                    .filter(|(_, _, _, verified, _)| *verified)
+                    .map(|(_, _, _, _, pass_id)| *pass_id)
+                    .collect();
             }
-            (evidence.faded, evidence.validated(), evidence.independent_samples() > 0)
+            (evidence.faded, evidence.validated(), evidence.verified_sample_count > 0)
         };
         if self.outcomes.len() == MAX_RETAINED_OUTCOMES {
             self.outcomes.pop_front();
