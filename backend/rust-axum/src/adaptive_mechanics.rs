@@ -415,6 +415,32 @@ pub struct PendingDirectionalOutcome {
     pub feature_qualities: Vec<f64>,
 }
 
+/// Compact, causally matured directional evidence retained for timing calibration.
+/// This stores outcomes, not raw market events or quote history.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DirectionalOutcomeEvidence {
+    pub decision_id: String,
+    pub edge_id: String,
+    pub decision_ts_ms: i64,
+    pub available_at_ms: i64,
+    pub direction: i8,
+    /// Observed move in the predicted direction, before transaction costs.
+    pub gross_directional_move_bps: f64,
+    pub transaction_cost_bps: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct DirectionalTimingCalibration {
+    pub expected_move_bps: f64,
+    pub validation_pass_id: u8,
+    pub independent_samples: usize,
+    pub last_outcome_available_at_ms: i64,
+}
+
+pub const DIRECTIONAL_TIMING_MIN_SAMPLES: usize = 3;
+pub const DIRECTIONAL_TIMING_SAMPLES_PER_PASS: usize = 10;
+pub const MAX_DIRECTIONAL_OUTCOME_EVIDENCE: usize = 800;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveRelationshipState {
     pub schema_fingerprint: String,
@@ -430,6 +456,9 @@ pub struct AdaptiveRelationshipState {
     pub directional_outcomes_matured: u64,
     #[serde(default)]
     pub pending_directional_outcomes: Vec<PendingDirectionalOutcome>,
+    /// Bounded matured, edge-linked outcomes used to calibrate timing forecasts.
+    #[serde(default)]
+    pub directional_outcome_evidence: Vec<DirectionalOutcomeEvidence>,
     #[serde(default)]
     pub last_directional_label_at_ms: Option<i64>,
     /// Pair-specific online means, required when coordinates are intermittently missing.
@@ -460,6 +489,7 @@ impl AdaptiveRelationshipState {
             directional_weight_observations: vec![0; n],
             directional_outcomes_matured: 0,
             pending_directional_outcomes: Vec::new(),
+            directional_outcome_evidence: Vec::new(),
             last_directional_label_at_ms: None,
             pair_means_left: vec![0.0; n * n],
             pair_means_right: vec![0.0; n * n],
@@ -661,6 +691,7 @@ impl AdaptiveRelationshipState {
 
         let mut next_weights = self.directional_weights.clone();
         let mut next_observations = self.directional_weight_observations.clone();
+        let mut next_evidence = self.directional_outcome_evidence.clone();
         let mut remaining = Vec::with_capacity(self.pending_directional_outcomes.len());
         let mut matured = 0_u64;
         for sample in &self.pending_directional_outcomes {
@@ -679,6 +710,31 @@ impl AdaptiveRelationshipState {
             let net_bps = gross_bps - sample.round_trip_cost_bps;
             if !net_bps.is_finite() {
                 return Err("net forward return calculation overflowed");
+            }
+            let direction = match sample.decision_action.as_str() {
+                "buy" => 1,
+                "sell" => -1,
+                _ => 0,
+            };
+            if direction != 0 {
+                if let Some(edge_id) = sample.edge_id.as_ref() {
+                    let gross_directional_move_bps = direction as f64 * gross_bps;
+                    if !gross_directional_move_bps.is_finite() {
+                        return Err("directional outcome evidence overflowed");
+                    }
+                    next_evidence.push(DirectionalOutcomeEvidence {
+                        decision_id: sample.decision_id.clone(),
+                        edge_id: edge_id.clone(),
+                        decision_ts_ms: sample.decision_ts_ms,
+                        available_at_ms: available_at_ms.max(sample.label_due_at_ms),
+                        direction,
+                        gross_directional_move_bps,
+                        transaction_cost_bps: sample.round_trip_cost_bps,
+                    });
+                    if next_evidence.len() > MAX_DIRECTIONAL_OUTCOME_EVIDENCE {
+                        next_evidence.remove(0);
+                    }
+                }
             }
             let target = (net_bps / 20.0).tanh();
             let prediction = sample.feature_values.iter().enumerate().filter_map(|(index, value)| {
@@ -701,11 +757,56 @@ impl AdaptiveRelationshipState {
         self.directional_weights = next_weights;
         self.directional_weight_observations = next_observations;
         self.pending_directional_outcomes = remaining;
+        self.directional_outcome_evidence = next_evidence;
         if matured > 0 {
             self.directional_outcomes_matured = self.directional_outcomes_matured.saturating_add(matured);
             self.last_directional_label_at_ms = Some(available_at_ms);
         }
         Ok(matured)
+    }
+
+    /// Estimate a direction-specific move from matured, edge-linked Mechanics outcomes.
+    /// The three validation passes are non-overlapping chronological groups of ten
+    /// matured samples; no score magnitude or pending/future label is used.
+    pub fn timing_calibration_for_direction(
+        &self,
+        direction: i8,
+    ) -> Option<DirectionalTimingCalibration> {
+        if !matches!(direction, -1 | 1) {
+            return None;
+        }
+        let samples = self.directional_outcome_evidence.iter()
+            .filter(|sample| sample.direction == direction)
+            .collect::<Vec<_>>();
+        if samples.len() < DIRECTIONAL_TIMING_MIN_SAMPLES {
+            return None;
+        }
+        let mut recent = samples.iter().rev().take(30)
+            .map(|sample| sample.gross_directional_move_bps)
+            .collect::<Vec<_>>();
+        if recent.iter().any(|value| !value.is_finite()) {
+            return None;
+        }
+        recent.sort_by(f64::total_cmp);
+        let middle = recent.len() / 2;
+        let expected_move_bps = if recent.len() % 2 == 0 {
+            (recent[middle - 1] + recent[middle]) / 2.0
+        } else {
+            recent[middle]
+        };
+        if !expected_move_bps.is_finite() || expected_move_bps <= 0.0 {
+            return None;
+        }
+        let last_outcome_available_at_ms = samples.last()?.available_at_ms;
+        if last_outcome_available_at_ms <= 0 {
+            return None;
+        }
+        Some(DirectionalTimingCalibration {
+            expected_move_bps,
+            validation_pass_id: (samples.len() / DIRECTIONAL_TIMING_SAMPLES_PER_PASS).min(2) as u8,
+            independent_samples: samples.len(),
+            last_outcome_available_at_ms,
+        })
     }
 
     /// Incorporate a terminal edge only when its outcome becomes observable.
@@ -1724,6 +1825,44 @@ mod tests {
             learner.observe_window(schema, &readiness_window(schema, index)).unwrap();
         }
         learner
+    }
+
+    #[test]
+    fn timing_calibration_uses_only_matured_directional_outcomes_and_chronological_passes() {
+        let mut learner = AdaptiveRelationshipState::new(&schema()).unwrap();
+        learner.directional_outcome_evidence = vec![
+            DirectionalOutcomeEvidence { decision_id:"d1".into(), edge_id:"e1".into(),
+                decision_ts_ms:1, available_at_ms:2, direction:1,
+                gross_directional_move_bps:4.0, transaction_cost_bps:1.0 },
+            DirectionalOutcomeEvidence { decision_id:"d2".into(), edge_id:"e1".into(),
+                decision_ts_ms:3, available_at_ms:4, direction:1,
+                gross_directional_move_bps:6.0, transaction_cost_bps:1.0 },
+            DirectionalOutcomeEvidence { decision_id:"d3".into(), edge_id:"e1".into(),
+                decision_ts_ms:5, available_at_ms:6, direction:1,
+                gross_directional_move_bps:5.0, transaction_cost_bps:1.0 },
+        ];
+        let first = learner.timing_calibration_for_direction(1).unwrap();
+        assert_eq!(first.expected_move_bps, 5.0);
+        assert_eq!(first.validation_pass_id, 0);
+        assert_eq!(first.independent_samples, 3);
+        assert!(learner.timing_calibration_for_direction(-1).is_none());
+
+        for index in 3..10 {
+            learner.directional_outcome_evidence.push(DirectionalOutcomeEvidence {
+                decision_id:format!("d{index}"), edge_id:"e1".into(),
+                decision_ts_ms:index as i64 * 2, available_at_ms:index as i64 * 2 + 1,
+                direction:1, gross_directional_move_bps:5.0, transaction_cost_bps:1.0,
+            });
+        }
+        assert_eq!(learner.timing_calibration_for_direction(1).unwrap().validation_pass_id, 1);
+        for index in 10..20 {
+            learner.directional_outcome_evidence.push(DirectionalOutcomeEvidence {
+                decision_id:format!("d{index}"), edge_id:"e1".into(),
+                decision_ts_ms:index as i64 * 2, available_at_ms:index as i64 * 2 + 1,
+                direction:1, gross_directional_move_bps:5.0, transaction_cost_bps:1.0,
+            });
+        }
+        assert_eq!(learner.timing_calibration_for_direction(1).unwrap().validation_pass_id, 2);
     }
 
     #[test]
