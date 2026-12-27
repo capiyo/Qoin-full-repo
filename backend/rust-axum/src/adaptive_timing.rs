@@ -622,6 +622,26 @@ mod tests {
     }
 
     #[test]
+    fn due_prediction_waits_for_a_later_activity_bar_at_the_label_horizon() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        complete_bar(&mut state, 1, ActivityUnit::Ticks);
+        state.record_prediction(prediction("due-p1", 1, 0, "due-sample")).unwrap();
+
+        // A timestamp before the label horizon cannot mature the prediction.
+        assert!(state.score_due_predictions(1_500, 1.001, &config()).unwrap().is_empty());
+        assert_eq!(state.pending_predictions.len(), 1);
+
+        // The later provider bar is observed at the exact label horizon.
+        complete_bar(&mut state, 2, ActivityUnit::Ticks);
+        let outcomes = state.score_due_predictions(2_000, 1.001, &config()).unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].outcome_bar, 2);
+        assert_eq!(outcomes[0].realized_move_bps, 10.0);
+        assert_eq!(outcomes[0].net_edge_bps, 9.0);
+        assert!(state.pending_predictions.is_empty());
+    }
+
+    #[test]
     fn overlapping_predictions_count_as_one_independent_sample() {
         let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
         for bar in 1..=2 {
