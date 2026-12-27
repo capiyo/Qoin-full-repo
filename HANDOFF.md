@@ -195,3 +195,15 @@ Task branch: `work/adaptive-timing`. Do not push to or merge into `master`.
 
 ### Exact next action
 Poll both runs `52160835461` and `52161268413`; obtain runner/job logs as soon as assigned. If the original run is still queued beyond 15 minutes, inspect workflow job labels/configuration and available Actions runner/usage evidence, and document the exact cause if accessible. Meanwhile continue step 2 by tracing the provider trade-event aggregation and canonical instrument-definition path; emit completed volume/tick activity bars only from provider-confirmed trade events, then route them through the full owner/broker/account/instrument worker key. Do not treat quote/book updates as Forex ticks or traded volume. Keep all new code untested until CI provides exact-head evidence.
+
+
+### Activity-bar aggregation foundation (latest)
+- Commit `d210cf4fd68292046734e192f5fbfb91f798638f` adds a bounded `ActivityBarBuilder` to `adaptive_timing.rs`. It accepts provider-confirmed trade events only, counts one tick per unique Forex trade, sums positive provider size for volume markets, closes bars at explicit activity thresholds, rejects out-of-order events, ignores recent duplicates and retains no raw trade payloads.
+- Commit `8a646645189800636028df74f4fdf0070a9b4427` adds the builder to worker state and an exact-key `feed_provider_trade` actor message. Provider trades can complete bars inside the correct actor and advance only that actor's timing watermark. The caller must explicitly configure unit and threshold from canonical instrument/provider metadata.
+- Added tests for tick-count bars across widely separated timestamps (demonstrating no clock-minute dependency), volume threshold/size validation, duplicate IDs, out-of-order events, and independent worker aggregation. These are **UNTESTED**.
+- Critical integration boundary remains: the production provider ingestion path has not yet been connected to `feed_provider_trade`. Existing scanner market-data refresh currently obtains broker quotes/book updates, which are not trades and must not be counted as activity. Existing global event ingestion lacks the complete owner/broker/account identity. Do not forward quote/book events to the builder or invent account ownership.
+- Step 2 is **PARTIAL FOUNDATION / NOT CONNECTED**. Step 3 is **PARTIAL / NOT CONNECTED TO MECHANICS**.
+
+### Current verification poll
+- Runs `52160835461`, `52161268413`, `52161366470`, and latest run `52161406619` were queued at the last poll; each exposes a single queued `test` job with no logs or runner assignment. The original run was still under the 15-minute threshold at the last check.
+- The workflow file is active and uses `runs-on: ubuntu-latest`; the Rust workspace job includes rustfmt check, `cargo check --workspace`, Clippy with warnings denied, and `cargo test --workspace`. The GitHub connector does not expose runner inventory, Actions usage/limits, or account-level concurrency settings; direct attempts to read the runners/usage/permissions endpoints were rejected as unsupported. No specific queue cause is confirmed.
