@@ -1741,6 +1741,7 @@ mod tests {
             baseline_direction: 1,
             expected_move_bps: 5.0,
             transaction_cost_bps: 1.0,
+            transaction_cost_verified: true,
         }).await.unwrap();
 
         // An outcome cannot be scored merely because its timestamp is later;
