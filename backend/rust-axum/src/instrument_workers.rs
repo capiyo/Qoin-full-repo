@@ -392,6 +392,7 @@ impl InstrumentWorkerSupervisor {
                     let _ = collection.update_one(
                         doc! { "_id": &outbox_id, "status": "pending" },
                         doc! { "$set": { "status": "rejected", "last_error_code": "missing_draft_document",
+                            "resolved_at": mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis()),
                             "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
                         None,
                     ).await;
@@ -404,6 +405,7 @@ impl InstrumentWorkerSupervisor {
                     let _ = collection.update_one(
                         doc! { "_id": &outbox_id, "status": "pending" },
                         doc! { "$set": { "status": "rejected", "last_error_code": "invalid_draft_document",
+                            "resolved_at": mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis()),
                             "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
                         None,
                     ).await;
@@ -421,7 +423,8 @@ impl InstrumentWorkerSupervisor {
                 let _ = collection.update_one(
                     doc! { "_id": &outbox_id, "status": "pending" },
                     doc! { "$set": { "status": "delivered",
-                        "resolved_at_ms": chrono::Utc::now().timestamp_millis(),
+                        "resolved_at": mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis()),
+                            "resolved_at_ms": chrono::Utc::now().timestamp_millis(),
                         "delivery_recovered_idempotently": true } },
                     None,
                 ).await;
@@ -436,7 +439,8 @@ impl InstrumentWorkerSupervisor {
                     doc! { "_id": &outbox_id, "status": "pending" },
                     doc! { "$set": { "status": "rejected_stale",
                         "last_error_code": "decision_bar_timestamp_mismatch",
-                        "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
+                        "resolved_at": mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis()),
+                            "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
                     None,
                 ).await;
                 continue;
@@ -446,6 +450,7 @@ impl InstrumentWorkerSupervisor {
                     let result = collection.update_one(
                         doc! { "_id": &outbox_id, "status": "pending" },
                         doc! { "$set": { "status": "delivered",
+                            "resolved_at": mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis()),
                             "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
                         None,
                     ).await.map_err(|error| error.to_string())?;
@@ -457,6 +462,7 @@ impl InstrumentWorkerSupervisor {
                         doc! { "_id": &outbox_id, "status": "pending" },
                         doc! { "$set": { "status": "rejected_stale",
                             "last_error_code": "worker_rejected_decision_bar",
+                            "resolved_at": mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis()),
                             "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
                         None,
                     ).await;
@@ -467,6 +473,7 @@ impl InstrumentWorkerSupervisor {
                         doc! { "_id": &outbox_id, "status": "pending" },
                         doc! { "$set": { "status": "rejected",
                             "last_error_code": "worker_rejected_invalid_prediction",
+                            "resolved_at": mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis()),
                             "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
                         None,
                     ).await;
