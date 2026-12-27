@@ -293,6 +293,16 @@ impl AdaptiveTimingConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EntryEligibilityEvidence {
+    pub pattern_key: String,
+    pub score: f64,
+    pub expected_move_bps: f64,
+    pub estimated_cost_bps: f64,
+    pub signal_is_fresh: bool,
+    pub broker_price_stop_confirmed: bool,
+}
+
 pub struct AdaptiveTimingState {
     pub scope: InstrumentEngineScope,
     pub activity_unit: ActivityUnit,
@@ -352,7 +362,7 @@ impl AdaptiveTimingState {
             || prediction.decision_bar <= self.last_prediction_bar
             || prediction.pass_id > 2
             || !matches!(prediction.direction, -1 | 1)
-            || !matches!(prediction.baseline_direction, -1 | 0 | 1)
+            || !matches!(prediction.baseline_direction, -1..=1)
             || !prediction.expected_move_bps.is_finite() || prediction.expected_move_bps <= 0.0
             || !prediction.transaction_cost_bps.is_finite() || prediction.transaction_cost_bps < 0.0
             || self.pending_predictions.iter().any(|item| item.prediction_id == prediction.prediction_id)
@@ -480,23 +490,19 @@ impl AdaptiveTimingState {
 
     pub fn entry_eligible(
         &self,
-        pattern_key: &str,
-        score: f64,
-        expected_move_bps: f64,
-        estimated_cost_bps: f64,
-        signal_is_fresh: bool,
-        broker_price_stop_confirmed: bool,
+        evidence: &EntryEligibilityEvidence,
         config: &AdaptiveTimingConfig,
     ) -> bool {
         config.validate().is_ok()
             && self.lifecycle == LearningLifecycle::Validated
-            && self.patterns.get(pattern_key).is_some_and(PatternEvidence::validated)
-            && self.last_pattern_key.as_deref() == Some(pattern_key)
+            && self.patterns.get(&evidence.pattern_key).is_some_and(PatternEvidence::validated)
+            && self.last_pattern_key.as_deref() == Some(&evidence.pattern_key)
             && self.pattern_persistence_bars >= config.minimum_persistence_bars
-            && score.is_finite() && score >= config.entry_threshold
-            && expected_move_bps.is_finite() && estimated_cost_bps.is_finite()
-            && expected_move_bps > estimated_cost_bps && estimated_cost_bps >= 0.0
-            && signal_is_fresh && broker_price_stop_confirmed
+            && evidence.score.is_finite() && evidence.score >= config.entry_threshold
+            && evidence.expected_move_bps.is_finite() && evidence.estimated_cost_bps.is_finite()
+            && evidence.expected_move_bps > evidence.estimated_cost_bps
+            && evidence.estimated_cost_bps >= 0.0
+            && evidence.signal_is_fresh && evidence.broker_price_stop_confirmed
     }
 
     /// Exit is a separate, lower-threshold path. It is never gated by entry
@@ -733,7 +739,17 @@ mod tests {
         state.score_outcome("p30", 31, 5.0, &config()).unwrap();
         assert!(state.patterns["pattern-a"].validated());
         assert_eq!(state.lifecycle, LearningLifecycle::Validated);
-        assert!(state.entry_eligible("pattern-a", 0.8, 12.0, 2.0, true, true, &config()));
+        assert!(state.entry_eligible(
+            &EntryEligibilityEvidence {
+                pattern_key: "pattern-a".into(),
+                score: 0.8,
+                expected_move_bps: 12.0,
+                estimated_cost_bps: 2.0,
+                signal_is_fresh: true,
+                broker_price_stop_confirmed: true,
+            },
+            &config(),
+        ));
     }
 
     #[test]
