@@ -376,7 +376,10 @@ fn digest_hex(bytes: impl AsRef<[u8]>) -> String {
 
 fn edge_identity(instrument: &str, venue: &str, schema: &str, relationship: &str,
                  direction: &str, temporal_scale: &str, generation: u64) -> String {
-    let value = format!("{instrument}|{venue}|{schema}|{relationship}|{direction}|{temporal_scale}|{generation}");
+    let value = format!(
+        "{}|{instrument}|{venue}|{schema}|{relationship}|{direction}|{temporal_scale}|{generation}",
+        ADAPTIVE_MECHANICS_MODEL_VERSION,
+    );
     digest_hex(Sha256::digest(value.as_bytes()))
 }
 
