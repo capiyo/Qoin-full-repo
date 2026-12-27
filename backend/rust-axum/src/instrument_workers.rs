@@ -81,7 +81,7 @@ pub struct InstrumentWorkerState {
 impl Default for InstrumentWorkerState {
     fn default() -> Self {
         Self {
-            schema_version: 1,
+            schema_version: 2,
             engine: serde_json::json!({}),
             scanner: serde_json::json!({}),
             learned_weights: HashMap::new(),
@@ -655,10 +655,17 @@ async fn load_worker_state(
     };
     let state_document = document.get_document("state")
         .map_err(|_| "worker checkpoint state is missing")?.clone();
-    let state: InstrumentWorkerState = mongodb::bson::from_document(state_document)
+    let mut state: InstrumentWorkerState = mongodb::bson::from_document(state_document)
         .map_err(|_| "worker checkpoint state is invalid")?;
-    if state.schema_version != 1 {
-        return Err("worker checkpoint schema version is unsupported");
+    match state.schema_version {
+        1 => {
+            // Version 1 checkpoints predate provider volume accumulators and
+            // causal timing anchors. Serde defaults provide an empty accumulator;
+            // legacy predictions are discarded before scoring, never retimed.
+            state.schema_version = 2;
+        }
+        2 => {}
+        _ => return Err("worker checkpoint schema version is unsupported"),
     }
     Ok(Some(state))
 }
@@ -688,7 +695,7 @@ async fn persist_worker_state(
     fencing_generation: i64,
     lease_duration_ms: i64,
 ) -> Result<(), String> {
-    if state.schema_version != 1 {
+    if state.schema_version != 2 {
         return Err("unsupported worker checkpoint schema".to_owned());
     }
     if state.learned_weights.values().any(|weight| !weight.is_finite())
