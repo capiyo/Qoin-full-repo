@@ -1,12 +1,12 @@
 # Qoin Android mobile parity handoff
 
 Repository: capiyo/Qoin-full-repo  
-Authoritative branch: `master` (the only branch for active product work).  
-Baseline before this update: `74eecf4bbeda7eae67d5ff391ddb07ea262c9ea2`.
+Task branch: `work/adaptive-timing`  
+Base: latest `master` at `6f661814a0e6b06fb74d34678da414d7013c2e98`.
 
 ## Current work
 
-This handoff is maintained on authoritative `master`. Commit and push active product work directly to `master`; do not create feature/integration branches or PRs for this repository.
+This is a task-scoped branch created from the latest master head at task start, as explicitly requested for adaptive timing. Keep all work on `work/adaptive-timing`. Do not merge, deploy, or create a PR. The existing master-only product policy remains unchanged outside this task branch.
 
 ## Live trading lifecycle
 
@@ -58,3 +58,48 @@ Wallet remains read-only on mobile and displays authenticated backend balance an
 - Web/Tauri and mobile headers call the same autonomous API, restore job state from server history, poll progress, show child outcomes and expose cancellation.
 - Architecture details: `docs/AUTONOMOUS_MARKET_BACKTESTING.md`.
 - Verification remains pending for the exact commits until Rust tests, frontend checks, Android build and GitHub CI evidence are available. Do not describe this as production-verified based on source changes alone.
+
+
+## Adaptive timing work — 2026-12-27
+
+### Branch commits
+
+- `7ef943433b03324a64d98c4e428e5a233a85c672` — fix MongoDB index builder option names in the durable instrument pipeline.
+- `96f22210859e83966155a0f75bbf1bf0ae300a68` — repair autonomous backtest account discovery loop and serde_json string extraction.
+- `5a8c6154c2f574bdf9858c7935f86a9738c46467` — add the activity-bar adaptive timing state machine.
+- `2aeca2a7783ad55dc40a7120a62aafa4d8b10595` — register the adaptive timing module in the Axum engine.
+- `50098ec2b1e9d52ebd3c6245e29caf1aca322899` — require outcomes to come from an already observed later bar and bound rolling pattern evidence.
+- `be91b40be879cc9565a20dcee287ace6e36f369a` — require consecutive-bar persistence and keep rolling expectancy sums consistent.
+- `960fd50f3c0c1c01f20c62bc32c6f78be33a5353` — document the timing core and its integration boundary.
+
+### Implemented foundation
+
+- `backend/rust-axum/src/adaptive_timing.rs` defines activity bars, instrument scope (broker/account/instrument), prediction-before-outcome scoring, 50/200/800-bar memory candidates selected by out-of-sample error, CUSUM fade, 30-sample/3-pass promotion, overlap deduplication, entry/exit hysteresis, opening-model retention, stop-tightening-only behavior and heartbeat-loss entry blocking with exits allowed.
+- Forex timing bars use tick counts; other instrument timing bars use volume units.
+- Predictions and outcomes are compact records; raw ticks are not accepted or stored.
+- Unit tests cover activity units, no-lookahead, overlap dedupe, 30 samples/3 passes, half-life selection, per-instrument isolation, exit availability after heartbeat loss and stop non-widening.
+
+### Explicitly not complete / not verified
+
+- The new timing state machine is not yet wired to the authoritative provider tick/volume aggregation path.
+- It is not yet persisted/restored from MongoDB with a broker/account/instrument compound identity.
+- Existing five-minute `AdaptiveWindowSnapshot` validation and the adaptive Mechanics API/backtest call sites remain. The runtime has not yet completed migration from clock-window ingestion to activity bars.
+- The timing decision is not yet delivered through the engine outbox and child scanner to the one shared Live position manager.
+- The Live position manager does not yet consume these hold/exit instructions, opening model snapshots, stop tightening requests or per-open-trade heartbeat contract.
+- No fixed 60-minute timing window is added, but the legacy five-minute snapshot boundary remains until the migration is completed.
+- The new unit tests are UNTESTED. No exact-head workflow has been observed for this branch.
+- Latest inspected master CI run `51977197271` failed at Rust compilation before tests. Its errors included the invalid `while let ... match ... break` account cursor loop and MongoDB `IndexOptions::name` builder type mismatch. The branch contains source fixes, but they remain UNVERIFIED until CI reruns.
+- The earlier full Rust run recorded in the existing temporal-intelligence document reported 626 passed, 14 failed and 6 ignored. Do not treat that historical result as current or claim those 14 are fixed.
+
+### Next exact step
+
+Wire `AdaptiveTimingState` into the existing live adaptive Mechanics ingestion/checkpoint path without creating another directional engine:
+
+1. In `adaptive_mechanics_api.rs` and the authoritative provider event ingestion path, aggregate forex tick-count bars and non-forex volume bars from actual provider events. Never infer bars from wall-clock minutes or synthetic data.
+2. Extend the existing MongoDB learner checkpoint in `adaptive_learning.rs` / `AdaptiveRelationshipState` to persist timing state keyed by the exact broker ID, account ID and canonical instrument ID. Add restart/replay tests proving identical predictions and state.
+3. On each completed activity bar, evaluate the existing Mechanics model first, persist the prediction plus model version, and only score/update it after a later observed bar. Reuse the existing delayed directional-outcome learner rather than duplicating directional weights.
+4. Publish entry/hold/exit timing through the existing durable instrument event/outbox. The child scanner validates the exact broker/account/instrument scope and forwards position instructions to the single Live queue.
+5. Connect per-open-trade heartbeat, broker-side stop confirmation and tighten-only stop amendments to Live. Ensure heartbeat loss blocks new entries but never blocks reduce-only exits; retain exits-first queue ordering and all current Live gates.
+6. Inspect the exact current CI logs, fix safety-related failures first without weakening assertions, then run Rust format/check/clippy/tests and MongoDB restart/idempotency tests. Run deterministic unseen-data comparison against the fixed 60-minute baseline only after integration; report the result even if adaptive timing is worse.
+
+Do not claim DONE until those steps and exact-head CI evidence are complete. Code not run remains UNTESTED.
