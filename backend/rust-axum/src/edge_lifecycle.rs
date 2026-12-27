@@ -403,6 +403,9 @@ pub fn advance_edge_with_calibration(
     calibration: &TemporalCalibrationState,
 ) -> Result<EdgeLifecycleState, &'static str> {
     let fingerprint = relationship_fingerprint(decision);
+    let previous = previous.filter(|state|
+        state.model_version == ADAPTIVE_MECHANICS_MODEL_VERSION
+    );
     match previous {
         Some(mut state) if state.relationship_fingerprint == fingerprint
             && state.schema_fingerprint == decision.schema_fingerprint
