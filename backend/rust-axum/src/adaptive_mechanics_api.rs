@@ -534,27 +534,24 @@ pub(super) async fn observe(
             let decision_id = format!("{}:{}", schema.schema_fingerprint, request.snapshot.event_time_cutoff_ms);
             let sample = relationships.pending_directional_outcomes.iter()
                 .find(|sample| sample.decision_id == decision_id)?;
-            let edge_id = sample.edge_id.as_ref()?;
+            let edge_id = sample.edge_id.as_ref()?.clone();
             let relationship_fingerprint = crate::edge_lifecycle::relationship_fingerprint(&decision);
-            Some(json!({
-                "prediction_id": decision_id,
-                "edge_id": edge_id,
-                "pattern_key": relationship_fingerprint,
-                "relationship_fingerprint": relationship_fingerprint,
-                "model_version": "qoin-adaptive-mechanics-v1",
-                "decision_ts_ms": sample.decision_ts_ms,
-                "label_due_at_ms": sample.label_due_at_ms,
-                "reference_price": sample.reference_price,
-                "direction": direction,
-                "baseline_direction": 0,
-                "expected_move_bps": calibration.expected_move_bps,
-                "transaction_cost_bps": sample.round_trip_cost_bps,
-                "pass_id": calibration.validation_pass_id,
-                "independence_key": decision_id,
-                "calibration_samples": calibration.independent_samples,
-                "calibration_available_at_ms": calibration.last_outcome_available_at_ms,
-                "execution_authorized": false
-            }))
+            Some(crate::adaptive_timing::TimingPredictionDraft {
+                prediction_id: decision_id.clone(),
+                edge_id,
+                pattern_key: relationship_fingerprint.clone(),
+                relationship_fingerprint,
+                model_version: "qoin-adaptive-mechanics-v1".to_owned(),
+                decision_ts_ms: sample.decision_ts_ms,
+                label_due_at_ms: sample.label_due_at_ms,
+                reference_price: sample.reference_price,
+                direction,
+                baseline_direction: 0,
+                expected_move_bps: calibration.expected_move_bps,
+                transaction_cost_bps: sample.round_trip_cost_bps,
+                pass_id: calibration.validation_pass_id,
+                independence_key: decision_id,
+            })
         })
     } else {
         None
@@ -682,6 +679,29 @@ pub(super) async fn observe(
         return Err(StatusCode::CONFLICT);
     }
 
+    // Deliver the persisted Mechanics prediction to the exact account worker.
+    // A missing worker or bar-timestamp mismatch leaves timing unadvanced and
+    // cannot authorize an entry; the draft remains visible for diagnostics.
+    let worker_timing_recorded = if let Some(draft) = timing_prediction_draft.clone() {
+        let worker_key = crate::instrument_workers::InstrumentWorkerKey {
+            owner: owner_uid.clone(),
+            broker: request.broker_id.clone(),
+            account: request.account_id.clone(),
+            instrument: schema.instrument_id.clone(),
+        };
+        match state.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
+            Ok(recorded) => recorded,
+            Err(error) => {
+                tracing::warn!(owner=%owner_uid, broker=%request.broker_id,
+                    account=%request.account_id, instrument=%schema.instrument_id,
+                    error=%error, "account Mechanics timing draft was not attached to its exact worker bar");
+                false
+            }
+        }
+    } else {
+        false
+    };
+
     // Compact, idempotent temporal audit events retain estimates and lifecycle
     // transitions without persisting raw market observations.
     // Keep pre-account temporal records intact; account-specific labels live separately.
@@ -725,6 +745,7 @@ pub(super) async fn observe(
         "schema_version": 2,
         "decision": decision_value,
         "timing_prediction_draft": timing_prediction_draft,
+        "worker_timing_recorded": worker_timing_recorded,
         "learner": {
             "observations_after_update": relationships.observations,
             "directional_outcomes_matured": matured_directional_outcomes,
