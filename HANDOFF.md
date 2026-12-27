@@ -277,3 +277,11 @@ Important remaining boundaries:
 - Added tests cover explicit Forex ticks vs quote/book events, partial-volume accumulation and threshold completion, Mechanics timing calibration and chronological passes, delayed outcome maturity, overlapping label rejection, legacy prediction migration, exact worker-bar handoff, and validated/fresh Live entry eligibility.
 - These source changes are **UNTESTED**. No local Rust formatting, build, test, MongoDB integration test or broker sandbox test has been run. The latest exact-head workflows must pass before any item is marked verified.
 - Timing-driven reduce-only exit generation and its durable instruction consumption through the existing shared Live position manager remain outstanding. The current increment does not create a second Live dispatcher and does not authorize exits from a separate execution path.
+
+
+## Checkpoint/outbox schema hardening — UNTESTED
+
+- Worker checkpoint schema is now version 2. Version-1 checkpoints are migrated in memory with serde defaults for the new provider activity threshold/partial-volume accumulator and timing anchors; unsupported future versions fail closed. The next worker checkpoint write persists version 2. A migration regression test was added.
+- Mechanics timing draft schema is explicitly versioned. The outbox _id is a deterministic, length-prefixed composite of owner, broker, account, canonical instrument and Mechanics decision ID, preventing collisions when separate accounts observe the same instrument at the same timestamp.
+- The outbox's resolved-time TTL index now uses a BSON Date field (not an integer timestamp), so the documented 30-day TTL is enforceable by MongoDB. Pending drafts have no resolution date and are not TTL-expired.
+- These changes are UNTESTED until the exact-master Rust, MongoDB integration and quality workflows complete.
