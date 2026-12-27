@@ -877,6 +877,7 @@ fn ensure_worker_timing_state(
     state: &mut InstrumentWorkerState,
 ) -> Result<(), &'static str> {
     if spec.instrument_id.trim().is_empty()
+        || !spec.instrument_id.eq_ignore_ascii_case(&key.instrument)
         || spec.venue_id.trim().is_empty()
         || spec.broker_symbol.trim().is_empty()
         || !spec.broker_id.eq_ignore_ascii_case(&key.broker)
@@ -1555,6 +1556,7 @@ mod tests {
         let mut other = key("GBPUSD");
         other.account = "other-account".into();
         assert!(ensure_worker_timing_state(&other, &forex, &mut state).is_err());
+        assert!(ensure_worker_timing_state(&other, &forex, &mut InstrumentWorkerState::default()).is_err());
     }
 
     #[tokio::test]
