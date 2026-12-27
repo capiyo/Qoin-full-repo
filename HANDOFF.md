@@ -211,3 +211,23 @@ All commits above are UNTESTED. No builds, tests, deploys or real orders were ru
 - Follow-up commits 9e1d6dc35c53badc4881d759fdc039be5aff60cd and df3f1779d8cac7ae26ec3782eae12f6d1cc646d6 expose and enforce the existing exact market_data-purpose account selection check in both adaptive observe and temporal-history reads. An active linked account alone is not enough to activate this learning path.
 - Commit 604341094e45a52b12a239c4a8ce943508e7100d recorded the account-scope work and the next scanner actor extraction. Account-scoped API callers must now include broker_id and account_id; requests for an unlinked or unselected account are denied.
 - Verification remains source-only. All these commits are UNTESTED.
+
+
+## Provider event identity and timing causality follow-up — UNTESTED
+
+- Commit `c9b30dfd4813c3f19a5ccc32fd2e6efa89269f89` permits distinct provider events with the same millisecond timestamp while rejecting timestamp regression. Event-ID deduplication remains worker-local.
+- Commit `ab626d91c8e19457d5b5ad5ae999bdbdafaa621b` stores the provider venue and native symbol from the validated `InstrumentSpec` separately from the worker's owner/broker/account/instrument identity. The adaptive timing scope uses the canonical `spec.instrument_id`; provider events are matched against the validated venue/native symbol mapping.
+- Commit `c689240573bdcbb8c8a762400635e89dadc00fcc` advances matching workers' provider activity bars after event authentication/validation and before the canonical Mechanics evaluation. This makes a future timing prediction attach to the current observed activity bar rather than an unobserved future event.
+- Commit `38c2c8ac71e95d4bd1a48f959574a6791c4acd99` adds a regression test for canonical instrument identity versus provider venue/native-symbol routing.
+- Provider-event handling remains research-only. It never authorizes execution. Non-Forex activity is accepted only from finite positive native trade size; Forex activity uses provider price/tick events. Equal-timestamp distinct IDs are accepted; duplicate IDs and older timestamps are ignored.
+- No build, formatter, Rust test, MongoDB integration test, terminal command, deploy, or real order was run. All commits remain **UNTESTED**.
+
+### Next exact step — connect Mechanics decisions to timing predictions
+
+1. Extend the existing account-scoped Adaptive Mechanics learner to expose an outcome-calibrated expected directional move and a chronological validation-pass identity. Do not infer expected move from the normalized Mechanics score. If no positive matured directional expectation exists, do not create a timing prediction.
+2. Carry the same validated spread-cost estimate and reference price used by the existing directional outcome sample into a typed timing-prediction draft, together with its decision ID, edge relationship fingerprint, model version, and label-due timestamp. Do not treat spread-only cost as a complete broker fee model; keep Live entry authorization disabled until commissions/slippage and the full account risk gates are included.
+3. Let the worker assign the prediction to its current observed activity-bar sequence. Score it only after a later provider event at or beyond the label-due timestamp, using that event's observed price. Persist prediction and outcome transitions through the fenced worker checkpoint. Add tests for duplicate decisions, delayed labels, pass separation, and restart replay.
+4. After that, move provider quote polling and the account-instrument scanner-child lease lifecycle into the worker actor. The outer scanner should reconcile catalogues and ensure actors exist, not own per-instrument quote polling.
+5. Only then connect validated worker instructions to the existing durable `instrument_engine_outbox` and the single Live coordinator. Keep exits first and available, require broker-side protective-stop confirmation, allow tighten-only stop changes, reconcile open positions before entries after restart, and preserve every existing ownership, funding, risk, idempotency, release and reconciliation gate.
+
+Do not mark this workflow complete until the account-scoped Mechanics decision is the only authoritative source for that worker, provider polling is actor-owned, Live consumes the durable outbox safely, and exact-head CI is green. No real orders or deployment are authorized.
