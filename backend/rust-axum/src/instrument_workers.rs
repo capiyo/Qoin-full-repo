@@ -1418,6 +1418,55 @@ mod tests {
         assert_eq!(timing.pending_predictions.len(), 0);
     }
 
+    #[tokio::test]
+    async fn mechanics_draft_is_attached_to_its_exact_bar_and_scored_on_a_later_provider_trade() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        let worker = key("EURUSD");
+        supervisor.start_worker(worker.clone(), None).await.unwrap();
+        supervisor.configure_timing(&worker, ActivityUnit::Ticks).await.unwrap();
+
+        assert!(supervisor.feed_provider_activity_event(&worker,
+            provider_event("broker", "EURUSD", "trade-1", 1_000, "trade", 1.0, Some(1.0))
+        ).await.unwrap());
+
+        let draft = TimingPredictionDraft {
+            prediction_id: "mechanics-decision-1".into(),
+            edge_id: "edge-1".into(),
+            pattern_key: "relationship-fingerprint-1".into(),
+            relationship_fingerprint: "relationship-fingerprint-1".into(),
+            model_version: "qoin-adaptive-mechanics-v1".into(),
+            decision_ts_ms: 1_000,
+            label_due_at_ms: 2_000,
+            reference_price: 1.0,
+            pass_id: 0,
+            independence_key: "mechanics-decision-1".into(),
+            direction: 1,
+            baseline_direction: 0,
+            expected_move_bps: 12.0,
+            transaction_cost_bps: 1.0,
+        };
+        assert!(supervisor.record_mechanics_timing_draft(&worker, draft).await.unwrap());
+
+        // A genuinely later bar before the Mechanics label horizon is not enough.
+        assert!(supervisor.feed_provider_activity_event(&worker,
+            provider_event("broker", "EURUSD", "trade-2", 1_999, "trade", 1.0005, Some(1.0))
+        ).await.unwrap());
+        assert!(supervisor.snapshot(&worker).await.unwrap().state.adaptive_timing
+            .as_ref().unwrap().outcomes.is_empty());
+
+        // The label is scored only when a later provider trade reaches its due time.
+        assert!(supervisor.feed_provider_activity_event(&worker,
+            provider_event("broker", "EURUSD", "trade-3", 2_000, "trade", 1.001, Some(1.0))
+        ).await.unwrap());
+        let timing = supervisor.snapshot(&worker).await.unwrap().state.adaptive_timing.unwrap();
+        assert_eq!(timing.outcomes.len(), 1);
+        assert_eq!(timing.outcomes[0].outcome_bar, 3);
+        assert_eq!(timing.outcomes[0].realized_move_bps, 10.0);
+        assert_eq!(timing.outcomes[0].net_edge_bps, 9.0);
+        assert!(timing.pending_predictions.is_empty());
+        supervisor.stop_worker(&worker).await.unwrap();
+    }
+
     #[test]
     fn provider_volume_bars_use_trade_size_and_preserve_mechanics_prediction_version() {
         let worker = key("BTCUSDT");
