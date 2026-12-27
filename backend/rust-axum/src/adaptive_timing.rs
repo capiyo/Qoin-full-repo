@@ -89,13 +89,18 @@ pub struct TimingPredictionDraft {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TimingPrediction {
     pub prediction_id: String,
+    #[serde(default)]
     pub edge_id: String,
     pub pattern_key: String,
+    #[serde(default)]
     pub relationship_fingerprint: String,
     pub model_version: String,
     pub decision_bar: u64,
+    #[serde(default)]
     pub decision_ts_ms: i64,
+    #[serde(default)]
     pub label_due_at_ms: i64,
+    #[serde(default)]
     pub reference_price: f64,
     pub pass_id: u8,
     pub independence_key: String,
