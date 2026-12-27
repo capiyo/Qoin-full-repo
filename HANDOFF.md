@@ -171,3 +171,20 @@ No builds or tests were run by this task. The code and documentation commits are
 4. Add cross-account isolation and legacy-checkpoint preservation tests (source only; leave UNTESTED unless explicitly authorized to run).
 
 After learner isolation, continue with the remaining requested sequence: move provider quote polling and scanner lifecycle into the actor with restart/heartbeat; connect engine decisions through the existing durable `instrument_pipeline` outbox to one shared Live position manager with exits-first/idempotent/reconciled behavior; then implement account-currency daily realized loss from broker-confirmed reconciled fills. Unknown loss blocks entries, never exits, and is never represented as zero.
+
+
+## Provider activity bars into InstrumentWorker — UNTESTED
+
+- Implemented on authoritative `master`; no branch was created. Code commits:
+  - `b3a9f659f6a53d9af5782cd863173099f547147c` — add the worker-local provider activity cursor and provider-event command.
+  - `c1991dcf68fe7e493cf190d4d4345051a4e0f564` — add regression tests for Forex tick deduplication/order, native trade-volume activity, and prediction-before-later-outcome scoring.
+  - `0b91aaa06609539ae8cdfb655c4e1c5ae0d54e72` — route accepted canonical provider events from `handlers::ingest` into matching active workers after the existing Mechanics/state-paced decision has run.
+- Exact worker routing is by provider venue and instrument symbol; the supervisor then preserves the full owner/broker/account/instrument worker identity. Each worker advances only its own `AdaptiveTimingState`.
+- Forex `trade`, `book`, and `mark_price` price events produce tick-unit activity of exactly 1. Non-Forex events produce volume-unit activity only for provider `trade` events with a finite positive native `size`; book/mark/quote events are not converted into volume.
+- Every accepted provider event advances one completed activity observation with the provider timestamp and price. Duplicate event IDs and timestamps older than the worker watermark are ignored; equal-timestamp events with distinct IDs remain admissible. The bounded cursor retains event IDs and the last timestamp only. Raw provider ticks/events are not placed in worker checkpoints; only compact activity-bar state and dedupe watermark are persisted through the existing fenced MongoDB checkpoint.
+- The worker does not create a second directional model. Existing Mechanics remains upstream; timing predictions retain their model version, and the regression test records a prediction on bar 1 and scores it only after a later provider event advances bar 2. Non-Forex volume comes from the provider trade's native size, never quote polling or an invented volume estimate.
+- **UNTESTED:** no terminal, formatter, build, Rust tests, MongoDB restart test, or CI verification was run. No real orders or deployment occurred.
+
+### Next exact step
+
+Connect the canonical Mechanics decision payload to `TimingPrediction` creation for each worker so the exact model version, direction, expected move, cost and independent validation-pass identity are recorded automatically before the next activity bar. Keep the current no-lookahead rule: a prediction made on bar N can be scored only after a later provider bar N+1 or beyond. Preserve the provider-event dedupe watermark and worker checkpoint fencing. Do not authorize orders or deploy.
