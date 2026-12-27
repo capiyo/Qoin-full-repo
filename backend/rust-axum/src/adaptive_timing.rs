@@ -369,7 +369,9 @@ impl AdaptiveTimingState {
         {
             return Err("prediction is invalid, duplicated, stale or outside the bounded queue");
         }
-        let directional_pattern_key = format!("{}::{}", prediction.pattern_key, prediction.direction);
+        let directional_pattern_key = format!(
+            "{}::{}::{}", prediction.pattern_key, prediction.direction, prediction.model_version
+        );
         if !self.patterns.contains_key(&directional_pattern_key) && self.patterns.len() >= MAX_PATTERNS {
             return Err("timing pattern capacity is exhausted");
         }
@@ -461,7 +463,9 @@ impl AdaptiveTimingState {
         // turns a loss into an entry or blocks a risk-reducing exit.
         self.negative_cusum_bps = (self.negative_cusum_bps
             + (-net_edge_bps - config.cusum_drift_bps)).max(0.0);
-        let directional_pattern_key = format!("{}::{}", prediction.pattern_key, prediction.direction);
+        let directional_pattern_key = format!(
+            "{}::{}::{}", prediction.pattern_key, prediction.direction, prediction.model_version
+        );
         let (pattern_faded, pattern_validated, pattern_has_samples) = {
             let evidence = self.patterns.entry(directional_pattern_key).or_default();
             evidence.negative_cusum_bps = (evidence.negative_cusum_bps
@@ -524,7 +528,7 @@ impl AdaptiveTimingState {
         {
             return false;
         }
-        let directional_pattern_key = format!("{pattern_key}::{direction}");
+        let directional_pattern_key = format!("{pattern_key}::{direction}::{model_version}");
         let Some(pattern) = self.patterns.get(&directional_pattern_key) else { return false; };
         let Some(score) = pattern.confidence_score() else { return false; };
         let Some(latest) = self.outcomes.iter().rev()
@@ -841,7 +845,7 @@ mod tests {
         }
         complete_bar(&mut state, 3, ActivityUnit::Ticks);
         state.score_outcome("p2", 3, 5.0, &config()).unwrap();
-        assert_eq!(state.patterns["pattern-a::1"].independent_samples(), 1);
+        assert_eq!(state.patterns["pattern-a::1::mechanics-v1"].independent_samples(), 1);
     }
 
     #[test]
@@ -855,9 +859,9 @@ mod tests {
         }
         complete_bar(&mut state, 31, ActivityUnit::Ticks);
         state.score_outcome("p30", 31, 5.0, &config()).unwrap();
-        assert!(state.patterns["pattern-a::1"].validated());
+        assert!(state.patterns["pattern-a::1::mechanics-v1"].validated());
         assert_eq!(state.lifecycle, LearningLifecycle::Validated);
-        assert!(state.entry_eligible("pattern-a::1", 0.8, 12.0, 2.0, true, true, &config()));
+        assert!(state.entry_eligible("pattern-a::1::mechanics-v1", 0.8, 12.0, 2.0, true, true, &config()));
     }
 
     #[test]
@@ -875,7 +879,7 @@ mod tests {
         }
         complete_bar(&mut state, 31, ActivityUnit::Ticks);
         state.score_outcome("buy-p30", 31, 5.0, &config()).unwrap();
-        assert!(state.patterns["shared-pattern::1"].validated());
+        assert!(state.patterns["shared-pattern::1::mechanics-v1"].validated());
 
         let mut sell = prediction("sell-p31", 31, 0, "sell-sample-31");
         sell.pattern_key = "shared-pattern".into();
@@ -892,9 +896,9 @@ mod tests {
                 state.record_prediction(next).unwrap();
             }
         }
-        assert!(state.patterns["shared-pattern::1"].validated());
-        assert!(state.patterns["shared-pattern::-1"].faded);
-        assert!(!state.patterns["shared-pattern::-1"].validated());
+        assert!(state.patterns["shared-pattern::1::mechanics-v1"].validated());
+        assert!(state.patterns["shared-pattern::-1::mechanics-v1"].faded);
+        assert!(!state.patterns["shared-pattern::-1::mechanics-v1"].validated());
     }
 
     #[test]
