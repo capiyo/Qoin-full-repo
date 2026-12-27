@@ -911,24 +911,22 @@ fn ensure_worker_timing_state(
     {
         return Err("restored provider venue or native symbol does not match the validated instrument spec");
     }
-    match state.adaptive_timing.as_ref() {
-        Some(existing) if existing.scope != scope =>
-            return Err("restored adaptive timing scope does not match provider instrument"),
-        Some(existing) if existing.activity_unit != activity_unit => {
-            state.adaptive_timing = Some(
-                AdaptiveTimingState::new(scope.clone(), activity_unit)
-                    .map_err(|_| "adaptive timing scope is invalid")?
-            );
-            state.provider_activity_accumulator = 0.0;
+    let scope_mismatch = state.adaptive_timing.as_ref()
+        .is_some_and(|existing| existing.scope != scope);
+    let activity_unit_changed = state.adaptive_timing.as_ref()
+        .is_some_and(|existing| existing.activity_unit != activity_unit);
+    if scope_mismatch {
+        return Err("restored adaptive timing scope does not match provider instrument");
+    }
+    if activity_unit_changed || state.adaptive_timing.is_none() {
+        state.adaptive_timing = Some(
+            AdaptiveTimingState::new(scope, activity_unit)
+                .map_err(|_| "adaptive timing scope is invalid")?
+        );
+        state.provider_activity_accumulator = 0.0;
+        if activity_unit_changed {
             tracing::warn!(owner=%key.owner, broker=%key.broker, account=%key.account,
                 instrument=%key.instrument, "provider activity unit changed; timing learner reset to learning");
-        }
-        Some(_) => {},
-        None => {
-            state.adaptive_timing = Some(
-                AdaptiveTimingState::new(scope, activity_unit)
-                    .map_err(|_| "adaptive timing scope is invalid")?
-            );
         }
     }
     if activity_threshold_changed {
