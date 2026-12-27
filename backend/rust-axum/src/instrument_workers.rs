@@ -82,7 +82,7 @@ pub struct InstrumentWorkerState {
 impl Default for InstrumentWorkerState {
     fn default() -> Self {
         Self {
-            schema_version: 4,
+            schema_version: 5,
             engine: serde_json::json!({}),
             scanner: serde_json::json!({}),
             learned_weights: HashMap::new(),
@@ -373,7 +373,7 @@ impl InstrumentWorkerSupervisor {
     pub async fn record_mechanics_timing_draft(
         &self, key: &InstrumentWorkerKey, draft: TimingPredictionDraft,
     ) -> Result<bool, String> {
-        if draft.schema_version != 2 {
+        if draft.schema_version != 3 {
             return Err("unsupported Mechanics timing draft schema".to_owned());
         }
         let workers = self.workers.lock().await;
@@ -391,7 +391,7 @@ impl InstrumentWorkerSupervisor {
         key: &InstrumentWorkerKey,
         draft: crate::adaptive_timing::TimingPredictionDraft,
     ) -> Result<bool, String> {
-        if draft.schema_version != 2 {
+        if draft.schema_version != 3 {
             return Err("unsupported Mechanics timing draft schema".to_owned());
         }
         let database = self.database.as_ref()
@@ -768,17 +768,17 @@ async fn acquire_worker_lease(
 
 fn migrate_worker_state_schema(mut state: InstrumentWorkerState) -> Result<InstrumentWorkerState, &'static str> {
     match state.schema_version {
-        1 | 2 | 3 => {
-            // Versions 1-3 predate the fully causal, relationship/direction/model-
-            // scoped timing evidence contract. Reset that learner before new bars.
+        1 | 2 | 3 | 4 => {
+            // Versions 1-4 predate verified-cost gating for timing edge validation.
+            // Reset timing evidence so provisional spread-only samples cannot authorize entries.
             if let Some(timing) = state.adaptive_timing.as_mut() {
                 timing.reset_learning_state();
             }
             state.provider_activity_threshold = None;
             state.provider_activity_accumulator = 0.0;
-            state.schema_version = 4;
+            state.schema_version = 5;
         }
-        4 => {}
+        5 => {}
         _ => return Err("worker checkpoint schema version is unsupported"),
     }
     Ok(state)
@@ -855,7 +855,7 @@ async fn persist_worker_state(
     fencing_generation: i64,
     lease_duration_ms: i64,
 ) -> Result<(), String> {
-    if state.schema_version != 4 {
+    if state.schema_version != 5 {
         return Err("unsupported worker checkpoint schema".to_owned());
     }
     if state.learned_weights.values().any(|weight| !weight.is_finite())
@@ -1434,6 +1434,7 @@ async fn run_worker(
                             baseline_direction: draft.baseline_direction,
                             expected_move_bps: draft.expected_move_bps,
                             transaction_cost_bps: draft.transaction_cost_bps,
+                            transaction_cost_verified: draft.transaction_cost_verified,
                         };
                         timing.record_prediction(prediction).map(|_| true).map_err(str::to_owned)
                     }
@@ -1583,7 +1584,7 @@ mod tests {
 
     #[test]
     fn legacy_worker_checkpoint_schemas_migrate_with_empty_activity_accumulator() {
-        for legacy_version in [1, 2, 3] {
+        for legacy_version in [1, 2, 3, 4] {
             let mut legacy = InstrumentWorkerState::default();
             legacy.schema_version = legacy_version;
             let worker = key("EURUSD");
@@ -1602,7 +1603,7 @@ mod tests {
             document.remove("provider_activity_accumulator");
             let decoded: InstrumentWorkerState = mongodb::bson::from_document(document).unwrap();
             let migrated = migrate_worker_state_schema(decoded).unwrap();
-            assert_eq!(migrated.schema_version, 4);
+            assert_eq!(migrated.schema_version, 5);
             assert_eq!(migrated.provider_activity_threshold, None);
             assert_eq!(migrated.provider_activity_accumulator, 0.0);
             let migrated_timing = migrated.adaptive_timing.unwrap();
@@ -1883,7 +1884,7 @@ mod tests {
         assert_eq!(first_bar.closed_at_ms, 1_000);
 
         let draft = TimingPredictionDraft {
-            schema_version: 2,
+            schema_version: 3,
             prediction_id: "mechanics-decision-1".into(),
             edge_id: "edge-1".into(),
             pattern_key: "relationship-fingerprint-1".into(),
@@ -1900,6 +1901,7 @@ mod tests {
             baseline_direction: 0,
             expected_move_bps: 12.0,
             transaction_cost_bps: 1.0,
+            transaction_cost_verified: true,
         };
         assert!(supervisor.record_mechanics_timing_draft(&worker, draft).await.unwrap());
 
