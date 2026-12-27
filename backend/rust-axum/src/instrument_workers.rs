@@ -373,6 +373,81 @@ impl InstrumentWorkerSupervisor {
         rx.await.map_err(|_| "instrument worker Mechanics timing reply was lost")?
     }
 
+    /// Persist a Mechanics prediction before delivery. The key includes the
+    /// full worker identity plus model, edge generation, schema and decision ID.
+    pub async fn persist_timing_prediction_draft(
+        &self,
+        key: &InstrumentWorkerKey,
+        draft: crate::adaptive_timing::TimingPredictionDraft,
+    ) -> Result<bool, String> {
+        if draft.schema_version != 2 {
+            return Err("unsupported Mechanics timing draft schema".to_owned());
+        }
+        let database = self.database.as_ref()
+            .ok_or_else(|| "MongoDB is required for durable timing drafts".to_owned())?;
+        let collection = database.collection::<Document>("adaptive_timing_prediction_outbox");
+        let scope = format!(
+            "{}:{}|{}:{}|{}:{}|{}:{}",
+            key.owner.len(), key.owner, key.broker.len(), key.broker,
+            key.account.len(), key.account, key.instrument.len(), key.instrument,
+        );
+        let outbox_id = format!(
+            "{}:{}|{}|{}:{}|{}:{}",
+            draft.schema_version, scope,
+            draft.model_version.len(), draft.model_version,
+            draft.edge_id.len(), draft.edge_id,
+        ) + &format!("|{}:{}", draft.prediction_id.len(), draft.prediction_id);
+        let owner_scope_index = mongodb::IndexModel::builder()
+            .keys(doc! {
+                "owner_uid": 1_i32, "broker_id": 1_i32, "account_id": 1_i32,
+                "instrument_id": 1_i32, "status": 1_i32, "created_at_ms": 1_i32,
+            })
+            .options(mongodb::options::IndexOptions::builder()
+                .name(Some("adaptive_timing_outbox_owner_scope".to_owned())).build())
+            .build();
+        collection.create_index(owner_scope_index, None).await
+            .map_err(|error| format!("timing outbox scope index unavailable: {error}"))?;
+        let resolved_ttl_index = mongodb::IndexModel::builder()
+            .keys(doc! { "resolved_at": 1_i32 })
+            .options(mongodb::options::IndexOptions::builder()
+                .name(Some("adaptive_timing_outbox_resolved_ttl".to_owned()))
+                .expire_after(Some(std::time::Duration::from_secs(30 * 24 * 60 * 60)))
+                .build())
+            .build();
+        collection.create_index(resolved_ttl_index, None).await
+            .map_err(|error| format!("timing outbox TTL index unavailable: {error}"))?;
+        let draft_document = mongodb::bson::to_document(&draft)
+            .map_err(|error| format!("timing draft serialization failed: {error}"))?;
+        collection.update_one(
+            doc! {
+                "_id": &outbox_id,
+                "owner_uid": &key.owner,
+                "broker_id": &key.broker,
+                "account_id": &key.account,
+                "instrument_id": &key.instrument,
+            },
+            doc! { "$setOnInsert": {
+                "owner_uid": &key.owner,
+                "broker_id": &key.broker,
+                "account_id": &key.account,
+                "instrument_id": &key.instrument,
+                "schema_version": draft.schema_version as i64,
+                "model_version": &draft.model_version,
+                "edge_id": &draft.edge_id,
+                "status": "pending",
+                "draft": draft_document,
+                "created_at_ms": draft.decision_ts_ms,
+                "attempts": 0_i32,
+            }},
+            Some(mongodb::options::UpdateOptions::builder().upsert(true).build()),
+        ).await.map_err(|error| format!("timing outbox persistence failed: {error}"))?;
+        self.drain_pending_timing_drafts(key).await?;
+        let delivered = collection.find_one(
+            doc! { "_id": &outbox_id, "status": "delivered" }, None,
+        ).await.map_err(|error| format!("timing outbox acknowledgement read failed: {error}"))?;
+        Ok(delivered.is_some())
+    }
+
     /// Deliver durable Mechanics timing drafts only when their original
     /// decision timestamp still equals the owning worker's current activity bar.
     /// Future drafts remain pending; stale drafts are rejected without retiming.
