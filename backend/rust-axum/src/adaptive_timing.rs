@@ -569,6 +569,7 @@ impl AdaptiveTimingState {
             || latest.net_edge_bps <= latest.momentum_baseline_net_bps
             || !latest.expected_move_bps.is_finite() || latest.expected_move_bps <= 0.0
             || !latest.transaction_cost_bps.is_finite() || latest.transaction_cost_bps < 0.0
+            || !latest.transaction_cost_verified
         {
             return false;
         }
@@ -743,6 +744,7 @@ mod tests {
             baseline_direction: 0,
             expected_move_bps: 8.0,
             transaction_cost_bps: 1.0,
+            transaction_cost_verified: true,
         }
     }
 
