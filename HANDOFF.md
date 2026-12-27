@@ -332,3 +332,40 @@ No claim of DONE is made. No real orders, merge, deployment or pushes to `master
 1. Obtain the workflow run created for commit `72bc6745464705d4a823224c333a19b514160e8b` (or trigger a new Rust workflow push from the branch if the API run list remains empty). Confirm the formatting step passes.
 2. Continue with `cargo check`, Clippy and tests; repair every failure without weakening tests.
 3. Continue the remaining integration steps 2–12. Do not merge to master until the complete checklist is tested and green.
+
+
+## Latest CI repair loop — 2026-12-27
+
+### Exact run outcomes
+- `52163207253` (source commit `72bc6745464705d4a823224c333a19b514160e8b`): formatting **PASS**; `cargo check --workspace` **FAIL** with E0631 in `autonomous_backtest_supervisor.rs:385` because `Option<&str>::map(Bson::String)` expected an owned `String`. Fixed by mapping to `Bson::String(value.to_owned())` in commit `2d632ef1ffa67ea8116da97c23173600d3233c1c`.
+- `52163519094` (commit `cff1d4788fbf9249bc71691da898a216c3a56373`): formatting **PASS**; `cargo check --workspace` **FAIL** with E0505 in `autonomous_backtest_supervisor.rs:349`: account id was borrowed from `replay_request` while the request moved into an async dispatch future. Fixed by owning the account id and cloning task scope before the `async move` block in commit `8e24b16e46da8393b5b63d08b00fcc946377a510`.
+- `52163810445` (commit `8e24b16e46da8393b5b63d08b00fcc946377a510`): formatting **PASS**; `cargo check --workspace` **PASS**; Clippy **FAIL** with 82 errors under `-D warnings`. This is the first CI run to pass workspace type-checking.
+- `52164296772` (commit `b75c5f6182a9d847cd1046401baa3886cab8e18b`): formatting **PASS**; `cargo check --workspace` **FAIL** due to a derive-placement mistake introduced while grouping adaptive entry evidence. Fixed in commit `d7d0c3c8337247bb46d76c091ab5949b351860d9` by restoring derives to `AdaptiveTimingState` and keeping one derive set on `EntryEligibilityEvidence`.
+- `52164500939` (commit `d7d0c3c8337247bb46d76c091ab5949b351860d9`): formatting **PASS**; `cargo check --workspace` **PASS**; Clippy **FAIL** with 74 errors under `-D warnings`. The 74 include extensive real dead-code diagnostics showing that several modules are still not connected to runtime call paths, including `instrument_workers`, `instrument_pipeline`, `scanner_catalogue::persist_provider_instrument`, algorithm entitlements, order safety and broker mock/contract helpers. Do not silence these with blanket `allow(dead_code)`; wire the required modules or document truly retained legacy-only items with narrowly justified annotations.
+
+### Clippy repairs already made (not yet reverified on latest head)
+- `77201b35d24a109e0925d253cf08890cb56ae163`: make autonomous parent terminal/cancelling branches explicit.
+- `bde02e20197245c7c82f4a7487a03a2f064548b9`: remove an empty line separating a doc comment from its item.
+- `f2f72bbf3aae63643e258cce61e8ad4f8e8620fa`: restrict the Binance Options trade parser visibility and box its large catalogue enum payload.
+- `52246ec148d17674e32f1783eabd7605077d1616`: unbox the options definition at the canonical persistence boundary.
+- `5818e57d4f6e727a5227c04530d680d86c4c7c25`: group entry economics/evidence into `EntryEligibilityEvidence` and normalize the baseline direction range.
+- `ceb98f28480de29f7cccee48fd6e5911c4f62e7b`: group autonomous child-stop lease context, simplify cursor fallback and remove Copy clones.
+- `2547fdd3c3b98c10b81d13f067c5d39b355b1e06`: initialize the worker test state in one expression.
+- `b75c5f6182a9d847cd1046401baa3886cab8e18b`: move the OANDA account validator before its test module.
+- `d7d0c3c8337247bb46d76c091ab5949b351860d9`: repair adaptive timing derives.
+- `52a721092633da18d9436cc1da21797a91332b0a`: remove duplicate parent-status branches and remaining ObjectId clones.
+- These source changes are **UNTESTED** at the latest branch head until a workflow run for commit `52a721092633da18d9436cc1da21797a91332b0a` completes.
+
+### Current status and exact next actions
+1. [ ] Queue attribution: specifically identified **Qoin Rust workspace** as the workflow for the known run IDs above. No recursive trigger loop is visible in its YAML. The repository-wide dominant workflow remains unknown because the connected GitHub API lacks repository-wide run listing and cancel-run access. No trading, scraper or deploy jobs were cancelled.
+2. [ ] Verification: CI is now capable of assigning an `ubuntu-latest` runner; runs 52163207253, 52163810445 and 52164500939 executed. Local Cargo installation remains unavailable because this container cannot resolve GitHub or package mirrors. Continue using branch CI.
+3. [ ] Fix remaining Clippy errors without hiding real integration gaps. The largest remaining group is dead code in the instrument worker, pipeline, scanner catalogue, order safety and broker/entitlement modules.
+4. [ ] Wire the worker supervisor into `AppState` and authenticated Scanner lifecycle; create exact-key workers from selected owner/broker/account/canonical instrument metadata, not from symbols alone.
+5. [ ] Connect provider-confirmed trade events to worker activity aggregation, then the existing Mechanics prediction/model-version path. Do not count quotes/books as trades or fabricate tick/volume evidence.
+6. [ ] Persist worker checkpoints in MongoDB with schema/fencing identity; restore exact keys and reconcile provider positions/protective stops before entry eligibility.
+7. [ ] Connect durable engine events and timing instructions through child scanner to the single Live queue. Preserve exits-first, idempotency, shared risk/exposure, broker-confirmed stops, and heartbeat-loss exit availability.
+8. [ ] Run Clippy and all tests; then add/execute full mock provider-event-to-Live-exit coverage and deterministic replay/restart tests.
+9. [ ] Run the held-out comparison against fixed 60-minute baseline and document dataset, split, costs and results honestly.
+10. [ ] Only after all twelve WORK items and exact-head checks pass, merge to `master` without force-push and rerun the full tests on the exact master merge commit. No deploy or real orders.
+
+Latest code commit at this handoff update: `52a721092633da18d9436cc1da21797a91332b0a`. This is not DONE; tests have not yet run because Clippy still fails on the preceding verification commit, and the new head has not yet been verified.
