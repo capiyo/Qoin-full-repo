@@ -84,7 +84,7 @@ pub struct WorkerFill {
 
 #[derive(Debug)]
 enum WorkerCommand {
-    MarketData { payload: serde_json::Value, at_ms: i64 },
+    MarketData { payload: serde_json::Value, at_ms: i64, reply: oneshot::Sender<bool> },
     Fill(WorkerFill),
     Snapshot(oneshot::Sender<WorkerSnapshot>),
     Stop(oneshot::Sender<()>),
@@ -101,6 +101,7 @@ pub struct InstrumentWorkerSupervisor {
     live_signals: broadcast::Sender<WorkerSignal>,
     max_active: usize,
     database: Option<Database>,
+    runtime: Arc<Mutex<Option<crate::AppState>>>,
 }
 impl InstrumentWorkerSupervisor {
     pub fn new(max_active: Option<usize>, cpu_concurrency: Option<usize>) -> Self {
@@ -111,6 +112,7 @@ impl InstrumentWorkerSupervisor {
             live_signals,
             max_active: max_active.unwrap_or(DEFAULT_MAX_ACTIVE_INSTRUMENTS).max(1),
             database: None,
+            runtime: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -120,6 +122,13 @@ impl InstrumentWorkerSupervisor {
         let mut supervisor = Self::new(None, None);
         supervisor.database = Some(database);
         supervisor
+    }
+
+    /// Install a runtime copy with a detached empty supervisor to avoid an
+    /// AppState/supervisor ownership cycle inside worker tasks.
+    pub async fn set_runtime_state(&self, mut state: crate::AppState) {
+        state.instrument_workers = Self::new(None, None);
+        *self.runtime.lock().await = Some(state);
     }
 
     pub fn subscribe_live(&self) -> broadcast::Receiver<WorkerSignal> {
@@ -148,9 +157,10 @@ impl InstrumentWorkerSupervisor {
         let cpu = self.cpu.clone();
         let signals = self.live_signals.clone();
         let database = self.database.clone();
+        let runtime = self.runtime.lock().await.clone();
         let task_key = key.clone();
         let join = tokio::spawn(async move {
-            run_worker(task_key, state, rx, cpu, signals, database).await;
+            run_worker(task_key, state, rx, cpu, signals, database, runtime).await;
         });
         workers.insert(key, WorkerHandle { tx, join });
         Ok(true)
@@ -161,8 +171,14 @@ impl InstrumentWorkerSupervisor {
     ) -> Result<(), &'static str> {
         let workers = self.workers.lock().await;
         let worker = workers.get(key).ok_or("instrument worker is not running")?;
-        worker.tx.send(WorkerCommand::MarketData { payload, at_ms }).await
-            .map_err(|_| "instrument worker channel is closed")
+        let (reply, result) = oneshot::channel();
+        worker.tx.send(WorkerCommand::MarketData { payload, at_ms, reply }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        match result.await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("instrument worker rejected stale, unowned, or invalid market data"),
+            Err(_) => Err("instrument worker stopped before completing market data"),
+        }
     }
 
     /// Live routes each fill with the exact originating worker key.
@@ -279,14 +295,57 @@ async fn run_worker(
     cpu: Arc<Semaphore>,
     signals: broadcast::Sender<WorkerSignal>,
     database: Option<Database>,
+    runtime: Option<crate::AppState>,
 ) {
     while let Some(command) = rx.recv().await {
         match command {
-            WorkerCommand::MarketData { payload, at_ms } => {
-                // Tokio Semaphore is FIFO-fair. Only the CPU-bound state transition
-                // holds a permit; each worker remains an independent lightweight actor.
-                let Some(_permit) = acquire_cpu(cpu.clone()).await else { break; };
-                state.scanner = payload.clone();
+            WorkerCommand::MarketData { payload, at_ms, reply } => {
+                // This actor owns the exact account/instrument scanner lease and
+                // invokes the canonical state-paced ingestion path. The quote and
+                // specification exist only in this message; only compact state is saved.
+                let Some(_permit) = acquire_cpu(cpu.clone()).await else {
+                    let _ = reply.send(false);
+                    break;
+                };
+                let engine_accepted = if let Some(runtime) = runtime.as_ref() {
+                    let parsed = (|| -> Result<(crate::broker_contract::InstrumentSpec, crate::broker_contract::BrokerQuote, String), ()> {
+                        let spec = serde_json::from_value(payload.get("instrument_spec").cloned().ok_or(())?).map_err(|_| ())?;
+                        let quote = serde_json::from_value(payload.get("quote").cloned().ok_or(())?).map_err(|_| ())?;
+                        let lease_owner = payload.get("scanner_worker_id").and_then(serde_json::Value::as_str)
+                            .filter(|value| !value.trim().is_empty()).ok_or(())?.to_owned();
+                        Ok((spec, quote, lease_owner))
+                    })();
+                    if let Ok((spec, quote, lease_owner)) = parsed {
+                        let lease_owned = crate::scanner_hierarchy::account_instrument_child_lease_is_owned(
+                            &runtime.database, &key.owner, &key.broker, &key.account, &key.instrument, &lease_owner,
+                        ).await.unwrap_or(false);
+                        if lease_owned {
+                            let accepted = crate::routes::ingest_broker_account_quote_into_engine(
+                                runtime, &key.broker, &spec, &quote,
+                            ).await;
+                            let _ = crate::scanner_hierarchy::record_account_instrument_scan_result(
+                                &runtime.database, &key.owner, &key.broker, &key.account,
+                                &key.instrument, &lease_owner, accepted,
+                            ).await;
+                            accepted
+                        } else { false }
+                    } else { false }
+                } else { true };
+                if !engine_accepted {
+                    let _ = reply.send(false);
+                    continue;
+                }
+                // Never retain the raw quote in the worker checkpoint.
+                state.engine = serde_json::json!({
+                    "status":"accepted",
+                    "model_version":crate::state_paced::DEFAULT_MODEL_VERSION,
+                    "last_market_data_at_ms":at_ms
+                });
+                state.scanner = serde_json::json!({
+                    "status":"fresh",
+                    "last_scan_at_ms":at_ms,
+                    "execution_authorized":false
+                });
                 state.heartbeat_at_ms = at_ms;
                 state.revision = state.revision.saturating_add(1);
                 // This event is a research signal for the shared Live coordinator.
@@ -309,6 +368,7 @@ async fn run_worker(
                         break;
                     }
                 }
+                let _ = reply.send(true);
             }
             WorkerCommand::Fill(fill) => {
                 // Fill feedback is recorded only in this worker's own engine state.
