@@ -1,6 +1,6 @@
 # MongoDB write allowlist — master
 
-**Audit date:** 2026-12-11  
+**Audit date:** 2026-12-27  
 **Authority:** current `master` source and root `render.yaml`  
 **Policy:** MongoDB remains authoritative for application, identity, financial, order, and compact state-paced records. This document does not authorize production data deletion.
 
@@ -17,8 +17,9 @@
 | Strategy configuration | `routes/mod.rs` baseline seed and `handlers/mod.rs::put_strategy` | Keep one validated strategy configuration record; this is configuration, not a market-event archive. |
 | State-paced checkpoints | `state_paced.rs::save_session_checkpoint` | One atomic upsert per active session, bounded by active-session limits and checkpoint TTL. Explicit deletion is limited to normal session cleanup. |
 | State-paced decisions | `state_paced.rs::persist_decision_once` | Deterministic `decision_id`, unique index, insert-once upsert. Persist only completed decision boundaries and required audit history. |
-| Instrument worker checkpoints | `instrument_workers.rs::persist_worker_state` | One compact snapshot per exact owner/broker/account/instrument key; persist learned directional weights, engine metadata and scanner lifecycle only. Never store raw quote/tick payloads. Restore only the exact matching key. |
-| Adaptive timing prediction outbox | `adaptive_mechanics_api.rs::observe`, `instrument_workers.rs::drain_pending_timing_drafts` | Persist the typed Mechanics timing draft before delivery, keyed by deterministic decision ID and exact owner/broker/account/instrument. Deliver only when the worker's current activity-bar timestamp exactly matches the decision timestamp. Keep pending on worker unavailability; acknowledge idempotently after checkpoint delivery. No raw market events or execution authorization. Resolved records expire after 30 days; pending records do not expire. |
+| Instrument worker checkpoints | `instrument_workers.rs::persist_worker_state` | One compact snapshot per exact owner/broker/account/instrument key; persist bounded provider-activity cursors, typed timing learner state, causally anchored predictions/outcomes, engine metadata and scanner lifecycle. Schema/fencing metadata must match; restore only the exact matching key. Never store raw quote/tick payloads. |
+| Adaptive edge observations | `handlers/mod.rs` edge lifecycle observation upsert | Persist compact edge identity and lifecycle evidence only: instrument, venue, schema/model version, relationship fingerprint, direction, edge generation and event-time watermark. No raw market events or execution authorization. |
+| Adaptive timing prediction outbox | `handlers/mod.rs` Mechanics event pipeline, `instrument_workers.rs::persist_timing_prediction_draft`, `instrument_workers.rs::drain_pending_timing_drafts` | Persist the typed Mechanics prediction before delivery, keyed by schema version, exact owner/broker/account/instrument, model, edge generation and decision ID. Deliver only when the owning worker reports the exact completed activity-bar sequence and timestamp. Keep pending on worker unavailability; acknowledge idempotently after checkpoint delivery. No raw market events or execution authorization. Resolved records expire after 30 days; pending records do not expire. |
 | State-paced positions | `state_paced.rs::persist_position_state` | Insert open positions once; close only by conditional open-to-closed update. Preserve exit evidence and realized PnL. |
 | Backtest metadata | `state_paced_backtest.rs::persist_backtest_run_once` | Persist compact run identity, source hash, config and aggregate metrics only. Bounded retention may delete expired `backtest_runs` metadata; it must never touch financial records or detailed source data. |
 
@@ -47,7 +48,8 @@ Every legacy opt-in gate uses explicit truthy values only; missing, empty, or un
 - `qoin_users`, `email_verification_codes`, `qoin_wallets`, `qoin_payment_transactions`, `broker_accounts`, `live_orders`, `notifications`: identity, financial, broker-account, order and user-facing records; preserve.
 - `operating_cycles`, `paper_sessions`, `user_investment_plans`, `user_algorithm_selections`, `edge_strategy`, `trading_controls`: compact application configuration/state; preserve.
 - `session_checkpoints`, `decisions`, `positions`, `backtest_runs`: active state-paced durable records; preserve, with only the documented checkpoint TTL and compact backtest metadata retention.
-- `adaptive_timing_prediction_outbox`: compact Mechanics-to-worker delivery metadata only; pending records are retained until delivered or rejected, and resolved records expire after 30 days. No raw quote/tick data or financial ledger data is stored here.
+- `adaptive_edge_observations`: compact edge/model/relationship lifecycle evidence only; it is not a raw market-event archive and does not authorize execution.
+- `adaptive_timing_prediction_outbox`: compact server-side Mechanics-to-worker delivery metadata only; pending records are retained until delivered or rejected, and resolved records expire after 30 days. No raw quote/tick data or financial ledger data is stored here.
 - `market_events`: retained as a read-only historical replay source for state-paced Mongo backtests and research diagnostics. Live `/internal/events` ingestion does not append raw events.
 - `market_vectors`, `market_states`: retained for read-only state/vector diagnostics and compatibility; no active write path was found in the current master source.
 - `market_dataset_manifests`: retained for read-only dataset selection; creation is disabled.
