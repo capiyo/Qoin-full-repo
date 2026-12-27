@@ -1526,34 +1526,46 @@ mod tests {
     }
 
     #[test]
-    fn provider_volume_bars_use_trade_size_and_preserve_mechanics_prediction_version() {
+    fn provider_volume_bars_aggregate_actual_trade_size_and_preserve_mechanics_version() {
         let worker = key("BTCUSDT");
         let mut state = InstrumentWorkerState::default();
+        state.provider_activity_threshold = Some(0.5);
         state.adaptive_timing = Some(AdaptiveTimingState::new(
             InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
                 instrument_id: worker.instrument.clone() }, ActivityUnit::Volume,
         ).unwrap());
+
+        // Partial traded volume is checkpointable but is not a completed bar.
         let first = provider_event("broker", "BTCUSDT", "trade-1", 2_000, "trade", 50_000.0, Some(0.25));
         assert!(apply_provider_activity_event(&worker, &mut state, &first).unwrap());
+        assert_eq!(state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 0);
+        assert_eq!(state.provider_activity_accumulator, 0.25);
+
+        let book = provider_event("broker", "BTCUSDT", "book-2", 2_000, "book", 50_001.0, None);
+        assert!(!apply_provider_activity_event(&worker, &mut state, &book).unwrap());
+        let second = provider_event("broker", "BTCUSDT", "trade-2", 2_001, "trade", 50_100.0, Some(0.5));
+        assert!(apply_provider_activity_event(&worker, &mut state, &second).unwrap());
         let timing = state.adaptive_timing.as_mut().unwrap();
         assert_eq!(timing.last_bar_sequence, 1);
         assert_eq!(timing.activity_unit, ActivityUnit::Volume);
+        assert_eq!(timing.outcomes.len(), 0);
+        assert_eq!(state.provider_activity_accumulator, 0.0);
         timing.record_prediction(TimingPrediction {
             prediction_id: "mechanics-p1".into(), edge_id: "edge-a".into(),
             pattern_key: "edge-a".into(), relationship_fingerprint: "relationship-a".into(),
             model_version: "mechanics-existing-v17".into(), decision_bar: 1,
-            decision_ts_ms: 2_000, label_due_at_ms: 2_001, reference_price: 50_000.0,
+            decision_ts_ms: 2_001, label_due_at_ms: 2_002, reference_price: 50_100.0,
             pass_id: 0, independence_key: "sample-1".into(), direction: 1,
             baseline_direction: 0, expected_move_bps: 10.0, transaction_cost_bps: 1.0,
         }).unwrap();
-        let book = provider_event("broker", "BTCUSDT", "book-2", 2_001, "book", 50_001.0, None);
-        assert!(!apply_provider_activity_event(&worker, &mut state, &book).unwrap());
-        let second = provider_event("broker", "BTCUSDT", "trade-2", 2_002, "trade", 50_100.0, Some(0.5));
-        assert!(apply_provider_activity_event(&worker, &mut state, &second).unwrap());
-        let outcome = state.adaptive_timing.as_mut().unwrap()
-            .score_outcome("mechanics-p1", 2, 8.0, &AdaptiveTimingConfig::default()).unwrap();
-        assert_eq!(outcome.model_version, "mechanics-existing-v17");
-        assert_eq!(outcome.outcome_bar, 2);
+
+        let third = provider_event("broker", "BTCUSDT", "trade-3", 2_002, "trade", 50_150.0, Some(0.5));
+        assert!(apply_provider_activity_event(&worker, &mut state, &third).unwrap());
+        let outcomes = state.adaptive_timing.as_mut().unwrap()
+            .score_due_predictions(2_002, 50_150.0, &AdaptiveTimingConfig::default()).unwrap();
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].model_version, "mechanics-existing-v17");
+        assert_eq!(outcomes[0].outcome_bar, 2);
         assert_eq!(state.adaptive_timing.as_ref().unwrap().outcomes.len(), 1);
     }
 }
