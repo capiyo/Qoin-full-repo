@@ -248,3 +248,8 @@ Poll both runs `52160835461` and `52161268413`; obtain runner/job logs as soon a
 - Commit `33079de8b6b75f47f181a7e8c0643a42de4e01a2` adds a branch-scoped concurrency group to the Rust workspace workflow with `cancel-in-progress: true`. It keeps the full format/check/Clippy/test suite intact while ensuring subsequent pushes on a branch retain only the newest verification. The group includes `github.ref`, so master and `work/adaptive-timing` are isolated.
 - This does not retroactively cancel runs created before the concurrency rule existed. Existing queued runs remain pending; the new workflow run `52162118527` for commit `33079de8b6b75f47f181a7e8c0643a42de4e01a2` was also queued at last poll.
 - Do not claim this has resolved runner capacity or that CI passed.
+
+
+### Worker restore identity hardening
+- Commit `f38b63babcf7438fe9f73057bb4a8bed4ecdb619` validates any restored timing scope against the complete worker broker/account/instrument key, even when a caller does not override the activity unit. It also validates builder/timing unit agreement and rejects a builder checkpoint without its matching timing state.
+- Commit `5ca02edf2122a19aa1367f0a8c47025cd64264eb` adds a regression test for cross-broker timing checkpoint rejection. Test is **UNTESTED**.
