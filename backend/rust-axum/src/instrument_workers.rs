@@ -403,7 +403,20 @@ impl InstrumentWorkerSupervisor {
                 Ok(value) => value,
                 Err(_) => break,
             };
-            let Some(timing) = snapshot.state.adaptive_timing else { break; };
+            let Some(timing) = snapshot.state.adaptive_timing.as_ref() else { break; };
+            if timing.pending_predictions.iter().any(|item| item.prediction_id == draft.prediction_id)
+                || timing.outcomes.iter().any(|item| item.prediction_id == draft.prediction_id)
+            {
+                let _ = collection.update_one(
+                    doc! { "_id": &outbox_id, "status": "pending" },
+                    doc! { "$set": { "status": "delivered",
+                        "delivered_at_ms": chrono::Utc::now().timestamp_millis(),
+                        "delivery_recovered_idempotently": true } },
+                    None,
+                ).await;
+                delivered = delivered.saturating_add(1);
+                continue;
+            }
             if timing.last_bar_closed_at_ms < draft.decision_ts_ms {
                 break;
             }
