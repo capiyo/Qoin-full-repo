@@ -287,13 +287,11 @@ impl AdaptiveTimingState {
             || !prediction.transaction_cost_bps.is_finite() || prediction.transaction_cost_bps < 0.0
             || self.pending_predictions.iter().any(|item| {
                 item.prediction_id == prediction.prediction_id
-                    || (item.pattern_key == prediction.pattern_key
-                        && item.label_due_at_ms > prediction.decision_ts_ms)
+                    || item.label_due_at_ms > prediction.decision_ts_ms
             })
             || self.outcomes.iter().any(|item| {
                 item.prediction_id == prediction.prediction_id
-                    || (item.pattern_key == prediction.pattern_key
-                        && item.label_due_at_ms > prediction.decision_ts_ms)
+                    || item.label_due_at_ms > prediction.decision_ts_ms
             })
             || self.pending_predictions.len() >= MAX_PENDING_PREDICTIONS
             || (!self.patterns.contains_key(&prediction.pattern_key) && self.patterns.len() >= MAX_PATTERNS)
@@ -669,7 +667,8 @@ mod tests {
         state.record_prediction(first).unwrap();
 
         complete_bar(&mut state, 2, ActivityUnit::Ticks);
-        let second = prediction("overlapping-2", 2, 0, "independent-2");
+        let mut second = prediction("overlapping-2", 2, 0, "independent-2");
+        second.pattern_key = "a-different-edge".into();
         assert!(state.record_prediction(second).is_err());
         assert_eq!(state.pending_predictions.len(), 1);
     }
