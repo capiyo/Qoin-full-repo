@@ -162,3 +162,4 @@ The branch adds `backend/rust-axum/src/adaptive_timing.rs` as an extension to th
 ## Build blockers fixed on work/adaptive-timing
 
 The latest master CI run inspected before these changes failed during Rust compilation, before the Rust test suite could run. The branch fixes the MongoDB IndexOptions builder calls in `instrument_pipeline.rs`, rewrites the malformed account-cursor loop in `autonomous_backtest_supervisor.rs`, and replaces the incompatible serde_json method-function references with closures. These fixes are not verified until a new exact-branch CI run completes.
+The task branch is based on master commit `51d031e91bf85286ad9c3b687f19e0987d21ff82`, which adds the owner/broker/account/instrument-scoped actor supervisor in `instrument_workers.rs`. The adaptive timing core is not yet attached to `InstrumentWorkerState`; that actor-local typed checkpoint and its MongoDB recovery path are the next integration boundary.
