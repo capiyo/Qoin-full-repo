@@ -247,3 +247,22 @@ Do not mark this workflow complete until the account-scoped Mechanics decision i
 - The exact-master Qoin engine run `52160549528` for `2e8d72a427da88f10bdc01a1b6739d027a9762c0` failed while compiling the Rust test target. The downloaded job log reported mismatched closing delimiters in `instrument_workers.rs` around the nested worker lease-heartbeat spawn (lines 791–816 at that commit).
 - Commit `eb5bf1632ea5478bc1433c780dbad6a58709518b` rewrites the heartbeat as one task owned by the `AbortOnDrop` guard, clones its worker identity before the async move, and removes the nested detached spawn. This addresses the logged delimiter error and prevents the heartbeat renewal loop from outliving its worker task.
 - The correction is **UNTESTED** until the exact-head CI run completes. Latest observed run for this commit: `52166922798` (Qoin engine checks), queued at handoff update time. Do not infer success from queue state.
+
+
+## Mechanics-to-adaptive-timing integration increment — UNTESTED
+
+Current implementation commits on `master`:
+
+- `66b0e64aa84376db9a668fafab3788b35ceb9b3f` and `1c0b5ee2c7e667320779bdf054d430060461cf53`: the account-scoped Mechanics learner now retains a bounded (800-entry) set of matured, edge-linked directional outcome evidence. It derives expected directional move from the median of prior matured outcomes, not from the normalized Mechanics score, and assigns chronological validation pass IDs in groups of ten matured outcomes. Calibration requires at least three matured outcomes in the requested direction and rejects duplicate, out-of-order, malformed or non-finite evidence.
+- `b9b31c04ca8763f11fb9e6ff48d17dfacf2900b4`: the account-scoped Mechanics observe response now includes a timing prediction draft only when the current decision is ready, a causal label was queued, and prior matured directional calibration exists. The draft carries the actual Mechanics action, edge and relationship fingerprint, reference price, transaction cost, decision timestamp, label horizon, independent decision ID and chronological pass.
+- `7425655ab99a789dc6c28d3bc69ead170bb4a601`, `8f591f28dfae6188e34dd79d8ce9b1eba7dc9ce2`, `e15daa913ad04624eb7747af6880f86e458deabc`, `203905fe25b7d0a4ad78b59e1433201eee7e8b66`: timing predictions are bound to an exact activity-bar timestamp and retain their Mechanics reference price and label horizon. The owning worker records a draft only for its exact owner/broker/account/instrument key and exact current bar. A later accepted provider trade/tick at or beyond the label horizon computes the observed return and matures the prediction; a same-bar or pre-horizon observation cannot score it.
+- `ce45d8093fc5589360d8e60c477f9e99445ce441` and `0eae4b1402676988693b172632dd6ce2f9664b5b`: added tests for label-horizon maturity and the Mechanics-draft → exact worker → later provider trade outcome path. These tests are **UNTESTED** pending CI.
+- `60dba0c1216b1bf6abcca54321989ac29631f2fc` and `d802da458d62dbff3f2edca651f381b0b31e7a0c`: Forex timing counts only provider-confirmed `trade` or explicit `tick` events. `book` and `mark_price` events are ignored. Canonical event validation now accepts the explicit `tick` event type. Volume-market activity still accepts only provider `trade` events and uses their actual positive size.
+
+Important remaining boundaries:
+
+- This increment does **not** complete provider volume-bar threshold aggregation; volume events are currently advanced per accepted trade event. A canonical provider-derived activity threshold and bounded accumulator remain to be implemented.
+- Scanner consumption of timing hold/exit decisions and the durable outbox → single Live position lifecycle are not yet connected by this increment.
+- No entry is authorized by this draft path. Existing risk, ownership, funding, capability, heartbeat, reconciliation and Live safety gates remain in force.
+- No local formatter/build/test was run. All commits above remain **UNTESTED** until exact-head CI completes.
+- The worker lease heartbeat syntax failure found in run `52160549528` was addressed in `eb5bf1632ea5478bc1433c780dbad6a58709518b`; that repair also remains **UNTESTED** until the current exact-head Rust workflow passes.
