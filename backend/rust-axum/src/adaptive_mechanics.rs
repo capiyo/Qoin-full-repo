@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_ADAPTIVE_VARIABLES: usize = 128;
 pub const ADAPTIVE_WINDOW_DURATION_MS: i64 = 5 * 60 * 1_000;
+pub const ADAPTIVE_MECHANICS_MODEL_VERSION: &str = "qoin-adaptive-temporal-v1";
 
 /// Resolve the actual observation timestamp for a forward-price label. A cached
 /// last price may be newer than the decision but still predate the label horizon;
