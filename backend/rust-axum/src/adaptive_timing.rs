@@ -510,6 +510,7 @@ impl AdaptiveTimingState {
     pub fn entry_eligible_for_pattern(
         &self,
         pattern_key: &str,
+        model_version: &str,
         direction: i8,
         now_ms: i64,
         max_age_ms: i64,
@@ -530,6 +531,7 @@ impl AdaptiveTimingState {
             .find(|outcome| outcome.pattern_key == pattern_key && outcome.direction == direction)
             else { return false; };
         if latest.edge_id.trim().is_empty()
+            || latest.model_version != model_version
             || latest.label_due_at_ms <= 0 || latest.label_due_at_ms > now_ms
             || !latest.net_edge_bps.is_finite() || latest.net_edge_bps <= 0.0
             || latest.net_edge_bps <= latest.momentum_baseline_net_bps
@@ -908,10 +910,10 @@ mod tests {
         }
         complete_bar(&mut state, 31, ActivityUnit::Ticks);
         state.score_outcome("entry-p30", 31, 5.0, &config()).unwrap();
-        assert!(state.entry_eligible_for_pattern("pattern-a", 1, 31_000, 1_000, true, &config()));
-        assert!(!state.entry_eligible_for_pattern("pattern-a", -1, 31_000, 1_000, true, &config()));
-        assert!(!state.entry_eligible_for_pattern("pattern-a", 1, 33_000, 1_000, true, &config()));
-        assert!(!state.entry_eligible_for_pattern("pattern-a", 1, 31_000, 1_000, false, &config()));
+        assert!(state.entry_eligible_for_pattern("pattern-a", "mechanics-v1", 1, 31_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", "mechanics-v1", -1, 31_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", "mechanics-v1", 1, 33_000, 1_000, true, &config()));
+        assert!(!state.entry_eligible_for_pattern("pattern-a", "mechanics-v1", 1, 31_000, 1_000, false, &config()));
     }
 
     #[test]
