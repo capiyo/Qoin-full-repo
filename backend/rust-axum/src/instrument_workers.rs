@@ -357,6 +357,9 @@ impl InstrumentWorkerSupervisor {
     pub async fn record_mechanics_timing_draft(
         &self, key: &InstrumentWorkerKey, draft: TimingPredictionDraft,
     ) -> Result<bool, String> {
+        if draft.schema_version != 1 {
+            return Err("unsupported Mechanics timing draft schema".to_owned());
+        }
         let workers = self.workers.lock().await;
         let Some(worker) = workers.get(key) else { return Ok(false); };
         let (tx, rx) = oneshot::channel();
@@ -1667,6 +1670,7 @@ mod tests {
         ).await.unwrap());
 
         let draft = TimingPredictionDraft {
+            schema_version: 1,
             prediction_id: "mechanics-decision-1".into(),
             edge_id: "edge-1".into(),
             pattern_key: "relationship-fingerprint-1".into(),
