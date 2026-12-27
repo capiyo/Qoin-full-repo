@@ -146,6 +146,7 @@ enum WorkerCommand {
     ConfigureTiming { unit: ActivityUnit, reply: oneshot::Sender<Result<(), String>> },
     ActivityBar { bar: ActivityBar, reply: oneshot::Sender<Result<(), String>> },
     ProviderActivityEvent { event: crate::MarketEvent, reply: oneshot::Sender<Result<ProviderActivityResult, String>> },
+    #[cfg(test)]
     TimingPrediction { prediction: TimingPrediction, reply: oneshot::Sender<Result<(), String>> },
     MechanicsTimingDraft { draft: TimingPredictionDraft, reply: oneshot::Sender<Result<bool, String>> },
     TimingOutcome {
@@ -354,8 +355,8 @@ impl InstrumentWorkerSupervisor {
         Ok(self.feed_provider_activity_event_with_result(key, event).await?.accepted)
     }
 
-    /// Record a prediction from the existing Mechanics engine; timing never
-    /// calculates a replacement directional signal.
+    /// Test-only direct injection; production timing predictions use the durable outbox.
+    #[cfg(test)]
     pub async fn record_timing_prediction(
         &self, key: &InstrumentWorkerKey, prediction: TimingPrediction,
     ) -> Result<(), String> {
@@ -1386,6 +1387,7 @@ async fn run_worker(
                 }
                 let _ = reply.send(result);
             }
+            #[cfg(test)]
             WorkerCommand::TimingPrediction { prediction, reply } => {
                 let result = match state.adaptive_timing.as_mut() {
                     Some(timing) => timing.record_prediction(prediction).map_err(str::to_owned),
