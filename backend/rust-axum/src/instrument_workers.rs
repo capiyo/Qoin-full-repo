@@ -417,6 +417,19 @@ impl InstrumentWorkerSupervisor {
                     continue;
                 }
             };
+            if document.get_i64("schema_version").ok()
+                != Some(i64::from(draft.schema_version))
+            {
+                let _ = collection.update_one(
+                    doc! { "_id": &outbox_id, "status": "pending" },
+                    doc! { "$set": { "status": "rejected",
+                        "last_error_code": "outbox_schema_version_mismatch",
+                        "resolved_at": mongodb::bson::DateTime::from_millis(chrono::Utc::now().timestamp_millis()),
+                        "resolved_at_ms": chrono::Utc::now().timestamp_millis() } },
+                    None,
+                ).await;
+                continue;
+            }
             let snapshot = match self.snapshot(key).await {
                 Ok(value) => value,
                 Err(_) => break,
