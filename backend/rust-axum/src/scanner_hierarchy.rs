@@ -436,7 +436,6 @@ fn parse_binance_public_trade(
 
 /// Ingest canonical public-provider snapshots. Provider-native parsing and
 /// endpoint contracts live in each provider module.
-
 async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document)
     -> Result<Option<(String,i64,Option<f64>)>,String> {
     let provider=child.get_str("provider_id").unwrap_or_default();
