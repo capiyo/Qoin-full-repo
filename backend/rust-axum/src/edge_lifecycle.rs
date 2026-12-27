@@ -3,7 +3,10 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::adaptive_mechanics::{AdaptiveMechanicsDecision, AdaptiveWindowSnapshot, TemporalCalibrationState, ADAPTIVE_WINDOW_DURATION_MS};
+use crate::adaptive_mechanics::{
+    AdaptiveMechanicsDecision, AdaptiveWindowSnapshot, TemporalCalibrationState,
+    ADAPTIVE_MECHANICS_MODEL_VERSION, ADAPTIVE_WINDOW_DURATION_MS,
+};
 
 const SCALE_NAMES: [&str; 3] = ["short", "developing", "long"];
 
@@ -85,6 +88,8 @@ pub struct EdgeLifecycleState {
     pub instrument_id: String,
     pub venue_id: String,
     pub schema_fingerprint: String,
+    #[serde(default)]
+    pub model_version: String,
     pub edge_id: String,
     pub generation: u64,
     pub relationship_fingerprint: String,
@@ -132,7 +137,8 @@ impl EdgeLifecycleState {
             &decision.temporal.dominant_scale, generation);
         Self {
             instrument_id: snapshot.instrument_id.clone(), venue_id: snapshot.venue_id.clone(),
-            schema_fingerprint: decision.schema_fingerprint.clone(), edge_id, generation,
+            schema_fingerprint: decision.schema_fingerprint.clone(),
+            model_version: ADAPTIVE_MECHANICS_MODEL_VERSION.to_owned(), edge_id, generation,
             relationship_fingerprint, direction, originating_scale: decision.temporal.dominant_scale.clone(),
             lifecycle_status: "DETECTED".into(),
             first_detectable_at_ms: snapshot.event_time_cutoff_ms,
