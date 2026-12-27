@@ -86,6 +86,8 @@ pub(super) async fn discover(
     let schema_index = IndexModel::builder()
         .keys(doc! {
             "owner_uid": 1_i32,
+            "broker_id": 1_i32,
+            "account_id": 1_i32,
             "instrument_id": 1_i32,
             "venue_id": 1_i32,
             "schema_fingerprint": 1_i32,
@@ -147,6 +149,9 @@ pub(super) async fn discover(
 #[derive(Debug, Deserialize)]
 pub(super) struct ObserveAdaptiveWindowRequest {
     pub instrument: InstrumentFeatureMetadata,
+    /// Must resolve to an active account linked to the authenticated owner.
+    pub broker_id: String,
+    pub account_id: String,
     pub snapshot: AdaptiveWindowSnapshot,
     #[serde(default)]
     pub config: Option<AdaptiveMechanicsConfig>,
@@ -172,6 +177,8 @@ pub(super) struct ObserveAdaptiveWindowRequest {
 pub(super) struct AdaptiveTemporalHistoryQuery {
     pub instrument_id: String,
     pub venue_id: String,
+    pub broker_id: String,
+    pub account_id: String,
     pub before_ms: Option<i64>,
     pub limit: Option<i64>,
 }
@@ -184,16 +191,23 @@ pub(super) async fn temporal_history(
     let owner_uid = authenticated_owner_uid(&state, &headers).await?;
     if query.instrument_id.trim().is_empty() || query.instrument_id.len() > 160
         || query.venue_id.trim().is_empty() || query.venue_id.len() > 120
+        || query.broker_id.trim().is_empty() || query.broker_id.len() > 80
+        || query.account_id.trim().is_empty() || query.account_id.len() > 160
         || query.before_ms.is_some_and(|value| value <= 0)
-    {
-        return Err(StatusCode::BAD_REQUEST);
-    }
+    { return Err(StatusCode::BAD_REQUEST); }
+    let linked = state.broker_accounts.find_one(doc! {
+        "owner_uid": &owner_uid, "broker_id": &query.broker_id,
+        "account_id": &query.account_id, "status": "active"
+    }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if linked.is_none() { return Err(StatusCode::FORBIDDEN); }
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let mut items = Vec::<Value>::new();
 
     // Owner-scoped research observations.
     let mut research_filter = doc! {
         "owner_uid": &owner_uid,
+        "broker_id": &query.broker_id,
+        "account_id": &query.account_id,
         "instrument_id": &query.instrument_id,
         "venue_id": &query.venue_id,
     };
@@ -224,6 +238,9 @@ pub(super) async fn temporal_history(
     live_history.create_index(live_index, None).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut live_filter = doc! {
+        "owner_uid": &owner_uid,
+        "broker_id": &query.broker_id,
+        "account_id": &query.account_id,
         "instrument_id": &query.instrument_id,
         "venue_id": &query.venue_id,
         "strategy_version": "adaptive-mechanics-v1",
@@ -265,23 +282,12 @@ pub(super) async fn temporal_history(
             "source": "live_market_signal_history"
         }));
     }
-    let runtime_states = state.database.collection::<Document>("adaptive_mechanics_runtime_states");
-    let calibration_options = FindOptions::builder().sort(doc! { "updated_at_ms": -1_i32 }).limit(1).build();
-    let mut calibration_cursor = runtime_states.find(doc! {
-        "instrument_id": &query.instrument_id,
-        "venue_id": &query.venue_id,
-    }, Some(calibration_options)).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let mut temporal_calibration = None;
-    if let Some(document) = calibration_cursor.try_next().await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
-        temporal_calibration = document.get_document("learner").ok()
-            .and_then(|learner| learner.get_document("temporal_calibration").ok())
-            .and_then(|calibration| mongodb::bson::from_document::<Value>(calibration.clone()).ok());
-    }
+    // Legacy/global instrument calibration is never returned to an account-scoped reader.
+    let temporal_calibration = None;
     let edge_observations = state.database.collection::<Document>("adaptive_edge_observations");
     let mut edge_filter = doc! {
-        "instrument_id": &query.instrument_id,
-        "venue_id": &query.venue_id,
+        "owner_uid": &owner_uid, "broker_id": &query.broker_id, "account_id": &query.account_id,
+        "instrument_id": &query.instrument_id, "venue_id": &query.venue_id,
     };
     if let Some(before_ms) = query.before_ms {
         edge_filter.insert("event_time_ms", doc! { "$lt": before_ms });
@@ -354,6 +360,14 @@ pub(super) async fn observe(
     Json(request): Json<ObserveAdaptiveWindowRequest>,
 ) -> Result<Json<Value>, StatusCode> {
     let owner_uid = authenticated_owner_uid(&state, &headers).await?;
+    if request.broker_id.trim().is_empty() || request.broker_id.len() > 80
+        || request.account_id.trim().is_empty() || request.account_id.len() > 160
+    { return Err(StatusCode::BAD_REQUEST); }
+    let linked_account = state.broker_accounts.find_one(doc! {
+        "owner_uid": &owner_uid, "broker_id": &request.broker_id,
+        "account_id": &request.account_id, "status": "active"
+    }, None).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if linked_account.is_none() { return Err(StatusCode::FORBIDDEN); }
     let definition = require_canonical_instrument(&state, &request.instrument).await?;
     let profile = market_profile_for_definition(&definition)
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
@@ -387,6 +401,8 @@ pub(super) async fn observe(
 
     let mut filter = doc! {
         "owner_uid": &owner_uid,
+        "broker_id": &request.broker_id,
+        "account_id": &request.account_id,
         "instrument_id": &schema.instrument_id,
         "venue_id": &schema.venue_id,
         "schema_fingerprint": &schema.schema_fingerprint,
@@ -396,10 +412,11 @@ pub(super) async fn observe(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     // Reuse the latest owner-scoped checkpoint when the provider schema changes.
     if stored.is_none() {
+        // Migrate schema versions only within this exact account scope.
         let migration_filter = doc! {
-            "owner_uid": &owner_uid,
-            "instrument_id": &schema.instrument_id,
-            "venue_id": &schema.venue_id,
+            "owner_uid": &owner_uid, "broker_id": &request.broker_id,
+            "account_id": &request.account_id,
+            "instrument_id": &schema.instrument_id, "venue_id": &schema.venue_id,
         };
         let options = FindOneOptions::builder()
             .sort(doc! { "updated_at_ms": -1_i32 })
@@ -577,6 +594,8 @@ pub(super) async fn observe(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let checkpoint = doc! {
         "owner_uid": &owner_uid,
+        "broker_id": &request.broker_id,
+        "account_id": &request.account_id,
         "instrument_id": &schema.instrument_id,
         "venue_id": &schema.venue_id,
         "schema_fingerprint": &schema.schema_fingerprint,
@@ -615,20 +634,22 @@ pub(super) async fn observe(
     // transitions without persisting raw market observations.
     let temporal_events = state.database.collection::<Document>("adaptive_temporal_events");
     let temporal_index = IndexModel::builder()
-        .keys(doc! { "owner_uid": 1_i32, "instrument_id": 1_i32, "venue_id": 1_i32, "event_time_ms": 1_i32 })
+        .keys(doc! { "owner_uid": 1_i32, "broker_id": 1_i32, "account_id": 1_i32,
+            "instrument_id": 1_i32, "venue_id": 1_i32, "event_time_ms": 1_i32 })
         .options(IndexOptions::builder().unique(true).build())
         .build();
     temporal_events.create_index(temporal_index, None).await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     temporal_events.update_one(
         doc! {
-            "owner_uid": &owner_uid,
-            "instrument_id": &schema.instrument_id,
-            "venue_id": &schema.venue_id,
+            "owner_uid": &owner_uid, "broker_id": &request.broker_id,
+            "account_id": &request.account_id,
+            "instrument_id": &schema.instrument_id, "venue_id": &schema.venue_id,
             "event_time_ms": request.snapshot.event_time_cutoff_ms,
         },
         doc! { "$setOnInsert": {
-            "owner_uid": &owner_uid,
+            "owner_uid": &owner_uid, "broker_id": &request.broker_id,
+            "account_id": &request.account_id,
             "instrument_id": &schema.instrument_id,
             "venue_id": &schema.venue_id,
             "schema_fingerprint": &schema.schema_fingerprint,
