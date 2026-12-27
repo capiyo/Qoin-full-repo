@@ -76,6 +76,7 @@ pub struct TimingPredictionDraft {
     pub pattern_key: String,
     pub relationship_fingerprint: String,
     pub model_version: String,
+    pub mechanics_score: f64,
     pub decision_ts_ms: i64,
     pub label_due_at_ms: i64,
     pub reference_price: f64,
@@ -96,6 +97,8 @@ pub struct TimingPrediction {
     #[serde(default)]
     pub relationship_fingerprint: String,
     pub model_version: String,
+    #[serde(default)]
+    pub mechanics_score: f64,
     pub decision_bar: u64,
     #[serde(default)]
     pub decision_ts_ms: i64,
@@ -118,6 +121,8 @@ pub struct TimingOutcome {
     pub edge_id: String,
     pub pattern_key: String,
     pub model_version: String,
+    #[serde(default)]
+    pub mechanics_score: f64,
     #[serde(default)]
     pub direction: i8,
     pub decision_bar: u64,
@@ -349,6 +354,7 @@ impl AdaptiveTimingState {
             || prediction.pass_id > 2
             || !matches!(prediction.direction, -1 | 1)
             || !matches!(prediction.baseline_direction, -1 | 0 | 1)
+            || !prediction.mechanics_score.is_finite()
             || !prediction.expected_move_bps.is_finite() || prediction.expected_move_bps <= 0.0
             || !prediction.transaction_cost_bps.is_finite() || prediction.transaction_cost_bps < 0.0
             || self.pending_predictions.iter().any(|item| {
@@ -413,6 +419,7 @@ impl AdaptiveTimingState {
             edge_id: prediction.edge_id.clone(),
             pattern_key: prediction.pattern_key.clone(),
             model_version: prediction.model_version,
+            mechanics_score: prediction.mechanics_score,
             direction: prediction.direction,
             decision_bar: prediction.decision_bar,
             outcome_bar,
@@ -691,6 +698,7 @@ mod tests {
             pattern_key: "pattern-a".into(),
             relationship_fingerprint: "relationship-a".into(),
             model_version: "mechanics-v1".into(),
+            mechanics_score: 0.72,
             decision_bar: bar,
             decision_ts_ms: bar as i64 * 1_000,
             label_due_at_ms: bar as i64 * 1_000 + 1_000,
