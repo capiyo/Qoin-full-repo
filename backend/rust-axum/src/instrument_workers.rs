@@ -790,32 +790,32 @@ async fn run_worker(
     lease_duration_ms: i64,
 ) {
     let lease_owner_for_checkpoint = lease_owner.clone();
+    let heartbeat_key = key.clone();
+    let heartbeat_owner = lease_owner.clone();
+    // Keep the renewal loop in the task wrapped by AbortOnDrop. A nested
+    // detached spawn would outlive the worker and could renew a stale lease.
     let lease_heartbeat = database.clone().map(|database| AbortOnDrop(tokio::spawn(async move {
-        let heartbeat_key = key.clone();
-        let heartbeat_owner = lease_owner.clone();
-        tokio::spawn(async move {
-            let interval_ms = (lease_duration_ms / 3).max(1_000);
-            loop {
-                tokio::time::sleep(Duration::from_millis(interval_ms as u64)).await;
-                let now_ms = chrono::Utc::now().timestamp_millis();
-                let renewed = database.collection::<Document>("instrument_worker_leases").update_one(
-                    doc! {"owner_uid": &heartbeat_key.owner, "broker_id": &heartbeat_key.broker,
-                        "account_id": &heartbeat_key.account, "instrument_id": &heartbeat_key.instrument,
-                        "lease_owner": &heartbeat_owner, "fencing_generation": fencing_generation,
-                        "lease_expires_at_ms": {"$gt": now_ms}},
-                    doc! {"$set": {"heartbeat_at_ms": now_ms,
-                        "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms)}},
-                    None,
-                ).await;
-                if !matches!(renewed, Ok(result) if result.matched_count == 1) {
-                    tracing::warn!(owner=%heartbeat_key.owner, broker=%heartbeat_key.broker,
-                        account=%heartbeat_key.account, instrument=%heartbeat_key.instrument,
-                        fencing_generation, "instrument worker heartbeat lost its fencing lease");
-                    break;
-                }
+        let interval_ms = (lease_duration_ms / 3).max(1_000);
+        loop {
+            tokio::time::sleep(Duration::from_millis(interval_ms as u64)).await;
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let renewed = database.collection::<Document>("instrument_worker_leases").update_one(
+                doc! { "owner_uid": &heartbeat_key.owner, "broker_id": &heartbeat_key.broker,
+                    "account_id": &heartbeat_key.account, "instrument_id": &heartbeat_key.instrument,
+                    "lease_owner": &heartbeat_owner, "fencing_generation": fencing_generation,
+                    "lease_expires_at_ms": { "$gt": now_ms } },
+                doc! { "$set": { "heartbeat_at_ms": now_ms,
+                    "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms) } },
+                None,
+            ).await;
+            if !matches!(renewed, Ok(result) if result.matched_count == 1) {
+                tracing::warn!(owner=%heartbeat_key.owner, broker=%heartbeat_key.broker,
+                    account=%heartbeat_key.account, instrument=%heartbeat_key.instrument,
+                    fencing_generation, "instrument worker heartbeat lost its fencing lease");
+                break;
             }
-        })))
-    });
+        }
+    })));
     while let Some(command) = rx.recv().await {
         match command {
             WorkerCommand::MarketData { payload, at_ms, reply } => {
