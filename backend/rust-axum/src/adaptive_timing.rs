@@ -302,7 +302,7 @@ impl AdaptiveTimingState {
     /// Version-one worker checkpoints never persisted causally anchored
     /// Mechanics predictions. Reset the timing learner during the v2 migration
     /// rather than treating legacy pattern aggregates as directional evidence.
-    pub fn reset_for_checkpoint_schema_v2(&mut self) {
+    pub fn reset_learning_state(&mut self) {
         self.lifecycle = LearningLifecycle::Learning;
         self.last_bar_sequence = 0;
         self.last_bar_closed_at_ms = 0;
