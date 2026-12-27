@@ -207,3 +207,7 @@ Connect the canonical Mechanics decision payload to `TimingPrediction` creation 
 5. Implement daily realized loss only after the account identity and broker execution reconciliation path is authoritative. Extend persisted broker execution events with explicit realized-PnL currency and reconciliation evidence; require a fresh same-currency account equity denominator. Missing fills, currency, conversion, reconciliation or denominator means unavailable. Unavailable blocks entries, never exits. Never write a synthetic zero.
 
 All commits above are UNTESTED. No builds, tests, deploys or real orders were run.
+
+- Follow-up commits 9e1d6dc35c53badc4881d759fdc039be5aff60cd and df3f1779d8cac7ae26ec3782eae12f6d1cc646d6 expose and enforce the existing exact market_data-purpose account selection check in both adaptive observe and temporal-history reads. An active linked account alone is not enough to activate this learning path.
+- Commit 604341094e45a52b12a239c4a8ce943508e7100d recorded the account-scope work and the next scanner actor extraction. Account-scoped API callers must now include broker_id and account_id; requests for an unlinked or unselected account are denied.
+- Verification remains source-only. All these commits are UNTESTED.
