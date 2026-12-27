@@ -992,6 +992,7 @@ async fn run_worker(
             }
             WorkerCommand::TimingExitRequired { score, edge_invalidated, reply } => {
                 let required = edge_invalidated || !score.is_finite()
+                    || score <= state.timing_config.exit_threshold
                     || state.adaptive_timing.as_ref().is_some_and(|timing|
                         timing.should_exit(score, edge_invalidated, &state.timing_config));
                 let _ = reply.send(required);
