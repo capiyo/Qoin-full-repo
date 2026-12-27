@@ -3,7 +3,7 @@
 //! Each actor owns its scanner and learner state. The supervisor shares only
 //! immutable configuration, the bounded CPU semaphore, and the Live signal bus.
 //! This module is deliberately mock/demo-only: it never submits broker orders.
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::{HashMap, VecDeque}, sync::Arc, time::Duration};
 use crate::adaptive_timing::{
     ActivityBar, ActivityUnit, AdaptiveTimingConfig, AdaptiveTimingState, HeartbeatDisposition,
     InstrumentEngineScope, OpenTradeTiming, TimingOutcome, TimingPrediction, TradeHeartbeat,
@@ -51,6 +51,9 @@ pub struct InstrumentWorkerState {
     /// until the canonical provider instrument specification is first observed.
     #[serde(default)]
     pub adaptive_timing: Option<AdaptiveTimingState>,
+    /// Compact provider-event watermark and bounded duplicate IDs; never raw ticks.
+    #[serde(default)]
+    pub provider_activity_cursor: Option<ProviderActivityCursor>,
     #[serde(default)]
     pub timing_config: AdaptiveTimingConfig,
     #[serde(default)]
@@ -73,6 +76,7 @@ impl Default for InstrumentWorkerState {
             thresholds: HashMap::new(),
             learning_state: serde_json::json!({"status":"warming_up"}),
             adaptive_timing: None,
+            provider_activity_cursor: None,
             timing_config: AdaptiveTimingConfig::default(),
             open_trade_timing: None,
             trade_heartbeat: None,
@@ -82,6 +86,14 @@ impl Default for InstrumentWorkerState {
         }
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ProviderActivityCursor {
+    pub last_event_ts_ms: i64,
+    pub recent_event_ids: VecDeque<String>,
+}
+
+const MAX_PROVIDER_EVENT_IDS: usize = 2_048;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WorkerSnapshot {
@@ -106,6 +118,7 @@ enum WorkerCommand {
     Fill(WorkerFill),
     ConfigureTiming { unit: ActivityUnit, reply: oneshot::Sender<Result<(), String>> },
     ActivityBar { bar: ActivityBar, reply: oneshot::Sender<Result<(), String>> },
+    ProviderActivityEvent { event: crate::MarketEvent, reply: oneshot::Sender<Result<bool, String>> },
     TimingPrediction { prediction: TimingPrediction, reply: oneshot::Sender<Result<(), String>> },
     TimingOutcome {
         prediction_id: String,
@@ -275,6 +288,19 @@ impl InstrumentWorkerSupervisor {
         worker.tx.send(WorkerCommand::ActivityBar { bar, reply: tx }).await
             .map_err(|_| "instrument worker channel is closed")?;
         rx.await.map_err(|_| "instrument worker activity-bar reply was lost")?
+    }
+
+    /// Route one provider-native event into this exact worker. Forex price ticks
+    /// become tick-count bars; non-Forex trade sizes become volume bars.
+    pub async fn feed_provider_activity_event(
+        &self, key: &InstrumentWorkerKey, event: crate::MarketEvent,
+    ) -> Result<bool, String> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::ProviderActivityEvent { event, reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker provider-event reply was lost")?
     }
 
     /// Record a prediction from the existing Mechanics engine; timing never
@@ -635,6 +661,63 @@ fn ensure_worker_timing_state(
     }
 }
 
+/// Convert only provider-native, price-bearing events into compact activity bars.
+/// Duplicate IDs and timestamps older than the worker watermark are ignored. The
+/// bounded cursor retains identifiers only; no raw provider event/tick is stored.
+fn apply_provider_activity_event(
+    key: &InstrumentWorkerKey,
+    state: &mut InstrumentWorkerState,
+    event: &crate::MarketEvent,
+) -> Result<bool, String> {
+    if !event.venue.eq_ignore_ascii_case(&key.broker)
+        || !event.symbol.eq_ignore_ascii_case(&key.instrument)
+        || event.event_id.trim().is_empty()
+        || event.event_id.len() > 256
+        || event.event_id.chars().any(char::is_control)
+        || event.ts_ms <= 0
+    {
+        return Err("provider event identity does not match this instrument worker".to_owned());
+    }
+    let timing = state.adaptive_timing.as_ref()
+        .ok_or_else(|| "worker timing state is not initialized".to_owned())?;
+    let unit = timing.activity_unit;
+    let price = event.price.filter(|value| value.is_finite() && *value > 0.0)
+        .ok_or_else(|| "provider activity event has no valid price".to_owned())?;
+    let activity = match unit {
+        ActivityUnit::Ticks if matches!(event.event_type.as_str(), "trade" | "book" | "mark_price") => 1.0,
+        ActivityUnit::Volume if event.event_type == "trade" => event.size
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .ok_or_else(|| "provider trade has no valid native volume".to_owned())?,
+        ActivityUnit::Ticks => return Ok(false),
+        ActivityUnit::Volume => return Ok(false),
+    };
+    let cursor = state.provider_activity_cursor.get_or_insert_with(ProviderActivityCursor::default);
+    if cursor.recent_event_ids.iter().any(|id| id == &event.event_id)
+        || event.ts_ms < cursor.last_event_ts_ms
+    {
+        return Ok(false);
+    }
+    let timing = state.adaptive_timing.as_mut()
+        .ok_or_else(|| "worker timing state is not initialized".to_owned())?;
+    let sequence = timing.last_bar_sequence.checked_add(1)
+        .ok_or_else(|| "provider activity bar sequence exhausted".to_owned())?;
+    let bar = ActivityBar {
+        sequence,
+        closed_at_ms: event.ts_ms,
+        unit,
+        activity,
+        close_price: price,
+    };
+    timing.observe_activity_bar(&bar).map_err(str::to_owned)?;
+    let cursor = state.provider_activity_cursor.as_mut().expect("cursor initialized above");
+    cursor.last_event_ts_ms = event.ts_ms;
+    cursor.recent_event_ids.push_back(event.event_id.clone());
+    while cursor.recent_event_ids.len() > MAX_PROVIDER_EVENT_IDS {
+        cursor.recent_event_ids.pop_front();
+    }
+    Ok(true)
+}
+
 async fn acquire_cpu(cpu: Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
     cpu.acquire_owned().await.ok()
 }
@@ -829,6 +912,20 @@ async fn run_worker(
                 };
                 if result.is_ok() {
                     state.heartbeat_at_ms = bar.closed_at_ms;
+                    state.revision = state.revision.saturating_add(1);
+                    if let Some(database) = database.as_ref() {
+                        if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
+                            let _ = reply.send(Err(error));
+                            break;
+                        }
+                    }
+                }
+                let _ = reply.send(result);
+            }
+            WorkerCommand::ProviderActivityEvent { event, reply } => {
+                let result = apply_provider_activity_event(&key, &mut state, &event);
+                if let Ok(true) = result {
+                    state.heartbeat_at_ms = event.ts_ms;
                     state.revision = state.revision.saturating_add(1);
                     if let Some(database) = database.as_ref() {
                         if let Err(error) = persist_worker_state(database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms).await {
