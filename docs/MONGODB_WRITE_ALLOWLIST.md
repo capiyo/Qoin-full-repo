@@ -17,6 +17,7 @@
 | Strategy configuration | `routes/mod.rs` baseline seed and `handlers/mod.rs::put_strategy` | Keep one validated strategy configuration record; this is configuration, not a market-event archive. |
 | State-paced checkpoints | `state_paced.rs::save_session_checkpoint` | One atomic upsert per active session, bounded by active-session limits and checkpoint TTL. Explicit deletion is limited to normal session cleanup. |
 | State-paced decisions | `state_paced.rs::persist_decision_once` | Deterministic `decision_id`, unique index, insert-once upsert. Persist only completed decision boundaries and required audit history. |
+| Instrument worker checkpoints | `instrument_workers.rs::persist_worker_state` | One compact snapshot per exact owner/broker/account/instrument key; persist learned directional weights, engine metadata and scanner lifecycle only. Never store raw quote/tick payloads. Restore only the exact matching key. |
 | State-paced positions | `state_paced.rs::persist_position_state` | Insert open positions once; close only by conditional open-to-closed update. Preserve exit evidence and realized PnL. |
 | Backtest metadata | `state_paced_backtest.rs::persist_backtest_run_once` | Persist compact run identity, source hash, config and aggregate metrics only. Bounded retention may delete expired `backtest_runs` metadata; it must never touch financial records or detailed source data. |
 
