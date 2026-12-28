@@ -487,8 +487,11 @@ impl PaperAccount {
                     }
                 } else {
                     let order_id = format!("poke:{}:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, event.ts_ms, event.event_id);
-                    self.pending = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms, remaining_quantity: None, order_id: order_id.clone() });
-                    order_context = Some((decision.action.to_owned(), event.ts_ms, "pending_market_data".into(), order_id));
+                    let eligible_after_ms = event.ts_ms.saturating_add(self.config.execution_latency_ms);
+                    self.pending = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms,
+                        remaining_quantity: None, order_id: order_id.clone(), eligible_after_ms });
+                    let status = if eligible_after_ms > event.ts_ms { "pending_latency" } else { "pending_market_data" };
+                    order_context = Some((decision.action.to_owned(), event.ts_ms, status.into(), order_id));
                     execution = format!("queued_{}_waiting_for_quote", decision.action);
                 }
             }
