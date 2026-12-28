@@ -479,3 +479,9 @@ The user-facing Backtest product has been removed from the web/mobile/desktop UI
 - No local build/test command was run in this work session. No CI pass or deployment is claimed.
 - The adaptive learner/event integration and Mongo startup recovery still need a completed Rust workspace and Axum/Drogon/Mongo integration run before acceptance.
 - Instrument-worker lease lifecycle is not yet bound directly to Poke account lifecycle; Poke is currently fed by the shared live ingestion event path. The per-instrument adaptive timing inside Poke is distinct and persisted, but the separate worker actor's lease/heartbeat lifecycle remains a follow-up integration requirement.
+
+### Final incremental checkpoint — compact evidence and current queue
+
+- The per-event Poke decision history stores a compact adaptive evidence summary (instrument/schema identity, action/score, edge ID/status, evidence/warm-up readiness, matured outcome count and temporal eligibility/horizons) rather than serializing the full relationship matrix and attention tensors into every Mongo history row. The active session checkpoint retains the full latest learner state needed for restart recovery.
+- Latest master commit: `067a93166b73d55b82886c115725ba8ba98a5e1e`.
+- GitHub Actions triggered for this head: Rust workspace `52351637655`, Axum-Drogon-Mongo integration `52351637648`, live workspace `52351637698`, React Native `52351637807`, engine checks `52351637676`, vector quality `52351637656`, container `52351637750`, retired-reference check `52351637743`, and broker integration `52351637790`. All were queued/pending at the last poll; no test pass is asserted.
