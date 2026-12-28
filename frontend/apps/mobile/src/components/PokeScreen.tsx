@@ -97,11 +97,47 @@ function initialAccount(): QoinPaperAccountConfig {
   };
 }
 
+function normalizeAccount(form: QoinPaperAccountConfig): QoinPaperAccountConfig {
+  return {
+    ...form,
+    symbol: form.symbol.trim().toUpperCase(),
+    venue: form.venue.trim().toLowerCase(),
+    quote_currency: form.quote_currency.trim().toUpperCase(),
+    initial_cash: Number(form.initial_cash),
+    notional_per_trade: Number(form.notional_per_trade),
+    contract_multiplier: Number(form.contract_multiplier),
+    quantity_step: Number(form.quantity_step),
+    fee_bps: Number(form.fee_bps),
+    slippage_bps: Number(form.slippage_bps),
+    stop_loss_bps: form.stop_loss_bps == null || String(form.stop_loss_bps).trim() === "" ? null : Number(form.stop_loss_bps),
+    take_profit_bps: form.take_profit_bps == null || String(form.take_profit_bps).trim() === "" ? null : Number(form.take_profit_bps),
+    trailing_stop_bps: form.trailing_stop_bps == null || String(form.trailing_stop_bps).trim() === "" ? null : Number(form.trailing_stop_bps),
+    execution_latency_ms: form.execution_latency_ms == null ? undefined : Number(form.execution_latency_ms),
+    max_order_age_ms: form.max_order_age_ms == null ? undefined : Number(form.max_order_age_ms),
+    activity_threshold: form.activity_threshold == null ? null : Number(form.activity_threshold),
+  };
+}
+
+function validAccount(account: QoinPaperAccountConfig): boolean {
+  const optionalStops = [account.stop_loss_bps, account.take_profit_bps, account.trailing_stop_bps];
+  return account.symbol.length > 0 && account.venue.length > 0 && account.quote_currency.length > 0
+    && [account.initial_cash, account.notional_per_trade, account.contract_multiplier, account.quantity_step, account.fee_bps, account.slippage_bps].every(Number.isFinite)
+    && account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash
+    && account.contract_multiplier > 0 && account.quantity_step > 0
+    && account.fee_bps >= 0 && account.fee_bps <= 100
+    && account.slippage_bps >= 0 && account.slippage_bps <= 100
+    && optionalStops.every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000))
+    && (account.execution_latency_ms == null || (Number.isInteger(account.execution_latency_ms) && account.execution_latency_ms >= 0 && account.execution_latency_ms <= 60_000))
+    && (account.max_order_age_ms == null || (Number.isInteger(account.max_order_age_ms) && account.max_order_age_ms >= 1_000 && account.max_order_age_ms <= 86_400_000))
+    && (account.activity_threshold == null || (Number.isFinite(account.activity_threshold) && account.activity_threshold > 0));
+}
+
 export default function PokeScreen({ onAuthRequested }: Props) {
   const [cycle, setCycle] = useState<QoinOperatingCycleSnapshot | null>(null);
   const [paper, setPaper] = useState<QoinPaperSessionSnapshot | null>(null);
   const [history, setHistory] = useState<PokeHistory | null>(null);
-  const [form, setForm] = useState<QoinPaperAccountConfig>(initialAccount);
+  const [forms, setForms] = useState<QoinPaperAccountConfig[]>([initialAccount()]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [observation, setObservation] = useState("5");
   const [evaluation, setEvaluation] = useState("15");
   const [sessionMinutes, setSessionMinutes] = useState("0");
@@ -129,8 +165,9 @@ export default function PokeScreen({ onAuthRequested }: Props) {
       setObservation(String(nextCycle.config.observation_minutes));
       setEvaluation(String(nextCycle.config.weight_evaluation_minutes));
       setSessionMinutes(String(nextCycle.config.session_minutes));
-      const saved = nextCycle.config.paper_accounts[0];
-      setForm(saved ? { ...initialAccount(), ...saved } : initialAccount());
+      const savedAccounts = nextCycle.config.paper_accounts;
+      setForms(savedAccounts.length ? savedAccounts.map(saved => ({ ...initialAccount(), ...saved })) : [initialAccount()]);
+      setSelectedIndex(0);
       loaded.current = true;
     }
   }, []);
@@ -162,46 +199,41 @@ export default function PokeScreen({ onAuthRequested }: Props) {
   const paused = Boolean(cycle?.paused);
   const running = Boolean(cycle?.active && !paused);
   const locked = running || paused;
-  const account = useMemo<QoinPaperAccountConfig>(() => ({
-    ...form,
-    symbol: form.symbol.trim().toUpperCase(),
-    venue: form.venue.trim().toLowerCase(),
-    quote_currency: form.quote_currency.trim().toUpperCase(),
-    initial_cash: Number(form.initial_cash),
-    notional_per_trade: Number(form.notional_per_trade),
-    contract_multiplier: Number(form.contract_multiplier),
-    quantity_step: Number(form.quantity_step),
-    fee_bps: Number(form.fee_bps),
-    slippage_bps: Number(form.slippage_bps),
-    stop_loss_bps: form.stop_loss_bps == null || String(form.stop_loss_bps).trim() === "" ? null : Number(form.stop_loss_bps),
-    take_profit_bps: form.take_profit_bps == null || String(form.take_profit_bps).trim() === "" ? null : Number(form.take_profit_bps),
-    trailing_stop_bps: form.trailing_stop_bps == null || String(form.trailing_stop_bps).trim() === "" ? null : Number(form.trailing_stop_bps),
-    execution_latency_ms: form.execution_latency_ms == null ? undefined : Number(form.execution_latency_ms),
-    max_order_age_ms: form.max_order_age_ms == null ? undefined : Number(form.max_order_age_ms),
-    activity_threshold: form.activity_threshold == null ? null : Number(form.activity_threshold),
-  }), [form]);
+  const normalizedAccounts = useMemo(() => forms.map(normalizeAccount), [forms]);
+  const form = forms[selectedIndex] ?? forms[0] ?? initialAccount();
+  const account = normalizedAccounts[selectedIndex] ?? normalizedAccounts[0] ?? normalizeAccount(initialAccount());
 
   const valid = useMemo(() => {
     const durations = [Number(observation), Number(evaluation), Number(sessionMinutes)];
-    const optionalStops = [account.stop_loss_bps, account.take_profit_bps, account.trailing_stop_bps];
     return durations.every(Number.isInteger)
       && durations[0] >= 1 && durations[0] <= 120
       && durations[1] >= 1 && durations[1] <= 720
       && durations[2] >= 0 && durations[2] <= 1440
-      && account.symbol.length > 0 && account.venue.length > 0 && account.quote_currency.length > 0
-      && [account.initial_cash, account.notional_per_trade, account.contract_multiplier, account.quantity_step, account.fee_bps, account.slippage_bps].every(Number.isFinite)
-      && account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash
-      && account.contract_multiplier > 0 && account.quantity_step > 0
-      && account.fee_bps >= 0 && account.fee_bps <= 100
-      && account.slippage_bps >= 0 && account.slippage_bps <= 100
-      && optionalStops.every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000))
-      && (account.execution_latency_ms == null || (Number.isInteger(account.execution_latency_ms) && account.execution_latency_ms >= 0 && account.execution_latency_ms <= 60_000))
-      && (account.max_order_age_ms == null || (Number.isInteger(account.max_order_age_ms) && account.max_order_age_ms >= 1_000 && account.max_order_age_ms <= 86_400_000))
-      && (account.activity_threshold == null || (Number.isFinite(account.activity_threshold) && account.activity_threshold > 0));
-  }, [observation, evaluation, sessionMinutes, account]);
+      && normalizedAccounts.length > 0
+      && normalizedAccounts.every(validAccount);
+  }, [observation, evaluation, sessionMinutes, normalizedAccounts]);
 
   const change = <K extends keyof QoinPaperAccountConfig,>(key: K, value: QoinPaperAccountConfig[K]) => {
-    setForm(current => ({ ...current, [key]: value }));
+    setForms(current => current.map((item, index) => index === selectedIndex ? { ...item, [key]: value } : item));
+  };
+  const addAccount = () => {
+    const next = {
+      ...initialAccount(),
+      venue: form.venue,
+      quote_currency: form.quote_currency,
+      fee_bps: form.fee_bps,
+      slippage_bps: form.slippage_bps,
+      initial_cash: form.initial_cash,
+      notional_per_trade: form.notional_per_trade,
+    };
+    setForms(current => [...current, next]);
+    setSelectedIndex(forms.length);
+  };
+  const removeAccount = () => {
+    if (forms.length <= 1 || locked) return;
+    const next = forms.filter((_, index) => index !== selectedIndex);
+    setForms(next);
+    setSelectedIndex(Math.min(selectedIndex, next.length - 1));
   };
 
   const act = async (action: "configure" | "start" | "pause" | "resume" | "stop") => {
@@ -218,7 +250,7 @@ export default function PokeScreen({ onAuthRequested }: Props) {
         weight_evaluation_minutes: Number(evaluation),
         session_minutes: Number(sessionMinutes),
         mode: "paper",
-        paper_accounts: [account],
+        paper_accounts: normalizedAccounts,
       };
       if (action === "configure") {
         await saveQoinPokeConfig(config);
@@ -240,12 +272,17 @@ export default function PokeScreen({ onAuthRequested }: Props) {
     }
   };
 
-  const firstAccount = paper?.accounts?.[0];
-  const orderHistory = firstAccount?.order_history ?? (firstAccount?.latest_order ? [firstAccount.latest_order] : []);
+  const selectedAccount = paper?.accounts?.[selectedIndex];
+  const orderHistory = selectedAccount?.order_history ?? (selectedAccount?.latest_order ? [selectedAccount.latest_order] : []);
   const recentOrders = [...orderHistory].slice(-5).reverse();
-  const recentDecisions = (history?.decisions ?? []).slice(0, 5);
-  const recentTrades = (history?.trades ?? []).slice(0, 5);
-  const currency = (firstAccount?.quote_currency ?? account.quote_currency) || "—";
+  const selectedSymbol = account.symbol.toUpperCase();
+  const recentDecisions = (history?.decisions ?? []).filter(item =>
+    !selectedSymbol || recordValue(item, "symbol", "instrument_id").toUpperCase() === selectedSymbol
+  ).slice(0, 5);
+  const recentTrades = (history?.trades ?? []).filter(item =>
+    !selectedSymbol || recordValue(item, "symbol", "instrument_id").toUpperCase() === selectedSymbol
+  ).slice(0, 5);
+  const currency = (selectedAccount?.quote_currency ?? account.quote_currency) || "—";
 
   if (loading && !cycle) {
     return <View style={styles.loading}><ActivityIndicator color={COLORS.yellow} size="large" /><Text style={styles.muted}>Loading Poke session…</Text></View>;
@@ -269,6 +306,20 @@ export default function PokeScreen({ onAuthRequested }: Props) {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Session configuration</Text>
+        <View style={styles.accountTabs}>
+          {forms.map((item, index) => (
+            <Pressable key={index} disabled={busy} onPress={() => setSelectedIndex(index)} style={[styles.accountChip, selectedIndex === index && styles.accountChipActive]}>
+              <Text style={[styles.accountChipText, selectedIndex === index && styles.accountChipTextActive]}>{item.symbol.trim() || `Instrument ${index + 1}`}</Text>
+            </Pressable>
+          ))}
+          <Pressable disabled={busy || locked} onPress={addAccount} style={[styles.accountChip, (busy || locked) && styles.disabled]}>
+            <Text style={styles.accountChipText}>+ ADD</Text>
+          </Pressable>
+          <Pressable disabled={busy || locked || forms.length <= 1} onPress={removeAccount} style={[styles.accountChip, (busy || locked || forms.length <= 1) && styles.disabled]}>
+            <Text style={styles.accountChipText}>REMOVE</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.fieldLabel}>Instrument {selectedIndex + 1} of {forms.length}</Text>
         <View style={styles.fields}>
           <Field label="Observation (minutes)" value={observation} onChangeText={setObservation} keyboardType="numeric" editable={!locked} />
           <Field label="Weight evaluation (minutes)" value={evaluation} onChangeText={setEvaluation} keyboardType="numeric" editable={!locked} />
@@ -315,23 +366,23 @@ export default function PokeScreen({ onAuthRequested }: Props) {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Virtual account</Text>
-        {firstAccount ? (
+        {selectedAccount ? (
           <>
             <View style={styles.metrics}>
-              <Metric label="Equity" value={money(firstAccount.equity, currency)} />
-              <Metric label="Net P&L" value={money(firstAccount.net_pnl, currency)} tone={firstAccount.net_pnl >= 0 ? "positive" : "negative"} />
-              <Metric label="Realized" value={money(firstAccount.realized_pnl, currency)} />
-              <Metric label="Unrealized" value={money(firstAccount.unrealized_pnl, currency)} />
-              <Metric label="Drawdown" value={`${firstAccount.max_drawdown_pct.toFixed(2)}%`} />
-              <Metric label="Fees paid" value={money(firstAccount.fees_paid, currency)} />
-              <Metric label="Events / decisions" value={`${firstAccount.events} / ${firstAccount.decisions}`} />
-              <Metric label="Entries / exits" value={`${firstAccount.entries} / ${firstAccount.exits}`} />
-              <Metric label="Wins / losses" value={`${firstAccount.wins} / ${firstAccount.losses}`} />
-              <Metric label="Win rate" value={`${firstAccount.win_rate_pct.toFixed(1)}%`} />
+              <Metric label="Equity" value={money(selectedAccount.equity, currency)} />
+              <Metric label="Net P&L" value={money(selectedAccount.net_pnl, currency)} tone={selectedAccount.net_pnl >= 0 ? "positive" : "negative"} />
+              <Metric label="Realized" value={money(selectedAccount.realized_pnl, currency)} />
+              <Metric label="Unrealized" value={money(selectedAccount.unrealized_pnl, currency)} />
+              <Metric label="Drawdown" value={`${selectedAccount.max_drawdown_pct.toFixed(2)}%`} />
+              <Metric label="Fees paid" value={money(selectedAccount.fees_paid, currency)} />
+              <Metric label="Events / decisions" value={`${selectedAccount.events} / ${selectedAccount.decisions}`} />
+              <Metric label="Entries / exits" value={`${selectedAccount.entries} / ${selectedAccount.exits}`} />
+              <Metric label="Wins / losses" value={`${selectedAccount.wins} / ${selectedAccount.losses}`} />
+              <Metric label="Win rate" value={`${selectedAccount.win_rate_pct.toFixed(1)}%`} />
             </View>
-            <Text style={styles.accountIdentity}>{firstAccount.venue} · {firstAccount.symbol} · {firstAccount.quote_currency}</Text>
+            <Text style={styles.accountIdentity}>{selectedAccount.venue} · {selectedAccount.symbol} · {selectedAccount.quote_currency}</Text>
           </>
-        ) : <Text style={styles.empty}>Save a paper account configuration to initialize the virtual ledger.</Text>}
+        ) : <Text style={styles.empty}>Save the selected paper instrument to initialize its virtual ledger.</Text>}
       </View>
 
       <View style={styles.section}>
@@ -409,6 +460,11 @@ const styles = StyleSheet.create({
   noticeText: { color: COLORS.muted, fontSize: 11, lineHeight: 17 },
   section: { backgroundColor: COLORS.surface, borderColor: COLORS.border, borderWidth: 1, borderRadius: 14, padding: 13, gap: 12 },
   sectionTitle: { color: COLORS.text, fontSize: 14, fontWeight: "700" },
+  accountTabs: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  accountChip: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.raised, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 7 },
+  accountChipActive: { borderColor: COLORS.yellow, backgroundColor: "#2B2412" },
+  accountChipText: { color: COLORS.muted, fontSize: 9, fontWeight: "700" },
+  accountChipTextActive: { color: COLORS.yellow },
   fields: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   field: { width: "48%", minWidth: 132, gap: 5 },
   fieldLabel: { color: COLORS.muted, fontSize: 10, fontWeight: "600" },
