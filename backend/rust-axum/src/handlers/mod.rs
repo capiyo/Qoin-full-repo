@@ -215,9 +215,69 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
     let mut document = mongodb::bson::to_document(session).map_err(|error| error.to_string())?;
     document.insert("owner_uid", owner_uid);
     document.insert("session_key", "active");
-    let options = UpdateOptions::builder().upsert(true).build();
-    s.paper_sessions.update_one(doc! {"owner_uid":owner_uid,"session_key":"active"}, doc! {"$set":document}, Some(options))
-        .await.map_err(|error| error.to_string())?;
+    let cycle_id = document.get("cycle_id").cloned().unwrap_or(mongodb::bson::Bson::Null);
+    let existing = s.paper_sessions.find_one(
+        doc! {"owner_uid": owner_uid, "session_key": "active"},
+        Some(FindOneOptions::builder().projection(doc! {"cycle_id": 1}).build()),
+    ).await.map_err(|error| format!("Poke session generation lookup failed: {error}"))?;
+    let same_cycle = existing.as_ref().is_some_and(|stored|
+        stored.get("cycle_id") == Some(&cycle_id)
+    );
+    if same_cycle {
+        // Lifecycle metadata changes must not overwrite account checkpoints
+        // concurrently advanced by the replica owning another instrument.
+        let mut metadata = doc! {
+            "owner_uid": owner_uid, "session_key": "active",
+            "active": session.snapshot().active, "paused": session.snapshot().paused,
+        };
+        metadata.insert("cycle_id", cycle_id);
+        s.paper_sessions.update_one(
+            doc! {"owner_uid": owner_uid, "session_key": "active"},
+            doc! {"$set": metadata},
+            None,
+        ).await.map_err(|error| format!("Poke session lifecycle persistence failed: {error}"))?;
+    } else {
+        // A new cycle replaces the prior account set exactly once. Subsequent
+        // event checkpoints update only one accounts.<venue::symbol> subdocument.
+        let options = UpdateOptions::builder().upsert(true).build();
+        s.paper_sessions.update_one(
+            doc! {"owner_uid": owner_uid, "session_key": "active"},
+            doc! {"$set": document},
+            Some(options),
+        ).await.map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn persist_paper_account_checkpoint(
+    s: &AppState,
+    owner_uid: &str,
+    session: &PaperSession,
+    event: &MarketEvent,
+) -> Result<(), String> {
+    let cycle_id = session.cycle_id_owned()
+        .ok_or_else(|| "active Poke account checkpoint has no cycle identity".to_owned())?;
+    let account_key = venue_state_key(&event.venue, &event.symbol);
+    if account_key.contains('.') || account_key.contains('$') {
+        return Err("Poke account key is not safe for an atomic MongoDB field path".to_owned());
+    }
+    let serialized = mongodb::bson::to_document(session)
+        .map_err(|error| format!("Poke account checkpoint serialization failed: {error}"))?;
+    let account = serialized.get_document("accounts")
+        .and_then(|accounts| accounts.get_document(&account_key))
+        .map_err(|error| format!("Poke account checkpoint is missing its exact instrument: {error}"))?
+        .clone();
+    let mut fields = Document::new();
+    fields.insert(format!("accounts.{account_key}"), account);
+    let result = s.paper_sessions.update_one(
+        doc! {"owner_uid": owner_uid, "session_key": "active",
+            "cycle_id": &cycle_id, "active": true},
+        doc! {"$set": fields},
+        None,
+    ).await.map_err(|error| format!("Poke instrument checkpoint persistence failed: {error}"))?;
+    if result.matched_count != 1 {
+        return Err("Poke session is stopped, replaced or no longer authoritative on this replica".to_owned());
+    }
     Ok(())
 }
 pub(crate) async fn archive_paper_session(
@@ -6775,7 +6835,7 @@ pub(crate) async fn ingest(
                     })));
                 }
             }
-            if let Err(error) = persist_paper_session(&s, &owner_uid, &paper).await {
+            if let Err(error) = persist_paper_account_checkpoint(&s, &owner_uid, &paper, &event).await {
                 tracing::error!(error=%error,owner_uid=%owner_uid,
                     "Poke simulated account state upsert failed");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
