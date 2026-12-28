@@ -1806,7 +1806,74 @@ pub fn evaluate_adaptive_snapshot(
     })
 }
 
+/// A point-in-time feature vector. Unlike a completed window, this observation
+/// is never eligible to update relationship statistics or mature outcome labels.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveTickSnapshot {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub event_time_ms: i64,
+    pub variables: Vec<AdaptiveVariableObservation>,
+    pub spread_bps: Option<f64>,
+    pub spread_age_ms: Option<i64>,
+}
+
 /// Read-only evaluation of a live tick against an instrument's learned relationships.
+/// The evaluator creates a private decision view; callers cannot accidentally feed
+/// the tick into observe_window() because the public input has no window boundary.
+pub fn evaluate_adaptive_tick_snapshot(
+    schema: &AdaptiveVariableSchema,
+    relationships: &AdaptiveRelationshipState,
+    tick: &AdaptiveTickSnapshot,
+    config: &AdaptiveMechanicsConfig,
+) -> Result<AdaptiveMechanicsDecision, AdaptiveMechanicsError> {
+    if tick.event_time_ms <= ADAPTIVE_WINDOW_DURATION_MS
+        || tick.instrument_id != schema.instrument_id
+        || tick.venue_id != schema.venue_id
+        || tick.variables.iter().any(|item| {
+            item.event_time_ms <= 0
+                || item.event_time_ms > tick.event_time_ms
+                || item.available_at_ms > tick.event_time_ms
+        })
+    {
+        return Err(AdaptiveMechanicsError::InvalidSnapshot);
+    }
+    let decision_view = AdaptiveWindowSnapshot {
+        instrument_id: tick.instrument_id.clone(),
+        venue_id: tick.venue_id.clone(),
+        // This is a synthetic decision-only boundary, not a learning window.
+        window_start_ms: tick.event_time_ms - ADAPTIVE_WINDOW_DURATION_MS,
+        event_time_cutoff_ms: tick.event_time_ms,
+        variables: tick.variables.clone(),
+        spread_bps: tick.spread_bps,
+        spread_age_ms: tick.spread_age_ms,
+    };
+    evaluate_adaptive_snapshot(schema, relationships, &decision_view, config)
+}
+
+/// Compatibility wrapper for callers that already hold a market snapshot.
+/// New ingestion code should construct AdaptiveTickSnapshot explicitly.
+pub fn evaluate_adaptive_tick(
+    schema: &AdaptiveVariableSchema,
+    relationships: &AdaptiveRelationshipState,
+    tick: &AdaptiveWindowSnapshot,
+    config: &AdaptiveMechanicsConfig,
+) -> Result<AdaptiveMechanicsDecision, AdaptiveMechanicsError> {
+    evaluate_adaptive_tick_snapshot(
+        schema,
+        relationships,
+        &AdaptiveTickSnapshot {
+            instrument_id: tick.instrument_id.clone(),
+            venue_id: tick.venue_id.clone(),
+            event_time_ms: tick.event_time_cutoff_ms,
+            variables: tick.variables.clone(),
+            spread_bps: tick.spread_bps,
+            spread_age_ms: tick.spread_age_ms,
+        },
+        config,
+    )
+}
+
 /// This does not mutate relationship statistics or count ticks as independent samples.
 pub fn evaluate_adaptive_tick(
     schema: &AdaptiveVariableSchema,
@@ -1916,6 +1983,53 @@ mod tests {
             &AdaptiveMechanicsConfig::default()).unwrap();
         assert_eq!(decision, repeated);
         assert_eq!(learner.observations, before.observations);
+    }
+
+    #[test]
+    fn point_in_time_tick_snapshot_has_no_learning_window_contract() {
+        let (schema, mut window) = fixture();
+        let learner = readiness_learner(&schema, 12);
+        let before = learner.clone();
+        let tick = AdaptiveTickSnapshot {
+            instrument_id: schema.instrument_id.clone(),
+            venue_id: schema.venue_id.clone(),
+            event_time_ms: window.event_time_cutoff_ms,
+            variables: window.variables.clone(),
+            spread_bps: window.spread_bps,
+            spread_age_ms: window.spread_age_ms,
+        };
+        window.window_start_ms = 1;
+        let first = evaluate_adaptive_tick_snapshot(
+            &schema, &learner, &tick, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        let second = evaluate_adaptive_tick_snapshot(
+            &schema, &learner, &tick, &AdaptiveMechanicsConfig::default(),
+        ).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(learner, before);
+    }
+
+    #[test]
+    fn point_in_time_tick_rejects_future_or_mismatched_observations() {
+        let (schema, window) = fixture();
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let mut tick = AdaptiveTickSnapshot {
+            instrument_id: schema.instrument_id.clone(),
+            venue_id: schema.venue_id.clone(),
+            event_time_ms: window.event_time_cutoff_ms,
+            variables: window.variables.clone(),
+            spread_bps: window.spread_bps,
+            spread_age_ms: window.spread_age_ms,
+        };
+        tick.variables[0].available_at_ms = tick.event_time_ms + 1;
+        assert!(evaluate_adaptive_tick_snapshot(
+            &schema, &learner, &tick, &AdaptiveMechanicsConfig::default(),
+        ).is_err());
+        tick.variables[0].available_at_ms = tick.event_time_ms;
+        tick.instrument_id = "another-instrument".into();
+        assert!(evaluate_adaptive_tick_snapshot(
+            &schema, &learner, &tick, &AdaptiveMechanicsConfig::default(),
+        ).is_err());
     }
 
     #[test]
