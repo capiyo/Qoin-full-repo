@@ -2123,9 +2123,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mechanics_draft_is_attached_to_its_exact_bar_and_scored_on_a_later_provider_trade() {
+    async fn poke_owned_mechanics_draft_is_attached_to_its_exact_bar_and_never_promotes_unverified_costs() {
         let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
-        let worker = key("EURUSD");
+        let mut worker = key("EURUSD");
+        worker.account = "poke:cycle-a".into();
         let initial_state = InstrumentWorkerState {
             adaptive_timing: Some(AdaptiveTimingState::new(
                 InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
@@ -2166,7 +2167,7 @@ mod tests {
             baseline_direction: 0,
             expected_move_bps: 12.0,
             transaction_cost_bps: 1.0,
-            transaction_cost_verified: true,
+            transaction_cost_verified: false,
         };
         assert!(supervisor.record_mechanics_timing_draft(&worker, draft).await.unwrap());
 
@@ -2186,6 +2187,11 @@ mod tests {
         assert_eq!(timing.outcomes[0].outcome_bar, 3);
         assert!((timing.outcomes[0].realized_move_bps - 10.0).abs() < 1e-9);
         assert!((timing.outcomes[0].net_edge_bps - 9.0).abs() < 1e-9);
+        assert!(!timing.outcomes[0].transaction_cost_verified);
+        assert!(!timing.entry_eligible_for_pattern(
+            "relationship-fingerprint-1", "qoin-adaptive-temporal-v1", "edge-1",
+            1, 2_000, 60_000, true, &AdaptiveTimingConfig::default(),
+        ), "unverified spread-only cost evidence must never promote a timing entry");
         assert!(timing.pending_predictions.is_empty());
         supervisor.stop_worker(&worker).await.unwrap();
     }
