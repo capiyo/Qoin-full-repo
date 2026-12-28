@@ -175,6 +175,111 @@ impl PaperAccount {
         }).unwrap_or(0.0);
         self.cash + marked
     }
+    fn observe_adaptive_tick(
+        &mut self,
+        event: &MarketEvent,
+        schema: &crate::adaptive_mechanics::AdaptiveVariableSchema,
+        tick: &crate::adaptive_mechanics::AdaptiveTickSnapshot,
+        config: &crate::adaptive_mechanics::AdaptiveMechanicsConfig,
+    ) -> Result<Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>, String> {
+        if event.symbol != self.config.symbol || event.venue != self.config.venue
+            || tick.instrument_id != schema.instrument_id || tick.venue_id != schema.venue_id
+        {
+            return Ok(None);
+        }
+        if self.last_adaptive_tick_event_time_ms.is_some_and(|last| tick.event_time_ms <= last) {
+            return Ok(None);
+        }
+        let schema_changed = self.adaptive_schema.as_ref()
+            .is_some_and(|previous| previous.schema_fingerprint != schema.schema_fingerprint);
+        if self.adaptive_learner.is_none() || schema_changed {
+            let learner = match (self.adaptive_schema.as_ref(), self.adaptive_learner.as_ref()) {
+                (Some(previous_schema), Some(previous_learner)) if schema_changed => {
+                    previous_learner.migrate_to_schema(previous_schema, schema)
+                        .map_err(|error| format!("Poke learner schema migration failed: {error}"))?
+                }
+                _ => crate::adaptive_mechanics::AdaptiveRelationshipState::new(schema)
+                    .map_err(|error| format!("Poke learner initialization failed: {error}"))?,
+            };
+            self.adaptive_schema = Some(schema.clone());
+            self.adaptive_learner = Some(learner);
+        }
+        let price = event.price.or_else(|| match (event.bid, event.ask) {
+            (Some(bid), Some(ask)) if bid.is_finite() && ask.is_finite() && bid > 0.0 && ask >= bid =>
+                Some((bid + ask) / 2.0),
+            _ => None,
+        }).filter(|value| value.is_finite() && *value > 0.0);
+        let learner = self.adaptive_learner.as_mut()
+            .ok_or_else(|| "Poke learner state is unavailable".to_owned())?;
+        if let Some((previous_at, previous_price)) = self.last_adaptive_price {
+            if let Some((label_price, label_available_at_ms)) =
+                crate::adaptive_mechanics::causal_forward_price_observation(
+                    event.price, event.ts_ms, Some(previous_price), Some(previous_at), 30_000,
+                )
+            {
+                learner.mature_directional_outcomes(schema, label_available_at_ms, label_price)
+                    .map_err(|error| format!("Poke forward outcome maturation failed: {error}"))?;
+            }
+        }
+        let mut decision = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
+            schema, learner, tick, config,
+        ).map_err(|error| format!("Poke adaptive tick evaluation failed: {error}"))?;
+        let window_view = crate::adaptive_mechanics::AdaptiveWindowSnapshot {
+            instrument_id: tick.instrument_id.clone(),
+            venue_id: tick.venue_id.clone(),
+            window_start_ms: tick.event_time_ms.saturating_sub(crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS),
+            event_time_cutoff_ms: tick.event_time_ms,
+            variables: tick.variables.clone(),
+            spread_bps: tick.spread_bps,
+            spread_age_ms: tick.spread_age_ms,
+        };
+        let previous_edge = self.adaptive_edge.clone();
+        let edge = crate::edge_lifecycle::advance_edge_with_calibration(
+            previous_edge.clone(), &window_view, &decision, config.minimum_coverage,
+            &learner.temporal_calibration,
+        ).map_err(|error| format!("Poke edge lifecycle update failed: {error}"))?;
+        let eligible = decision.evidence_readiness.ready
+            && decision.temporal.decision_eligible
+            && decision.action != "neutral"
+            && edge.lifecycle_status == "VALIDATED"
+            && edge.decision_eligible_at_ms.is_some_and(|at| at <= tick.event_time_ms);
+        if !eligible {
+            decision.action = "neutral".to_owned();
+            decision.reason = format!(
+                "Poke edge is not independently eligible: evidence_ready={}, temporal_eligible={}, edge_status={}",
+                decision.evidence_readiness.ready, decision.temporal.decision_eligible, edge.lifecycle_status,
+            );
+        } else if let Some(reference_price) = price {
+            let horizon_ms = crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+                .saturating_mul(decision.temporal.decision_horizon_windows.clamp(1, 288) as i64);
+            learner.record_directional_decision(
+                schema, &window_view, &decision, &edge.edge_id, reference_price, horizon_ms,
+            ).map_err(|error| format!("Poke forward decision queue rejected: {error}"))?;
+        }
+        if edge.lifecycle_status == "EXPIRED" || edge.lifecycle_status == "INVALIDATED" {
+            let was_terminal = previous_edge.as_ref().is_some_and(|previous|
+                previous.lifecycle_status == "EXPIRED" || previous.lifecycle_status == "INVALIDATED"
+            );
+            if !was_terminal {
+                learner.record_completed_edge(
+                    edge.first_detectable_at_ms, edge.first_mature_at_ms, edge.peak_strength_at_ms,
+                    tick.event_time_ms, edge.maximum_strength, edge.decay_progression,
+                    edge.decision_eligible_at_ms, edge.first_deterioration_at_ms, &[],
+                ).map_err(|error| format!("Poke timing calibration update failed: {error}"))?;
+            }
+        }
+        learner.observe_tick(schema, tick)
+            .map_err(|error| format!("Poke relationship observation rejected: {error}"))?;
+        self.adaptive_edge = Some(edge.clone());
+        self.adaptive_edge_history.push(edge);
+        if self.adaptive_edge_history.len() > 128 { self.adaptive_edge_history.remove(0); }
+        self.latest_adaptive_decision = Some(decision.clone());
+        self.latest_adaptive_decision_ts_ms = Some(tick.event_time_ms);
+        self.last_adaptive_tick_event_time_ms = Some(tick.event_time_ms);
+        if let Some(price) = price { self.last_adaptive_price = Some((event.ts_ms, price)); }
+        Ok(Some(decision))
+    }
+
     fn process(&mut self, event: &MarketEvent, decision: &Signal, cycle_id: &str, strategy_version: &str) -> (PaperMirrorRecord, Option<PaperTradeRecord>) {
         self.events = self.events.saturating_add(1);
         self.decisions = self.decisions.saturating_add(1);
