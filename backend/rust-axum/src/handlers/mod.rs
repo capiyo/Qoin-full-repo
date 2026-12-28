@@ -2590,7 +2590,7 @@ fn broker_execution_fingerprint(
     requested_quantity: rust_decimal::Decimal,
 ) -> String {
     format!(
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         client_order_id,
         report.broker_order_id,
         report.cumulative_quantity.normalize(),
