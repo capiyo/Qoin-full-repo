@@ -4823,9 +4823,6 @@ async fn evaluate_open_position_model_exit(
     daily_realized_loss_bps: Option<f64>,
     learned_signal: &Signal,
 ) -> Result<Option<(crate::state_paced::PositionRecord<7>, crate::state_paced::DecisionRecord<7>)>, String> {
-    let Some(daily_loss_bps) = daily_realized_loss_bps else {
-        return Ok(None);
-    };
     let Some(risk) = state.state_paced_config.position_risk.as_ref() else {
         return Ok(None);
     };
@@ -4845,7 +4842,7 @@ async fn evaluate_open_position_model_exit(
         &position,
         mark_price,
         event.ts_ms,
-        Some(daily_loss_bps),
+        daily_realized_loss_bps,
         learned_signal,
         &learned_state,
         risk,
@@ -4965,8 +4962,8 @@ pub(crate) async fn ingest(
 
     let config = &s.state_paced_config;
     // B-002 remains open: no authoritative daily realized-loss provider or
-    // denominator has been approved, so this remains None and blocks entries
-    // and model-derived exits while independent stop/time exits still run.
+    // account-currency denominator has been approved, so this remains None and
+    // blocks new entries. Protective stop/time exits and model exits remain enabled.
     let daily_realized_loss_bps: Option<f64> = None;
     let session_id = format!("live:{}:{}", event.venue, event.symbol);
     let existing_session = match s.state_paced_sessions.read() {
