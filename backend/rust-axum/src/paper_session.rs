@@ -333,6 +333,7 @@ impl PaperAccount {
         let mut order_remaining_quantity: Option<f64> = None;
         let mut order_fill_price: Option<f64> = None;
         let mut order_fees = 0.0_f64;
+        let risk_rejection = decision.reject_reason.as_ref().map(|reason| format!("{reason:?}"));
         if let Some((bid, _)) = quote {
             if let Some(position) = self.position.as_mut() {
                 let highest_bid = position.highest_bid.unwrap_or(position.entry_price).max(bid);
@@ -356,7 +357,26 @@ impl PaperAccount {
                 }
             }
         }
-        if action_to_execute.is_none() {
+        if action_to_execute.is_none() && risk_rejection.is_some() {
+            if let Some(pending) = self.pending.take() {
+                let cancelled = PaperOrderLifecycle {
+                    order_id: format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending.signal_ts_ms),
+                    side: pending.action.clone(), status: "cancelled".into(),
+                    created_at_ms: pending.signal_ts_ms, updated_at_ms: event.ts_ms,
+                    requested_quantity: pending.remaining_quantity, filled_quantity: None,
+                    remaining_quantity: pending.remaining_quantity, average_fill_price: None,
+                    fees_paid: 0.0, reject_reason: Some("cancelled_by_risk_gate".into()),
+                };
+                self.latest_order = Some(cancelled.clone());
+                self.order_history.push(cancelled);
+                if self.order_history.len() > 100 { self.order_history.remove(0); }
+            }
+            if matches!(decision.action.as_str(), "buy" | "sell") {
+                order_context = Some((decision.action.clone(), event.ts_ms, "rejected".into()));
+                execution = "rejected_risk_gate".into();
+            }
+        }
+        if action_to_execute.is_none() && risk_rejection.is_none() {
             if let Some(pending) = self.pending.take() {
             let opposite = (pending.action == "buy" && decision.action == "sell")
                 || (pending.action == "sell" && decision.action == "buy");
@@ -378,7 +398,7 @@ impl PaperAccount {
             }
             }
         }
-        if action_to_execute.is_none() && self.pending.is_none() {
+        if action_to_execute.is_none() && self.pending.is_none() && risk_rejection.is_none() {
             let eligible = (decision.action == "buy" && self.position.is_none())
                 || (decision.action == "sell" && self.position.is_some());
             if eligible {
@@ -504,7 +524,7 @@ impl PaperAccount {
                 requested_quantity: order_requested_quantity, filled_quantity: order_fill_quantity,
                 remaining_quantity: order_remaining_quantity, average_fill_price: order_fill_price,
                 fees_paid: order_fees,
-                reject_reason: (status == "rejected").then(|| "insufficient_cash_or_quantity".to_owned()),
+                reject_reason: (status == "rejected").then(|| risk_rejection.clone().unwrap_or_else(|| "insufficient_cash_or_quantity".to_owned())),
             };
             self.latest_order = Some(order.clone()); self.order_history.push(order);
             if self.order_history.len() > 100 { self.order_history.remove(0); }
@@ -875,6 +895,19 @@ mod tests {
         let restored: PaperSession = serde_json::from_slice(&serde_json::to_vec(&owner_a).unwrap()).unwrap();
         assert_eq!(restored.accounts.get("venue-a::BTCUSDT").unwrap().last_adaptive_price, Some((10, 100.0)));
     }
+    #[test]
+    fn simulated_orders_fail_closed_on_engine_risk_rejection() {
+        let mut session = PaperSession::start("cycle-risk-reject".into(), &[config()]).unwrap();
+        let mut rejected = decision("buy");
+        rejected.reject_reason = Some(RejectReason::SpreadStale);
+        let (record, trade) = session.process_event(&event(1_000, Some(99.9), Some(100.1)), &rejected, "v1").unwrap();
+        assert_eq!(record.execution, "rejected_risk_gate");
+        assert_eq!(record.order.as_ref().unwrap().status, "rejected");
+        assert_eq!(record.order.as_ref().unwrap().reject_reason.as_deref(), Some("SpreadStale"));
+        assert!(trade.is_none());
+        assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
     #[test]
     fn simulated_order_records_insufficient_cash_rejection() {
         let mut session = PaperSession::start("cycle-rejected-order".into(), &[config()]).unwrap();
