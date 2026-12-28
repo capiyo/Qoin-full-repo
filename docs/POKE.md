@@ -73,8 +73,8 @@ are owner/session/instrument scoped and protected by fencing generations.
 ## Simulated order lifecycle
 
 Poke records owner/session/instrument-scoped simulated order transitions alongside each
-decision. Orders move through pending-market-data, partially-filled, filled, cancelled,
-or rejected states. Observed ask-size caps buy fills and observed bid-size caps sell fills;
+decision. Orders move through pending-market-data, pending-latency, pending-liquidity,
+partially-filled, filled, cancelled, expired, or rejected states. Observed ask-size caps buy fills and observed bid-size caps sell fills;
 remaining quantities stay pending and can fill on later provider events. Entry fills are
 aggregated into the open position at a quantity-weighted price with allocated entry fees.
 Partial exits reduce the position and allocate entry fees proportionally; the residual order
