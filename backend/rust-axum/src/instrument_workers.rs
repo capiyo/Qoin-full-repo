@@ -1586,8 +1586,10 @@ mod tests {
     #[test]
     fn legacy_worker_checkpoint_schemas_migrate_with_empty_activity_accumulator() {
         for legacy_version in [1, 2, 3, 4] {
-            let mut legacy = InstrumentWorkerState::default();
-            legacy.schema_version = legacy_version;
+            let mut legacy = InstrumentWorkerState {
+                schema_version: legacy_version,
+                ..InstrumentWorkerState::default()
+            };
             let worker = key("EURUSD");
             let mut timing = AdaptiveTimingState::new(InstrumentEngineScope {
                 broker_id: worker.broker.clone(),
@@ -1854,14 +1856,16 @@ mod tests {
     #[test]
     fn provider_forex_trade_ticks_ignore_quotes_duplicates_and_out_of_order_events() {
         let worker = key("EURUSD");
-        let mut state = InstrumentWorkerState::default();
-        state.adaptive_timing = Some(AdaptiveTimingState::new(
-            InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
-                instrument_id: worker.instrument.clone() }, ActivityUnit::Ticks,
-        ).unwrap());
-        state.provider_activity_threshold = Some(1.0);
-        state.provider_venue_id = Some(worker.broker.clone());
-        state.provider_native_symbol = Some(worker.instrument.clone());
+        let mut state = InstrumentWorkerState {
+            adaptive_timing: Some(AdaptiveTimingState::new(
+                InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
+                    instrument_id: worker.instrument.clone() }, ActivityUnit::Ticks,
+            ).unwrap()),
+            provider_activity_threshold: Some(1.0),
+            provider_venue_id: Some(worker.broker.clone()),
+            provider_native_symbol: Some(worker.instrument.clone()),
+            ..InstrumentWorkerState::default()
+        };
         let quote = provider_event("broker", "EURUSD", "quote-1", 999, "book", 1.08, None);
         assert!(!apply_provider_activity_event(&worker, &mut state, &quote).unwrap());
         let mark = provider_event("broker", "EURUSD", "mark-1", 999, "mark_price", 1.08, None);
@@ -1886,14 +1890,16 @@ mod tests {
     async fn mechanics_draft_is_attached_to_its_exact_bar_and_scored_on_a_later_provider_trade() {
         let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
         let worker = key("EURUSD");
-        let mut initial_state = InstrumentWorkerState::default();
-        initial_state.adaptive_timing = Some(AdaptiveTimingState::new(
-            InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
-                instrument_id: worker.instrument.clone() }, ActivityUnit::Ticks,
-        ).unwrap());
-        initial_state.provider_activity_threshold = Some(1.0);
-        initial_state.provider_venue_id = Some(worker.broker.clone());
-        initial_state.provider_native_symbol = Some(worker.instrument.clone());
+        let initial_state = InstrumentWorkerState {
+            adaptive_timing: Some(AdaptiveTimingState::new(
+                InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
+                    instrument_id: worker.instrument.clone() }, ActivityUnit::Ticks,
+            ).unwrap()),
+            provider_activity_threshold: Some(1.0),
+            provider_venue_id: Some(worker.broker.clone()),
+            provider_native_symbol: Some(worker.instrument.clone()),
+            ..InstrumentWorkerState::default()
+        };
         supervisor.start_worker(worker.clone(), Some(WorkerSnapshot {
             key: worker.clone(), state: initial_state,
         })).await.unwrap();
@@ -1951,12 +1957,14 @@ mod tests {
     #[test]
     fn provider_volume_bars_aggregate_actual_trade_size_and_preserve_mechanics_version() {
         let worker = key("BTCUSDT");
-        let mut state = InstrumentWorkerState::default();
-        state.provider_activity_threshold = Some(0.5);
-        state.adaptive_timing = Some(AdaptiveTimingState::new(
-            InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
-                instrument_id: worker.instrument.clone() }, ActivityUnit::Volume,
-        ).unwrap());
+        let mut state = InstrumentWorkerState {
+            provider_activity_threshold: Some(0.5),
+            adaptive_timing: Some(AdaptiveTimingState::new(
+                InstrumentEngineScope { broker_id: worker.broker.clone(), account_id: worker.account.clone(),
+                    instrument_id: worker.instrument.clone() }, ActivityUnit::Volume,
+            ).unwrap()),
+            ..InstrumentWorkerState::default()
+        };
 
         // Partial traded volume is checkpointable but is not a completed bar.
         let first = provider_event("broker", "BTCUSDT", "trade-1", 2_000, "trade", 50_000.0, Some(0.25));
