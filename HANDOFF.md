@@ -397,3 +397,36 @@ Pause preserves the current account ledger and blocks new simulated event proces
 
 - `7b4a39869a706dcc5d9469bac46699ff239942c1` — added a Poke status/control panel to the React Native dashboard. It polls the authenticated Poke session and exposes start, pause, resume and stop actions through the shared `@qoin/core` client.
 - Tauri desktop uses the shared web application bundle, so the web Poke header and panel are also its current desktop surface; no separate native desktop trading engine was added.
+
+### Poke history durability and continuous sessions
+
+- `f05f701b57d0bd69641f3a585fd82b50aedd97a9` — default Poke session cap is now zero (continuous until explicitly stopped); a positive cap remains optional and is not an edge lifetime. Added a test for a session remaining active after 24 hours.
+- `9af8cf00493b1c4c804029e1272bc37d786f19e1` — enabled authenticated, owner-scoped Poke decision/trade history reads.
+- `7377a0e813e9bd0de78d5eca84466059456cc137` — persist simulated decision and completed-trade records with insert-once Mongo upserts before advancing the Poke session checkpoint.
+- `cc750c85f26e5ec12f51615717e5856a4c01e97b` — added unique owner/cycle/event indexes for decision and trade history.
+- `e0ebd599da955384b3dbdde92c457c74aab688f4` — archive final simulated session snapshots to Mongo on session end.
+- `da0051e4b6b48895a988a03c1574cd79aa4e97de` — enforce unique owner/cycle session archive records.
+- `bbd1c715d61a47b4d078b66baf78ecf944bf09e8` — web Poke control center now displays persisted decisions and completed simulated trades.
+- `5688c2fd1482ccf3db94e65b74c693923613f51d`, `c7579222322acfe64bbaf1e7fd501a61c20b54b5`, `706e3c8751cc488c4db9393c294ffa40ddbcc1b5`, `e868b316a64da1ab5651a34009846873e14484b5`, `d0914b017e949ff414a706647247ee41d5c47a55`, `46f092514ce163d47a48f30ed50e3f8f4e10b231`, `5c19212679f40be148b0bdb925dd88a95b66c00c`, `8a847eec5062e27759016e8d67d717736189fb6e`, `c335d583b9cab7dbd2e5a6cdfdb94e25a32c905a`, `cd6745ff5737e9096fe20354ac4e406be950580c` — removed the historical Backtest card action/modal, BacktestPanel web component, Backtest instrument route/mode, autonomous Backtest navigation/status polling, and saved Backtest research archive from the web product. Deterministic replay and the hidden internal Mechanics replay/history code were not deleted.
+- `f511ef9148a4e736ee3a676bdceb28f960d7d5b4` and `50425917f510350c4d617ada2136ad491a155fc3` — mounted the Poke control center in the mobile Archive and desktop/Tauri Archive layouts.
+- `088c6c23615116f72e2bc104bdcc2f4f5abbc584` — mobile Poke account configuration.
+- `b4f180a504cce23073568746c9631cd88f808b81` — mobile Poke account equity/P&L and persisted trade-history summary.
+
+### CI evidence as of this handoff update
+
+- The initial web build exposed an unused Backtest helper import and stale operating-cycle client calls; those were corrected before the later UI refactor.
+- Latest React web run observed: `52347508831` (head `bbd1c715`) was queued; no passing result is claimed.
+- Latest React Native run observed: `52347653148` (head `b4f180a5`) was queued; no passing result is claimed.
+- Latest Rust engine run observed: `52347653133` (head `b4f180a5`) was queued; no passing result is claimed.
+- Netlify production deploy workflow is now gated to explicit `workflow_dispatch`; master-push deploy jobs observed on the newer workflow revision were skipped. No deployment was initiated.
+
+### Remaining acceptance blockers
+
+1. Poke still needs its own per-owner/per-instrument adaptive learner and edge lifecycle state, isolated from Live. Current read-only tick evaluation reads the existing adaptive runtime learner; it is not yet a Poke-owned learner.
+2. Poke still needs to consume the actual instrument-worker output and the shared provider discovery/coverage lifecycle, rather than only mirroring the existing ingest signal into the simulated ledger.
+3. The simulated broker must be expanded and verified for pending orders, partial fills, explicit rejects, latency, stop-loss/take-profit/trailing-stop behavior, and full reconciliation.
+4. Poke-specific timing calibration, matured outcome scoring, and versioned Poke-to-Live promotion eligibility remain incomplete.
+5. Complete multi-user ownership/fencing/recovery tests, Poke-vs-Live parity tests, frontend-to-Axum/Drogon tests, and explicit no-real-order CI proof remain outstanding.
+6. Full repository-wide Android/Tauri/API/docs/config naming cleanup is not complete; the web Backtest product surface is removed, but legacy internal modules and some compatibility identifiers remain intentionally retained.
+
+Do not mark Poke complete until the acceptance blockers above are implemented and the relevant GitHub Actions runs finish successfully.
