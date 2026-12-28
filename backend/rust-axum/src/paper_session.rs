@@ -376,7 +376,21 @@ impl PaperAccount {
                     else if position.trailing_stop_price.is_some_and(|price| bid <= price) { Some("trailing_stop") }
                     else { None };
                 if let Some(reason) = exit_reason {
-                    let pending_sell = self.pending.take().filter(|pending| pending.action == "sell");
+                    let pending_action = self.pending.take();
+                    if let Some(pending_buy) = pending_action.as_ref().filter(|pending| pending.action == "buy") {
+                        let cancelled = PaperOrderLifecycle {
+                            order_id: if pending_buy.order_id.is_empty() {
+                                format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending_buy.signal_ts_ms)
+                            } else { pending_buy.order_id.clone() },
+                            side: "buy".into(), status: "cancelled".into(),
+                            created_at_ms: pending_buy.signal_ts_ms, updated_at_ms: event.ts_ms,
+                            requested_quantity: pending_buy.remaining_quantity, filled_quantity: None,
+                            remaining_quantity: pending_buy.remaining_quantity, average_fill_price: None,
+                            fees_paid: 0.0, reject_reason: Some("cancelled_by_protective_exit".into()),
+                        };
+                        self.record_order(cancelled);
+                    }
+                    let pending_sell = pending_action.filter(|pending| pending.action == "sell");
                     let remaining = pending_sell.as_ref().and_then(|pending| pending.remaining_quantity);
                     let order_signal_ts_ms = pending_sell.as_ref().map(|pending| pending.signal_ts_ms).unwrap_or(event.ts_ms);
                     let order_id = pending_sell.as_ref().map(|pending| pending.order_id.clone())
