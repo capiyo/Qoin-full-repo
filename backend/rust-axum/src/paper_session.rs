@@ -434,7 +434,8 @@ mod tests {
     use qoin_vector_engine::{Decision, DecisionDiagnostics};
     fn config() -> PaperAccountConfig {
         PaperAccountConfig { symbol: "BTCUSDT".into(), venue: "venue-a".into(), quote_currency: "USDT".into(),
-            initial_cash: 20_000.0, notional_per_trade: 2_000.0, contract_multiplier: 1.0, quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10.0, slippage_bps: 5.0 }
+            initial_cash: 20_000.0, notional_per_trade: 2_000.0, contract_multiplier: 1.0, quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10.0, slippage_bps: 5.0,
+            stop_loss_bps: None, take_profit_bps: None, trailing_stop_bps: None }
     }
     fn event(ts_ms: i64, bid: Option<f64>, ask: Option<f64>) -> MarketEvent {
         MarketEvent { event_id: format!("e{ts_ms}"), venue: "venue-a".into(), symbol: "BTCUSDT".into(),
@@ -485,6 +486,40 @@ mod tests {
             },
         }
     }
+    #[test]
+    fn stop_loss_closes_only_on_a_later_observed_bid() {
+        let mut cfg = config();
+        cfg.stop_loss_bps = Some(100.0);
+        let mut session = PaperSession::start("cycle-stop-loss".into(), &[cfg]).unwrap();
+        session.process_event(&event(1, Some(100.0), Some(100.1)), &decision("buy"), "v1").unwrap();
+        let (_, trade) = session.process_event(&event(2, Some(98.9), Some(99.0)), &decision("wait"), "v1").unwrap();
+        assert_eq!(trade.unwrap().exit_reason, "stop_loss");
+        assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
+    #[test]
+    fn take_profit_closes_only_on_an_observed_market_quote() {
+        let mut cfg = config();
+        cfg.take_profit_bps = Some(100.0);
+        let mut session = PaperSession::start("cycle-take-profit".into(), &[cfg]).unwrap();
+        session.process_event(&event(1, Some(100.0), Some(100.1)), &decision("buy"), "v1").unwrap();
+        let (_, trade) = session.process_event(&event(2, Some(101.2), Some(101.3)), &decision("wait"), "v1").unwrap();
+        assert_eq!(trade.unwrap().exit_reason, "take_profit");
+        assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
+    #[test]
+    fn trailing_stop_only_moves_up_and_exits_on_a_later_observed_bid() {
+        let mut cfg = config();
+        cfg.trailing_stop_bps = Some(100.0);
+        let mut session = PaperSession::start("cycle-trailing-stop".into(), &[cfg]).unwrap();
+        session.process_event(&event(1, Some(100.0), Some(100.1)), &decision("buy"), "v1").unwrap();
+        session.process_event(&event(2, Some(102.0), Some(102.1)), &decision("wait"), "v1").unwrap();
+        let (_, trade) = session.process_event(&event(3, Some(100.9), Some(101.0)), &decision("wait"), "v1").unwrap();
+        assert_eq!(trade.unwrap().exit_reason, "trailing_stop");
+        assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
     #[test]
     fn pause_blocks_event_processing_and_resume_reopens_the_same_ledger() {
         let mut session = PaperSession::start("cycle-pause".into(), &[config()]).unwrap();
