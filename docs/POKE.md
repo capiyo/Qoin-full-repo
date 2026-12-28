@@ -98,3 +98,19 @@ instrument accounts, and a checkpoint requires the same active cycle ID. This pr
 concurrent updates for different instruments from overwriting one another and prevents
 late events from resurrecting a stopped/replaced session. Poke snapshots and archives read
 the authoritative persisted session rather than relying on a possibly stale replica cache.
+
+
+## Simulated order lifecycle
+
+Each Poke account retains a bounded, restart-safe order ledger (latest order plus the
+most recent 100 unique order IDs). A pending order keeps its original ID across missing
+quotes, partial fills, restart recovery, risk cancellation and protective exits. Partial
+fills update the same order record: cumulative filled quantity, weighted average fill,
+cumulative fees, original requested quantity and remaining quantity are preserved.
+Opposite signals, risk rejection and protective stops produce explicit cancellation
+records for any unfilled remainder. Insufficient cash/quantity and engine risk gates
+produce explicit rejected orders. Orders never reach a broker or a live execution adapter.
+
+The account snapshot API exposes the bounded order history, and both web and mobile Poke
+surfaces show recent lifecycle state. Position residuals below the configured quantity step
+are retained rather than silently erased.
