@@ -4439,9 +4439,9 @@ pub(crate) async fn ingest(
     let mut market_mechanics_decision: Option<serde_json::Value> = None;
     let mut market_mechanics_action: Option<String> = None;
 
-    // Evaluate every accepted event from a bounded in-memory cache. MongoDB is
-    // consulted only on a cold cache miss; raw ticks and per-tick learner copies
-    // are never persisted. Completed-window learning refreshes this cache below.
+    // Evaluate each accepted event from a bounded in-memory cache, then train
+    // pairwise relationships at a capped cadence in that cache. Tick samples
+    // remain memory-only until merged into a completed-window checkpoint.
     let mut adaptive_tick_evaluation: Option<serde_json::Value> = None;
     if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
         let cache_key = format!("{}:{}", event.venue, event.symbol);
@@ -4454,8 +4454,9 @@ pub(crate) async fn ingest(
         });
         let cached = cached_entry.filter(|entry| {
             event.ts_ms >= entry.cache_loaded_at_ms
-                && event.ts_ms.saturating_sub(entry.cache_loaded_at_ms)
+                && (event.ts_ms.saturating_sub(entry.cache_loaded_at_ms)
                     < crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+                    || entry.last_tick_event_time_ms > entry.checkpoint_updated_at_ms)
         });
         let entry = if skip_stale_tick {
             None
@@ -4599,10 +4600,27 @@ pub(crate) async fn ingest(
                             ..crate::adaptive_mechanics::AdaptiveMechanicsConfig::default()
                         },
                     ) {
+                        let learning_sample_recorded = if let Ok(mut cache) = s.adaptive_tick_cache.write() {
+                            if let Some(current) = cache.get_mut(&cache_key) {
+                                if current.instrument_id == entry.instrument_id && current.venue_id == entry.venue_id
+                                    && current.schema.schema_fingerprint == entry.schema.schema_fingerprint
+                                    && event.ts_ms > current.last_tick_event_time_ms
+                                    && event.ts_ms > current.checkpoint_updated_at_ms {
+                                    let trained = match current.learner.observe_tick(&current.schema, &tick) {
+                                        Ok(value) => value,
+                                        Err(error) => { tracing::warn!(%error, instrument_id=%entry.instrument_id, "adaptive tick relationship sample rejected"); false }
+                                    };
+                                    current.updated_at_ms = event.ts_ms;
+                                    current.last_tick_event_time_ms = event.ts_ms;
+                                    trained
+                                } else { false }
+                            } else { false }
+                        } else { false };
                         let mut payload = serde_json::to_value(decision).unwrap_or(serde_json::Value::Null);
-                        payload["decision_scope"] = serde_json::Value::String("read_only_tick_preview".to_owned());
+                        payload["decision_scope"] = serde_json::Value::String("live_tick_relationship_evaluation".to_owned());
                         payload["execution_eligible"] = serde_json::Value::Bool(false);
-                        payload["learning_sample_recorded"] = serde_json::Value::Bool(false);
+                        payload["learning_sample_recorded"] = serde_json::Value::Bool(learning_sample_recorded);
+                        payload["learning_sample_policy"] = serde_json::Value::String("one_accepted_sample_per_second_per_instrument;in_memory_until_completed_window_checkpoint".to_owned());
                         adaptive_tick_evaluation = Some(payload);
                     }
                 }
@@ -4849,6 +4867,9 @@ pub(crate) async fn ingest(
                                                 },
                                                 None => None,
                                             };
+                                            let checkpoint_updated_at_ms = stored.as_ref()
+                                                .and_then(|document| document.get_i64("updated_at_ms").ok())
+                                                .unwrap_or(0);
                                             let mut learner = match stored {
                                                 Some(document) => {
                                                     let learner_document = match document.get_document("learner") {
@@ -4935,6 +4956,22 @@ pub(crate) async fn ingest(
                                                 None => crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema)
                                                     .expect("validated adaptive schema"),
                                             };
+                                            // Carry in-memory tick training forward only from the exact
+                                            // Mongo checkpoint timestamp and active schema generation.
+                                            let cache_key = format!("{}:{}", definition.venue_id, definition.native_symbol);
+                                            if let Ok(cache) = s.adaptive_tick_cache.read() {
+                                                if let Some(cached) = cache.get(&cache_key).filter(|cached| {
+                                                    cached.instrument_id == definition.instrument_id
+                                                        && cached.venue_id == definition.venue_id
+                                                        && cached.schema.schema_fingerprint == schema.schema_fingerprint
+                                                        && cached.checkpoint_updated_at_ms == checkpoint_updated_at_ms
+                                                        && cached.last_tick_event_time_ms > checkpoint_updated_at_ms
+                                                }) {
+                                                    if let Ok(cached_learner) = cached.learner.normalized_for_schema(&schema) {
+                                                        learner = cached_learner;
+                                                    }
+                                                }
+                                            }
                                             if learner.first_window_start_ms.is_none() {
                                                 learner.first_window_start_ms = Some(adaptive_snapshot.window_start_ms);
                                             }

@@ -474,6 +474,9 @@ pub struct AdaptiveRelationshipState {
     /// Row-major pairwise co-moment matrix; only jointly observed pairs advance.
     pub co_moment: Vec<f64>,
     pub pair_counts: Vec<u64>,
+    /// Last accepted point-in-time relationship sample; legacy checkpoints default to none.
+    #[serde(default)]
+    pub last_tick_observation_at_ms: Option<i64>,
     /// Derived pairwise relationship estimates from recent completed, non-overlapping windows.
     #[serde(default)]
     pub recent_relationships: Vec<RecentRelationshipSnapshot>,
@@ -504,11 +507,75 @@ impl AdaptiveRelationshipState {
             pair_means_right: vec![0.0; n * n],
             co_moment: vec![0.0; n * n],
             pair_counts: vec![0; n * n],
+            last_tick_observation_at_ms: None,
             recent_relationships: Vec::new(),
             first_window_start_ms: None,
             last_window_end_ms: None,
             temporal_calibration: TemporalCalibrationState::default(),
         })
+    }
+
+    /// Train pairwise relationships from causally valid point-in-time market ticks.
+    /// This updates bounded sufficient statistics only; it does not advance completed
+    /// window chronology, edge lifecycle, directional labels, or stability snapshots.
+    /// One accepted sample per second per instrument bounds autocorrelation and CPU.
+    pub fn observe_tick(&mut self, schema: &AdaptiveVariableSchema, tick: &AdaptiveTickSnapshot)
+        -> Result<bool, AdaptiveMechanicsError> {
+        let n = schema.variables.len();
+        let keys = schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>();
+        if self.instrument_id != schema.instrument_id || self.venue_id != schema.venue_id
+            || self.schema_fingerprint != schema.schema_fingerprint || self.variable_keys != keys
+            || self.pair_means_left.len() != n*n || self.pair_means_right.len() != n*n
+            || self.co_moment.len() != n*n || self.pair_counts.len() != n*n
+            || tick.instrument_id != schema.instrument_id || tick.venue_id != schema.venue_id
+            || tick.event_time_ms <= 0
+            || self.last_window_end_ms.is_some_and(|last| tick.event_time_ms <= last)
+            || self.last_tick_observation_at_ms.is_some_and(|last| tick.event_time_ms <= last)
+            || tick.variables.iter().any(|item| item.key.trim().is_empty()
+                || item.source.trim().is_empty() || item.event_time_ms <= 0
+                || item.event_time_ms > tick.event_time_ms || item.available_at_ms < item.event_time_ms
+                || item.available_at_ms > tick.event_time_ms || !item.quality.is_finite()
+                || !(0.0..=1.0).contains(&item.quality)
+                || item.value.is_some_and(|v| !v.is_finite() || !(-1.0..=1.0).contains(&v)))
+            || tick.spread_bps.is_some_and(|v| !v.is_finite() || v < 0.0)
+            || tick.spread_age_ms.is_some_and(|v| v < 0)
+        { return Err(AdaptiveMechanicsError::InvalidSnapshot); }
+        let known = schema.variables.iter().map(|v| v.key.as_str()).collect::<BTreeSet<_>>();
+        let mut seen = BTreeSet::new();
+        for item in &tick.variables {
+            if !known.contains(item.key.as_str()) { return Err(AdaptiveMechanicsError::UnknownObservation(item.key.clone())); }
+            if !seen.insert(item.key.as_str()) { return Err(AdaptiveMechanicsError::DuplicateObservation(item.key.clone())); }
+            let definition = schema.variables.iter().find(|v| v.key == item.key)
+                .ok_or_else(|| AdaptiveMechanicsError::UnknownObservation(item.key.clone()))?;
+            if item.source != definition.source { return Err(AdaptiveMechanicsError::InvalidSnapshot); }
+        }
+        if self.last_tick_observation_at_ms.is_some_and(|last| tick.event_time_ms - last < 1_000) {
+            return Ok(false);
+        }
+        let values = schema.variables.iter().map(|definition| tick.variables.iter()
+            .find(|item| item.key == definition.key).filter(|item| item.quality > 0.0)
+            .and_then(|item| item.value)).collect::<Vec<_>>();
+        if values.iter().all(Option::is_none) { return Ok(false); }
+        for (i, left) in values.iter().enumerate() {
+            let Some(x) = *left else { continue };
+            for (j, right) in values.iter().enumerate().skip(i) {
+                let Some(y) = *right else { continue };
+                let index=i*n+j; let reverse=j*n+i;
+                let count=self.pair_counts[index].checked_add(1).ok_or(AdaptiveMechanicsError::InvalidSnapshot)?;
+                let dl=x-self.pair_means_left[index];
+                let ml=self.pair_means_left[index]+dl/count as f64;
+                let mr=self.pair_means_right[index]+(y-self.pair_means_right[index])/count as f64;
+                let cm=self.co_moment[index]+dl*(y-mr);
+                if !ml.is_finite() || !mr.is_finite() || !cm.is_finite() { return Err(AdaptiveMechanicsError::InvalidSnapshot); }
+                self.pair_means_left[index]=ml; self.pair_means_right[index]=mr;
+                self.co_moment[index]=cm; self.pair_counts[index]=count;
+                if i!=j { self.pair_means_left[reverse]=mr; self.pair_means_right[reverse]=ml;
+                    self.co_moment[reverse]=cm; self.pair_counts[reverse]=count; }
+            }
+        }
+        self.observations=self.observations.checked_add(1).ok_or(AdaptiveMechanicsError::InvalidSnapshot)?;
+        self.last_tick_observation_at_ms=Some(tick.event_time_ms);
+        Ok(true)
     }
 
     /// Update from exactly one completed window. No raw rows or history handle
@@ -1060,6 +1127,7 @@ impl AdaptiveRelationshipState {
             .map_err(|error| format!("new adaptive schema is invalid: {error}"))?;
         let new_n = schema.variables.len();
         migrated.observations = self.observations;
+        migrated.last_tick_observation_at_ms = self.last_tick_observation_at_ms;
         migrated.first_window_start_ms = self.first_window_start_ms;
         migrated.last_window_end_ms = self.last_window_end_ms;
         migrated.temporal_calibration = self.temporal_calibration.clone();
@@ -1222,6 +1290,7 @@ impl AdaptiveRelationshipState {
                     || sample.feature_qualities.iter().any(|quality| !quality.is_finite() || !(0.0..=1.0).contains(quality))
             })
             || state.last_directional_label_at_ms.is_some_and(|value| value <= 0)
+            || state.last_tick_observation_at_ms.is_some_and(|value| value <= 0)
             || state.pair_means_left.len() != n*n || state.pair_means_right.len() != n*n
             || state.co_moment.len() != n*n || state.pair_counts.len() != n*n
             || state.recent_relationships.len() > MAX_RECENT_RELATIONSHIP_SNAPSHOTS
@@ -1806,8 +1875,8 @@ pub fn evaluate_adaptive_snapshot(
     })
 }
 
-/// A point-in-time feature vector. Unlike a completed window, this observation
-/// is never eligible to update relationship statistics or mature outcome labels.
+/// A point-in-time feature vector. It may train bounded pairwise relationship
+/// statistics, but cannot advance completed-window chronology or mature outcomes.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveTickSnapshot {
     pub instrument_id: String,
@@ -1818,9 +1887,9 @@ pub struct AdaptiveTickSnapshot {
     pub spread_age_ms: Option<i64>,
 }
 
-/// Read-only evaluation of a live tick against an instrument's learned relationships.
-/// The evaluator creates a private decision view; callers cannot accidentally feed
-/// the tick into observe_window() because the public input has no window boundary.
+/// Evaluate a live tick against the instrument's current learned relationships.
+/// Relationship training is a separate explicit call to observe_tick(), preventing
+/// the decision from learning from its own input.
 pub fn evaluate_adaptive_tick_snapshot(
     schema: &AdaptiveVariableSchema,
     relationships: &AdaptiveRelationshipState,
@@ -1873,6 +1942,38 @@ pub fn evaluate_adaptive_tick(
         },
         config,
     )
+}
+
+#[cfg(test)]
+mod tick_relationship_training_tests {
+    use super::*;
+    fn schema() -> AdaptiveVariableSchema {
+        let metadata=InstrumentFeatureMetadata { instrument_id:"i1".into(), venue_id:"v1".into(), market_type:"fx".into(), supported_variable_keys:vec!["a".into(),"b".into()] };
+        let caps=vec![ProviderVariableCapability{key:"a".into(),label:"A".into(),source:"p".into(),prior_directional_weight:0.1,enabled:true},ProviderVariableCapability{key:"b".into(),label:"B".into(),source:"p".into(),prior_directional_weight:0.1,enabled:true}];
+        discover_adaptive_schema(&metadata,&caps).unwrap()
+    }
+    fn tick(ts:i64,a:f64,b:f64)->AdaptiveTickSnapshot {
+        AdaptiveTickSnapshot{instrument_id:"i1".into(),venue_id:"v1".into(),event_time_ms:ts,
+            variables:vec![("a",a),("b",b)].into_iter().map(|(key,value)|AdaptiveVariableObservation{
+                key:key.into(),value:Some(value),quality:1.0,source:"p".into(),event_time_ms:ts,available_at_ms:ts}).collect(),
+            spread_bps:Some(1.0),spread_age_ms:Some(0)}
+    }
+    #[test] fn ticks_train_pairwise_correlations_but_not_window_lifecycle() {
+        let s=schema(); let mut l=AdaptiveRelationshipState::new(&s).unwrap();
+        for i in 0..12 { let v=-0.8+i as f64*0.14; assert!(l.observe_tick(&s,&tick(1_800_000_000_000+i*1_000,v,v)).unwrap()); }
+        assert_eq!(l.observations,12); assert_eq!(l.pair_counts[1],12);
+        assert!(l.correlation_matrix()[0][1]>0.99); assert_eq!(l.last_window_end_ms,None); assert!(l.recent_relationships.is_empty());
+    }
+    #[test] fn tick_sampling_is_causal_ordered_instrument_scoped_and_checkpointed() {
+        let s=schema(); let mut l=AdaptiveRelationshipState::new(&s).unwrap(); let t=1_800_000_000_000;
+        assert!(l.observe_tick(&s,&tick(t,0.2,0.3)).unwrap());
+        assert!(!l.observe_tick(&s,&tick(t+500,0.4,0.5)).unwrap()); assert_eq!(l.pair_counts[1],1);
+        assert_eq!(l.observe_tick(&s,&tick(t,0.4,0.5)),Err(AdaptiveMechanicsError::InvalidSnapshot));
+        let mut bad=tick(t+1_000,0.4,0.5); bad.venue_id="other".into();
+        assert_eq!(l.observe_tick(&s,&bad),Err(AdaptiveMechanicsError::InvalidSnapshot));
+        let restored=AdaptiveRelationshipState::restore_checkpoint(&s,&l.serialize_checkpoint().unwrap()).unwrap();
+        assert_eq!(restored.last_tick_observation_at_ms,Some(t)); assert_eq!(restored.pair_counts,l.pair_counts);
+    }
 }
 
 #[cfg(test)]
