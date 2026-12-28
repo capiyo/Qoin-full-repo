@@ -995,6 +995,27 @@ mod tests {
         assert!((session.snapshot().accounts[0].open_position.as_ref().unwrap().quantity - 0.015).abs() < 1e-9);
     }
     #[test]
+    fn protective_exit_cancels_unfilled_entry_remainder() {
+        let mut cfg = config();
+        cfg.stop_loss_bps = Some(50.0);
+        let mut session = PaperSession::start("cycle-protective-cancel".into(), &[cfg]).unwrap();
+        let mut entry = event(1_000, Some(99.9), Some(100.1));
+        entry.ask_size = Some(0.01);
+        let (opened, _) = session.process_event(&entry, &decision("buy"), "v1").unwrap();
+        let entry_order_id = opened.order.as_ref().unwrap().order_id.clone();
+        assert_eq!(opened.order.as_ref().unwrap().status, "partially_filled");
+
+        let mut stop = event(2_000, Some(99.0), Some(99.1));
+        stop.bid_size = Some(1.0);
+        let (exited, _) = session.process_event(&stop, &decision("wait"), "v1").unwrap();
+        assert_eq!(exited.execution, "stop_loss");
+        let cancelled = session.accounts["venue-a::BTCUSDT"].order_history.iter()
+            .find(|order| order.order_id == entry_order_id).unwrap();
+        assert_eq!(cancelled.status, "cancelled");
+        assert_eq!(cancelled.reject_reason.as_deref(), Some("cancelled_by_protective_exit"));
+    }
+
+    #[test]
     fn partial_exit_never_discards_sub_step_position_residual() {
         let mut session = PaperSession::start("cycle-exit-dust".into(), &[config()]).unwrap();
         let mut entry = event(1_000, Some(99.9), Some(100.1));
