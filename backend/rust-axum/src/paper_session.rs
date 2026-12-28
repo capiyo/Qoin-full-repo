@@ -42,6 +42,9 @@ fn default_true() -> bool { true }
 fn default_fee() -> f64 { 10.0 }
 fn default_slippage() -> f64 { 5.0 }
 fn default_order_ttl_ms() -> i64 { 60_000 }
+fn default_activity_unit() -> crate::adaptive_timing::ActivityUnit {
+    crate::adaptive_timing::ActivityUnit::Ticks
+}
 
 fn floor_to_quantity_step(value: f64, step: f64) -> f64 {
     if !value.is_finite() || !step.is_finite() || value <= 0.0 || step <= 0.0 { return 0.0; }
@@ -788,6 +791,12 @@ impl PaperSession {
 
     pub fn cycle_id_owned(&self) -> Option<String> { self.cycle_id.clone() }
 
+    pub fn instrument_activity_unit(&self, key: &InstrumentWorkerKey) -> Option<crate::adaptive_timing::ActivityUnit> {
+        self.accounts.values().find(|account|
+            account.config.venue == key.broker && account.config.symbol == key.instrument
+        ).map(|account| account.config.activity_unit)
+    }
+
     pub fn adaptive_checkpoint_due(&self, event: &MarketEvent) -> bool {
         let key = format!("{}::{}", event.venue, event.symbol);
         self.accounts.get(&key).is_some_and(|account|
@@ -927,7 +936,8 @@ mod tests {
         PaperAccountConfig { symbol: "BTCUSDT".into(), venue: "venue-a".into(), quote_currency: "USDT".into(),
             initial_cash: 20_000.0, notional_per_trade: 2_000.0, contract_multiplier: 1.0, quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10.0, slippage_bps: 5.0,
             stop_loss_bps: None, take_profit_bps: None, trailing_stop_bps: None,
-            execution_latency_ms: 0, max_order_age_ms: 60_000 }
+            execution_latency_ms: 0, max_order_age_ms: 60_000,
+            activity_unit: crate::adaptive_timing::ActivityUnit::Ticks }
     }
     fn event(ts_ms: i64, bid: Option<f64>, ask: Option<f64>) -> MarketEvent {
         MarketEvent { event_id: format!("e{ts_ms}"), venue: "venue-a".into(), symbol: "BTCUSDT".into(),
