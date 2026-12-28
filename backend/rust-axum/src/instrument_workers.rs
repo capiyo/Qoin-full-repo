@@ -158,10 +158,11 @@ enum WorkerCommand {
     },
     TimingEntryEligibility {
         pattern_key: String,
-        score: f64,
-        expected_move_bps: f64,
-        estimated_cost_bps: f64,
-        signal_is_fresh: bool,
+        model_version: String,
+        edge_id: String,
+        direction: i8,
+        now_ms: i64,
+        max_age_ms: i64,
         broker_price_stop_confirmed: bool,
         reply: oneshot::Sender<bool>,
     },
@@ -636,15 +637,15 @@ impl InstrumentWorkerSupervisor {
     }
 
     pub async fn timing_entry_eligible(
-        &self, key: &InstrumentWorkerKey, pattern_key: String, score: f64,
-        expected_move_bps: f64, estimated_cost_bps: f64, signal_is_fresh: bool,
+        &self, key: &InstrumentWorkerKey, pattern_key: String, model_version: String,
+        edge_id: String, direction: i8, now_ms: i64, max_age_ms: i64,
         broker_price_stop_confirmed: bool,
     ) -> Result<bool, String> {
         let workers = self.workers.lock().await;
         let worker = workers.get(key).ok_or("instrument worker is not running")?;
         let (tx, rx) = oneshot::channel();
         worker.tx.send(WorkerCommand::TimingEntryEligibility {
-            pattern_key, score, expected_move_bps, estimated_cost_bps, signal_is_fresh,
+            pattern_key, model_version, edge_id, direction, now_ms, max_age_ms,
             broker_price_stop_confirmed, reply: tx,
         }).await.map_err(|_| "instrument worker channel is closed")?;
         rx.await.map_err(|_| "instrument worker eligibility reply was lost".to_owned())
@@ -1663,17 +1664,27 @@ async fn run_worker(
                 let _ = reply.send(result);
             }
             WorkerCommand::TimingEntryEligibility {
-                pattern_key, score, expected_move_bps, estimated_cost_bps, signal_is_fresh,
+                pattern_key, model_version, edge_id, direction, now_ms, max_age_ms,
                 broker_price_stop_confirmed, reply,
             } => {
+                // Eligibility is derived from this exact worker's matured,
+                // direction-specific edge evidence. Never accept caller-supplied
+                // scores/costs as a substitute for verified outcome records.
+                let lease_ok = if let Some(runtime) = runtime.as_ref() {
+                    worker_lease_is_current(runtime, &key, &lease_owner_for_checkpoint, fencing_generation).await
+                } else {
+                    database.is_none()
+                };
                 let heartbeat_ok = if state.open_trade.is_some() {
                     state.open_trade_timing.as_ref().zip(state.trade_heartbeat.as_ref()).is_some_and(|(trade, heartbeat)|
                         trade.trade_id == heartbeat.trade_id
-                            && heartbeat.disposition(chrono::Utc::now().timestamp_millis()) == HeartbeatDisposition::Healthy)
+                            && heartbeat.disposition(now_ms) == HeartbeatDisposition::Healthy)
                 } else { true };
-                let eligible = heartbeat_ok && state.adaptive_timing.as_ref().is_some_and(|timing|
-                    timing.entry_eligible(&pattern_key, score, expected_move_bps, estimated_cost_bps,
-                        signal_is_fresh, broker_price_stop_confirmed, &state.timing_config));
+                let eligible = lease_ok && heartbeat_ok && state.adaptive_timing.as_ref().is_some_and(|timing|
+                    timing.entry_eligible_for_pattern(
+                        &pattern_key, &model_version, &edge_id, direction, now_ms, max_age_ms,
+                        broker_price_stop_confirmed, &state.timing_config,
+                    ));
                 let _ = reply.send(eligible);
             }
             WorkerCommand::TimingExitRequired { score, edge_invalidated, reply } => {
