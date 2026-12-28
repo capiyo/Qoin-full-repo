@@ -692,7 +692,21 @@ pub(crate) async fn modify_live_position_protection(
         if existing.get_str("fingerprint").ok()!=Some(fingerprint.as_str()) {
             return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"idempotency key conflicts with another position operation"}))).into_response();
         }
-        if let Ok(receipt)=existing.get_document("receipt") {return (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response();}
+        if existing.get_str("status").ok()==Some("protection_confirmed") {
+            let receipt=existing.get_document("receipt").ok().cloned();
+            let position=existing.get_document("confirmed_position").ok().cloned();
+            return (StatusCode::OK,Json(serde_json::json!({
+                "status":"protection_confirmed",
+                "receipt":receipt,
+                "position":position
+            }))).into_response();
+        }
+        if existing.get_str("status").ok()==Some("accepted_unconfirmed") {
+            return (StatusCode::ACCEPTED,Json(serde_json::json!({
+                "status":"accepted_unconfirmed",
+                "error":"provider acknowledgement is not confirmation; reconcile authoritative position inventory before treating protection as active"
+            }))).into_response();
+        }
         return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"position-protection outcome unresolved; reconcile position before retry"}))).into_response();
     }
     let now=chrono::Utc::now().timestamp_millis();
