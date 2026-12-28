@@ -289,7 +289,7 @@ pub struct PaperAccountSnapshot {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PaperSessionSnapshot {
-    pub cycle_id: Option<String>, pub active: bool, pub accounts: Vec<PaperAccountSnapshot>,
+    pub cycle_id: Option<String>, pub active: bool, pub paused: bool, pub accounts: Vec<PaperAccountSnapshot>,
     pub live_execution_enabled: bool, pub note: &'static str,
 }
 
@@ -297,6 +297,8 @@ pub struct PaperSessionSnapshot {
 pub struct PaperSession {
     cycle_id: Option<String>,
     active: bool,
+    #[serde(default)]
+    paused: bool,
     accounts: BTreeMap<String, PaperAccount>,
 }
 
@@ -311,12 +313,13 @@ impl PaperSession {
             if accounts.contains_key(&key) { return Err(format!("duplicate paper account for {}", key)); }
             accounts.insert(key, PaperAccount::new(config.clone()));
         }
-        Ok(Self { cycle_id: Some(cycle_id), active: true, accounts })
+        Ok(Self { cycle_id: Some(cycle_id), active: true, paused: false, accounts })
     }
-    pub fn stop(&mut self) { self.active = false; }
-    #[allow(dead_code)]
-    pub fn resume(&mut self) { self.active = true; }
-    pub fn is_active(&self) -> bool { self.active }
+    pub fn stop(&mut self) { self.active = false; self.paused = false; }
+    pub fn pause(&mut self) { if self.active { self.paused = true; } }
+    pub fn resume(&mut self) { if self.active { self.paused = false; } }
+    pub fn is_active(&self) -> bool { self.active && !self.paused }
+    pub fn is_paused(&self) -> bool { self.active && self.paused }
     #[allow(dead_code)]
     pub fn cycle_id(&self) -> Option<&str> { self.cycle_id.as_deref() }
     #[allow(dead_code)]
@@ -324,7 +327,7 @@ impl PaperSession {
         self.accounts.values().any(|account| account.position.is_some() || account.pending.is_some())
     }
     pub fn process_event(&mut self, event: &MarketEvent, decision: &Signal, strategy_version: &str) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
-        if !self.active { return None; }
+        if !self.is_active() { return None; }
         let key = format!("{}::{}", event.venue, event.symbol);
         let account = self.accounts.get_mut(&key)?;
         if event.event_id.trim().is_empty() || event.ts_ms <= 0 {
@@ -370,7 +373,7 @@ impl PaperSession {
             }
         }).collect();
         PaperSessionSnapshot {
-            cycle_id: self.cycle_id.clone(), active: self.active, accounts,
+            cycle_id: self.cycle_id.clone(), active: self.is_active(), paused: self.is_paused(), accounts,
             live_execution_enabled: false,
             note: "Isolated quote-currency paper ledgers; marketable fills use observed bid/ask plus configured slippage and fees. No broker orders are sent.",
         }
@@ -434,6 +437,21 @@ mod tests {
             },
         }
     }
+    #[test]
+    fn pause_blocks_event_processing_and_resume_reopens_the_same_ledger() {
+        let mut session = PaperSession::start("cycle-pause".into(), &[config()]).unwrap();
+        let before = session.snapshot().accounts[0].events;
+        session.pause();
+        assert!(session.is_paused());
+        assert!(!session.is_active());
+        assert!(session.process_event(&event(1, Some(100.0), Some(100.1)), &decision("buy"), "v1").is_none());
+        assert_eq!(session.snapshot().accounts[0].events, before);
+        session.resume();
+        assert!(session.is_active());
+        assert!(!session.is_paused());
+        assert!(session.process_event(&event(2, Some(100.0), Some(100.1)), &decision("buy"), "v1").is_some());
+    }
+
     #[test]
     fn paper_account_fills_only_on_observed_two_sided_quote_and_closes_on_sell() {
         let mut session = PaperSession::start("cycle-1".into(), &[config()]).unwrap();
