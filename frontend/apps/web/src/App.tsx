@@ -20,7 +20,7 @@ import { clearQoinPrivateCache } from "@qoin/cache";
 import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type HistoricalBacktestTimeframe, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
+import { qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinPokeSessionHistory, type QoinPokeSessionSnapshot, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -1090,13 +1090,14 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   const [slippage, setSlippage] = useState("5");
   const [cycle, setCycle] = useState<QoinOperatingCycleSnapshot | null>(null);
   const [paper, setPaper] = useState<QoinPaperSessionSnapshot | null>(null);
+  const [pokeHistory, setPokeHistory] = useState<{ decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] } | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const loadedForUser = useRef<string | null>(null);
 
   const refresh = async () => {
-    const [nextCycle, nextPaper] = await Promise.all([getQoinPokeConfig(), getQoinPokeSession()]);
-    setCycle(nextCycle); setPaper(nextPaper);
+    const [nextCycle, nextPaper, nextHistory] = await Promise.all([getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({limit:10})]);
+    setCycle(nextCycle); setPaper(nextPaper); setPokeHistory(nextHistory);
     setObservation(String(nextCycle.config.observation_minutes));
     setEvaluation(String(nextCycle.config.weight_evaluation_minutes));
     setSession(String(nextCycle.config.session_minutes));
@@ -1114,8 +1115,8 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    const load = () => Promise.all([getQoinPokeConfig(), getQoinPokeSession()]).then(([c,p]) => {
-      if (!active) return; setCycle(c); setPaper(p);
+    const load = () => Promise.all([getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({limit:10})]).then(([c,p,h]) => {
+      if (!active) return; setCycle(c); setPaper(p); setPokeHistory(h);
       if (loadedForUser.current !== accountKey) {
         setObservation(String(c.config.observation_minutes)); setEvaluation(String(c.config.weight_evaluation_minutes)); setSession(String(c.config.session_minutes));
         const savedAccount = c.config.paper_accounts[0];
@@ -1196,7 +1197,13 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
         <div><span>Mean alignment</span><strong>{cycle.mean_alignment?.toFixed(4) ?? "—"}</strong></div>
       </div> : null}
       {paper?.accounts?.length ? <><h4>Poke simulated account ledger</h4><div className="instrument-grid">{paper.accounts.map((a)=><article className="instrument-card" key={a.venue+":"+a.symbol}><div className="card-topline"><span>{a.symbol}</span><span>{a.venue}</span></div><h3>{money(a.equity,a.quote_currency)}</h3><p>Net P/L {money(a.net_pnl,a.quote_currency)} · realized {money(a.realized_pnl,a.quote_currency)} · unrealized {money(a.unrealized_pnl,a.quote_currency)}</p><div className="live-state-grid"><div><span>Cash</span><strong>{money(a.cash,a.quote_currency)}</strong></div><div><span>Fees</span><strong>{money(a.fees_paid,a.quote_currency)}</strong></div><div><span>Drawdown</span><strong>{a.max_drawdown_pct.toFixed(2)}%</strong></div><div><span>Win rate</span><strong>{a.win_rate_pct.toFixed(1)}%</strong></div><div><span>Entries / exits</span><strong>{a.entries} / {a.exits}</strong></div><div><span>Open position</span><strong>{a.has_open_position ? "Yes" : "No"}</strong></div></div></article>)}</div></> : <p className="disclaimer">No Poke simulated account snapshot is available yet.</p>}
-      {status ? <p className="disclaimer" role="status">{status}</p> : null}
+      <div className="poke-history">
+         <h4>Recent simulated decisions</h4>
+         {pokeHistory?.decisions?.length ? pokeHistory.decisions.slice(0,5).map((item,index)=><div className="card-topline" key={String(item.event_id ?? index)}><span>{String(item.symbol ?? "Instrument")} · {String(item.action ?? "decision").toUpperCase()}</span><span>{Number(item.ts_ms ?? 0) > 0 ? new Date(Number(item.ts_ms)).toLocaleString() : "—"}</span></div>) : <p className="disclaimer">No persisted Poke decisions yet.</p>}
+         <h4>Recent simulated trades</h4>
+         {pokeHistory?.trades?.length ? pokeHistory.trades.slice(0,5).map((item,index)=><div className="card-topline" key={String(item.exit_event_id ?? index)}><span>{String(item.symbol ?? "Instrument")} · {String(item.exit_reason ?? "exit")}</span><strong>{typeof item.net_pnl === "number" ? money(item.net_pnl,String(item.quote_currency ?? "")) : "—"}</strong></div>) : <p className="disclaimer">No completed Poke trades yet.</p>}
+       </div>
+       {status ? <p className="disclaimer" role="status">{status}</p> : null}
     </>}
   </section>;
 }
