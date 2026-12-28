@@ -4458,7 +4458,10 @@ pub(crate) async fn ingest(
                     < crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
                     || entry.last_tick_event_time_ms > entry.checkpoint_updated_at_ms)
         });
-        let entry = if skip_stale_tick {
+        let refresh_backoff_active = s.adaptive_tick_refresh_backoff.read().ok()
+            .and_then(|backoff| backoff.get(&cache_key).copied())
+            .is_some_and(|retry_after_ms| event.ts_ms < retry_after_ms);
+        let entry = if skip_stale_tick || refresh_backoff_active {
             None
         } else if let Some(entry) = cached {
             Some(entry)
@@ -4561,6 +4564,22 @@ pub(crate) async fn ingest(
             }
             }
         };
+        if !skip_stale_tick && !refresh_backoff_active {
+            if let Ok(mut backoff) = s.adaptive_tick_refresh_backoff.write() {
+                if entry.is_some() {
+                    backoff.remove(&cache_key);
+                } else {
+                    if backoff.len() >= 512 && !backoff.contains_key(&cache_key) {
+                        if let Some(oldest_key) = backoff.iter()
+                            .min_by_key(|(_, retry_after_ms)| **retry_after_ms)
+                            .map(|(key, _)| key.clone()) {
+                            backoff.remove(&oldest_key);
+                        }
+                    }
+                    backoff.insert(cache_key.clone(), event.ts_ms.saturating_add(30_000));
+                }
+            }
+        }
         if let Some(entry) = entry {
             // Atomically claim the event timestamp before evaluating so concurrent
             // duplicate deliveries cannot both produce a tick preview.

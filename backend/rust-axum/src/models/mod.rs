@@ -116,6 +116,8 @@ pub(crate) struct AppState {
     pub(crate) state_paced_sessions: Arc<RwLock<HashMap<String, state_paced::V1SessionState>>>,
     /// Bounded in-memory point-in-time evaluator cache; durable checkpoints remain authoritative.
     pub(crate) adaptive_tick_cache: Arc<RwLock<HashMap<String, AdaptiveTickCacheEntry>>>,
+    /// Per-instrument retry deadlines suppress repeated Mongo reads during checkpoint outages.
+    pub(crate) adaptive_tick_refresh_backoff: Arc<RwLock<HashMap<String, i64>>>,
     pub(crate) state_paced_config: state_paced::StatePacedConfig,
     pub(crate) strategies: Collection<Document>,
     pub(crate) orders: Collection<Document>,
