@@ -4388,12 +4388,19 @@ pub(crate) async fn ingest(
         {
             continue;
         }
-        owned_worker_keys.push(worker_key.clone());
-        match s.instrument_workers
-            .feed_provider_activity_event_with_result(worker_key, event.clone()).await
-        {
-            Ok(result) if result.accepted && result.bar_completed && result.closed_at_ms == event.ts_ms => {
-                completed_worker_keys.push((worker_key.clone(), result));
+        let activity = if worker_key.account.starts_with("poke:") {
+            s.instrument_workers.feed_poke_provider_event(worker_key, event.clone()).await
+        } else {
+            s.instrument_workers.feed_provider_activity_event_with_result(worker_key, event.clone()).await
+        };
+        match activity {
+            Ok(result) if result.accepted => {
+                // Poke may evaluate this provider event only after its exact
+                // owner/account/instrument worker accepted it under the lease.
+                owned_worker_keys.push(worker_key.clone());
+                if result.bar_completed && result.closed_at_ms == event.ts_ms {
+                    completed_worker_keys.push((worker_key.clone(), result));
+                }
             }
             Ok(_) => {}
             Err(error) => tracing::debug!(broker=%worker_key.broker, account=%worker_key.account,
