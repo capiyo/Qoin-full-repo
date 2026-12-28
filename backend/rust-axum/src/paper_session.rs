@@ -188,9 +188,7 @@ impl PaperAccount {
         if let Some(previous) = self.latest_order.as_ref()
             .filter(|previous| previous.order_id == order.order_id).cloned() {
             order.created_at_ms = previous.created_at_ms;
-            if order.requested_quantity.is_none() {
-                order.requested_quantity = previous.requested_quantity;
-            }
+            order.requested_quantity = previous.requested_quantity.or(order.requested_quantity);
             let previous_filled = previous.filled_quantity.unwrap_or(0.0);
             let current_filled = order.filled_quantity.unwrap_or(0.0);
             let total_filled = previous_filled + current_filled;
@@ -469,7 +467,7 @@ impl PaperAccount {
                 let raw_notional = if self.config.reinvest_profits { self.config.notional_per_trade * (self.cash / self.config.initial_cash) } else { self.config.notional_per_trade };
                 let notional = raw_notional.min(self.cash / (1.0 + self.config.fee_bps / 10_000.0));
                 let desired_quantity = action.remaining_quantity.unwrap_or_else(|| notional / (entry_price * self.config.contract_multiplier));
-                let available = match event.ask_size { Some(size) if size.is_finite() && size >= 0.0 => size, Some(_) => 0.0, None => desired_quantity };
+                let available = match event.ask_size { Some(size) if size.is_finite() && size >= 0.0 => size, Some(_) | None => 0.0 };
                 let quantity = floor_to_quantity_step(desired_quantity.min(available), self.config.quantity_step);
                 let remaining = (desired_quantity - quantity).max(0.0);
                 let filled_notional = quantity * entry_price * self.config.contract_multiplier;
@@ -520,7 +518,7 @@ impl PaperAccount {
                 if let Some(mut open) = self.position.take() {
                     let exit_price = bid * (1.0 - self.config.slippage_bps / 10_000.0);
                     let desired_quantity = action.remaining_quantity.unwrap_or(open.quantity).min(open.quantity);
-                    let available = match event.bid_size { Some(size) if size.is_finite() && size >= 0.0 => size, Some(_) => 0.0, None => desired_quantity };
+                    let available = match event.bid_size { Some(size) if size.is_finite() && size >= 0.0 => size, Some(_) | None => 0.0 };
                     let fill_quantity = floor_to_quantity_step(desired_quantity.min(available), self.config.quantity_step);
                     let remaining_order_quantity = (desired_quantity - fill_quantity).max(0.0);
                     order_requested_quantity = Some(desired_quantity); order_remaining_quantity = Some(remaining_order_quantity);
@@ -888,7 +886,7 @@ mod tests {
     fn event(ts_ms: i64, bid: Option<f64>, ask: Option<f64>) -> MarketEvent {
         MarketEvent { event_id: format!("e{ts_ms}"), venue: "venue-a".into(), symbol: "BTCUSDT".into(),
             event_type: "book".into(), ts_ms, price: None, size: None, side: None, bid, ask,
-            bid_size: None, ask_size: None, funding_rate: None, open_interest: None, liquidation_side: None }
+            bid_size: Some(100.0), ask_size: Some(100.0), funding_rate: None, open_interest: None, liquidation_side: None }
     }
     fn decision(action: &'static str) -> Signal {
         let decision = match action {
