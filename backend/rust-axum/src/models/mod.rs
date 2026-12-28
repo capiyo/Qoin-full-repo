@@ -96,6 +96,7 @@ pub(crate) struct AdaptiveTickCacheEntry {
     pub(crate) updated_at_ms: i64,
     pub(crate) last_tick_event_time_ms: i64,
     pub(crate) checkpoint_updated_at_ms: i64,
+    pub(crate) cache_loaded_at_ms: i64,
 }
 
 #[derive(Clone)]
