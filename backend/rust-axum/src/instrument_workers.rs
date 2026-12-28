@@ -2,7 +2,8 @@
 //!
 //! Each actor owns its scanner and learner state. The supervisor shares only
 //! immutable configuration, the bounded CPU semaphore, and the Live signal bus.
-//! This module is deliberately mock/demo-only: it never submits broker orders.
+//! Poke uses these actors for durable market-data timing and lease ownership.
+//! They never submit broker orders; simulated fills remain in paper_session.rs.
 use std::{collections::{HashMap, VecDeque}, sync::Arc, time::Duration};
 use futures_util::TryStreamExt;
 use crate::adaptive_timing::{
