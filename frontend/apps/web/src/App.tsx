@@ -2015,38 +2015,13 @@ export default function App() {
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
-          {selected && historicalMechanicsFrames ? (
-            <MechanicsScreen backtesting={Boolean(selected && isBacktesting(selected))} decision={null} streamStatus="historical replay" symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} historicalReplay replayFrames={historicalMechanicsFrames} onBack={()=>setHistoricalMechanicsFrames(null)} onSwitchMode={(mode)=>{if(mode==="live"){setHistoricalMechanicsFrames(null);switchInstrumentMode(selected,"live");}else setHistoricalMechanicsFrames(null);}} onOpenBacktestMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length)setHistoricalMechanicsFrames(frames);}} showBacktestsPane={false} />
-          ) : selected && selectedMode === "live" ? (
-            <MechanicsScreen backtesting={Boolean(selected && isBacktesting(selected))}
-              decision={vector}
-              marketState={marketState}
-              streamStatus={streamStatus}
-              symbol={selected.symbol}
-              instrumentId={selected.engineSymbol}
-              market={selected.market}
-              name={selected.name}
-              demo={selected.demo}
-              demoPrice={selected.demoPrice}
-              onBack={closeInstrument}
-              onSwitchMode={(mode) => switchInstrumentMode(selected, mode)}
-              showBacktestsPane
-            />
-          ) : selected ? (
-            <div className="desktop-mechanics-backtest-state">
-              
-              <h2>{selected.name}</h2>
-              <p>Backtesting is open for {selected.symbol}. Switch this card to Live research to inspect the live variable mechanics.</p>
-              <button type="button" onClick={() => switchInstrumentMode(selected, "live")}>Open live mechanics</button>
-            </div>
-          ) : (
+          {selected ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} showBacktestsPane={false} /> : (
             <div className="desktop-mechanics-empty">
-              
               <h2>Choose an instrument</h2>
               <p>Select a market card from your Archive to open its Mechanics workspace.</p>
             </div>
           )}
-        </section>
+        </section>section>
       </div>
 
 
@@ -2061,161 +2036,7 @@ export default function App() {
 
 
 
-      {selected && !window.matchMedia("(min-width: 1100px)").matches ? historicalMechanicsFrames ? <MechanicsScreen backtesting={Boolean(selected && isBacktesting(selected))} decision={null} streamStatus="historical replay" symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} historicalReplay replayFrames={historicalMechanicsFrames} onBack={()=>setHistoricalMechanicsFrames(null)} onSwitchMode={(mode)=>{if(mode==="live"){setHistoricalMechanicsFrames(null);switchInstrumentMode(selected,"live");}else setHistoricalMechanicsFrames(null);}} onOpenBacktestMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length)setHistoricalMechanicsFrames(frames);}} /> : selectedMode === "live" ? <MechanicsScreen backtesting={Boolean(selected && isBacktesting(selected))} decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} onSwitchMode={(mode) => switchInstrumentMode(selected, mode)} onOpenBacktestMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length)setHistoricalMechanicsFrames(frames);}} /> : <main className="instrument-page-shell backtest-page-shell"><section className="vector-modal mechanics-modal instrument-page" aria-labelledby="vector-title">
-        <header className="instrument-page-header"><div><button className="instrument-back-link" onClick={closeInstrument}>← Back to {tab === "Archive" ? "Archive" : "Explore"}</button><p className="eyebrow">{selectedMode === "backtest" ? "HISTORICAL RESEARCH" : "LIVE MARKET RESEARCH"}</p><h1 id="vector-title">{selected.name}</h1><p>{selected.symbol} <i>·</i> {selected.market} <i>·</i> {selected.venue}</p></div><div className="instrument-page-header-actions"><div className="instrument-mode-switch" role="group" aria-label="Research mode"><button type="button" aria-pressed={false} className="" onClick={()=>switchInstrumentMode(selected,"live")}>Live research</button><button type="button" aria-pressed={true} className="active" onClick={()=>switchInstrumentMode(selected,"backtest")}>Backtest</button></div><button type="button" className="instrument-save-button" onClick={() => document.getElementById("qoin-derivatives-research")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Derivatives research</button></div></header>
-        <div className="instrument-page-body">
-          <TradingChart symbol={selected.engineSymbol} venue={selected.engineVenue} market={selected.market} name={selected.name} mode="backtest" />
-          <section className="instrument-overview-summary" aria-label="Instrument overview">
-            <div className="instrument-overview-copy">
-              <p className="eyebrow">UNDERSTAND THIS INSTRUMENT</p>
-              <p>{selected.description || "A plain-language instrument description has not been published in the registry yet."}</p>
-              <small>Qoin separates provider observations from algorithm interpretation. A research assessment is not an order or a promise of performance.</small>
-            </div>
-            <div className="instrument-overview-facts">
-              <div><span>Latest observed price</span><strong>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</strong></div>
-              <div><span>Market / venue</span><strong>{selected.market} · {selected.venue}</strong></div>
-              <div><span>Provider state</span><strong>{selected.providerStatus || "Not reported"}</strong></div>
-              <div><span>Last source event</span><strong>{lastEvent?.ts_ms ? new Date(lastEvent.ts_ms).toLocaleString() : "Not available"}</strong></div>
-            </div>
-          </section>
-          <section className="research-approaches" aria-label="Research approaches for this instrument">
-            <div className="research-approaches-heading"><div><p className="eyebrow">COMPARE THE APPROACHES</p><h2>How should we examine this market?</h2><p>Each approach studies the same instrument from a different research perspective. A catalogue entry describes its method, not its proven performance.</p></div><span>{catalogue?.algorithms?.filter((algorithm)=>algorithm.status==="active").length ?? 0} ACTIVE APPROACHES</span></div>
-            {catalogue?.algorithms?.filter((algorithm)=>algorithm.status==="active" && (algorithm.supported_asset_classes.length===0 || algorithm.supported_asset_classes.includes(selected.market))).length ? <div className="research-approach-grid">
-              {catalogue.algorithms.filter((algorithm)=>algorithm.status==="active" && (algorithm.supported_asset_classes.length===0 || algorithm.supported_asset_classes.includes(selected.market))).map((algorithm)=> <article className={"research-approach-card "+(selectedAlgorithmId===algorithm.algorithm_id?"is-selected":"")} key={algorithm.algorithm_id+":"+algorithm.version}>
-                <div className="research-approach-card-top"><span>RESEARCH METHOD</span><small>{algorithm.status}</small></div>
-                <h3>{algorithm.display_name}</h3>
-                <p>{algorithm.description || "A published explanation is not available for this approach."}</p>
-                <dl><div><dt>Risk profile</dt><dd>{algorithm.risk_profile || "Not declared"}</dd></div><div><dt>Validation</dt><dd>{algorithm.evaluation_status.replaceAll("_"," ")}</dd></div><div><dt>Required inputs</dt><dd>{algorithm.required_features.length ? algorithm.required_features.map(explainQoinFeature).join(", ") : "Not declared"}</dd></div></dl>
-                <div className="research-approach-card-actions"><button type="button" disabled={selectedAlgorithmId===algorithm.algorithm_id} onClick={()=>void selectCardAlgorithm(selected,algorithm.algorithm_id)}>{selectedAlgorithmId===algorithm.algorithm_id?"Current approach":"Select approach"}</button><span>{algorithm.version}</span></div>
-              </article>)}
-            </div> : <p className="disclaimer">{catalogueStatus==="loading"?"Loading published research approaches…":"No active research approach is currently published for this instrument’s market."}</p>}
-            <p className="research-approaches-note">Selecting a personal default is an account action. You can inspect the currently active approach below without signing in.</p>
-          </section>
-          
-          {selectedMode === "backtest" ? <section className="backtest-arena" style={{ display: "grid", gap: 16 }}>
-            <div className="vector-intro"><div><strong>Backtest mechanics</strong><p>Run the same state-paced window engine used by live ingestion. This panel is decision-only and does not simulate broker fills or submit orders.</p></div><span className="preview-tag">RESEARCH ONLY</span></div>
-            <section className="backtest-method-panel" aria-label="Historical replay mechanics">
-              <div className="attention-heading"><strong>How the replay progresses</strong><span>Deterministic · event-time ordered</span></div>
-              <ol>
-                <li><strong>Build the historical tape.</strong> Read the selected historical source in timestamp order without copying raw events into MongoDB.</li>
-                <li><strong>Reconstruct evidence.</strong> Build five-minute summaries and the bounded twelve-window memory ring from observations available up to each timestamp.</li>
-                <li><strong>Evaluate decisions.</strong> Apply the state-paced learning period, validity gates and decision boundary; BUY, SELL and WAIT decisions are counted separately.</li>
-                <li><strong>Simulate execution.</strong> No fills or broker execution are simulated. The result contains engine decisions only.</li>
-                <li><strong>Account for costs.</strong> The engine stores compact run metadata only; the historical source remains read-only.</li>
-                <li><strong>Audit the result.</strong> Inspect window decisions, validity counts, source gaps and the deterministic dataset fingerprint. No broker order is submitted.</li>
-              </ol>
-              <p className="disclaimer">Historical data is read-only. Live events remain in bounded memory and checkpoints; this replay never appends raw market events, market vectors or legacy state snapshots to MongoDB.</p>
-            </section>
-            <><VectorMap decision={vector} history={vectorHistory} /><FeatureSpace decision={vector} />{vector ? <><DecisionTracePanel decision={vector} /><DecisionInsightPanel decision={vector} /></> : <p className="disclaimer">{vectorError || "No decision is available for the selected algorithm yet."}</p>}<ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></>
-            
-            <BacktestPanel symbol={selected.engineSymbol} venue={selected.engineVenue} provider={selected.provider} assetClass={selected.market} contractType={selected.contractType} quoteCurrency={selected.quoteCurrency||""} algorithmId={selectedAlgorithmId} algorithmVersion={selectedAlgorithm?.version||"edge-map-v1"} algorithmName={selectedAlgorithm?.display_name||selectedAlgorithmId} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to start private backtesting.")} onOpenMechanics={(backtestResult)=>{const frames=buildBacktestMechanicsFrames(backtestResult);if(frames.length)setHistoricalMechanicsFrames(frames);}} />
-            <DerivativesResearchPanel key={selected.symbol} initialSpot={marketState?.last_price} authenticated={Boolean(qoinUser)} onRequireAuth={() => requireAuthentication("Sign in to use derivatives research.")} />
-          </section> : mechanicsTab === "insight" ? <DecisionInsightPanel decision={vector} /> : mechanicsTab === "history" ? <div className="mechanics-set-view"><ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} /></div> : mechanicsTab === "vector" ? <>
-          <div className="vector-intro"><div><strong>Vector space</strong><p>Actual provider-discovered adaptive features, attention interactions and connected decision output.</p></div><span className="preview-tag">{streamStatus.toUpperCase()}</span></div>
-          <div className="vector-intro"><div><strong>Resultant decision space</strong><p>Persisted bullish and bearish decision-vector trajectory.</p></div></div>
-          <VectorMap decision={vector} history={vectorHistory} />
-          <FeatureSpace decision={vector} />
-          <section className="live-state-panel">
-            <div className="live-state-heading"><strong>Live market state</strong><span>{lastEvent?.event_type || "awaiting event"}</span></div>
-            <div className="live-state-grid">
-              <div><span>Last price</span><strong>{marketState?.last_price?.toLocaleString(undefined,{maximumFractionDigits:8}) ?? "—"}</strong></div>
-              <div><span>Spread (bps)</span><strong>{marketState?.spread_bps?.toFixed(3) ?? "—"}</strong></div>
-              <div><span>Signed flow</span><strong>{marketState?.signed_flow?.toFixed(4) ?? "—"}</strong></div>
-              <div><span>Order flow imbalance</span><strong>{marketState?.order_flow_imbalance?.toFixed(4) ?? "—"}</strong></div>
-              <div><span>Funding rate</span><strong>{marketState?.funding_rate?.toFixed(6) ?? "—"}</strong></div>
-              <div><span>Open interest</span><strong>{marketState?.open_interest?.toLocaleString() ?? "—"}</strong></div>
-              <div><span>Liquidations</span><strong>{marketState?.liquidation_events ?? "—"}</strong></div>
-              <div><span>Last liquidation side</span><strong>{marketState?.last_liquidation_side || "—"}</strong></div>
-              <div><span>Event count</span><strong>{marketState?.event_count ?? "—"}</strong></div>
-              <div><span>Total trade size</span><strong>{marketState?.total_trade_size?.toFixed(4) ?? "—"}</strong></div>
-              <div><span>Event intensity</span><strong>{marketState?.event_intensity?.toFixed(3) ?? "—"}</strong></div>
-              <div><span>EWMA abs return</span><strong>{marketState?.ewma_abs_return?.toFixed(6) ?? "—"}</strong></div>
-              <div><span>Last event time</span><strong>{marketState?.last_event_ts_ms ? new Date(marketState.last_event_ts_ms).toLocaleTimeString() : "—"}</strong></div>
-              <div><span>State quality</span><strong>{marketState?.state_quality?.toFixed(3) ?? "—"}</strong></div>
-            </div>
-            <p className="disclaimer">A dash means the provider has not supplied that field. Last raw event: {lastEvent ? JSON.stringify(lastEvent) : "none received"}.</p>
-          </section>
-          {vectorLoading ? <p className="disclaimer">Loading the latest persisted engine vector…</p> : vector ? (
-            <>
-              <div className="engine-metrics">
-                <div><span>Decision</span><strong>{vector.action?.toUpperCase() || "WAIT"}</strong></div>
-                <div><span>Magnitude</span><strong>{vector.magnitude?.toFixed(3) ?? "—"}</strong></div>
-                <div><span>Angle</span><strong>{vector.angle_radians?.toFixed(3) ?? "—"} rad</strong></div>
-                <div><span>Strategy</span><strong>{vector.strategy_version || "—"}</strong></div>
-                <div><span>Bullish component</span><strong>{vector.decision_vector?.[0].toFixed(3) ?? "—"}</strong></div>
-                <div><span>Bearish component</span><strong>{vector.decision_vector?.[1].toFixed(3) ?? "—"}</strong></div>
-              </div>
-              <div className="dimension-list">
-                {featureNamesForDecision(vector).map((name, index) => {
-                  const raw = vector.features?.[name];
-                  const attended = vector.attended_features?.[index];
-                  const weights = vector.attention?.[index] ?? [];
-                  const strongest = weights.length ? weights.indexOf(Math.max(...weights)) : -1;
-                  return <div className="engine-feature" key={name}>
-                    <span>{name.replaceAll("_", " ")}</span>
-                    <strong>{raw?.toFixed(3) ?? "—"} → {attended?.toFixed(3) ?? "—"}</strong>
-                    {strongest >= 0 && <small>Strongest attention: {QOIN_FEATURE_NAMES[strongest]} ({weights[strongest].toFixed(2)})</small>}
-                  </div>;
-                })}
-              </div>
-              <section className="contribution-panel">
-                <div className="attention-heading"><strong>Feature contribution ledger</strong><span>Coefficient × attended feature</span></div>
-                {featureNamesForDecision(vector).map((name,index) => {
-                  const attended = vector.attended_features?.[index];
-                  const trace = vector.feature_trace?.find((item) => item.name === name);
-                  const bullishWeight = trace?.bullish_weight;
-                  const bearishWeight = trace?.bearish_weight;
-                  return <div className="contribution-row" key={name}>
-                    <strong>{name.replaceAll("_"," ")}</strong>
-                    <span>{bullishWeight == null || attended == null ? "Bullish contribution unavailable" : <>Bull {bullishWeight.toFixed(3)} × {attended.toFixed(3)} = <b>{(bullishWeight*attended).toFixed(4)}</b></>}</span>
-                    <span>{bearishWeight == null || attended == null ? "Bearish contribution unavailable" : <>Bear {bearishWeight.toFixed(3)} × {attended.toFixed(3)} = <b>{(bearishWeight*attended).toFixed(4)}</b></>}</span>
-                  </div>;
-                })}
-                <p className="disclaimer">Directional feature terms and the OFI × absolute OI-change interaction are shown separately before score clipping. The actual decision vector above remains authoritative.</p>
-              </section>
-              <DecisionTracePanel decision={vector} />
-
-              <section className="attention-panel" aria-label={featureNamesForDecision(vector).length + " by " + featureNamesForDecision(vector).length + " adaptive attention weight matrix"}>
-                <div className="attention-heading"><strong>Attention matrix</strong><span>Each row shows how one feature attends to the others</span></div>
-                <div className="attention-grid">
-                  <span className="attention-corner" />
-                  {featureNamesForDecision(vector).map((name) => <span className="attention-axis" key={`col-${name}`}>{shortFeatureName(name)}</span>)}
-                  {featureNamesForDecision(vector).map((rowName, rowIndex) => (
-                    <Fragment key={rowName}>
-                      <span className="attention-axis attention-row-label">{shortFeatureName(rowName)}</span>
-                      {featureNamesForDecision(vector).map((columnName, columnIndex) => {
-                        const weight = vector.attention?.[rowIndex]?.[columnIndex];
-                        return <span
-                          className="attention-cell"
-                          key={columnName}
-                          title={weight == null ? `${rowName} → ${columnName}: not reported` : `${rowName} → ${columnName}: ${weight.toFixed(3)}`}
-                          style={weight == null ? undefined : { background: `rgba(240, 185, 11, ${0.08 + weight * 0.82})`, color: "#EAECEF" }}
-                        >{weight?.toFixed(2) ?? "—"}</span>;
-                      })}
-                    </Fragment>
-                  ))}
-                </div>
-              </section>
-              <section className="raw-tape">
-            <button className="raw-tape-toggle" onClick={() => setShowRawEvents((value) => !value)}>Live in-memory event tape · {rawEvents.length} observations <span>{showRawEvents ? "Hide" : "Show"}</span></button>
-            {showRawEvents && <div className="raw-event-list">{rawEvents.slice(0,1000).map((event) => <details key={event.event_id}><summary><span>{event.event_type.toUpperCase()}</span><b>{event.price ?? event.funding_rate ?? "—"}</b><small>{new Date(event.ts_ms).toLocaleTimeString()} · {event.venue}</small></summary><pre>{JSON.stringify(event,null,2)}</pre></details>)}</div>}
-          </section>
-          <p className="disclaimer">{vector.reason || "Engine research output. It is not an order or a profitability claim."}</p>
-            </>
-          ) : <p className="disclaimer">{vectorError || "No persisted engine vector is available for this symbol yet."}</p>}
-          <p className="disclaimer">The plotted arrow is the persisted research decision vector. Feature inputs and attention links are shown above. This is not an order or a profitability claim.</p>
-          </> : <div className="mechanics-set-view">
-            
-            <ResearchLedger decision={vector} history={vectorHistory} events={rawEvents} />
-            <section className="raw-tape">
-              <button className="raw-tape-toggle" onClick={() => setShowRawEvents((value) => !value)}>Live in-memory event tape · {rawEvents.length} observations <span>{showRawEvents ? "Hide" : "Show"}</span></button>
-              {showRawEvents && <div className="raw-event-list">{rawEvents.slice(0,1000).map((event) => <details key={event.event_id}><summary><span>{event.event_type.toUpperCase()}</span><b>{event.price ?? event.funding_rate ?? "—"}</b><small>{new Date(event.ts_ms).toLocaleTimeString()} · {event.venue}</small></summary><pre>{JSON.stringify(event,null,2)}</pre></details>)}</div>}
-            </section>
-          </div>}
-          <DemoMechanicsChats />
-        </div>
-        <footer className="instrument-page-footer"><p>Research is informational. Historical replay is not a forecast, and live market data is not a live order.</p><button className="instrument-back-link" onClick={closeInstrument}>Return to {tab === "Archive" ? "Archive" : "Explore"}</button></footer>
-      </section></main> : null}
+      {selected && !window.matchMedia("(min-width: 1100px)").matches ? <MechanicsScreen decision={vector} marketState={marketState} streamStatus={streamStatus} symbol={selected.symbol} instrumentId={selected.engineSymbol} market={selected.market} name={selected.name} demo={selected.demo} demoPrice={selected.demoPrice} onBack={closeInstrument} showBacktestsPane={false} /> : null}
 
       {commentsTarget ? createPortal(<div className="qoin-comments-backdrop" data-modal-zone={commentsTarget.id.startsWith("archive:") ? "archive" : "market"} role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setCommentsTarget(null)}}>
        <section className="qoin-comments-surface" role="dialog" aria-modal="true" aria-labelledby="qoin-comments-title">
