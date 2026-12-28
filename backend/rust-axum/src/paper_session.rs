@@ -697,6 +697,7 @@ pub struct PaperAccountSnapshot {
     pub adaptive_edge_status: Option<String>,
     pub latest_adaptive_decision: Option<PokeAdaptiveDecisionSummary>,
     pub latest_order: Option<PaperOrderLifecycle>,
+    pub order_history: Vec<PaperOrderLifecycle>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -856,6 +857,7 @@ impl PaperSession {
                 adaptive_edge_status: account.adaptive_edge.as_ref().map(|edge| edge.lifecycle_status.clone()),
                 latest_adaptive_decision: account.latest_adaptive_summary.clone(),
                 latest_order: account.latest_order.clone(),
+                order_history: account.order_history.clone(),
             }
         }).collect();
         PaperSessionSnapshot {
