@@ -2099,6 +2099,8 @@ pub(crate) async fn run(){
         "restored live market state from compact session checkpoints");
     operating_cycles.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user operating cycle index");
     paper_sessions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"session_key":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user paper session state index");
+    paper_session_decisions.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"event_id":1}).options(IndexOptions::builder().unique(true).name(Some("uq_poke_decision_event".to_owned())).build()).build(),None).await.expect("insert-once Poke decision history index");
+    paper_session_trades.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1,"cycle_id":1,"exit_event_id":1}).options(IndexOptions::builder().unique(true).name(Some("uq_poke_trade_exit_event".to_owned())).build()).build(),None).await.expect("insert-once Poke trade history index");
     investment_plans.create_index(mongodb::IndexModel::builder().keys(doc!{"owner_uid":1}).options(IndexOptions::builder().unique(true).build()).build(),None).await.expect("per-user investment plan index");
     let email_codes: Collection<Document> = db.collection("email_verification_codes");
     email_codes.create_index(mongodb::IndexModel::builder().keys(doc!{"expires_at":1}).options(IndexOptions::builder().expire_after(Duration::from_secs(0)).build()).build(),None).await.expect("email verification code expiry index");
