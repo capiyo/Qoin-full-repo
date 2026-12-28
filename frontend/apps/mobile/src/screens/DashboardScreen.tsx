@@ -185,6 +185,7 @@ export function DashboardScreen() {
               <View style={styles.pokeAccountHeading}><Text style={styles.pokeAccountName}>{account.symbol} · {account.venue}</Text><Text style={styles.pokeAccountEquity}>{account.quote_currency} {account.equity.toFixed(2)}</Text></View>
               <Text style={styles.pokeDescription}>Cash {account.cash.toFixed(2)} · Realized {account.realized_pnl.toFixed(2)} · Unrealized {account.unrealized_pnl.toFixed(2)} · Fees {account.fees_paid.toFixed(2)}</Text>
               <Text style={styles.pokeDescription}>{account.entries} entries / {account.exits} exits · {account.win_rate_pct.toFixed(1)}% win rate · {account.has_open_position ? "position open" : "flat"}</Text>
+              {account.open_position ? <Text style={styles.pokeDescription}>Stops · SL {typeof account.open_position.stop_loss_price === "number" ? account.open_position.stop_loss_price.toFixed(6) : "off"} · TP {typeof account.open_position.take_profit_price === "number" ? account.open_position.take_profit_price.toFixed(6) : "off"} · Trail {typeof account.open_position.trailing_stop_price === "number" ? account.open_position.trailing_stop_price.toFixed(6) : "off"}</Text> : null}
             </View>
           ))}
           <View style={styles.pokeHistory}>
