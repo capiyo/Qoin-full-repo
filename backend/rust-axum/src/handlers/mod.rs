@@ -139,12 +139,21 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
     Ok(())
 }
 pub(crate) async fn archive_paper_session(
-    _s: &AppState,
-    _owner_uid: &str,
-    _session: &PaperSession,
+    s: &AppState,
+    owner_uid: &str,
+    session: &PaperSession,
 ) -> Result<(), String> {
-    // The current PaperSession is already upserted in paper_sessions. Detailed
-    // run snapshots belong in the local research archive, not paper_session_runs.
+    let Some(cycle_id) = session.cycle_id() else { return Ok(()); };
+    let mut document = mongodb::bson::to_document(&session.snapshot())
+        .map_err(|error| error.to_string())?;
+    document.insert("owner_uid", owner_uid);
+    document.insert("cycle_id", cycle_id);
+    document.insert("archived_at", mongodb::bson::DateTime::now());
+    let filter = doc! {"owner_uid":owner_uid,"cycle_id":cycle_id};
+    let update = doc! {"$setOnInsert":document};
+    let options = UpdateOptions::builder().upsert(true).build();
+    s.paper_session_runs.update_one(filter, update, Some(options)).await
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
