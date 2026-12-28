@@ -519,3 +519,10 @@ The user-facing Backtest product has been removed from the web/mobile/desktop UI
 - Poke account checkpoints update only the exact `accounts.<venue::symbol>` subdocument, guarded by owner, active cycle ID and active status. Same-cycle pause/resume/stop metadata updates do not replace account state. New cycles replace the account set.
 - Archives load the authoritative persisted session before snapshotting, and the Poke status endpoint reads MongoDB directly. This closes the stale-cache / last-writer-wins hole for concurrent instrument workers across replicas.
 - These safeguards are code-level changes; multi-replica Mongo integration execution and final-head CI are still required before claiming verified parity/isolation.
+
+
+### Poke pause semantics correction
+
+- The earlier incremental notes saying that pause retained Poke worker heartbeats are superseded. Pause now persists the paused ledger state and fences/releases only that Poke cycle's instrument-worker leases; shared provider streams remain untouched.
+- Resume reacquires the same cycle's owner/venue/virtual-account/instrument worker leases. The background reconciler restarts workers only for active, unpaused sessions. A paused session cannot continue learner observations or simulated fills on another replica.
+- Stop remains terminal and fences/releases the same cycle's workers. Account state is retained through pause and archived from the authoritative MongoDB snapshot on stop.
