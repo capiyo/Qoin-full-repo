@@ -183,6 +183,34 @@ impl PaperAccount {
             last_adaptive_price: None,
         }
     }
+    fn record_order(&mut self, mut order: PaperOrderLifecycle) {
+        if let Some(previous) = self.latest_order.as_ref()
+            .filter(|previous| previous.order_id == order.order_id).cloned() {
+            order.created_at_ms = previous.created_at_ms;
+            if order.requested_quantity.is_none() {
+                order.requested_quantity = previous.requested_quantity;
+            }
+            let previous_filled = previous.filled_quantity.unwrap_or(0.0);
+            let current_filled = order.filled_quantity.unwrap_or(0.0);
+            let total_filled = previous_filled + current_filled;
+            if total_filled > 0.0 {
+                let previous_notional = previous.average_fill_price.unwrap_or(0.0) * previous_filled;
+                let current_notional = order.average_fill_price.unwrap_or(0.0) * current_filled;
+                order.average_fill_price = Some((previous_notional + current_notional) / total_filled);
+                order.filled_quantity = Some(total_filled);
+            } else {
+                order.filled_quantity = previous.filled_quantity;
+                order.average_fill_price = previous.average_fill_price;
+            }
+            order.fees_paid += previous.fees_paid;
+            if order.reject_reason.is_none() { order.reject_reason = previous.reject_reason; }
+        }
+        self.order_history.retain(|existing| existing.order_id != order.order_id);
+        self.order_history.push(order.clone());
+        if self.order_history.len() > 100 { self.order_history.remove(0); }
+        self.latest_order = Some(order);
+    }
+
     fn unrealized_pnl(&self) -> f64 {
         self.position.as_ref().map(|position| {
             let bid = self.last_bid.unwrap_or(position.entry_price);
@@ -367,9 +395,7 @@ impl PaperAccount {
                     remaining_quantity: pending.remaining_quantity, average_fill_price: None,
                     fees_paid: 0.0, reject_reason: Some("cancelled_by_risk_gate".into()),
                 };
-                self.latest_order = Some(cancelled.clone());
-                self.order_history.push(cancelled);
-                if self.order_history.len() > 100 { self.order_history.remove(0); }
+                self.record_order(cancelled);
             }
             if matches!(decision.action.as_str(), "buy" | "sell") {
                 order_context = Some((decision.action.clone(), event.ts_ms, "rejected".into()));
@@ -388,8 +414,7 @@ impl PaperAccount {
                     updated_at_ms: event.ts_ms, requested_quantity: pending.remaining_quantity, filled_quantity: None,
                     remaining_quantity: pending.remaining_quantity, average_fill_price: None, fees_paid: 0.0, reject_reason: None,
                 };
-                self.latest_order = Some(cancelled.clone()); self.order_history.push(cancelled);
-                if self.order_history.len() > 100 { self.order_history.remove(0); }
+                self.record_order(cancelled);
             } else if quote.is_some() {
                 order_context = Some((pending.action.clone(), pending.signal_ts_ms, "filled".into()));
                 action_to_execute = Some(pending);
@@ -526,8 +551,7 @@ impl PaperAccount {
                 fees_paid: order_fees,
                 reject_reason: (status == "rejected").then(|| risk_rejection.clone().unwrap_or_else(|| "insufficient_cash_or_quantity".to_owned())),
             };
-            self.latest_order = Some(order.clone()); self.order_history.push(order);
-            if self.order_history.len() > 100 { self.order_history.remove(0); }
+            self.record_order(order);
         }
         let equity = self.equity();
         self.peak_equity = self.peak_equity.max(equity);
