@@ -186,7 +186,9 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
                 let same_generation = previous.cycle_id_owned() == paper.cycle_id_owned();
                 let same_lifecycle = previous.is_active() == paper.is_active()
                     && previous.is_paused() == paper.is_paused();
-                if same_generation && same_lifecycle { continue; }
+                if same_generation && same_lifecycle && !paper.persisted_state_is_newer_than(previous) {
+                    continue;
+                }
                 if let Some(old_cycle_id) = previous.cycle_id_owned() {
                     if !same_generation || !paper.is_active() {
                         stop_leases.push((owner_uid.clone(), old_cycle_id));
@@ -325,6 +327,7 @@ pub(crate) async fn ensure_paper_state_loaded(s: &AppState, owner_uid: &str) -> 
                 current.cycle_id_owned() != persisted.cycle_id_owned()
                     || current.is_active() != persisted.is_active()
                     || current.is_paused() != persisted.is_paused()
+                    || persisted.persisted_state_is_newer_than(current)
             }
             _ => false,
         };
