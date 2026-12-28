@@ -2183,6 +2183,7 @@ pub(crate) async fn run(){
     let restored_live_timing_positions = handlers::restore_active_live_position_timing_associations(&state).await
         .expect("confirmed Live position timing associations must be reconciled before market ingestion");
     tracing::info!(restored_live_timing_positions, "broker-confirmed Live position timing associations restored before scanner startup");
+    handlers::spawn_live_timing_exit_supervisor(state.clone());
     let restored_poke_sessions = handlers::restore_active_poke_sessions(&state).await
         .expect("active Poke session recovery must complete before market ingestion");
     tracing::info!(restored_poke_sessions, "owner-scoped Poke sessions restored before scanner startup");
