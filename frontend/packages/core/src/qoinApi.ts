@@ -1823,7 +1823,7 @@ export type QoinPaperAccountSnapshot = {
 };
 export type QoinPaperOrderLifecycle = {
   order_id: string; side: "buy" | "sell" | string;
-  status: "pending_market_data" | "partially_filled" | "filled" | "cancelled" | "rejected" | string;
+  status: "pending_market_data" | "pending_latency" | "partially_filled" | "filled" | "cancelled" | "rejected" | "expired" | string;
   created_at_ms: number; updated_at_ms: number;
   requested_quantity: number | null; filled_quantity: number | null;
   remaining_quantity: number | null; average_fill_price: number | null;
