@@ -4446,7 +4446,12 @@ pub(crate) async fn ingest(
     if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
         let cache_key = format!("{}:{}", event.venue, event.symbol);
         let cached = s.adaptive_tick_cache.read().ok()
-            .and_then(|cache| cache.get(&cache_key).cloned());
+            .and_then(|cache| cache.get(&cache_key).cloned())
+            .filter(|entry| {
+                event.ts_ms >= entry.checkpoint_updated_at_ms
+                    && event.ts_ms.saturating_sub(entry.checkpoint_updated_at_ms)
+                        < crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS
+            });
         let entry = if let Some(entry) = cached {
             Some(entry)
         } else {
@@ -4502,6 +4507,9 @@ pub(crate) async fn ingest(
                             break 'bootstrap None;
                         }
                     };
+                    let checkpoint_updated_at_ms = stored.as_ref()
+                        .and_then(|document| document.get_i64("updated_at_ms").ok())
+                        .unwrap_or(event.ts_ms);
                     let learner = match stored {
                         Some(document) => document.get_document("learner").ok()
                             .and_then(|value| mongodb::bson::from_document::<crate::adaptive_mechanics::AdaptiveRelationshipState>(value.clone()).ok())
@@ -4521,6 +4529,7 @@ pub(crate) async fn ingest(
                         learner,
                         updated_at_ms: event.ts_ms,
                         last_tick_event_time_ms: 0,
+                        checkpoint_updated_at_ms,
                     };
                     if let Ok(mut cache) = s.adaptive_tick_cache.write() {
                         if cache.len() >= 512 && !cache.contains_key(&cache_key) {
@@ -5589,6 +5598,7 @@ pub(crate) async fn ingest(
                                                                                     learner: learner.clone(),
                                                                                     updated_at_ms: event.ts_ms,
                                                                                     last_tick_event_time_ms: 0,
+                                                                                    checkpoint_updated_at_ms: event.ts_ms,
                                                                                 });
                                                                             }
                                                                         }
