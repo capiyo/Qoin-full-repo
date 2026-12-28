@@ -137,6 +137,10 @@ pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, 
 }
 
 async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
+    // Match lifecycle handler lock order (cycles, then paper sessions) so a
+    // snapshot read cannot race a start/pause/resume/stop mutation.
+    let mut local_cycles = s.active_cycles.lock().await;
+    let mut local_papers = s.active_paper_sessions.lock().await;
     let mut paper_cursor = s.paper_sessions.find(
         doc! {"session_key": "active"},
         None,
@@ -177,9 +181,8 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
         .collect::<std::collections::BTreeSet<_>>();
     let mut stop_leases = Vec::new();
     {
-        let mut local = s.active_paper_sessions.lock().await;
         for (owner_uid, paper) in authoritative_papers {
-            if let Some(previous) = local.get(&owner_uid) {
+            if let Some(previous) = local_papers.get(&owner_uid) {
                 let same_generation = previous.cycle_id_owned() == paper.cycle_id_owned();
                 let same_lifecycle = previous.is_active() == paper.is_active()
                     && previous.is_paused() == paper.is_paused();
@@ -190,13 +193,13 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
                     }
                 }
             }
-            local.insert(owner_uid, paper);
+            local_papers.insert(owner_uid, paper);
         }
-        let stale_owners = local.keys()
+        let stale_owners = local_papers.keys()
             .filter(|owner_uid| !authoritative_paper_owners.contains(*owner_uid))
             .cloned().collect::<Vec<_>>();
         for owner_uid in stale_owners {
-            if let Some(previous) = local.remove(&owner_uid) {
+            if let Some(previous) = local_papers.remove(&owner_uid) {
                 if let Some(old_cycle_id) = previous.cycle_id_owned() {
                     stop_leases.push((owner_uid, old_cycle_id));
                 }
@@ -205,9 +208,8 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
     }
 
     {
-        let mut local = s.active_cycles.lock().await;
         for (owner_uid, cycle) in authoritative_cycles {
-            if let Some(previous) = local.get(&owner_uid) {
+            if let Some(previous) = local_cycles.get(&owner_uid) {
                 let before = previous.snapshot();
                 let after = cycle.snapshot();
                 if before.started_at_ms == after.started_at_ms
@@ -215,13 +217,15 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
                     continue;
                 }
             }
-            local.insert(owner_uid, cycle);
+            local_cycles.insert(owner_uid, cycle);
         }
-        let stale_owners = local.keys()
+        let stale_owners = local_cycles.keys()
             .filter(|owner_uid| !authoritative_cycle_owners.contains(*owner_uid))
             .cloned().collect::<Vec<_>>();
-        for owner_uid in stale_owners { local.remove(&owner_uid); }
+        for owner_uid in stale_owners { local_cycles.remove(&owner_uid); }
     }
+    drop(local_papers);
+    drop(local_cycles);
 
     for (owner_uid, cycle_id) in stop_leases {
         if let Err(error) = stop_poke_worker_leases(s, &owner_uid, Some(&cycle_id)).await {
