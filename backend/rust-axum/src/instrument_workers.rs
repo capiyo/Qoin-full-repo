@@ -1717,8 +1717,10 @@ mod poke_worker_lease_tests {
         };
         assert!(supervisor.ensure_poke_worker(key.clone()).await.unwrap());
         assert!(!supervisor.ensure_poke_worker(key.clone()).await.unwrap());
+        assert!(supervisor.owns_worker_lease(&key).await);
         assert_eq!(supervisor.active_keys().await, vec![key.clone()]);
         assert!(supervisor.stop_worker(&key).await.unwrap());
+        assert!(!supervisor.owns_worker_lease(&key).await);
         assert!(supervisor.active_keys().await.is_empty());
     }
 
