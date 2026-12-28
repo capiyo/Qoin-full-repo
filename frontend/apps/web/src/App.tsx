@@ -632,6 +632,9 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   const [notional, setNotional] = useState("25");
   const [fee, setFee] = useState("10");
   const [slippage, setSlippage] = useState("5");
+  const [stopLoss, setStopLoss] = useState("");
+  const [takeProfit, setTakeProfit] = useState("");
+  const [trailingStop, setTrailingStop] = useState("");
   const [cycle, setCycle] = useState<QoinOperatingCycleSnapshot | null>(null);
   const [paper, setPaper] = useState<QoinPaperSessionSnapshot | null>(null);
   const [pokeHistory, setPokeHistory] = useState<{ decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] } | null>(null);
@@ -649,10 +652,10 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     if (savedAccount) {
       setSymbol(savedAccount.symbol); setVenue(savedAccount.venue); setCurrency(savedAccount.quote_currency);
       setCapital(String(savedAccount.initial_cash)); setNotional(String(savedAccount.notional_per_trade));
-      setFee(String(savedAccount.fee_bps)); setSlippage(String(savedAccount.slippage_bps));
+      setFee(String(savedAccount.fee_bps)); setSlippage(String(savedAccount.slippage_bps)); setStopLoss(savedAccount.stop_loss_bps == null ? "" : String(savedAccount.stop_loss_bps)); setTakeProfit(savedAccount.take_profit_bps == null ? "" : String(savedAccount.take_profit_bps)); setTrailingStop(savedAccount.trailing_stop_bps == null ? "" : String(savedAccount.trailing_stop_bps));
     } else {
       setSymbol("BTCUSDT"); setVenue("binance_usdm"); setCurrency("USDT");
-      setCapital("100"); setNotional("25"); setFee("10"); setSlippage("5");
+      setCapital("100"); setNotional("25"); setFee("10"); setSlippage("5"); setStopLoss(""); setTakeProfit(""); setTrailingStop("");
     }
     loadedForUser.current = accountKey;
   };
@@ -667,10 +670,10 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
         if (savedAccount) {
           setSymbol(savedAccount.symbol); setVenue(savedAccount.venue); setCurrency(savedAccount.quote_currency);
           setCapital(String(savedAccount.initial_cash)); setNotional(String(savedAccount.notional_per_trade));
-          setFee(String(savedAccount.fee_bps)); setSlippage(String(savedAccount.slippage_bps));
+          setFee(String(savedAccount.fee_bps)); setSlippage(String(savedAccount.slippage_bps)); setStopLoss(savedAccount.stop_loss_bps == null ? "" : String(savedAccount.stop_loss_bps)); setTakeProfit(savedAccount.take_profit_bps == null ? "" : String(savedAccount.take_profit_bps)); setTrailingStop(savedAccount.trailing_stop_bps == null ? "" : String(savedAccount.trailing_stop_bps));
         } else {
           setSymbol("BTCUSDT"); setVenue("binance_usdm"); setCurrency("USDT");
-          setCapital("100"); setNotional("25"); setFee("10"); setSlippage("5");
+          setCapital("100"); setNotional("25"); setFee("10"); setSlippage("5"); setStopLoss(""); setTakeProfit(""); setTrailingStop("");
         }
         loadedForUser.current = accountKey;
       }
@@ -684,6 +687,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     symbol: symbol.trim().toUpperCase(), venue: venue.trim(), quote_currency: currency.trim().toUpperCase(),
     initial_cash: Number(capital), notional_per_trade: Number(notional), contract_multiplier: 1,
     quantity_step: 0.000001, reinvest_profits: true, fee_bps: Number(fee), slippage_bps: Number(slippage),
+    stop_loss_bps: stopLoss.trim() ? Number(stopLoss) : null, take_profit_bps: takeProfit.trim() ? Number(takeProfit) : null, trailing_stop_bps: trailingStop.trim() ? Number(trailingStop) : null,
   };
   const durations = [Number(observation), Number(evaluation), Number(session)];
   const valid = durations.every(Number.isInteger) && durations[0] >= 1 && durations[0] <= 120 &&
@@ -691,7 +695,8 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     account.symbol.length > 0 && account.venue.length > 0 && account.quote_currency.length > 0 &&
     [account.initial_cash,account.notional_per_trade,account.fee_bps,account.slippage_bps].every(Number.isFinite) &&
     account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash &&
-    account.fee_bps >= 0 && account.fee_bps <= 100 && account.slippage_bps >= 0 && account.slippage_bps <= 100;
+    account.fee_bps >= 0 && account.fee_bps <= 100 && account.slippage_bps >= 0 && account.slippage_bps <= 100 &&
+    [account.stop_loss_bps,account.take_profit_bps,account.trailing_stop_bps].every(value => value == null || (Number.isFinite(value) && value > 0 && value <= 10_000));
   const act = async (action: "configure" | "start" | "pause" | "resume" | "stop") => {
     if (!authenticated) { onRequireAuth(); return; }
     if (action === "configure" && !valid) { setStatus("Check the instrument, venue, currency, capital, notional and cost assumptions."); return; }
@@ -724,6 +729,9 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
         <label>Entry notional<input type="number" min="0.01" value={notional} onChange={e=>setNotional(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
         <label>Fee (bps)<input type="number" min="0" max="100" value={fee} onChange={e=>setFee(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
         <label>Slippage (bps)<input type="number" min="0" max="100" value={slippage} onChange={e=>setSlippage(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Stop loss (bps; optional)<input type="number" min="0.01" max="10000" value={stopLoss} onChange={e=>setStopLoss(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Take profit (bps; optional)<input type="number" min="0.01" max="10000" value={takeProfit} onChange={e=>setTakeProfit(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Trailing stop (bps; optional)<input type="number" min="0.01" max="10000" value={trailingStop} onChange={e=>setTrailingStop(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
       </div>
       <div className="coverage-actions">
         <button className="secondary-button" disabled={busy || cycle?.active || cycle?.paused} onClick={()=>void act("configure")}>Save configuration</button>
