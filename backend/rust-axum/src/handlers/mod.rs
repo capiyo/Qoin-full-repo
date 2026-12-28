@@ -591,7 +591,7 @@ async fn acquire_poke_lifecycle_lock(
     use rand::RngCore;
     let collection = s.database.collection::<mongodb::bson::Document>("poke_lifecycle_leases");
     collection.create_index(
-        mongodb::IndexModel::builder()
+        mongodb::mongodb::IndexModel::builder()
             .keys(mongodb::bson::doc! {"owner_uid": 1})
             .options(mongodb::options::IndexOptions::builder()
                 .unique(true).name(Some("uq_poke_lifecycle_owner".to_owned())).build())
@@ -2651,7 +2651,7 @@ async fn register_confirmed_live_position_timing(
         "account_id": &receipt.account_id,
         "provider_position_id": &position.position_id,
     };
-    let index = IndexModel::builder()
+    let index = mongodb::IndexModel::builder()
         .keys(doc! {
             "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1
         })
@@ -2697,7 +2697,6 @@ async fn register_confirmed_live_position_timing(
             "client_order_id": &submission.order.client_order_id,
             "broker_order_id": &receipt.broker_order_id,
             "created_at_ms": now_ms,
-            "fencing_generation": 1_i64,
         },
         "$set": {
             "confirmed_quantity": mongodb::bson::to_bson(&position.quantity).map_err(|error| error.to_string())?,
@@ -2710,16 +2709,20 @@ async fn register_confirmed_live_position_timing(
         },
         "$inc": { "association_revision": 1_i64, "association_fencing_generation": 1_i64 }
     };
+    // Compare-and-increment the durable association fence. Concurrent retries
+    // that read the same generation cannot both refresh the position snapshot.
+    let mut association_filter = identity.clone();
+    if let Some(existing) = existing.as_ref() {
+        association_filter.insert("opening_edge_id", edge_id);
+        association_filter.insert(
+            "association_fencing_generation",
+            existing.get_i64("association_fencing_generation").unwrap_or(0),
+        );
+    } else {
+        association_filter.insert("opening_edge_id", doc! { "$exists": false });
+    }
     associations.update_one(
-        doc! {
-            "$and": [
-                identity.clone(),
-                { "$or": [
-                    { "opening_edge_id": edge_id },
-                    { "opening_edge_id": { "$exists": false } }
-                ] }
-            ]
-        },
+        association_filter,
         update,
         mongodb::options::UpdateOptions::builder().upsert(true).build(),
     ).await.map_err(|error| format!("durable opening-edge position association failed: {error}"))?;
@@ -2749,14 +2752,14 @@ pub(crate) async fn restore_active_live_position_timing_associations(state: &App
     use futures_util::TryStreamExt;
     use rust_decimal::prelude::ToPrimitive;
     let associations = state.database.collection::<Document>("live_position_timing_associations");
-    let index = IndexModel::builder()
+    let index = mongodb::IndexModel::builder()
         .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1 })
         .options(IndexOptions::builder().unique(true)
             .name("uq_live_timing_position_owner_broker_account_position".to_owned()).build())
         .build();
     associations.create_index(index, None).await
         .map_err(|error| format!("live timing association index recovery failed: {error}"))?;
-    let mut cursor = associations.find(doc! { "lifecycle_status": "active" }, None).await
+    let mut cursor = associations.find(doc! { "lifecycle_status": { "$in": ["active", "provider_position_unverified"] } }, None).await
         .map_err(|error| format!("active live timing association query failed: {error}"))?;
     let mut restored = 0usize;
     while let Some(document) = cursor.try_next().await
@@ -2853,7 +2856,7 @@ async fn persist_broker_execution_reports(
         return Err("execution ledger identity is incomplete".into());
     }
     let events = database.collection::<Document>("broker_execution_events");
-    let index = mongodb::IndexModel::builder()
+    let index = mongodb::mongodb::IndexModel::builder()
         .keys(doc! {
             "owner_uid": 1,
             "broker_id": 1,
@@ -6646,7 +6649,7 @@ pub(crate) async fn ingest(
                                                                             "updated_at_ms": event.ts_ms,
                                                                         }};
                                                                         let edge_events: Collection<Document> = s.database.collection("adaptive_edge_lifecycle_events");
-                                                                        let edge_event_index = mongodb::IndexModel::builder()
+                                                                        let edge_event_index = mongodb::mongodb::IndexModel::builder()
                                                                             .keys(doc! { "edge_id": 1_i32, "event_time_ms": 1_i32, "to": 1_i32 })
                                                                             .options(mongodb::options::IndexOptions::builder().unique(true).build())
                                                                             .build();
