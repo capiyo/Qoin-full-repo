@@ -210,6 +210,7 @@ export default function PokeScreen({ onAuthRequested }: Props) {
       && durations[1] >= 1 && durations[1] <= 720
       && durations[2] >= 0 && durations[2] <= 1440
       && normalizedAccounts.length > 0
+      && new Set(normalizedAccounts.map(item => `${item.venue}:${item.symbol}`)).size === normalizedAccounts.length
       && normalizedAccounts.every(validAccount);
   }, [observation, evaluation, sessionMinutes, normalizedAccounts]);
 
@@ -272,16 +273,22 @@ export default function PokeScreen({ onAuthRequested }: Props) {
     }
   };
 
-  const selectedAccount = paper?.accounts?.[selectedIndex];
+  const selectedAccount = paper?.accounts?.find(item =>
+    item.symbol.toUpperCase() === account.symbol.toUpperCase()
+      && item.venue.toLowerCase() === account.venue.toLowerCase()
+  ) ?? paper?.accounts?.[selectedIndex];
   const orderHistory = selectedAccount?.order_history ?? (selectedAccount?.latest_order ? [selectedAccount.latest_order] : []);
   const recentOrders = [...orderHistory].slice(-5).reverse();
   const selectedSymbol = account.symbol.toUpperCase();
-  const recentDecisions = (history?.decisions ?? []).filter(item =>
-    !selectedSymbol || recordValue(item, "symbol", "instrument_id").toUpperCase() === selectedSymbol
-  ).slice(0, 5);
-  const recentTrades = (history?.trades ?? []).filter(item =>
-    !selectedSymbol || recordValue(item, "symbol", "instrument_id").toUpperCase() === selectedSymbol
-  ).slice(0, 5);
+  const selectedVenue = account.venue.toLowerCase();
+  const matchesSelectedInstrument = (item: Record<string, unknown>) => {
+    const itemSymbol = recordValue(item, "symbol", "instrument_id").toUpperCase();
+    const itemVenue = recordValue(item, "venue", "provider_id").toLowerCase();
+    return (!selectedSymbol || itemSymbol === selectedSymbol)
+      && (!selectedVenue || itemVenue === "—" || itemVenue === selectedVenue);
+  };
+  const recentDecisions = (history?.decisions ?? []).filter(matchesSelectedInstrument).slice(0, 5);
+  const recentTrades = (history?.trades ?? []).filter(matchesSelectedInstrument).slice(0, 5);
   const currency = (selectedAccount?.quote_currency ?? account.quote_currency) || "—";
 
   if (loading && !cycle) {
