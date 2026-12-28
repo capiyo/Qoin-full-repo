@@ -4476,7 +4476,7 @@ pub(crate) async fn ingest(
                         }
                     };
                     let market_snapshot = match crate::state_paced_backtest::build_market_profile_snapshot(
-                        &event, &snapshot, profile, &definition.instrument_id, &definition.venue_id,
+                        &event, &snapshot, profile.clone(), &definition.instrument_id, &definition.venue_id,
                     ) {
                         Ok(value) => value,
                         Err(error) => {
@@ -4488,7 +4488,7 @@ pub(crate) async fn ingest(
                         }
                     };
                     let (schema, _) = match crate::state_paced_backtest::adaptive_profile_window(
-                        &event, &market_snapshot, profile, &definition.instrument_id, &definition.venue_id,
+                        &event, &market_snapshot, profile.clone(), &definition.instrument_id, &definition.venue_id,
                     ) {
                         Ok(value) => value,
                         Err(error) => {
@@ -4560,11 +4560,11 @@ pub(crate) async fn ingest(
         };
         if let Some(entry) = entry {
             let market_snapshot = crate::state_paced_backtest::build_market_profile_snapshot(
-                &event, &snapshot, entry.profile, &entry.instrument_id, &entry.venue_id,
+                &event, &snapshot, entry.profile.clone(), &entry.instrument_id, &entry.venue_id,
             );
             if let Ok(market_snapshot) = market_snapshot {
                 if let Ok((_, window_view)) = crate::state_paced_backtest::adaptive_profile_window(
-                    &event, &market_snapshot, entry.profile, &entry.instrument_id, &entry.venue_id,
+                    &event, &market_snapshot, entry.profile.clone(), &entry.instrument_id, &entry.venue_id,
                 ) {
                     let tick = crate::adaptive_mechanics::AdaptiveTickSnapshot {
                         instrument_id: window_view.instrument_id,
@@ -5592,7 +5592,7 @@ pub(crate) async fn ingest(
                                                                                 cache.insert(cache_key, crate::models::AdaptiveTickCacheEntry {
                                                                                     instrument_id: definition.instrument_id.clone(),
                                                                                     venue_id: definition.venue_id.clone(),
-                                                                                    profile,
+                                                                                    profile: profile.clone(),
                                                                                     schema: schema.clone(),
                                                                                     learner: learner.clone(),
                                                                                     updated_at_ms: event.ts_ms,
