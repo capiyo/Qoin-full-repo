@@ -4506,9 +4506,18 @@ pub(crate) async fn reconcile_live_order(
         Ok(value) => value,
         Err(_) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"error":"stored broker order cannot be decoded"}))),
     };
-    let adapter = match s.broker_registry.resolve(&submission.broker_id) {
+    let registered_adapter = match s.broker_registry.resolve(&submission.broker_id) {
         Ok(adapter) => adapter,
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+            "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
+        }))),
+    };
+    let adapter = match registered_adapter.account_scoped_adapter(
+        &owner_uid, &submission.order.account_id, &s.database,
+    ).await {
+        Ok(Some(scoped)) => scoped,
+        Ok(None) => registered_adapter,
+        Err(error) => return (StatusCode::FORBIDDEN, Json(serde_json::json!({
             "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
         }))),
     };
@@ -4602,8 +4611,8 @@ pub(crate) async fn reconcile_live_order(
                             "reconciled_at":mongodb::bson::DateTime::now(),
                             "updated_at":mongodb::bson::DateTime::now()
                         };
-                        if let Some(lifecycle) = lifecycle {
-                            match mongodb::bson::to_bson(&lifecycle) {
+                        if let Some(lifecycle) = lifecycle.as_ref() {
+                            match mongodb::bson::to_bson(lifecycle) {
                                 Ok(value) => { fields.insert("execution_lifecycle", value); }
                                 Err(error) => return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({
                                     "error":format!("execution lifecycle serialization failed: {error}"),
@@ -4623,6 +4632,32 @@ pub(crate) async fn reconcile_live_order(
                             })));
                         }
                         if let Some(lifecycle) = lifecycle.as_ref() {
+                match register_confirmed_live_position_timing(
+                    &s, &owner_uid, &submission, &receipt, &durable_reports,
+                    lifecycle, adapter.as_ref(),
+                ).await {
+                    Ok(Some(association)) => tracing::info!(
+                        owner_uid=%owner_uid,
+                        broker_id=%receipt.broker_id,
+                        account_id=%receipt.account_id,
+                        position_id=association.get_str("provider_position_id").unwrap_or_default(),
+                        edge_id=association.get_str("opening_edge_id").unwrap_or_default(),
+                        "broker-confirmed Live position linked to its exact Adaptive Timing opening edge"
+                    ),
+                    Ok(None) => {},
+                    Err(error) => {
+                        tracing::error!(error=%error, owner_uid=%owner_uid,
+                            client_order_id=%client_order_id,
+                            "provider fill is reconciled but Adaptive Timing position association is not confirmed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"provider fill is durable, but exact broker position timing association remains unconfirmed",
+                            "client_order_id":client_order_id,
+                            "reconciliation_required":true
+                        })));
+                    }
+                }
+            }
+            if let Some(lifecycle) = lifecycle.as_ref() {
                 match register_confirmed_live_position_timing(
                     &s, &owner_uid, &submission, &receipt, &durable_reports,
                     lifecycle, adapter.as_ref(),
