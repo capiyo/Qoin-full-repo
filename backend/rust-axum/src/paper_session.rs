@@ -1018,6 +1018,19 @@ mod tests {
         assert_eq!(restored.accounts["venue-a::BTCUSDT"].latest_order.as_ref().unwrap().order_id, lifecycle.order_id);
     }
     #[test]
+    fn distinct_orders_on_the_same_timestamp_have_distinct_ids() {
+        let mut session = PaperSession::start("cycle-same-timestamp".into(), &[config()]).unwrap();
+        let mut buy = event(1_000, Some(99.9), Some(100.1));
+        buy.event_id = "same-time-a".into();
+        let (entry, _) = session.process_event(&buy, &decision("buy"), "v1").unwrap();
+        let mut sell = event(1_000, Some(101.0), Some(101.1));
+        sell.event_id = "same-time-b".into();
+        let (exit, _) = session.process_event(&sell, &decision("sell"), "v1").unwrap();
+        assert_ne!(entry.order.unwrap().order_id, exit.order.unwrap().order_id);
+        assert_eq!(session.accounts["venue-a::BTCUSDT"].order_history.len(), 2);
+    }
+
+    #[test]
     fn pending_simulated_order_is_durable_and_opposite_signal_cancels_it() {
         let mut session = PaperSession::start("cycle-order-state".into(), &[config()]).unwrap();
         let (queued, _) = session.process_event(&event(10, None, None), &decision("buy"), "v1").unwrap();
