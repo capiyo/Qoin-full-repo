@@ -1092,6 +1092,25 @@ mod tests {
     }
 
     #[test]
+    fn partial_fill_and_remaining_order_survive_restart() {
+        let mut session = PaperSession::start("cycle-partial-restart".into(), &[config()]).unwrap();
+        let mut first_event = event(1_000, Some(99.9), Some(100.1));
+        first_event.ask_size = Some(0.01);
+        let (first, _) = session.process_event(&first_event, &decision("buy"), "v1").unwrap();
+        assert_eq!(first.order.as_ref().unwrap().status, "partially_filled");
+
+        let mut restored: PaperSession = serde_json::from_slice(
+            &serde_json::to_vec(&session).unwrap(),
+        ).unwrap();
+        let mut next_event = event(2_000, Some(99.9), Some(100.1));
+        next_event.ask_size = Some(0.02);
+        let (continued, _) = restored.process_event(&next_event, &decision("wait"), "v1").unwrap();
+        assert_eq!(continued.order.as_ref().unwrap().status, "partially_filled");
+        assert!((restored.snapshot().accounts[0].open_position.as_ref().unwrap().quantity - 0.03).abs() < 1e-9);
+        assert!(continued.order.as_ref().unwrap().remaining_quantity.unwrap() > 0.0);
+    }
+
+    #[test]
     fn pending_simulated_order_is_durable_and_opposite_signal_cancels_it() {
         let mut session = PaperSession::start("cycle-order-state".into(), &[config()]).unwrap();
         let (queued, _) = session.process_event(
