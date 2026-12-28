@@ -418,6 +418,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     drop(cycles);
     let mut sessions = s.active_paper_sessions.lock().await;
     let active_paper = sessions.entry(owner_uid.clone()).or_default();
+    let previous_cycle_id = active_paper.cycle_id_owned();
     if active_paper.is_active() || active_paper.is_paused() {
         active_paper.stop();
         if let Err(error) = persist_paper_session(&s, &owner_uid, active_paper).await {
@@ -436,6 +437,12 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     }
     let worker_session = active_paper.clone();
     drop(sessions);
+    if let Some(previous_cycle_id) = previous_cycle_id.as_deref() {
+        if let Err(error) = stop_poke_worker_leases(&s, &owner_uid, Some(previous_cycle_id)).await {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "previous Poke worker lease release failed");
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"previous Poke worker leases could not be released"})));
+        }
+    }
     if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &worker_session).await {
         tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease startup failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be established"})));
