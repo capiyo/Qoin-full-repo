@@ -1112,56 +1112,6 @@ export default function App() {
     }
     setSelected(null);
   }
-  async function selectCardAlgorithm(item: Instrument, algorithmId: string) {
-    if(!qoinUser){pendingAlgorithmRef.current={symbol:item.symbol,algorithmId};requireAuthentication("Sign in to save this research approach as your personal default.");return;}
-    const manifest=catalogue?.algorithms.find((candidate)=>candidate.algorithm_id===algorithmId&&candidate.status==="active");
-    if(!manifest)return;
-    const previous=algorithmBySymbol[item.engineSymbol]||"qoin-vector-baseline";
-    setAlgorithmBySymbol((current)=>({...current,[item.engineSymbol]:algorithmId}));
-    try{
-      await saveQoinAlgorithmSelection({symbol:item.engineSymbol,algorithm_id:manifest.algorithm_id,version:manifest.version});
-      const decision=await getQoinAlgorithmDecision(item.engineSymbol);
-      setAlgorithmDecisions((current)=>({...current,[item.engineSymbol.toUpperCase()]:decision}));
-      if(selected?.symbol===item.symbol&&!selected.signalSnapshotId){setVector(decision);setMechanicsTab("vector");}
-    }catch(error){
-      setAlgorithmBySymbol((current)=>({...current,[item.engineSymbol]:previous}));
-      setAuthError(error instanceof Error?error.message:"Algorithm selection could not be saved.");
-    }
-  }
-  useEffect(() => {
-    if (!qoinUser || !pendingAlgorithmRef.current) return;
-    const pending = pendingAlgorithmRef.current;
-    const item = instruments.find((candidate) => candidate.symbol === pending.symbol);
-    const algorithmReady = catalogue?.algorithms.some((candidate) => candidate.algorithm_id === pending.algorithmId && candidate.status === "active");
-    if (!item || !algorithmReady) return;
-    pendingAlgorithmRef.current = null;
-    void selectCardAlgorithm(item, pending.algorithmId);
-  }, [qoinUser?.uid, instruments, catalogue?.algorithms]);
-
-  function openInstrument(item: Instrument) {
-    setHistoricalMechanicsFrames(null);
-    setMechanicsTab("vector");
-    // Desktop web and Tauri keep Archive and Mechanics side-by-side; selecting a
-    // card updates the dock instead of navigating to a separate mechanics page.
-    if (window.matchMedia("(min-width: 1100px)").matches) {
-      setSelected(item);
-      rememberCardMode(item.symbol, "live");
-      return;
-    }
-    navigateToInstrument(item, "live");
-  }
-
-  function switchInstrumentMode(item: Instrument, mode: InstrumentMode) {
-    rememberCardMode(item.symbol, mode);
-    if (window.matchMedia("(min-width: 1100px)").matches) {
-      setSelected(item);
-      if (mode === "live") setHistoricalMechanicsFrames(null);
-      return;
-    }
-    const path = instrumentRoute(item, mode);
-    window.history.pushState({ qoinInstrument: item.symbol, mode }, "", path);
-    setRoutePath(path);
-  }
   useEffect(() => {
     const onPopState = () => setRoutePath(window.location.pathname);
     window.addEventListener("popstate", onPopState);
@@ -2011,7 +1961,7 @@ export default function App() {
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
           <div className="desktop-archive-list">
-             {filteredArchived.length ? filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures showValidatedOpportunity />; }) : <p className="qoin-list-empty">{instrumentSearch.trim() ? "No instruments match your search." : "Your Archive is empty."}</p>}
+             {filteredArchived.length ? filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures showValidatedOpportunity />; }) : <p className="qoin-list-empty">{instrumentSearch.trim() ? "No instruments match your search." : "Your Archive is empty."}</p>}
           </div>
         </aside>
         <section className="desktop-mechanics-dock" aria-label="Mechanics">
