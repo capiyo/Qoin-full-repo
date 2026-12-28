@@ -92,6 +92,21 @@ struct PendingAction {
     signal_ts_ms: i64,
 }
 
+/// Persisted simulated-order state. This ledger is independent of the Live
+/// execution lifecycle and can never be dispatched to a broker adapter.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaperOrderLifecycle {
+    pub order_id: String,
+    pub side: String,
+    pub status: String,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub filled_quantity: Option<f64>,
+    pub average_fill_price: Option<f64>,
+    pub fees_paid: f64,
+    pub reject_reason: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PaperAccount {
     config: PaperAccountConfig,
@@ -100,6 +115,10 @@ struct PaperAccount {
     fees_paid: f64,
     position: Option<OpenPosition>,
     pending: Option<PendingAction>,
+    #[serde(default)]
+    latest_order: Option<PaperOrderLifecycle>,
+    #[serde(default)]
+    order_history: Vec<PaperOrderLifecycle>,
     events: u64,
     decisions: u64,
     buy_signals: u64,
@@ -149,6 +168,7 @@ impl PaperAccount {
         Self {
             cash: config.initial_cash, peak_equity: config.initial_cash, config,
             realized_pnl: 0.0, fees_paid: 0.0, position: None, pending: None,
+            latest_order: None, order_history: Vec::new(),
             events: 0, decisions: 0, buy_signals: 0, sell_signals: 0, wait_signals: 0,
             entries: 0, exits: 0, wins: 0, losses: 0, net_winning_pnl: 0.0, net_losing_pnl: 0.0,
             skipped_entries: 0, max_drawdown_pct: 0.0, last_bid: None,
@@ -295,6 +315,10 @@ impl PaperAccount {
         let mut trade = None;
         let mut exit_reason: Option<&str> = None;
         let mut action_to_execute: Option<PendingAction> = None;
+        let mut order_context: Option<(String, i64, String)> = None;
+        let mut order_fill_quantity: Option<f64> = None;
+        let mut order_fill_price: Option<f64> = None;
+        let mut order_fees = 0.0_f64;
         if let Some((bid, _)) = quote {
             if let Some(position) = self.position.as_mut() {
                 let highest_bid = position.highest_bid.unwrap_or(position.entry_price).max(bid);
@@ -320,7 +344,9 @@ impl PaperAccount {
                 || (pending.action == "sell" && decision.action == "buy");
             if opposite {
                 execution = format!("cancelled_pending_{}", pending.action);
+                order_context = Some((pending.action, pending.signal_ts_ms, "cancelled".to_owned()));
             } else if quote.is_some() {
+                order_context = Some((pending.action.clone(), pending.signal_ts_ms, "filled".to_owned()));
                 action_to_execute = Some(pending);
             } else {
                 self.pending = Some(pending);
@@ -332,9 +358,11 @@ impl PaperAccount {
                 || (decision.action == "sell" && self.position.is_some());
             if eligible {
                 if quote.is_some() {
+                    order_context = Some((decision.action.to_owned(), event.ts_ms, "filled".to_owned()));
                     action_to_execute = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms });
                 } else {
                     self.pending = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms });
+                    order_context = Some((decision.action.to_owned(), event.ts_ms, "pending_market_data".to_owned()));
                     execution = format!("queued_{}_waiting_for_quote", decision.action);
                 }
             }
@@ -359,9 +387,14 @@ impl PaperAccount {
                         trailing_stop_price: self.config.trailing_stop_bps.map(|bps| bid * (1.0 - bps / 10_000.0)),
                         highest_bid: Some(bid),
                     });
+                    order_fill_quantity = Some(quantity);
+                    order_fill_price = Some(entry_price);
+                    order_fees = fee;
                     execution = if action.signal_ts_ms == event.ts_ms { "entered_long" } else { "filled_pending_buy" }.into();
                 } else {
-                    self.skipped_entries += 1; execution = "skipped_insufficient_cash".into();
+                    self.skipped_entries += 1;
+                    if let Some(context) = order_context.as_mut() { context.2 = "rejected".to_owned(); }
+                    execution = "skipped_insufficient_cash".into();
                 }
             } else if action.action == "sell" {
                 if let Some(open) = self.position.take() {
@@ -372,6 +405,9 @@ impl PaperAccount {
                     let net = gross - total_fees;
                     self.cash += open.quantity * exit_price * self.config.contract_multiplier - exit_fee;
                     self.fees_paid += exit_fee; self.realized_pnl += net; self.exits += 1;
+                    order_fill_quantity = Some(open.quantity);
+                    order_fill_price = Some(exit_price);
+                    order_fees = exit_fee;
                     if net > 0.0 { self.wins = self.wins.saturating_add(1); self.net_winning_pnl += net; }
                     else if net < 0.0 { self.losses = self.losses.saturating_add(1); self.net_losing_pnl += -net; }
                     trade = Some(PaperTradeRecord {
@@ -388,6 +424,22 @@ impl PaperAccount {
                     execution = exit_reason.map(str::to_owned).unwrap_or_else(|| if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into());
                 }
             }
+        }
+        if let Some((side, created_at_ms, mut status)) = order_context {
+            if status == "filled" && order_fill_quantity.is_none() {
+                status = if execution == "skipped_insufficient_cash" { "rejected" } else { "filled" }.to_owned();
+            }
+            let order_id = format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue,
+                self.config.symbol, created_at_ms);
+            let order = PaperOrderLifecycle {
+                order_id, side, status: status.clone(), created_at_ms,
+                updated_at_ms: event.ts_ms, filled_quantity: order_fill_quantity,
+                average_fill_price: order_fill_price, fees_paid: order_fees,
+                reject_reason: (status == "rejected").then(|| "insufficient_cash_or_quantity".to_owned()),
+            };
+            self.latest_order = Some(order.clone());
+            self.order_history.push(order);
+            if self.order_history.len() > 100 { self.order_history.remove(0); }
         }
         let equity = self.equity();
         self.peak_equity = self.peak_equity.max(equity);
@@ -429,6 +481,7 @@ impl PaperAccount {
             magnitude: decision.magnitude, angle_radians: decision.angle_radians, spread_bps, execution,
             equity, cash: self.cash, realized_pnl: self.realized_pnl, fees_paid: self.fees_paid,
             open_position: self.position.is_some(),
+            order: self.latest_order.clone(),
         };
         (record, trade)
     }
@@ -465,6 +518,7 @@ pub struct PaperMirrorRecord {
     pub reason: String, pub features: BTreeMap<String, f64>, pub attention: Vec<Vec<f64>>,
     pub attended_features: Vec<f64>, pub decision_vector: [f64; 2], pub magnitude: f64,
     pub angle_radians: f64, pub spread_bps: Option<f64>, pub execution: String,
+    #[serde(default)] pub order: Option<PaperOrderLifecycle>,
     pub equity: f64, pub cash: f64, pub realized_pnl: f64, pub fees_paid: f64, pub open_position: bool,
 }
 
@@ -497,6 +551,7 @@ pub struct PaperAccountSnapshot {
     pub has_open_position: bool, pub open_position: Option<PaperOpenPositionSnapshot>, pub pending_action: Option<String>,
     pub adaptive_edge_status: Option<String>,
     pub latest_adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+    pub latest_order: Option<PaperOrderLifecycle>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -646,6 +701,7 @@ impl PaperSession {
                 pending_action: account.pending.as_ref().map(|pending| pending.action.clone()),
                 adaptive_edge_status: account.adaptive_edge.as_ref().map(|edge| edge.lifecycle_status.clone()),
                 latest_adaptive_decision: account.latest_adaptive_decision.clone(),
+                latest_order: account.latest_order.clone(),
             }
         }).collect();
         PaperSessionSnapshot {
