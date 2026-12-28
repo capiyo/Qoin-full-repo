@@ -509,3 +509,13 @@ The user-facing Backtest product has been removed from the web/mobile/desktop UI
 - Web and mobile Poke panels expose latest order status and fill/remaining quantities. Added tests for pending cancellation, full fills and multi-event partial entry/exit fills.
 - These code paths are committed directly to `master`; the current Actions queue has not yet produced a passing result for the final head. No local test/build or deployment is claimed.
 - Remaining acceptance work: execute and fix the complete Rust workspace/Axum-Drogon-Mongo integration and React Native/web CI on the final head; verify real multi-user lease fencing/recovery and full Poke-versus-Live decision parity with provider-backed fixtures. Do not mark this complete based on unit-test source alone.
+
+
+### Poke cross-replica fencing and atomic account checkpoints
+
+- Worker handles retain their lease owner and fencing generation. Every Poke event, learner update and paper fill is gated on that exact lease still being active.
+- Poke stop fences the matching owner/cycle lease documents in MongoDB across replicas. Heartbeats include the active-session fence; a fenced heartbeat stops its actor, and stale event commands are rejected.
+- Healthy foreign lease ownership is treated as another replica's responsibility; stale lease ownership waits for expiry and reacquires. Resume can replace a stale local actor after its lease is fenced.
+- Poke account checkpoints update only the exact `accounts.<venue::symbol>` subdocument, guarded by owner, active cycle ID and active status. Same-cycle pause/resume/stop metadata updates do not replace account state. New cycles replace the account set.
+- Archives load the authoritative persisted session before snapshotting, and the Poke status endpoint reads MongoDB directly. This closes the stale-cache / last-writer-wins hole for concurrent instrument workers across replicas.
+- These safeguards are code-level changes; multi-replica Mongo integration execution and final-head CI are still required before claiming verified parity/isolation.
