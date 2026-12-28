@@ -4,10 +4,10 @@
 //! immutable configuration, the bounded CPU semaphore, and the Live signal bus.
 //! This module is deliberately mock/demo-only: it never submits broker orders.
 use std::{collections::{HashMap, VecDeque}, sync::Arc, time::Duration};
-use futures::TryStreamExt;
+use futures_util::TryStreamExt;
 use crate::adaptive_timing::{
     ActivityBar, ActivityUnit, AdaptiveTimingConfig, AdaptiveTimingState, HeartbeatDisposition,
-    InstrumentEngineScope, LearningLifecycle, OpenTradeTiming, TimingOutcome, TimingPrediction,
+    InstrumentEngineScope, OpenTradeTiming, TimingOutcome, TimingPrediction,
     TimingPredictionDraft,
     TradeHeartbeat,
 };
@@ -403,7 +403,7 @@ impl InstrumentWorkerSupervisor {
             key.account.len(), key.account, key.instrument.len(), key.instrument,
         );
         let outbox_id = format!(
-            "{}:{}|{}|{}:{}|{}:{}",
+            "{}:{}|{}:{}|{}:{}",
             draft.schema_version, scope,
             draft.model_version.len(), draft.model_version,
             draft.edge_id.len(), draft.edge_id,
@@ -1385,6 +1385,15 @@ async fn run_worker(
                         Err(error) => result = Err(error),
                     }
                 }
+                let current_bar_sequence = state.adaptive_timing.as_ref()
+                    .map(|timing| timing.last_bar_sequence).unwrap_or_default();
+                let bar_completed = matches!(&result, Ok(true))
+                    && current_bar_sequence > previous_bar_sequence;
+                let closed_at_ms = state.adaptive_timing.as_ref()
+                    .map(|timing| timing.last_bar_closed_at_ms).unwrap_or_default();
+                let result = result.map(|accepted| ProviderActivityResult {
+                    accepted, bar_completed, bar_sequence: current_bar_sequence, closed_at_ms,
+                });
                 let _ = reply.send(result);
             }
             #[cfg(test)]
@@ -1402,16 +1411,7 @@ async fn run_worker(
                         }
                     }
                 }
-                let bar_completed = matches!(&result, Ok(true))
-                    && state.adaptive_timing.as_ref().map(|timing| timing.last_bar_sequence)
-                        .unwrap_or_default() > previous_bar_sequence;
-                let bar_sequence = state.adaptive_timing.as_ref()
-                    .map(|timing| timing.last_bar_sequence).unwrap_or_default();
-                let closed_at_ms = state.adaptive_timing.as_ref()
-                    .map(|timing| timing.last_bar_closed_at_ms).unwrap_or_default();
-                let _ = reply.send(result.map(|accepted| ProviderActivityResult {
-                    accepted, bar_completed, bar_sequence, closed_at_ms,
-                }));
+                let _ = reply.send(result);
             }
             WorkerCommand::MechanicsTimingDraft { draft, reply } => {
                 let result = match state.adaptive_timing.as_mut() {
@@ -1577,6 +1577,7 @@ async fn run_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adaptive_timing::LearningLifecycle;
     fn key(instrument: &str) -> InstrumentWorkerKey {
         InstrumentWorkerKey { owner:"owner".into(), broker:"broker".into(),
             account:"account".into(), instrument:instrument.into() }

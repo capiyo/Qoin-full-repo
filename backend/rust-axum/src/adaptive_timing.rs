@@ -77,6 +77,8 @@ pub struct TimingPredictionDraft {
     pub relationship_fingerprint: String,
     pub model_version: String,
     pub mechanics_score: f64,
+    #[serde(default)]
+    pub decision_bar: u64,
     pub decision_ts_ms: i64,
     pub label_due_at_ms: i64,
     pub reference_price: f64,
@@ -202,7 +204,7 @@ impl PatternEvidence {
     /// Empirical out-of-sample evidence score from net-edge improvement over
     /// the momentum baseline, scaled by observed sample dispersion.
     pub fn confidence_score(&self) -> Option<f64> {
-        if !self.validated() || self.verified_sample_count as usize < MAX_RETAINED_OUTCOMES {
+        if !self.validated() || (self.verified_sample_count as usize) < MAX_RETAINED_OUTCOMES {
             return None;
         }
         let differences = self.recent_sample_keys.iter()
@@ -434,7 +436,7 @@ impl AdaptiveTimingState {
             prediction_id: prediction.prediction_id,
             edge_id: prediction.edge_id.clone(),
             pattern_key: prediction.pattern_key.clone(),
-            model_version: prediction.model_version,
+            model_version: prediction.model_version.clone(),
             mechanics_score: prediction.mechanics_score,
             direction: prediction.direction,
             decision_bar: prediction.decision_bar,

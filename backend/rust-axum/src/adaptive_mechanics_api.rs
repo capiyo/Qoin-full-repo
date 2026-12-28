@@ -285,7 +285,7 @@ pub(super) async fn temporal_history(
         }));
     }
     // Legacy/global instrument calibration is never returned to an account-scoped reader.
-    let temporal_calibration = None;
+    let temporal_calibration: Option<serde_json::Value> = None;
     let edge_observations = state.database.collection::<Document>("adaptive_edge_observations");
     let mut edge_filter = doc! {
         "owner_uid": &owner_uid, "broker_id": &query.broker_id, "account_id": &query.account_id,

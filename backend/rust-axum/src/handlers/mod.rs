@@ -10018,7 +10018,7 @@ pub(crate) async fn start_scanner(
 
     let controls: Collection<Document> = s.database.collection("scanner_controls");
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let mut scanner_set_fields = doc!{
+    let scanner_set_fields = doc!{
         "desired_state":"running",
         "status":"requested",
         "scanner_worker":"requested",
