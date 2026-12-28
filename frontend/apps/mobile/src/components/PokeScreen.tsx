@@ -150,8 +150,8 @@ export default function PokeScreen({ onAuthRequested }: Props) {
     return () => { active = false; clearInterval(timer); };
   }, [refresh]);
 
-  const running = Boolean(cycle?.active);
   const paused = Boolean(cycle?.paused);
+  const running = Boolean(cycle?.active && !paused);
   const locked = running || paused;
   const account = useMemo<QoinPaperAccountConfig>(() => ({
     ...form,
