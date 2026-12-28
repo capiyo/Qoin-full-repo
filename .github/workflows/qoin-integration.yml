@@ -256,7 +256,15 @@ jobs:
           jq -e '.a_stopped == true and .b_stopped == true and .a_lease_stopped == true and .b_lease_stopped == true' /tmp/poke-stop-isolation.json
           echo "Poke Mongo worker lease, owner isolation, provider event, pause/resume fencing and stop lifecycle passed."
 
-          curl -fsS -X POST http://127.0.0.1:8080/v1/signal -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"observation":{"ofi":2.0,"liquidity":1.0,"volatility":0.2,"funding":-0.5,"open_interest_change":1.0,"liquidation_pressure":0.5,"basis":0.0,"spread_bps":2.0,"spread_age_ms":100},"has_open_position":false}' >/tmp/signal.json
+          # Leave one fresh Poke cycle active across the workflow's Axum restart.
+          curl -fsS -X PUT http://127.0.0.1:8081/internal/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-failover-config.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/start -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-start.json
+          curl -fsS http://127.0.0.1:8081/internal/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-session.json
+          POKE_FAILOVER_CYCLE=$(jq -er '.cycle_id' /tmp/poke-failover-session.json)
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-initial-lease.json
+          jq -e '.owner != null and .generation >= 1 and .active == true' /tmp/poke-failover-initial-lease.json
+
+          curl -fsS -X POST http://127.0.0.0:8080/v1/signal -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"observation":{"ofi":2.0,"liquidity":1.0,"volatility":0.2,"funding":-0.5,"open_interest_change":1.0,"liquidation_pressure":0.5,"basis":0.0,"spread_bps":2.0,"spread_age_ms":100},"has_open_position":false}' >/tmp/signal.json
           jq -e '.decision == "BUY" and .strategy_version == "baseline-v2" and .score > 0 and .diagnostics.spread_present == true and .diagnostics.spread_within_limit == true and .diagnostics.spread_fresh == true and .mode == "research_only" and .research_only == true and .live_decision_authority == false and .execution_authorized == false and .orders_authorized == false' /tmp/signal.json
           curl -fsS http://127.0.0.1:8080/api/v1/strategy >/tmp/strategy.json
           jq -e '.strategy_key == "active" and .version != ""' /tmp/strategy.json
