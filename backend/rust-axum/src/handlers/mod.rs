@@ -51,6 +51,59 @@ pub(crate) fn validate_investment_plan(request: InvestmentPlanRequest) -> Result
 
 
 
+pub(crate) async fn restore_active_poke_sessions(s: &AppState) -> Result<usize, String> {
+    let mut sessions_cursor = s.paper_sessions.find(
+        doc! {"session_key":"active","active":true,"owner_uid":{"$type":"string"}},
+        None,
+    ).await.map_err(|error| format!("active Poke session query failed: {error}"))?;
+    let mut restored_sessions = HashMap::<String, PaperSession>::new();
+    while let Some(mut document) = sessions_cursor.try_next().await
+        .map_err(|error| format!("active Poke session cursor failed: {error}"))? {
+        let owner_uid = document.get_str("owner_uid")
+            .map_err(|error| format!("active Poke session owner is invalid: {error}"))?
+            .to_owned();
+        document.remove("_id");
+        document.remove("owner_uid");
+        document.remove("session_key");
+        let session = mongodb::bson::from_document::<PaperSession>(document)
+            .map_err(|error| format!("active Poke session for owner {owner_uid} is invalid: {error}"))?;
+        restored_sessions.insert(owner_uid, session);
+    }
+
+    let mut cycles_cursor = s.operating_cycles.find(
+        doc! {"cycle_id":"active","active":true,"owner_uid":{"$type":"string"}},
+        None,
+    ).await.map_err(|error| format!("active Poke operating-cycle query failed: {error}"))?;
+    let mut restored_cycles = HashMap::<String, OperatingCycle>::new();
+    while let Some(mut document) = cycles_cursor.try_next().await
+        .map_err(|error| format!("active Poke operating-cycle cursor failed: {error}"))? {
+        let owner_uid = document.get_str("owner_uid")
+            .map_err(|error| format!("active Poke operating-cycle owner is invalid: {error}"))?
+            .to_owned();
+        document.remove("_id");
+        document.remove("owner_uid");
+        document.remove("cycle_id");
+        let cycle = mongodb::bson::from_document::<OperatingCycle>(document)
+            .map_err(|error| format!("active Poke operating cycle for owner {owner_uid} is invalid: {error}"))?;
+        restored_cycles.insert(owner_uid, cycle);
+    }
+
+    let restored_count = restored_sessions.len();
+    {
+        let mut sessions = s.active_paper_sessions.lock().await;
+        for (owner_uid, session) in restored_sessions {
+            sessions.entry(owner_uid).or_insert(session);
+        }
+    }
+    {
+        let mut cycles = s.active_cycles.lock().await;
+        for (owner_uid, cycle) in restored_cycles {
+            cycles.entry(owner_uid).or_insert(cycle);
+        }
+    }
+    Ok(restored_count)
+}
+
 pub(crate) async fn ensure_paper_state_loaded(s: &AppState, owner_uid: &str) -> Result<(), StatusCode> {
     {
         let mut cycles = s.active_cycles.lock().await;
