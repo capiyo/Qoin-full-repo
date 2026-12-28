@@ -463,6 +463,18 @@ impl PaperAccount {
                     if pending.order_id.is_empty() { format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending.signal_ts_ms) } else { pending.order_id.clone() }));
                 action_to_execute = Some(pending);
             } else {
+                if quote.is_none() && event.ts_ms >= pending.eligible_after_ms {
+                    self.record_order(PaperOrderLifecycle {
+                        order_id: if pending.order_id.is_empty() {
+                            format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending.signal_ts_ms)
+                        } else { pending.order_id.clone() },
+                        side: pending.action.clone(), status: "pending_market_data".into(),
+                        created_at_ms: pending.signal_ts_ms, updated_at_ms: event.ts_ms,
+                        requested_quantity: pending.remaining_quantity, filled_quantity: None,
+                        remaining_quantity: pending.remaining_quantity, average_fill_price: None,
+                        fees_paid: 0.0, reject_reason: None,
+                    });
+                }
                 self.pending = Some(pending);
             }
             }
