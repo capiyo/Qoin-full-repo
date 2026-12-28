@@ -214,7 +214,7 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
             if let Some(previous) = local_cycles.get(&owner_uid) {
                 let before = previous.snapshot();
                 let after = cycle.snapshot();
-                if before.generation_id == after.generation_id
+                if before.started_at_ms == after.started_at_ms
                     && before.active == after.active && before.paused == after.paused {
                     continue;
                 }
@@ -286,7 +286,7 @@ pub(crate) async fn ensure_paper_state_loaded(s: &AppState, owner_uid: &str) -> 
             (Some(current), Some(persisted)) => {
                 let current = current.snapshot();
                 let persisted = persisted.snapshot();
-                current.generation_id != persisted.generation_id
+                current.started_at_ms != persisted.started_at_ms
                     || current.active != persisted.active
                     || current.paused != persisted.paused
                     || serde_json::to_value(&current.config).ok()
@@ -452,13 +452,13 @@ async fn acquire_poke_lifecycle_lock(
 
 pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle: &OperatingCycle) -> Result<(), String> {
     let document = mongodb::bson::to_document(cycle).map_err(|error| error.to_string())?;
-    let generation_id = document.get("generation_id").cloned()
+    let started_at_ms = document.get("started_at_ms").cloned()
         .ok_or_else(|| "Poke cycle lifecycle generation is missing".to_owned())?;
     let active = document.get_bool("active").unwrap_or(false);
     let paused = document.get_bool("paused").unwrap_or(false);
     let existing = s.operating_cycles.find_one(
         doc! {"owner_uid": owner_uid, "cycle_id": "active"},
-        Some(FindOneOptions::builder().projection(doc! {"generation_id": 1, "active": 1}).build()),
+        Some(FindOneOptions::builder().projection(doc! {"started_at_ms": 1, "active": 1}).build()),
     ).await.map_err(|error| format!("Poke cycle generation lookup failed: {error}"))?;
     if existing.is_none() {
         if active {
@@ -474,11 +474,11 @@ pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle
         ).await.map_err(|error| format!("Poke cycle configuration persistence failed: {error}"))?;
         return Ok(());
     }
-    if existing.as_ref().is_some_and(|stored| stored.get("generation_id") != Some(&generation_id)) {
+    if existing.as_ref().is_some_and(|stored| stored.get("started_at_ms") != Some(&started_at_ms)) {
         return Err("Poke cycle lifecycle update was fenced by a different generation".to_owned());
     }
     let mut filter = doc! {
-        "owner_uid": owner_uid, "cycle_id": "active", "generation_id": &generation_id,
+        "owner_uid": owner_uid, "cycle_id": "active", "started_at_ms": &started_at_ms,
     };
     if active {
         filter.insert("$or", [
@@ -491,7 +491,7 @@ pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle
         filter.insert("active", true);
     }
     let metadata = doc! {
-        "owner_uid": owner_uid, "cycle_id": "active", "generation_id": generation_id,
+        "owner_uid": owner_uid, "cycle_id": "active", "started_at_ms": started_at_ms,
         "config": document.get("config").cloned().unwrap_or(mongodb::bson::Bson::Null),
         "active": active, "paused": paused,
     };
@@ -515,7 +515,7 @@ async fn persist_new_operating_cycle(
     }
     let existing = s.operating_cycles.find_one(
         doc! {"owner_uid": owner_uid, "cycle_id": "active"},
-        Some(FindOneOptions::builder().projection(doc! {"generation_id": 1, "active": 1}).build()),
+        Some(FindOneOptions::builder().projection(doc! {"started_at_ms": 1, "active": 1}).build()),
     ).await.map_err(|error| format!("Poke cycle replacement lookup failed: {error}"))?;
     if let Some(stored) = existing {
         if stored.get_bool("active").unwrap_or(false) {
@@ -525,8 +525,8 @@ async fn persist_new_operating_cycle(
             "owner_uid": owner_uid, "cycle_id": "active",
             "$or": [{"active": false}, {"active": {"$exists": false}}],
         };
-        if let Some(previous_generation) = stored.get("generation_id") {
-            filter.insert("generation_id", previous_generation.clone());
+        if let Some(previous_generation) = stored.get("started_at_ms") {
+            filter.insert("started_at_ms", previous_generation.clone());
         }
         let result = s.operating_cycles.update_one(
             filter, doc! {"$set": document}, None,
@@ -550,14 +550,14 @@ async fn persist_operating_cycle_observation(
 ) -> Result<(), String> {
     let mut document = mongodb::bson::to_document(cycle)
         .map_err(|error| format!("Poke observation checkpoint serialization failed: {error}"))?;
-    let generation_id = document.get("generation_id").cloned()
+    let started_at_ms = document.get("started_at_ms").cloned()
         .ok_or_else(|| "Poke observation checkpoint has no lifecycle generation".to_owned())?;
-    for field in ["config", "generation_id", "active", "paused"] {
+    for field in ["config", "started_at_ms", "active", "paused"] {
         document.remove(field);
     }
     let result = s.operating_cycles.update_one(
         doc! {"owner_uid": owner_uid, "cycle_id": "active",
-            "generation_id": generation_id, "active": true, "paused": false},
+            "started_at_ms": started_at_ms, "active": true, "paused": false},
         doc! {"$set": document},
         None,
     ).await.map_err(|error| format!("Poke observation checkpoint persistence failed: {error}"))?;
@@ -969,7 +969,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
         return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke is already active or paused; resume or stop it before starting another session"})));
     }
     let config = cycle.snapshot().config;
-    let cycle_id = format!("cycle-{}", chrono::Utc::now().timestamp_millis());
+    let cycle_id = format!("cycle-{}-{:032x}", chrono::Utc::now().timestamp_millis(), rand::random::<u128>());
     let paper = if config.mode == "paper" {
         match PaperSession::start(cycle_id, &config.paper_accounts) {
             Ok(session) => session,
