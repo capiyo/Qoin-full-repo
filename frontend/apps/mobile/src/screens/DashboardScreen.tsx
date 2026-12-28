@@ -8,7 +8,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { CandleChart } from "../components/CandleChart";
 import { FeedBanner } from "../components/FeedBanner";
 import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
-import { getQoinPokeSession, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, type QoinPokeSessionSnapshot } from "@qoin/core";
+import { getQoinPokeSession, getQoinPokeSessionHistory, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, type QoinPokeSessionSnapshot } from "@qoin/core";
 
 function fmt(n: number) {
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -17,6 +17,7 @@ function fmt(n: number) {
 export function DashboardScreen() {
   const { status, candlesBySymbol, quotes } = useMarketFeed();
   const [poke, setPoke] = useState<QoinPokeSessionSnapshot | null>(null);
+  const [pokeHistory, setPokeHistory] = useState<{ decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] } | null>(null);
   const [pokeBusy, setPokeBusy] = useState(false);
   const [pokeMessage, setPokeMessage] = useState("");
   const [pokeSymbol, setPokeSymbol] = useState("BTCUSDT");
@@ -26,8 +27,9 @@ export function DashboardScreen() {
   const [pokeNotional, setPokeNotional] = useState("25");
   const refreshPoke = useCallback(async () => {
     try {
-      const snapshot = await getQoinPokeSession();
+      const [snapshot, history] = await Promise.all([getQoinPokeSession(), getQoinPokeSessionHistory({ limit: 5 })]);
       setPoke(snapshot);
+      setPokeHistory(history);
       setPokeMessage("");
     } catch (error) {
       setPoke(null);
@@ -165,6 +167,17 @@ export function DashboardScreen() {
             {!poke?.active && !poke?.paused ? <Pressable disabled={pokeBusy} onPress={() => void savePokeConfiguration()} style={styles.pokeButtonSecondary}><Text style={styles.pokeButtonText}>Save configuration</Text></Pressable> : null}
           </View>
           {pokeMessage ? <Text style={styles.pokeError}>{pokeMessage}</Text> : null}
+          {poke?.accounts?.map(account => (
+            <View key={account.venue + ":" + account.symbol} style={styles.pokeAccount}>
+              <View style={styles.pokeAccountHeading}><Text style={styles.pokeAccountName}>{account.symbol} · {account.venue}</Text><Text style={styles.pokeAccountEquity}>{account.quote_currency} {account.equity.toFixed(2)}</Text></View>
+              <Text style={styles.pokeDescription}>Cash {account.cash.toFixed(2)} · Realized {account.realized_pnl.toFixed(2)} · Unrealized {account.unrealized_pnl.toFixed(2)} · Fees {account.fees_paid.toFixed(2)}</Text>
+              <Text style={styles.pokeDescription}>{account.entries} entries / {account.exits} exits · {account.win_rate_pct.toFixed(1)}% win rate · {account.has_open_position ? "position open" : "flat"}</Text>
+            </View>
+          ))}
+          <View style={styles.pokeHistory}>
+            <Text style={styles.pokeDescription}>Recent decisions: {pokeHistory?.decisions?.length ?? 0} · completed simulated trades: {pokeHistory?.trades?.length ?? 0}</Text>
+            {pokeHistory?.trades?.slice(0,3).map((trade,index) => <Text key={String(trade.exit_event_id ?? index)} style={styles.pokeDescription}>{String(trade.symbol ?? "Instrument")} · {String(trade.exit_reason ?? "exit")} · {typeof trade.net_pnl === "number" ? trade.net_pnl.toFixed(2) : "—"}</Text>)}
+          </View>
           <View style={styles.pokeActions}>
             {!poke?.active && !poke?.paused ? (
               <Pressable disabled={pokeBusy} onPress={() => void actOnPoke("start")} style={styles.pokeButton}><Text style={styles.pokeButtonText}>Start</Text></Pressable>
@@ -224,6 +237,11 @@ const styles = StyleSheet.create({
   pokeConfigRow: { flexDirection: "row", gap: 6 },
   pokeInput: { color: colors.textPrimary, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 12 },
   pokeInputHalf: { flex: 1, minWidth: 0 },
+  pokeAccount: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border },
+  pokeAccountHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  pokeAccountName: { color: colors.textPrimary, fontSize: 11, fontWeight: "700" },
+  pokeAccountEquity: { color: colors.accent, fontSize: 12, fontWeight: "700" },
+  pokeHistory: { marginTop: 8, gap: 4 },
   pokeActions: { flexDirection: "row", gap: 8, marginTop: 12 },
   pokeButton: { backgroundColor: colors.accent, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8 },
   pokeButtonSecondary: { borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8 },
