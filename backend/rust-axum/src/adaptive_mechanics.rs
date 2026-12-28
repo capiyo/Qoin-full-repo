@@ -1830,6 +1830,7 @@ pub fn evaluate_adaptive_tick_snapshot(
     if tick.event_time_ms <= ADAPTIVE_WINDOW_DURATION_MS
         || tick.instrument_id != schema.instrument_id
         || tick.venue_id != schema.venue_id
+        || relationships.last_window_end_ms.is_some_and(|last| tick.event_time_ms <= last)
         || tick.variables.iter().any(|item| {
             item.event_time_ms <= 0
                 || item.event_time_ms > tick.event_time_ms
@@ -1972,7 +1973,7 @@ mod tests {
         let tick = AdaptiveTickSnapshot {
             instrument_id: schema.instrument_id.clone(),
             venue_id: schema.venue_id.clone(),
-            event_time_ms: window.event_time_cutoff_ms,
+            event_time_ms: learner.last_window_end_ms.unwrap_or(window.event_time_cutoff_ms).saturating_add(1),
             variables: window.variables.clone(),
             spread_bps: window.spread_bps,
             spread_age_ms: window.spread_age_ms,
@@ -1989,13 +1990,30 @@ mod tests {
     }
 
     #[test]
+    fn point_in_time_tick_rejects_evidence_at_or_before_checkpoint() {
+        let (schema, window) = fixture();
+        let learner = readiness_learner(&schema, 12);
+        let tick = AdaptiveTickSnapshot {
+            instrument_id: schema.instrument_id.clone(),
+            venue_id: schema.venue_id.clone(),
+            event_time_ms: learner.last_window_end_ms.unwrap(),
+            variables: window.variables.clone(),
+            spread_bps: window.spread_bps,
+            spread_age_ms: window.spread_age_ms,
+        };
+        assert!(evaluate_adaptive_tick_snapshot(
+            &schema, &learner, &tick, &AdaptiveMechanicsConfig::default(),
+        ).is_err());
+    }
+
+    #[test]
     fn point_in_time_tick_rejects_future_or_mismatched_observations() {
         let (schema, window) = fixture();
         let learner = AdaptiveRelationshipState::new(&schema).unwrap();
         let mut tick = AdaptiveTickSnapshot {
             instrument_id: schema.instrument_id.clone(),
             venue_id: schema.venue_id.clone(),
-            event_time_ms: window.event_time_cutoff_ms,
+            event_time_ms: learner.last_window_end_ms.unwrap_or(window.event_time_cutoff_ms).saturating_add(1),
             variables: window.variables.clone(),
             spread_bps: window.spread_bps,
             spread_age_ms: window.spread_age_ms,

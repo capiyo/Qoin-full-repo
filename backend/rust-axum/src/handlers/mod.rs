@@ -4553,10 +4553,12 @@ pub(crate) async fn ingest(
             }
         };
         if let Some(entry) = entry {
-            if event.ts_ms <= entry.last_tick_event_time_ms {
+            if event.ts_ms <= entry.checkpoint_updated_at_ms
+                || event.ts_ms <= entry.last_tick_event_time_ms {
                 tracing::debug!(instrument_id=%entry.instrument_id, event_time_ms=event.ts_ms,
+                    checkpoint_updated_at_ms=entry.checkpoint_updated_at_ms,
                     last_tick_event_time_ms=entry.last_tick_event_time_ms,
-                    "duplicate or out-of-order adaptive tick preview skipped");
+                    "duplicate, out-of-order, or checkpoint-covered adaptive tick preview skipped");
             } else {
             let market_snapshot = crate::state_paced_backtest::build_market_profile_snapshot(
                 &event, &snapshot, entry.profile.clone(), &entry.instrument_id, &entry.venue_id,
