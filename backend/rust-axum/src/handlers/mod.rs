@@ -3012,6 +3012,7 @@ pub(crate) async fn process_live_timing_exit_associations(
                     "opening_model_version": association.get_str("opening_model_version").unwrap_or_default(),
                     "idempotency_key": &idempotency_key,
                     "status": "pending",
+                    "attempts": 0_i64,
                     "created_at_ms": now_ms,
                     "updated_at_ms": now_ms,
                 }},
@@ -3094,14 +3095,85 @@ pub(crate) async fn process_live_timing_exit_associations(
                         "provider position closed but worker timing link clear is pending");
                 }
                 processed = processed.saturating_add(1);
+            } else {
+                let idempotency_key = instruction.get_str("idempotency_key").unwrap_or_default();
+                let operations = state.database.collection::<Document>("broker_position_operations");
+                if let Ok(Some(operation)) = operations.find_one(doc! {
+                    "owner_uid": &owner, "idempotency_key": idempotency_key,
+                }, None).await {
+                    if let Ok(receipt) = operation.get_document("receipt") {
+                        if let Ok(broker_order_id) = receipt.get_str("broker_order_id") {
+                            match adapter.order_status(&owner, &account, broker_order_id).await {
+                                Ok(order) => {
+                                    let order_status = order.status.to_ascii_lowercase();
+                                    if matches!(order_status.as_str(), "rejected" | "cancelled" | "canceled" | "expired") {
+                                        let attempts = instruction.get_i64("attempts").unwrap_or(1);
+                                        if attempts < 3 {
+                                            let next_key = format!(
+                                                "qoin-timing-exit-{}",
+                                                mongodb::bson::oid::ObjectId::new().to_hex(),
+                                            );
+                                            instructions.update_one(
+                                                instruction_filter,
+                                                doc! { "$set": {
+                                                    "status": "pending",
+                                                    "idempotency_key": next_key,
+                                                    "last_terminal_order_status": order_status,
+                                                    "updated_at_ms": checked_at_ms,
+                                                    "next_attempt_after_ms": checked_at_ms,
+                                                }},
+                                                None,
+                                            ).await.map_err(|error| format!("Live timing exit retry reservation failed: {error}"))?;
+                                        } else {
+                                            instructions.update_one(
+                                                instruction_filter,
+                                                doc! { "$set": {
+                                                    "status": "rejected",
+                                                    "last_terminal_order_status": order_status,
+                                                    "updated_at_ms": checked_at_ms,
+                                                    "rejection_reason": "maximum_timing_exit_attempts_reached",
+                                                }},
+                                                None,
+                                            ).await.map_err(|error| format!("Live timing exit terminal status persistence failed: {error}"))?;
+                                        }
+                                    } else if order_status == "filled" {
+                                        instructions.update_one(
+                                            instruction_filter,
+                                            doc! { "$set": {
+                                                "status": "reconciliation_required",
+                                                "last_terminal_order_status": "filled",
+                                                "updated_at_ms": checked_at_ms,
+                                                "reconciliation": "provider_reports_filled_but_position_remains_open",
+                                            }},
+                                            None,
+                                        ).await.map_err(|error| format!("Live timing exit reconciliation state persistence failed: {error}"))?;
+                                    }
+                                }
+                                Err(error) => tracing::debug!(
+                                    owner_uid=%owner, broker_id=%broker, account_id=%account,
+                                    position_id=%position_id, %error,
+                                    "Live timing exit order-status reconciliation deferred"
+                                ),
+                            }
+                        }
+                    }
+                }
             }
             continue;
         }
 
-        if status != "pending" {
+        if status != "pending" && status != "dispatching" {
             continue;
         }
         let idempotency_key = instruction.get_str("idempotency_key").unwrap_or_default().to_owned();
+        if status == "pending" {
+            instructions.update_one(
+                doc! { "_id": &instruction_id, "status": "pending" },
+                doc! { "$set": { "status": "dispatching", "updated_at_ms": now_ms },
+                    "$inc": { "attempts": 1_i64 } },
+                None,
+            ).await.map_err(|error| format!("Live timing exit dispatch reservation failed: {error}"))?;
+        }
         if idempotency_key.is_empty() {
             return Err("Live timing exit instruction has no durable idempotency key".into());
         }
