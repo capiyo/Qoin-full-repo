@@ -6263,7 +6263,12 @@ pub(crate) async fn ingest(
                                                                                     ) {
                                                                                         let relationship_fingerprint = edge_state.relationship_fingerprint.clone();
                                                                                         for (worker_key, completed_bar) in &completed_worker_keys {
-                                                                                            if worker_key.instrument != definition.instrument_id {
+                                                                                            // Poke owns a separate adaptive learner and edge
+                                                                                            // lifecycle. Never attach a prediction produced
+                                                                                            // by the funded-account Mechanics learner to a
+                                                                                            // virtual Poke worker checkpoint.
+                                                                                            if worker_key.account.starts_with("poke:")
+                                                                                                || worker_key.instrument != definition.instrument_id {
                                                                                                 continue;
                                                                                             }
                                                                                             let worker_snapshot = match s.instrument_workers.snapshot(worker_key).await {
