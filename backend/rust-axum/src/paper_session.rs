@@ -258,7 +258,7 @@ impl PaperAccount {
                         return_pct: net / (open.quantity * open.entry_price * self.config.contract_multiplier) * 100.0,
                         exit_reason: exit_reason.unwrap_or("strategy_sell").into(),
                     });
-                    execution = if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into();
+                    execution = exit_reason.map(str::to_owned).unwrap_or_else(|| if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into());
                 }
             }
         }
