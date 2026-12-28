@@ -221,7 +221,6 @@ fn floor_quantity_to_step(value: Decimal, step: Decimal) -> Option<Decimal> {
 }
 
 // The scanner risk boundary keeps every independently sourced input explicit.
-#[allow(clippy::too_many_arguments)]
 fn normalized_commission_cost_bps(
     commission: &crate::broker_contract::BrokerCommissionSchedule,
     account_currency: &str,
@@ -251,6 +250,7 @@ fn normalized_commission_cost_bps(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn verify_scanner_order_risk(
     adapter: &dyn crate::broker_contract::BrokerAdapter,
     owner_uid: &str,
