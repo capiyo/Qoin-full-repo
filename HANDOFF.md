@@ -612,3 +612,12 @@ and a persisted order-state ledger is superseded by the implementation below:
 - `c1b44838d52c69a838658a77f3a0d41494d74d77` updates `docs/POKE.md` to reflect this implementation and the remaining acceptance boundary.
 - Cost evidence is deliberately marked `transaction_cost_verified=false`. This permits research calibration but cannot authorize a Live entry. Do not change this flag until provider/account commissions, fees, spread and execution costs are sourced and reconciled.
 - **UNVERIFIED:** the Rust workspace, formatting, clippy, worker tests, Axum/Drogon/MongoDB integration, multi-replica recovery and final-head Actions have not yet been observed passing for these commits. No deployment or real-money execution is claimed.
+
+## Provider commission evidence — 2026-12-28
+
+- `50eddb5f6456d64212c036c3136302472ef72592` adds the Binance USD-M account/symbol commission-rate lookup using the signed provider endpoint. The adapter normalizes the provider taker rate to two market-order legs in basis points and advertises this capability only for the adapter that implements it.
+- `ec88f6a211a866db0d333e1d1f9c7b87b84c54aa` makes an account/instrument commission schedule a required Live provider-conformance capability. Providers without a verified schedule remain ineligible for Live conformance.
+- `3ddf7c07250943f224bde43e78ec604951281bfb` adds a bounded owner/broker/account/instrument MongoDB cache for normalized provider commission schedules, including short-lived negative cache results.
+- `a751e4d99d21067c316c6e719625a1bb198cc7c0` adds the provider commission component to Live timing cost estimates when the exact account-scoped adapter returns the supported normalized contract.
+- The complete timing cost is still **unverified**: spread and provider commission are not sufficient without execution slippage and any applicable financing/other fees. The draft therefore remains `transaction_cost_verified=false`, and the Live timing entry gate must continue to block it. Do not promote it by flipping the flag.
+- **UNVERIFIED:** no Rust formatting/build/clippy/tests or broker sandbox call has yet been observed passing for these changes. No real-money order was submitted.
