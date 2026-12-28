@@ -3135,6 +3135,23 @@ pub(crate) async fn process_live_timing_exit_associations(
     Ok(processed)
 }
 
+pub(crate) fn spawn_live_timing_exit_supervisor(state: AppState) {
+    tokio::spawn(async move {
+        loop {
+            match process_live_timing_exit_associations(&state).await {
+                Ok(processed) if processed > 0 => {
+                    tracing::info!(processed, "Live adaptive timing exit instructions processed");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(%error, "Live adaptive timing exit supervisor pass failed");
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+    });
+}
+
 async fn persist_broker_execution_reports(
     database: &mongodb::Database,
     owner_uid: &str,
