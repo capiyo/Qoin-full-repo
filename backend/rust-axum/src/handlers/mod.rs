@@ -344,14 +344,77 @@ async fn acquire_poke_lifecycle_lock(
 }
 
 pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle: &OperatingCycle) -> Result<(), String> {
+    let document = mongodb::bson::to_document(cycle).map_err(|error| error.to_string())?;
+    let started_at_ms = document.get("started_at_ms").cloned()
+        .ok_or_else(|| "Poke cycle lifecycle generation is missing".to_owned())?;
+    let active = document.get_bool("active").unwrap_or(false);
+    let paused = document.get_bool("paused").unwrap_or(false);
+    let existing = s.operating_cycles.find_one(
+        doc! {"owner_uid": owner_uid, "cycle_id": "active"},
+        Some(FindOneOptions::builder().projection(doc! {"started_at_ms": 1}).build()),
+    ).await.map_err(|error| format!("Poke cycle generation lookup failed: {error}"))?;
+    if existing.as_ref().is_none_or(|stored| stored.get("started_at_ms") != Some(&started_at_ms)) {
+        return Err("Poke cycle lifecycle update was fenced by a different generation".to_owned());
+    }
+    let mut filter = doc! {
+        "owner_uid": owner_uid, "cycle_id": "active", "started_at_ms": &started_at_ms,
+    };
+    if active { filter.insert("active", true); }
+    let metadata = doc! {
+        "owner_uid": owner_uid, "cycle_id": "active", "started_at_ms": started_at_ms,
+        "config": document.get("config").cloned().unwrap_or(mongodb::bson::Bson::Null),
+        "active": active, "paused": paused,
+    };
+    let result = s.operating_cycles.update_one(
+        filter, doc! {"$set": metadata}, None,
+    ).await.map_err(|error| format!("Poke cycle lifecycle persistence failed: {error}"))?;
+    if result.matched_count != 1 {
+        return Err("Poke cycle lifecycle was fenced by a stop or generation change".to_owned());
+    }
+    Ok(())
+}
+
+async fn persist_new_operating_cycle(
+    s: &AppState, owner_uid: &str, cycle: &OperatingCycle,
+) -> Result<(), String> {
     let mut document = mongodb::bson::to_document(cycle).map_err(|error| error.to_string())?;
     document.insert("owner_uid", owner_uid);
     document.insert("cycle_id", "active");
-    let options = UpdateOptions::builder().upsert(true).build();
-    s.operating_cycles.update_one(doc! {"owner_uid":owner_uid,"cycle_id":"active"}, doc! {"$set":document}, Some(options))
-        .await.map_err(|error| error.to_string())?;
+    if !document.get_bool("active").unwrap_or(false) {
+        return Err("new Poke cycle must be active".to_owned());
+    }
+    let existing = s.operating_cycles.find_one(
+        doc! {"owner_uid": owner_uid, "cycle_id": "active"},
+        Some(FindOneOptions::builder().projection(doc! {"started_at_ms": 1, "active": 1}).build()),
+    ).await.map_err(|error| format!("Poke cycle replacement lookup failed: {error}"))?;
+    if let Some(stored) = existing {
+        if stored.get_bool("active").unwrap_or(false) {
+            return Err("another active Poke operating cycle already exists".to_owned());
+        }
+        let mut filter = doc! {
+            "owner_uid": owner_uid, "cycle_id": "active",
+            "$or": [{"active": false}, {"active": {"$exists": false}}],
+        };
+        if let Some(previous_generation) = stored.get("started_at_ms") {
+            filter.insert("started_at_ms", previous_generation.clone());
+        }
+        let result = s.operating_cycles.update_one(
+            filter, doc! {"$set": document}, None,
+        ).await.map_err(|error| format!("Poke cycle generation replacement failed: {error}"))?;
+        if result.matched_count != 1 {
+            return Err("Poke operating cycle generation changed before replacement".to_owned());
+        }
+    } else {
+        let options = UpdateOptions::builder().upsert(true).build();
+        s.operating_cycles.update_one(
+            doc! {"owner_uid": owner_uid, "cycle_id": "active"},
+            doc! {"$set": document},
+            Some(options),
+        ).await.map_err(|error| format!("Poke cycle creation failed: {error}"))?;
+    }
     Ok(())
 }
+
 async fn persist_operating_cycle_observation(
     s: &AppState, owner_uid: &str, cycle: &OperatingCycle,
 ) -> Result<(), String> {
@@ -762,7 +825,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
         }
     } else { PaperSession::default() };
     let snapshot = cycle.start();
-    if let Err(error) = persist_operating_cycle(&s, &owner_uid, cycle).await {
+    if let Err(error) = persist_new_operating_cycle(&s, &owner_uid, cycle).await {
         tracing::error!(error=%error, "operating cycle start persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"cycle persistence failed"})));
     }
