@@ -406,7 +406,24 @@ impl PaperAccount {
             ts_ms: event.ts_ms, strategy_version: strategy_version.to_owned(),
             config_fingerprint: decision.config_fingerprint.clone(), reject_reason: decision.reject_reason,
             bullish_weights: BTreeMap::new(), bearish_weights: BTreeMap::new(), action: decision.action.clone(),
-            reason: adaptive_decision.map(|value| value.reason.clone()).unwrap_or_else(|| decision.rationale.clone()), adaptive_decision: adaptive_decision.cloned(), features: decision.features.clone(), attention: decision.attention.clone(),
+            reason: adaptive_decision.map(|value| value.reason.clone()).unwrap_or_else(|| decision.rationale.clone()),
+            adaptive_decision: adaptive_decision.map(|value| PokeAdaptiveDecisionSummary {
+                instrument_id: value.instrument_id.clone(),
+                venue_id: value.venue_id.clone(),
+                schema_fingerprint: value.schema_fingerprint.clone(),
+                action: value.action.clone(),
+                score: value.score,
+                edge_id: self.adaptive_edge.as_ref().map(|edge| edge.edge_id.clone()),
+                edge_status: self.adaptive_edge.as_ref().map(|edge| edge.lifecycle_status.clone()),
+                evidence_ready: value.evidence_readiness.ready,
+                warmup_complete: value.warmup_complete,
+                directional_outcomes_matured: value.directional_outcomes_matured,
+                decision_eligible: value.temporal.decision_eligible,
+                decision_horizon_windows: value.temporal.decision_horizon_windows,
+                edge_validity_horizon_windows: value.temporal.edge_validity_horizon_windows,
+                temporal_confidence: value.temporal.temporal_confidence,
+            }),
+            features: decision.features.clone(), attention: decision.attention.clone(),
             attended_features: decision.attended_features.clone(), decision_vector: decision.decision_vector,
             magnitude: decision.magnitude, angle_radians: decision.angle_radians, spread_bps, execution,
             equity, cash: self.cash, realized_pnl: self.realized_pnl, fees_paid: self.fees_paid,
@@ -417,6 +434,24 @@ impl PaperAccount {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PokeAdaptiveDecisionSummary {
+    pub instrument_id: String,
+    pub venue_id: String,
+    pub schema_fingerprint: String,
+    pub action: String,
+    pub score: f64,
+    pub edge_id: Option<String>,
+    pub edge_status: Option<String>,
+    pub evidence_ready: bool,
+    pub warmup_complete: bool,
+    pub directional_outcomes_matured: u64,
+    pub decision_eligible: bool,
+    pub decision_horizon_windows: u64,
+    pub edge_validity_horizon_windows: u64,
+    pub temporal_confidence: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaperMirrorRecord {
     pub cycle_id: String, pub event_id: String, pub venue: String, pub symbol: String,
     pub quote_currency: String, pub contract_multiplier: f64, pub quantity_step: f64,
@@ -424,7 +459,7 @@ pub struct PaperMirrorRecord {
     pub ts_ms: i64, pub strategy_version: String,
     #[serde(default)] pub config_fingerprint: String,
     #[serde(default)] pub reject_reason: Option<RejectReason>,
-    #[serde(default)] pub adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+    #[serde(default)] pub adaptive_decision: Option<PokeAdaptiveDecisionSummary>,
     pub bullish_weights: BTreeMap<String, f64>, pub bearish_weights: BTreeMap<String, f64>, pub action: String,
     pub reason: String, pub features: BTreeMap<String, f64>, pub attention: Vec<Vec<f64>>,
     pub attended_features: Vec<f64>, pub decision_vector: [f64; 2], pub magnitude: f64,
