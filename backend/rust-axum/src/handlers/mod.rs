@@ -356,11 +356,14 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
             "active": session_active, "paused": session_paused,
         };
         metadata.insert("cycle_id", cycle_id);
-        s.paper_sessions.update_one(
-            doc! {"owner_uid": owner_uid, "session_key": "active"},
+        let result = s.paper_sessions.update_one(
+            doc! {"owner_uid": owner_uid, "session_key": "active", "cycle_id": &cycle_id},
             doc! {"$set": metadata},
             None,
         ).await.map_err(|error| format!("Poke session lifecycle persistence failed: {error}"))?;
+        if result.matched_count != 1 {
+            return Err("Poke session generation changed during lifecycle update".to_owned());
+        }
     } else {
         // A new cycle replaces the prior account set exactly once. Subsequent
         // event checkpoints update only one accounts.<venue::symbol> subdocument.
