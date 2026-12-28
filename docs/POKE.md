@@ -43,7 +43,7 @@ The live event-ingestion path evaluates a separate adaptive learner inside each 
 
 The complete Poke acceptance path still requires:
 - complete provider catalogue/coverage integration and interruption/reconnect recovery across scanner replicas; accepted canonical provider events are routed to the exact owner/session/instrument worker, but end-to-end recovery still needs verification;
-- automatic binding of each canonical Mechanics decision to a versioned timing prediction before the next provider activity bar, followed by matured-outcome scoring, edge validation and explicit Poke-to-Live promotion evidence;
+- automatic Poke-owned timing prediction creation is now connected to the exact completed provider activity bar: it uses the session's own validated edge, directional calibration, reference price and causal label horizon, then checkpoints into the virtual worker and scores only after a later bar; the spread-only transaction-cost estimate is deliberately marked unverified, so it cannot authorize an entry or be promoted as Live evidence. Full restart/concurrency acceptance and verified provider transaction-cost integration remain outstanding;
 - end-to-end order/position accounting verification across partial fills, fees, protective exits, restart recovery and concurrent provider-event delivery; the simulated lifecycle primitives are implemented but are not yet accepted by a passing full integration run;
 - Poke-versus-Live parity, no-real-order, restart recovery, fencing and multi-user isolation tests on the exact final master head;
 - verified React web, React Native, Tauri, Axum, Drogon and MongoDB integration runs.
@@ -153,3 +153,7 @@ feature values, schema fingerprint, and decision vector. It does not copy Live d
 features or directional rejections. Only the shared hard spread-presence, spread-width,
 and spread-freshness gates are reused; missing or stale spread evidence still blocks a
 simulated order.
+
+### Poke-owned activity-bar timing bridge
+
+Each Poke decision can now produce a timing draft only when the same owner's edge is validated, its direction-specific calibration has matured, the matching pending outcome is present, and the worker reports the exact completed activity-bar sequence and timestamp. The draft is written directly to that virtual worker's MongoDB checkpoint; it does not enter the funded-account Live timing outbox. Later provider activity bars mature the prediction through the worker's causal scoring path. The current Poke cost input is the observed spread estimate and is explicitly marked `transaction_cost_verified=false`; this supports research calibration only and must never satisfy the Live entry gate. Poke-to-Live promotion remains blocked until broker/provider transaction costs are independently verified.
