@@ -755,6 +755,32 @@ impl InstrumentWorkerSupervisor {
         self.feed_provider_activity_event_with_result(key, event).await
     }
 
+    pub async fn pause_poke_session_workers(
+        &self, owner: &str, cycle_id: &str,
+    ) -> Result<usize, String> {
+        let Some(database) = self.database.as_ref() else { return Ok(0); };
+        let account = format!("poke:{cycle_id}");
+        let result = database.collection::<Document>("instrument_worker_leases").update_many(
+            doc! {"owner_uid": owner, "account_id": &account, "session_active": true},
+            doc! {"$set": {"session_paused": true, "pause_requested_at_ms": chrono::Utc::now().timestamp_millis()}},
+            None,
+        ).await.map_err(|error| format!("Poke worker pause fencing failed: {error}"))?;
+        Ok(result.modified_count as usize)
+    }
+
+    pub async fn resume_poke_session_workers(
+        &self, owner: &str, cycle_id: &str,
+    ) -> Result<usize, String> {
+        let Some(database) = self.database.as_ref() else { return Ok(0); };
+        let account = format!("poke:{cycle_id}");
+        let result = database.collection::<Document>("instrument_worker_leases").update_many(
+            doc! {"owner_uid": owner, "account_id": &account, "session_active": true},
+            doc! {"$set": {"session_paused": false, "resumed_at_ms": chrono::Utc::now().timestamp_millis()}},
+            None,
+        ).await.map_err(|error| format!("Poke worker resume fencing failed: {error}"))?;
+        Ok(result.modified_count as usize)
+    }
+
     pub async fn stop_poke_session_workers(
         &self, owner: &str, cycle_id: &str,
     ) -> Result<usize, String> {
@@ -808,7 +834,8 @@ impl InstrumentWorkerSupervisor {
                 "account_id": &key.account, "instrument_id": &key.instrument,
                 "lease_owner": &identity.0, "fencing_generation": identity.1,
                 "lease_expires_at_ms": {"$gt": now_ms},
-                "session_active": {"$ne": false} }, None,
+                "session_active": {"$ne": false},
+                "session_paused": {"$ne": true} }, None,
         ).await.ok().flatten().is_some()
     }
 }
