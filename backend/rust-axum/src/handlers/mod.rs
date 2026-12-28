@@ -4561,13 +4561,21 @@ pub(crate) async fn ingest(
             }
         };
         if let Some(entry) = entry {
-            if event.ts_ms <= entry.checkpoint_updated_at_ms
-                || event.ts_ms <= entry.last_tick_event_time_ms {
-                tracing::debug!(instrument_id=%entry.instrument_id, event_time_ms=event.ts_ms,
-                    checkpoint_updated_at_ms=entry.checkpoint_updated_at_ms,
-                    last_tick_event_time_ms=entry.last_tick_event_time_ms,
-                    "duplicate, out-of-order, or checkpoint-covered adaptive tick preview skipped");
-            } else {
+            // Atomically claim the event timestamp before evaluating so concurrent
+            // duplicate deliveries cannot both produce a tick preview.
+            let tick_claimed = s.adaptive_tick_cache.write().ok()
+                .and_then(|mut cache| cache.get_mut(&cache_key).map(|current| {
+                    if event.ts_ms <= current.checkpoint_updated_at_ms
+                        || event.ts_ms <= current.last_tick_event_time_ms {
+                        false
+                    } else {
+                        current.last_tick_event_time_ms = event.ts_ms;
+                        current.updated_at_ms = event.ts_ms;
+                        true
+                    }
+                }))
+                .unwrap_or(false);
+            if tick_claimed {
             let market_snapshot = crate::state_paced_backtest::build_market_profile_snapshot(
                 &event, &snapshot, entry.profile.clone(), &entry.instrument_id, &entry.venue_id,
             );
@@ -4596,12 +4604,6 @@ pub(crate) async fn ingest(
                         payload["execution_eligible"] = serde_json::Value::Bool(false);
                         payload["learning_sample_recorded"] = serde_json::Value::Bool(false);
                         adaptive_tick_evaluation = Some(payload);
-                        if let Ok(mut cache) = s.adaptive_tick_cache.write() {
-                            if let Some(current) = cache.get_mut(&cache_key) {
-                                current.updated_at_ms = event.ts_ms;
-                                current.last_tick_event_time_ms = event.ts_ms;
-                            }
-                        }
                     }
                 }
             }
