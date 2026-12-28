@@ -4622,7 +4622,33 @@ pub(crate) async fn reconcile_live_order(
                                 "client_order_id":client_order_id,"reconciliation_required":true
                             })));
                         }
-                        let latest_report = durable_reports.last();
+                        if let Some(lifecycle) = lifecycle.as_ref() {
+                match register_confirmed_live_position_timing(
+                    &s, &owner_uid, &submission, &receipt, &durable_reports,
+                    lifecycle, adapter.as_ref(),
+                ).await {
+                    Ok(Some(association)) => tracing::info!(
+                        owner_uid=%owner_uid,
+                        broker_id=%receipt.broker_id,
+                        account_id=%receipt.account_id,
+                        position_id=association.get_str("provider_position_id").unwrap_or_default(),
+                        edge_id=association.get_str("opening_edge_id").unwrap_or_default(),
+                        "broker-confirmed Live position linked to its exact Adaptive Timing opening edge"
+                    ),
+                    Ok(None) => {},
+                    Err(error) => {
+                        tracing::error!(error=%error, owner_uid=%owner_uid,
+                            client_order_id=%client_order_id,
+                            "provider fill is reconciled but Adaptive Timing position association is not confirmed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"provider fill is durable, but exact broker position timing association remains unconfirmed",
+                            "client_order_id":client_order_id,
+                            "reconciliation_required":true
+                        })));
+                    }
+                }
+            }
+            let latest_report = durable_reports.last();
                         let realized_pnl = durable_reports.iter().filter_map(|report| report.realized_pnl)
                             .reduce(|sum, value| sum + value);
                         let audit_payload = serde_json::json!({
@@ -4739,8 +4765,8 @@ pub(crate) async fn reconcile_live_order(
                 "reconciled_at":mongodb::bson::DateTime::now(),
                 "updated_at":mongodb::bson::DateTime::now()
             };
-            if let Some(lifecycle) = lifecycle {
-                match mongodb::bson::to_bson(&lifecycle) {
+            if let Some(lifecycle) = lifecycle.as_ref() {
+                match mongodb::bson::to_bson(lifecycle) {
                     Ok(value) => { fields.insert("execution_lifecycle", value); }
                     Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                         "error":format!("execution lifecycle serialization failed: {error}"),
