@@ -2155,13 +2155,27 @@ export function getQoinPaperSessionRuns(limit = 20): Promise<{ runs: QoinPaperSe
 export type QoinPokeSessionSnapshot = QoinPaperSessionSnapshot;
 export type QoinPokeAccountSnapshot = QoinPaperAccountSnapshot;
 export function getQoinPokeSession(): Promise<QoinPokeSessionSnapshot> {
-  return getQoinPaperSession();
+  return authenticatedQoinRequest("/api/v1/poke");
+}
+export function getQoinPokeConfig(): Promise<QoinOperatingCycleSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/config");
+}
+export function saveQoinPokeConfig(config: QoinOperatingCycleConfig): Promise<QoinOperatingCycleSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/config", { method: "PUT", body: JSON.stringify(config) });
+}
+export function startQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/start", { method: "POST", body: JSON.stringify({}) });
+}
+export function stopQoinPoke(): Promise<QoinOperatingCycleSnapshot> {
+  return authenticatedQoinRequest("/api/v1/poke/stop", { method: "POST", body: JSON.stringify({}) });
 }
 export function getQoinPokeSessionHistory(input: { symbol?: string; cycle_id?: string; limit?: number } = {}): Promise<{ decisions: Record<string, unknown>[]; trades: Record<string, unknown>[] }> {
-  return getQoinPaperSessionHistory(input);
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(input)) if (value !== undefined) query.set(key, String(value));
+  return authenticatedQoinRequest("/api/v1/poke/history" + (query.size ? "?" + query.toString() : ""));
 }
 export function getQoinPokeSessionRuns(limit = 20): Promise<{ runs: QoinPokeSessionSnapshot[] }> {
-  return getQoinPaperSessionRuns(limit);
+  return authenticatedQoinRequest("/api/v1/poke/runs?limit=" + encodeURIComponent(String(limit)));
 }
 
 
