@@ -1891,41 +1891,7 @@ export default function App() {
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
               <OperatingCyclePanel authenticated={Boolean(qoinUser)} accountKey={qoinUser?.uid || "anonymous"} onRequireAuth={() => requireAuthentication("Sign in to configure and start Poke.")} />
               {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : <div className="empty-state" role="status"><strong>{registryLoading ? "Loading live instruments…" : "No live instruments are currently available."}</strong><p>{registryLoading ? "Qoin is retrieving the public market catalogue." : registryError || "The public instrument catalogue is temporarily unavailable. No sample instruments are shown."}</p></div>}
-              {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
-                <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
-                {researchExperiments.map((item) => {
-                  const result = item.result as {
-                    backtest?: { net_return_pct?: number; max_drawdown_pct?: number; trade_count?: number };
-                    walk_forward?: {
-                      out_of_sample_summary?: { completed_test_folds?: number; mean_net_return_pct?: number | null; max_test_drawdown_pct?: number };
-                      research_inference?: { bootstrap_mean_ci_95_pct?: [number, number] | null; bonferroni_adjusted_psr?: number | null };
-                      folds?: Array<{ execution_stress_replays?: Array<{ name: string; net_return_pct?: number; fills_recomputed: boolean }> }>;
-                    };
-                  };
-                  const manifest = item.manifest as { dataset?: { symbol?: string; venue?: string }; algorithm?: { id?: string; version?: string } };
-                  const walk = result.walk_forward;
-                  const interval = walk?.research_inference?.bootstrap_mean_ci_95_pct;
-                  const lastFold = walk?.folds?.[walk.folds.length - 1];
-                  const moderateStress = lastFold?.execution_stress_replays?.find((item) => item.name === "moderate_cost_stress");
-                  const displayedReturn = walk?.out_of_sample_summary?.mean_net_return_pct ?? result.backtest?.net_return_pct;
-                  const displayedDrawdown = walk?.out_of_sample_summary?.max_test_drawdown_pct ?? result.backtest?.max_drawdown_pct;
-                  const displayedFolds = walk?.out_of_sample_summary?.completed_test_folds ?? (result.backtest ? "Replay" : "—");
-                  return <article className="qoin-research-archive-item" key={item.experiment_id}>
-                    <div className="qoin-research-archive-meta"><strong>{manifest.algorithm?.id || "Qoin algorithm"}</strong><span>{manifest.dataset?.symbol || "Dataset"} · {manifest.dataset?.venue || "Venue"}</span></div>
-                    <div className="qoin-research-archive-metrics">
-                      <span>{walk ? "OOS mean " : "Replay return "}{displayedReturn == null ? "—" : displayedReturn.toFixed(2) + "%"}</span>
-                      <span>Drawdown {displayedDrawdown == null ? "—" : displayedDrawdown.toFixed(2) + "%"}</span>
-                      <span>{walk ? "Folds " : "Type "}{displayedFolds}</span>
-                    </div>
-                    <div className="qoin-research-archive-footer">
-                      <span>{interval ? "95% block-bootstrap CI " + interval[0].toFixed(2) + "% to " + interval[1].toFixed(2) + "%" : "Insufficient OOS folds for confidence interval"}</span>
-                      <span>Bonferroni PSR {walk?.research_inference?.bonferroni_adjusted_psr == null ? "—" : walk.research_inference.bonferroni_adjusted_psr.toFixed(3)}</span>
-                      <span>Last fold 1.5× stress {moderateStress?.net_return_pct == null ? "—" : moderateStress.net_return_pct.toFixed(2) + "%"}</span>
-                      <span>{moderateStress?.fills_recomputed ? "Stress fills recalculated" : "Stress replay unavailable"}</span>
-                    </div>
-                  </article>;
-                })}
-              </section>}
+
             </section>
             <section className="qoin-home-slide qoin-explore-slide" aria-label={mobileMarketTab + " instruments"} onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
               <div className="instrument-list">
