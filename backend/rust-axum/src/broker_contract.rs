@@ -471,8 +471,11 @@ impl BrokerCapabilities {
 }
 
 /// Provider-published commission schedule for one account/instrument pair.
-/// This is a source input, not a completed order-cost estimate: quantity and
-/// currency normalization are still required before it can enter net-edge math.
+/// `commission_type` defines the unit and leg semantics. For example,
+/// `round_trip_taker_bps` with currency `bps` is already normalized for two
+/// market-order legs. It is still only the commission component: spread,
+/// slippage, financing and any currency conversion must be included separately
+/// before the total can be marked as verified transaction cost.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrokerCommissionSchedule {
     pub commission_type: String,
