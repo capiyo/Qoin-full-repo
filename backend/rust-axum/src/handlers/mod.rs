@@ -216,6 +216,8 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
     document.insert("owner_uid", owner_uid);
     document.insert("session_key", "active");
     let cycle_id = document.get("cycle_id").cloned().unwrap_or(mongodb::bson::Bson::Null);
+    let session_active = document.get_bool("active").unwrap_or(false);
+    let session_paused = document.get_bool("paused").unwrap_or(false);
     let existing = s.paper_sessions.find_one(
         doc! {"owner_uid": owner_uid, "session_key": "active"},
         Some(FindOneOptions::builder().projection(doc! {"cycle_id": 1}).build()),
@@ -228,7 +230,7 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
         // concurrently advanced by the replica owning another instrument.
         let mut metadata = doc! {
             "owner_uid": owner_uid, "session_key": "active",
-            "active": session.snapshot().active, "paused": session.snapshot().paused,
+            "active": session_active, "paused": session_paused,
         };
         metadata.insert("cycle_id", cycle_id);
         s.paper_sessions.update_one(
@@ -286,7 +288,20 @@ pub(crate) async fn archive_paper_session(
     session: &PaperSession,
 ) -> Result<(), String> {
     let Some(cycle_id) = session.cycle_id() else { return Ok(()); };
-    let mut document = mongodb::bson::to_document(&session.snapshot())
+    let archived_session = match s.paper_sessions.find_one(
+        doc! {"owner_uid": owner_uid, "session_key": "active", "cycle_id": cycle_id},
+        None,
+    ).await.map_err(|error| format!("Poke archive source lookup failed: {error}"))? {
+        Some(mut stored) => {
+            stored.remove("_id");
+            stored.remove("owner_uid");
+            stored.remove("session_key");
+            mongodb::bson::from_document::<PaperSession>(stored)
+                .map_err(|error| format!("persisted Poke archive source is invalid: {error}"))?
+        }
+        None => session.clone(),
+    };
+    let mut document = mongodb::bson::to_document(&archived_session.snapshot())
         .map_err(|error| error.to_string())?;
     document.insert("owner_uid", owner_uid);
     document.insert("cycle_id", cycle_id);
