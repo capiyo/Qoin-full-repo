@@ -2243,7 +2243,7 @@ mod poke_provider_event_tests {
             owner: "owner-a".into(), broker: "venue-a".into(),
             account: "poke:cycle-a".into(), instrument: "BTCUSDT".into(),
         };
-        assert!(supervisor.ensure_poke_worker(key.clone()).await.unwrap());
+        assert!(supervisor.ensure_poke_worker(key.clone(), ActivityUnit::Ticks, None).await.unwrap());
         assert!(supervisor.owns_worker_lease(&key).await);
 
         let accepted = supervisor.feed_poke_provider_event(&key, event("quote-1", 1_000, "book")).await.unwrap();
