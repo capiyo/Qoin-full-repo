@@ -87,6 +87,16 @@ pub(crate) struct MongoStatePacedBacktestRequest {
 }
 
 #[derive(Clone)]
+pub(crate) struct AdaptiveTickCacheEntry {
+    pub(crate) instrument_id: String,
+    pub(crate) venue_id: String,
+    pub(crate) profile: qoin_vector_engine::MarketProfile,
+    pub(crate) schema: crate::adaptive_mechanics::AdaptiveVariableSchema,
+    pub(crate) learner: crate::adaptive_mechanics::AdaptiveRelationshipState,
+    pub(crate) updated_at_ms: i64,
+}
+
+#[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) stream: broadcast::Sender<serde_json::Value>,
     pub(crate) database: mongodb::Database,
@@ -101,6 +111,8 @@ pub(crate) struct AppState {
     pub(crate) backtest_runs: Collection<Document>,
     pub(crate) backtest_fills: Collection<Document>,
     pub(crate) state_paced_sessions: Arc<RwLock<HashMap<String, state_paced::V1SessionState>>>,
+    /// Bounded in-memory point-in-time evaluator cache; durable checkpoints remain authoritative.
+    pub(crate) adaptive_tick_cache: Arc<RwLock<HashMap<String, AdaptiveTickCacheEntry>>>,
     pub(crate) state_paced_config: state_paced::StatePacedConfig,
     pub(crate) strategies: Collection<Document>,
     pub(crate) orders: Collection<Document>,
