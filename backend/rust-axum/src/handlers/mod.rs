@@ -171,6 +171,10 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
         authoritative_cycles.insert(owner_uid, cycle);
     }
 
+    let authoritative_paper_owners = authoritative_papers.keys().cloned()
+        .collect::<std::collections::BTreeSet<_>>();
+    let authoritative_cycle_owners = authoritative_cycles.keys().cloned()
+        .collect::<std::collections::BTreeSet<_>>();
     let mut stop_leases = Vec::new();
     {
         let mut local = s.active_paper_sessions.lock().await;
@@ -189,9 +193,7 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
             local.insert(owner_uid, paper);
         }
         let stale_owners = local.keys()
-            .filter(|owner_uid| !s.paper_sessions.contains_one(
-                doc! {"owner_uid": *owner_uid, "session_key": "active"}, None,
-            ).now_or_never().is_some_and(|result| result.ok().flatten().is_some()))
+            .filter(|owner_uid| !authoritative_paper_owners.contains(*owner_uid))
             .cloned().collect::<Vec<_>>();
         for owner_uid in stale_owners {
             if let Some(previous) = local.remove(&owner_uid) {
@@ -215,6 +217,10 @@ async fn reconcile_poke_session_cache(s: &AppState) -> Result<(), String> {
             }
             local.insert(owner_uid, cycle);
         }
+        let stale_owners = local.keys()
+            .filter(|owner_uid| !authoritative_cycle_owners.contains(*owner_uid))
+            .cloned().collect::<Vec<_>>();
+        for owner_uid in stale_owners { local.remove(&owner_uid); }
     }
 
     for (owner_uid, cycle_id) in stop_leases {
