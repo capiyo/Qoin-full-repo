@@ -1073,6 +1073,24 @@ mod tests {
         assert!(record.order.as_ref().unwrap().reject_reason.is_some()); assert!(trade.is_none());
     }
     #[test]
+    fn missing_or_invalid_quote_depth_never_creates_a_simulated_fill() {
+        let mut session = PaperSession::start("cycle-no-depth".into(), &[config()]).unwrap();
+        let mut no_depth = event(1_000, Some(99.9), Some(100.1));
+        no_depth.ask_size = None;
+        let (pending, _) = session.process_event(&no_depth, &decision("buy"), "v1").unwrap();
+        assert_eq!(pending.order.as_ref().unwrap().status, "partially_filled");
+        assert_eq!(pending.order.as_ref().unwrap().filled_quantity, None);
+        assert!(!session.snapshot().accounts[0].has_open_position);
+
+        let mut invalid_depth = event(2_000, Some(99.9), Some(100.1));
+        invalid_depth.ask_size = Some(f64::NAN);
+        let (still_pending, _) = session.process_event(&invalid_depth, &decision("wait"), "v1").unwrap();
+        assert_eq!(still_pending.order.as_ref().unwrap().status, "partially_filled");
+        assert_eq!(still_pending.order.as_ref().unwrap().filled_quantity, None);
+        assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
+    #[test]
     fn simulated_orders_partially_fill_against_observed_quote_depth() {
         let mut session = PaperSession::start("cycle-depth-fills".into(), &[config()]).unwrap();
         let mut entry = event(1_000, Some(99.9), Some(100.1)); entry.ask_size = Some(0.01);
