@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { View, ScrollView, Pressable, StyleSheet } from "react-native";
 import { Text } from "../components/Typography";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -8,6 +8,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { CandleChart } from "../components/CandleChart";
 import { FeedBanner } from "../components/FeedBanner";
 import { MarketCoveragePanel } from "../components/MarketCoveragePanel";
+import { getQoinPokeSession, startQoinPoke, pauseQoinPoke, resumeQoinPoke, stopQoinPoke, type QoinPokeSessionSnapshot } from "@qoin/core";
 
 function fmt(n: number) {
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -15,6 +16,39 @@ function fmt(n: number) {
 
 export function DashboardScreen() {
   const { status, candlesBySymbol, quotes } = useMarketFeed();
+  const [poke, setPoke] = useState<QoinPokeSessionSnapshot | null>(null);
+  const [pokeBusy, setPokeBusy] = useState(false);
+  const [pokeMessage, setPokeMessage] = useState("");
+  const refreshPoke = useCallback(async () => {
+    try {
+      const snapshot = await getQoinPokeSession();
+      setPoke(snapshot);
+      setPokeMessage("");
+    } catch (error) {
+      setPoke(null);
+      setPokeMessage(error instanceof Error ? error.message : "Poke status unavailable. Sign in to use Poke.");
+    }
+  }, []);
+  useEffect(() => {
+    void refreshPoke();
+    const timer = setInterval(() => void refreshPoke(), 5000);
+    return () => clearInterval(timer);
+  }, [refreshPoke]);
+  const actOnPoke = async (action: "start" | "pause" | "resume" | "stop") => {
+    setPokeBusy(true);
+    setPokeMessage("");
+    try {
+      if (action === "start") await startQoinPoke();
+      else if (action === "pause") await pauseQoinPoke();
+      else if (action === "resume") await resumeQoinPoke();
+      else await stopQoinPoke();
+      await refreshPoke();
+    } catch (error) {
+      setPokeMessage(error instanceof Error ? error.message : "Poke action could not be completed.");
+    } finally {
+      setPokeBusy(false);
+    }
+  };
   const [active, setActive] = useState<string>(DASHBOARD_WATCHLIST[0]);
   const q = quotes[active];
   const up = q.changePct24h >= 0;
@@ -57,6 +91,30 @@ export function DashboardScreen() {
 
       <ScrollView showsVerticalScrollIndicator={false}>
         <MarketCoveragePanel />
+        <View style={styles.pokeCard}>
+          <View style={styles.pokeHeading}>
+            <Text style={styles.pokeTitle}>Poke</Text>
+            <Text style={styles.pokeStatus}>{poke?.paused ? "PAUSED" : poke?.active ? "RUNNING" : "STOPPED"}</Text>
+          </View>
+          <Text style={styles.pokeDescription}>
+            {poke?.accounts?.length ?? 0} simulated instrument accounts · server-side session · real orders disabled
+          </Text>
+          {pokeMessage ? <Text style={styles.pokeError}>{pokeMessage}</Text> : null}
+          <View style={styles.pokeActions}>
+            {!poke?.active && !poke?.paused ? (
+              <Pressable disabled={pokeBusy} onPress={() => void actOnPoke("start")} style={styles.pokeButton}><Text style={styles.pokeButtonText}>Start</Text></Pressable>
+            ) : null}
+            {poke?.active ? (
+              <Pressable disabled={pokeBusy} onPress={() => void actOnPoke("pause")} style={styles.pokeButton}><Text style={styles.pokeButtonText}>Pause</Text></Pressable>
+            ) : null}
+            {poke?.paused ? (
+              <Pressable disabled={pokeBusy} onPress={() => void actOnPoke("resume")} style={styles.pokeButton}><Text style={styles.pokeButtonText}>Resume</Text></Pressable>
+            ) : null}
+            {poke?.active || poke?.paused ? (
+              <Pressable disabled={pokeBusy} onPress={() => void actOnPoke("stop")} style={styles.pokeButtonSecondary}><Text style={styles.pokeButtonText}>Stop</Text></Pressable>
+            ) : null}
+          </View>
+        </View>
         <View style={styles.card}>
           <View style={styles.instrumentHeading}>
             <Text style={styles.symbol}>{active}</Text>
@@ -91,6 +149,16 @@ const styles = StyleSheet.create({
   symbol: { color: colors.textMuted, fontSize: 13, fontWeight: "600" },
   marketTag: { color: colors.textMuted, fontSize: 9, fontWeight: "700", letterSpacing: .6 },
   price: { color: colors.textPrimary, fontSize: 28, fontWeight: "700" },
+  pokeCard: { marginTop: 12, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bgSecondary },
+  pokeHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  pokeTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "700" },
+  pokeStatus: { color: colors.accent, fontSize: 10, fontWeight: "700", letterSpacing: 0.8 },
+  pokeDescription: { color: colors.textMuted, fontSize: 11, marginTop: 6, lineHeight: 16 },
+  pokeError: { color: colors.bearish, fontSize: 11, marginTop: 8 },
+  pokeActions: { flexDirection: "row", gap: 8, marginTop: 12 },
+  pokeButton: { backgroundColor: colors.accent, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8 },
+  pokeButtonSecondary: { borderWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8 },
+  pokeButtonText: { color: colors.bgPrimary, fontSize: 12, fontWeight: "700" },
   executionNote: { marginTop: 12, padding: 12, borderRadius: 0, backgroundColor: "transparent" },
   executionNoteTitle: { color: colors.textPrimary, fontSize: 11, fontWeight: "700" },
   executionNoteText: { color: colors.textMuted, fontSize: 10, lineHeight: 15, marginTop: 4 },
