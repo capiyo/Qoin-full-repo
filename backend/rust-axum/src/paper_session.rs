@@ -1046,6 +1046,21 @@ mod tests {
         assert!(!snapshot.accounts[0].has_open_position);
     }
     #[test]
+    fn simulated_order_records_insufficient_cash_rejection() {
+        let mut session = PaperSession::start("cycle-rejected-order".into(), &[config()]).unwrap();
+        session.accounts.get_mut("venue-a::BTCUSDT").unwrap().cash = 0.0;
+        let (record, trade) = session.process_event(
+            &event(1_000, Some(99.9), Some(100.1)), &decision("buy"), "v1",
+        ).unwrap();
+        assert_eq!(record.execution, "skipped_insufficient_cash");
+        let order = record.order.unwrap();
+        assert_eq!(order.status, "rejected");
+        assert!(order.reject_reason.is_some());
+        assert!(trade.is_none());
+        assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
+    #[test]
     fn simulated_orders_partially_fill_against_observed_quote_depth() {
         let mut session = PaperSession::start("cycle-depth-fills".into(), &[config()]).unwrap();
         let mut entry = event(1_000, Some(99.9), Some(100.1));
