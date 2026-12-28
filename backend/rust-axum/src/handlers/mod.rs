@@ -2494,14 +2494,16 @@ async fn register_confirmed_live_position_timing(
     {
         return Err("confirmed timing association requires matching durable provider fills".into());
     }
-    let approval = state.database.collection::<Document>("portfolio_risk_approvals")
+    let approval = match state.database.collection::<Document>("portfolio_risk_approvals")
         .find_one(doc! {
             "owner_uid": owner_uid,
             "client_order_id": &submission.order.client_order_id,
             "broker_id": &receipt.broker_id,
             "account_id": &receipt.account_id,
-        }, None).await.map_err(|error| format!("adaptive opening approval lookup failed: {error}"))?
-            .ok_or_else(|| "opening order has no owner-scoped adaptive Mechanics approval".to_owned())?;
+        }, None).await.map_err(|error| format!("adaptive opening approval lookup failed: {error}"))? {
+            Some(value) => value,
+            None => return Ok(None), // non-Mechanics or legacy order; no inferred edge
+        };
     let pattern_key = approval.get_str("adaptive_pattern_key").unwrap_or_default().trim();
     let edge_id = approval.get_str("adaptive_edge_id").unwrap_or_default().trim();
     let model_version = approval.get_str("adaptive_model_version").unwrap_or_default().trim();
@@ -4804,6 +4806,32 @@ pub(crate) async fn reconcile_live_order(
             ).await {
                 tracing::error!(error=%error, client_order_id=%client_order_id, "could not persist broker reconciliation");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"broker queried but reconciliation persistence failed","client_order_id":client_order_id,"reconciliation_required":true})));
+            }
+            if let Some(lifecycle) = lifecycle.as_ref() {
+                match register_confirmed_live_position_timing(
+                    &s, &owner_uid, &submission, &receipt, &durable_reports,
+                    lifecycle, adapter.as_ref(),
+                ).await {
+                    Ok(Some(association)) => tracing::info!(
+                        owner_uid=%owner_uid,
+                        broker_id=%receipt.broker_id,
+                        account_id=%receipt.account_id,
+                        position_id=association.get_str("provider_position_id").unwrap_or_default(),
+                        edge_id=association.get_str("opening_edge_id").unwrap_or_default(),
+                        "broker-confirmed Live position linked to its exact Adaptive Timing opening edge"
+                    ),
+                    Ok(None) => {},
+                    Err(error) => {
+                        tracing::error!(error=%error, owner_uid=%owner_uid,
+                            client_order_id=%client_order_id,
+                            "provider fill is reconciled but Adaptive Timing position association is not confirmed");
+                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                            "error":"provider fill is durable, but exact broker position timing association remains unconfirmed",
+                            "client_order_id":client_order_id,
+                            "reconciliation_required":true
+                        })));
+                    }
+                }
             }
             let latest_report = durable_reports.last();
             let realized_pnl = durable_reports.iter().filter_map(|report| report.realized_pnl)
