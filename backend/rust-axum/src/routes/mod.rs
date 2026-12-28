@@ -2180,6 +2180,9 @@ pub(crate) async fn run(){
         instrument_workers: crate::instrument_workers::InstrumentWorkerSupervisor::new_with_database(db.clone()),
     };
     state.instrument_workers.set_runtime_state(state.clone()).await;
+    let restored_poke_sessions = handlers::restore_active_poke_sessions(&state).await
+        .expect("active Poke session recovery must complete before market ingestion");
+    tracing::info!(restored_poke_sessions, "owner-scoped Poke sessions restored before scanner startup");
     let (restored_weight_states, rejected_weight_states) = crate::asset_universe::restore_weight_book(
         &state.instrument_weight_states, &state.weight_book,
     ).await.expect("instrument weight state recovery must complete before market ingestion");
