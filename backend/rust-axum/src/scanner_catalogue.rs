@@ -52,7 +52,7 @@ struct ProviderGate {
 struct CircuitState { failures: u32, open_until_ms: i64, last_request_ms: i64 }
 fn gates() -> &'static HashMap<&'static str, ProviderGate> {
     static GATES: OnceLock<HashMap<&'static str, ProviderGate>> = OnceLock::new();
-    GATES.get_or_init(|| ["binance_spot", "binance_usdm", "binance_coinm", "binance_options", "alpaca_stocks", "oanda_forex"].into_iter()
+    GATES.get_or_init(|| ["binance_spot", "binance_usdm", "binance_coinm", "binance_options", "alpaca_stocks", "oanda_forex", "exness"].into_iter()
         .map(|id| (id, ProviderGate { semaphore: Arc::new(Semaphore::new(1)), state: Arc::new(Mutex::new(CircuitState::default())) }))
         .collect())
 }
@@ -126,6 +126,71 @@ async fn finish_shared_provider_gate(db:&Database,provider:&str,owner:&str,resul
     }
 }
 
+fn quote_gate_failure_update(previous_failures: i64, now_ms: i64, error: &str) -> Document {
+    let failures = previous_failures.saturating_add(1);
+    let opens_circuit = failures >= 5;
+    doc! { "$set": {
+        "failure_count": if opens_circuit { 0_i64 } else { failures },
+        "circuit_open_until_ms": if opens_circuit { now_ms.saturating_add(60_000) } else { 0_i64 },
+        "last_error": error,
+        "last_error_at_ms": now_ms,
+    }}
+}
+
+/// Record a provider response against the shared cross-replica quote circuit.
+/// A successful response resets the consecutive failure count; five consecutive
+/// provider failures open the circuit for one minute.
+pub(crate) async fn finish_quote_permit(
+    db: &Database,
+    provider: &str,
+    result: Result<(), String>,
+) {
+    let gate_id = match provider {
+        "alpaca" => "alpaca_stocks",
+        "oanda" => "oanda_forex",
+        other => other,
+    };
+    let collection = db.collection::<Document>("global_provider_quote_gates");
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    match result {
+        Ok(()) => {
+            if let Err(error) = collection.update_one(
+                doc! { "_id": gate_id },
+                doc! { "$set": {
+                    "failure_count": 0_i64,
+                    "circuit_open_until_ms": 0_i64,
+                    "last_success_at_ms": now_ms,
+                }, "$unset": { "last_error": "" } },
+                None,
+            ).await {
+                tracing::debug!(provider=gate_id, %error, "provider quote circuit success checkpoint failed");
+            }
+        }
+        Err(error_message) => {
+            let updated = collection.find_one_and_update(
+                doc! { "_id": gate_id },
+                doc! { "$inc": { "failure_count": 1_i64 },
+                    "$set": { "last_error": &error_message, "last_error_at_ms": now_ms } },
+                mongodb::options::FindOneAndUpdateOptions::builder()
+                    .return_document(mongodb::options::ReturnDocument::After).build(),
+            ).await;
+            match updated {
+                Ok(Some(document)) => {
+                    let failures = document.get_i64("failure_count").unwrap_or_default();
+                    if failures >= 5 {
+                        let update = quote_gate_failure_update(4, now_ms, &error_message);
+                        if let Err(error) = collection.update_one(doc! { "_id": gate_id }, update, None).await {
+                            tracing::warn!(provider=gate_id, %error, "provider quote circuit open checkpoint failed");
+                        }
+                    }
+                }
+                Ok(None) => tracing::debug!(provider=gate_id, "provider quote circuit state disappeared during failure update"),
+                Err(error) => tracing::warn!(provider=gate_id, %error, "provider quote circuit failure checkpoint failed"),
+            }
+        }
+    }
+}
+
 /// Serialize provider quote traffic within this API process and apply a small
 /// provider-specific request spacing. Catalogue refreshes share the same gate.
 pub(crate) async fn acquire_quote_permit(
@@ -140,6 +205,7 @@ pub(crate) async fn acquire_quote_permit(
         "binance_spot"|"binance_usdm"|"binance_coinm"=>250_i64,
         "alpaca_stocks"=>600_i64,
         "oanda_forex"=>200_i64,
+        "exness"=>1_100_i64,
         _=>500_i64,
     };
     let wait_ms={
@@ -157,9 +223,11 @@ pub(crate) async fn acquire_quote_permit(
         let now=chrono::Utc::now().timestamp_millis();
         if now>deadline{return Err(format!("distributed quote gate timed out for {provider}"));}
         let result=distributed.find_one_and_update(
-            doc!{"_id":gate_id,"next_allowed_at_ms":{"$lte":now}},
+            doc!{"_id":gate_id,"next_allowed_at_ms":{"$lte":now},
+                "$or":[{"circuit_open_until_ms":{"$lte":now}},{"circuit_open_until_ms":{"$exists":false}}]},
             doc!{"$set":{"provider_id":gate_id,"last_request_at_ms":now,
-                "next_allowed_at_ms":now+interval_ms}},
+                "next_allowed_at_ms":now+interval_ms},
+                "$setOnInsert":{"failure_count":0_i64,"circuit_open_until_ms":0_i64}},
             mongodb::options::FindOneAndUpdateOptions::builder().upsert(true)
                 .return_document(mongodb::options::ReturnDocument::After).build()
         ).await;
@@ -742,9 +810,21 @@ mod tests {
     }
 
     #[test]
+    fn account_quote_circuit_opens_after_five_consecutive_provider_failures() {
+        let fourth = quote_gate_failure_update(3, 1_000, "provider timeout");
+        let fourth_set = fourth.get_document("$set").expect("set update");
+        assert_eq!(fourth_set.get_i64("failure_count").unwrap_or(-1), 4);
+        assert_eq!(fourth_set.get_i64("circuit_open_until_ms").unwrap_or(-1), 0);
+        let fifth = quote_gate_failure_update(4, 1_000, "provider timeout");
+        let fifth_set = fifth.get_document("$set").expect("set update");
+        assert_eq!(fifth_set.get_i64("failure_count").unwrap_or(-1), 0);
+        assert_eq!(fifth_set.get_i64("circuit_open_until_ms").unwrap_or(-1), 61_000);
+    }
+
+    #[test]
     fn provider_gates_are_independent_and_bounded() {
         let all = gates();
-        assert_eq!(all.len(), 6);
+        assert_eq!(all.len(), 7);
         assert!(all.values().all(|gate| gate.semaphore.available_permits() == 1));
     }
 
