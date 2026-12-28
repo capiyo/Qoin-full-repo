@@ -1817,6 +1817,30 @@ pub(crate) async fn dispatch_state_paced_order(
     submission.decision_id = decision_id.clone();
     submission.order.account_id = account_id;
     submission.order.client_order_id = client_order_id;
+    if !submission.order.reduce_only {
+        let pending_timing_exit = state.database.collection::<Document>("live_timing_exit_instructions")
+            .find_one(doc! {
+                "owner_uid": &owner_uid,
+                "broker_id": submission.broker_id.to_ascii_lowercase(),
+                "account_id": &account_id,
+                "instrument_id": &submission.order.instrument_id,
+                "status": { "$in": [
+                    "pending", "dispatching", "accepted_unconfirmed",
+                    "reconciliation_required", "rejected"
+                ]},
+            }, None).await;
+        match pending_timing_exit {
+            Ok(Some(_)) => return (StatusCode::LOCKED, Json(serde_json::json!({
+                "error":"an Adaptive Timing position exit is pending or requires reconciliation; new exposure is blocked",
+                "dispatch_started":false
+            }))).into_response(),
+            Ok(None) => {}
+            Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                "error":format!("timing exit risk gate unavailable: {error}"),
+                "dispatch_started":false
+            }))).into_response(),
+        }
+    }
     let decision = match state.state_paced_decisions.find_one(
         doc! {"decision_id":&decision_id}, None
     ).await {
