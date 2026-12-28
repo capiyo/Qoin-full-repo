@@ -380,3 +380,15 @@ After commit `12d437811d84f439107fe4045e32380f035b026f`, GitHub Actions created 
 - `52345237533` — Qoin engine checks.
 
 No result is yet available for these runs.
+
+### Poke pause/resume lifecycle
+
+- `44d5fc88f475ad13109a0698503c86c904772a9d` — added backward-compatible persisted `paused` state to the simulated paper ledger; event processing is suppressed while paused and resumes against the same account state. Added a unit test for pause/resume behavior.
+- `f69af0ca6049bdb87572db0606a9f042ab60a19b` — added persisted pause/resume state and phase semantics to the operating-cycle model. Added a unit test that verifies observations do not advance while paused and are preserved on resume.
+- `fc4ba470a3abf1db6ab1568e10f4f412df114451` — added authenticated owner-scoped Axum pause/resume handlers that persist both cycle and simulated ledger.
+- `3f9b8236d1cc091fe9227030c9c11a00fe565ab9` — registered Axum Poke pause/resume routes.
+- `2d7f1f845cba99b3b64efd95ad6d3e01fc07f1be` — added Drogon pause/resume proxies.
+- `69ccca004c7a649e7bd39d4dbd22bbbf0318c7ba` — added pause state to the TypeScript contracts and Poke pause/resume API methods.
+- `d34bea40b14ef6ca55c597ddfc105050fe37dfeb` — added pause, resume and stop controls to the web Poke header panel.
+
+Pause preserves the current account ledger and blocks new simulated event processing. Resume only resumes a previously paused cycle; it does not create or reset a session. Stop remains terminal for the current cycle. These operations do not call scanner stop APIs and do not stop shared market-data infrastructure.
