@@ -496,3 +496,16 @@ The user-facing Backtest product has been removed from the web/mobile/desktop UI
 - Pause retains the server-side worker lease/heartbeat; stop releases only workers belonging to the stopped cycle. Replacing a prior session releases its prior worker set.
 - Added tests for virtual worker identity isolation, serialization recovery, idempotent actor startup, stop behavior and rejection of real-account identities.
 - These changes have not yet been validated by a passing GitHub Actions run. The simulated order engine still needs depth-aware partial fills and a complete persisted order-state ledger; parity/isolation still needs full multi-user Mongo/Axum integration evidence.
+
+
+### Poke worker lease and simulated execution implementation — 2026-12-28
+
+- Added a dedicated virtual account key `poke:<cycle-id>` to the existing owner/venue/instrument worker supervisor. It cannot alias funded provider accounts.
+- Poke start and resume establish worker actors; restored active/paused sessions reacquire leases before scanner startup; pause retains server-side heartbeats; stop and session replacement release only the matching Poke worker set.
+- Existing Mongo worker lease renewal, fencing generations and compact checkpoint persistence are used. Accepted provider event fan-out now refreshes worker watermarks on two-sided book quotes without synthesizing activity bars; only provider trade/tick events advance tick-count bars.
+- Added unit tests for worker idempotency/stop, virtual account identity isolation, serialization recovery and quote-heartbeat-versus-trade-bar semantics.
+- Added a persisted Poke simulated-order lifecycle to account snapshots and decision history. Orders now record pending-market-data, partial-fill, filled, cancelled and rejected transitions, including order identity, timestamps, requested/filled/remaining quantity, average fill price, fees and reject reason.
+- Buy fills are capped by observed ask depth; sells and protective exits are capped by observed bid depth. Remaining quantity stays pending across events. Partial entry fills aggregate into the position at weighted average price; partial exits reduce the position and allocate entry fees proportionally. Invalid depth is treated as zero liquidity.
+- Web and mobile Poke panels expose latest order status and fill/remaining quantities. Added tests for pending cancellation, full fills and multi-event partial entry/exit fills.
+- These code paths are committed directly to `master`; the current Actions queue has not yet produced a passing result for the final head. No local test/build or deployment is claimed.
+- Remaining acceptance work: execute and fix the complete Rust workspace/Axum-Drogon-Mongo integration and React Native/web CI on the final head; verify real multi-user lease fencing/recovery and full Poke-versus-Live decision parity with provider-backed fixtures. Do not mark this complete based on unit-test source alone.
