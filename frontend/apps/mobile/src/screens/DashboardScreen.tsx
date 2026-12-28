@@ -25,6 +25,9 @@ export function DashboardScreen() {
   const [pokeCurrency, setPokeCurrency] = useState("USDT");
   const [pokeCapital, setPokeCapital] = useState("100");
   const [pokeNotional, setPokeNotional] = useState("25");
+  const [pokeStopLoss, setPokeStopLoss] = useState("");
+  const [pokeTakeProfit, setPokeTakeProfit] = useState("");
+  const [pokeTrailingStop, setPokeTrailingStop] = useState("");
   const refreshPoke = useCallback(async () => {
     try {
       const [snapshot, history] = await Promise.all([getQoinPokeSession(), getQoinPokeSessionHistory({ limit: 5 })]);
@@ -47,6 +50,9 @@ export function DashboardScreen() {
         setPokeCurrency(account.quote_currency);
         setPokeCapital(String(account.initial_cash));
         setPokeNotional(String(account.notional_per_trade));
+        setPokeStopLoss(account.stop_loss_bps == null ? "" : String(account.stop_loss_bps));
+        setPokeTakeProfit(account.take_profit_bps == null ? "" : String(account.take_profit_bps));
+        setPokeTrailingStop(account.trailing_stop_bps == null ? "" : String(account.trailing_stop_bps));
       }
     }).catch(() => undefined);
     void refreshPoke();
@@ -58,7 +64,8 @@ export function DashboardScreen() {
     const notional = Number(pokeNotional);
     if (!pokeSymbol.trim() || !pokeVenue.trim() || !pokeCurrency.trim() ||
         !Number.isFinite(initialCash) || !Number.isFinite(notional) ||
-        initialCash <= 0 || notional <= 0 || notional > initialCash) {
+        initialCash <= 0 || notional <= 0 || notional > initialCash ||
+        [pokeStopLoss,pokeTakeProfit,pokeTrailingStop].some(value => value.trim() !== "" && (!Number.isFinite(Number(value)) || Number(value) <= 0 || Number(value) > 10_000))) {
       setPokeMessage("Enter a valid instrument, venue, currency, capital and notional.");
       return;
     }
@@ -81,6 +88,9 @@ export function DashboardScreen() {
           reinvest_profits: true,
           fee_bps: 10,
           slippage_bps: 5,
+          stop_loss_bps: pokeStopLoss.trim() ? Number(pokeStopLoss) : null,
+          take_profit_bps: pokeTakeProfit.trim() ? Number(pokeTakeProfit) : null,
+          trailing_stop_bps: pokeTrailingStop.trim() ? Number(pokeTrailingStop) : null,
         }],
       });
       await refreshPoke();
@@ -163,6 +173,9 @@ export function DashboardScreen() {
               <TextInput accessibilityLabel="Poke quote currency" value={pokeCurrency} onChangeText={setPokeCurrency} autoCapitalize="characters" placeholder="Currency" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
               <TextInput accessibilityLabel="Poke starting capital" value={pokeCapital} onChangeText={setPokeCapital} keyboardType="decimal-pad" placeholder="Capital" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
               <TextInput accessibilityLabel="Poke entry notional" value={pokeNotional} onChangeText={setPokeNotional} keyboardType="decimal-pad" placeholder="Notional" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
+              <TextInput accessibilityLabel="Poke stop loss basis points" value={pokeStopLoss} onChangeText={setPokeStopLoss} keyboardType="decimal-pad" placeholder="Stop loss bps" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
+              <TextInput accessibilityLabel="Poke take profit basis points" value={pokeTakeProfit} onChangeText={setPokeTakeProfit} keyboardType="decimal-pad" placeholder="Take profit bps" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
+              <TextInput accessibilityLabel="Poke trailing stop basis points" value={pokeTrailingStop} onChangeText={setPokeTrailingStop} keyboardType="decimal-pad" placeholder="Trailing bps" placeholderTextColor={colors.textMuted} style={[styles.pokeInput, styles.pokeInputHalf]} editable={!poke?.active && !poke?.paused} />
             </View>
             {!poke?.active && !poke?.paused ? <Pressable disabled={pokeBusy} onPress={() => void savePokeConfiguration()} style={styles.pokeButtonSecondary}><Text style={styles.pokeButtonText}>Save configuration</Text></Pressable> : null}
           </View>
