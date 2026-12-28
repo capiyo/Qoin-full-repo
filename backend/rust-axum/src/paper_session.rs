@@ -856,7 +856,11 @@ impl PaperSession {
 
     pub fn mark_adaptive_checkpointed(&mut self, event: &MarketEvent) {
         let key = format!("{}::{}", event.venue, event.symbol);
-        if let Some(account) = self.accounts.get_mut(&key) { account.last_adaptive_checkpoint_ts_ms = Some(event.ts_ms); }
+        if let Some(account) = self.accounts.get_mut(&key) {
+            account.last_adaptive_checkpoint_ts_ms = Some(
+                account.last_adaptive_checkpoint_ts_ms.unwrap_or(i64::MIN).max(event.ts_ms)
+            );
+        }
     }
     #[allow(dead_code)]
     pub fn cycle_id(&self) -> Option<&str> { self.cycle_id.as_deref() }
