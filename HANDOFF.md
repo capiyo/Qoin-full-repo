@@ -639,3 +639,11 @@ and a persisted order-state ledger is superseded by the implementation below:
 - Added regression tests for buy/sell tightening direction, exact provider confirmation, stale snapshots, mismatched broker identity, and loss/widening of an existing stop.
 - **NOT COMPLETE:** no confirmed-fill-to-worker association, durable position/edge registry, independent Live position supervisor, or Adaptive Timing-driven broker close dispatch has been implemented in this slice.
 - **UNVERIFIED:** no local Rust formatting/build/test was run, and final-head GitHub Actions has not yet been observed passing.
+
+## Timing checkpoint ordering and unlinked-position safety — 2026-12-28
+
+- `52fcda08ad072de155734af13e6d052710e7aecb` persists the owning Poke account/learner checkpoint before delivering its timing prediction to the Poke instrument-worker checkpoint. This avoids persisting a worker prediction whose source learner decision was not yet durable.
+- `2bc4b47a250e7779dd0a87085df387f34f22a873` makes the worker's timing-exit decision fail closed when an open trade exists without both a valid opening timing link and an adaptive timing state. It does not fabricate an opening link or submit a close order.
+- `3a78f563dd41ff967f60d5e9f950033ba5a8c5d3` documents the Poke checkpoint ordering.
+- **Still not integrated:** the confirmed-fill reconciliation path does not yet install every broker position's opening timing link, and the timing-exit signal is not yet connected to the shared durable Live close dispatcher. Do not describe timing-driven Live exits as complete.
+- **UNVERIFIED:** the latest Rust, integration, container, mobile and broker workflows remain queued/pending in the observed run set; no final-head green run, MongoDB multi-replica recovery, broker sandbox verification or deployment is claimed.
