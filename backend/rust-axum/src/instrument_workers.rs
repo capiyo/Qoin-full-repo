@@ -741,9 +741,10 @@ impl InstrumentWorkerSupervisor {
                         return Ok(false);
                     }
                     if expires > now_ms {
-                        tokio::time::sleep(Duration::from_millis(
-                            expires.saturating_sub(now_ms).saturating_add(50) as u64,
-                        )).await;
+                        // Do not block Poke start/recovery on another replica's
+                        // lease expiry. The owner-scoped reconciler retries after
+                        // expiry and starts this worker without delaying the API.
+                        return Ok(false);
                     }
                 }
                 if !self.poke_session_is_active(&key).await? { return Ok(false); }
