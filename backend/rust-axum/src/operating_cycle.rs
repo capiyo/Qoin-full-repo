@@ -64,7 +64,6 @@ pub struct CycleSnapshot {
     pub active: bool,
     pub paused: bool,
     pub started_at_ms: Option<i64>,
-    pub generation_id: String,
     pub elapsed_seconds: u64,
     /// Remaining independent observations before evaluation begins.
     pub observations_remaining: u64,
@@ -94,8 +93,6 @@ pub struct OperatingCycle {
     config: CycleConfig,
     started_at_ms: Option<i64>,
     #[serde(default)]
-    generation_id: String,
-    #[serde(default)]
     paper_session_started_at_ms: Option<i64>,
     active: bool,
     #[serde(default)]
@@ -121,7 +118,6 @@ impl Default for OperatingCycle {
         Self {
             config: CycleConfig::default(),
             started_at_ms: None,
-            generation_id: String::new(),
             paper_session_started_at_ms: None,
             active: false,
             paused: false,
@@ -162,9 +158,7 @@ impl OperatingCycle {
     }
 
     pub fn start(&mut self) -> CycleSnapshot {
-        let started_at = now_ms();
-        self.started_at_ms = Some(started_at);
-        self.generation_id = format!("{}-{:032x}", started_at, rand::random::<u128>());
+        self.started_at_ms = Some(now_ms());
         self.paper_session_started_at_ms = None;
         self.active = true;
         self.paused = false;
@@ -304,7 +298,6 @@ impl OperatingCycle {
             active: self.active && phase != "completed" && !self.paused,
             paused: self.active && self.paused,
             started_at_ms: self.started_at_ms,
-            generation_id: self.generation_id.clone(),
             elapsed_seconds,
             observations_remaining,
             signal_evaluations_remaining,
