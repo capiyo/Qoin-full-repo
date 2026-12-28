@@ -588,3 +588,10 @@ and a persisted order-state ledger is superseded by the implementation below:
 - The Mongo integration workflow now starts two independent Axum processes against the same disposable MongoDB service. Replica B runs its own worker reconciler and has a distinct local actor map.
 - One Poke session remains active across the workflow's Axum restarts. The test pauses it through replica A, resumes through replica B, verifies a new worker lease owner/fencing generation, posts a provider book event to B, checks the persisted Poke event count, and stops the session through B.
 - The workflow still hard-disables live execution and checks Poke's `live_execution_enabled=false` state. CI must complete this workflow before cross-replica behavior is called verified.
+
+
+### Poke decision provenance correction
+
+- Production Poke signals are now built from the matching owner's eligible adaptive decision: Poke feature values, schema fingerprint, score, rationale, attended features and directional vector are persisted as Poke evidence.
+- The shared Live signal contributes only hard spread-presence/width/freshness gates. Its directional action, low-magnitude/alignment rejection, feature values and vector are not copied into Poke. Missing, stale or too-wide spread still blocks the simulated order.
+- Tests assert that a Poke BUY can proceed when the shared Live vector is directionally rejected, while a spread-stale rejection remains fail-closed.
