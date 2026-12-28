@@ -4217,8 +4217,15 @@ pub(crate) async fn ingest(
     // associated with this completed activity bar, never with a future event.
     // Worker-local validated venue/native-symbol metadata performs the match.
     let active_worker_keys = s.instrument_workers.active_keys().await;
+    let mut owned_worker_keys = Vec::new();
     let mut completed_worker_keys = Vec::new();
     for worker_key in &active_worker_keys {
+        if worker_key.account.starts_with("poke:")
+            && !s.instrument_workers.owns_worker_lease(worker_key).await
+        {
+            continue;
+        }
+        owned_worker_keys.push(worker_key.clone());
         match s.instrument_workers
             .feed_provider_activity_event_with_result(worker_key, event.clone()).await
         {
@@ -4727,6 +4734,11 @@ pub(crate) async fn ingest(
                     {
                         let mut sessions = s.active_paper_sessions.lock().await;
                         for (owner_uid, paper) in sessions.iter_mut() {
+                            let owns_instrument_worker = paper.instrument_worker_keys(owner_uid).iter()
+                                .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
+                                    && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                                    && owned_worker_keys.contains(key));
+                            if !owns_instrument_worker { continue; }
                             match paper.observe_adaptive_tick(
                                 &event,
                                 &entry.schema,
@@ -6731,6 +6743,11 @@ pub(crate) async fn ingest(
         let paper_updates = {
             let mut sessions = s.active_paper_sessions.lock().await;
             sessions.iter_mut().filter_map(|(owner_uid, paper)| {
+                let owns_instrument_worker = paper.instrument_worker_keys(owner_uid).iter()
+                    .any(|key| key.broker.eq_ignore_ascii_case(&event.venue)
+                        && key.instrument.eq_ignore_ascii_case(&event.symbol)
+                        && owned_worker_keys.contains(key));
+                if !owns_instrument_worker { return None; }
                 paper.process_event_with_adaptive_decision(
                     &event,
                     signal,
