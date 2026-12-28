@@ -106,7 +106,7 @@ async fn cached_round_trip_commission_bps(
         Some(_) => return None,
         None => (false, 0.0, now_ms),
     };
-    let mut update = doc! {
+    let update = doc! {
         "$set": {
             "owner_uid": &key.owner,
             "broker_id": &key.broker,
@@ -6397,6 +6397,19 @@ pub(crate) async fn ingest(
                                                                                             {
                                                                                                 continue;
                                                                                             }
+                                                                                            // Add provider-published two-leg taker commission when
+                                                                                            // the exact owner/account adapter can verify it. The
+                                                                                            // total remains unverified until slippage and all
+                                                                                            // other account costs are also evidenced.
+                                                                                            let provider_commission_bps = cached_round_trip_commission_bps(
+                                                                                                &s, worker_key, event.ts_ms,
+                                                                                            ).await.unwrap_or(0.0);
+                                                                                            let total_estimated_cost_bps =
+                                                                                                sample.round_trip_cost_bps + provider_commission_bps;
+                                                                                            if !total_estimated_cost_bps.is_finite()
+                                                                                                || total_estimated_cost_bps < 0.0 {
+                                                                                                continue;
+                                                                                            }
                                                                                             let draft = crate::adaptive_timing::TimingPredictionDraft {
                                                                                                 schema_version: 4,
                                                                                                 prediction_id: format!(
@@ -6417,7 +6430,7 @@ pub(crate) async fn ingest(
                                                                                                 direction,
                                                                                                 baseline_direction: 0,
                                                                                                 expected_move_bps: calibration.expected_move_bps,
-                                                                                                transaction_cost_bps: sample.round_trip_cost_bps,
+                                                                                                transaction_cost_bps: total_estimated_cost_bps,
                                                                                                 transaction_cost_verified: false,
                                                                                                 pass_id: calibration.validation_pass_id,
                                                                                                 independence_key: sample.decision_id.clone(),
