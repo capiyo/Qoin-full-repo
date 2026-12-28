@@ -924,6 +924,24 @@ mod tests {
             event_type: "book".into(), ts_ms, price: None, size: None, side: None, bid, ask,
             bid_size: Some(100.0), ask_size: Some(100.0), funding_rate: None, open_interest: None, liquidation_side: None }
     }
+    fn adaptive_decision(instrument: &str, venue: &str, action: &str) -> crate::adaptive_mechanics::AdaptiveMechanicsDecision {
+        crate::adaptive_mechanics::AdaptiveMechanicsDecision {
+            instrument_id: instrument.into(), venue_id: venue.into(), schema_fingerprint: "test-schema".into(),
+            feature_names: vec![], feature_values: vec![], availability: vec![], coverage: 1.0,
+            attention: vec![], learned_relationships: vec![], attended_features: vec![],
+            directional_contributions: vec![], directional_weights: vec![],
+            directional_weight_observations: vec![], directional_outcomes_matured: 12,
+            learned_weighted_features: vec![], live_weighted_features: vec![],
+            score: 0.9, action: action.into(), reason: "Poke-owned adaptive test decision".into(),
+            warmup_complete: true,
+            evidence_readiness: crate::adaptive_mechanics::EvidenceReadiness {
+                ready: true, data_fresh: true, ..Default::default()
+            },
+            temporal: crate::adaptive_mechanics::AdaptiveTemporalEstimate {
+                decision_eligible: true, ..Default::default()
+            },
+        }
+    }
     fn decision(action: &'static str) -> Signal {
         let decision = match action {
             "buy" => Decision::Buy,
@@ -1156,6 +1174,37 @@ mod tests {
         let (cancelled, _) = session.process_event(&event(20, None, None), &decision("sell"), "v1").unwrap();
         assert_eq!(cancelled.execution, "cancelled_pending_buy");
         assert_eq!(cancelled.order.as_ref().unwrap().status, "cancelled");
+    }
+
+    #[test]
+    fn eligible_poke_decision_uses_its_own_action_and_matches_the_adaptive_engine_output() {
+        let mut session = PaperSession::start("cycle-parity".into(), &[config()]).unwrap();
+        let poke_decision = adaptive_decision("BTCUSDT", "venue-a", "buy");
+        // The shared Live signal deliberately disagrees. Poke must use the
+        // matching owner/instrument learner output, never copy Live's action.
+        let (record, trade) = session.process_event_with_adaptive_decision(
+            &event(1_000, Some(99.9), Some(100.1)),
+            &decision("sell"), "v1", Some(&poke_decision),
+        ).unwrap();
+        assert_eq!(record.action, "buy");
+        assert_eq!(record.adaptive_decision.as_ref().unwrap().action, "buy");
+        assert_eq!(record.execution, "entered_long");
+        assert!(trade.is_none());
+    }
+
+    #[test]
+    fn poke_rejects_adaptive_decisions_for_another_instrument_or_venue() {
+        let mut session = PaperSession::start("cycle-parity-isolation".into(), &[config()]).unwrap();
+        let wrong_instrument = adaptive_decision("ETHUSDT", "venue-a", "buy");
+        let (record, trade) = session.process_event_with_adaptive_decision(
+            &event(1_000, Some(99.9), Some(100.1)),
+            &decision("buy"), "v1", Some(&wrong_instrument),
+        ).unwrap();
+        assert_eq!(record.action, "neutral");
+        assert_eq!(record.execution, "no_action");
+        assert!(record.adaptive_decision.is_none());
+        assert!(trade.is_none());
+        assert!(!session.snapshot().accounts[0].has_open_position);
     }
 
     #[test]
