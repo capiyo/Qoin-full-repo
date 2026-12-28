@@ -708,7 +708,7 @@ pub struct PaperAccountSnapshot {
     pub win_rate_pct: f64, pub net_winning_pnl: f64, pub net_losing_pnl: f64, pub profit_factor: Option<f64>, pub skipped_entries: u64,
     pub has_open_position: bool, pub open_position: Option<PaperOpenPositionSnapshot>, pub pending_action: Option<String>,
     pub adaptive_edge_status: Option<String>,
-    pub latest_adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+    pub latest_adaptive_decision: Option<PokeAdaptiveDecisionSummary>,
     pub latest_order: Option<PaperOrderLifecycle>,
 }
 
