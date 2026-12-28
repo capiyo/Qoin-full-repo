@@ -563,11 +563,22 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
 
     // Pull native batch snapshots and maintain provider-native subscriptions
     // under the same cross-replica provider rate/circuit gate as quote requests.
-    for (operation, result) in [
-        ("batch", adapter.refresh_quote_batch(owner_uid, account_id, &quote_symbols).await),
-        ("stream", adapter.ensure_quote_streams(owner_uid, account_id, &quote_symbols).await),
-    ] {
-        match result {
+    for operation in ["batch", "stream"] {
+        let _permit = match crate::scanner_catalogue::acquire_quote_permit(
+            &state.database, broker_id,
+        ).await {
+            Ok(permit) => permit,
+            Err(error) => {
+                tracing::debug!(owner_uid, broker_id, account_id, operation, %error,
+                    "native account quote operation deferred by provider gate");
+                continue;
+            }
+        };
+        let result = match operation {
+            "batch" => adapter.refresh_quote_batch(owner_uid, account_id, &quote_symbols).await,
+            _ => adapter.ensure_quote_streams(owner_uid, account_id, &quote_symbols).await,
+        };
+        match &result {
             Ok(()) => crate::scanner_catalogue::finish_quote_permit(
                 &state.database, broker_id, Ok(()),
             ).await,
