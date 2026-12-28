@@ -392,3 +392,8 @@ No result is yet available for these runs.
 - `d34bea40b14ef6ca55c597ddfc105050fe37dfeb` — added pause, resume and stop controls to the web Poke header panel.
 
 Pause preserves the current account ledger and blocks new simulated event processing. Resume only resumes a previously paused cycle; it does not create or reset a session. Stop remains terminal for the current cycle. These operations do not call scanner stop APIs and do not stop shared market-data infrastructure.
+
+### Mobile Poke controls
+
+- `7b4a39869a706dcc5d9469bac46699ff239942c1` — added a Poke status/control panel to the React Native dashboard. It polls the authenticated Poke session and exposes start, pause, resume and stop actions through the shared `@qoin/core` client.
+- Tauri desktop uses the shared web application bundle, so the web Poke header and panel are also its current desktop surface; no separate native desktop trading engine was added.
