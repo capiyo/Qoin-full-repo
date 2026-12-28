@@ -477,20 +477,42 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
     if !same_cycle {
         return Err("Poke lifecycle update was fenced by a different session generation".to_owned());
     }
-    // Only the current active generation may pause, resume or stop itself.
-    // A stale replica cannot resume a session after another replica stopped it.
-    let mut filter = doc! {
-        "owner_uid": owner_uid, "session_key": "active", "cycle_id": &cycle_id,
-    };
-    if session_active {
-        filter.insert("active", true);
+    let stored_active = existing.as_ref().and_then(|stored| stored.get_bool("active").ok()).unwrap_or(false);
+    if !stored_active {
+        if !session_active && !session_paused {
+            return Ok(()); // idempotent repeated stop for this exact generation
+        }
+        return Err("Poke lifecycle update cannot resurrect an inactive session generation".to_owned());
     }
-    let metadata = doc! {
+    // Pause and stop persist the latest learner checkpoint before fencing the
+    // worker leases. Account execution fields are not replaced by this update.
+    let mut fields = doc! {
         "owner_uid": owner_uid, "session_key": "active",
         "cycle_id": cycle_id.clone(), "active": session_active, "paused": session_paused,
     };
+    if session_paused || !session_active {
+        let adaptive_fields = [
+            "adaptive_schema", "adaptive_learner", "adaptive_edge", "adaptive_edge_history",
+            "latest_adaptive_summary", "latest_adaptive_decision_ts_ms",
+            "last_adaptive_checkpoint_ts_ms", "last_adaptive_tick_event_time_ms", "last_adaptive_price",
+        ];
+        if let Some(accounts) = document.get_document("accounts").ok() {
+            for (account_key, account_value) in accounts.iter() {
+                if let Some(account) = account_value.as_document().ok() {
+                    for field in adaptive_fields {
+                        if let Some(value) = account.get(field) {
+                            fields.insert(format!("accounts.{account_key}.{field}"), value.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let filter = doc! {
+        "owner_uid": owner_uid, "session_key": "active", "cycle_id": &cycle_id, "active": true,
+    };
     let result = s.paper_sessions.update_one(
-        filter, doc! {"$set": metadata}, None,
+        filter, doc! {"$set": fields}, None,
     ).await.map_err(|error| format!("Poke session lifecycle persistence failed: {error}"))?;
     if result.matched_count != 1 {
         return Err("Poke session lifecycle was fenced by a stop or generation change".to_owned());
