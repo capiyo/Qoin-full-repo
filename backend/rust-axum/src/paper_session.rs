@@ -947,12 +947,27 @@ mod tests {
     fn forward_price_and_adaptive_state_are_isolated_per_owner_and_instrument() {
         let mut eth = config(); eth.symbol = "ETHUSDT".into();
         let mut owner_a = PaperSession::start("cycle-owner-a".into(), &[config(), eth]).unwrap();
-        let owner_b = PaperSession::start("cycle-owner-b".into(), &[config()]).unwrap();
+        let mut owner_b = PaperSession::start("cycle-owner-b".into(), &[config()]).unwrap();
         owner_a.accounts.get_mut("venue-a::BTCUSDT").unwrap().last_adaptive_price = Some((10, 100.0));
         assert_eq!(owner_a.accounts.get("venue-a::ETHUSDT").unwrap().last_adaptive_price, None);
         assert_eq!(owner_b.accounts.get("venue-a::BTCUSDT").unwrap().last_adaptive_price, None);
+
+        let (a_trade, _) = owner_a.process_event(&event(1_000, Some(99.9), Some(100.1)), &decision("buy"), "v1").unwrap();
+        let (b_wait, _) = owner_b.process_event(&event(1_000, Some(99.9), Some(100.1)), &decision("wait"), "v1").unwrap();
+        let mut eth_event = event(1_000, Some(49.9), Some(50.1));
+        eth_event.symbol = "ETHUSDT".into();
+        let (eth_wait, _) = owner_a.process_event(&eth_event, &decision("wait"), "v1").unwrap();
+        assert_eq!(a_trade.execution, "entered_long");
+        assert_eq!(b_wait.execution, "no_action");
+        assert_eq!(eth_wait.execution, "no_action");
+        assert!(owner_a.accounts["venue-a::BTCUSDT"].position.is_some());
+        assert!(owner_a.accounts["venue-a::ETHUSDT"].position.is_none());
+        assert!(owner_b.accounts["venue-a::BTCUSDT"].position.is_none());
+
         let restored: PaperSession = serde_json::from_slice(&serde_json::to_vec(&owner_a).unwrap()).unwrap();
         assert_eq!(restored.accounts.get("venue-a::BTCUSDT").unwrap().last_adaptive_price, Some((10, 100.0)));
+        assert!(restored.accounts["venue-a::ETHUSDT"].position.is_none());
+        assert!(restored.accounts["venue-a::BTCUSDT"].position.is_some());
     }
     #[test]
     fn simulated_orders_fail_closed_on_engine_risk_rejection() {
