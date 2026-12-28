@@ -99,9 +99,11 @@ Connect the new supervisor to the existing authenticated Scanner start/stop path
 - Predictions and outcomes are compact records; raw ticks are not accepted or stored.
 - Unit tests cover activity units, no-lookahead, overlap dedupe, 30 samples/3 passes, half-life selection, per-instrument isolation, exit availability after heartbeat loss and stop non-widening.
 
-### Explicitly not complete / not verified
+### Historical checkpoint — superseded by later implementation entries
 
-- `SPEC.md` is absent from the repository tree and root path; the available `HANDOFF.md` and relevant source/docs were inspected instead.
+The bullets below record an earlier activity-bar migration checkpoint. Their "not yet" statements are historical and are superseded by the later worker checkpoint, provider ingestion, timing outbox, confirmed-position association and Live exit-supervisor entries in this handoff. Current acceptance and CI status are recorded in the latest sections below.
+
+- `SPEC.md` was absent from the repository tree at the time of that checkpoint; the available `HANDOFF.md` and relevant source/docs were inspected instead.
 - The new timing state machine is not yet wired to the authoritative provider tick/volume aggregation path.
 - It is not yet persisted/restored from MongoDB with a broker/account/instrument compound identity.
 - Existing five-minute `AdaptiveWindowSnapshot` validation and the adaptive Mechanics API/backtest call sites remain. The runtime has not yet completed migration from clock-window ingestion to activity bars.
@@ -112,7 +114,9 @@ Connect the new supervisor to the existing authenticated Scanner start/stop path
 - Latest inspected master CI run `51977197271` failed at Rust compilation before tests. Its errors included the invalid `while let ... match ... break` account cursor loop and MongoDB `IndexOptions::name` builder type mismatch. The branch contains source fixes, but they remain UNVERIFIED until CI reruns.
 - The earlier full Rust run recorded in the existing temporal-intelligence document reported 626 passed, 14 failed and 6 ignored. Do not treat that historical result as current or claim those 14 are fixed.
 
-### Next exact step
+### Historical next-step plan — superseded
+
+The following plan was written before the later worker/outbox and Live position-association commits. Do not treat it as the current open-task list; use the latest integration blockers and acceptance status below.
 
 Wire `AdaptiveTimingState` into the existing actor supervisor and live Mechanics path without creating another directional engine:
 
