@@ -167,7 +167,6 @@ struct PaperAccount {
     adaptive_edge: Option<crate::edge_lifecycle::EdgeLifecycleState>,
     #[serde(default)]
     adaptive_edge_history: Vec<crate::edge_lifecycle::EdgeLifecycleState>,
-    #[serde(default)] latest_adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
     #[serde(default)] latest_adaptive_summary: Option<PokeAdaptiveDecisionSummary>,
     #[serde(default)] latest_adaptive_decision_ts_ms: Option<i64>,
     #[serde(default)] last_adaptive_checkpoint_ts_ms: Option<i64>,
@@ -188,8 +187,8 @@ impl PaperAccount {
             skipped_entries: 0, max_drawdown_pct: 0.0, last_bid: None,
             last_event_ts_ms: None, last_event_id: None,
             adaptive_schema: None, adaptive_learner: None, adaptive_edge: None,
-            adaptive_edge_history: Vec::new(), latest_adaptive_decision: None,
-            latest_adaptive_summary: None, latest_adaptive_decision_ts_ms: None,
+            adaptive_edge_history: Vec::new(), latest_adaptive_summary: None,
+            latest_adaptive_decision_ts_ms: None,
             last_adaptive_checkpoint_ts_ms: None, last_adaptive_tick_event_time_ms: None,
             last_adaptive_price: None,
         }
@@ -335,7 +334,6 @@ impl PaperAccount {
         self.adaptive_edge = Some(edge.clone());
         self.adaptive_edge_history.push(edge.clone());
         if self.adaptive_edge_history.len() > 128 { self.adaptive_edge_history.remove(0); }
-        self.latest_adaptive_decision = Some(decision.clone());
         self.latest_adaptive_summary = Some(PokeAdaptiveDecisionSummary {
             instrument_id: decision.instrument_id.clone(), venue_id: decision.venue_id.clone(), schema_fingerprint: decision.schema_fingerprint.clone(),
             action: decision.action.clone(), score: decision.score, edge_id: Some(edge.edge_id.clone()), edge_status: Some(edge.lifecycle_status.clone()),
