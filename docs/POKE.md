@@ -136,3 +136,10 @@ owner while the other remains active, resume with a newer fencing generation, an
 stop of both sessions. The assertions also verify that Poke snapshots continue to declare
 `live_execution_enabled=false`. The workflow disables all broker execution paths before
 starting Axum; no real broker orders are part of this test.
+
+
+Poke worker timing units are selected per instrument with the optional `activity_unit`
+setting (`ticks` or `volume`); legacy configurations default to provider tick events.
+The selected unit is passed into the exact worker actor at lease acquisition and must
+match its persisted timing scope on recovery. This avoids assuming one timing unit for
+every venue/instrument while keeping the choice explicit and broker-neutral.
