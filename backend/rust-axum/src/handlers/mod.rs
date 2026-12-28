@@ -5577,6 +5577,26 @@ pub(crate) async fn ingest(
                                                                                 false
                                                                             }
                                                                         };
+                                                                        if checkpoint_saved {
+                                                                            let cache_key = format!("{}:{}", definition.venue_id, definition.native_symbol);
+                                                                            if let Ok(mut cache) = s.adaptive_tick_cache.write() {
+                                                                                if cache.len() >= 512 && !cache.contains_key(&cache_key) {
+                                                                                    if let Some(oldest_key) = cache.iter()
+                                                                                        .min_by_key(|(_, value)| value.updated_at_ms)
+                                                                                        .map(|(key, _)| key.clone()) {
+                                                                                        cache.remove(&oldest_key);
+                                                                                    }
+                                                                                }
+                                                                                cache.insert(cache_key, crate::models::AdaptiveTickCacheEntry {
+                                                                                    instrument_id: definition.instrument_id.clone(),
+                                                                                    venue_id: definition.venue_id.clone(),
+                                                                                    profile,
+                                                                                    schema: schema.clone(),
+                                                                                    learner: learner.clone(),
+                                                                                    updated_at_ms: event.ts_ms,
+                                                                                });
+                                                                            }
+                                                                        }
                                                                         if !checkpoint_saved {
                                                                             market_mechanics_action = Some("WAIT".to_owned());
                                                                             market_mechanics_decision = Some(serde_json::json!({
