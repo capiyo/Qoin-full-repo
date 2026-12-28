@@ -222,6 +222,35 @@ fn floor_quantity_to_step(value: Decimal, step: Decimal) -> Option<Decimal> {
 
 // The scanner risk boundary keeps every independently sourced input explicit.
 #[allow(clippy::too_many_arguments)]
+fn normalized_commission_cost_bps(
+    commission: &crate::broker_contract::BrokerCommissionSchedule,
+    account_currency: &str,
+    quantity_unit: crate::broker_contract::QuantityUnit,
+    quantity: Decimal,
+    notional: Decimal,
+) -> Result<Decimal, String> {
+    if commission.amount < Decimal::ZERO || notional <= Decimal::ZERO {
+        return Err("broker_commission_amount_or_order_notional_is_invalid".into());
+    }
+    match commission.commission_type.as_str() {
+        "per_lot_per_side"
+            if commission.currency.eq_ignore_ascii_case(account_currency)
+                && quantity_unit == crate::broker_contract::QuantityUnit::Lots =>
+        {
+            commission.amount.checked_mul(quantity)
+                .and_then(|value| value.checked_mul(Decimal::from(2)))
+                .and_then(|value| value.checked_mul(Decimal::from(10_000)))
+                .and_then(|value| value.checked_div(notional))
+                .ok_or_else(|| "round_trip_commission_calculation_failed".to_owned())
+        }
+        "round_trip_taker_bps" if commission.currency.eq_ignore_ascii_case("bps") => {
+            // Provider already normalized both market-order legs to basis points.
+            Ok(commission.amount)
+        }
+        _ => Err("broker_commission_terms_not_supported_for_exact_account_currency_order_cost".into()),
+    }
+}
+
 async fn verify_scanner_order_risk(
     adapter: &dyn crate::broker_contract::BrokerAdapter,
     owner_uid: &str,
@@ -236,13 +265,6 @@ async fn verify_scanner_order_risk(
     use crate::broker_contract::{
         validate_portfolio_order, NormalizedOrder, OrderSide, OrderType, QuantityUnit, RiskCheckInput,
     };
-    if commission.commission_type != "per_lot_per_side"
-        || commission.currency != account.account_currency
-        || instrument.quantity_unit != QuantityUnit::Lots
-        || commission.amount < Decimal::ZERO
-    {
-        return Err("broker_commission_terms_not_supported_for_exact_account_currency_order_cost".into());
-    }
     if quote.broker_id != account.broker_id || quote.account_id != account.account_id
         || quote.instrument_id != instrument.broker_symbol
     {
@@ -329,12 +351,9 @@ async fn verify_scanner_order_risk(
         required_margin_account_currency: required_margin,
     }).map_err(|error| error.to_string())?;
     let notional = approval.notional_account_currency;
-    let round_trip_commission = commission.amount.checked_mul(quantity)
-        .and_then(|value| value.checked_mul(Decimal::from(2)))
-        .ok_or_else(|| "round_trip_commission_calculation_overflow".to_owned())?;
-    let commission_cost_bps = round_trip_commission.checked_mul(Decimal::from(10_000))
-        .and_then(|value| value.checked_div(notional))
-        .ok_or_else(|| "commission_basis_point_calculation_failed".to_owned())?;
+    let commission_cost_bps = normalized_commission_cost_bps(
+        commission, &account.account_currency, instrument.quantity_unit, quantity, notional,
+    )?;
     let risk_snapshot_id = format!("{}:{}:{}", account.broker_id, account.account_id, account.observed_at_ms);
     Ok(ScannerOrderRiskEvidence {
         quantity,
@@ -2606,6 +2625,46 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
 mod scanner_lease_fencing_tests {
     use super::{broker_quote_is_fresh_at, scanner_instrument_matches_scope, scanner_lease_owner_filter};
     use std::collections::HashSet;
+
+    #[test]
+    fn commission_cost_normalizer_supports_exact_account_currency_and_round_trip_bps() {
+        let per_lot = crate::broker_contract::BrokerCommissionSchedule {
+            commission_type: "per_lot_per_side".into(),
+            amount: Decimal::from(5),
+            currency: "USD".into(),
+            observed_at_ms: 1_000,
+        };
+        assert_eq!(
+            normalized_commission_cost_bps(
+                &per_lot, "USD", crate::broker_contract::QuantityUnit::Lots,
+                Decimal::from(2), Decimal::from(100_000),
+            ).unwrap(),
+            Decimal::from(2),
+        );
+        let normalized = crate::broker_contract::BrokerCommissionSchedule {
+            commission_type: "round_trip_taker_bps".into(),
+            amount: Decimal::from(8),
+            currency: "bps".into(),
+            observed_at_ms: 1_000,
+        };
+        assert_eq!(
+            normalized_commission_cost_bps(
+                &normalized, "USDT", crate::broker_contract::QuantityUnit::Contracts,
+                Decimal::ONE, Decimal::from(10_000),
+            ).unwrap(),
+            Decimal::from(8),
+        );
+        let wrong_currency = crate::broker_contract::BrokerCommissionSchedule {
+            commission_type: "per_lot_per_side".into(),
+            amount: Decimal::ONE,
+            currency: "EUR".into(),
+            observed_at_ms: 1_000,
+        };
+        assert!(normalized_commission_cost_bps(
+            &wrong_currency, "USD", crate::broker_contract::QuantityUnit::Lots,
+            Decimal::ONE, Decimal::from(100_000),
+        ).is_err());
+    }
 
     #[test]
     fn canonical_broker_ingestion_rejects_stale_and_future_quotes() {
