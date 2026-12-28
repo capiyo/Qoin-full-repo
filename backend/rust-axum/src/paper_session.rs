@@ -392,7 +392,9 @@ impl PaperAccount {
         if action_to_execute.is_none() && risk_rejection.is_some() {
             if let Some(pending) = self.pending.take() {
                 let cancelled = PaperOrderLifecycle {
-                    order_id: format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending.signal_ts_ms),
+                    order_id: if pending.order_id.is_empty() {
+                        format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending.signal_ts_ms)
+                    } else { pending.order_id.clone() },
                     side: pending.action.clone(), status: "cancelled".into(),
                     created_at_ms: pending.signal_ts_ms, updated_at_ms: event.ts_ms,
                     requested_quantity: pending.remaining_quantity, filled_quantity: None,
@@ -414,7 +416,9 @@ impl PaperAccount {
             if opposite {
                 execution = format!("cancelled_pending_{}", pending.action);
                 let cancelled = PaperOrderLifecycle {
-                    order_id: format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending.signal_ts_ms),
+                    order_id: if pending.order_id.is_empty() {
+                        format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending.signal_ts_ms)
+                    } else { pending.order_id.clone() },
                     side: pending.action.clone(), status: "cancelled".into(), created_at_ms: pending.signal_ts_ms,
                     updated_at_ms: event.ts_ms, requested_quantity: pending.remaining_quantity, filled_quantity: None,
                     remaining_quantity: pending.remaining_quantity, average_fill_price: None, fees_paid: 0.0, reject_reason: None,
