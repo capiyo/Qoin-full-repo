@@ -369,6 +369,23 @@ impl PaperAccount {
                 || (pending.action == "sell" && decision.action == "buy");
             if opposite {
                 execution = format!("cancelled_pending_{}", pending.action);
+                let cancelled = PaperOrderLifecycle {
+                    order_id: format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue,
+                        self.config.symbol, pending.signal_ts_ms),
+                    side: pending.action.clone(),
+                    status: "cancelled".to_owned(),
+                    created_at_ms: pending.signal_ts_ms,
+                    updated_at_ms: event.ts_ms,
+                    requested_quantity: pending.remaining_quantity,
+                    filled_quantity: None,
+                    remaining_quantity: pending.remaining_quantity,
+                    average_fill_price: None,
+                    fees_paid: 0.0,
+                    reject_reason: None,
+                };
+                self.latest_order = Some(cancelled.clone());
+                self.order_history.push(cancelled);
+                if self.order_history.len() > 100 { self.order_history.remove(0); }
                 order_context = Some((pending.action, pending.signal_ts_ms, "cancelled".to_owned()));
             } else if quote.is_some() {
                 order_context = Some((pending.action.clone(), pending.signal_ts_ms, "filled".to_owned()));
