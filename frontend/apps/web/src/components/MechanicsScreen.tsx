@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { formatMechanicsMeasure, mechanicsMeasure, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinTemporalCalibration, type QoinEdgeLifecycleObservation, type QoinDecisionExecutionAttempt, type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { formatMechanicsMeasure, mechanicsMeasure, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinTemporalCalibration, type QoinEdgeLifecycleObservation, type QoinDecisionExecutionAttempt, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -27,8 +27,6 @@ type Props = {
   name: string;
   demo?: boolean;
   demoPrice?: number;
-  historicalReplay?: boolean;
-  replayFrames?: QoinReplayFrame[];
   onBack: () => void;
 };
 type Vec3 = [number, number, number];
@@ -532,34 +530,12 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   </div>;
 }
 
-export default function MechanicsScreen({ decision, symbol, instrumentId, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
+export default function MechanicsScreen({ decision, symbol, instrumentId, market, name, onBack }: Props) {
   const mechanicsMarket = resolveMechanicsMarket(market);
   const baseDomains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
-  const [replayIndex, setReplayIndex] = useState(0);
-  const [replayPlaying, setReplayPlaying] = useState(false);
-  const [replaySpeed, setReplaySpeed] = useState(1);
-  const replayFrame = historicalReplay && replayFrames.length ? replayFrames[Math.min(replayIndex, replayFrames.length - 1)] : null;
-  const visibleDecision = useMemo(() => {
-    // Historical mode must never fall through to the live stream. If a selected
-    // backtest has no recorded replay frame, show an empty historical state.
-    if (historicalReplay && !replayFrame) return null;
-    if (!replayFrame) return decision;
-    const source = replayFrame.decision;
-    return {
-      symbol,
-      ...(source.engine_mechanics ?? {}),
-      action: source.action,
-      decision_id: source.decision_id,
-      decision: source.action as QoinVectorDecision["decision"],
-      score: source.score ?? undefined,
-      alignment: source.alignment ?? undefined,
-      angle_radians: source.angle_radians ?? undefined,
-      feature_trace: source.feature_trace ?? [],
-      market_mechanics: source.market_mechanics ?? null,
-    } as QoinVectorDecision;
-  }, [decision, replayFrame, symbol]);
+  const visibleDecision = decision;
   // Live and replay Mechanics both render the backend's discovered schema.
   // Known definitions provide explanatory feeder labels; unknown discovered
   // variables remain visible instead of being dropped by a market template.
@@ -581,7 +557,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   const [temporalCalibration, setTemporalCalibration] = useState<QoinTemporalCalibration | null>(null);
   useEffect(() => {
     let active = true;
-    if (historicalReplay || !visibleDecision?.decision_id) {
+    if (!visibleDecision?.decision_id) {
       setExecutionAttempts([]);
       return () => { active = false; };
     }
@@ -593,7 +569,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     loadExecutionAttempts();
     const timer = window.setInterval(loadExecutionAttempts, 5000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [historicalReplay, visibleDecision?.decision_id]);
+  }, [visibleDecision?.decision_id]);
   const temporalEstimate = visibleDecision?.temporal
     ?? visibleDecision?.market_mechanics?.temporal
     ?? (visibleDecision?.vector_trace?.temporal as NonNullable<QoinVectorDecision["temporal"]> | undefined)
@@ -606,7 +582,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     let active = true;
     const resolvedInstrumentId = instrumentId || decision?.market_mechanics?.instrument_id;
     const resolvedVenueId = decision?.venue;
-    if (historicalReplay || !resolvedInstrumentId || !resolvedVenueId) {
+    if (!resolvedInstrumentId || !resolvedVenueId) {
       setTemporalHistory([]);
       return () => { active = false; };
     }
@@ -618,27 +594,10 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     loadTemporalHistory();
     const timer = window.setInterval(loadTemporalHistory, 15000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [decision?.market_mechanics?.instrument_id, decision?.venue, historicalReplay, instrumentId]);
-  const replayExecution = replayFrame?.decision.execution ?? null;
+  }, [decision?.market_mechanics?.instrument_id, decision?.venue, instrumentId]);
   const result = terminalOutcome(visibleDecision, mechanicsMarket);
   const activeDomainIndex = selectedDomain == null ? null : Math.min(selectedDomain, Math.max(0, visibleDomains.length - 1));
   const activeDomain = activeDomainIndex == null ? null : visibleDomains[activeDomainIndex];
-  useEffect(() => {
-    if (!historicalReplay || !replayPlaying || replayFrames.length < 2) return;
-    const current = replayFrames[Math.min(replayIndex, replayFrames.length - 1)];
-    const next = replayFrames[replayIndex + 1];
-    if (!next) { setReplayPlaying(false); return; }
-    const sourceDelta = Math.max(0, next.event_ts_ms - current.event_ts_ms);
-    // Preserve the recorded event-time gap at the selected playback speed.
-    // Only apply a small floor for bursts of near-simultaneous source events.
-    const delay = Math.max(16, sourceDelta / replaySpeed);
-    const timer = window.setTimeout(() => setReplayIndex(index => Math.min(index + 1, replayFrames.length - 1)), delay);
-    return () => window.clearTimeout(timer);
-  }, [historicalReplay, replayPlaying, replayFrames, replayIndex, replaySpeed]);
-  useEffect(() => {
-    setReplayIndex(0);
-    setReplayPlaying(false);
-  }, [replayFrames]);
   useEffect(() => {
     if (!chartOpen && activeDomain == null) return;
     const previousOverflow = document.body.style.overflow;
@@ -663,41 +622,16 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
   return <main className="qoin-mechanics-screen qoin-vector-field-screen" aria-label="Instrument vector mechanics">
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
-      <div className="qoin-vector-title"><strong>{name}</strong><span>{historicalReplay ? "BACKTEST MECHANICS" : "LIVE MECHANICS"} · {mechanicsMarket} · {visibleDomains.length} market variables</span></div>
+      <div className="qoin-vector-title"><strong>{name}</strong><span>LIVE MECHANICS · {mechanicsMarket} · {visibleDomains.length} market variables</span></div>
       {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
       <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open market chart">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4" /></svg>
       </button>
     </header>
 
-    {historicalReplay && !replayFrames.length ? <section className="qoin-replay-timeline empty" role="status">This backtest has no recorded Mechanics replay frames. Live market data is intentionally not substituted.</section> : null}
-    {historicalReplay && replayFrames.length ? <section className="qoin-replay-timeline" aria-label="Historical replay timeline">
-      <div className="qoin-replay-timeline-meta">
-        <strong>Event-time replay</strong>
-        <span>{replayIndex + 1} / {replayFrames.length} · {replayFrame ? new Date(replayFrame.event_ts_ms).toLocaleString() : "—"} · {replayFrame?.event_type ?? "—"} · {replayFrame?.event_id ?? "—"}</span>
-        <small>{replayFrame?.state.event_count ? replayFrame.state.event_count + " source events" : "Decision snapshot"} · equity {replayFrame?.equity ? replayFrame.equity.toFixed(2) : "not recorded"} · {replayFrame?.decision.action.toUpperCase() ?? "WAIT"}</small>
-      </div>
-      <div className="qoin-replay-timeline-actions">
-        <button type="button" onClick={() => { setReplayPlaying(false); setReplayIndex(0); }}>Reset</button>
-        <button type="button" onClick={() => setReplayIndex(index => Math.max(0, index - 1))} disabled={replayIndex === 0}>Previous</button>
-        <button type="button" className="primary" onClick={() => setReplayPlaying(value => !value)} disabled={replayFrames.length < 2}>{replayPlaying ? "Pause" : "Play"}</button>
-        <button type="button" onClick={() => setReplayIndex(index => Math.min(replayFrames.length - 1, index + 1))} disabled={replayIndex >= replayFrames.length - 1}>Next</button>
-        <label>Speed
-          <select value={replaySpeed} onChange={event => setReplaySpeed(Number(event.target.value))}>
-            <option value={0.25}>0.25×</option><option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option><option value={8}>8×</option>
-          </select>
-        </label>
-      </div>
-      <input className="qoin-replay-timeline-range" type="range" min={0} max={Math.max(0, replayFrames.length - 1)} value={replayIndex}
-        onPointerDown={() => setReplayPlaying(false)} onChange={event => setReplayIndex(Number(event.target.value))}
-        aria-label="Select historical replay event" />
-    </section> : historicalReplay ? <section className="qoin-replay-timeline empty">No timestamped replay frames were returned for this run.</section> : null}
-
     <section className="qoin-decision-execution" aria-label="Decision execution outcome">
-      <strong>{(String(visibleDecision?.decision ?? visibleDecision?.action ?? "WAIT").toUpperCase().startsWith("CLOSE") ? "CLOSE" : String(visibleDecision?.decision ?? visibleDecision?.action ?? "WAIT").toUpperCase()) + " · " + (historicalReplay ? "Simulated execution" : "Execution outcome")}</strong>
-      {historicalReplay ? (
-        <span>{formatReplayExecutionOutcome(replayExecution)}</span>
-      ) : executionAttempts.length ? <span>{formatDecisionExecutionOutcome(executionAttempts)}</span> : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
+      <strong>{String(visibleDecision?.decision ?? visibleDecision?.action ?? "WAIT").toUpperCase() + " · Execution outcome"}</strong>
+      {executionAttempts.length ? <span>{formatDecisionExecutionOutcome(executionAttempts)}</span> : <span>{visibleDecision?.decision_id ? "No execution attempt recorded." : "Decision identity unavailable."}</span>}
     </section>
 
     {temporalEstimate ? <section className="qoin-adaptive-temporal" aria-label="Adaptive temporal intelligence">
@@ -753,29 +687,23 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     </section> : null}
 
     <section className="qoin-vector-field-stage">
-      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? (replayFrame?.mechanics_3d ?? []) : undefined} />
+      <FieldCanvas mode="main" domainIndex={0} onSelect={setSelectedDomain} decision={visibleDecision} domains={visibleDomains} marketProfile={mechanicsMarket} />
     </section>
 
     <MechanicsReportMock />
 
 
-    {historicalReplay && visibleDecision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
-      <header><strong>Historical engine trace</strong><span>{visibleDecision.input_event?.event_type ?? "Replay decision"} · {visibleDecision.input_event?.event_id ?? "source event not returned"}</span></header>
-      <div className="trace-table-wrap"><table className="trace-table"><thead><tr><th>Feature</th><th>Raw input</th><th>Normalized</th><th>Directional contribution</th></tr></thead>
-        <tbody>{visibleDecision.feature_trace.map(item=><tr key={item.name}><td>{item.name.replaceAll("_"," ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.normalized_value.toFixed(5)}</td><td>{item.directional_contribution == null ? "—" : item.directional_contribution.toFixed(5)}</td></tr>)}</tbody></table></div>
-    </section> : null}
-
     {chartOpen ? createPortal(<div className="qoin-chart-sheet-backdrop" data-modal-zone="mechanics" style={getMechanicsModalOwnerStyle() as CSSProperties} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setChartOpen(false); }}>
       <section className="qoin-chart-sheet" role="dialog" aria-modal="true" aria-label={name + " price chart"}>
         <header className="qoin-chart-sheet-header"><div><span>MARKET CHART</span><strong>{name}</strong></div><button type="button" onClick={() => setChartOpen(false)} aria-label="Close chart">×</button></header>
-        <div className="qoin-chart-sheet-content"><TradingChart symbol={symbol} market={market} name={name} mode={historicalReplay ? "backtest" : "live"} /></div>
+        <div className="qoin-chart-sheet-content"><TradingChart symbol={symbol} market={market} name={name} mode="live" /></div>
       </section>
     </div>, document.body) : null}
 
     {activeDomain ? createPortal(<div className="qoin-vector-modal-backdrop" data-modal-zone="mechanics" style={getMechanicsModalOwnerStyle() as CSSProperties} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDomain(null); }}>
       <section className="qoin-vector-modal" role="dialog" aria-modal="true" aria-label={activeDomain.name + " feeder field"}>
         <header className="qoin-vector-modal-header"><div><span>FEEDER GEOMETRY · SPACING 3</span><h2>{activeDomain.name}</h2><p>{activeDomain.feeders.length ? `Center vector plus ${activeDomain.feeders.length} defined feeders · each feeder connects to the center and other feeders.` : "No feeder definitions are currently published for this discovered variable."}</p></div><button type="button" onClick={() => setSelectedDomain(null)} aria-label="Close feeder modal">×</button></header>
-        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} replayPositions={historicalReplay ? [] : undefined} />
+        <FieldCanvas mode="feeder" domainIndex={selectedDomain ?? 0} decision={visibleDecision} domains={domains} marketProfile={mechanicsMarket} />
         <footer className="qoin-vector-modal-foot"><span><i className="qoin-vector-key center" /> Mainstream center</span><span><i className="qoin-vector-key feeder" /> Feeder variables</span><strong>{activeDomain.feeders.length} feeders · {activeDomain.feeders.length * (activeDomain.feeders.length + 1) / 2} edges · no self-loops</strong></footer>
       </section>
     </div>, document.body) : null}
