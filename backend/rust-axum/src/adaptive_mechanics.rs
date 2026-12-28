@@ -444,6 +444,12 @@ pub const MAX_DIRECTIONAL_OUTCOME_EVIDENCE: usize = 800;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AdaptiveRelationshipState {
+    /// Immutable identity of this learner. Persisted identity prevents accidental
+    /// reuse across instruments even if a caller supplies a matching fingerprint.
+    #[serde(default)]
+    pub instrument_id: String,
+    #[serde(default)]
+    pub venue_id: String,
     pub schema_fingerprint: String,
     pub variable_keys: Vec<String>,
     pub observations: u64,
@@ -483,6 +489,8 @@ impl AdaptiveRelationshipState {
         let n = schema.variables.len();
         if n > MAX_ADAPTIVE_VARIABLES { return Err(AdaptiveMechanicsError::SchemaTooLarge); }
         Ok(Self {
+            instrument_id: schema.instrument_id.clone(),
+            venue_id: schema.venue_id.clone(),
             schema_fingerprint: schema.schema_fingerprint.clone(),
             variable_keys: schema.variables.iter().map(|item| item.key.clone()).collect(),
             observations: 0,
@@ -511,7 +519,9 @@ impl AdaptiveRelationshipState {
         snapshot: &AdaptiveWindowSnapshot,
     ) -> Result<(), AdaptiveMechanicsError> {
         validate_snapshot(schema, snapshot)?;
-        if self.schema_fingerprint != schema.schema_fingerprint
+        if self.instrument_id != schema.instrument_id
+            || self.venue_id != schema.venue_id
+            || self.schema_fingerprint != schema.schema_fingerprint
             || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
         {
             return Err(AdaptiveMechanicsError::InvalidSnapshot);
@@ -577,7 +587,9 @@ impl AdaptiveRelationshipState {
     ) -> Result<(), &'static str> {
         validate_snapshot(schema, snapshot).map_err(|_| "directional decision snapshot is invalid")?;
         let expected_keys = schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>();
-        if self.schema_fingerprint != schema.schema_fingerprint
+        if self.instrument_id != schema.instrument_id
+            || self.venue_id != schema.venue_id
+            || self.schema_fingerprint != schema.schema_fingerprint
             || self.variable_keys != expected_keys
             || self.directional_weights.len() != schema.variables.len()
             || decision.schema_fingerprint != schema.schema_fingerprint
@@ -656,7 +668,9 @@ impl AdaptiveRelationshipState {
         observed_price: f64,
     ) -> Result<u64, &'static str> {
         let n = schema.variables.len();
-        if self.schema_fingerprint != schema.schema_fingerprint
+        if self.instrument_id != schema.instrument_id
+            || self.venue_id != schema.venue_id
+            || self.schema_fingerprint != schema.schema_fingerprint
             || self.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
             || self.directional_weights.len() != n
             || self.directional_weight_observations.len() != n
@@ -961,7 +975,9 @@ impl AdaptiveRelationshipState {
         let old_n = self.variable_keys.len();
         let old_schema_keys = old_schema.variables.iter()
             .map(|definition| definition.key.clone()).collect::<Vec<_>>();
-        if self.schema_fingerprint.trim().is_empty()
+        if self.instrument_id != old_schema.instrument_id
+            || self.venue_id != old_schema.venue_id
+            || self.schema_fingerprint.trim().is_empty()
             || old_schema.schema_fingerprint != self.schema_fingerprint
             || old_schema.instrument_id != schema.instrument_id
             || old_schema.venue_id != schema.venue_id
@@ -1133,6 +1149,13 @@ impl AdaptiveRelationshipState {
     ) -> Result<Self, String> {
         let mut state: Self = serde_json::from_slice(bytes)
             .map_err(|error| format!("adaptive learner checkpoint decode failed: {error}"))?;
+        // Legacy checkpoints predate explicit identity fields. Their fingerprint
+        // included venue, instrument and market type, so only a fully absent
+        // identity can be safely backfilled from the validated schema.
+        if state.instrument_id.is_empty() && state.venue_id.is_empty() {
+            state.instrument_id = schema.instrument_id.clone();
+            state.venue_id = schema.venue_id.clone();
+        }
         let n = schema.variables.len();
         // Backward-compatible migration for checkpoints written before
         // outcome-trained coefficients were introduced.
@@ -1173,7 +1196,10 @@ impl AdaptiveRelationshipState {
                 !name.trim().is_empty()
                     && *timely <= calibration.scale_completed_outcomes.get(name).copied().unwrap_or(0)
             });
-        if state.schema_fingerprint != schema.schema_fingerprint || state.variable_keys != keys
+        if state.instrument_id != schema.instrument_id
+            || state.venue_id != schema.venue_id
+            || state.schema_fingerprint != schema.schema_fingerprint
+            || state.variable_keys != keys
             || state.directional_weights.len() != n
             || state.directional_weight_observations.len() != n
             || state.directional_weights.iter().any(|weight| !weight.is_finite() || weight.abs() > 1.0)
@@ -1405,6 +1431,11 @@ pub fn compute_evidence_readiness(
     coverage: f64,
     config: &AdaptiveMechanicsConfig,
 ) -> EvidenceReadiness {
+    if relationships.instrument_id != schema.instrument_id
+        || relationships.venue_id != schema.venue_id
+    {
+        return EvidenceReadiness::default();
+    }
     let correlations = relationships.correlation_matrix();
     let n = schema.variables.len();
     let current_values = ordered_values(schema, snapshot);
@@ -1608,7 +1639,9 @@ pub fn evaluate_adaptive_snapshot(
     config: &AdaptiveMechanicsConfig,
 ) -> Result<AdaptiveMechanicsDecision, AdaptiveMechanicsError> {
     validate_snapshot(schema, snapshot)?;
-    if relationships.schema_fingerprint != schema.schema_fingerprint
+    if relationships.instrument_id != schema.instrument_id
+        || relationships.venue_id != schema.venue_id
+        || relationships.schema_fingerprint != schema.schema_fingerprint
         || relationships.variable_keys != schema.variables.iter().map(|item| item.key.clone()).collect::<Vec<_>>()
         || !config.minimum_coverage.is_finite()
         || !(0.0..=1.0).contains(&config.minimum_coverage)
@@ -2160,6 +2193,29 @@ mod tests {
         }).collect::<Vec<_>>();
         let other_schema = discover_adaptive_schema(&other_metadata,&capabilities).unwrap();
         assert!(AdaptiveRelationshipState::restore_checkpoint(&other_schema,&bytes).is_err());
+    }
+
+    #[test]
+    fn learner_identity_fences_cross_instrument_state_even_if_fingerprint_is_reused() {
+        let (schema, snapshot) = fixture();
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+
+        // Simulate a faulty caller that reuses a fingerprint while changing the
+        // instrument metadata. The learner itself must still reject the state.
+        let mut other_schema = schema.clone();
+        other_schema.instrument_id = "BTCUSD".into();
+        let mut other_snapshot = snapshot.clone();
+        other_snapshot.instrument_id = "BTCUSD".into();
+
+        assert!(learner.observe_window(&other_schema, &other_snapshot).is_err());
+        assert!(evaluate_adaptive_snapshot(
+            &other_schema,
+            &learner,
+            &other_snapshot,
+            &AdaptiveMechanicsConfig::default(),
+        ).is_err());
+        assert_eq!(learner.instrument_id, schema.instrument_id);
+        assert_eq!(learner.venue_id, schema.venue_id);
     }
 
     #[test]
