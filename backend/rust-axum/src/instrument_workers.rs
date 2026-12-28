@@ -1700,16 +1700,19 @@ async fn run_worker(
                 // Exits do not depend on a healthy heartbeat or scanner lease:
                 // those failures must never veto reducing existing exposure.
                 let now_ms = chrono::Utc::now().timestamp_millis();
-                let required = match (state.open_trade_timing.as_ref(), state.adaptive_timing.as_ref()) {
-                    (Some(trade), Some(timing)) => timing.should_exit_for_pattern(
-                        &trade.opening_pattern_key, &trade.opening_model_version,
-                        &trade.opening_edge_id, trade.direction, now_ms, max_age_ms,
-                        &state.timing_config,
-                    ),
-                    // An open position without a complete timing link is not
-                    // allowed to remain open on an untraceable model decision.
-                    (Some(_), None) => true,
-                    (None, _) => false,
+                let required = if state.open_trade.is_some() {
+                    match (state.open_trade_timing.as_ref(), state.adaptive_timing.as_ref()) {
+                        (Some(trade), Some(timing)) => timing.should_exit_for_pattern(
+                            &trade.opening_pattern_key, &trade.opening_model_version,
+                            &trade.opening_edge_id, trade.direction, now_ms, max_age_ms,
+                            &state.timing_config,
+                        ),
+                        // Any open position without a complete timing link is not
+                        // allowed to remain open on an untraceable model decision.
+                        _ => true,
+                    }
+                } else {
+                    false
                 };
                 let _ = reply.send(required);
             }
@@ -1887,6 +1890,24 @@ mod tests {
         assert!(migrate_worker_state_schema(InstrumentWorkerState {
             schema_version: 99, ..InstrumentWorkerState::default()
         }).is_err());
+    }
+
+    #[tokio::test]
+    async fn open_trade_without_timing_link_requires_exit_instead_of_silently_holding() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        let worker = key("EURUSD");
+        let state = InstrumentWorkerState {
+            open_trade: Some(serde_json::json!({"trade_id":"provider-position-1"})),
+            open_trade_timing: None,
+            adaptive_timing: None,
+            ..InstrumentWorkerState::default()
+        };
+        supervisor.start_worker(
+            worker.clone(),
+            Some(WorkerSnapshot { key: worker.clone(), state }),
+        ).await.unwrap();
+        assert!(supervisor.timing_exit_required(&worker, 60_000).await.unwrap());
+        supervisor.stop_worker(&worker).await.unwrap();
     }
 
     #[test]
