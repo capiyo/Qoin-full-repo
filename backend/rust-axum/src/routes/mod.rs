@@ -479,6 +479,11 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                 crate::scanner_catalogue::finish_quote_permit(&state.database, broker_id, Ok(())).await;
                 values
             }
+            Ok(Err(crate::broker_contract::ContractError::Unsupported(reason))) => {
+                tracing::debug!(owner_uid, broker_id, account_id, %reason,
+                    "selected broker account does not expose native instrument discovery");
+                return (0, 0);
+            }
             Ok(Err(error)) => {
                 crate::scanner_catalogue::finish_quote_permit(
                     &state.database, broker_id, Err(error.to_string()),
@@ -647,10 +652,15 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                             &state.database, &broker,
                         ).await.map_err(crate::broker_contract::ContractError::Broker)?;
                         let result = adapter.instrument_spec(&owner, &account, &symbol).await;
-                        crate::scanner_catalogue::finish_quote_permit(
-                            &state.database, &broker,
-                            result.as_ref().map(|_| ()).map_err(|error| error.to_string()),
-                        ).await;
+                        match result.as_ref() {
+                            Ok(_) => crate::scanner_catalogue::finish_quote_permit(
+                                &state.database, &broker, Ok(()),
+                            ).await,
+                            Err(crate::broker_contract::ContractError::Unsupported(_)) => {}
+                            Err(error) => crate::scanner_catalogue::finish_quote_permit(
+                                &state.database, &broker, Err(error.to_string()),
+                            ).await,
+                        }
                         result.map(|spec| (spec, observed_now))
                     }
                 };
@@ -659,10 +669,15 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
                         &state.database, &broker,
                     ).await.map_err(crate::broker_contract::ContractError::Broker)?;
                     let result = adapter.latest_quote(&owner, &account, &symbol).await;
-                    crate::scanner_catalogue::finish_quote_permit(
-                        &state.database, &broker,
-                        result.as_ref().map(|_| ()).map_err(|error| error.to_string()),
-                    ).await;
+                    match result.as_ref() {
+                        Ok(_) => crate::scanner_catalogue::finish_quote_permit(
+                            &state.database, &broker, Ok(()),
+                        ).await,
+                        Err(crate::broker_contract::ContractError::Unsupported(_)) => {}
+                        Err(error) => crate::scanner_catalogue::finish_quote_permit(
+                            &state.database, &broker, Err(error.to_string()),
+                        ).await,
+                    }
                     result
                 };
                 let provider_result = tokio::time::timeout(
