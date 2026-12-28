@@ -708,6 +708,35 @@ pub(crate) async fn modify_live_position_protection(
         Ok(value)=>value,
         Err(error)=>{let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"unsupported","error":error.to_string()}},None).await;return (StatusCode::NOT_IMPLEMENTED,Json(serde_json::json!({"error":error.to_string()}))).into_response();}
     };
+    // Capture authoritative pre-change inventory. A protection acknowledgement
+    // alone is not evidence that the broker has installed the requested stop.
+    let before_positions=match adapter.open_positions(&owner_uid,account_id).await {
+        Ok(positions)=>positions,
+        Err(error)=>{
+            let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"protection_snapshot_unavailable","error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+            return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"authoritative pre-change position snapshot unavailable; protection was not dispatched"}))).into_response();
+        }
+    };
+    let before_checked_at_ms=chrono::Utc::now().timestamp_millis();
+    let Some(before)=before_positions.into_iter().find(|position|position.position_id==position_id) else {
+        let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"position_missing","updated_at_ms":before_checked_at_ms}},None).await;
+        return (StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"position is not present in authoritative broker inventory; protection was not dispatched"}))).into_response();
+    };
+    if before.validate(&broker_id,account_id).is_err() || before.observed_at_ms>before_checked_at_ms
+        || before_checked_at_ms.saturating_sub(before.observed_at_ms)>5_000 {
+        let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"protection_snapshot_stale","updated_at_ms":before_checked_at_ms}},None).await;
+        return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"fresh authoritative position snapshot required; protection was not dispatched"}))).into_response();
+    }
+    if let Some(proposed)=request.stop_loss {
+        let is_tightening=match before.side {
+            crate::broker_contract::OrderSide::Buy=>before.stop_loss.map_or(true,|current|proposed>current),
+            crate::broker_contract::OrderSide::Sell=>before.stop_loss.map_or(true,|current|proposed<current),
+        };
+        if !is_tightening {
+            let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"rejected_widening_stop","updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+            return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"requested stop would not tighten the broker-confirmed protective stop; no modification dispatched"}))).into_response();
+        }
+    }
     match adapter.modify_position_protection(&owner_uid,account_id,position_id,request.stop_loss,request.take_profit,key).await {
         Ok(receipt)=>{
             // The broker operation ID is distinct from the position ID. Keep
@@ -719,11 +748,45 @@ pub(crate) async fn modify_live_position_protection(
                 return (StatusCode::BAD_GATEWAY,Json(serde_json::json!({"error":"broker protection acknowledgement identity mismatch; reconcile before retry"}))).into_response();
             }
             let receipt_doc=match mongodb::bson::to_document(&receipt){Ok(v)=>v,Err(_)=>return (StatusCode::INTERNAL_SERVER_ERROR,Json(serde_json::json!({"error":"broker acknowledged protection but receipt serialization failed"}))).into_response()};
-            if let Err(error)=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted","receipt":receipt_doc,"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await {
+            if let Err(error)=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted_unconfirmed","receipt":receipt_doc,"pre_change_position":mongodb::bson::to_document(&before).unwrap_or_default(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await {
                 tracing::error!(error=%error,"broker position protection accepted but receipt persistence failed");
                 return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"broker protection accepted but receipt persistence failed; reconcile before retry"}))).into_response();
             }
-            (StatusCode::OK,Json(serde_json::to_value(receipt).unwrap_or(serde_json::Value::Null))).into_response()
+            // Re-read provider inventory after acknowledgement. Only this fresh
+            // provider snapshot can promote the requested protection to confirmed.
+            let after_positions=match adapter.open_positions(&owner_uid,account_id).await {
+                Ok(positions)=>positions,
+                Err(error)=>{
+                    let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted_unconfirmed","confirmation_error":error.to_string(),"updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
+                    return (StatusCode::ACCEPTED,Json(serde_json::json!({"status":"accepted_unconfirmed","error":"broker acknowledged protection but authoritative confirmation is unavailable; do not treat the stop as active"}))).into_response();
+                }
+            };
+            let checked_at_ms=chrono::Utc::now().timestamp_millis();
+            let confirmed=after_positions.into_iter().find(|position|position.position_id==position_id)
+                .filter(|position|position.validate(&broker_id,account_id).is_ok()
+                    && position.instrument_id==before.instrument_id
+                    && position.side==before.side
+                    && position.observed_at_ms<=checked_at_ms
+                    && checked_at_ms.saturating_sub(position.observed_at_ms)<=5_000
+                    && request.stop_loss.map_or(true,|requested|position.stop_loss==Some(requested))
+                    && request.take_profit.map_or(true,|requested|position.take_profit==Some(requested))
+                    && position.stop_loss.map_or(true,|observed|match before.side {
+                        crate::broker_contract::OrderSide::Buy=>before.stop_loss.map_or(true,|old|observed>=old),
+                        crate::broker_contract::OrderSide::Sell=>before.stop_loss.map_or(true,|old|observed<=old),
+                    }));
+            let Some(confirmed)=confirmed else {
+                let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted_unconfirmed","confirmation_error":"fresh provider inventory did not confirm the exact requested protection","updated_at_ms":checked_at_ms}},None).await;
+                return (StatusCode::ACCEPTED,Json(serde_json::json!({"status":"accepted_unconfirmed","error":"provider acknowledgement received but exact protective levels are not confirmed; do not treat the requested stop as active"}))).into_response();
+            };
+            let confirmed_doc=match mongodb::bson::to_document(&confirmed) {
+                Ok(value)=>value,
+                Err(_)=>return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"provider confirmed protection but confirmation snapshot could not be serialized; reconcile before retry"}))).into_response(),
+            };
+            if let Err(error)=operations.update_one(doc!{"_id":&inserted,"status":"accepted_unconfirmed"},doc!{"$set":{"status":"protection_confirmed","confirmed_position":confirmed_doc,"confirmed_at_ms":checked_at_ms,"updated_at_ms":checked_at_ms}},None).await {
+                tracing::error!(error=%error,"confirmed broker protection could not be durably recorded");
+                return (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"error":"provider confirmed protection but durable confirmation failed; reconcile before retry"}))).into_response();
+            }
+            (StatusCode::OK,Json(serde_json::json!({"status":"protection_confirmed","receipt":receipt,"position":confirmed}))).into_response()
         },
         Err(error)=>{
             let (status,label)=match &error {
