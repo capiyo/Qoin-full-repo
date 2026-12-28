@@ -564,3 +564,11 @@ and a persisted order-state ledger is superseded by the implementation below:
 - Configurable `execution_latency_ms` and `max_order_age_ms` are backward-compatible optional account settings with safe defaults. Tests cover latency, expiry, partial-fill recovery, and engine risk rejection.
 - Added direct tests that a Poke order follows its own matching eligible adaptive decision rather than a conflicting shared Live signal, and that cross-instrument/venue decisions are rejected.
 - Current final-head GitHub Actions have not yet completed; no CI pass or deployment is claimed.
+
+
+### Per-instrument Poke activity timing
+
+- Poke account configuration now accepts `activity_unit` (`ticks` or `volume`) per venue/instrument. Legacy configurations default to provider tick events.
+- Volume mode requires an explicit finite positive `activity_threshold`; invalid/missing thresholds fail validation before session start. The exact unit and threshold are applied to the instrument actor and persisted in its worker checkpoint.
+- Worker configuration is reconciled even when the local actor already exists; healthy foreign lease owners are not waited on synchronously, and the background reconciler retries after lease expiry.
+- CI status remains pending/queued; no compile or integration pass is claimed from these source changes alone.
