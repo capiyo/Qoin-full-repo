@@ -451,6 +451,7 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
     // ingestion service credential is absent.
     let _=global_ingestion_headers()?;
     let _provider_permit=crate::scanner_catalogue::acquire_quote_permit(&state.database,provider).await?;
+    let result = async {
     let (base,trade_path,book_path)=match provider {
         "binance_spot"=>("https://api.binance.com","/api/v3/trades","/api/v3/ticker/bookTicker"),
         "binance_usdm"=>("https://fapi.binance.com","/fapi/v1/trades","/fapi/v1/ticker/bookTicker"),
@@ -586,6 +587,12 @@ async fn ingest_public_provider_snapshot(state:&crate::AppState, child:&Document
         }
     }
     Ok(latest_ingested)
+    }.await;
+    crate::scanner_catalogue::finish_quote_permit(
+        &state.database, provider,
+        result.as_ref().map(|_| ()).map_err(|error| error.clone()),
+    ).await;
+    result
 }
 
 async fn scan_child(db:&Database, state:&crate::AppState, child:&Document, owner:&str, generation:i64)
