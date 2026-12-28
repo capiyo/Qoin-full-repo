@@ -274,9 +274,11 @@ impl InstrumentWorkerSupervisor {
         let database = self.database.clone();
         let runtime = self.runtime.lock().await.clone();
         let task_key = key.clone();
+        let task_lease_owner = lease_owner.clone();
+        let task_fencing_generation = fencing_generation;
         let join = tokio::spawn(async move {
             run_worker(task_key, state, rx, cpu, signals, database, runtime,
-                lease_owner, fencing_generation, 60_000).await;
+                task_lease_owner, task_fencing_generation, 60_000).await;
         });
         workers.insert(key, WorkerHandle { tx, join, lease_owner, fencing_generation });
         Ok(true)
@@ -705,6 +707,10 @@ impl InstrumentWorkerSupervisor {
             return Err("Poke worker requires a namespaced virtual account identity".to_owned());
         }
         let started = match self.start_worker(key.clone(), None).await {
+            Ok(false) if !self.owns_worker_lease(&key).await => {
+                let _ = self.stop_worker(&key).await;
+                self.start_worker(key.clone(), None).await.map_err(str::to_owned)?
+            }
             Ok(value) => value,
             Err("another process currently owns this instrument worker lease") => {
                 let Some(database) = self.database.as_ref() else {
@@ -1456,6 +1462,12 @@ async fn run_worker(
                 let _ = reply.send(result);
             }
             WorkerCommand::ProviderActivityEvent { event, reply } => {
+                if let Some(runtime) = runtime.as_ref() {
+                    if !worker_lease_is_current(runtime, &key, &lease_owner_for_checkpoint, fencing_generation).await {
+                        let _ = reply.send(Err("instrument worker lease is no longer active".to_owned()));
+                        break;
+                    }
+                }
                 let previous_bar_sequence = state.adaptive_timing.as_ref()
                     .map(|timing| timing.last_bar_sequence).unwrap_or_default();
                 let mut result = apply_provider_activity_event(&key, &mut state, &event);
