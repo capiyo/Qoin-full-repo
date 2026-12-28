@@ -114,3 +114,14 @@ produce explicit rejected orders. Orders never reach a broker or a live executio
 The account snapshot API exposes the bounded order history, and both web and mobile Poke
 surfaces show recent lifecycle state. Position residuals below the configured quantity step
 are retained rather than silently erased.
+
+
+### Latency and order expiry
+
+Each simulated instrument account accepts optional `execution_latency_ms` (default 0) and
+`max_order_age_ms` (default 60 seconds). A new order with nonzero latency remains in
+`pending_latency` until a later provider event reaches its eligible timestamp. Orders
+waiting for market data or remaining depth keep their original order ID and eligibility
+time. If the maximum age elapses before the remaining quantity can execute, the order
+transitions to `expired` and no further fill is permitted. Protective exits retain their
+own order identity and are not silently merged into a prior entry order.
