@@ -1223,6 +1223,9 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
                         fee_amount: Some(fee),
                         fee_currency,
                         realized_pnl,
+                        // Do not synthesize an identity from symbol/positionSide. Only
+                        // an explicit provider position ID can authorize association.
+                        provider_position_id: row.get("positionId").and_then(Value::as_str).map(str::to_owned),
                         event_time_ms: event_time,
                     });
                 }

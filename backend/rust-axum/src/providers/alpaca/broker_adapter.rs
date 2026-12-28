@@ -682,6 +682,7 @@ impl BrokerAdapter for AlpacaBrokerAdapter {
                 broker_id:"alpaca".into(),account_id:account_id.into(),broker_order_id:broker_order_id.into(),
                 execution_id,cumulative_quantity:cumulative,last_fill_quantity:quantity,last_fill_price:price,
                 fee_amount,fee_currency,realized_pnl,
+                provider_position_id: None, // Alpaca fill activities do not carry a position ID.
                 event_time_ms:Self::time_ms(&activity,&["transaction_time"])
                     .ok_or_else(||ContractError::Broker("Alpaca fill activity omitted transaction time".into()))?,
             });

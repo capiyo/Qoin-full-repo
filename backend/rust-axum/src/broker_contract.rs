@@ -677,6 +677,10 @@ pub struct BrokerExecutionReport {
     pub fee_currency: Option<String>,
     #[serde(default)]
     pub realized_pnl: Option<Decimal>,
+    /// Exact provider-native position identity attached to this execution, when
+    /// the broker's execution record explicitly supplies it. Never inferred.
+    #[serde(default)]
+    pub provider_position_id: Option<String>,
     pub event_time_ms: i64,
 }
 

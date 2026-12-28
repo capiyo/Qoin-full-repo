@@ -237,6 +237,9 @@ impl ExnessBrokerAdapter {
                 execution_id,cumulative_quantity:cumulative,last_fill_quantity:quantity,last_fill_price:price,
                 fee_amount,fee_currency,
                 realized_pnl:Self::decimal(deal,&["realized_pnl","realized_profit","profit","pnl"]),
+                // Only the explicit position_id field is a native position identity.
+                // Deal IDs and operation IDs identify executions/orders, not positions.
+                provider_position_id: Self::text(deal, &["position_id"]),
                 event_time_ms:Self::timestamp(deal,&["event_time","timestamp","time","created_at"])
                     .ok_or_else(||ContractError::Broker(format!("Exness deal {index} omitted event time")))?,
             });
