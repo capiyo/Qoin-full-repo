@@ -85,7 +85,7 @@ jobs:
           export QOIN_AUTH_SECRET=ci-qoin-auth-secret-for-integration-tests-2026
           echo "::add-mask::$QOIN_AUTH_SECRET"
           echo "::add-mask::$QOIN_LEDGER_MAINTENANCE_TOKEN"
-          trap 'status=$?; echo "Integration failure diagnostics (exit $status)"; tail -n 120 /tmp/qoin-axum.log 2>/dev/null || true; tail -n 80 /tmp/qoin-drogon.log 2>/dev/null || true; exit "$status"' ERR
+          trap 'status=$?; echo "Integration failure diagnostics (exit $status)"; tail -n 120 /tmp/qoin-axum.log 2>/dev/null || true; tail -n 120 /tmp/qoin-axum-replica.log 2>/dev/null || true; tail -n 80 /tmp/qoin-drogon.log 2>/dev/null || true; exit "$status"' ERR
           set +x
           BACKTEST_AUTH_TOKEN="$(node <<'NODE'
           const crypto = require("node:crypto");
