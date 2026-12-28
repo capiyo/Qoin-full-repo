@@ -686,23 +686,23 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     && durations[1] >= 1 && durations[1] <= 720 && durations[2] >= 0 && durations[2] <= 1440
     && normalizedAccounts.length > 0 && normalizedAccounts.every(validPokeAccount);
 
-  const hydrate = (snapshot: QoinOperatingCycleSnapshot) => {
+  const hydrate = useCallback((snapshot: QoinOperatingCycleSnapshot) => {
     setObservation(String(snapshot.config.observation_minutes));
     setEvaluation(String(snapshot.config.weight_evaluation_minutes));
     setSession(String(snapshot.config.session_minutes));
     const saved = snapshot.config.paper_accounts;
     setAccounts(saved.length ? saved.map(item => ({ ...createDefaultPokeAccount(), ...item })) : [createDefaultPokeAccount()]);
     setSelectedAccountIndex(0);
-  };
+  }, []);
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     const [nextCycle, nextPaper, nextHistory] = await Promise.all([
       getQoinPokeConfig(), getQoinPokeSession(), getQoinPokeSessionHistory({ limit: 10 }),
     ]);
     setCycle(nextCycle); setPaper(nextPaper); setPokeHistory(nextHistory);
     hydrate(nextCycle);
     loadedForUser.current = accountKey;
-  };
+  }, [accountKey, hydrate]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -726,7 +726,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     void load();
     const timer = window.setInterval(() => { void load(); }, 5000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [authenticated, accountKey]);
+  }, [authenticated, accountKey, hydrate]);
 
   const updateAccount = <K extends keyof QoinPaperAccountConfig,>(key: K, value: QoinPaperAccountConfig[K]) => {
     setAccounts(current => current.map((item, index) => index === selectedAccountIndex ? { ...item, [key]: value } : item));
