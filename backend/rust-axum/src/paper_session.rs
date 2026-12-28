@@ -800,6 +800,26 @@ impl PaperSession {
 
     pub fn cycle_id_owned(&self) -> Option<String> { self.cycle_id.clone() }
 
+    pub fn persisted_state_is_newer_than(&self, other: &Self) -> bool {
+        let revision = |session: &Self| {
+            let mut event_count = 0_u64;
+            let mut latest_event_ts = 0_i64;
+            let mut latest_adaptive_checkpoint = 0_i64;
+            for account in session.accounts.values() {
+                event_count = event_count.saturating_add(account.events);
+                latest_event_ts = latest_event_ts.max(account.last_event_ts_ms.unwrap_or(0));
+                latest_adaptive_checkpoint = latest_adaptive_checkpoint
+                    .max(account.last_adaptive_checkpoint_ts_ms.unwrap_or(0));
+            }
+            (event_count, latest_event_ts, latest_adaptive_checkpoint)
+        };
+        let persisted = revision(self);
+        let local = revision(other);
+        persisted.0 > local.0
+            || persisted.2 > local.2
+            || (persisted.0 == local.0 && persisted.1 > local.1)
+    }
+
     pub fn instrument_activity_unit(&self, key: &InstrumentWorkerKey) -> Option<crate::adaptive_timing::ActivityUnit> {
         self.accounts.values().find(|account|
             account.config.venue == key.broker && account.config.symbol == key.instrument
