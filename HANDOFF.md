@@ -621,3 +621,11 @@ and a persisted order-state ledger is superseded by the implementation below:
 - `a751e4d99d21067c316c6e719625a1bb198cc7c0` adds the provider commission component to Live timing cost estimates when the exact account-scoped adapter returns the supported normalized contract.
 - The complete timing cost is still **unverified**: spread and provider commission are not sufficient without execution slippage and any applicable financing/other fees. The draft therefore remains `transaction_cost_verified=false`, and the Live timing entry gate must continue to block it. Do not promote it by flipping the flag.
 - **UNVERIFIED:** no Rust formatting/build/clippy/tests or broker sandbox call has yet been observed passing for these changes. No real-money order was submitted.
+
+## Daily-loss fail-closed entry / exit availability — 2026-12-28
+
+- `adf49c5bd76f7eef6e6b43b1a23cde3a411218fc` and `8d5fc5a9109a55ace865e28f9fefbf4835481d9f` change both fixed-dimension and schema-native hard-risk exit evaluators: absent daily realized-loss evidence no longer returns an error after independent stop/time checks. A missing loss value therefore cannot suppress protective exits or the model-exit evaluation that follows a clear hard-risk check.
+- `21b2e387cf10a972d05de81d4389257eb64a7140` removes the early return that previously skipped the fixed-dimension model exit when daily-loss evidence was unavailable. The event handler continues to leave daily loss as `None`, so new entries remain blocked by the existing entry gate.
+- `6c2a6a6ca379c40dc523e0b226b8145ca248e1ea` updates regression assertions to exercise opposite-trigger and decay exits with missing daily-loss evidence.
+- Daily-loss enforcement is still incomplete: a broker-confirmed, account-currency daily realized-loss denominator must be implemented before entries can be enabled. Missing evidence must remain an entry block.
+- **UNVERIFIED:** Rust formatting, workspace tests, MongoDB integration and final-head CI have not yet been observed passing for this change.
