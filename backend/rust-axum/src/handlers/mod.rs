@@ -3071,19 +3071,44 @@ pub(crate) async fn process_live_timing_exit_associations(
         let stop_f64 = stop.to_f64().ok_or("provider-confirmed protective stop cannot be represented")?;
         let snapshot = mongodb::bson::to_document(current_position)
             .map_err(|error| format!("Live provider position snapshot serialization failed: {error}"))?;
+        let previous_quantity = association.get("confirmed_quantity").and_then(|value| {
+            let text = match value {
+                mongodb::bson::Bson::String(value) => value.clone(),
+                mongodb::bson::Bson::Decimal128(value) => value.to_string(),
+                _ => return None,
+            };
+            text.parse::<Decimal>().ok()
+        });
+        let quantity_change = previous_quantity.filter(|previous| *previous != current_position.quantity)
+            .map(|previous| doc! {
+                "previous_quantity": previous.normalize().to_string(),
+                "provider_quantity": current_position.quantity.normalize().to_string(),
+                "observed_at_ms": current_position.observed_at_ms,
+                "classification": if current_position.quantity < previous {
+                    "provider_quantity_decreased"
+                } else {
+                    "provider_quantity_increased"
+                },
+                "cause": "provider_inventory_observation_only",
+            });
+        let mut refreshed_fields = doc! {
+            "confirmed_quantity": mongodb::bson::to_bson(&current_position.quantity).map_err(|error| error.to_string())?,
+            "confirmed_protective_stop": mongodb::bson::to_bson(&stop).map_err(|error| error.to_string())?,
+            "provider_observed_at_ms": current_position.observed_at_ms,
+            "provider_position_snapshot": snapshot,
+            "last_confirmed_at_ms": inventory_checked_at_ms,
+            "updated_at_ms": inventory_checked_at_ms,
+        };
+        if let Some(change) = quantity_change {
+            refreshed_fields.insert("last_provider_quantity_change", change);
+        }
         let expected_fence = association.get_i64("association_fencing_generation").unwrap_or(0);
         let refreshed = associations.update_one(
             doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
                 "provider_position_id": &position_id, "opening_edge_id": &edge_id,
                 "association_fencing_generation": expected_fence, "lifecycle_status": "active" },
-            doc! { "$set": {
-                "confirmed_quantity": mongodb::bson::to_bson(&current_position.quantity).map_err(|error| error.to_string())?,
-                "confirmed_protective_stop": mongodb::bson::to_bson(&stop).map_err(|error| error.to_string())?,
-                "provider_observed_at_ms": current_position.observed_at_ms,
-                "provider_position_snapshot": snapshot,
-                "last_confirmed_at_ms": inventory_checked_at_ms,
-                "updated_at_ms": inventory_checked_at_ms,
-            }, "$inc": { "association_revision": 1_i64, "association_fencing_generation": 1_i64 } },
+            doc! { "$set": refreshed_fields,
+                "$inc": { "association_revision": 1_i64, "association_fencing_generation": 1_i64 } },
             None,
         ).await.map_err(|error| format!("Live provider position refresh failed: {error}"))?;
         if refreshed.matched_count != 1 {
@@ -3253,6 +3278,27 @@ pub(crate) async fn process_live_timing_exit_associations(
                 }
                 processed = processed.saturating_add(1);
             } else {
+                if let Some(position) = position_with_id {
+                    let previous_quantity = association.get("confirmed_quantity").and_then(|value| {
+                        let text = match value {
+                            mongodb::bson::Bson::String(value) => value.clone(),
+                            mongodb::bson::Bson::Decimal128(value) => value.to_string(),
+                            _ => return None,
+                        };
+                        text.parse::<Decimal>().ok()
+                    });
+                    instructions.update_one(
+                        instruction_filter.clone(),
+                        doc! { "$set": {
+                            "position_still_open": true,
+                            "last_provider_quantity": position.quantity.normalize().to_string(),
+                            "last_provider_observed_at_ms": position.observed_at_ms,
+                            "partial_position_change_observed": previous_quantity.is_some_and(|previous| position.quantity < previous),
+                            "updated_at_ms": checked_at_ms,
+                        }},
+                        None,
+                    ).await.map_err(|error| format!("partial Live close observation persistence failed: {error}"))?;
+                }
                 let idempotency_key = instruction.get_str("idempotency_key").unwrap_or_default();
                 let operations = state.database.collection::<Document>("broker_position_operations");
                 if let Ok(Some(operation)) = operations.find_one(doc! {
@@ -3263,18 +3309,20 @@ pub(crate) async fn process_live_timing_exit_associations(
                             match adapter.order_status(&owner, &account, broker_order_id).await {
                                 Ok(order) => {
                                     let order_status = order.status.to_ascii_lowercase();
-                                    if matches!(order_status.as_str(),
-                                        "rejected" | "cancelled" | "canceled" | "expired" | "filled"
-                                    ) {
-                                        // The previous close is terminal. The fresh inventory
-                                        // still contains the exact position, so a new key can
-                                        // safely close the residual without overlapping orders.
+                                    if order_status == "rejected" {
+                                        // A retry is safe only after the close ledger has
+                                        // reconciled a definitive provider rejection (no fill).
+                                        // Cancelled/expired/filled orders may have partial fills;
+                                        // do not overlap another close while accounting is unresolved.
+                                        let rejection_reconciled = operation.get_str("reconciliation_status").ok()
+                                            == Some("provider_rejected");
                                         let attempts = instruction.get_i64("attempts").unwrap_or(1);
-                                        if attempts < 3 {
-                                            let next_key = format!(
-                                                "qoin-timing-exit-{}",
-                                                mongodb::bson::oid::ObjectId::new().to_hex(),
-                                            );
+                                        if rejection_reconciled && attempts < 3 {
+                                            use sha2::Digest;
+                                            let identity = format!("{owner}|{broker}|{account}|{position_id}|{edge_id}|{}", attempts + 1);
+                                            let digest = sha2::Sha256::digest(identity.as_bytes());
+                                            let digest_hex = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                                            let next_key = format!("qoin-timing-exit-{}", &digest_hex[..40]);
                                             instructions.update_one(
                                                 instruction_filter,
                                                 doc! { "$set": {
@@ -3286,6 +3334,17 @@ pub(crate) async fn process_live_timing_exit_associations(
                                                 }},
                                                 None,
                                             ).await.map_err(|error| format!("Live timing exit retry reservation failed: {error}"))?;
+                                        } else if !rejection_reconciled {
+                                            instructions.update_one(
+                                                instruction_filter,
+                                                doc! { "$set": {
+                                                    "status": "reconciliation_required",
+                                                    "last_terminal_order_status": order_status,
+                                                    "updated_at_ms": checked_at_ms,
+                                                    "reconciliation": "provider_rejection_not_settled",
+                                                }},
+                                                None,
+                                            ).await.map_err(|error| format!("Live timing exit reconciliation status persistence failed: {error}"))?;
                                         } else {
                                             instructions.update_one(
                                                 instruction_filter,
