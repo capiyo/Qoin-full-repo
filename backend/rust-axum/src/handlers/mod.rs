@@ -2917,6 +2917,7 @@ pub(crate) async fn process_live_timing_exit_associations(
     state: &AppState,
 ) -> Result<usize, String> {
     use futures_util::TryStreamExt;
+    use rust_decimal::prelude::ToPrimitive;
 
     const MAX_ASSOCIATIONS_PER_PASS: i64 = 200;
     static LIVE_TIMING_EXIT_INSTRUCTION_INDEX: tokio::sync::OnceCell<()> =
@@ -2924,10 +2925,14 @@ pub(crate) async fn process_live_timing_exit_associations(
 
     let associations = state.database.collection::<Document>("live_position_timing_associations");
     let instructions = state.database.collection::<Document>("live_timing_exit_instructions");
+    // The previous index omitted edge identity and blocked a later, distinct
+    // opening of the same provider position. The deterministic _id now scopes
+    // owner + broker + account + position + opening edge.
+    let _ = instructions.drop_index("uq_live_timing_exit_instruction_position", None).await;
     let index = mongodb::IndexModel::builder()
-        .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1 })
+        .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1, "opening_edge_id": 1 })
         .options(IndexOptions::builder().unique(true)
-            .name("uq_live_timing_exit_instruction_position".to_owned()).build())
+            .name("uq_live_timing_exit_instruction_position_edge".to_owned()).build())
         .build();
     LIVE_TIMING_EXIT_INSTRUCTION_INDEX.get_or_try_init(|| async {
         instructions.create_index(index, None).await
@@ -2961,44 +2966,182 @@ pub(crate) async fn process_live_timing_exit_associations(
                 position_id=%position_id, "incomplete Live timing association; refusing automatic close");
             continue;
         }
+        let instruction_id = format!(
+            "{}:{}|{}:{}|{}:{}|{}:{}|{}:{}",
+            owner.len(), owner, broker.len(), broker, account.len(), account,
+            position_id.len(), position_id, edge_id.len(), edge_id,
+        );
+        let instruction_filter = doc! { "_id": &instruction_id };
+        let now_ms = chrono::Utc::now().timestamp_millis();
+
+        // Resolve and authorize the exact owner/account adapter before reading
+        // position state or evaluating the opening edge.
+        let registered = match state.broker_registry.resolve(&broker) {
+            Ok(adapter) => adapter,
+            Err(error) => {
+                tracing::warn!(owner_uid=%owner, broker_id=%broker, %error,
+                    "Live timing exit adapter unavailable");
+                continue;
+            }
+        };
+        let adapter = match registered.account_scoped_adapter(&owner, &account, &state.database).await {
+            Ok(Some(scoped)) => scoped,
+            Ok(None) => registered,
+            Err(error) => {
+                tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                    %error, "Live timing exit account adapter unavailable");
+                continue;
+            }
+        };
+        if adapter.authorize_account(&owner, &account, &state.broker_environment, &state.database).await.is_err() {
+            tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                "Live timing exit owner/account authorization failed");
+            continue;
+        }
+        let positions = match adapter.open_positions(&owner, &account).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::debug!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                    position_id=%position_id, %error, "Live timing provider inventory unavailable");
+                continue;
+            }
+        };
+        let inventory_checked_at_ms = chrono::Utc::now().timestamp_millis();
+        if positions.iter().any(|position|
+            position.validate(&broker, &account).is_err()
+                || position.observed_at_ms > inventory_checked_at_ms
+                || inventory_checked_at_ms.saturating_sub(position.observed_at_ms) > 5_000
+        ) {
+            continue;
+        }
+        let current_position = positions.iter().find(|position| position.position_id == position_id);
+        let Some(current_position) = current_position else {
+            // A fresh, complete provider inventory is authoritative evidence
+            // that the position has closed outside this supervisor.
+            associations.update_one(
+                doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
+                    "provider_position_id": &position_id, "opening_edge_id": &edge_id,
+                    "lifecycle_status": "active" },
+                doc! { "$set": {
+                    "lifecycle_status": "closed_external",
+                    "closed_at_ms": inventory_checked_at_ms,
+                    "close_observation": "provider_inventory_absent",
+                    "updated_at_ms": inventory_checked_at_ms,
+                }},
+                None,
+            ).await.map_err(|error| format!("external Live position close persistence failed: {error}"))?;
+            let _ = instructions.update_one(
+                instruction_filter.clone(),
+                doc! { "$set": { "status": "completed", "closed_at_ms": inventory_checked_at_ms,
+                    "reconciliation": "provider_position_absent", "updated_at_ms": inventory_checked_at_ms } },
+                None,
+            ).await;
+            let key = crate::instrument_workers::InstrumentWorkerKey {
+                owner: owner.clone(), broker: broker.clone(), account: account.clone(), instrument: instrument.clone(),
+            };
+            let _ = state.instrument_workers.clear_open_trade_timing(&key).await;
+            processed = processed.saturating_add(1);
+            continue;
+        };
+        let expected_side = match association.get_str("side").unwrap_or_default() {
+            "buy" => broker_contract::OrderSide::Buy,
+            "sell" => broker_contract::OrderSide::Sell,
+            _ => {
+                tracing::error!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                    position_id=%position_id, "Live timing association has invalid side");
+                continue;
+            }
+        };
+        if current_position.instrument_id != instrument || current_position.side != expected_side {
+            associations.update_one(
+                doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
+                    "provider_position_id": &position_id, "opening_edge_id": &edge_id,
+                    "lifecycle_status": "active" },
+                doc! { "$set": { "lifecycle_status": "provider_position_identity_mismatch",
+                    "updated_at_ms": inventory_checked_at_ms } },
+                None,
+            ).await.map_err(|error| format!("Live position identity mismatch persistence failed: {error}"))?;
+            continue;
+        }
+        let Some(stop) = current_position.stop_loss else {
+            tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                position_id=%position_id, "provider position has no confirmed stop; timing exit decision deferred");
+            continue;
+        };
+        let stop_f64 = stop.to_f64().ok_or("provider-confirmed protective stop cannot be represented")?;
+        let snapshot = mongodb::bson::to_document(current_position)
+            .map_err(|error| format!("Live provider position snapshot serialization failed: {error}"))?;
+        let expected_fence = association.get_i64("association_fencing_generation").unwrap_or(0);
+        let refreshed = associations.update_one(
+            doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
+                "provider_position_id": &position_id, "opening_edge_id": &edge_id,
+                "association_fencing_generation": expected_fence, "lifecycle_status": "active" },
+            doc! { "$set": {
+                "confirmed_quantity": mongodb::bson::to_bson(&current_position.quantity).map_err(|error| error.to_string())?,
+                "confirmed_protective_stop": mongodb::bson::to_bson(&stop).map_err(|error| error.to_string())?,
+                "provider_observed_at_ms": current_position.observed_at_ms,
+                "provider_position_snapshot": snapshot,
+                "last_confirmed_at_ms": inventory_checked_at_ms,
+                "updated_at_ms": inventory_checked_at_ms,
+            }, "$inc": { "association_revision": 1_i64, "association_fencing_generation": 1_i64 } },
+            None,
+        ).await.map_err(|error| format!("Live provider position refresh failed: {error}"))?;
+        if refreshed.matched_count != 1 {
+            continue;
+        }
+
         let key = crate::instrument_workers::InstrumentWorkerKey {
             owner: owner.clone(), broker: broker.clone(), account: account.clone(),
             instrument: instrument.clone(),
         };
-        if let Err(error) = state.instrument_workers.start_worker(key.clone(), None).await {
-            tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
-                instrument_id=%instrument, %error, "Live timing worker recovery deferred");
-            continue;
-        }
-
-        let instruction_id = format!(
-            "{}:{}|{}:{}|{}:{}|{}:{}",
-            owner.len(), owner, broker.len(), broker, account.len(), account,
-            position_id.len(), position_id,
-        );
-        let instruction_filter = doc! { "_id": &instruction_id };
+        let worker_started = state.instrument_workers.start_worker(key.clone(), None).await;
+        let timing = crate::adaptive_timing::OpenTradeTiming {
+            trade_id: position_id.clone(),
+            opening_pattern_key: pattern.clone(),
+            opening_edge_id: edge_id.clone(),
+            opening_model_version: association.get_str("opening_model_version").unwrap_or_default().to_owned(),
+            direction: if expected_side == broker_contract::OrderSide::Buy { 1 } else { -1 },
+            protective_stop_price: stop_f64,
+        };
+        let worker_decision = match worker_started {
+            Ok(_) => match state.instrument_workers.set_open_trade_timing(&key, timing).await {
+                Ok(()) => state.instrument_workers.timing_exit_required(
+                    &key, state.state_paced_config.window_ms.saturating_mul(2).max(60_000),
+                ).await,
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error.to_owned()),
+        };
+        let required = match worker_decision {
+            Ok(value) => value,
+            Err(worker_error) => {
+                tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                    instrument_id=%instrument, %worker_error,
+                    "Live worker unavailable; evaluating the fenced durable checkpoint for risk reduction");
+                match state.instrument_workers.timing_exit_required_from_checkpoint(
+                    &key, state.state_paced_config.window_ms.saturating_mul(2).max(60_000),
+                ).await {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                            instrument_id=%instrument, %error,
+                            "durable Live timing exit decision unavailable; no close dispatched");
+                        continue;
+                    }
+                }
+            }
+        };
         let existing = instructions.find_one(instruction_filter.clone(), None).await
             .map_err(|error| format!("Live timing exit instruction lookup failed: {error}"))?;
-        let now_ms = chrono::Utc::now().timestamp_millis();
         if existing.is_none() {
-            let required = match state.instrument_workers.timing_exit_required(
-                &key, state.state_paced_config.window_ms.saturating_mul(2).max(60_000),
-            ).await {
-                Ok(value) => value,
-                Err(error) => {
-                    tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
-                        instrument_id=%instrument, %error,
-                        "Live timing exit decision unavailable; no close dispatched");
-                    continue;
-                }
-            };
             if !required {
                 continue;
             }
-            let idempotency_key = format!(
-                "qoin-timing-exit-{}",
-                mongodb::bson::oid::ObjectId::new().to_hex(),
-            );
+            use sha2::Digest;
+            let identity = format!("{owner}|{broker}|{account}|{position_id}|{edge_id}");
+            let digest = sha2::Sha256::digest(identity.as_bytes());
+            let digest_hex = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            let idempotency_key = format!("qoin-timing-exit-{}", &digest_hex[..40]);
             instructions.update_one(
                 instruction_filter.clone(),
                 doc! { "$setOnInsert": {
