@@ -878,6 +878,7 @@ pub(crate) async fn close_live_position(
         broker_id,
         account_id.to_owned(),
         position_id.to_owned(),
+        None,
         idempotency_key.to_owned(),
         volume,
     ).await
@@ -889,6 +890,7 @@ pub(crate) async fn close_live_position_for_owner(
     broker_id: String,
     account_id: String,
     position_id: String,
+    expected_instrument_id: Option<String>,
     idempotency_key: String,
     volume: Option<Decimal>,
 ) -> Response {
@@ -933,7 +935,8 @@ pub(crate) async fn close_live_position_for_owner(
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"position operation ledger is unavailable"}))).into_response();
     }
     let volume_key = volume.map(|value| value.normalize().to_string()).unwrap_or_else(|| "all".into());
-    let fingerprint = format!("{broker_id}|{account_id}|{position_id}|{volume_key}");
+    let expected_instrument = expected_instrument_id.as_deref().unwrap_or("");
+    let fingerprint = format!("{broker_id}|{account_id}|{position_id}|{expected_instrument}|{volume_key}");
     if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":idempotency_key}, None).await {
         if existing.get_str("fingerprint").ok() != Some(fingerprint.as_str()) {
             return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"idempotency key was already used for a different position operation"}))).into_response();
@@ -990,7 +993,11 @@ pub(crate) async fn close_live_position_for_owner(
             }))).into_response();
         }
     };
-    let Some(pre_close_position) = pre_close_positions.into_iter().find(|position| position.position_id == position_id) else {
+    let Some(pre_close_position) = pre_close_positions.into_iter().find(|position| {
+        position.position_id == position_id
+            && expected_instrument_id.as_deref()
+                .is_none_or(|expected| position.instrument_id.eq_ignore_ascii_case(expected))
+    }) else {
         let _ = operations.update_one(doc! {"_id":&inserted}, doc! {"$set":{
             "status":"rejected","error":"requested position is not present in the broker's authoritative open-position inventory",
             "updated_at_ms":chrono::Utc::now().timestamp_millis()
