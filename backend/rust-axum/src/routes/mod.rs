@@ -2340,6 +2340,15 @@ pub(crate) async fn run(){
         .route("/internal/paper-session",get(get_paper_session))
         .route("/internal/paper-session/history",get(get_paper_session_history))
         .route("/internal/paper-session/runs",get(get_paper_session_runs))
+        // Poke is the product-facing name for the isolated live-data simulated ledger.
+        // These routes deliberately reuse the authenticated operating-cycle and paper-session
+        // handlers; they do not create a second scanner, learner, or execution authority.
+        .route("/internal/poke",get(get_paper_session))
+        .route("/internal/poke/config",get(get_operating_cycle).put(configure_operating_cycle))
+        .route("/internal/poke/start",post(start_operating_cycle))
+        .route("/internal/poke/stop",post(stop_operating_cycle))
+        .route("/internal/poke/history",get(get_paper_session_history))
+        .route("/internal/poke/runs",get(get_paper_session_runs))
         .route("/internal/investment-plan",get(get_investment_plan).put(put_investment_plan))
         .route("/internal/market-horizons",get(get_market_horizons))
         .route("/internal/multi-horizon",post(evaluate_multi_horizon_inputs))
