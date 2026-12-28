@@ -477,7 +477,7 @@ impl PaperAccount {
                         order_remaining_quantity = Some(0.0);
                         execution = if action.signal_ts_ms == event.ts_ms { "entered_long" } else { "filled_pending_buy" }.into();
                     }
-                } else if quantity <= 0.0 && available >= 0.0 {
+                } else if quantity <= 0.0 && available >= 0.0 && notional.is_finite() && notional > 0.0 {
                     self.pending = Some(PendingAction {
                         action: "buy".into(), signal_ts_ms: action.signal_ts_ms,
                         remaining_quantity: Some(desired_quantity),
