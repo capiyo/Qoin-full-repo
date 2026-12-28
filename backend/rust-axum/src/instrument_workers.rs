@@ -1765,6 +1765,20 @@ mod poke_worker_lease_tests {
     }
 
     #[tokio::test]
+    async fn poke_volume_worker_requires_and_accepts_explicit_activity_threshold() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(8), Some(1));
+        let key = InstrumentWorkerKey {
+            owner: "owner-volume".into(), broker: "venue-a".into(),
+            account: "poke:cycle-volume".into(), instrument: "BTCUSDT".into(),
+        };
+        assert!(supervisor.ensure_poke_worker(key.clone(), ActivityUnit::Volume, None).await.is_err());
+        assert!(supervisor.active_keys().await.is_empty());
+        assert!(supervisor.ensure_poke_worker(key.clone(), ActivityUnit::Volume, Some(25.0)).await.unwrap());
+        assert!(supervisor.owns_worker_lease(&key).await);
+        assert!(supervisor.stop_worker(&key).await.unwrap());
+    }
+
+    #[tokio::test]
     async fn poke_worker_rejects_real_account_identity() {
         let supervisor = InstrumentWorkerSupervisor::new(Some(8), Some(1));
         let key = InstrumentWorkerKey {
