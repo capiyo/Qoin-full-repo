@@ -13106,6 +13106,16 @@ mod broker_execution_pnl_audit_tests {
             &report, "client-1", rust_decimal::Decimal::ONE,
         );
         assert_ne!(without_pnl, with_pnl);
+        report.realized_pnl = None;
+        report.provider_position_id = Some("provider-position-7".into());
+        let with_native_position = broker_execution_fingerprint(
+            &report, "client-1", rust_decimal::Decimal::ONE,
+        );
+        report.provider_position_id = None;
+        let without_native_position = broker_execution_fingerprint(
+            &report, "client-1", rust_decimal::Decimal::ONE,
+        );
+        assert_ne!(with_native_position, without_native_position);
     }
 }
 
