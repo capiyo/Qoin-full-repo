@@ -1080,7 +1080,7 @@ export function BrokerCollectionPanel() {
 export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }: { authenticated: boolean; accountKey: string; onRequireAuth: () => void }) {
   const [observation, setObservation] = useState("5");
   const [evaluation, setEvaluation] = useState("60");
-  const [session, setSession] = useState("480");
+  const [session, setSession] = useState("0");
   const [symbol, setSymbol] = useState("BTCUSDT");
   const [venue, setVenue] = useState("binance_usdm");
   const [currency, setCurrency] = useState("USDT");
@@ -1142,7 +1142,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   };
   const durations = [Number(observation), Number(evaluation), Number(session)];
   const valid = durations.every(Number.isInteger) && durations[0] >= 1 && durations[0] <= 120 &&
-    durations[1] >= 1 && durations[1] <= 720 && durations[2] >= 1 && durations[2] <= 1440 &&
+    durations[1] >= 1 && durations[1] <= 720 && durations[2] >= 0 && durations[2] <= 1440 &&
     account.symbol.length > 0 && account.venue.length > 0 && account.quote_currency.length > 0 &&
     [account.initial_cash,account.notional_per_trade,account.fee_bps,account.slippage_bps].every(Number.isFinite) &&
     account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash &&
@@ -1169,7 +1169,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
       <div className="backtest-controls">
         <label>Observation (minutes)<input type="number" min="1" max="120" value={observation} onChange={e=>setObservation(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
         <label>Weight evaluation (minutes)<input type="number" min="1" max="720" value={evaluation} onChange={e=>setEvaluation(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
-        <label>Paper session (minutes)<input type="number" min="1" max="1440" value={session} onChange={e=>setSession(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
+        <label>Session cap (minutes; 0 = continuous)<input type="number" min="0" max="1440" value={session} onChange={e=>setSession(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
         <label>Engine symbol<input value={symbol} onChange={e=>setSymbol(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
         <label>Venue ID<input value={venue} onChange={e=>setVenue(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
         <label>Quote currency<input value={currency} onChange={e=>setCurrency(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
