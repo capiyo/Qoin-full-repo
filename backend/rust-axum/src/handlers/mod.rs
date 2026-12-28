@@ -43,6 +43,7 @@ async fn cached_round_trip_commission_bps(
     now_ms: i64,
 ) -> Option<f64> {
     const CACHE_MAX_AGE_MS: i64 = 15 * 60 * 1_000;
+    const NEGATIVE_CACHE_MAX_AGE_MS: i64 = 60 * 1_000;
     if now_ms <= 0 {
         return None;
     }
@@ -55,10 +56,12 @@ async fn cached_round_trip_commission_bps(
     let filter = doc! { "_id": &cache_id };
     if let Ok(Some(cached)) = collection.find_one(filter.clone(), None).await {
         let observed_at_ms = cached.get_i64("observed_at_ms").ok()?;
+        let available = cached.get_bool("available").ok()?;
+        let max_age_ms = if available { CACHE_MAX_AGE_MS } else { NEGATIVE_CACHE_MAX_AGE_MS };
         if observed_at_ms > 0 && observed_at_ms <= now_ms
-            && now_ms.saturating_sub(observed_at_ms) <= CACHE_MAX_AGE_MS
+            && now_ms.saturating_sub(observed_at_ms) <= max_age_ms
         {
-            if cached.get_bool("available").ok()? {
+            if available {
                 let amount = cached.get_f64("round_trip_taker_bps").ok()?;
                 return (amount.is_finite() && amount >= 0.0).then_some(amount);
             }
@@ -87,7 +90,7 @@ async fn cached_round_trip_commission_bps(
             tracing::debug!(owner=%key.owner, broker=%key.broker, account=%key.account,
                 instrument=%key.instrument, %error,
                 "provider commission schedule lookup is unavailable");
-            return None;
+            None
         }
     };
     let (available, amount_bps, observed_at_ms) = match schedule {
