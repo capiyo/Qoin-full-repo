@@ -165,7 +165,7 @@ pub(crate) async fn persist_poke_decision_once(
     let mut document = mongodb::bson::to_document(record).map_err(|error| error.to_string())?;
     document.insert("owner_uid", owner_uid);
     document.insert("stored_at", mongodb::bson::DateTime::now());
-    let filter = doc! {"owner_uid":owner_uid,"cycle_id":&record.cycle_id,"event_id":&record.event_id};
+    let filter = doc! {"owner_uid":owner_uid,"cycle_id":&record.cycle_id,"venue":&record.venue,"symbol":&record.symbol,"event_id":&record.event_id};
     let update = doc! {"$setOnInsert":document};
     let options = UpdateOptions::builder().upsert(true).build();
     s.paper_session_decisions.update_one(filter, update, Some(options)).await
@@ -181,7 +181,7 @@ pub(crate) async fn persist_poke_trade_once(
     let mut document = mongodb::bson::to_document(record).map_err(|error| error.to_string())?;
     document.insert("owner_uid", owner_uid);
     document.insert("stored_at", mongodb::bson::DateTime::now());
-    let filter = doc! {"owner_uid":owner_uid,"cycle_id":&record.cycle_id,"exit_event_id":&record.exit_event_id};
+    let filter = doc! {"owner_uid":owner_uid,"cycle_id":&record.cycle_id,"venue":&record.venue,"symbol":&record.symbol,"exit_event_id":&record.exit_event_id};
     let update = doc! {"$setOnInsert":document};
     let options = UpdateOptions::builder().upsert(true).build();
     s.paper_session_trades.update_one(filter, update, Some(options)).await
