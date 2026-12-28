@@ -715,7 +715,9 @@ impl InstrumentWorkerSupervisor {
         Ok(session.is_some())
     }
 
-    pub async fn ensure_poke_worker(&self, key: InstrumentWorkerKey) -> Result<bool, String> {
+    pub async fn ensure_poke_worker(
+        &self, key: InstrumentWorkerKey, unit: ActivityUnit,
+    ) -> Result<bool, String> {
         if !key.account.starts_with("poke:") {
             return Err("Poke worker requires a namespaced virtual account identity".to_owned());
         }
@@ -753,7 +755,7 @@ impl InstrumentWorkerSupervisor {
             Err(error) => return Err(error.to_owned()),
         };
         if started {
-            if let Err(error) = self.configure_timing(&key, ActivityUnit::Ticks).await {
+            if let Err(error) = self.configure_timing(&key, unit).await {
                 let _ = self.stop_worker(&key).await;
                 return Err(error);
             }
@@ -1734,8 +1736,8 @@ mod poke_worker_lease_tests {
             account: "poke:cycle-a".into(),
             instrument: "BTCUSDT".into(),
         };
-        assert!(supervisor.ensure_poke_worker(key.clone()).await.unwrap());
-        assert!(!supervisor.ensure_poke_worker(key.clone()).await.unwrap());
+        assert!(supervisor.ensure_poke_worker(key.clone(), ActivityUnit::Ticks).await.unwrap());
+        assert!(!supervisor.ensure_poke_worker(key.clone(), ActivityUnit::Ticks).await.unwrap());
         assert!(supervisor.owns_worker_lease(&key).await);
         assert_eq!(supervisor.active_keys().await, vec![key.clone()]);
         assert!(supervisor.stop_worker(&key).await.unwrap());
@@ -1752,7 +1754,7 @@ mod poke_worker_lease_tests {
             account: "funded-account-1".into(),
             instrument: "BTCUSDT".into(),
         };
-        assert!(supervisor.ensure_poke_worker(key).await.is_err());
+        assert!(supervisor.ensure_poke_worker(key, ActivityUnit::Ticks).await.is_err());
         assert!(supervisor.active_keys().await.is_empty());
     }
 }
