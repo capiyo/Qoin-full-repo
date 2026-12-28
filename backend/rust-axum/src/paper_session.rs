@@ -333,6 +333,7 @@ impl PaperAccount {
                     else { None };
                 if let Some(reason) = exit_reason {
                     self.pending = None;
+                    order_context = Some(("sell".to_owned(), event.ts_ms, "filled".to_owned()));
                     action_to_execute = Some(PendingAction { action: "sell".into(), signal_ts_ms: event.ts_ms });
                     execution = reason.to_owned();
                 }
@@ -868,15 +869,41 @@ mod tests {
         let mut session = PaperSession::start("cycle-1".into(), &[config()]).unwrap();
         let (entry, trade) = session.process_event(&event(1000, Some(99.9), Some(100.1)), &decision("buy"), "test-v1").unwrap();
         assert_eq!(entry.execution, "entered_long");
+        assert_eq!(entry.order.as_ref().unwrap().status, "filled");
+        assert!(entry.order.as_ref().unwrap().filled_quantity.unwrap() > 0.0);
         assert!(trade.is_none());
         let (exit, trade) = session.process_event(&event(2000, Some(101.0), Some(101.2)), &decision("sell"), "test-v1").unwrap();
         assert_eq!(exit.execution, "exited_long");
+        assert_eq!(exit.order.as_ref().unwrap().status, "filled");
+        assert!(exit.order.as_ref().unwrap().average_fill_price.unwrap() > 0.0);
         assert!(trade.unwrap().net_pnl.is_finite());
         let snapshot = session.snapshot();
         assert_eq!(snapshot.accounts[0].entries, 1);
         assert_eq!(snapshot.accounts[0].exits, 1);
         assert!(!snapshot.accounts[0].has_open_position);
     }
+    #[test]
+    fn pending_simulated_order_is_durable_and_opposite_signal_cancels_it() {
+        let mut session = PaperSession::start("cycle-order-state".into(), &[config()]).unwrap();
+        let (queued, _) = session.process_event(
+            &event(10, None, None), &decision("buy"), "v1",
+        ).unwrap();
+        assert_eq!(queued.order.as_ref().unwrap().status, "pending_market_data");
+        assert!(queued.order.as_ref().unwrap().filled_quantity.is_none());
+
+        let (cancelled, _) = session.process_event(
+            &event(20, None, None), &decision("sell"), "v1",
+        ).unwrap();
+        assert_eq!(cancelled.execution, "cancelled_pending_buy");
+        assert_eq!(cancelled.order.as_ref().unwrap().status, "cancelled");
+        let restored: PaperSession = serde_json::from_slice(
+            &serde_json::to_vec(&session).unwrap(),
+        ).unwrap();
+        let latest = restored.snapshot().accounts[0].latest_order.clone().unwrap();
+        assert_eq!(latest.status, "cancelled");
+        assert_eq!(latest.side, "buy");
+    }
+
     #[test]
     fn duplicate_and_out_of_order_events_cannot_execute_twice() {
         let mut session = PaperSession::start("cycle-idempotent".into(), &[config()]).unwrap();
