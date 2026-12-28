@@ -261,9 +261,22 @@ struct PokeLifecycleLockGuard {
     database: mongodb::Database,
     owner_uid: String,
     token: String,
+    released: bool,
+}
+impl PokeLifecycleLockGuard {
+    async fn release(mut self) {
+        self.released = true;
+        let _ = self.database.collection::<mongodb::bson::Document>("poke_lifecycle_leases")
+            .update_one(
+                mongodb::bson::doc! {"owner_uid": &self.owner_uid, "lease_owner": &self.token},
+                mongodb::bson::doc! {"$set": {"lease_expires_at_ms": 0_i64}},
+                None,
+            ).await;
+    }
 }
 impl Drop for PokeLifecycleLockGuard {
     fn drop(&mut self) {
+        if self.released { return; }
         let database = self.database.clone();
         let owner_uid = self.owner_uid.clone();
         let token = self.token.clone();
@@ -316,7 +329,7 @@ async fn acquire_poke_lifecycle_lock(
     ).await;
     match result {
         Ok(Some(_)) => Ok(PokeLifecycleLockGuard {
-            database: s.database.clone(), owner_uid: owner_uid.to_owned(), token,
+            database: s.database.clone(), owner_uid: owner_uid.to_owned(), token, released: false,
         }),
         Ok(None) => Err("Poke lifecycle lock acquisition returned no lease".to_owned()),
         Err(error) if error.to_string().contains("E11000") || error.to_string().contains("duplicate key") =>
@@ -650,6 +663,7 @@ pub(crate) async fn configure_operating_cycle(State(s): State<AppState>, headers
         tracing::error!(error=%error, "operating cycle configuration persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"cycle persistence failed"})));
     }
+    _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
@@ -715,6 +729,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
         tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease startup failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be established"})));
     }
+    _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
@@ -754,6 +769,7 @@ pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: He
         tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker pause fencing failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be paused"})));
     }
+    _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 
@@ -793,6 +809,7 @@ pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: H
         tracing::error!(error=%error, owner_uid=%owner_uid, "Poke worker lease resume failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be resumed"})));
     }
+    _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 
@@ -835,6 +852,7 @@ pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: Hea
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke worker leases could not be released"})));
         }
     }
+    _lifecycle_guard.release().await;
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
 pub(crate) async fn get_paper_session(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
