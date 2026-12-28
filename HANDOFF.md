@@ -430,3 +430,34 @@ Pause preserves the current account ledger and blocks new simulated event proces
 6. Full repository-wide Android/Tauri/API/docs/config naming cleanup is not complete; the web Backtest product surface is removed, but legacy internal modules and some compatibility identifiers remain intentionally retained.
 
 Do not mark Poke complete until the acceptance blockers above are implemented and the relevant GitHub Actions runs finish successfully.
+
+### Backtest product retirement and Poke execution controls
+
+- Web App no longer contains Backtest mode, card buttons, history modal, historical BacktestPanel, autonomous Backtest header workflow, saved Backtest archive panel or Backtest instrument route. Instrument cards now navigate to Poke controls; Mechanics no longer exposes the Backtest trigger or persistent Backtest pane.
+- React Native dashboard now configures simulated account parameters, polls Poke session/history, displays account equity/P&L and protective levels, and supports start/pause/resume/stop.
+- Tauri shares the web Poke control center. Poke control center is mounted in both desktop and mobile Archive workspaces.
+- Public Drogon `/api/v1/backtest/*` routes have been removed. Axum historical session/autonomous-supervisor routes and module declarations have been retired. Internal deterministic replay routes and backend replay engine files remain for debugging/recovery/parity only.
+- Retired frontend historical Backtest components, provider adapters, helper modules, tests and public API client functions have been removed. `QoinReplayFrame` and internal replay data contracts remain where needed by Mechanics/replay tooling.
+- Poke simulated execution now accepts optional stop-loss, take-profit and trailing-stop basis-point settings. Stops are evaluated against later observed bid quotes; realized trades record the exact exit reason. Rust tests cover stop-loss, take-profit and trailing-stop exits.
+- Mongo decision/trade history indexes are partial and owner/cycle/instrument/event scoped so legacy documents without Poke identity fields do not block startup or collide across instruments.
+- `docs/POKE.md`, README, responsibilities, research guide and acceptance docs now describe Poke as the user-facing live-data simulation product and deterministic replay as internal-only.
+
+### Current verification status
+
+- Latest React web workflow observed: `52349513368` (head `88dbaf05`) queued.
+- Latest Rust engine workflow observed: `52349513298` (head `88dbaf05`) queued.
+- Latest React Native workflow observed: `52349513285` (head `88dbaf05`) queued.
+- Latest Desktop workflow observed: `52349513204` (head `88dbaf05`) queued.
+- Netlify production deploy workflow for the same head was completed with job conclusion **skipped** due to the explicit manual-dispatch gate. No deployment was initiated.
+- No CI pass is claimed yet. The earlier React web run `52347508831` was cancelled before completion; the initial build errors were corrected, but the final refactor still needs a completed run.
+
+### Remaining acceptance blockers
+
+1. Poke still mirrors the existing ingest signal and does not yet own a separate adaptive learner from Live. Implement owner/instrument-scoped Poke relationship weights, edge lifecycle, timing distributions and matured outcomes, then route Poke simulated decisions through that learner.
+2. Connect Poke directly to real provider discovery/coverage and instrument-worker lease/fencing/recovery. The existing instrument-worker actor still delegates to the shared state-paced ingestion engine and is documented as mock/demo-only; do not claim it is a completed Poke worker.
+3. Add depth-aware partial fills, explicit simulated rejects, configurable execution latency, complete pending-order semantics and position reconciliation. Current Poke supports quote-based market entries/exits, fees/slippage and protective stops, but not all order lifecycle cases.
+4. Implement versioned, evidence-backed Poke-to-Live promotion eligibility. Historical replay cannot validate an edge.
+5. Add and run Poke/Live decision parity, no-real-order, restart recovery, multi-user isolation, fencing, outcome-maturity and full Axum/Drogon/frontend integration tests.
+6. Continue repository-wide cleanup of stale internal docs/config identifiers where they are not needed for deterministic replay or backward-compatible database migration.
+
+The user-facing Backtest product has been removed from the web/mobile/desktop UI and public gateway. Poke is not yet accepted as fully integrated until the adaptive learner/worker/order-lifecycle blockers above and their GitHub Actions evidence are complete.
