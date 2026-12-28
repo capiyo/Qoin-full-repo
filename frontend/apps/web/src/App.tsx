@@ -405,11 +405,11 @@ function historicalProviderId(provider: string, _venue: string): string {
 function localDateTimeValue(date:Date):string {
   return new Date(date.getTime()-date.getTimezoneOffset()*60_000).toISOString().slice(0,16);
 }
-function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, showValidatedOpportunity = false, onSwitchMode }: {
+function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, showValidatedOpportunity = false }: {
   item: Instrument; onOpen: () => void;
   live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] };
   onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string;
-  archiveFeatures?: boolean; showValidatedOpportunity?: boolean; onSwitchMode?: (mode: InstrumentMode) => void;
+  archiveFeatures?: boolean; showValidatedOpportunity?: boolean;
 }) {
   const price = live?.state?.last_price ?? live?.state?.mark_price ?? (item.demo ? item.demoPrice : undefined);
   const priceMetricLabel = live?.state?.last_price != null ? "Last price" : live?.state?.mark_price != null ? "Mark price" : "Last price";
@@ -542,7 +542,7 @@ function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector,
           <span className="market-card-footer-symbol">{item.symbol} · {item.market}</span>
         </div>
         <div className="market-card-actions" aria-label="Instrument actions">
-          <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); onSwitchMode ? onSwitchMode("live") : onOpen(); }}>
+          <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); onOpen(); }}>
             <span aria-hidden="true">↗</span><small>Open Mechanics</small>
           </button>
           <button type="button" className="market-card-action" aria-label={"Open Poke controls for " + item.name} onClick={(event) => { event.stopPropagation(); document.getElementById("qoin-poke-control-center")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
@@ -1940,7 +1940,7 @@ export default function App() {
           <div className="qoin-home-carousel" ref={homeCarouselRef} onScroll={syncHomeSlide}>
             <section className="qoin-home-slide qoin-list-view" aria-label="Archive" onScroll={(event) => { if (event.target === event.currentTarget) reportHomeScroll(event.currentTarget); }}>
               <OperatingCyclePanel authenticated={Boolean(qoinUser)} accountKey={qoinUser?.uid || "anonymous"} onRequireAuth={() => requireAuthentication("Sign in to configure and start Poke.")} />
-              {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} onSwitchMode={(mode) => switchInstrumentMode(item, mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : <div className="empty-state" role="status"><strong>{registryLoading ? "Loading live instruments…" : "No live instruments are currently available."}</strong><p>{registryLoading ? "Qoin is retrieving the public market catalogue." : registryError || "The public instrument catalogue is temporarily unavailable. No sample instruments are shown."}</p></div>}
+              {filteredArchived.length ? <div className="instrument-list">{filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures />; })}</div> : <div className="empty-state" role="status"><strong>{registryLoading ? "Loading live instruments…" : "No live instruments are currently available."}</strong><p>{registryLoading ? "Qoin is retrieving the public market catalogue." : registryError || "The public instrument catalogue is temporarily unavailable. No sample instruments are shown."}</p></div>}
               {researchExperiments.length > 0 && <section className="qoin-research-archive" aria-label="Saved backtest experiments">
                 <div className="qoin-research-archive-heading"><strong>Backtest research</strong><span>{researchExperiments.length} saved experiments</span></div>
                 {researchExperiments.map((item) => {
@@ -1981,7 +1981,7 @@ export default function App() {
               <div className="instrument-list">
                 {filteredMobileMarketInstruments.length ? filteredMobileMarketInstruments.map((item) => {
                   const id = "market:" + item.symbol.toUpperCase();
-                  return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} sector={mobileMarketTab === "Forex" ? "Foreign exchange" : mobileMarketTab === "Stocks" ? "Equities" : "Derivatives"} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} onSwitchMode={(mode) => switchInstrumentMode(item,mode)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />;
+                  return <InstrumentCard key={item.symbol} item={item} onOpen={() => openInstrument(item)} sector={mobileMarketTab === "Forex" ? "Foreign exchange" : mobileMarketTab === "Stocks" ? "Equities" : "Derivatives"} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} />;
                 }) : <p className="qoin-list-empty">{registryLoading ? "Loading " + mobileMarketTab.toLowerCase() + " registry…" : registryError ? registryError :  (instrumentSearch.trim() ? "No instruments match your search." : "No " + mobileMarketTab.toLowerCase() + " instruments are currently listed in the market registry.")}</p>}
               </div>
             </section>
