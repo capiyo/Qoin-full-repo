@@ -514,7 +514,7 @@ impl PaperSession {
     }
 
     pub fn process_event(&mut self, event: &MarketEvent, decision: &Signal, strategy_version: &str) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
-        self.process_event_with_adaptive_decision(event, decision, strategy_version, None)
+        self.process_event_internal(event, decision, strategy_version, None, false)
     }
 
     pub fn process_event_with_adaptive_decision(
@@ -523,6 +523,17 @@ impl PaperSession {
         decision: &Signal,
         strategy_version: &str,
         adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+    ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
+        self.process_event_internal(event, decision, strategy_version, adaptive_decision, true)
+    }
+
+    fn process_event_internal(
+        &mut self,
+        event: &MarketEvent,
+        decision: &Signal,
+        strategy_version: &str,
+        adaptive_decision: Option<&crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
+        require_poke_decision: bool,
     ) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
         if !self.is_active() { return None; }
         let key = format!("{}::{}", event.venue, event.symbol);
@@ -539,17 +550,19 @@ impl PaperSession {
         account.last_event_ts_ms = Some(event.ts_ms);
         account.last_event_id = Some(event.event_id.clone());
         let cycle_id = self.cycle_id.as_deref().unwrap_or("unknown");
-        // Poke is fail-closed: a missing/invalid Poke-owned adaptive decision
-        // cannot fall back to the shared Live signal.
         let mut poke_signal = decision.clone();
-        poke_signal.action = adaptive_decision.map(|value| value.action.as_str())
-            .filter(|action| matches!(*action, "buy" | "sell"))
-            .unwrap_or("neutral").to_owned();
-        if let Some(adaptive) = adaptive_decision {
-            poke_signal.rationale = adaptive.reason.clone();
-            poke_signal.score = adaptive.score;
-        } else {
-            poke_signal.rationale = "Poke-owned adaptive decision unavailable; execution held neutral".to_owned();
+        if require_poke_decision {
+            // Poke is fail-closed: a missing/invalid Poke-owned adaptive decision
+            // cannot fall back to the shared Live signal.
+            poke_signal.action = adaptive_decision.map(|value| value.action.as_str())
+                .filter(|action| matches!(*action, "buy" | "sell"))
+                .unwrap_or("neutral").to_owned();
+            if let Some(adaptive) = adaptive_decision {
+                poke_signal.rationale = adaptive.reason.clone();
+                poke_signal.score = adaptive.score;
+            } else {
+                poke_signal.rationale = "Poke-owned adaptive decision unavailable; execution held neutral".to_owned();
+            }
         }
         Some(account.process(event, &poke_signal, cycle_id, strategy_version, adaptive_decision))
     }
@@ -646,6 +659,21 @@ mod tests {
             },
         }
     }
+    #[test]
+    fn production_poke_path_holds_neutral_without_its_own_adaptive_decision() {
+        let mut session = PaperSession::start("cycle-poke-fail-closed".into(), &[config()]).unwrap();
+        let (record, trade) = session.process_event_with_adaptive_decision(
+            &event(1, Some(99.9), Some(100.1)),
+            &decision("buy"),
+            "test-v1",
+            None,
+        ).unwrap();
+        assert_eq!(record.action, "neutral");
+        assert_eq!(record.execution, "no_action");
+        assert!(trade.is_none());
+        assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
     #[test]
     fn stop_loss_closes_only_on_a_later_observed_bid() {
         let mut cfg = config();
