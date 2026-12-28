@@ -3207,10 +3207,24 @@ pub(crate) async fn process_live_timing_exit_associations(
             ) {
                 continue;
             }
-            let still_open = positions.iter().any(|position|
+            let position_with_id = positions.iter().find(|position|
                 position.position_id == position_id
-                    && position.instrument_id.eq_ignore_ascii_case(&instrument)
             );
+            let still_open = position_with_id.is_some_and(|position|
+                position.instrument_id.eq_ignore_ascii_case(&instrument)
+            );
+            if position_with_id.is_some() && !still_open {
+                instructions.update_one(
+                    instruction_filter,
+                    doc! { "$set": {
+                        "status": "reconciliation_required",
+                        "updated_at_ms": checked_at_ms,
+                        "reconciliation": "provider_position_id_instrument_mismatch",
+                    }},
+                    None,
+                ).await.map_err(|error| format!("Live timing position mismatch persistence failed: {error}"))?;
+                continue;
+            }
             if !still_open {
                 instructions.update_one(
                     instruction_filter,
@@ -3319,6 +3333,82 @@ pub(crate) async fn process_live_timing_exit_associations(
         }
         if idempotency_key.is_empty() {
             return Err("Live timing exit instruction has no durable idempotency key".into());
+        }
+        let registered = match state.broker_registry.resolve(&broker) {
+            Ok(adapter) => adapter,
+            Err(error) => {
+                tracing::warn!(owner_uid=%owner, broker_id=%broker, %error,
+                    "Live timing close preflight adapter unavailable");
+                continue;
+            }
+        };
+        let close_adapter = match registered.account_scoped_adapter(&owner, &account, &state.database).await {
+            Ok(Some(scoped)) => scoped,
+            Ok(None) => registered,
+            Err(error) => {
+                tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                    %error, "Live timing close preflight account adapter unavailable");
+                continue;
+            }
+        };
+        let current_positions = match close_adapter.open_positions(&owner, &account).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::debug!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                    position_id=%position_id, %error, "Live timing close preflight inventory deferred");
+                continue;
+            }
+        };
+        let preflight_at_ms = chrono::Utc::now().timestamp_millis();
+        if current_positions.iter().any(|position|
+            position.validate(&broker, &account).is_err()
+                || position.observed_at_ms > preflight_at_ms
+                || preflight_at_ms.saturating_sub(position.observed_at_ms) > 5_000
+        ) {
+            continue;
+        }
+        let Some(position) = current_positions.iter().find(|position|
+            position.position_id == position_id
+        ) else {
+            instructions.update_one(
+                instruction_filter.clone(),
+                doc! { "$set": {
+                    "status": "completed",
+                    "closed_at_ms": preflight_at_ms,
+                    "updated_at_ms": preflight_at_ms,
+                    "reconciliation": "provider_position_absent_before_close",
+                }},
+                None,
+            ).await.map_err(|error| format!("Live timing absent-position persistence failed: {error}"))?;
+            associations.update_one(
+                doc! { "owner_uid": &owner, "broker_id": &broker, "account_id": &account,
+                    "provider_position_id": &position_id, "lifecycle_status": "active" },
+                doc! { "$set": {
+                    "lifecycle_status": "closed_by_timing",
+                    "closed_at_ms": preflight_at_ms,
+                    "updated_at_ms": preflight_at_ms,
+                }},
+                None,
+            ).await.map_err(|error| format!("Live timing association close persistence failed: {error}"))?;
+            if let Err(error) = state.instrument_workers.clear_open_trade_timing(&key).await {
+                tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                    instrument_id=%instrument, %error,
+                    "provider position absent before close but worker timing link clear is pending");
+            }
+            processed = processed.saturating_add(1);
+            continue;
+        };
+        if !position.instrument_id.eq_ignore_ascii_case(&instrument) {
+            instructions.update_one(
+                instruction_filter.clone(),
+                doc! { "$set": {
+                    "status": "reconciliation_required",
+                    "updated_at_ms": preflight_at_ms,
+                    "reconciliation": "provider_position_id_instrument_mismatch",
+                }},
+                None,
+            ).await.map_err(|error| format!("Live timing close mismatch persistence failed: {error}"))?;
+            continue;
         }
         let response = crate::live_execution::close_live_position_for_owner(
             state.clone(),
