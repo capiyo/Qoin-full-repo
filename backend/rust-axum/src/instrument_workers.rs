@@ -766,6 +766,9 @@ impl InstrumentWorkerSupervisor {
         if !key.account.starts_with("poke:") {
             return Err("Poke provider event requires a virtual account identity".to_owned());
         }
+        if !self.owns_worker_lease(key).await {
+            return Err("Poke provider event rejected because this replica does not own the current worker lease".to_owned());
+        }
         self.feed_provider_activity_event_with_result(key, event).await
     }
 
