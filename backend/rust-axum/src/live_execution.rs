@@ -639,6 +639,40 @@ pub(crate) async fn get_live_positions(
     }
 }
 
+fn protective_stop_tightens(
+    side: &crate::broker_contract::OrderSide,
+    current: Option<Decimal>,
+    proposed: Decimal,
+) -> bool {
+    match side {
+        crate::broker_contract::OrderSide::Buy => current.map_or(true, |old| proposed > old),
+        crate::broker_contract::OrderSide::Sell => current.map_or(true, |old| proposed < old),
+    }
+}
+
+fn broker_snapshot_confirms_protection(
+    before: &crate::broker_contract::BrokerPositionSnapshot,
+    after: &crate::broker_contract::BrokerPositionSnapshot,
+    broker_id: &str,
+    account_id: &str,
+    requested_stop: Option<Decimal>,
+    requested_take_profit: Option<Decimal>,
+    checked_at_ms: i64,
+) -> bool {
+    after.validate(broker_id, account_id).is_ok()
+        && after.position_id == before.position_id
+        && after.instrument_id == before.instrument_id
+        && after.side == before.side
+        && after.observed_at_ms <= checked_at_ms
+        && checked_at_ms.saturating_sub(after.observed_at_ms) <= 5_000
+        && requested_stop.map_or(true, |requested| after.stop_loss == Some(requested))
+        && requested_take_profit.map_or(true, |requested| after.take_profit == Some(requested))
+        && after.stop_loss.map_or(true, |observed| match before.side {
+            crate::broker_contract::OrderSide::Buy => before.stop_loss.map_or(true, |old| observed >= old),
+            crate::broker_contract::OrderSide::Sell => before.stop_loss.map_or(true, |old| observed <= old),
+        })
+}
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModifyPositionProtectionRequest {
@@ -742,11 +776,7 @@ pub(crate) async fn modify_live_position_protection(
         return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"fresh authoritative position snapshot required; protection was not dispatched"}))).into_response();
     }
     if let Some(proposed)=request.stop_loss {
-        let is_tightening=match before.side {
-            crate::broker_contract::OrderSide::Buy=>before.stop_loss.map_or(true,|current|proposed>current),
-            crate::broker_contract::OrderSide::Sell=>before.stop_loss.map_or(true,|current|proposed<current),
-        };
-        if !is_tightening {
+        if !protective_stop_tightens(&before.side,before.stop_loss,proposed) {
             let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"rejected_widening_stop","updated_at_ms":chrono::Utc::now().timestamp_millis()}},None).await;
             return (StatusCode::CONFLICT,Json(serde_json::json!({"error":"requested stop would not tighten the broker-confirmed protective stop; no modification dispatched"}))).into_response();
         }
@@ -776,18 +806,11 @@ pub(crate) async fn modify_live_position_protection(
                 }
             };
             let checked_at_ms=chrono::Utc::now().timestamp_millis();
-            let confirmed=after_positions.into_iter().find(|position|position.position_id==position_id)
-                .filter(|position|position.validate(&broker_id,account_id).is_ok()
-                    && position.instrument_id==before.instrument_id
-                    && position.side==before.side
-                    && position.observed_at_ms<=checked_at_ms
-                    && checked_at_ms.saturating_sub(position.observed_at_ms)<=5_000
-                    && request.stop_loss.map_or(true,|requested|position.stop_loss==Some(requested))
-                    && request.take_profit.map_or(true,|requested|position.take_profit==Some(requested))
-                    && position.stop_loss.map_or(true,|observed|match before.side {
-                        crate::broker_contract::OrderSide::Buy=>before.stop_loss.map_or(true,|old|observed>=old),
-                        crate::broker_contract::OrderSide::Sell=>before.stop_loss.map_or(true,|old|observed<=old),
-                    }));
+            let confirmed=after_positions.into_iter().find(|position|
+                broker_snapshot_confirms_protection(
+                    &before,position,&broker_id,account_id,request.stop_loss,
+                    request.take_profit,checked_at_ms,
+                ));
             let Some(confirmed)=confirmed else {
                 let _=operations.update_one(doc!{"_id":&inserted},doc!{"$set":{"status":"accepted_unconfirmed","confirmation_error":"fresh provider inventory did not confirm the exact requested protection","updated_at_ms":checked_at_ms}},None).await;
                 return (StatusCode::ACCEPTED,Json(serde_json::json!({"status":"accepted_unconfirmed","error":"provider acknowledgement received but exact protective levels are not confirmed; do not treat the requested stop as active"}))).into_response();
@@ -2321,6 +2344,18 @@ pub(crate) async fn dispatch_state_paced_order(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn protective_stop_must_strictly_tighten_in_position_direction() {
+        use crate::broker_contract::OrderSide;
+        assert!(protective_stop_tightens(&OrderSide::Buy,Some(Decimal::new(100,2)),Decimal::new(101,2)));
+        assert!(!protective_stop_tightens(&OrderSide::Buy,Some(Decimal::new(100,2)),Decimal::new(100,2)));
+        assert!(!protective_stop_tightens(&OrderSide::Buy,Some(Decimal::new(100,2)),Decimal::new(99,2)));
+        assert!(protective_stop_tightens(&OrderSide::Sell,Some(Decimal::new(100,2)),Decimal::new(99,2)));
+        assert!(!protective_stop_tightens(&OrderSide::Sell,Some(Decimal::new(100,2)),Decimal::new(100,2)));
+        assert!(!protective_stop_tightens(&OrderSide::Sell,Some(Decimal::new(100,2)),Decimal::new(101,2)));
+    }
+
+
     use super::*;
 
     fn decision(symbol: &str, action: &str) -> Document {
