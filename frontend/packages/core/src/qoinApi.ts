@@ -1817,14 +1817,16 @@ export type QoinPaperAccountSnapshot = {
   open_position: Record<string, unknown> | null; pending_action: string | null;
   adaptive_edge_status?: string | null;
   latest_adaptive_decision?: Record<string, unknown> | null;
-  latest_order?: {
-    order_id: string; side: "buy" | "sell" | string;
-    status: "pending_market_data" | "partially_filled" | "filled" | "cancelled" | "rejected" | string;
-    created_at_ms: number; updated_at_ms: number;
-    requested_quantity: number | null; filled_quantity: number | null;
-    remaining_quantity: number | null; average_fill_price: number | null;
-    fees_paid: number; reject_reason: string | null;
-  } | null;
+  latest_order?: QoinPaperOrderLifecycle | null;
+  order_history?: QoinPaperOrderLifecycle[];
+};
+export type QoinPaperOrderLifecycle = {
+  order_id: string; side: "buy" | "sell" | string;
+  status: "pending_market_data" | "partially_filled" | "filled" | "cancelled" | "rejected" | string;
+  created_at_ms: number; updated_at_ms: number;
+  requested_quantity: number | null; filled_quantity: number | null;
+  remaining_quantity: number | null; average_fill_price: number | null;
+  fees_paid: number; reject_reason: string | null;
 };
 export type QoinPaperSessionSnapshot = {
   cycle_id: string | null; active: boolean; paused: boolean; accounts: QoinPaperAccountSnapshot[];
