@@ -3078,7 +3078,7 @@ mod tests {
                 &position,
                 100.0,
                 2_000,
-                Some(0.0),
+                None,
                 &learned,
                 &orthogonal_state,
                 &risk,
