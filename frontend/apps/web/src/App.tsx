@@ -713,7 +713,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   return <section id="qoin-poke-control-center" className="algorithm-catalogue operating-cycle-panel" aria-label="Poke simulated trading session">
     <div className="coverage-heading"><div><p className="eyebrow">RESEARCH OPERATIONS</p><h3>Poke</h3><p>Live market observations and simulated execution using Qoin's existing engine.</p></div><span className="coverage-status">{cycle?.phase?.replaceAll("_"," ").toUpperCase() || "NOT LOADED"}</span></div>
     {!authenticated ? <div className="empty-state"><p>Sign in to configure and monitor your private Poke session.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div> : <>
-      <div className="backtest-controls">
+      <div className="poke-config-controls">
         <label>Observation (minutes)<input type="number" min="1" max="120" value={observation} onChange={e=>setObservation(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
         <label>Weight evaluation (minutes)<input type="number" min="1" max="720" value={evaluation} onChange={e=>setEvaluation(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
         <label>Session cap (minutes; 0 = continuous)<input type="number" min="0" max="1440" value={session} onChange={e=>setSession(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
@@ -807,7 +807,6 @@ export default function App() {
   const [headerBrokerAccounts, setHeaderBrokerAccounts] = useState<QoinBrokerAccount[]>([]);
   const [expandedHeaderBrokerId, setExpandedHeaderBrokerId] = useState<string | null>(null);
   const [mobileBrokerListOpen, setMobileBrokerListOpen] = useState(false);
-  const [researchExperiments] = useState<QoinResearchExperiment[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
   const instrumentSearch = "";
   const [profileOpen, setProfileOpen] = useState(false);
