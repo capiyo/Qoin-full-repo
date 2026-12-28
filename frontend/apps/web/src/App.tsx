@@ -820,7 +820,12 @@ function BacktestPanel({symbol,venue,provider,assetClass,contractType,authentica
   </section>;
 }
 
-function InstrumentCard({ backtesting = false, backtestHistory = false, onBacktestStatus, item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, algorithmId = "qoin-vector-baseline", algorithmVersion = "edge-map-v1", algorithmName = algorithmId, authenticated = false, onRequireAuth = () => {}, onSwitchMode, onOpenMechanics, showValidatedOpportunity = false }: { backtesting?: boolean; backtestHistory?: boolean; onBacktestStatus?:(status:QoinBacktestSession["status"])=>void; item: Instrument; onOpen: () => void; live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] }; onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string; archiveFeatures?: boolean; showValidatedOpportunity?: boolean; algorithmId?: string; algorithmVersion?: string; algorithmName?: string; authenticated?: boolean; onRequireAuth?: () => void; onOpenMechanics?: (result:QoinStatePacedBacktestResult & {execution?:QoinStatePacedExecutionSummary})=>void; mode?: InstrumentMode; onSwitchMode?: (mode: InstrumentMode) => void }) {
+function InstrumentCard({ item, onOpen, live, onDiscuss, social, onLike, sector, archiveFeatures = false, showValidatedOpportunity = false, onSwitchMode }: {
+  item: Instrument; onOpen: () => void;
+  live?: { state?: QoinMarketState; decision?: QoinVectorDecision; event?: QoinStreamUpdate["event"] };
+  onDiscuss?: () => void; social?: ExploreSocialState; onLike?: () => void; sector?: string;
+  archiveFeatures?: boolean; showValidatedOpportunity?: boolean; onSwitchMode?: (mode: InstrumentMode) => void;
+}) {
   const price = live?.state?.last_price ?? live?.state?.mark_price ?? (item.demo ? item.demoPrice : undefined);
   const priceMetricLabel = live?.state?.last_price != null ? "Last price" : live?.state?.mark_price != null ? "Mark price" : "Last price";
   const action = live?.decision?.action;
@@ -829,8 +834,6 @@ function InstrumentCard({ backtesting = false, backtestHistory = false, onBackte
   const ask = live?.state?.best_ask;
   const comments = social?.comments || [];
   const latestComment = comments[comments.length - 1];
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [panelBusy, setPanelBusy] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
 
   useEffect(() => {
@@ -849,23 +852,6 @@ function InstrumentCard({ backtesting = false, backtestHistory = false, onBackte
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, [chartOpen]);
-
-  useEffect(() => {
-    if (!historyOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    const previousOverscroll = document.body.style.overscrollBehavior;
-    document.body.style.overflow = "hidden";
-    document.body.style.overscrollBehavior = "none";
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setHistoryOpen(false);
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.body.style.overscrollBehavior = previousOverscroll;
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [historyOpen]);
 
   const eventAgeMs = live?.event?.ts_ms != null ? Date.now() - live.event.ts_ms : null;
   const statusLabel = item.demo ? "Sample"
@@ -974,8 +960,8 @@ function InstrumentCard({ backtesting = false, backtestHistory = false, onBackte
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); onSwitchMode ? onSwitchMode("live") : onOpen(); }}>
             <span aria-hidden="true">↗</span><small>Open Mechanics</small>
           </button>
-          <button type="button" className={"market-card-action" + (backtesting || panelBusy ? " is-backtesting" : "")} style={(backtesting || panelBusy) ? { color: "var(--fs-yellow, #f0b90b)" } : undefined} aria-label={backtesting || panelBusy ? "Backtest running for " + item.name : backtestHistory ? "View backtest history for " + item.name : "Start backtest for " + item.name} onClick={(event) => { event.stopPropagation(); setHistoryOpen(true); }}>
-            <span aria-hidden="true">◷</span><small>{backtestHistory ? "History" : "Backtest"}</small>
+          <button type="button" className="market-card-action" aria-label={"Open Poke controls for " + item.name} onClick={(event) => { event.stopPropagation(); document.getElementById("qoin-poke-control-center")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+            <span aria-hidden="true">◉</span><small>Poke</small>
           </button>
           <button type="button" className="market-card-action" onClick={(event) => { event.stopPropagation(); setChartOpen(true); }} title="Open market chart" aria-label={"Open chart for " + item.name}>
             <span aria-hidden="true">▥</span><small>Chart</small>
@@ -995,18 +981,7 @@ function InstrumentCard({ backtesting = false, backtestHistory = false, onBackte
         <div className="qoin-chart-sheet-content"><TradingChart symbol={item.engineSymbol} market={item.market} name={item.name} venue={item.engineVenue} mode="live" /></div>
       </section>
     </div>, document.body) : null}
-    {historyOpen ? createPortal(<div className="qoin-history-backdrop" data-modal-zone={archiveFeatures ? "archive" : "market"} style={archiveFeatures ? getModalOwnerStyle("archive") as CSSProperties : undefined} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
-      <section className="qoin-history-sheet" role="dialog" aria-modal="true" aria-label={item.name + " backtest"}>
-        <div className="qoin-history-sheet-handle" aria-hidden="true" />
-        <header className="qoin-history-sheet-header">
-          <div><span>BACKTEST</span><strong>{item.symbol} · Backtest</strong></div>
-          <button type="button" className="qoin-history-sheet-close" aria-label="Close backtest" onClick={() => setHistoryOpen(false)}>×</button>
-        </header>
-        <div className="qoin-history-sheet-content">
-          <BacktestPanel onBusyChange={setPanelBusy} onSessionStatus={onBacktestStatus} symbol={item.engineSymbol} venue={item.engineVenue} provider={item.provider} assetClass={item.market} contractType={item.contractType} quoteCurrency={item.quoteCurrency || ""} algorithmId={algorithmId} algorithmVersion={algorithmVersion} algorithmName={algorithmName} authenticated={authenticated} onRequireAuth={onRequireAuth} onOpenMechanics={onOpenMechanics ? (result)=>{onOpenMechanics(result);setHistoryOpen(false);} : undefined} />
-        </div>
-      </section>
-    </div>, document.body) : null}
+
   </>;
 }
 const BROKER_DIRECTORY_PREVIEW = [
@@ -1166,7 +1141,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     finally { setBusy(false); }
   };
   const money = (value: number, code: string) => code + " " + value.toFixed(2);
-  return <section className="algorithm-catalogue operating-cycle-panel" aria-label="Poke simulated trading session">
+  return <section id="qoin-poke-control-center" className="algorithm-catalogue operating-cycle-panel" aria-label="Poke simulated trading session">
     <div className="coverage-heading"><div><p className="eyebrow">RESEARCH OPERATIONS</p><h3>Poke</h3><p>Live market observations and simulated execution using Qoin's existing engine.</p></div><span className="coverage-status">{cycle?.phase?.replaceAll("_"," ").toUpperCase() || "NOT LOADED"}</span></div>
     {!authenticated ? <div className="empty-state"><p>Sign in to configure and monitor your private Poke session.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div> : <>
       <div className="backtest-controls">
