@@ -347,6 +347,28 @@ pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle
         .await.map_err(|error| error.to_string())?;
     Ok(())
 }
+async fn persist_operating_cycle_observation(
+    s: &AppState, owner_uid: &str, cycle: &OperatingCycle,
+) -> Result<(), String> {
+    let mut document = mongodb::bson::to_document(cycle)
+        .map_err(|error| format!("Poke observation checkpoint serialization failed: {error}"))?;
+    let started_at_ms = document.get("started_at_ms").cloned()
+        .ok_or_else(|| "Poke observation checkpoint has no lifecycle generation".to_owned())?;
+    for field in ["config", "started_at_ms", "active", "paused"] {
+        document.remove(field);
+    }
+    let result = s.operating_cycles.update_one(
+        doc! {"owner_uid": owner_uid, "cycle_id": "active",
+            "started_at_ms": started_at_ms, "active": true, "paused": false},
+        doc! {"$set": document},
+        None,
+    ).await.map_err(|error| format!("Poke observation checkpoint persistence failed: {error}"))?;
+    if result.matched_count != 1 {
+        return Err("Poke observation checkpoint was fenced by a lifecycle transition".to_owned());
+    }
+    Ok(())
+}
+
 pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session: &PaperSession) -> Result<(), String> {
     let mut document = mongodb::bson::to_document(session).map_err(|error| error.to_string())?;
     document.insert("owner_uid", owner_uid);
@@ -7097,7 +7119,7 @@ pub(crate) async fn ingest(
             }
         }
         for (owner_uid, cycle) in cycle_updates {
-            if let Err(error) = persist_operating_cycle(&s, &owner_uid, &cycle).await {
+            if let Err(error) = persist_operating_cycle_observation(&s, &owner_uid, &cycle).await {
                 tracing::error!(error=%error,owner_uid=%owner_uid,
                     "operating cycle state persistence failed");
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
