@@ -595,3 +595,11 @@ and a persisted order-state ledger is superseded by the implementation below:
 - Production Poke signals are now built from the matching owner's eligible adaptive decision: Poke feature values, schema fingerprint, score, rationale, attended features and directional vector are persisted as Poke evidence.
 - The shared Live signal contributes only hard spread-presence/width/freshness gates. Its directional action, low-magnitude/alignment rejection, feature values and vector are not copied into Poke. Missing, stale or too-wide spread still blocks the simulated order.
 - Tests assert that a Poke BUY can proceed when the shared Live vector is directionally rejected, while a spread-stale rejection remains fail-closed.
+
+## Poke / Live timing-scope isolation — 2026-12-28
+
+- Commit `95d5c6a8eefabbfadf943d87cf3551a554c5a827` prevents the funded-account Mechanics timing learner from creating timing prediction drafts for virtual `poke:<cycle>` workers.
+- Commit `f4128b3e2034abe922da8c30ca19443beb0faee1` makes the timing-outbox drain reject and resolve any pending Live timing drafts found under an exact Poke virtual-account scope. Poke provider activity events therefore cannot replay a funded-account prediction into the Poke worker checkpoint.
+- Poke continues to use its own owner/session/instrument adaptive learner and edge lifecycle in `paper_session.rs`; this change is isolation hardening, not a claim that Poke activity-bar timing is promoted to Live.
+- `docs/POKE.md` was corrected to describe the implemented depth-aware simulated order lifecycle and to retain only the remaining provider recovery, automatic Poke timing-prediction, end-to-end acceptance, and frontend/backend verification work.
+- **UNTESTED:** no local Rust formatter, build, test, MongoDB integration run, or restart exercise was executed in this task. The workflow runs observed for commit `95d5c6a8` were queued; no workflow run was returned for `f4128b3e` when checked. Do not claim final-head CI green.
