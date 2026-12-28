@@ -1069,6 +1069,18 @@ mod tests {
         session.resume(); assert_eq!(session.instrument_worker_keys("owner").len(), 1);
     }
     #[test]
+    fn persisted_session_revision_detects_newer_replica_checkpoint() {
+        let local = PaperSession::start("cycle-revision".into(), &[config()]).unwrap();
+        let mut persisted = local.clone();
+        let account = persisted.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.events = 2;
+        account.last_event_ts_ms = Some(2_000);
+        account.last_adaptive_checkpoint_ts_ms = Some(2_000);
+        assert!(persisted.persisted_state_is_newer_than(&local));
+        assert!(!local.persisted_state_is_newer_than(&persisted));
+    }
+
+    #[test]
     fn forward_price_and_adaptive_state_are_isolated_per_owner_and_instrument() {
         let mut eth = config(); eth.symbol = "ETHUSDT".into();
         let mut owner_a = PaperSession::start("cycle-owner-a".into(), &[config(), eth]).unwrap();
