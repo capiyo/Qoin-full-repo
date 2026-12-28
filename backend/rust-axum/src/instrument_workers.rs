@@ -175,6 +175,8 @@ enum WorkerCommand {
 struct WorkerHandle {
     tx: mpsc::Sender<WorkerCommand>,
     join: JoinHandle<()>,
+    lease_owner: String,
+    fencing_generation: i64,
 }
 struct AbortOnDrop(JoinHandle<()>);
 impl Drop for AbortOnDrop {
@@ -276,7 +278,7 @@ impl InstrumentWorkerSupervisor {
             run_worker(task_key, state, rx, cpu, signals, database, runtime,
                 lease_owner, fencing_generation, 60_000).await;
         });
-        workers.insert(key, WorkerHandle { tx, join });
+        workers.insert(key, WorkerHandle { tx, join, lease_owner, fencing_generation });
         Ok(true)
     }
 
@@ -702,7 +704,32 @@ impl InstrumentWorkerSupervisor {
         if !key.account.starts_with("poke:") {
             return Err("Poke worker requires a namespaced virtual account identity".to_owned());
         }
-        let started = self.start_worker(key.clone(), None).await.map_err(str::to_owned)?;
+        let started = match self.start_worker(key.clone(), None).await {
+            Ok(value) => value,
+            Err("another process currently owns this instrument worker lease") => {
+                let Some(database) = self.database.as_ref() else {
+                    return Err("worker lease is unexpectedly contended without MongoDB".to_owned());
+                };
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                let lease = database.collection::<Document>("instrument_worker_leases")
+                    .find_one(worker_checkpoint_filter(&key), None).await
+                    .map_err(|error| format!("Poke worker lease lookup failed: {error}"))?;
+                if let Some(lease) = lease {
+                    let expires = lease.get_i64("lease_expires_at_ms").unwrap_or_default();
+                    let heartbeat = lease.get_i64("heartbeat_at_ms").unwrap_or_default();
+                    if expires > now_ms && heartbeat >= now_ms.saturating_sub(self.lease_duration_ms / 2) {
+                        return Ok(false);
+                    }
+                    if expires > now_ms {
+                        tokio::time::sleep(Duration::from_millis(
+                            expires.saturating_sub(now_ms).saturating_add(50) as u64,
+                        )).await;
+                    }
+                }
+                self.start_worker(key.clone(), None).await.map_err(str::to_owned)?
+            }
+            Err(error) => return Err(error.to_owned()),
+        };
         if started {
             if let Err(error) = self.configure_timing(&key, ActivityUnit::Ticks).await {
                 let _ = self.stop_worker(&key).await;
@@ -725,6 +752,15 @@ impl InstrumentWorkerSupervisor {
         &self, owner: &str, cycle_id: &str,
     ) -> Result<usize, String> {
         let account = format!("poke:{cycle_id}");
+        if let Some(database) = self.database.as_ref() {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            database.collection::<Document>("instrument_worker_leases").update_many(
+                doc! {"owner_uid": owner, "account_id": &account},
+                doc! {"$set": {"session_active": false, "lease_owner": mongodb::bson::Bson::Null,
+                    "lease_expires_at_ms": 0_i64, "heartbeat_at_ms": now_ms,
+                    "stop_requested_at_ms": now_ms}}, None,
+            ).await.map_err(|error| format!("Poke worker stop fencing failed: {error}"))?;
+        }
         let keys = self.active_keys().await.into_iter()
             .filter(|key| key.owner == owner && key.account == account)
             .collect::<Vec<_>>();
@@ -749,6 +785,24 @@ impl InstrumentWorkerSupervisor {
 
     pub async fn active_keys(&self) -> Vec<InstrumentWorkerKey> {
         self.workers.lock().await.keys().cloned().collect()
+    }
+
+    pub async fn owns_worker_lease(&self, key: &InstrumentWorkerKey) -> bool {
+        let identity = {
+            let workers = self.workers.lock().await;
+            let Some(worker) = workers.get(key) else { return false; };
+            if worker.join.is_finished() { return false; }
+            (worker.lease_owner.clone(), worker.fencing_generation)
+        };
+        let Some(database) = self.database.as_ref() else { return true; };
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        database.collection::<Document>("instrument_worker_leases").find_one(
+            doc! { "owner_uid": &key.owner, "broker_id": &key.broker,
+                "account_id": &key.account, "instrument_id": &key.instrument,
+                "lease_owner": &identity.0, "fencing_generation": identity.1,
+                "lease_expires_at_ms": {"$gt": now_ms},
+                "session_active": {"$ne": false} }, None,
+        ).await.ok().flatten().is_some()
     }
 }
 
@@ -787,7 +841,8 @@ async fn acquire_worker_lease(
     ]);
     let update = doc! {"$set": {"lease_owner": &lease_owner,
         "heartbeat_at_ms": now_ms,
-        "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms)},
+        "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms),
+        "session_active": true},
         "$inc": {"fencing_generation": 1_i64},
         "$setOnInsert": {"owner_uid": &key.owner,"broker_id": &key.broker,
             "account_id": &key.account,"instrument_id": &key.instrument}};
@@ -883,7 +938,8 @@ async fn release_worker_lease(
             "account_id": &key.account, "instrument_id": &key.instrument,
             "lease_owner": lease_owner, "fencing_generation": fencing_generation},
         doc! {"$set": {"lease_owner": mongodb::bson::Bson::Null,
-            "lease_expires_at_ms": 0_i64, "heartbeat_at_ms": now_ms}},
+            "lease_expires_at_ms": 0_i64, "heartbeat_at_ms": now_ms,
+            "session_active": false}},
         None,
     ).await;
 }
@@ -908,7 +964,8 @@ async fn persist_worker_state(
     let lease_filter = doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
         "account_id": &key.account, "instrument_id": &key.instrument,
         "lease_owner": lease_owner, "fencing_generation": fencing_generation,
-        "lease_expires_at_ms": {"$gt": now_ms}};
+        "lease_expires_at_ms": {"$gt": now_ms},
+        "session_active": {"$ne": false}};
     let renewed = database.collection::<Document>("instrument_worker_leases").update_one(
         lease_filter, doc! {"$set": {"heartbeat_at_ms": now_ms,
             "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms)}}, None,
@@ -1207,7 +1264,8 @@ async fn worker_lease_is_current(
         doc! {"owner_uid": &key.owner, "broker_id": &key.broker,
             "account_id": &key.account, "instrument_id": &key.instrument,
             "lease_owner": lease_owner, "fencing_generation": fencing_generation,
-            "lease_expires_at_ms": {"$gt": now_ms}},
+            "lease_expires_at_ms": {"$gt": now_ms},
+            "session_active": {"$ne": false}},
         None,
     ).await.ok().flatten().is_some()
 }
@@ -1238,7 +1296,8 @@ async fn run_worker(
                 doc! { "owner_uid": &heartbeat_key.owner, "broker_id": &heartbeat_key.broker,
                     "account_id": &heartbeat_key.account, "instrument_id": &heartbeat_key.instrument,
                     "lease_owner": &heartbeat_owner, "fencing_generation": fencing_generation,
-                    "lease_expires_at_ms": { "$gt": now_ms } },
+                    "lease_expires_at_ms": { "$gt": now_ms },
+                    "session_active": { "$ne": false } },
                 doc! { "$set": { "heartbeat_at_ms": now_ms,
                     "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms) } },
                 None,
