@@ -2624,7 +2624,11 @@ pub(crate) fn spawn_scanner_worker(state: AppState) {
 
 #[cfg(test)]
 mod scanner_lease_fencing_tests {
-    use super::{broker_quote_is_fresh_at, scanner_instrument_matches_scope, scanner_lease_owner_filter};
+    use super::{
+        broker_quote_is_fresh_at, normalized_commission_cost_bps,
+        scanner_instrument_matches_scope, scanner_lease_owner_filter,
+    };
+    use rust_decimal::Decimal;
     use std::collections::HashSet;
 
     #[test]
