@@ -275,8 +275,9 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
-    if cycle.snapshot().active {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"an operating cycle is already active"})));
+    let current_cycle = cycle.snapshot();
+    if current_cycle.active || current_cycle.paused {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke is already active or paused; resume or stop it before starting another session"})));
     }
     let config = cycle.snapshot().config;
     let cycle_id = format!("cycle-{}", chrono::Utc::now().timestamp_millis());
@@ -294,7 +295,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     drop(cycles);
     let mut sessions = s.active_paper_sessions.lock().await;
     let active_paper = sessions.entry(owner_uid.clone()).or_default();
-    if active_paper.is_active() {
+    if active_paper.is_active() || active_paper.is_paused() {
         active_paper.stop();
         if let Err(error) = persist_paper_session(&s, &owner_uid, active_paper).await {
             tracing::error!(error=%error, "previous paper session stop persistence failed");
