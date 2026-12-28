@@ -3277,7 +3277,7 @@ pub(crate) async fn process_live_timing_exit_associations(
                                                     "idempotency_key": next_key,
                                                     "last_terminal_order_status": order_status,
                                                     "updated_at_ms": checked_at_ms,
-                                                    "next_attempt_after_ms": checked_at_ms,
+                                                    "next_attempt_after_ms": checked_at_ms.saturating_add(5_000),
                                                 }},
                                                 None,
                                             ).await.map_err(|error| format!("Live timing exit retry reservation failed: {error}"))?;
@@ -3320,6 +3320,9 @@ pub(crate) async fn process_live_timing_exit_associations(
         }
 
         if status != "pending" && status != "dispatching" {
+            continue;
+        }
+        if now_ms < instruction.get_i64("next_attempt_after_ms").unwrap_or(0) {
             continue;
         }
         let idempotency_key = instruction.get_str("idempotency_key").unwrap_or_default().to_owned();
