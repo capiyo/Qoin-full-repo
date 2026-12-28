@@ -187,7 +187,7 @@ export default function PokeScreen({ onAuthRequested }: Props) {
       && (account.activity_threshold == null || (Number.isFinite(account.activity_threshold) && account.activity_threshold > 0));
   }, [observation, evaluation, sessionMinutes, account]);
 
-  const change = <K extends keyof QoinPaperAccountConfig>(key: K, value: QoinPaperAccountConfig[K]) => {
+  const change = <K extends keyof QoinPaperAccountConfig,>(key: K, value: QoinPaperAccountConfig[K]) => {
     setForm(current => ({ ...current, [key]: value }));
   };
 
@@ -229,7 +229,7 @@ export default function PokeScreen({ onAuthRequested }: Props) {
   const recentOrders = [...orderHistory].slice(-5).reverse();
   const recentDecisions = (history?.decisions ?? []).slice(0, 5);
   const recentTrades = (history?.trades ?? []).slice(0, 5);
-  const currency = firstAccount?.quote_currency ?? account.quote_currency || "—";
+  const currency = (firstAccount?.quote_currency ?? account.quote_currency) || "—";
 
   if (loading && !cycle) {
     return <View style={styles.loading}><ActivityIndicator color={COLORS.yellow} size="large" /><Text style={styles.muted}>Loading Poke session…</Text></View>;
