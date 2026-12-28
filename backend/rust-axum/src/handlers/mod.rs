@@ -7537,21 +7537,6 @@ pub(crate) async fn ingest(
             }).collect::<Vec<_>>()
         };
         for (owner_uid, paper, decision, trade, poke_timing_draft) in paper_updates {
-            if let Some((worker_key, draft)) = poke_timing_draft {
-                match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
-                    Ok(true) => {}
-                    Ok(false) => tracing::debug!(
-                        owner=%worker_key.owner, broker=%worker_key.broker,
-                        account=%worker_key.account, instrument=%worker_key.instrument,
-                        "Poke timing prediction was not attached to its exact worker activity bar"
-                    ),
-                    Err(error) => tracing::warn!(
-                        owner=%worker_key.owner, broker=%worker_key.broker,
-                        account=%worker_key.account, instrument=%worker_key.instrument,
-                        %error, "Poke-owned timing prediction checkpoint failed"
-                    ),
-                }
-            }
             // Insert-once event/trade history is durable before advancing the
             // session checkpoint. A retry after a crash cannot duplicate a fill.
             if let Err(error) = persist_poke_decision_once(&s, &owner_uid, &decision).await {
@@ -7576,6 +7561,21 @@ pub(crate) async fn ingest(
                 return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
                     "error":"Poke simulated account state persistence failed","checkpoint_persisted":checkpoint_persisted
                 })));
+            }
+            if let Some((worker_key, draft)) = poke_timing_draft {
+                match s.instrument_workers.record_mechanics_timing_draft(&worker_key, draft).await {
+                    Ok(true) => {}
+                    Ok(false) => tracing::debug!(
+                        owner=%worker_key.owner, broker=%worker_key.broker,
+                        account=%worker_key.account, instrument=%worker_key.instrument,
+                        "Poke timing prediction was not attached to its exact worker activity bar"
+                    ),
+                    Err(error) => tracing::warn!(
+                        owner=%worker_key.owner, broker=%worker_key.broker,
+                        account=%worker_key.account, instrument=%worker_key.instrument,
+                        %error, "Poke-owned timing prediction checkpoint failed"
+                    ),
+                }
             }
         }
     }
