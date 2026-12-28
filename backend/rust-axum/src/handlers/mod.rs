@@ -6728,24 +6728,6 @@ pub(crate) async fn ingest(
             }
         }
 
-        // Keep the Poke instrument actors on the same accepted provider event
-        // stream as the simulated ledger. Their independent Mongo checkpoints and
-        // lease heartbeat continue server-side when every client disconnects.
-        let poke_worker_keys = {
-            let sessions = s.active_paper_sessions.lock().await;
-            sessions.iter().filter(|(_, paper)| paper.is_active() || paper.is_paused())
-                .flat_map(|(owner_uid, paper)| paper.instrument_worker_keys(owner_uid))
-                .filter(|key| key.broker.eq_ignore_ascii_case(&event.venue)
-                    && key.instrument.eq_ignore_ascii_case(&event.symbol))
-                .collect::<Vec<_>>()
-        };
-        for key in poke_worker_keys {
-            if let Err(error) = s.instrument_workers.feed_poke_provider_event(&key, event.clone()).await {
-                tracing::debug!(owner=%key.owner, venue=%key.broker, symbol=%key.instrument,
-                    error=%error, "Poke instrument worker did not accept this provider activity event");
-            }
-        }
-
         let paper_updates = {
             let mut sessions = s.active_paper_sessions.lock().await;
             sessions.iter_mut().filter_map(|(owner_uid, paper)| {
