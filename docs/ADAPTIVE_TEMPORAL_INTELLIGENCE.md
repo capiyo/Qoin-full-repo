@@ -178,3 +178,9 @@ Live market events are evaluated continuously. A valid tick can now train the in
 - Tick evaluation remains non-executable and is not broker authorization. It cannot directly create or authorize an order.
 
 MongoDB checkpoints remain authoritative across process restarts. If the durable checkpoint cannot be read or validated, the tick path is skipped rather than silently resetting the learner. This path does not claim exact raw-tick replay: recovery resumes from compact pairwise sufficient statistics and lifecycle evidence, not raw event history.
+
+## Provider commission evidence and Live promotion boundary
+
+The Live timing prediction path now adds an owner/account/instrument-scoped provider commission component when the adapter returns the explicit `round_trip_taker_bps` contract. Binance USD-M obtains the current account/symbol taker rate from its signed commission-rate endpoint and normalizes entry plus exit market-order commission to basis points. The result is cached per exact owner/broker/account/instrument key for a short interval; missing schedules are negatively cached rather than repeatedly queried on every market event.
+
+Commission is only one component of total execution cost. Spread, execution slippage, financing/funding and other applicable provider fees must also be evidenced and normalized before a timing prediction can be marked cost-verified. Current Live drafts therefore remain `transaction_cost_verified=false` and cannot pass the timing entry gate. Provider conformance requires a commission schedule; adapters without one remain fail-closed. Poke uses its own spread-derived research estimate and likewise marks it unverified.
