@@ -5403,7 +5403,9 @@ pub(crate) async fn ingest(
                         }
                         let mut sessions = s.active_paper_sessions.lock().await;
                         if let Some(paper) = sessions.get_mut(&owner_uid) {
-                            paper.mark_adaptive_checkpointed(&event);
+                            if paper.cycle_id_owned() == checkpoint.cycle_id_owned() {
+                                paper.mark_adaptive_checkpointed(&event);
+                            }
                         }
                     }
                     if let Ok(decision) = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
