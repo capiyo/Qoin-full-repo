@@ -829,7 +829,6 @@ export default function App() {
   const pendingPaymentModeRef = useRef<"deposit" | "withdraw">("deposit");
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selected, setSelected] = useState<Instrument | null>(null);
-   const [historicalMechanicsFrames,setHistoricalMechanicsFrames] = useState<QoinReplayFrame[] | null>(null);
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "history" | "insight">("vector");
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
   const [exploreSocial,setExploreSocial]=useState<Record<string,ExploreSocialState>>(loadExploreSocialState);
