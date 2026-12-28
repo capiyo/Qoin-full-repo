@@ -707,8 +707,11 @@ impl AdaptiveTimingState {
 pub struct OpenTradeTiming {
     /// Provider position identity, not a client-generated order identifier.
     pub trade_id: String,
+    #[serde(default)]
     pub opening_pattern_key: String,
+    #[serde(default)]
     pub opening_edge_id: String,
+    #[serde(default)]
     pub opening_model_version: String,
     pub direction: i8,
     pub protective_stop_price: f64,
