@@ -355,7 +355,7 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
             "owner_uid": owner_uid, "session_key": "active",
             "active": session_active, "paused": session_paused,
         };
-        metadata.insert("cycle_id", cycle_id);
+        metadata.insert("cycle_id", cycle_id.clone());
         let result = s.paper_sessions.update_one(
             doc! {"owner_uid": owner_uid, "session_key": "active", "cycle_id": &cycle_id},
             doc! {"$set": metadata},
