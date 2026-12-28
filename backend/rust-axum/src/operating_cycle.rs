@@ -24,7 +24,7 @@ impl Default for CycleConfig {
         Self {
             minimum_observations: 30,
             minimum_signal_evaluations: 8,
-            session_minutes: 480,
+            session_minutes: 0,
             mode: "paper".to_owned(),
             paper_accounts: Vec::new(),
         }
@@ -39,8 +39,8 @@ impl CycleConfig {
         if self.minimum_signal_evaluations == 0 || self.minimum_signal_evaluations > 1_000_000 {
             return Err("minimum_signal_evaluations must be between 1 and 1000000".into());
         }
-        if self.session_minutes == 0 || self.session_minutes > 1440 {
-            return Err("session_minutes must be between 1 and 1440".into());
+        if self.session_minutes > 1440 {
+            return Err("session_minutes must be 0 (continuous) or between 1 and 1440".into());
         }
         if self.mode != "research" && self.mode != "paper" {
             return Err("mode must be research or paper; live mode is not supported".into());
@@ -281,8 +281,8 @@ impl OperatingCycle {
             ("observation", 0)
         } else if self.signal_evaluations < self.config.minimum_signal_evaluations {
             ("weight_evaluation", 0)
-        } else if paper_elapsed_seconds < session_seconds {
-            ("paper_session", session_seconds - paper_elapsed_seconds)
+        } else if session_seconds == 0 || paper_elapsed_seconds < session_seconds {
+            ("paper_session", if session_seconds == 0 { 0 } else { session_seconds - paper_elapsed_seconds })
         } else {
             ("completed", 0)
         };
@@ -323,7 +323,7 @@ impl OperatingCycle {
             wait_signals: self.wait_signals,
             live_execution_enabled: false,
             weight_policy: "baseline_locked_during_session; validation_is_observational_not_online_training",
-            note: "Observation and weight-evaluation phases advance only after their configured evidence counts are met. The bounded paper-session duration begins after those counts; it is not a learning or trading-readiness timer. The session phase runs isolated quote-currency paper ledgers using observed bid/ask fills with configured fees and slippage. No broker orders are sent and live execution remains disabled.",
+            note: "Observation and weight-evaluation phases advance only after their configured evidence counts are met. The paper session begins after those counts. A session_minutes value of zero means it runs continuously until explicitly stopped; a positive value is an optional session cap, not an edge lifetime or learning timer. The session phase runs isolated quote-currency paper ledgers using observed bid/ask fills with configured fees and slippage. No broker orders are sent and live execution remains disabled.",
         }
     }
 }
@@ -352,6 +352,7 @@ mod tests {
     #[test]
     fn completed_cycle_can_be_reconfigured_into_a_fresh_idle_cycle() {
         let mut cycle = OperatingCycle::default();
+        cycle.config.session_minutes = 1;
         cycle.start();
         cycle.observations = cycle.config.minimum_observations;
         cycle.signal_evaluations = cycle.config.minimum_signal_evaluations;
@@ -385,7 +386,21 @@ mod tests {
         let paper = cycle.snapshot();
         assert_eq!(paper.phase, "paper_session");
         assert_eq!(paper.signal_evaluations_remaining, 0);
-        assert!(paper.phase_seconds_remaining > 0);
+        assert_eq!(paper.phase_seconds_remaining, 0);
+    }
+
+    #[test]
+    fn default_poke_session_is_continuous_until_explicitly_stopped() {
+        let mut cycle = OperatingCycle::default();
+        assert_eq!(cycle.snapshot().config.session_minutes, 0);
+        cycle.start();
+        cycle.observations = cycle.config.minimum_observations;
+        cycle.signal_evaluations = cycle.config.minimum_signal_evaluations;
+        cycle.paper_session_started_at_ms = Some(now_ms() - 86_400_000);
+        let snapshot = cycle.snapshot();
+        assert_eq!(snapshot.phase, "paper_session");
+        assert!(snapshot.active);
+        assert_eq!(snapshot.phase_seconds_remaining, 0);
     }
 
     #[test]
