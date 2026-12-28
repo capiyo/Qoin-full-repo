@@ -373,7 +373,7 @@ impl InstrumentWorkerSupervisor {
     pub async fn record_mechanics_timing_draft(
         &self, key: &InstrumentWorkerKey, draft: TimingPredictionDraft,
     ) -> Result<bool, String> {
-        if draft.schema_version != 3 {
+        if draft.schema_version != 4 {
             return Err("unsupported Mechanics timing draft schema".to_owned());
         }
         let workers = self.workers.lock().await;
@@ -391,7 +391,7 @@ impl InstrumentWorkerSupervisor {
         key: &InstrumentWorkerKey,
         draft: crate::adaptive_timing::TimingPredictionDraft,
     ) -> Result<bool, String> {
-        if draft.schema_version != 3 {
+        if draft.schema_version != 4 {
             return Err("unsupported Mechanics timing draft schema".to_owned());
         }
         let database = self.database.as_ref()
@@ -1894,7 +1894,7 @@ mod tests {
         assert_eq!(first_bar.closed_at_ms, 1_000);
 
         let draft = TimingPredictionDraft {
-            schema_version: 3,
+            schema_version: 4,
             prediction_id: "mechanics-decision-1".into(),
             edge_id: "edge-1".into(),
             pattern_key: "relationship-fingerprint-1".into(),

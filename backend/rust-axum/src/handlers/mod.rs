@@ -5196,7 +5196,7 @@ pub(crate) async fn ingest(
                                                                                                 continue;
                                                                                             }
                                                                                             let draft = crate::adaptive_timing::TimingPredictionDraft {
-                                                                                                schema_version: 3,
+                                                                                                schema_version: 4,
                                                                                                 prediction_id: format!(
                                                                                                     "{}:{}:{}",
                                                                                                     edge_state.model_version,
