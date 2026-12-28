@@ -1874,27 +1874,6 @@ pub fn evaluate_adaptive_tick(
     )
 }
 
-/// This does not mutate relationship statistics or count ticks as independent samples.
-pub fn evaluate_adaptive_tick(
-    schema: &AdaptiveVariableSchema,
-    relationships: &AdaptiveRelationshipState,
-    tick: &AdaptiveWindowSnapshot,
-    config: &AdaptiveMechanicsConfig,
-) -> Result<AdaptiveMechanicsDecision, AdaptiveMechanicsError> {
-    if tick.event_time_cutoff_ms <= ADAPTIVE_WINDOW_DURATION_MS
-        || tick.window_start_ms <= 0
-        || tick.event_time_cutoff_ms < tick.window_start_ms
-    {
-        return Err(AdaptiveMechanicsError::InvalidSnapshot);
-    }
-    // Reuse the causal decision kernel with a decision-only five-minute view.
-    // This view must never be passed to observe_window().
-    let mut decision_view = tick.clone();
-    decision_view.window_start_ms =
-        decision_view.event_time_cutoff_ms - ADAPTIVE_WINDOW_DURATION_MS;
-    evaluate_adaptive_snapshot(schema, relationships, &decision_view, config)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
