@@ -168,6 +168,7 @@ enum WorkerCommand {
     TimingExitRequired { max_age_ms: i64, reply: oneshot::Sender<bool> },
     SetTradeHeartbeat { heartbeat: TradeHeartbeat, reply: oneshot::Sender<()> },
     SetOpenTradeTiming { trade: OpenTradeTiming, reply: oneshot::Sender<Result<(), String>> },
+    ClearOpenTradeTiming { reply: oneshot::Sender<Result<(), String>> },
     TightenOpenTradeStop { proposed_stop: f64, reply: oneshot::Sender<bool> },
     Snapshot(oneshot::Sender<WorkerSnapshot>),
     Stop(oneshot::Sender<()>),
@@ -687,6 +688,19 @@ impl InstrumentWorkerSupervisor {
         worker.tx.send(WorkerCommand::SetOpenTradeTiming { trade, reply: tx }).await
             .map_err(|_| "instrument worker channel is closed")?;
         rx.await.map_err(|_| "instrument worker trade update reply was lost")?
+    }
+
+    /// Clear an opening timing association only after a fresh provider
+    /// inventory confirms that the exact position no longer exists.
+    pub async fn clear_open_trade_timing(
+        &self, key: &InstrumentWorkerKey,
+    ) -> Result<(), String> {
+        let workers = self.workers.lock().await;
+        let worker = workers.get(key).ok_or("instrument worker is not running")?;
+        let (tx, rx) = oneshot::channel();
+        worker.tx.send(WorkerCommand::ClearOpenTradeTiming { reply: tx }).await
+            .map_err(|_| "instrument worker channel is closed")?;
+        rx.await.map_err(|_| "instrument worker timing clear reply was lost")?
     }
 
     pub async fn tighten_open_trade_stop(
@@ -1759,6 +1773,21 @@ async fn run_worker(
                 }
                 let _ = reply.send(Ok(()));
             }
+            WorkerCommand::ClearOpenTradeTiming { reply } => {
+                state.open_trade = None;
+                state.open_trade_timing = None;
+                state.trade_heartbeat = None;
+                state.revision = state.revision.saturating_add(1);
+                if let Some(database) = database.as_ref() {
+                    if let Err(error) = persist_worker_state(
+                        database, &key, &state, &lease_owner, fencing_generation, lease_duration_ms,
+                    ).await {
+                        let _ = reply.send(Err(error));
+                        break;
+                    }
+                }
+                let _ = reply.send(Ok(()));
+            }
             WorkerCommand::TightenOpenTradeStop { proposed_stop, reply } => {
                 let tightened = state.open_trade_timing.as_mut()
                     .is_some_and(|trade| trade.tighten_stop(proposed_stop));
@@ -1890,6 +1919,27 @@ mod tests {
         assert!(migrate_worker_state_schema(InstrumentWorkerState {
             schema_version: 99, ..InstrumentWorkerState::default()
         }).is_err());
+    }
+
+    #[tokio::test]
+    async fn confirmed_position_close_clears_the_worker_timing_link() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(1), Some(1));
+        let worker = key("EURUSD");
+        supervisor.start_worker(worker.clone(), None).await.unwrap();
+        supervisor.set_open_trade_timing(&worker, OpenTradeTiming {
+            trade_id: "provider-position-1".into(),
+            opening_pattern_key: "pattern-1".into(),
+            opening_edge_id: "edge-1".into(),
+            opening_model_version: "qoin-adaptive-temporal-v1".into(),
+            direction: 1,
+            protective_stop_price: 1.05,
+        }).await.unwrap();
+        supervisor.clear_open_trade_timing(&worker).await.unwrap();
+        let snapshot = supervisor.snapshot(&worker).await.unwrap();
+        assert!(snapshot.state.open_trade.is_none());
+        assert!(snapshot.state.open_trade_timing.is_none());
+        assert!(snapshot.state.trade_heartbeat.is_none());
+        supervisor.stop_worker(&worker).await.unwrap();
     }
 
     #[tokio::test]
