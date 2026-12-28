@@ -158,7 +158,8 @@ impl OperatingCycle {
     }
 
     pub fn start(&mut self) -> CycleSnapshot {
-        self.started_at_ms = Some(now_ms());
+        let next_started_at_ms = now_ms().max(self.started_at_ms.unwrap_or(0).saturating_add(1));
+        self.started_at_ms = Some(next_started_at_ms);
         self.paper_session_started_at_ms = None;
         self.active = true;
         self.paused = false;
