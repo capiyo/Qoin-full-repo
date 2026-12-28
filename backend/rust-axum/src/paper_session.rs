@@ -729,7 +729,7 @@ impl PaperSession {
     /// namespaced as a Poke-only account and never aliases a broker account.
     pub fn instrument_worker_keys(&self, owner_uid: &str) -> Vec<InstrumentWorkerKey> {
         let Some(cycle_id) = self.cycle_id.as_deref() else { return Vec::new(); };
-        if !self.active || owner_uid.trim().is_empty() { return Vec::new(); }
+        if !self.is_active() || owner_uid.trim().is_empty() { return Vec::new(); }
         self.accounts.values().map(|account| InstrumentWorkerKey {
             owner: owner_uid.to_owned(),
             broker: account.config.venue.clone(),
