@@ -458,6 +458,10 @@ impl BrokerCapabilities {
             (self.position_reconciliation, "position_reconciliation"),
             (self.account_snapshots, "account_snapshots"),
             (self.instrument_specifications, "instrument_specifications"),
+            // A verified adaptive net-edge gate cannot treat a spread-only
+            // estimate as complete transaction cost. Require account/instrument
+            // commission terms as part of Live provider conformance.
+            (self.commission_schedule, "commission_schedule"),
         ] {
             if !available { gaps.push(name); }
         }
@@ -1539,10 +1543,14 @@ mod tests {
             position_inventory: true, close_positions: true, execution_history: true,
             order_reconciliation: true, position_reconciliation: true,
             account_snapshots: true, instrument_specifications: true,
+            commission_schedule: true,
             ..Default::default()
         };
         assert!(complete.live_entry_conformance_gaps(true).is_empty());
         assert_eq!(complete.live_entry_conformance_gaps(false), vec!["idempotency_guarantee"]);
+        let mut missing_costs = complete.clone();
+        missing_costs.commission_schedule = false;
+        assert!(missing_costs.live_entry_conformance_gaps(true).contains(&"commission_schedule"));
         let mut missing = complete.clone();
         missing.execution_history = false;
         missing.position_reconciliation = false;
