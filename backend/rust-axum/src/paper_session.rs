@@ -24,6 +24,12 @@ pub struct PaperAccountConfig {
     pub fee_bps: f64,
     #[serde(default = "default_slippage")]
     pub slippage_bps: f64,
+    #[serde(default)]
+    pub stop_loss_bps: Option<f64>,
+    #[serde(default)]
+    pub take_profit_bps: Option<f64>,
+    #[serde(default)]
+    pub trailing_stop_bps: Option<f64>,
 }
 fn default_multiplier() -> f64 { 1.0 }
 fn default_quantity_step() -> f64 { 0.000001 }
@@ -50,6 +56,11 @@ impl PaperAccountConfig {
             || !self.slippage_bps.is_finite() || !(0.0..=100.0).contains(&self.slippage_bps) {
             return Err(format!("{} fee and slippage must be between 0 and 100 bps", self.symbol));
         }
+        for (name, value) in [("stop_loss_bps", self.stop_loss_bps), ("take_profit_bps", self.take_profit_bps), ("trailing_stop_bps", self.trailing_stop_bps)] {
+            if value.is_some_and(|bps| !bps.is_finite() || bps <= 0.0 || bps > 10_000.0) {
+                return Err(format!("{} {} must be greater than 0 and at most 10000 bps", self.symbol, name));
+            }
+        }
         Ok(())
     }
     fn key(&self) -> String { format!("{}::{}", self.venue, self.symbol) }
@@ -64,6 +75,14 @@ struct OpenPosition {
     quantity: f64,
     entry_price: f64,
     entry_fee: f64,
+    #[serde(default)]
+    stop_loss_price: Option<f64>,
+    #[serde(default)]
+    take_profit_price: Option<f64>,
+    #[serde(default)]
+    trailing_stop_price: Option<f64>,
+    #[serde(default)]
+    highest_bid: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,8 +166,29 @@ impl PaperAccount {
         };
         let mut execution = "no_action".to_owned();
         let mut trade = None;
+        let mut exit_reason: Option<&str> = None;
         let mut action_to_execute: Option<PendingAction> = None;
-        if let Some(pending) = self.pending.take() {
+        if let Some((bid, _)) = quote {
+            if let Some(position) = self.position.as_mut() {
+                let highest_bid = position.highest_bid.unwrap_or(position.entry_price).max(bid);
+                position.highest_bid = Some(highest_bid);
+                if let Some(trailing_bps) = self.config.trailing_stop_bps {
+                    let next_trailing = highest_bid * (1.0 - trailing_bps / 10_000.0);
+                    position.trailing_stop_price = Some(position.trailing_stop_price.unwrap_or(next_trailing).max(next_trailing));
+                }
+                exit_reason = if position.stop_loss_price.is_some_and(|price| bid <= price) { Some("stop_loss") }
+                    else if position.take_profit_price.is_some_and(|price| bid >= price) { Some("take_profit") }
+                    else if position.trailing_stop_price.is_some_and(|price| bid <= price) { Some("trailing_stop") }
+                    else { None };
+                if let Some(reason) = exit_reason {
+                    self.pending = None;
+                    action_to_execute = Some(PendingAction { action: "sell".into(), signal_ts_ms: event.ts_ms });
+                    execution = reason.to_owned();
+                }
+            }
+        }
+        if action_to_execute.is_none() {
+            if let Some(pending) = self.pending.take() {
             let opposite = (pending.action == "buy" && decision.action == "sell")
                 || (pending.action == "sell" && decision.action == "buy");
             if opposite {
@@ -157,6 +197,7 @@ impl PaperAccount {
                 action_to_execute = Some(pending);
             } else {
                 self.pending = Some(pending);
+            }
             }
         }
         if action_to_execute.is_none() && self.pending.is_none() {
@@ -185,7 +226,12 @@ impl PaperAccount {
                 let debit = filled_notional + fee;
                 if debit <= self.cash && quantity.is_finite() && quantity > 0.0 {
                     self.cash -= debit; self.fees_paid += fee; self.entries += 1;
-                    self.position = Some(OpenPosition { entry_ts_ms: event.ts_ms, entry_event_id: event.event_id.clone(), strategy_version: strategy_version.to_owned(), quantity, entry_price, entry_fee: fee });
+                    self.position = Some(OpenPosition { entry_ts_ms: event.ts_ms, entry_event_id: event.event_id.clone(), strategy_version: strategy_version.to_owned(), quantity, entry_price, entry_fee: fee,
+                        stop_loss_price: self.config.stop_loss_bps.map(|bps| entry_price * (1.0 - bps / 10_000.0)),
+                        take_profit_price: self.config.take_profit_bps.map(|bps| entry_price * (1.0 + bps / 10_000.0)),
+                        trailing_stop_price: self.config.trailing_stop_bps.map(|bps| bid * (1.0 - bps / 10_000.0)),
+                        highest_bid: Some(bid),
+                    });
                     execution = if action.signal_ts_ms == event.ts_ms { "entered_long" } else { "filled_pending_buy" }.into();
                 } else {
                     self.skipped_entries += 1; execution = "skipped_insufficient_cash".into();
@@ -210,7 +256,7 @@ impl PaperAccount {
                         reinvest_profits: self.config.reinvest_profits, entry_price: open.entry_price,
                         exit_price, gross_pnl: gross, fees: total_fees, net_pnl: net,
                         return_pct: net / (open.quantity * open.entry_price * self.config.contract_multiplier) * 100.0,
-                        exit_reason: "strategy_sell".into(),
+                        exit_reason: exit_reason.unwrap_or("strategy_sell").into(),
                     });
                     execution = if action.signal_ts_ms == event.ts_ms { "exited_long" } else { "filled_pending_sell" }.into();
                 }
@@ -272,6 +318,7 @@ pub struct PaperTradeRecord {
 #[derive(Debug, Clone, Serialize)]
 pub struct PaperOpenPositionSnapshot {
     pub entry_ts_ms: i64, pub entry_event_id: String, pub strategy_version: String, pub quantity: f64, pub contract_multiplier: f64, pub entry_price: f64, pub entry_fee: f64,
+    pub stop_loss_price: Option<f64>, pub take_profit_price: Option<f64>, pub trailing_stop_price: Option<f64>,
     pub unrealized_pnl: f64,
 }
 
@@ -367,7 +414,8 @@ impl PaperSession {
                 open_position: account.position.as_ref().map(|position| PaperOpenPositionSnapshot {
                     entry_ts_ms: position.entry_ts_ms, entry_event_id: position.entry_event_id.clone(), strategy_version: position.strategy_version.clone(),
                     quantity: position.quantity, contract_multiplier: account.config.contract_multiplier, entry_price: position.entry_price,
-                    entry_fee: position.entry_fee, unrealized_pnl: account.unrealized_pnl(),
+                    entry_fee: position.entry_fee, stop_loss_price: position.stop_loss_price, take_profit_price: position.take_profit_price,
+                    trailing_stop_price: position.trailing_stop_price, unrealized_pnl: account.unrealized_pnl(),
                 }),
                 pending_action: account.pending.as_ref().map(|pending| pending.action.clone()),
             }
