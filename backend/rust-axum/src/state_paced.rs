@@ -1716,6 +1716,7 @@ pub fn dynamic_hard_risk_exit_reason(
     // Missing daily-loss evidence blocks new entries at the entry gate, not exits.
     // Independent stop/time exits and model exits must remain available.
     Ok(None)
+}
 
 pub fn position_pnl_bps(side: PositionSide, entry_price: f64, mark_price: f64) -> Option<f64> {
     if !entry_price.is_finite()
@@ -1788,11 +1789,7 @@ pub fn hard_risk_exit_reason<const D: usize>(
     if now_ms.saturating_sub(position.opened_at_ms) >= position.max_hold_ms {
         return Ok(Some(ExitReason::HardRisk));
     }
-    if daily_realized_loss_bps.is_none() {
-        return Err(
-            "daily realized loss input is unavailable; position lifecycle must fail closed",
-        );
-    }
+    // Missing daily-loss evidence blocks new entries, not protective or model exits.
     Ok(None)
 }
 
