@@ -935,8 +935,10 @@ pub(crate) async fn close_live_position_for_owner(
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"position operation ledger is unavailable"}))).into_response();
     }
     let volume_key = volume.map(|value| value.normalize().to_string()).unwrap_or_else(|| "all".into());
-    let expected_instrument = expected_instrument_id.as_deref().unwrap_or("");
-    let fingerprint = format!("{broker_id}|{account_id}|{position_id}|{expected_instrument}|{volume_key}");
+    let fingerprint = match expected_instrument_id.as_deref() {
+        Some(instrument) => format!("{broker_id}|{account_id}|{position_id}|{instrument}|{volume_key}"),
+        None => format!("{broker_id}|{account_id}|{position_id}|{volume_key}"),
+    };
     if let Ok(Some(existing)) = operations.find_one(doc! {"owner_uid":&owner_uid,"idempotency_key":idempotency_key}, None).await {
         if existing.get_str("fingerprint").ok() != Some(fingerprint.as_str()) {
             return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"idempotency key was already used for a different position operation"}))).into_response();
