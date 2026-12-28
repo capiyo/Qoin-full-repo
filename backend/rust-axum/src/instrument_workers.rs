@@ -482,6 +482,25 @@ impl InstrumentWorkerSupervisor {
     ) -> Result<usize, String> {
         let Some(database) = self.database.as_ref() else { return Ok(0); };
         let collection = database.collection::<Document>("adaptive_timing_prediction_outbox");
+        // This outbox carries predictions from the funded-account Mechanics
+        // learner. Poke has a separate owner/session learner and must never
+        // consume or replay a Live timing draft under its virtual account key.
+        if key.account.starts_with("poke:") {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            collection.update_many(
+                doc! { "owner_uid": &key.owner, "broker_id": &key.broker,
+                    "account_id": &key.account, "instrument_id": &key.instrument,
+                    "status": "pending" },
+                doc! { "$set": {
+                    "status": "rejected",
+                    "last_error_code": "live_timing_outbox_forbidden_for_poke_scope",
+                    "resolved_at": mongodb::bson::DateTime::from_millis(now_ms),
+                    "resolved_at_ms": now_ms
+                } },
+                None,
+            ).await.map_err(|error| format!("Poke timing-outbox isolation failed: {error}"))?;
+            return Ok(0);
+        }
         let mut cursor = collection.find(
             doc! { "owner_uid": &key.owner, "broker_id": &key.broker,
                 "account_id": &key.account, "instrument_id": &key.instrument,
