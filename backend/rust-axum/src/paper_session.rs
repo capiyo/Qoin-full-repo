@@ -1421,6 +1421,86 @@ mod tests {
     }
 
     #[test]
+    fn poke_timing_draft_uses_only_its_own_matured_edge_and_marks_spread_cost_unverified() {
+        let mut session = PaperSession::start("cycle-timing".into(), &[config()]).unwrap();
+        let event = event(5_000, Some(99.9), Some(100.1));
+        let decision = adaptive_decision("BTCUSDT", "venue-a", "buy");
+        let schema = crate::adaptive_mechanics::AdaptiveVariableSchema {
+            instrument_id: "BTCUSDT".into(),
+            venue_id: "venue-a".into(),
+            market_type: "crypto".into(),
+            variables: vec![crate::adaptive_mechanics::AdaptiveVariableDefinition {
+                key: "momentum".into(), label: "Momentum".into(), source: "provider".into(),
+                prior_directional_weight: 0.5,
+            }],
+            schema_fingerprint: "test-schema".into(),
+        };
+        let window = crate::adaptive_mechanics::AdaptiveWindowSnapshot {
+            instrument_id: "BTCUSDT".into(),
+            venue_id: "venue-a".into(),
+            window_start_ms: 4_000,
+            event_time_cutoff_ms: 5_000,
+            variables: vec![crate::adaptive_mechanics::AdaptiveVariableObservation {
+                key: "momentum".into(), value: Some(0.8), quality: 1.0,
+                source: "provider".into(), event_time_ms: 5_000, available_at_ms: 5_000,
+            }],
+            spread_bps: Some(2.0),
+            spread_age_ms: Some(0),
+        };
+        let mut edge = crate::edge_lifecycle::advance_edge(
+            None, &window, &decision, 0.5,
+        ).unwrap();
+        edge.lifecycle_status = "VALIDATED".into();
+        edge.direction = "buy".into();
+        edge.last_event_time_ms = event.ts_ms;
+
+        let mut learner = crate::adaptive_mechanics::AdaptiveRelationshipState::new(&schema).unwrap();
+        learner.directional_outcome_evidence = vec![
+            crate::adaptive_mechanics::DirectionalOutcomeEvidence {
+                decision_id: "mature-1".into(), edge_id: edge.edge_id.clone(),
+                decision_ts_ms: 1_000, available_at_ms: 1_100, direction: 1,
+                gross_directional_move_bps: 10.0, transaction_cost_bps: 2.0,
+            },
+            crate::adaptive_mechanics::DirectionalOutcomeEvidence {
+                decision_id: "mature-2".into(), edge_id: edge.edge_id.clone(),
+                decision_ts_ms: 2_000, available_at_ms: 2_100, direction: 1,
+                gross_directional_move_bps: 12.0, transaction_cost_bps: 2.0,
+            },
+            crate::adaptive_mechanics::DirectionalOutcomeEvidence {
+                decision_id: "mature-3".into(), edge_id: edge.edge_id.clone(),
+                decision_ts_ms: 3_000, available_at_ms: 3_100, direction: 1,
+                gross_directional_move_bps: 14.0, transaction_cost_bps: 2.0,
+            },
+        ];
+        learner.pending_directional_outcomes.push(
+            crate::adaptive_mechanics::PendingDirectionalOutcome {
+                decision_id: "test-schema:5000".into(),
+                edge_id: Some(edge.edge_id.clone()),
+                decision_action: "buy".into(),
+                decision_ts_ms: 5_000,
+                label_due_at_ms: 7_000,
+                reference_price: 100.0,
+                round_trip_cost_bps: 2.0,
+                feature_values: vec![Some(0.8)],
+                feature_qualities: vec![1.0],
+            },
+        );
+        let account = session.accounts.get_mut("venue-a::BTCUSDT").unwrap();
+        account.adaptive_edge = Some(edge.clone());
+        account.adaptive_learner = Some(learner);
+
+        let draft = session.poke_timing_prediction_draft(&event, &decision, 5).unwrap();
+        assert_eq!(draft.edge_id, edge.edge_id);
+        assert_eq!(draft.relationship_fingerprint, edge.relationship_fingerprint);
+        assert_eq!(draft.decision_bar, 5);
+        assert_eq!(draft.decision_ts_ms, event.ts_ms);
+        assert_eq!(draft.direction, 1);
+        assert!((draft.expected_move_bps - 12.0).abs() < 1e-9);
+        assert!(!draft.transaction_cost_verified);
+        assert_eq!(draft.transaction_cost_bps, 2.0);
+    }
+
+    #[test]
     fn eligible_poke_decision_uses_its_own_action_and_matches_the_adaptive_engine_output() {
         let mut session = PaperSession::start("cycle-parity".into(), &[config()]).unwrap();
         let poke_decision = adaptive_decision("BTCUSDT", "venue-a", "buy");
