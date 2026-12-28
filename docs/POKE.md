@@ -125,3 +125,14 @@ waiting for market data or remaining depth keep their original order ID and elig
 time. If the maximum age elapses before the remaining quantity can execute, the order
 transitions to `expired` and no further fill is permitted. Protective exits retain their
 own order identity and are not silently merged into a prior entry order.
+
+
+## Integration verification contract
+
+The Axum-Drogon-MongoDB integration workflow now exercises two authenticated Poke owners
+against one disposable MongoDB instance. It verifies separate virtual-account worker
+leases, provider-event fan-out into both owner-scoped paper ledgers, pause fencing for one
+owner while the other remains active, resume with a newer fencing generation, and terminal
+stop of both sessions. The assertions also verify that Poke snapshots continue to declare
+`live_execution_enabled=false`. The workflow disables all broker execution paths before
+starting Axum; no real broker orders are part of this test.
