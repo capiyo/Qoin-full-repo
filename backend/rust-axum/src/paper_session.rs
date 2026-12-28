@@ -386,7 +386,6 @@ impl PaperAccount {
                 self.latest_order = Some(cancelled.clone());
                 self.order_history.push(cancelled);
                 if self.order_history.len() > 100 { self.order_history.remove(0); }
-                order_context = Some((pending.action, pending.signal_ts_ms, "cancelled".to_owned()));
             } else if quote.is_some() {
                 order_context = Some((pending.action.clone(), pending.signal_ts_ms, "filled".to_owned()));
                 action_to_execute = Some(pending);
