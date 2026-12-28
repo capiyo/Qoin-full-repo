@@ -1056,12 +1056,13 @@ mod tests {
     fn adaptive_decision(instrument: &str, venue: &str, action: &str) -> crate::adaptive_mechanics::AdaptiveMechanicsDecision {
         crate::adaptive_mechanics::AdaptiveMechanicsDecision {
             instrument_id: instrument.into(), venue_id: venue.into(), schema_fingerprint: "test-schema".into(),
-            feature_names: vec![], feature_values: vec![], availability: vec![], coverage: 1.0,
-            attention: vec![], learned_relationships: vec![], attended_features: vec![],
+            feature_names: vec!["momentum".into()], feature_values: vec![Some(0.8)], availability: vec![true], coverage: 1.0,
+            attention: vec![], learned_relationships: vec![], attended_features: vec![0.8],
             directional_contributions: vec![], directional_weights: vec![],
             directional_weight_observations: vec![], directional_outcomes_matured: 12,
             learned_weighted_features: vec![], live_weighted_features: vec![],
             score: 0.9, action: action.into(), reason: "Poke-owned adaptive test decision".into(),
+            decision_vector: [0.9, 0.1],
             warmup_complete: true,
             evidence_readiness: crate::adaptive_mechanics::EvidenceReadiness {
                 ready: true, data_fresh: true, ..Default::default()
@@ -1357,6 +1358,9 @@ mod tests {
         ).unwrap();
         assert_eq!(record.action, "buy");
         assert_eq!(record.adaptive_decision.as_ref().unwrap().action, "buy");
+        assert_eq!(record.features.get("momentum"), Some(&0.8));
+        assert_eq!(record.decision_vector, [0.9, 0.1]);
+        assert_eq!(record.strategy_version, "poke-adaptive:test-schema");
         assert_eq!(record.execution, "entered_long");
         assert!(trade.is_none());
     }
