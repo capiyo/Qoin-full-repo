@@ -760,11 +760,9 @@ impl InstrumentWorkerSupervisor {
             }
             Err(error) => return Err(error.to_owned()),
         };
-        if started {
-            if let Err(error) = self.configure_timing_with_threshold(&key, unit, activity_threshold).await {
-                let _ = self.stop_worker(&key).await;
-                return Err(error);
-            }
+        if let Err(error) = self.configure_timing_with_threshold(&key, unit, activity_threshold).await {
+            let _ = self.stop_worker(&key).await;
+            return Err(error);
         }
         Ok(started)
     }
