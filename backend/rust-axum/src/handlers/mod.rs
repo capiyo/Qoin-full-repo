@@ -443,7 +443,7 @@ pub(crate) async fn persist_paper_account_checkpoint(
     }
     let result = s.paper_sessions.update_one(
         doc! {"owner_uid": owner_uid, "session_key": "active",
-            "cycle_id": &cycle_id, "active": true, "paused": false},
+            "cycle_id": &cycle_id, "active": true, "paused": {"$ne": true}},
         doc! {"$set": fields},
         None,
     ).await.map_err(|error| format!("Poke instrument checkpoint persistence failed: {error}"))?;
@@ -480,7 +480,7 @@ pub(crate) async fn persist_poke_adaptive_checkpoint(
     }
     let result = s.paper_sessions.update_one(
         doc! {"owner_uid": owner_uid, "session_key": "active",
-            "cycle_id": &cycle_id, "active": true, "paused": false},
+            "cycle_id": &cycle_id, "active": true, "paused": {"$ne": true}},
         doc! {"$set": fields},
         None,
     ).await.map_err(|error| format!("Poke adaptive checkpoint persistence failed: {error}"))?;
