@@ -388,58 +388,70 @@ pub(crate) async fn persist_paper_session(s: &AppState, owner_uid: &str, session
     let same_cycle = existing.as_ref().is_some_and(|stored|
         stored.get("cycle_id") == Some(&cycle_id)
     );
-    if same_cycle {
-        // Only the current active generation may pause, resume or stop itself.
-        // In particular, a stale replica cannot resume a session after another
-        // replica has durably stopped it.
-        let mut filter = doc! {
-            "owner_uid": owner_uid, "session_key": "active", "cycle_id": &cycle_id,
-        };
-        if session_active {
-            filter.insert("active", true);
+    if !same_cycle {
+        return Err("Poke lifecycle update was fenced by a different session generation".to_owned());
+    }
+    // Only the current active generation may pause, resume or stop itself.
+    // A stale replica cannot resume a session after another replica stopped it.
+    let mut filter = doc! {
+        "owner_uid": owner_uid, "session_key": "active", "cycle_id": &cycle_id,
+    };
+    if session_active {
+        filter.insert("active", true);
+    }
+    let metadata = doc! {
+        "owner_uid": owner_uid, "session_key": "active",
+        "cycle_id": cycle_id.clone(), "active": session_active, "paused": session_paused,
+    };
+    let result = s.paper_sessions.update_one(
+        filter, doc! {"$set": metadata}, None,
+    ).await.map_err(|error| format!("Poke session lifecycle persistence failed: {error}"))?;
+    if result.matched_count != 1 {
+        return Err("Poke session lifecycle was fenced by a stop or generation change".to_owned());
+    }
+    Ok(())
+}
+
+/// Replace an inactive session only when starting a genuinely new cycle. This
+/// operation is intentionally separate from pause/resume/stop persistence so
+/// a stale lifecycle request can never resurrect an older cycle generation.
+pub(crate) async fn persist_new_paper_session(
+    s: &AppState, owner_uid: &str, session: &PaperSession,
+) -> Result<(), String> {
+    let mut document = mongodb::bson::to_document(session).map_err(|error| error.to_string())?;
+    document.insert("owner_uid", owner_uid);
+    document.insert("session_key", "active");
+    if !document.get_bool("active").unwrap_or(false) {
+        return Err("new Poke session must be active".to_owned());
+    }
+    let existing = s.paper_sessions.find_one(
+        doc! {"owner_uid": owner_uid, "session_key": "active"},
+        Some(FindOneOptions::builder().projection(doc! {"cycle_id": 1, "active": 1}).build()),
+    ).await.map_err(|error| format!("Poke session replacement lookup failed: {error}"))?;
+    if let Some(stored) = existing {
+        if stored.get_bool("active").unwrap_or(false) {
+            return Err("another active Poke cycle already owns this user session".to_owned());
         }
-        let metadata = doc! {
+        let mut filter = doc! {
             "owner_uid": owner_uid, "session_key": "active",
-            "cycle_id": cycle_id.clone(), "active": session_active, "paused": session_paused,
+            "$or": [{"active": false}, {"active": {"$exists": false}}],
         };
+        if let Some(previous_cycle_id) = stored.get("cycle_id") {
+            filter.insert("cycle_id", previous_cycle_id.clone());
+        }
         let result = s.paper_sessions.update_one(
-            filter, doc! {"$set": metadata}, None,
-        ).await.map_err(|error| format!("Poke session lifecycle persistence failed: {error}"))?;
+            filter, doc! {"$set": document}, None,
+        ).await.map_err(|error| format!("Poke session generation replacement failed: {error}"))?;
         if result.matched_count != 1 {
-            return Err("Poke session lifecycle was fenced by a stop or generation change".to_owned());
+            return Err("Poke session generation changed before replacement".to_owned());
         }
     } else {
-        // Only an active new cycle may replace an already stopped generation.
-        // A stale stop from an older replica is never allowed to overwrite the
-        // currently active session document.
-        if !session_active {
-            return Err("stale Poke session cannot replace a different cycle generation".to_owned());
-        }
-        if let Some(stored) = existing {
-            if stored.get_bool("active").unwrap_or(false) {
-                return Err("another active Poke cycle already owns this user session".to_owned());
-            }
-            let mut filter = doc! {
-                "owner_uid": owner_uid, "session_key": "active",
-                "$or": [{"active": false}, {"active": {"$exists": false}}],
-            };
-            if let Some(previous_cycle_id) = stored.get("cycle_id") {
-                filter.insert("cycle_id", previous_cycle_id.clone());
-            }
-            let result = s.paper_sessions.update_one(
-                filter, doc! {"$set": document}, None,
-            ).await.map_err(|error| format!("Poke session generation replacement failed: {error}"))?;
-            if result.matched_count != 1 {
-                return Err("Poke session generation changed before replacement".to_owned());
-            }
-        } else {
-            let options = UpdateOptions::builder().upsert(true).build();
-            s.paper_sessions.update_one(
-                doc! {"owner_uid": owner_uid, "session_key": "active"},
-                doc! {"$set": document},
-                Some(options),
-            ).await.map_err(|error| format!("Poke session creation failed: {error}"))?;
-        }
+        let options = UpdateOptions::builder().upsert(true).build();
+        s.paper_sessions.update_one(
+            doc! {"owner_uid": owner_uid, "session_key": "active"},
+            doc! {"$set": document},
+            Some(options),
+        ).await.map_err(|error| format!("Poke session creation failed: {error}"))?;
     }
     Ok(())
 }
@@ -760,7 +772,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     let previous_cycle_id = active_paper.cycle_id_owned();
     if active_paper.is_active() || active_paper.is_paused() {
         active_paper.stop();
-        if let Err(error) = persist_paper_session(&s, &owner_uid, active_paper).await {
+        if let Err(error) = persist_new_paper_session(&s, &owner_uid, active_paper).await {
             tracing::error!(error=%error, "previous paper session stop persistence failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"previous paper session could not be archived"})));
         }
