@@ -173,7 +173,7 @@ async fn cached_historical_slippage_bps(
             tracing::debug!(owner=%key.owner, broker=%key.broker, account=%key.account,
                 instrument=%key.instrument, direction, %error,
                 "historical broker slippage evidence lookup is unavailable");
-            return None;
+            None
         }
     };
     let (available, slippage_cost_bps, sample_count, latest_evidence_ts_ms, evidence_ids) =
