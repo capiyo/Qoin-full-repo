@@ -924,6 +924,7 @@ impl PaperSession {
                     && value.evidence_readiness.ready
                     && value.warmup_complete
                     && value.temporal.decision_eligible
+                    && value.score.is_finite()
                     && matches!(value.action.as_str(), "buy" | "sell")
             });
             poke_signal.action = eligible_adaptive.map(|value| value.action.as_str())
