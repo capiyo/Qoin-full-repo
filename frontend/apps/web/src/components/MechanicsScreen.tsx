@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { formatMechanicsMeasure, mechanicsMeasure, getQoinBacktestSessions, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinTemporalCalibration, type QoinEdgeLifecycleObservation, type QoinDecisionExecutionAttempt, type QoinBacktestSession, type QoinReplayFrame, type QoinStatePacedBacktestResult, type QoinStatePacedExecutionSummary, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
+import { formatMechanicsMeasure, mechanicsMeasure, getQoinDecisionExecutionAttempts, formatDecisionExecutionOutcome, formatReplayExecutionOutcome, getQoinAdaptiveTemporalHistory, type QoinAdaptiveTemporalEvent, type QoinTemporalCalibration, type QoinEdgeLifecycleObservation, type QoinDecisionExecutionAttempt, type QoinReplayFrame, type QoinVectorDecision, type QoinMarketState } from "@qoin/core";
 import TradingChart from "./TradingChart";
 import "./VectorFieldMechanics.css";
 
@@ -28,12 +28,8 @@ type Props = {
   demo?: boolean;
   demoPrice?: number;
   historicalReplay?: boolean;
-  backtesting?: boolean;
   replayFrames?: QoinReplayFrame[];
   onBack: () => void;
-  onSwitchMode?: (mode: "live" | "backtest") => void;
-  onOpenBacktestMechanics?: (result: QoinStatePacedBacktestResult & { execution?: QoinStatePacedExecutionSummary }) => void;
-  showBacktestsPane?: boolean;
 };
 type Vec3 = [number, number, number];
 type Domain = { key: string; name: string; short: string; feeders: string[] };
@@ -536,90 +532,7 @@ function FieldCanvas({ mode, domainIndex, onSelect, decision, replayPositions, d
   </div>;
 }
 
-function PersistentBacktestsPane({ onOpenMechanics }: { onOpenMechanics?: (result: QoinStatePacedBacktestResult & { execution?: QoinStatePacedExecutionSummary }) => void }) {
-  const [sessions, setSessions] = useState<QoinBacktestSession[]>([]);
-  const [loadError, setLoadError] = useState("");
-  const [clockNow, setClockNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const response = await getQoinBacktestSessions();
-        if (active) { setSessions(response.items ?? []); setLoadError(""); }
-      } catch (error) {
-        if (active) setLoadError(error instanceof Error ? error.message : "Backtest history is unavailable.");
-      }
-    };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 10_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, []);
-  const formatTime = (value: number) => Number.isFinite(value) && value > 0 ? new Date(value).toLocaleString() : "—";
-  return <section className="qoin-persistent-backtests" aria-label="Persistent backtests">
-    <header><strong>Backtests</strong><span>Saved runs · updates automatically</span></header>
-    {loadError ? <p role="status">{loadError}</p> : null}
-    {sessions.length ? <ul>{sessions.map(session => {
-      const latest = session.checkpoints?.[session.checkpoints.length - 1];
-      const active = ["queued", "running", "recovering"].includes(session.status);
-      const elapsedMs = Math.max(0, Math.min(session.duration_ms, clockNow - session.started_at_ms));
-      const remainingMs = active ? Math.max(0, session.duration_ms - elapsedMs) : 0;
-      const phase = Math.min(session.checkpoint_index + (active ? 1 : 0), session.checkpoint_count);
-      const formatDuration = (value: number) => {
-        const seconds = Math.floor(value / 1000);
-        return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
-      };
-      return <li key={session.session_id} data-status={session.status}>
-        <div><strong>{session.provider.replaceAll("_", " ").toUpperCase()}</strong><span>{session.status.toUpperCase()}</span></div>
-        <small>Phase {phase}/{session.checkpoint_count} · {latest?.simulated_fills ?? 0} simulated fills · started {formatTime(session.started_at_ms)}</small>
-        <small className="qoin-backtest-session-timing" aria-label="Backtest timing">Elapsed {formatDuration(elapsedMs)} · Remaining {formatDuration(remainingMs)}</small>
-        {session.error ? <small role="alert">{session.error}</small> : null}
-        {session.latest_result ? <small>Latest run {session.latest_result.run.run_id} · {session.latest_result.events_processed.toLocaleString()} events</small> : null}
-        {session.latest_result && session.latest_result.decisions.some(item => Boolean(item.adaptive_mechanics || item.vector_trace)) && onOpenMechanics
-          ? <button type="button" className="qoin-backtest-open-mechanics" onClick={() => onOpenMechanics(session.latest_result!)}>Open Mechanics</button>
-          : null}
-      </li>;
-    })}</ul> : !loadError ? <p>No backtests have been started yet.</p> : null}
-  </section>;
-}
-
-function MechanicsReportMock() {
-  const metrics = [
-    { label: "Net return", value: "+4.82%", tone: "positive" },
-    { label: "Win rate", value: "61.4%", tone: "neutral" },
-    { label: "Profit factor", value: "1.72", tone: "neutral" },
-    { label: "Max drawdown", value: "2.16%", tone: "negative" },
-    { label: "Simulated trades", value: "128", tone: "neutral" },
-  ];
-  return <section className="qoin-mechanics-report-preview" aria-label="Sample performance report">
-    <header className="qoin-mechanics-report-heading">
-      <div><strong>Performance report</strong><span>Preview layout · sample values only</span></div>
-      <span className="qoin-mechanics-report-sample">SAMPLE ONLY</span>
-    </header>
-    <div className="qoin-mechanics-report-metrics">
-      {metrics.map(metric => <div className="qoin-mechanics-report-metric" key={metric.label}>
-        <span>{metric.label}</span><strong className={metric.tone}>{metric.value}</strong>
-      </div>)}
-    </div>
-    <div className="qoin-mechanics-report-footnote">Illustrative figures — not live account results or a completed backtest.</div>
-  </section>;
-}
-
-function terminalOutcome(decision: QoinVectorDecision | null, marketProfile: string): "BUY" | "SELL" | null {
-  if (isAdaptiveReplayDecision(decision)) {
-    const action = String(decision.action ?? decision.decision ?? "").toUpperCase();
-    return action === "BUY" || action === "SELL" ? action : null;
-  }
-  const profileDecision = decision?.market_mechanics;
-  if (!profileDecision || profileDecision.profile !== marketProfile) return null;
-  const action = String(profileDecision.decision ?? "").toUpperCase();
-  return action === "BUY" || action === "SELL" ? action : null;
-}
-
-export default function MechanicsScreen({ decision, symbol, instrumentId, market, name, historicalReplay = false, backtesting = false, replayFrames = [], onBack, onSwitchMode, onOpenBacktestMechanics, showBacktestsPane = true }: Props) {
+export default function MechanicsScreen({ decision, symbol, instrumentId, market, name, historicalReplay = false, replayFrames = [], onBack }: Props) {
   const mechanicsMarket = resolveMechanicsMarket(market);
   const baseDomains = MARKET_DOMAINS[mechanicsMarket];
   const [selectedDomain, setSelectedDomain] = useState<number | null>(null);
@@ -751,9 +664,7 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
     <header className="qoin-vector-field-header">
       <button type="button" className="qoin-vector-back" onClick={onBack} aria-label="Back to instruments">←</button>
       <div className="qoin-vector-title"><strong>{name}</strong><span>{historicalReplay ? "BACKTEST MECHANICS" : "LIVE MECHANICS"} · {mechanicsMarket} · {visibleDomains.length} market variables</span></div>
-      {historicalReplay || backtesting ? <span className="qoin-vector-backtesting-badge" role="status" aria-label={historicalReplay ? "This screen shows a backtest replay" : "A backtest is running for this instrument"}>{historicalReplay ? "BACKTESTING" : "BACKTEST RUNNING"}</span> : null}
       {result ? <span className={"qoin-vector-header-outcome " + result.toLowerCase()}>{result.toLowerCase()}</span> : null}
-      {onSwitchMode ? <button type="button" className="qoin-vector-backtest-trigger" onClick={() => onSwitchMode("backtest")}>Backtest</button> : null}
       <button type="button" className="qoin-vector-chart-trigger" onClick={() => setChartOpen(true)} aria-label="Open market chart">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M5 16l4-4 3 2 7-7M15 7h4v4" /></svg>
       </button>
@@ -847,7 +758,6 @@ export default function MechanicsScreen({ decision, symbol, instrumentId, market
 
     <MechanicsReportMock />
 
-    {showBacktestsPane ? <PersistentBacktestsPane onOpenMechanics={onOpenBacktestMechanics} /> : null}
 
     {historicalReplay && visibleDecision?.feature_trace?.length ? <section className="qoin-replay-feature-trace" aria-label="Historical replay engine trace">
       <header><strong>Historical engine trace</strong><span>{visibleDecision.input_event?.event_type ?? "Replay decision"} · {visibleDecision.input_event?.event_id ?? "source event not returned"}</span></header>
