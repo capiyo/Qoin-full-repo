@@ -44,8 +44,6 @@ mod backtest_validation;
 mod backtest_diagnostics;
 mod backtest_replay_api;
 
-mod backtest_sessions;
-mod autonomous_backtest_supervisor;
 mod research_statistics;
 #[allow(dead_code)] // Legacy append-only relation-ledger writes remain opt-in; live adaptive state is checkpointed with the ingestion session.
 mod set_ledger;
