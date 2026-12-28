@@ -6701,9 +6701,22 @@ pub(crate) async fn ingest(
                                                                                             // other account costs are also evidenced.
                                                                                             let provider_commission_bps = cached_round_trip_commission_bps(
                                                                                                 &s, worker_key, event.ts_ms,
-                                                                                            ).await.unwrap_or(0.0);
+                                                                                            ).await;
+                                                                                            let direction_label = if direction > 0 { "BUY" } else { "SELL" };
+                                                                                            let historical_slippage = crate::routes::load_historical_slippage_evidence(
+                                                                                                &s.orders, &worker_key.owner, &worker_key.broker,
+                                                                                                &worker_key.account, &worker_key.instrument,
+                                                                                                direction_label, event.ts_ms,
+                                                                                            ).await.ok().flatten();
+                                                                                            let slippage_cost_bps = historical_slippage.as_ref()
+                                                                                                .map(|evidence| evidence.slippage_cost_bps).unwrap_or(0.0);
+                                                                                            let transaction_cost_verified =
+                                                                                                provider_commission_bps.is_some()
+                                                                                                    && historical_slippage.is_some();
                                                                                             let total_estimated_cost_bps =
-                                                                                                sample.round_trip_cost_bps + provider_commission_bps;
+                                                                                                sample.round_trip_cost_bps
+                                                                                                    + provider_commission_bps.unwrap_or(0.0)
+                                                                                                    + slippage_cost_bps;
                                                                                             if !total_estimated_cost_bps.is_finite()
                                                                                                 || total_estimated_cost_bps < 0.0 {
                                                                                                 continue;
@@ -6729,7 +6742,7 @@ pub(crate) async fn ingest(
                                                                                                 baseline_direction: 0,
                                                                                                 expected_move_bps: calibration.expected_move_bps,
                                                                                                 transaction_cost_bps: total_estimated_cost_bps,
-                                                                                                transaction_cost_verified: false,
+                                                                                                transaction_cost_verified,
                                                                                                 pass_id: calibration.validation_pass_id,
                                                                                                 independence_key: sample.decision_id.clone(),
                                                                                             };
