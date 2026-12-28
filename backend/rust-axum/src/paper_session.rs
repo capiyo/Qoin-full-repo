@@ -952,6 +952,80 @@ impl PaperSession {
         account.observe_adaptive_tick(event, schema, tick, config)
     }
 
+    /// Build a Poke-owned activity-bar timing prediction from this session's
+    /// own edge and matured directional calibration. The prediction is attached
+    /// directly to the virtual worker checkpoint; it never enters the funded
+    /// Mechanics outbox. Spread-only cost evidence remains explicitly unverified,
+    /// so this evidence can train timing but cannot authorize a Live entry.
+    pub fn poke_timing_prediction_draft(
+        &self,
+        event: &MarketEvent,
+        decision: &crate::adaptive_mechanics::AdaptiveMechanicsDecision,
+        decision_bar: u64,
+    ) -> Option<crate::adaptive_timing::TimingPredictionDraft> {
+        if event.ts_ms <= 0 || decision_bar == 0
+            || !decision.evidence_readiness.ready
+            || !decision.temporal.decision_eligible
+            || !decision.score.is_finite()
+        {
+            return None;
+        }
+        let direction = match decision.action.as_str() {
+            "buy" => 1_i8,
+            "sell" => -1_i8,
+            _ => return None,
+        };
+        let key = format!("{}::{}", event.venue, event.symbol);
+        let account = self.accounts.get(&key)?;
+        let edge = account.adaptive_edge.as_ref()?;
+        if edge.lifecycle_status != "VALIDATED"
+            || edge.edge_id.trim().is_empty()
+            || edge.model_version.trim().is_empty()
+            || edge.relationship_fingerprint.trim().is_empty()
+            || edge.instrument_id != decision.instrument_id
+            || edge.venue_id != decision.venue_id
+            || edge.schema_fingerprint != decision.schema_fingerprint
+            || edge.direction != decision.action
+            || edge.last_event_time_ms != event.ts_ms
+        {
+            return None;
+        }
+        let learner = account.adaptive_learner.as_ref()?;
+        let calibration = learner.timing_calibration_for_direction(direction)?;
+        let sample = learner.pending_directional_outcomes.iter().rev().find(|sample| {
+            sample.decision_ts_ms == event.ts_ms
+                && sample.edge_id.as_deref() == Some(edge.edge_id.as_str())
+                && sample.decision_action == decision.action
+                && sample.label_due_at_ms > event.ts_ms
+                && sample.reference_price.is_finite()
+                && sample.reference_price > 0.0
+                && sample.round_trip_cost_bps.is_finite()
+                && sample.round_trip_cost_bps >= 0.0
+        })?;
+        let cycle_id = self.cycle_id.as_deref()?;
+        let prediction_id = format!("poke:{cycle_id}:{}:{}", edge.edge_id, sample.decision_id);
+        Some(crate::adaptive_timing::TimingPredictionDraft {
+            schema_version: 4,
+            prediction_id,
+            edge_id: edge.edge_id.clone(),
+            pattern_key: edge.relationship_fingerprint.clone(),
+            relationship_fingerprint: edge.relationship_fingerprint.clone(),
+            model_version: edge.model_version.clone(),
+            mechanics_score: decision.score,
+            decision_bar,
+            decision_ts_ms: event.ts_ms,
+            label_due_at_ms: sample.label_due_at_ms,
+            reference_price: sample.reference_price,
+            pass_id: calibration.validation_pass_id,
+            independence_key: sample.decision_id.clone(),
+            direction,
+            baseline_direction: 0,
+            expected_move_bps: calibration.expected_move_bps,
+            transaction_cost_bps: sample.round_trip_cost_bps,
+            transaction_cost_verified: false,
+        })
+    }
+
     pub fn process_event(&mut self, event: &MarketEvent, decision: &Signal, strategy_version: &str) -> Option<(PaperMirrorRecord, Option<PaperTradeRecord>)> {
         self.process_event_internal(event, decision, strategy_version, None, false)
     }
