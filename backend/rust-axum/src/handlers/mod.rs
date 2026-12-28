@@ -2613,6 +2613,7 @@ fn fresh_position_matches_confirmed_opening_fill(
     account_id: &str,
     instrument_id: &str,
     side: broker_contract::OrderSide,
+    minimum_observed_at_ms: i64,
     now_ms: i64,
 ) -> bool {
     position.validate(broker_id, account_id).is_ok()
@@ -2620,6 +2621,7 @@ fn fresh_position_matches_confirmed_opening_fill(
         && position.side == side
         && position.quantity > Decimal::ZERO
         && position.stop_loss.is_some()
+        && position.observed_at_ms >= minimum_observed_at_ms
         && position.observed_at_ms <= now_ms
         && now_ms.saturating_sub(position.observed_at_ms) <= 5_000
 }
@@ -2684,7 +2686,8 @@ async fn register_confirmed_live_position_timing(
     let matching: Vec<_> = positions.into_iter().filter(|position|
         fresh_position_matches_confirmed_opening_fill(
             position, &receipt.broker_id, &receipt.account_id,
-            &submission.order.instrument_id, submission.order.side, now_ms,
+            &submission.order.instrument_id, submission.order.side,
+            reports.last().map(|report| report.event_time_ms).unwrap_or_default(), now_ms,
         )
     ).collect();
     if matching.len() != 1 {
@@ -12313,32 +12316,32 @@ mod confirmed_live_timing_association_tests {
     fn timing_association_requires_fresh_exact_provider_position_identity() {
         let value = position();
         assert!(fresh_position_matches_confirmed_opening_fill(
-            &value, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 11_000,
+            &value, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 9_500, 11_000,
         ));
         assert!(!fresh_position_matches_confirmed_opening_fill(
-            &value, "broker-b", "account-a", "EURUSD", OrderSide::Buy, 11_000,
+            &value, "broker-b", "account-a", "EURUSD", OrderSide::Buy, 9_500, 11_000,
         ));
         assert!(!fresh_position_matches_confirmed_opening_fill(
-            &value, "broker-a", "account-b", "EURUSD", OrderSide::Buy, 11_000,
+            &value, "broker-a", "account-b", "EURUSD", OrderSide::Buy, 9_500, 11_000,
         ));
         assert!(!fresh_position_matches_confirmed_opening_fill(
-            &value, "broker-a", "account-a", "GBPUSD", OrderSide::Buy, 11_000,
+            &value, "broker-a", "account-a", "GBPUSD", OrderSide::Buy, 9_500, 11_000,
         ));
         assert!(!fresh_position_matches_confirmed_opening_fill(
-            &value, "broker-a", "account-a", "EURUSD", OrderSide::Sell, 11_000,
+            &value, "broker-a", "account-a", "EURUSD", OrderSide::Sell, 9_500, 11_000,
         ));
         assert!(!fresh_position_matches_confirmed_opening_fill(
-            &value, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 20_001,
+            &value, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 9_500, 20_001,
         ));
         let mut no_stop = value.clone();
         no_stop.stop_loss = None;
         assert!(!fresh_position_matches_confirmed_opening_fill(
-            &no_stop, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 11_000,
+            &no_stop, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 9_500, 11_000,
         ));
         let mut no_quantity = value;
         no_quantity.quantity = Decimal::ZERO;
         assert!(!fresh_position_matches_confirmed_opening_fill(
-            &no_quantity, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 11_000,
+            &no_quantity, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 9_500, 11_000,
         ));
     }
 }
