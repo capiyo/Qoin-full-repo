@@ -2608,6 +2608,18 @@ fn broker_execution_fingerprint(
     )
 }
 
+fn exact_provider_position_id_for_reports<'a>(
+    reports: &'a [broker_contract::BrokerExecutionReport],
+) -> Option<&'a str> {
+    let position_id = reports.first()?.provider_position_id.as_deref()?;
+    if position_id.trim().is_empty()
+        || reports.iter().any(|report| report.provider_position_id.as_deref() != Some(position_id))
+    {
+        return None;
+    }
+    Some(position_id)
+}
+
 fn fresh_position_matches_confirmed_opening_fill(
     position: &broker_contract::BrokerPositionSnapshot,
     broker_id: &str,
@@ -2677,13 +2689,9 @@ async fn register_confirmed_live_position_timing(
     }
     // Every confirmed execution must name the same provider-native position.
     // An order/fill ID or instrument key is not a substitute for this evidence.
-    let correlated_position_id = reports.first().and_then(|report| report.provider_position_id.as_deref());
-    if correlated_position_id.is_none_or(str::is_empty)
-        || reports.iter().any(|report| report.provider_position_id.as_deref() != correlated_position_id)
-    {
+    let Some(correlated_position_id) = exact_provider_position_id_for_reports(reports) else {
         return Ok(None);
-    }
-    let correlated_position_id = correlated_position_id.expect("checked provider position identity");
+    };
     let now_ms = chrono::Utc::now().timestamp_millis();
     let positions = adapter.open_positions(owner_uid, &receipt.account_id).await
         .map_err(|error| format!("authoritative provider position inventory unavailable: {error}"))?;
@@ -12324,6 +12332,34 @@ mod confirmed_live_timing_association_tests {
             unrealized_pnl: Decimal::ZERO, stop_loss: Some("1.07".parse().unwrap()),
             take_profit: None, observed_at_ms: 10_000,
         }
+    }
+
+    fn report(position_id: Option<&str>, execution_id: &str) -> broker_contract::BrokerExecutionReport {
+        broker_contract::BrokerExecutionReport {
+            broker_id: "exness".into(), account_id: "account-a".into(),
+            broker_order_id: "order-a".into(), execution_id: execution_id.into(),
+            cumulative_quantity: "0.4".parse().unwrap(),
+            last_fill_quantity: "0.2".parse().unwrap(),
+            last_fill_price: "1.08".parse().unwrap(),
+            fee_amount: None, fee_currency: None, realized_pnl: None,
+            provider_position_id: position_id.map(str::to_owned),
+            event_time_ms: 10_000,
+        }
+    }
+
+    #[test]
+    fn every_fill_must_name_the_same_native_provider_position() {
+        assert_eq!(
+            exact_provider_position_id_for_reports(&[report(Some("p-1"), "f-1"), report(Some("p-1"), "f-2")]),
+            Some("p-1"),
+        );
+        assert_eq!(
+            exact_provider_position_id_for_reports(&[report(Some("p-1"), "f-1"), report(Some("p-2"), "f-2")]),
+            None,
+        );
+        assert_eq!(exact_provider_position_id_for_reports(&[report(None, "f-1")]), None);
+        assert_eq!(exact_provider_position_id_for_reports(&[]), None);
+        assert_eq!(exact_provider_position_id_for_reports(&[report(Some(" "), "f-1")]), None);
     }
 
     #[test]
