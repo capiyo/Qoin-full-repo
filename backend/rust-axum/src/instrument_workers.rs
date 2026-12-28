@@ -1213,6 +1213,7 @@ fn apply_provider_activity_event(
         // book quote advances the worker watermark and heartbeat, never a bar.
         ActivityUnit::Ticks if matches!(event.event_type.as_str(), "trade" | "tick") => 1.0,
         ActivityUnit::Ticks if matches!(event.event_type.as_str(), "book" | "quote" | "book_ticker") => 0.0,
+        ActivityUnit::Volume if matches!(event.event_type.as_str(), "book" | "quote" | "book_ticker") => 0.0,
         ActivityUnit::Volume if event.event_type == "trade" => {
             let Some(volume) = event.size.filter(|value| value.is_finite() && *value > 0.0) else {
                 return Ok(false);
@@ -2254,6 +2255,24 @@ mod poke_provider_event_tests {
 
         assert!(supervisor.stop_worker(&key).await.unwrap());
         assert!(!supervisor.owns_worker_lease(&key).await);
+    }
+
+    #[test]
+    fn volume_worker_accepts_book_quotes_for_poke_execution_without_volume_bars() {
+        let key = InstrumentWorkerKey {
+            owner: "owner-volume".into(), broker: "venue-a".into(),
+            account: "poke:cycle-volume".into(), instrument: "BTCUSDT".into(),
+        };
+        let scope = InstrumentEngineScope {
+            broker_id: key.broker.clone(), account_id: key.account.clone(),
+            instrument_id: key.instrument.clone(),
+        };
+        let mut state = InstrumentWorkerState::default();
+        state.provider_activity_threshold = Some(25.0);
+        state.adaptive_timing = Some(AdaptiveTimingState::new(scope, ActivityUnit::Volume).unwrap());
+        let quote = event("volume-quote", 1_000, "book");
+        assert!(apply_provider_activity_event(&key, &mut state, &quote).unwrap());
+        assert_eq!(state.adaptive_timing.as_ref().unwrap().last_bar_sequence, 0);
     }
 
     #[test]
