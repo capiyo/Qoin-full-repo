@@ -997,6 +997,13 @@ mod tests {
         let (continued, _) = restored.process_event(&next, &decision("wait"), "v1").unwrap();
         assert_eq!(continued.order.as_ref().unwrap().status, "partially_filled");
         assert!((restored.snapshot().accounts[0].open_position.as_ref().unwrap().quantity - 0.03).abs() < 1e-9);
+        let lifecycle = continued.order.as_ref().unwrap();
+        assert!((lifecycle.filled_quantity.unwrap() - 0.03).abs() < 1e-9);
+        assert!(lifecycle.requested_quantity.unwrap() > lifecycle.filled_quantity.unwrap());
+        assert!(lifecycle.remaining_quantity.unwrap() > 0.0);
+        assert_eq!(restored.accounts["venue-a::BTCUSDT"].order_history.len(), 1,
+            "partial fills must update one order record, not append duplicate orders");
+        assert_eq!(restored.accounts["venue-a::BTCUSDT"].latest_order.as_ref().unwrap().order_id, lifecycle.order_id);
     }
     #[test]
     fn pending_simulated_order_is_durable_and_opposite_signal_cancels_it() {
