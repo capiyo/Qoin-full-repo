@@ -704,6 +704,28 @@ mod tests {
     }
 
     #[test]
+    fn exness_execution_reports_copy_only_explicit_native_position_ids() {
+        let linked = ExnessBrokerAdapter::reports_from_deals(
+            "10001", "operation-1", vec![serde_json::json!({
+                "operation_id":"operation-1", "deal_id":"deal-1",
+                "position_id":"position-77", "volume":"0.2", "price":"1.08",
+                "event_time":1_700_000_000_000
+            })],
+        ).unwrap();
+        assert_eq!(linked.len(), 1);
+        assert_eq!(linked[0].provider_position_id.as_deref(), Some("position-77"));
+
+        let unlinked = ExnessBrokerAdapter::reports_from_deals(
+            "10001", "operation-1", vec![serde_json::json!({
+                "operation_id":"operation-1", "deal_id":"deal-2",
+                "volume":"0.2", "price":"1.08", "event_time":1_700_000_000_001
+            })],
+        ).unwrap();
+        assert_eq!(unlinked.len(), 1);
+        assert_eq!(unlinked[0].provider_position_id, None);
+    }
+
+    #[test]
     fn opening_exness_market_payload_requires_native_stop_and_idempotency_key() {
         let order=NormalizedOrder{
             client_order_id:"qoin-exness-1".into(),account_id:"10001".into(),instrument_id:"EURUSD".into(),

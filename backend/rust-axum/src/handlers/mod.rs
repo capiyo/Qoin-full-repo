@@ -12965,6 +12965,61 @@ mod confirmed_live_timing_association_tests {
             &no_quantity, "broker-a", "account-a", "EURUSD", OrderSide::Buy, 9_500, 11_000,
         ));
     }
+    #[tokio::test]
+    #[ignore = "requires disposable QOIN_TEST_MONGODB_URI; validates real MongoDB unique identity, fencing and restart reads"]
+    async fn live_timing_association_identity_and_fencing_survive_restart() {
+        let uri = std::env::var("QOIN_TEST_MONGODB_URI").expect("MongoDB integration URI");
+        let client = mongodb::Client::with_uri_str(&uri).await.unwrap();
+        let database_name = format!("qoin_live_timing_test_{}", mongodb::bson::oid::ObjectId::new().to_hex());
+        let database = client.database(&database_name);
+        let associations = database.collection::<Document>("live_position_timing_associations");
+        associations.create_index(
+            mongodb::IndexModel::builder()
+                .keys(doc! { "owner_uid":1, "broker_id":1, "account_id":1, "provider_position_id":1 })
+                .options(IndexOptions::builder().unique(true).name("uq_test_owner_broker_account_position".to_owned()).build())
+                .build(),
+            None,
+        ).await.unwrap();
+        let identity = doc! {
+            "owner_uid":"owner-a", "broker_id":"exness", "account_id":"account-a",
+            "provider_position_id":"provider-position-1"
+        };
+        associations.insert_one(doc! {
+            "owner_uid":"owner-a", "broker_id":"exness", "account_id":"account-a",
+            "provider_position_id":"provider-position-1", "opening_edge_id":"edge-a",
+            "association_fencing_generation":1_i64, "lifecycle_status":"active"
+        }, None).await.unwrap();
+        assert!(associations.insert_one(doc! {
+            "owner_uid":"owner-a", "broker_id":"exness", "account_id":"account-a",
+            "provider_position_id":"provider-position-1", "opening_edge_id":"edge-b",
+            "association_fencing_generation":1_i64, "lifecycle_status":"active"
+        }, None).await.is_err());
+        associations.insert_one(doc! {
+            "owner_uid":"owner-a", "broker_id":"exness", "account_id":"account-b",
+            "provider_position_id":"provider-position-1", "opening_edge_id":"edge-a",
+            "association_fencing_generation":1_i64, "lifecycle_status":"active"
+        }, None).await.unwrap();
+        let fenced = associations.update_one(
+            doc! { "$and":[identity.clone(), {"opening_edge_id":"edge-a"}, {"association_fencing_generation":1_i64}] },
+            doc! { "$inc":{"association_fencing_generation":1_i64}, "$set":{"provider_observed_at_ms":1_700_000_000_000_i64} },
+            None,
+        ).await.unwrap();
+        assert_eq!(fenced.matched_count, 1);
+        let stale_writer = associations.update_one(
+            doc! { "$and":[identity.clone(), {"opening_edge_id":"edge-a"}, {"association_fencing_generation":1_i64}] },
+            doc! { "$inc":{"association_fencing_generation":1_i64} },
+            None,
+        ).await.unwrap();
+        assert_eq!(stale_writer.matched_count, 0);
+        let restarted_client = mongodb::Client::with_uri_str(&uri).await.unwrap();
+        let restored = restarted_client.database(&database_name)
+            .collection::<Document>("live_position_timing_associations")
+            .find_one(identity, None).await.unwrap().unwrap();
+        assert_eq!(restored.get_i64("association_fencing_generation").unwrap(), 2);
+        assert_eq!(restored.get_str("opening_edge_id").unwrap(), "edge-a");
+        restarted_client.database(&database_name).drop(None).await.unwrap();
+    }
+
 }
 
 #[cfg(test)]
