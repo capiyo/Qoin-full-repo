@@ -975,8 +975,10 @@ mod tests {
         entry.ask_size = Some(0.025);
         let (opened, _) = session.process_event(&entry, &decision("buy"), "v1").unwrap();
         assert!(opened.order.as_ref().unwrap().filled_quantity.unwrap() > 0.0);
+        // Simulate a fractional residual recovered from an older checkpoint.
+        session.accounts.get_mut("venue-a::BTCUSDT").unwrap().position.as_mut().unwrap().quantity = 0.0250005;
         let mut exit = event(2_000, Some(101.0), Some(101.1));
-        exit.bid_size = Some(0.02);
+        exit.bid_size = Some(0.025);
         let (closed, _) = session.process_event(&exit, &decision("sell"), "v1").unwrap();
         assert_eq!(closed.order.as_ref().unwrap().status, "partially_filled");
         let remaining = session.snapshot().accounts[0].open_position.as_ref().unwrap().quantity;
