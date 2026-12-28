@@ -276,9 +276,10 @@ impl InstrumentWorkerSupervisor {
         let task_key = key.clone();
         let task_lease_owner = lease_owner.clone();
         let task_fencing_generation = fencing_generation;
+        let task_self_stop_tx = tx.clone();
         let join = tokio::spawn(async move {
             run_worker(task_key, state, rx, cpu, signals, database, runtime,
-                task_lease_owner, task_fencing_generation, 60_000).await;
+                task_self_stop_tx, task_lease_owner, task_fencing_generation, 60_000).await;
         });
         workers.insert(key, WorkerHandle { tx, join, lease_owner, fencing_generation });
         Ok(true)
@@ -1284,6 +1285,7 @@ async fn run_worker(
     signals: broadcast::Sender<WorkerSignal>,
     database: Option<Database>,
     runtime: Option<crate::AppState>,
+    self_stop_tx: mpsc::Sender<WorkerCommand>,
     lease_owner: String,
     fencing_generation: i64,
     lease_duration_ms: i64,
@@ -1291,6 +1293,7 @@ async fn run_worker(
     let lease_owner_for_checkpoint = lease_owner.clone();
     let heartbeat_key = key.clone();
     let heartbeat_owner = lease_owner.clone();
+    let heartbeat_stop_tx = self_stop_tx.clone();
     // Keep the renewal loop in the task wrapped by AbortOnDrop. A nested
     // detached spawn would outlive the worker and could renew a stale lease.
     let lease_heartbeat = database.clone().map(|database| AbortOnDrop(tokio::spawn(async move {
@@ -1312,6 +1315,10 @@ async fn run_worker(
                 tracing::warn!(owner=%heartbeat_key.owner, broker=%heartbeat_key.broker,
                     account=%heartbeat_key.account, instrument=%heartbeat_key.instrument,
                     fencing_generation, "instrument worker heartbeat lost its fencing lease");
+                let (reply, acknowledged) = oneshot::channel();
+                if heartbeat_stop_tx.send(WorkerCommand::Stop(reply)).await.is_ok() {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), acknowledged).await;
+                }
                 break;
             }
         }
