@@ -6828,6 +6828,9 @@ pub(crate) async fn ingest(
                                                                                                 || timing.last_bar_sequence != completed_bar.bar_sequence
                                                                                                 || timing.last_bar_closed_at_ms != completed_bar.closed_at_ms
                                                                                                 || completed_bar.closed_at_ms != event.ts_ms
+                                                                                                || !sample.round_trip_cost_bps.is_finite()
+                                                                                                || sample.round_trip_cost_bps < 0.0
+                                                                                                || (sample.round_trip_cost_bps - spread_bps).abs() > 0.1
                                                                                                 || reference_deviation_bps > spread_bps.max(0.1) + 0.1
                                                                                             {
                                                                                                 continue;
