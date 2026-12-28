@@ -5,7 +5,7 @@
 > **Core engine:** Qoin (the underlying vector, attention and decision technology)  
 > **Development branch policy:** `master` is the only authoritative branch. Do not create feature or integration branches. See [docs/BRANCH_POLICY.md](docs/BRANCH_POLICY.md).
 
-Qoin is a multi-client, domain-extensible intelligence and decision platform powered by the Qoin vector engine. Finance is its first application vertical. The platform's product requirement is full-money live automated trading across supported markets and providers; research, backtesting and paper trading are validation modes, not the product's permanent operating limit. A domain-neutral Rust crate defines entities, source-attributed observations, feature vectors and algorithm decisions.
+Qoin is a multi-client, domain-extensible intelligence and decision platform powered by the Qoin vector engine. Finance is its first application vertical. The user-facing simulated research product is Poke: a server-side, live-market-data simulation mode. Real-money Live remains a separate explicitly authorized workflow. Deterministic event replay is internal debugging, recovery and parity infrastructure, not a user-facing Backtest product. A domain-neutral Rust crate defines entities, source-attributed observations, feature vectors and algorithm decisions.
 
 ## Mandatory product rule: real-money live trading
 
@@ -21,7 +21,7 @@ This requirement does not mean bypassing readiness controls or submitting real o
 
 No catalogue entry, environment variable, mock adapter, generic bridge registration or scanner signal alone authorizes real-money dispatch. Never silently convert a paper session to live, route to a different broker, bypass account ownership or risk controls, or blindly retry an uncertain order. Tests and sandbox verification must never submit real-money orders. Do not require manual approval for every model decision/order after the user has explicitly authorized live automation under a configured policy.
 
-See [docs/RISK_POLICY.md](docs/RISK_POLICY.md) and [docs/BROKER_NEUTRAL_EXECUTION.md](docs/BROKER_NEUTRAL_EXECUTION.md). These controls govern how live trading is enabled; they do not repeal the requirement to implement it.
+See [docs/RISK_POLICY.md](docs/RISK_POLICY.md) and [docs/BROKER_NEUTRAL_EXECUTION.md](docs/BROKER_NEUTRAL_EXECUTION.md). Poke behavior and its current integration boundaries are documented in [docs/POKE.md](docs/POKE.md). These controls govern how live trading is enabled; they do not repeal the requirement to implement it.
 
 ## Financial-market scope: Qoin is not crypto-centered
 
@@ -81,10 +81,10 @@ Qoin-full-repo/
 
 1. Web, mobile and desktop use shared TypeScript contracts and never implement authoritative trading decisions.
 2. Rust/Axum owns the sole state-paced live-event pipeline, bounded rolling state, window decisions, risk gating and checkpoint recovery. The shared `POST /v1/signal` remains a research-only endpoint; the seven-force vector engine is the state-paced signal primitive.
-3. C++/Drogon is the public HTTP/WebSocket gateway. It forwards approved authenticated application and state-paced backtest operations; provider ingestion remains internal.
+3. C++/Drogon is the public HTTP/WebSocket gateway. It forwards approved authenticated application, Poke and internal deterministic replay operations; provider ingestion remains internal.
 4. The state-paced engine is the only active live-event decision pipeline. It maintains bounded in-memory rolling state, 5-minute summaries and a 12-window ring, then checkpoints compact resumable state. The seven-force vector engine is its signal primitive, not a parallel live ingestion path.
-5. MongoDB stores only durable application/financial records and compact engine state: authentication and users, wallet/payment ledgers, broker/execution records, active session checkpoints, state-paced decisions and positions, bounded backtest-run metadata, and compact user operating-cycle/paper-session state. Live market events are not appended to MongoDB; legacy market-state, market-vector, trade-decision, set-relation-ledger, and detailed paper/backtest archive writes are retired.
-6. Historical datasets and detailed research artifacts belong in bounded local research archives, not MongoDB. The state-paced Mongo historical replay adapter is read-only against already-preserved, explicitly historical records; it never ingests or duplicates raw history. Live and synthetic backtests use the shared window runner and persist compact run metadata only.
+5. MongoDB stores durable application/financial records and compact engine state, including owner-scoped Poke session checkpoints, simulated decisions/trades and final session snapshots. Live market events are not appended to MongoDB; legacy market-state, market-vector, trade-decision and set-relation-ledger writes remain retired.
+6. Historical datasets and detailed deterministic replay artifacts belong in bounded internal research archives, not the Poke session ledger. The state-paced historical replay adapter is read-only against already-preserved, explicitly historical records; it never ingests or duplicates raw history. Replay is for debugging, recovery and parity only; it cannot validate a Poke edge.
 7. Adaptive set-theoretic learning is an optional checkpointed shadow state. It does not write a separate relationship/evidence ledger or override the state-paced decision and risk boundary.
 
 The Qoin vector engine is the reusable algorithmic core beneath the Qoin trading product. The separate `backend/rust-axum-api` remains a compatibility/research reference; the deployed Compose stack uses the primary Axum service for both event-flow APIs and the shared vector-engine signal endpoint.
