@@ -109,7 +109,7 @@ const QOIN_FEATURE_SHORT_NAMES: Record<string, string> = {
   derivative_order_flow: "DERIV",
 };
 function shortFeatureName(name: string): string {
-  return QOIN_FEATURE_SHORT_NAMES[name] || name.replaceAll("_", " ").slice(0, 8).toUpperCase();
+  return QOIN_FEATURE_SHORT_NAMES[name] || name.replace(/_/g, " ").slice(0, 8).toUpperCase();
 }
 function featureNamesForDecision(decision: QoinVectorDecision | null): string[] {
   const declared = decision?.feature_names?.filter(name => typeof name === "string" && name.trim().length > 0) || [];
@@ -127,7 +127,7 @@ const QOIN_FEATURE_EXPLANATIONS: Record<string, string> = {
   basis: "The price difference between related spot and derivatives markets.",
 };
 function explainQoinFeature(name: string): string {
-  return QOIN_FEATURE_EXPLANATIONS[name] || name.replaceAll("_", " ");
+  return QOIN_FEATURE_EXPLANATIONS[name] || name.replace(/_/g, " ");
 }
 
 type NativeMotionPoint = { id: number; x: number; y: number; vx: number; vy: number };
@@ -267,7 +267,7 @@ function DecisionTracePanel({ decision }: { decision: QoinVectorDecision }) {
     <div className="trace-table-wrap"><table className="trace-table">
       <thead><tr><th>Feature</th><th>Raw</th><th>Transform</th><th>Scale</th><th>Normalized</th><th>Clamped</th><th>Bull term</th><th>Bear term</th><th>OI interaction</th></tr></thead>
       <tbody>{(decision.feature_trace || []).map((item) => <tr key={item.name}>
-        <td>{item.name.replaceAll("_", " ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.transform}</td><td>{item.scale}</td>
+        <td>{item.name.replace(/_/g, " ")}</td><td>{item.raw_value.toPrecision(5)}</td><td>{item.transform}</td><td>{item.scale}</td>
         <td>{item.normalized_value.toFixed(5)}</td><td>{item.clamped_value.toFixed(5)}</td>
         <td>{item.bullish_weighted_term.toFixed(5)}</td><td>{item.bearish_weighted_term.toFixed(5)}</td><td>{item.interaction_contribution?.toFixed(5) ?? "—"}</td>
       </tr>)}</tbody>
@@ -292,7 +292,7 @@ function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | nul
   const trace = (decision?.feature_trace || []).slice().filter((item) => item.directional_contribution != null).sort((a, b) => Math.abs(b.directional_contribution ?? 0) - Math.abs(a.directional_contribution ?? 0));
   const supporting = trace.filter((item) => (item.directional_contribution ?? 0) > 0).slice(0, 3);
   const conflicting = trace.filter((item) => (item.directional_contribution ?? 0) < 0).slice(0, 3);
-  const missing = Object.entries(decision?.data_coverage || {}).filter(([, available]) => available === false).map(([name]) => name.replaceAll("_", " "));
+  const missing = Object.entries(decision?.data_coverage || {}).filter(([, available]) => available === false).map(([name]) => name.replace(/_/g, " "));
   const hasCoverage = Boolean(decision?.data_coverage && Object.keys(decision.data_coverage).length);
   const gates = decision?.diagnostics;
   const gateRows: Array<[string, boolean | undefined]> = [
@@ -303,7 +303,7 @@ function DecisionInsightPanel({ decision }: { decision: QoinVectorDecision | nul
     ["Angle threshold", gates?.angle_passed],
   ];
   const failedGates = gateRows.filter(([, passed]) => passed === false).map(([label]) => label.toLowerCase());
-  const renderFeature = (item: NonNullable<QoinVectorDecision["feature_trace"]>[number]) => <div className="decision-insight-feature" key={item.name}><span>{explainQoinFeature(item.name)}</span><strong>{item.directional_contribution?.toFixed(4) ?? "Not reported"}</strong><small>{item.name.replaceAll("_", " ")} · observed {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>;
+  const renderFeature = (item: NonNullable<QoinVectorDecision["feature_trace"]>[number]) => <div className="decision-insight-feature" key={item.name}><span>{explainQoinFeature(item.name)}</span><strong>{item.directional_contribution?.toFixed(4) ?? "Not reported"}</strong><small>{item.name.replace(/_/g, " ")} · observed {item.raw_value.toFixed(4)} · normalized {item.normalized_value.toFixed(4)}</small></div>;
   return <section className="decision-insight-panel" aria-label="Decision insight">
     <div className="attention-heading"><strong>Decision insight · plain-language reading</strong><span>{decision?.input_event?.event_ts_ms || decision?.window_end_ms ? new Date(decision.input_event?.event_ts_ms ?? decision.window_end_ms!).toLocaleString() : "No source timestamp"}</span></div>
     {decision ? <>
@@ -329,7 +329,7 @@ function ResearchLedger({ decision, history, events }: { decision: QoinVectorDec
       id: "event:" + event.event_id,
       timestamp: event.ts_ms,
       kind: "observation" as const,
-      title: event.event_type.replaceAll("_", " "),
+      title: event.event_type.replace(/_/g, " "),
       summary: [event.price != null ? "Price " + event.price : null, event.size != null ? "Size " + event.size : null, event.side ? "Side " + event.side : null, event.funding_rate != null ? "Funding " + event.funding_rate : null].filter(Boolean).join(" · ") || "Provider observation recorded",
       reference: event.event_id,
     })),
@@ -748,7 +748,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
         <div><span>BUY / SELL / WAIT</span><strong>{cycle.buy_signals} / {cycle.sell_signals} / {cycle.wait_signals}</strong></div>
         <div><span>Mean alignment</span><strong>{cycle.mean_alignment?.toFixed(4) ?? "—"}</strong></div>
       </div> : null}
-      {paper?.accounts?.length ? <><h4>Poke simulated account ledger</h4><div className="instrument-grid">{paper.accounts.map((a)=><article className="instrument-card" key={a.venue+":"+a.symbol}><div className="card-topline"><span>{a.symbol}</span><span>{a.venue}</span></div><h3>{money(a.equity,a.quote_currency)}</h3><p>Net P/L {money(a.net_pnl,a.quote_currency)} · realized {money(a.realized_pnl,a.quote_currency)} · unrealized {money(a.unrealized_pnl,a.quote_currency)}</p><div className="live-state-grid"><div><span>Cash</span><strong>{money(a.cash,a.quote_currency)}</strong></div><div><span>Fees</span><strong>{money(a.fees_paid,a.quote_currency)}</strong></div><div><span>Drawdown</span><strong>{a.max_drawdown_pct.toFixed(2)}%</strong></div><div><span>Win rate</span><strong>{a.win_rate_pct.toFixed(1)}%</strong></div><div><span>Entries / exits</span><strong>{a.entries} / {a.exits}</strong></div><div><span>Open position</span><strong>{a.has_open_position ? "Yes" : "No"}</strong></div><div><span>Adaptive edge</span><strong>{a.adaptive_edge_status ?? "warming up"}</strong></div><div><span>Poke action</span><strong>{String(a.latest_adaptive_decision?.action ?? "neutral").toUpperCase()}</strong></div><div><span>Matured outcomes</span><strong>{Number(a.latest_adaptive_decision?.directional_outcomes_matured ?? 0)}</strong></div><div><span>Last simulated order</span><strong>{a.latest_order ? `${a.latest_order.side.toUpperCase()} · ${a.latest_order.status.replaceAll("_", " ")}` : "—"}</strong></div><div><span>Fill / remaining</span><strong>{a.latest_order ? `${a.latest_order.filled_quantity ?? 0} / ${a.latest_order.remaining_quantity ?? 0}` : "—"}</strong></div></div>{a.open_position ? <div className="live-state-grid"><div><span>Stop loss</span><strong>{typeof a.open_position.stop_loss_price === "number" ? Number(a.open_position.stop_loss_price).toFixed(6) : "Off"}</strong></div><div><span>Take profit</span><strong>{typeof a.open_position.take_profit_price === "number" ? Number(a.open_position.take_profit_price).toFixed(6) : "Off"}</strong></div><div><span>Trailing stop</span><strong>{typeof a.open_position.trailing_stop_price === "number" ? Number(a.open_position.trailing_stop_price).toFixed(6) : "Off"}</strong></div></div> : null}</article>)}</div></> : <p className="disclaimer">No Poke simulated account snapshot is available yet.</p>}
+      {paper?.accounts?.length ? <><h4>Poke simulated account ledger</h4><div className="instrument-grid">{paper.accounts.map((a)=><article className="instrument-card" key={a.venue+":"+a.symbol}><div className="card-topline"><span>{a.symbol}</span><span>{a.venue}</span></div><h3>{money(a.equity,a.quote_currency)}</h3><p>Net P/L {money(a.net_pnl,a.quote_currency)} · realized {money(a.realized_pnl,a.quote_currency)} · unrealized {money(a.unrealized_pnl,a.quote_currency)}</p><div className="live-state-grid"><div><span>Cash</span><strong>{money(a.cash,a.quote_currency)}</strong></div><div><span>Fees</span><strong>{money(a.fees_paid,a.quote_currency)}</strong></div><div><span>Drawdown</span><strong>{a.max_drawdown_pct.toFixed(2)}%</strong></div><div><span>Win rate</span><strong>{a.win_rate_pct.toFixed(1)}%</strong></div><div><span>Entries / exits</span><strong>{a.entries} / {a.exits}</strong></div><div><span>Open position</span><strong>{a.has_open_position ? "Yes" : "No"}</strong></div><div><span>Adaptive edge</span><strong>{a.adaptive_edge_status ?? "warming up"}</strong></div><div><span>Poke action</span><strong>{String(a.latest_adaptive_decision?.action ?? "neutral").toUpperCase()}</strong></div><div><span>Matured outcomes</span><strong>{Number(a.latest_adaptive_decision?.directional_outcomes_matured ?? 0)}</strong></div><div><span>Last simulated order</span><strong>{a.latest_order ? `${a.latest_order.side.toUpperCase()} · ${a.latest_order.status.replace(/_/g, " ")}` : "—"}</strong></div><div><span>Fill / remaining</span><strong>{a.latest_order ? `${a.latest_order.filled_quantity ?? 0} / ${a.latest_order.remaining_quantity ?? 0}` : "—"}</strong></div></div>{a.open_position ? <div className="live-state-grid"><div><span>Stop loss</span><strong>{typeof a.open_position.stop_loss_price === "number" ? Number(a.open_position.stop_loss_price).toFixed(6) : "Off"}</strong></div><div><span>Take profit</span><strong>{typeof a.open_position.take_profit_price === "number" ? Number(a.open_position.take_profit_price).toFixed(6) : "Off"}</strong></div><div><span>Trailing stop</span><strong>{typeof a.open_position.trailing_stop_price === "number" ? Number(a.open_position.trailing_stop_price).toFixed(6) : "Off"}</strong></div></div> : null}</article>)}</div></> : <p className="disclaimer">No Poke simulated account snapshot is available yet.</p>}
       <div className="poke-history">
          <h4>Recent simulated decisions</h4>
          {pokeHistory?.decisions?.length ? pokeHistory.decisions.slice(0,5).map((item,index)=><div className="card-topline" key={String(item.event_id ?? index)}><span>{String(item.symbol ?? "Instrument")} · {String(item.action ?? "decision").toUpperCase()}</span><span>{Number(item.ts_ms ?? 0) > 0 ? new Date(Number(item.ts_ms)).toLocaleString() : "—"}</span></div>) : <p className="disclaimer">No persisted Poke decisions yet.</p>}
@@ -1280,7 +1280,7 @@ export default function App() {
         const mapped: Instrument[] = [];
         const seen = new Set<string>();
         for (const inventory of inventories) {
-          const providerLabel = inventory.account.broker_id.replaceAll("_", " ").toUpperCase();
+          const providerLabel = inventory.account.broker_id.replace(/_/g, " ").toUpperCase();
           for (const rawInstrument of [...new Set(inventory.instruments)].slice(0, 120)) {
             const normalized = rawInstrument.trim().toUpperCase();
             const market = classifyInstrument(normalized);
