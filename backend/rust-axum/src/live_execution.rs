@@ -667,10 +667,14 @@ fn broker_snapshot_confirms_protection(
         && checked_at_ms.saturating_sub(after.observed_at_ms) <= 5_000
         && requested_stop.map_or(true, |requested| after.stop_loss == Some(requested))
         && requested_take_profit.map_or(true, |requested| after.take_profit == Some(requested))
-        && after.stop_loss.map_or(true, |observed| match before.side {
-            crate::broker_contract::OrderSide::Buy => before.stop_loss.map_or(true, |old| observed >= old),
-            crate::broker_contract::OrderSide::Sell => before.stop_loss.map_or(true, |old| observed <= old),
-        })
+        && match (before.stop_loss, after.stop_loss) {
+            (Some(_), None) => false,
+            (Some(old), Some(observed)) => match before.side {
+                crate::broker_contract::OrderSide::Buy => observed >= old,
+                crate::broker_contract::OrderSide::Sell => observed <= old,
+            },
+            (None, _) => true,
+        }
 }
 
 #[derive(serde::Deserialize)]
