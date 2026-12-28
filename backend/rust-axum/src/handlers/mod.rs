@@ -588,7 +588,6 @@ pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: H
     let mut sessions = s.active_paper_sessions.lock().await;
     let paper = sessions.entry(owner_uid.clone()).or_default();
     paper.resume();
-    let resumed_cycle_id = paper.cycle_id_owned();
     if let Err(error) = persist_paper_session(&s, &owner_uid, paper).await {
         tracing::error!(error=%error, "Poke simulated ledger resume persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke ledger resume persistence failed"})));
