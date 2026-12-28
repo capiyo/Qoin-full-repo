@@ -1908,6 +1908,7 @@ export default function App() {
           {!qoinUser && <DemoProfileSummary />}
         </aside>
         <aside className="desktop-archive-column" aria-label="Archive">
+          <OperatingCyclePanel authenticated={Boolean(qoinUser)} accountKey={qoinUser?.uid || "anonymous"} onRequireAuth={() => requireAuthentication("Sign in to configure and start Poke.")} />
           <div className="desktop-archive-list">
              {filteredArchived.length ? filteredArchived.map((item) => { const id = "archive:" + item.engineVenue + ":" + item.symbol.toUpperCase(); return <InstrumentCard key={item.engineVenue + ":" + item.symbol} item={item} onOpen={() => openInstrument(item)} live={{ ...liveBySymbol[item.engineSymbol.toUpperCase()], decision: algorithmDecisions[item.engineSymbol.toUpperCase()] || liveBySymbol[item.engineSymbol.toUpperCase()]?.decision }} social={exploreSocial[id]} onLike={() => toggleExploreLike(id)} onDiscuss={() => openExploreComments(id,item.symbol,item.name)} archiveFeatures showValidatedOpportunity />; }) : <p className="qoin-list-empty">{instrumentSearch.trim() ? "No instruments match your search." : "Your Archive is empty."}</p>}
           </div>
