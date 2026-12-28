@@ -1742,7 +1742,7 @@ async fn run_worker(
 
 #[cfg(test)]
 mod poke_worker_lease_tests {
-    use super::{InstrumentWorkerKey, InstrumentWorkerSupervisor};
+    use super::{ActivityUnit, InstrumentWorkerKey, InstrumentWorkerSupervisor};
 
     #[tokio::test]
     async fn poke_worker_start_is_idempotent_and_stop_releases_the_actor() {
