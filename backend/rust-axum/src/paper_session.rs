@@ -31,12 +31,17 @@ pub struct PaperAccountConfig {
     pub take_profit_bps: Option<f64>,
     #[serde(default)]
     pub trailing_stop_bps: Option<f64>,
+    #[serde(default)]
+    pub execution_latency_ms: i64,
+    #[serde(default = "default_order_ttl_ms")]
+    pub max_order_age_ms: i64,
 }
 fn default_multiplier() -> f64 { 1.0 }
 fn default_quantity_step() -> f64 { 0.000001 }
 fn default_true() -> bool { true }
 fn default_fee() -> f64 { 10.0 }
 fn default_slippage() -> f64 { 5.0 }
+fn default_order_ttl_ms() -> i64 { 60_000 }
 
 fn floor_to_quantity_step(value: f64, step: f64) -> f64 {
     if !value.is_finite() || !step.is_finite() || value <= 0.0 || step <= 0.0 { return 0.0; }
@@ -62,6 +67,10 @@ impl PaperAccountConfig {
         if !self.contract_multiplier.is_finite() || self.contract_multiplier <= 0.0
             || !self.quantity_step.is_finite() || self.quantity_step <= 0.0 {
             return Err(format!("{} contract_multiplier and quantity_step must be finite and positive", self.symbol));
+        }
+        if self.execution_latency_ms < 0 || self.max_order_age_ms <= 0
+            || self.execution_latency_ms > self.max_order_age_ms {
+            return Err(format!("{} execution latency must be nonnegative and no greater than a positive order age limit", self.symbol));
         }
         if !self.fee_bps.is_finite() || !(0.0..=100.0).contains(&self.fee_bps)
             || !self.slippage_bps.is_finite() || !(0.0..=100.0).contains(&self.slippage_bps) {
@@ -102,6 +111,7 @@ struct PendingAction {
     signal_ts_ms: i64,
     #[serde(default)] remaining_quantity: Option<f64>,
     #[serde(default)] order_id: String,
+    #[serde(default)] eligible_after_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -396,7 +406,7 @@ impl PaperAccount {
                         .unwrap_or_else(|| format!("poke:{}:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, event.ts_ms, event.event_id));
                     self.pending = None;
                     order_context = Some(("sell".to_owned(), order_signal_ts_ms, "filled".to_owned(), order_id.clone()));
-                    action_to_execute = Some(PendingAction { action: "sell".into(), signal_ts_ms: order_signal_ts_ms, remaining_quantity: remaining, order_id });
+                    action_to_execute = Some(PendingAction { action: "sell".into(), signal_ts_ms: order_signal_ts_ms, remaining_quantity: remaining, order_id, eligible_after_ms: event.ts_ms });
                     execution = reason.to_owned();
                 }
             }
@@ -425,7 +435,21 @@ impl PaperAccount {
             if let Some(pending) = self.pending.take() {
             let opposite = (pending.action == "buy" && decision.action == "sell")
                 || (pending.action == "sell" && decision.action == "buy");
-            if opposite {
+            let expired = event.ts_ms.saturating_sub(pending.signal_ts_ms) > self.config.max_order_age_ms;
+            if expired {
+                execution = format!("expired_pending_{}", pending.action);
+                let expired_order = PaperOrderLifecycle {
+                    order_id: if pending.order_id.is_empty() {
+                        format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending.signal_ts_ms)
+                    } else { pending.order_id.clone() },
+                    side: pending.action.clone(), status: "expired".into(),
+                    created_at_ms: pending.signal_ts_ms, updated_at_ms: event.ts_ms,
+                    requested_quantity: pending.remaining_quantity, filled_quantity: None,
+                    remaining_quantity: pending.remaining_quantity, average_fill_price: None,
+                    fees_paid: 0.0, reject_reason: Some("maximum_order_age_exceeded".into()),
+                };
+                self.record_order(expired_order);
+            } else if opposite {
                 execution = format!("cancelled_pending_{}", pending.action);
                 let cancelled = PaperOrderLifecycle {
                     order_id: if pending.order_id.is_empty() {
@@ -436,7 +460,7 @@ impl PaperAccount {
                     remaining_quantity: pending.remaining_quantity, average_fill_price: None, fees_paid: 0.0, reject_reason: None,
                 };
                 self.record_order(cancelled);
-            } else if quote.is_some() {
+            } else if quote.is_some() && event.ts_ms >= pending.eligible_after_ms {
                 order_context = Some((pending.action.clone(), pending.signal_ts_ms, "filled".into(),
                     if pending.order_id.is_empty() { format!("poke:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, pending.signal_ts_ms) } else { pending.order_id.clone() }));
                 action_to_execute = Some(pending);
@@ -451,8 +475,16 @@ impl PaperAccount {
             if eligible {
                 if quote.is_some() {
                     let order_id = format!("poke:{}:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, event.ts_ms, event.event_id);
-                    order_context = Some((decision.action.to_owned(), event.ts_ms, "filled".into(), order_id.clone()));
-                    action_to_execute = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms, remaining_quantity: None, order_id });
+                    let eligible_after_ms = event.ts_ms.saturating_add(self.config.execution_latency_ms);
+                    if eligible_after_ms > event.ts_ms {
+                        self.pending = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms,
+                            remaining_quantity: None, order_id: order_id.clone(), eligible_after_ms });
+                        order_context = Some((decision.action.to_owned(), event.ts_ms, "pending_latency".into(), order_id));
+                    } else {
+                        order_context = Some((decision.action.to_owned(), event.ts_ms, "filled".into(), order_id.clone()));
+                        action_to_execute = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms,
+                            remaining_quantity: None, order_id, eligible_after_ms });
+                    }
                 } else {
                     let order_id = format!("poke:{}:{}:{}:{}:{}", cycle_id, self.config.venue, self.config.symbol, event.ts_ms, event.event_id);
                     self.pending = Some(PendingAction { action: decision.action.to_owned(), signal_ts_ms: event.ts_ms, remaining_quantity: None, order_id: order_id.clone() });
@@ -498,7 +530,7 @@ impl PaperAccount {
                     }
                     order_fill_quantity = Some(quantity); order_fill_price = Some(entry_price); order_fees = fee;
                     if remaining >= self.config.quantity_step {
-                        self.pending = Some(PendingAction { action: "buy".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(remaining), order_id: action.order_id.clone() });
+                        self.pending = Some(PendingAction { action: "buy".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(remaining), order_id: action.order_id.clone(), eligible_after_ms: action.eligible_after_ms });
                         if let Some(ctx) = order_context.as_mut() { ctx.2 = "partially_filled".into(); }
                         execution = "partially_filled_buy".into();
                     } else {
@@ -506,7 +538,7 @@ impl PaperAccount {
                         execution = if action.signal_ts_ms == event.ts_ms { "entered_long" } else { "filled_pending_buy" }.into();
                     }
                 } else if quantity <= 0.0 && available >= 0.0 && notional.is_finite() && notional > 0.0 {
-                    self.pending = Some(PendingAction { action: "buy".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(desired_quantity), order_id: action.order_id.clone() });
+                    self.pending = Some(PendingAction { action: "buy".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(desired_quantity), order_id: action.order_id.clone(), eligible_after_ms: action.eligible_after_ms });
                     if let Some(ctx) = order_context.as_mut() { ctx.2 = "partially_filled".into(); }
                     execution = "pending_buy_insufficient_depth".into();
                 } else {
@@ -551,7 +583,7 @@ impl PaperAccount {
                             open.entry_fee = (open.entry_fee - entry_fee).max(0.0);
                             self.position = Some(open);
                             if remaining_order_quantity >= self.config.quantity_step {
-                                self.pending = Some(PendingAction { action: "sell".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(remaining_order_quantity), order_id: action.order_id.clone() });
+                                self.pending = Some(PendingAction { action: "sell".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(remaining_order_quantity), order_id: action.order_id.clone(), eligible_after_ms: action.eligible_after_ms });
                                 if let Some(ctx) = order_context.as_mut() { ctx.2 = "partially_filled".into(); }
                                 execution = "partially_filled_sell".into();
                             } else {
@@ -565,7 +597,7 @@ impl PaperAccount {
                         }
                     } else {
                         self.position = Some(open);
-                        self.pending = Some(PendingAction { action: "sell".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(desired_quantity), order_id: action.order_id.clone() });
+                        self.pending = Some(PendingAction { action: "sell".into(), signal_ts_ms: action.signal_ts_ms, remaining_quantity: Some(desired_quantity), order_id: action.order_id.clone(), eligible_after_ms: action.eligible_after_ms });
                         if let Some(ctx) = order_context.as_mut() { ctx.2 = "partially_filled".into(); }
                         execution = "pending_sell_insufficient_depth".into();
                     }
@@ -881,7 +913,8 @@ mod tests {
     fn config() -> PaperAccountConfig {
         PaperAccountConfig { symbol: "BTCUSDT".into(), venue: "venue-a".into(), quote_currency: "USDT".into(),
             initial_cash: 20_000.0, notional_per_trade: 2_000.0, contract_multiplier: 1.0, quantity_step: 0.000001, reinvest_profits: true, fee_bps: 10.0, slippage_bps: 5.0,
-            stop_loss_bps: None, take_profit_bps: None, trailing_stop_bps: None }
+            stop_loss_bps: None, take_profit_bps: None, trailing_stop_bps: None,
+            execution_latency_ms: 0, max_order_age_ms: 60_000 }
     }
     fn event(ts_ms: i64, bid: Option<f64>, ask: Option<f64>) -> MarketEvent {
         MarketEvent { event_id: format!("e{ts_ms}"), venue: "venue-a".into(), symbol: "BTCUSDT".into(),
@@ -986,6 +1019,30 @@ mod tests {
         assert_eq!(record.order.as_ref().unwrap().reject_reason.as_deref(), Some("SpreadStale"));
         assert!(trade.is_none());
         assert!(!session.snapshot().accounts[0].has_open_position);
+    }
+
+    #[test]
+    fn simulated_order_respects_configured_latency_and_expires() {
+        let mut cfg = config();
+        cfg.execution_latency_ms = 1_000;
+        cfg.max_order_age_ms = 2_000;
+        let mut session = PaperSession::start("cycle-order-latency".into(), &[cfg]).unwrap();
+        let (submitted, _) = session.process_event(&event(1_000, Some(99.9), Some(100.1)), &decision("buy"), "v1").unwrap();
+        assert_eq!(submitted.order.as_ref().unwrap().status, "pending_latency");
+        assert!(!session.snapshot().accounts[0].has_open_position);
+        let (filled, _) = session.process_event(&event(2_000, Some(99.9), Some(100.1)), &decision("wait"), "v1").unwrap();
+        assert_eq!(filled.order.as_ref().unwrap().status, "filled");
+        assert!(session.snapshot().accounts[0].has_open_position);
+
+        let mut expiry_cfg = config();
+        expiry_cfg.execution_latency_ms = 0;
+        expiry_cfg.max_order_age_ms = 500;
+        let mut expiring = PaperSession::start("cycle-order-expiry".into(), &[expiry_cfg]).unwrap();
+        let (pending, _) = expiring.process_event(&event(10, None, None), &decision("buy"), "v1").unwrap();
+        assert_eq!(pending.order.as_ref().unwrap().status, "pending_market_data");
+        let (expired, _) = expiring.process_event(&event(511, None, None), &decision("wait"), "v1").unwrap();
+        assert_eq!(expired.order.as_ref().unwrap().status, "expired");
+        assert!(!expiring.snapshot().accounts[0].has_open_position);
     }
 
     #[test]
