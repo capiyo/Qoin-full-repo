@@ -312,6 +312,53 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     }
     (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
 }
+pub(crate) async fn pause_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let mut cycles = s.active_cycles.lock().await;
+    let cycle = cycles.entry(owner_uid.clone()).or_default();
+    let current = cycle.snapshot();
+    if !current.active && !current.paused {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke is not active"})));
+    }
+    let snapshot = cycle.pause();
+    if let Err(error) = persist_operating_cycle(&s, &owner_uid, cycle).await {
+        tracing::error!(error=%error, "Poke pause persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke pause persistence failed"})));
+    }
+    drop(cycles);
+    let mut sessions = s.active_paper_sessions.lock().await;
+    let paper = sessions.entry(owner_uid.clone()).or_default();
+    paper.pause();
+    if let Err(error) = persist_paper_session(&s, &owner_uid, paper).await {
+        tracing::error!(error=%error, "Poke simulated ledger pause persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke ledger pause persistence failed"})));
+    }
+    (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
+}
+
+pub(crate) async fn resume_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let mut cycles = s.active_cycles.lock().await;
+    let cycle = cycles.entry(owner_uid.clone()).or_default();
+    if !cycle.snapshot().paused {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke is not paused"})));
+    }
+    let snapshot = cycle.resume();
+    if let Err(error) = persist_operating_cycle(&s, &owner_uid, cycle).await {
+        tracing::error!(error=%error, "Poke resume persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke resume persistence failed"})));
+    }
+    drop(cycles);
+    let mut sessions = s.active_paper_sessions.lock().await;
+    let paper = sessions.entry(owner_uid.clone()).or_default();
+    paper.resume();
+    if let Err(error) = persist_paper_session(&s, &owner_uid, paper).await {
+        tracing::error!(error=%error, "Poke simulated ledger resume persistence failed");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke ledger resume persistence failed"})));
+    }
+    (StatusCode::OK, Json(serde_json::to_value(snapshot).unwrap_or_default()))
+}
+
 pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
     let mut cycles = s.active_cycles.lock().await;
