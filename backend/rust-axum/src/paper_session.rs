@@ -459,6 +459,8 @@ pub struct PaperAccountSnapshot {
     pub wait_signals: u64, pub entries: u64, pub exits: u64, pub wins: u64, pub losses: u64,
     pub win_rate_pct: f64, pub net_winning_pnl: f64, pub net_losing_pnl: f64, pub profit_factor: Option<f64>, pub skipped_entries: u64,
     pub has_open_position: bool, pub open_position: Option<PaperOpenPositionSnapshot>, pub pending_action: Option<String>,
+    pub adaptive_edge_status: Option<String>,
+    pub latest_adaptive_decision: Option<crate::adaptive_mechanics::AdaptiveMechanicsDecision>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -591,6 +593,8 @@ impl PaperSession {
                     trailing_stop_price: position.trailing_stop_price, unrealized_pnl: account.unrealized_pnl(),
                 }),
                 pending_action: account.pending.as_ref().map(|pending| pending.action.clone()),
+                adaptive_edge_status: account.adaptive_edge.as_ref().map(|edge| edge.lifecycle_status.clone()),
+                latest_adaptive_decision: account.latest_adaptive_decision.clone(),
             }
         }).collect();
         PaperSessionSnapshot {
