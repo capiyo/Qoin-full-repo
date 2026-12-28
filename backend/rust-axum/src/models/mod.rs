@@ -94,6 +94,7 @@ pub(crate) struct AdaptiveTickCacheEntry {
     pub(crate) schema: crate::adaptive_mechanics::AdaptiveVariableSchema,
     pub(crate) learner: crate::adaptive_mechanics::AdaptiveRelationshipState,
     pub(crate) updated_at_ms: i64,
+    pub(crate) last_tick_event_time_ms: i64,
 }
 
 #[derive(Clone)]

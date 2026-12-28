@@ -4450,6 +4450,7 @@ pub(crate) async fn ingest(
         let entry = if let Some(entry) = cached {
             Some(entry)
         } else {
+            'bootstrap: {
             match s.market_instrument_definitions.find_one(
                 doc! { "venue_id": &event.venue, "native_symbol": &event.symbol }, None,
             ).await {
@@ -4459,20 +4460,14 @@ pub(crate) async fn ingest(
                             && value.venue_id == event.venue && value.native_symbol == event.symbol => value,
                         _ => {
                             tracing::debug!(symbol=%event.symbol, "adaptive tick cache cold miss had invalid instrument metadata");
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                "error":"canonical instrument metadata is invalid",
-                                "decision_generated":false
-                            })));
+                            break 'bootstrap None;
                         }
                     };
                     let profile = match crate::state_paced_backtest::market_profile_for_definition(&definition) {
                         Ok(value) => value,
                         Err(_) => {
                             tracing::debug!(symbol=%event.symbol, "adaptive tick cache cold miss has no registered profile");
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                "error":"canonical instrument has no adaptive profile",
-                                "decision_generated":false
-                            })));
+                            break 'bootstrap None;
                         }
                     };
                     let market_snapshot = match crate::state_paced_backtest::build_market_profile_snapshot(
@@ -4481,10 +4476,7 @@ pub(crate) async fn ingest(
                         Ok(value) => value,
                         Err(error) => {
                             tracing::debug!(%error, symbol=%event.symbol, "adaptive tick cache schema bootstrap skipped");
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                "error":"adaptive feature extraction unavailable",
-                                "decision_generated":false
-                            })));
+                            break 'bootstrap None;
                         }
                     };
                     let (schema, _) = match crate::state_paced_backtest::adaptive_profile_window(
@@ -4493,10 +4485,7 @@ pub(crate) async fn ingest(
                         Ok(value) => value,
                         Err(error) => {
                             tracing::debug!(%error, symbol=%event.symbol, "adaptive tick cache schema bootstrap skipped");
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                "error":"adaptive schema construction unavailable",
-                                "decision_generated":false
-                            })));
+                            break 'bootstrap None;
                         }
                     };
                     let adaptive_states: Collection<Document> =
@@ -4510,10 +4499,7 @@ pub(crate) async fn ingest(
                         Err(error) => {
                             tracing::error!(error=%error, instrument_id=%definition.instrument_id,
                                 "adaptive learner cache bootstrap failed; no cold reset permitted");
-                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                                "error":"adaptive learner recovery unavailable",
-                                "decision_generated":false
-                            })));
+                            break 'bootstrap None;
                         }
                     };
                     let learner = match stored {
@@ -4525,10 +4511,7 @@ pub(crate) async fn ingest(
                     let Some(learner) = learner else {
                         tracing::error!(instrument_id=%definition.instrument_id,
                             "adaptive learner cache bootstrap rejected invalid persisted state");
-                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                            "error":"adaptive learner checkpoint is invalid",
-                            "decision_generated":false
-                        })));
+                        break 'bootstrap None;
                     };
                     let entry = crate::models::AdaptiveTickCacheEntry {
                         instrument_id: definition.instrument_id,
@@ -4537,6 +4520,7 @@ pub(crate) async fn ingest(
                         schema,
                         learner,
                         updated_at_ms: event.ts_ms,
+                        last_tick_event_time_ms: 0,
                     };
                     if let Ok(mut cache) = s.adaptive_tick_cache.write() {
                         if cache.len() >= 512 && !cache.contains_key(&cache_key) {
@@ -4557,8 +4541,14 @@ pub(crate) async fn ingest(
                     None
                 }
             }
+            }
         };
         if let Some(entry) = entry {
+            if event.ts_ms <= entry.last_tick_event_time_ms {
+                tracing::debug!(instrument_id=%entry.instrument_id, event_time_ms=event.ts_ms,
+                    last_tick_event_time_ms=entry.last_tick_event_time_ms,
+                    "duplicate or out-of-order adaptive tick preview skipped");
+            } else {
             let market_snapshot = crate::state_paced_backtest::build_market_profile_snapshot(
                 &event, &snapshot, entry.profile.clone(), &entry.instrument_id, &entry.venue_id,
             );
@@ -4590,10 +4580,12 @@ pub(crate) async fn ingest(
                         if let Ok(mut cache) = s.adaptive_tick_cache.write() {
                             if let Some(current) = cache.get_mut(&cache_key) {
                                 current.updated_at_ms = event.ts_ms;
+                                current.last_tick_event_time_ms = event.ts_ms;
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -5596,6 +5588,7 @@ pub(crate) async fn ingest(
                                                                                     schema: schema.clone(),
                                                                                     learner: learner.clone(),
                                                                                     updated_at_ms: event.ts_ms,
+                                                                                    last_tick_event_time_ms: 0,
                                                                                 });
                                                                             }
                                                                         }
