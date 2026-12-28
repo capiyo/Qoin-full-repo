@@ -351,9 +351,23 @@ pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle
     let paused = document.get_bool("paused").unwrap_or(false);
     let existing = s.operating_cycles.find_one(
         doc! {"owner_uid": owner_uid, "cycle_id": "active"},
-        Some(FindOneOptions::builder().projection(doc! {"started_at_ms": 1}).build()),
+        Some(FindOneOptions::builder().projection(doc! {"started_at_ms": 1, "active": 1}).build()),
     ).await.map_err(|error| format!("Poke cycle generation lookup failed: {error}"))?;
-    if existing.as_ref().is_none_or(|stored| stored.get("started_at_ms") != Some(&started_at_ms)) {
+    if existing.is_none() {
+        if active {
+            return Err("active Poke cycle has no persisted lifecycle generation".to_owned());
+        }
+        let mut initial = document.clone();
+        initial.insert("owner_uid", owner_uid);
+        initial.insert("cycle_id", "active");
+        let options = UpdateOptions::builder().upsert(true).build();
+        s.operating_cycles.update_one(
+            doc! {"owner_uid": owner_uid, "cycle_id": "active"},
+            doc! {"$set": initial}, Some(options),
+        ).await.map_err(|error| format!("Poke cycle configuration persistence failed: {error}"))?;
+        return Ok(());
+    }
+    if existing.as_ref().is_some_and(|stored| stored.get("started_at_ms") != Some(&started_at_ms)) {
         return Err("Poke cycle lifecycle update was fenced by a different generation".to_owned());
     }
     let mut filter = doc! {
