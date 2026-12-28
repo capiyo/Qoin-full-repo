@@ -1290,7 +1290,7 @@ async fn worker_lease_is_current(
             "account_id": &key.account, "instrument_id": &key.instrument,
             "lease_owner": lease_owner, "fencing_generation": fencing_generation,
             "lease_expires_at_ms": {"$gt": now_ms},
-            "session_active": {"$ne": false}},
+            "session_active": {"$ne": false}, "session_paused": {"$ne": true}},
         None,
     ).await.ok().flatten().is_some()
 }
@@ -1324,7 +1324,7 @@ async fn run_worker(
                     "account_id": &heartbeat_key.account, "instrument_id": &heartbeat_key.instrument,
                     "lease_owner": &heartbeat_owner, "fencing_generation": fencing_generation,
                     "lease_expires_at_ms": { "$gt": now_ms },
-                    "session_active": { "$ne": false } },
+                    "session_active": { "$ne": false }, "session_paused": { "$ne": true } },
                 doc! { "$set": { "heartbeat_at_ms": now_ms,
                     "lease_expires_at_ms": now_ms.saturating_add(lease_duration_ms) } },
                 None,
