@@ -161,7 +161,6 @@ enum WorkerCommand {
         model_version: String,
         edge_id: String,
         direction: i8,
-        now_ms: i64,
         max_age_ms: i64,
         broker_price_stop_confirmed: bool,
         reply: oneshot::Sender<bool>,
@@ -638,14 +637,14 @@ impl InstrumentWorkerSupervisor {
 
     pub async fn timing_entry_eligible(
         &self, key: &InstrumentWorkerKey, pattern_key: String, model_version: String,
-        edge_id: String, direction: i8, now_ms: i64, max_age_ms: i64,
+        edge_id: String, direction: i8, max_age_ms: i64,
         broker_price_stop_confirmed: bool,
     ) -> Result<bool, String> {
         let workers = self.workers.lock().await;
         let worker = workers.get(key).ok_or("instrument worker is not running")?;
         let (tx, rx) = oneshot::channel();
         worker.tx.send(WorkerCommand::TimingEntryEligibility {
-            pattern_key, model_version, edge_id, direction, now_ms, max_age_ms,
+            pattern_key, model_version, edge_id, direction, max_age_ms,
             broker_price_stop_confirmed, reply: tx,
         }).await.map_err(|_| "instrument worker channel is closed")?;
         rx.await.map_err(|_| "instrument worker eligibility reply was lost".to_owned())
@@ -715,7 +714,6 @@ impl InstrumentWorkerSupervisor {
         model_version: &str,
         edge_id: &str,
         direction: i8,
-        now_ms: i64,
         max_age_ms: i64,
         broker_price_stop_confirmed: bool,
     ) -> Result<bool, String> {
@@ -1664,7 +1662,7 @@ async fn run_worker(
                 let _ = reply.send(result);
             }
             WorkerCommand::TimingEntryEligibility {
-                pattern_key, model_version, edge_id, direction, now_ms, max_age_ms,
+                pattern_key, model_version, edge_id, direction, max_age_ms,
                 broker_price_stop_confirmed, reply,
             } => {
                 // Eligibility is derived from this exact worker's matured,
@@ -1675,6 +1673,7 @@ async fn run_worker(
                 } else {
                     database.is_none()
                 };
+                let now_ms = chrono::Utc::now().timestamp_millis();
                 let heartbeat_ok = if state.open_trade.is_some() {
                     state.open_trade_timing.as_ref().zip(state.trade_heartbeat.as_ref()).is_some_and(|(trade, heartbeat)|
                         trade.trade_id == heartbeat.trade_id
