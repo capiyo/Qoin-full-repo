@@ -2197,6 +2197,28 @@ mod poke_provider_event_tests {
         }
     }
 
+    #[tokio::test]
+    async fn poke_worker_accepts_events_only_for_its_leased_instrument() {
+        let supervisor = InstrumentWorkerSupervisor::new(Some(4), Some(1));
+        let key = InstrumentWorkerKey {
+            owner: "owner-a".into(), broker: "venue-a".into(),
+            account: "poke:cycle-a".into(), instrument: "BTCUSDT".into(),
+        };
+        assert!(supervisor.ensure_poke_worker(key.clone()).await.unwrap());
+        assert!(supervisor.owns_worker_lease(&key).await);
+
+        let accepted = supervisor.feed_poke_provider_event(&key, event("quote-1", 1_000, "book")).await.unwrap();
+        assert!(accepted.accepted);
+
+        let mut foreign = event("foreign-quote", 2_000, "book");
+        foreign.symbol = "ETHUSDT".into();
+        let rejected = supervisor.feed_poke_provider_event(&key, foreign).await.unwrap();
+        assert!(!rejected.accepted);
+
+        assert!(supervisor.stop_worker(&key).await.unwrap());
+        assert!(!supervisor.owns_worker_lease(&key).await);
+    }
+
     #[test]
     fn book_quote_refreshes_poke_worker_heartbeat_without_creating_a_trade_bar() {
         let key = InstrumentWorkerKey {
