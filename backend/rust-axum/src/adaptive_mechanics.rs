@@ -1806,6 +1806,28 @@ pub fn evaluate_adaptive_snapshot(
     })
 }
 
+/// Read-only evaluation of a live tick against an instrument's learned relationships.
+/// This does not mutate relationship statistics or count ticks as independent samples.
+pub fn evaluate_adaptive_tick(
+    schema: &AdaptiveVariableSchema,
+    relationships: &AdaptiveRelationshipState,
+    tick: &AdaptiveWindowSnapshot,
+    config: &AdaptiveMechanicsConfig,
+) -> Result<AdaptiveMechanicsDecision, AdaptiveMechanicsError> {
+    if tick.event_time_cutoff_ms <= ADAPTIVE_WINDOW_DURATION_MS
+        || tick.window_start_ms <= 0
+        || tick.event_time_cutoff_ms < tick.window_start_ms
+    {
+        return Err(AdaptiveMechanicsError::InvalidSnapshot);
+    }
+    // Reuse the causal decision kernel with a decision-only five-minute view.
+    // This view must never be passed to observe_window().
+    let mut decision_view = tick.clone();
+    decision_view.window_start_ms =
+        decision_view.event_time_cutoff_ms - ADAPTIVE_WINDOW_DURATION_MS;
+    evaluate_adaptive_snapshot(schema, relationships, &decision_view, config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1878,6 +1900,31 @@ mod tests {
             learner.observe_window(schema, &readiness_window(schema, index)).unwrap();
         }
         learner
+    }
+
+    #[test]
+    fn tick_evaluation_is_read_only_and_does_not_count_ticks_as_learning_windows() {
+        let (schema, mut tick) = fixture();
+        let learner = readiness_learner(&schema, 12);
+        let before = learner.clone();
+        tick.window_start_ms = tick.event_time_cutoff_ms - 250;
+        let decision = evaluate_adaptive_tick(&schema, &learner, &tick,
+            &AdaptiveMechanicsConfig::default()).unwrap();
+        assert_eq!(decision.instrument_id, schema.instrument_id);
+        assert_eq!(learner, before);
+        let repeated = evaluate_adaptive_tick(&schema, &learner, &tick,
+            &AdaptiveMechanicsConfig::default()).unwrap();
+        assert_eq!(decision, repeated);
+        assert_eq!(learner.observations, before.observations);
+    }
+
+    #[test]
+    fn tick_evaluation_rejects_invalid_tick_evidence() {
+        let (schema, mut tick) = fixture();
+        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        tick.event_time_cutoff_ms = 1;
+        assert!(evaluate_adaptive_tick(&schema, &learner, &tick,
+            &AdaptiveMechanicsConfig::default()).is_err());
     }
 
     #[test]
