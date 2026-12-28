@@ -1017,6 +1017,15 @@ mod tests {
         assert_eq!(restored.instrument_worker_keys("owner-a"), vec![first_key]);
     }
     #[test]
+    fn poke_worker_uses_the_configured_activity_unit_per_instrument() {
+        let mut cfg = config();
+        cfg.activity_unit = crate::adaptive_timing::ActivityUnit::Volume;
+        let session = PaperSession::start("cycle-volume-unit".into(), &[cfg]).unwrap();
+        let key = session.instrument_worker_keys("owner").pop().unwrap();
+        assert_eq!(session.instrument_activity_unit(&key), Some(crate::adaptive_timing::ActivityUnit::Volume));
+    }
+
+    #[test]
     fn paused_poke_session_does_not_expose_runnable_worker_keys() {
         let mut session = PaperSession::start("cycle-pause-workers".into(), &[config()]).unwrap();
         assert_eq!(session.instrument_worker_keys("owner").len(), 1);
