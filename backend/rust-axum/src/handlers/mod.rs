@@ -630,6 +630,16 @@ pub(crate) async fn get_operating_cycle(State(s): State<AppState>, headers: Head
 }
 pub(crate) async fn configure_operating_cycle(State(s): State<AppState>, headers: HeaderMap, Json(config): Json<CycleConfig>) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
+    let _lifecycle_guard = match acquire_poke_lifecycle_lock(&s, &owner_uid).await {
+        Ok(guard) => guard,
+        Err(error) => {
+            tracing::warn!(error=%error, owner_uid=%owner_uid, "Poke configuration was fenced");
+            return (StatusCode::CONFLICT, Json(serde_json::json!({"error":"Poke lifecycle is being changed on another replica"})));
+        }
+    };
+    if let Err(status) = ensure_paper_state_loaded(&s, &owner_uid).await {
+        return (status, Json(serde_json::json!({"error":"Poke lifecycle state could not be refreshed from MongoDB"})));
+    }
     let mut cycles = s.active_cycles.lock().await;
     let cycle = cycles.entry(owner_uid.clone()).or_default();
     let snapshot = match cycle.configure(config) {
