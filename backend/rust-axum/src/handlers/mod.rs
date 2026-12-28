@@ -36,7 +36,8 @@ fn ensure_evidence_readiness_payload(payload: &mut serde_json::Value) {
 
 /// Read the account/instrument commission component from a bounded Mongo cache,
 /// refreshing through the exact owner-scoped provider adapter when stale.
-/// Only the provider's explicit two-leg taker-bps contract is accepted here.
+/// Accept only an explicit two-leg taker-bps contract or an exact account-currency
+/// per-lot-per-side schedule that can be normalized using a fresh instrument spec.
 async fn cached_round_trip_commission_bps(
     state: &AppState,
     key: &crate::instrument_workers::InstrumentWorkerKey,
