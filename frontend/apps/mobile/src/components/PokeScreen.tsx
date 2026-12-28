@@ -197,24 +197,26 @@ export default function PokeScreen({ onAuthRequested }: Props) {
 
   const act = async (action: "configure" | "start" | "pause" | "resume" | "stop") => {
     if (busy) return;
-    if (action === "configure" && !valid) {
+    if ((action === "configure" || action === "start") && !valid) {
       setStatus("Check the symbol, venue, currency, capital, notional, quantity and cost assumptions.");
       return;
     }
     setBusy(true);
     setStatus("");
     try {
+      const config: QoinOperatingCycleConfig = {
+        observation_minutes: Number(observation),
+        weight_evaluation_minutes: Number(evaluation),
+        session_minutes: Number(sessionMinutes),
+        mode: "paper",
+        paper_accounts: [account],
+      };
       if (action === "configure") {
-        const config: QoinOperatingCycleConfig = {
-          observation_minutes: Number(observation),
-          weight_evaluation_minutes: Number(evaluation),
-          session_minutes: Number(sessionMinutes),
-          mode: "paper",
-          paper_accounts: [account],
-        };
         await saveQoinPokeConfig(config);
-      } else if (action === "start") await startQoinPoke();
-      else if (action === "pause") await pauseQoinPoke();
+      } else if (action === "start") {
+        await saveQoinPokeConfig(config);
+        await startQoinPoke();
+      } else if (action === "pause") await pauseQoinPoke();
       else if (action === "resume") await resumeQoinPoke();
       else await stopQoinPoke();
       await refresh(true);
