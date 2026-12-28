@@ -858,3 +858,10 @@ Implementation commits on `master` include:
 - `9309290aacbca78fbabf1237dce85a98ff9b40bf` — Exness native-ID extraction tests and an ignored disposable-MongoDB test for unique identity, owner/account separation, fencing conflicts and restart reads.
 
 The unit tests assert that all fills must carry the same explicit native position ID and that missing/mismatched IDs do not authorize association. The MongoDB integration test is ignored unless `QOIN_TEST_MONGODB_URI` points to a disposable MongoDB instance. These tests have not yet been demonstrated passing in CI. Provider-backed live integration, end-to-end partial-close settlement, replica takeover under actual concurrent workers, and provider stop-modification confirmation still require CI/provider integration evidence. Do not claim the complete Live lifecycle is verified until those tests pass. No provider evidence is fabricated.
+
+
+### Follow-up: partial-position observation and retry fencing
+
+The exit supervisor now records provider-observed quantity changes on the durable association without assigning an unverified cause. For an accepted close whose position remains open, it stores the fresh remaining provider quantity and marks whether a decrease was observed. It does not treat a quantity decrease alone as a settled fill or financial settlement. A new close attempt is created only after the prior close order reports a definitive rejection and the existing close-operation ledger reports `provider_rejected`; cancelled, expired, filled, partial or unresolved outcomes are not overlapped with another close. Retry idempotency keys are deterministic SHA-256 identities scoped by owner, broker, account, provider position, opening edge and retry ordinal. This deliberately favors reconciliation over duplicate or overlapping close requests.
+
+Evidence commit: `43fd207b90c75abd0ae35f1866d236b6ba2f9d92`. The provider quantity-change metadata and retry gating have not yet passed the exact-commit CI run or a live provider partial-fill integration test.
