@@ -198,6 +198,46 @@ jobs:
           autonomous_owner_isolation_status=$(curl -sS -o /tmp/autonomous-owner-isolation.json -w '%{http_code}' "http://127.0.0.1:8080/api/v1/backtest/autonomous/$AUTONOMOUS_JOB_ID" -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN")
           test "$autonomous_owner_isolation_status" = "404"
           echo "Autonomous backtest gateway, parent persistence, no-account failure and owner isolation passed."
+
+          # Poke is a server-owned live-data paper session. Verify two owners
+          # acquire distinct Mongo worker leases, survive client disconnects,
+          # pause/resume with fencing, and stop without broker execution.
+          BACKTEST_OWNER_UID="qoin_$(printf '%s' 'qoin-ci-backtest@example.invalid' | sha256sum | cut -d' ' -f1)"
+          OTHER_OWNER_UID="qoin_$(printf '%s' 'qoin-ci-other-owner@example.invalid' | sha256sum | cut -d' ' -f1)"
+          POKE_CONFIG='{"minimum_observations":1,"minimum_signal_evaluations":1,"session_minutes":0,"mode":"paper","paper_accounts":[{"symbol":"BTCUSDT","venue":"ci-poke","quote_currency":"USDT","initial_cash":20000,"notional_per_trade":2000,"contract_multiplier":1,"quantity_step":0.000001,"reinvest_profits":true,"fee_bps":10,"slippage_bps":5,"execution_latency_ms":0,"max_order_age_ms":60000}]}'
+          curl -fsS -X PUT http://127.0.0.1:8081/internal/poke/config -H 'content-type: application/json' -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-owner-a.json
+          curl -fsS -X PUT http://127.0.0.1:8081/internal/poke/config -H 'content-type: application/json' -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" --data "$POKE_CONFIG" >/tmp/poke-config-owner-b.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/start -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-start-owner-a.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/start -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" >/tmp/poke-start-owner-b.json
+          curl -fsS http://127.0.0.1:8081/internal/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-owner-a.json
+          curl -fsS http://127.0.0.1:8081/internal/poke -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" >/tmp/poke-owner-b.json
+          POKE_CYCLE_A=$(jq -er '.cycle_id' /tmp/poke-owner-a.json)
+          POKE_CYCLE_B=$(jq -er '.cycle_id' /tmp/poke-owner-b.json)
+          test "$POKE_CYCLE_A" != "$POKE_CYCLE_B"
+          jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-owner-a.json
+          jq -e '.active == true and .paused == false and .live_execution_enabled == false and (.accounts | length) == 1' /tmp/poke-owner-b.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); const b=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a:!!a && a.session_active===true && a.fencing_generation>0,b:!!b && b.session_active===true && b.fencing_generation>0,distinct:!!a && !!b && a.lease_owner!==b.lease_owner}));" >/tmp/poke-worker-owners.json
+          jq -e '.a == true and .b == true and .distinct == true' /tmp/poke-worker-owners.json
+          POKE_EVENT_TS=$(date +%s%3N)
+          curl -fsS -X POST http://127.0.0.1:8081/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-ci-$POKE_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-provider-event.json
+          jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-provider-event.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); const b=db.paper_sessions.findOne({owner_uid:'$OTHER_OWNER_UID',session_key:'active'}); print(EJSON.stringify({a:a?.accounts?.['ci-poke::BTCUSDT']?.events??0,b:b?.accounts?.['ci-poke::BTCUSDT']?.events??0}));" >/tmp/poke-event-isolation.json
+          jq -e '.a == 1 and .b == 1' /tmp/poke-event-isolation.json
+          # Pausing fences the owner A workers, but owner B remains active.
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/pause -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-pause-owner-a.json
+          curl -fsS http://127.0.0.1:8081/internal/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-paused-owner-a.json
+          jq -e '.active == false and .paused == true and .live_execution_enabled == false' /tmp/poke-paused-owner-a.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); const b=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a_paused:!!a && a.session_active===false,b_running:!!b && b.session_active===true}));" >/tmp/poke-pause-fencing.json
+          jq -e '.a_paused == true and .b_running == true' /tmp/poke-pause-fencing.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/resume -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-resume-owner-a.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({active:!!a && a.session_active===true,generation:a?.fencing_generation??0}));" >/tmp/poke-resume-fencing.json
+          jq -e '.active == true and .generation >= 2' /tmp/poke-resume-fencing.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/stop -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-stop-owner-a.json
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/stop -H "authorization: Bearer $OTHER_BACKTEST_AUTH_TOKEN" >/tmp/poke-stop-owner-b.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const a=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); const b=db.paper_sessions.findOne({owner_uid:'$OTHER_OWNER_UID',session_key:'active'}); const la=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_CYCLE_A',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); const lb=db.instrument_worker_leases.findOne({owner_uid:'$OTHER_OWNER_UID',account_id:'poke:$POKE_CYCLE_B',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({a_stopped:a?.active===false,b_stopped:b?.active===false,a_lease_stopped:la?.session_active===false,b_lease_stopped:lb?.session_active===false}));" >/tmp/poke-stop-isolation.json
+          jq -e '.a_stopped == true and .b_stopped == true and .a_lease_stopped == true and .b_lease_stopped == true' /tmp/poke-stop-isolation.json
+          echo "Poke Mongo worker lease, owner isolation, provider event, pause/resume fencing and stop lifecycle passed."
+
           curl -fsS -X POST http://127.0.0.1:8080/v1/signal -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data '{"observation":{"ofi":2.0,"liquidity":1.0,"volatility":0.2,"funding":-0.5,"open_interest_change":1.0,"liquidation_pressure":0.5,"basis":0.0,"spread_bps":2.0,"spread_age_ms":100},"has_open_position":false}' >/tmp/signal.json
           jq -e '.decision == "BUY" and .strategy_version == "baseline-v2" and .score > 0 and .diagnostics.spread_present == true and .diagnostics.spread_within_limit == true and .diagnostics.spread_fresh == true and .mode == "research_only" and .research_only == true and .live_decision_authority == false and .execution_authorized == false and .orders_authorized == false' /tmp/signal.json
           curl -fsS http://127.0.0.1:8080/api/v1/strategy >/tmp/strategy.json
