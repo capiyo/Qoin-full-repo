@@ -1147,7 +1147,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     [account.initial_cash,account.notional_per_trade,account.fee_bps,account.slippage_bps].every(Number.isFinite) &&
     account.initial_cash > 0 && account.notional_per_trade > 0 && account.notional_per_trade <= account.initial_cash &&
     account.fee_bps >= 0 && account.fee_bps <= 100 && account.slippage_bps >= 0 && account.slippage_bps <= 100;
-  const act = async (action: "configure" | "start" | "stop") => {
+  const act = async (action: "configure" | "start" | "pause" | "resume" | "stop") => {
     if (!authenticated) { onRequireAuth(); return; }
     if (action === "configure" && !valid) { setStatus("Check the instrument, venue, currency, capital, notional and cost assumptions."); return; }
     setBusy(true); setStatus("");
@@ -1157,8 +1157,10 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
         session_minutes: Number(session), mode: "paper", paper_accounts: [account],
       });
       else if (action === "start") await startQoinPoke();
+      else if (action === "pause") await pauseQoinPoke();
+      else if (action === "resume") await resumeQoinPoke();
       else await stopQoinPoke();
-      await refresh(); setStatus(action === "stop" ? "Poke stopped." : action === "start" ? "Poke started." : "Configuration saved.");
+      await refresh(); setStatus(action === "stop" ? "Poke stopped." : action === "start" ? "Poke started." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed." : "Configuration saved.");
     } catch (error) { setStatus(error instanceof Error ? error.message : "Poke action failed."); }
     finally { setBusy(false); }
   };
@@ -1167,7 +1169,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     <div className="coverage-heading"><div><p className="eyebrow">RESEARCH OPERATIONS</p><h3>Poke</h3><p>Live market observations and simulated execution using Qoin's existing engine.</p></div><span className="coverage-status">{cycle?.phase?.replaceAll("_"," ").toUpperCase() || "NOT LOADED"}</span></div>
     {!authenticated ? <div className="empty-state"><p>Sign in to configure and monitor your private Poke session.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div> : <>
       <div className="backtest-controls">
-        <label>Observation (minutes)<input type="number" min="1" max="120" value={observation} onChange={e=>setObservation(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
+        <label>Observation (minutes)<input type="number" min="1" max="120" value={observation} onChange={e=>setObservation(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
         <label>Weight evaluation (minutes)<input type="number" min="1" max="720" value={evaluation} onChange={e=>setEvaluation(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
         <label>Session cap (minutes; 0 = continuous)<input type="number" min="0" max="1440" value={session} onChange={e=>setSession(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
         <label>Engine symbol<input value={symbol} onChange={e=>setSymbol(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
@@ -1179,20 +1181,21 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
         <label>Slippage (bps)<input type="number" min="0" max="100" value={slippage} onChange={e=>setSlippage(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
       </div>
       <div className="coverage-actions">
-        <button className="secondary-button" disabled={busy || cycle?.active} onClick={()=>void act("configure")}>Save configuration</button>
-        <button className="primary-button" disabled={busy || Boolean(cycle?.active)} onClick={()=>void act("start")}>Start Poke</button>
-        <button className="secondary-button" disabled={busy || !cycle?.active} onClick={()=>void act("stop")}>Stop Poke</button>
+        <button className="secondary-button" disabled={busy || cycle?.active || cycle?.paused} onClick={()=>void act("configure")}>Save configuration</button>
+        <button className="primary-button" disabled={busy || Boolean(cycle?.active || cycle?.paused)} onClick={()=>void act("start")}>Start Poke</button>
+        <button className="secondary-button" {cycle?.active ? <button className="secondary-button" disabled={busy} onClick={()=>void act("pause")}>Pause Poke</button> : cycle?.paused ? <button className="secondary-button" disabled={busy} onClick={()=>void act("resume")}>Resume Poke</button> : null}
+        <button className="secondary-button" disabled={busy || (!cycle?.active && !cycle?.paused)} onClick={()=>void act("stop")}>Stop Poke</button>
       </div>
       <p className="disclaimer">Research and paper only. Live execution is disabled by the server contract. No broker orders are sent. Venue, contract multiplier and quantity step must match the provider instrument.</p>
       {cycle ? <div className="live-state-grid">
-        <div><span>Phase remaining</span><strong>{Math.max(0,Math.ceil(cycle.phase_seconds_remaining/60))} min</strong></div>
+        <div><span>Session cap</span><strong>{cycle.config.session_minutes === 0 ? "Until stopped" : Math.max(0,Math.ceil(cycle.phase_seconds_remaining/60)) + " min"}</strong></div>
         <div><span>Elapsed</span><strong>{Math.floor(cycle.elapsed_seconds/60)} min</strong></div>
         <div><span>Observations</span><strong>{cycle.observations}</strong></div>
         <div><span>Evaluations</span><strong>{cycle.signal_evaluations}</strong></div>
         <div><span>BUY / SELL / WAIT</span><strong>{cycle.buy_signals} / {cycle.sell_signals} / {cycle.wait_signals}</strong></div>
         <div><span>Mean alignment</span><strong>{cycle.mean_alignment?.toFixed(4) ?? "—"}</strong></div>
       </div> : null}
-      {paper?.accounts?.length ? <><h4>Paper account ledger</h4><div className="instrument-grid">{paper.accounts.map((a)=><article className="instrument-card" key={a.venue+":"+a.symbol}><div className="card-topline"><span>{a.symbol}</span><span>{a.venue}</span></div><h3>{money(a.equity,a.quote_currency)}</h3><p>Net P/L {money(a.net_pnl,a.quote_currency)} · realized {money(a.realized_pnl,a.quote_currency)} · unrealized {money(a.unrealized_pnl,a.quote_currency)}</p><div className="live-state-grid"><div><span>Cash</span><strong>{money(a.cash,a.quote_currency)}</strong></div><div><span>Fees</span><strong>{money(a.fees_paid,a.quote_currency)}</strong></div><div><span>Drawdown</span><strong>{a.max_drawdown_pct.toFixed(2)}%</strong></div><div><span>Win rate</span><strong>{a.win_rate_pct.toFixed(1)}%</strong></div><div><span>Entries / exits</span><strong>{a.entries} / {a.exits}</strong></div><div><span>Open position</span><strong>{a.has_open_position ? "Yes" : "No"}</strong></div></div></article>)}</div></> : <p className="disclaimer">No paper-session account snapshot is available yet.</p>}
+      {paper?.accounts?.length ? <><h4>Poke simulated account ledger</h4><div className="instrument-grid">{paper.accounts.map((a)=><article className="instrument-card" key={a.venue+":"+a.symbol}><div className="card-topline"><span>{a.symbol}</span><span>{a.venue}</span></div><h3>{money(a.equity,a.quote_currency)}</h3><p>Net P/L {money(a.net_pnl,a.quote_currency)} · realized {money(a.realized_pnl,a.quote_currency)} · unrealized {money(a.unrealized_pnl,a.quote_currency)}</p><div className="live-state-grid"><div><span>Cash</span><strong>{money(a.cash,a.quote_currency)}</strong></div><div><span>Fees</span><strong>{money(a.fees_paid,a.quote_currency)}</strong></div><div><span>Drawdown</span><strong>{a.max_drawdown_pct.toFixed(2)}%</strong></div><div><span>Win rate</span><strong>{a.win_rate_pct.toFixed(1)}%</strong></div><div><span>Entries / exits</span><strong>{a.entries} / {a.exits}</strong></div><div><span>Open position</span><strong>{a.has_open_position ? "Yes" : "No"}</strong></div></div></article>)}</div></> : <p className="disclaimer">No Poke simulated account snapshot is available yet.</p>}
       {status ? <p className="disclaimer" role="status">{status}</p> : null}
     </>}
   </section>;
