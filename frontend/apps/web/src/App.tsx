@@ -89,7 +89,7 @@ type Instrument = {
 
 
 type Tab = "Archive" | "Explore";
-type InstrumentMode = "live" | "backtest";
+type InstrumentMode = "live";
 type ExploreComment = { id:string; author:string; body:string; createdAt:number };
 type ExploreSocialState = { liked:boolean; likes:number; comments:ExploreComment[] };
 
@@ -101,14 +101,14 @@ function buildExploreStockItems(registry: Instrument[]): Instrument[] {
 }
 
 function instrumentSlug(symbol: string): string { return symbol.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase(); }
-function instrumentRoute(item: Instrument, mode: InstrumentMode): string { return `/app/instrument/${encodeURIComponent(instrumentSlug(item.symbol))}/${mode === "backtest" ? "backtest" : "vector"}`; }
+function instrumentRoute(item: Instrument): string { return `/app/instrument/${encodeURIComponent(instrumentSlug(item.symbol))}/vector`; }
 function loadCardModes(): Record<string, InstrumentMode> {
   try {
     const raw = window.localStorage.getItem("qoin:archive-card-modes");
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, InstrumentMode] => entry[1] === "live" || entry[1] === "backtest"));
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, InstrumentMode] => entry[1] === "live"));
   } catch { return {}; }
 }
 
@@ -849,7 +849,6 @@ export default function App() {
    const [historicalMechanicsFrames,setHistoricalMechanicsFrames] = useState<QoinReplayFrame[] | null>(null);
   const [mechanicsTab, setMechanicsTab] = useState<"vector" | "history" | "insight">("vector");
   const [routePath, setRoutePath] = useState(() => window.location.pathname);
-  const [cardModeBySymbol, setCardModeBySymbol] = useState<Record<string, InstrumentMode>>(loadCardModes);
   const [exploreSocial,setExploreSocial]=useState<Record<string,ExploreSocialState>>(loadExploreSocialState);
   const [commentsTarget,setCommentsTarget]=useState<{id:string;symbol:string;name:string}|null>(null);
   const [commentDraft,setCommentDraft]=useState("");
@@ -889,9 +888,7 @@ export default function App() {
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, [commentsTarget]);
-  const cardModesRef = useRef(cardModeBySymbol);
   useEffect(()=>{try{window.localStorage.setItem("qoin:explore-social:v1",JSON.stringify(exploreSocial))}catch{/* optional */}},[exploreSocial]);
-  const selectedMode: InstrumentMode = selected ? (selected.demo ? "live" : cardModeBySymbol[selected.symbol] || "live") : "live";
   const exploreStocks = useMemo(() => buildExploreStockItems(instruments.filter(item => stockRegistrySymbols.includes(item.engineSymbol.toUpperCase()) || /equity|equities|stock|etf/i.test(String(item.market)))), [instruments, stockRegistrySymbols]);
   const forexInstruments = useMemo(() => instruments.filter((item) => /forex|foreign.?exchange|currency|\bfx\b/i.test(String(item.market) + " " + item.symbol)), [instruments]);
   const derivativeInstruments = useMemo(() => instruments.filter((item) => /derivative|future|option|perpetual|swap|index|indices|commodity/i.test([item.market, item.symbol, item.description, item.venue, item.engineVenue].join(" "))), [instruments]);
@@ -902,45 +899,6 @@ export default function App() {
   const [catalogueStatus, setCatalogueStatus] = useState("loading");
   const [algorithmBySymbol, setAlgorithmBySymbol] = useState<Record<string,string>>({});
   const [algorithmDecisions, setAlgorithmDecisions] = useState<Record<string,QoinVectorDecision>>({});
-  const [backtestStatusBySymbol, setBacktestStatusBySymbol] = useState<Record<string,"running"|"history">>({});
-  const updateBacktestStatus = (item: Instrument, status: QoinBacktestSession["status"]) => {
-    const keys = [item.symbol, item.engineSymbol].map(value => value.toUpperCase());
-    setBacktestStatusBySymbol(previous => {
-      const next = { ...previous };
-      for (const key of keys) {
-        if (["queued","running","recovering"].includes(status)) next[key] = "running";
-        else if (status === "completed") next[key] = "history";
-        else if (status === "cancelled" || status === "failed") delete next[key];
-      }
-      return next;
-    });
-  };
-  useEffect(() => {
-    if (!qoinUser) { setBacktestStatusBySymbol({}); return; }
-    let active = true;
-    const poll = async () => {
-      try {
-        const session = await getActiveQoinBacktestSession();
-        const symbol = session ? qoinBacktestSessionSymbol(session) : null;
-        if (active && session && symbol) {
-          const status = session.status;
-          const normalized = symbol.toUpperCase();
-          setBacktestStatusBySymbol(previous => {
-            const next = { ...previous };
-            if (["queued","running","recovering"].includes(status)) next[normalized] = "running";
-            else if (status === "completed") next[normalized] = "history";
-            else if (status === "cancelled" || status === "failed") delete next[normalized];
-            return next;
-          });
-        }
-      } catch { /* Preserve last confirmed state on transient polling errors. */ }
-    };
-    void poll();
-    const timer = window.setInterval(() => void poll(), 5000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [qoinUser]);
-  const isBacktesting = (item: { symbol: string; engineSymbol: string }) => [item.symbol,item.engineSymbol].some(value => backtestStatusBySymbol[value.toUpperCase()] === "running");
-  const hasBacktestHistory = (item: { symbol: string; engineSymbol: string }) => [item.symbol,item.engineSymbol].some(value => backtestStatusBySymbol[value.toUpperCase()] === "history");
   const selectedAlgorithmId = selected ? (algorithmBySymbol[selected.engineSymbol] === "qoin-measure-ledger-v2" ? "qoin-vector-baseline" : algorithmBySymbol[selected.engineSymbol] || "qoin-vector-baseline") : "qoin-vector-baseline";
   const selectedAlgorithm = catalogue?.algorithms.find((item)=>item.algorithm_id===selectedAlgorithmId);
   const [vector, setVector] = useState<QoinVectorDecision | null>(null);
@@ -1136,22 +1094,18 @@ export default function App() {
       }).catch((error: unknown) => setTradingPreferencesStatus(error instanceof Error ? error.message : "Trading settings could not be loaded."));
     }
   }
-  function rememberCardMode(symbol: string, mode: InstrumentMode) {
-    const next = { ...cardModesRef.current, [symbol]: mode };
-    cardModesRef.current = next;
-    setCardModeBySymbol(next);
-    try { window.localStorage.setItem("qoin:archive-card-modes", JSON.stringify(next)); } catch { /* storage may be unavailable */ }
-  }
-  function navigateToInstrument(item: Instrument, mode: InstrumentMode) {
-    const path = instrumentRoute(item, mode);
-    window.history.pushState({ qoinInstrument: item.symbol, mode }, "", path);
+  function openInstrument(item: Instrument) {
+    setMechanicsTab("vector");
+    if (window.matchMedia("(min-width: 1100px)").matches) {
+      setSelected(item);
+      return;
+    }
+    const path = instrumentRoute(item);
+    window.history.pushState({ qoinInstrument: item.symbol, mode: "live" }, "", path);
     setRoutePath(path);
     setSelected(item);
-    setMechanicsTab("vector");
-    rememberCardMode(item.symbol, mode);
   }
   function closeInstrument() {
-    setHistoricalMechanicsFrames(null);
     if (window.location.pathname.startsWith("/app/instrument/")) {
       window.history.replaceState({}, "", "/app");
       setRoutePath("/app");
@@ -1214,7 +1168,7 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
   useEffect(() => {
-    const match = routePath.match(/^\/app\/instrument\/([^/]+)\/(vector|backtest)\/?$/);
+    const match = routePath.match(/^\/app\/instrument\/([^/]+)\/vector\/?$/);
     if (!match) {
       if (!routePath.startsWith("/app/instrument/")) setSelected(null);
       return;
@@ -1222,10 +1176,8 @@ export default function App() {
     const slug = decodeURIComponent(match[1]).toUpperCase();
     const item = instruments.find((candidate) => instrumentSlug(candidate.symbol) === slug) || exploreStocks.find((candidate) => instrumentSlug(candidate.symbol) === slug);
     if (!item) return;
-    const mode: InstrumentMode = match[2] === "backtest" ? "backtest" : "live";
-    rememberCardMode(item.symbol, mode);
     setSelected((current) => current?.symbol === item.symbol ? current : item);
-  }, [routePath, instruments, exploreStocks, qoinUser]);
+  }, [routePath, instruments, exploreStocks]);
   async function requestEmailVerificationCode() {
     setAuthError("");
     setAuthBusy(true);
