@@ -581,3 +581,10 @@ and a persisted order-state ledger is superseded by the implementation below:
 - Pause/stop lifecycle persistence writes the latest per-instrument learner checkpoints before worker fencing. Resume and pause transitions require the exact current cycle to remain active; a stale replica cannot resurrect a stopped or replaced cycle.
 - New-cycle replacement is now a distinct persistence operation that can replace only an inactive generation. Ordinary pause/resume/stop updates cannot replace a different generation.
 - The Mongo reconciler follows the lifecycle handlers' lock order to avoid applying a pre-transition query result after a concurrent start/pause/stop.
+
+
+### Two-replica integration extension
+
+- The Mongo integration workflow now starts two independent Axum processes against the same disposable MongoDB service. Replica B runs its own worker reconciler and has a distinct local actor map.
+- One Poke session remains active across the workflow's Axum restarts. The test pauses it through replica A, resumes through replica B, verifies a new worker lease owner/fencing generation, posts a provider book event to B, checks the persisted Poke event count, and stops the session through B.
+- The workflow still hard-disables live execution and checks Poke's `live_execution_enabled=false` state. CI must complete this workflow before cross-replica behavior is called verified.
