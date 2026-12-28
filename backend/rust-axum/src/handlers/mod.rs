@@ -2554,7 +2554,6 @@ async fn register_confirmed_live_position_timing(
         .map_err(|error| format!("live timing position identity index unavailable: {error}"))?;
     let existing = associations.find_one(identity.clone(), None).await
         .map_err(|error| format!("live timing association lookup failed: {error}"))?;
-    let is_new = existing.is_none();
     if let Some(existing) = existing.as_ref() {
         if existing.get_str("opening_edge_id").ok() != Some(edge_id)
             || existing.get_str("opening_pattern_key").ok() != Some(pattern_key)
@@ -2632,7 +2631,6 @@ async fn register_confirmed_live_position_timing(
         direction: if direction == "buy" { 1 } else { -1 },
         protective_stop_price: stop_f64,
     }).await.map_err(|error| format!("confirmed opening-edge timing could not be installed: {error}"))?;
-    let _ = is_new;
     associations.find_one(identity, None).await
         .map_err(|error| format!("persisted timing association verification failed: {error}"))
 }
@@ -2696,16 +2694,23 @@ pub(crate) async fn restore_active_live_position_timing_associations(state: &App
         let key = crate::instrument_workers::InstrumentWorkerKey {
             owner: owner.clone(), broker: broker.clone(), account: account.clone(), instrument: instrument.clone(),
         };
-        state.instrument_workers.start_worker(key.clone(), None).await
-            .map_err(|error| format!("worker recovery failed for {owner}/{broker}/{account}/{instrument}: {error}"))?;
-        state.instrument_workers.set_open_trade_timing(&key, crate::adaptive_timing::OpenTradeTiming {
+        if let Err(error) = state.instrument_workers.start_worker(key.clone(), None).await {
+            tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                instrument_id=%instrument, %error, "Live timing worker recovery deferred");
+            continue;
+        }
+        if let Err(error) = state.instrument_workers.set_open_trade_timing(&key, crate::adaptive_timing::OpenTradeTiming {
             trade_id: position_id,
             opening_pattern_key: pattern,
             opening_edge_id: edge,
             opening_model_version: model,
             direction: if direction == "buy" { 1 } else { -1 },
             protective_stop_price: stop,
-        }).await?;
+        }).await {
+            tracing::warn!(owner_uid=%owner, broker_id=%broker, account_id=%account,
+                instrument_id=%instrument, %error, "Live timing association restore deferred");
+            continue;
+        }
         let _ = associations.update_one(
             doc! { "_id": document.get_object_id("_id").ok(), "lifecycle_status": "active" },
             doc! { "$set": {
@@ -4522,6 +4527,14 @@ pub(crate) async fn reconcile_live_order(
             "error":error.to_string(),"client_order_id":client_order_id,"reconciliation_required":true
         }))),
     };
+    if let Err(error) = adapter.authorize_account(
+        &owner_uid, &submission.order.account_id, &s.broker_environment, &s.database,
+    ).await {
+        return (StatusCode::FORBIDDEN, Json(serde_json::json!({
+            "error":format!("owner-scoped provider authorization failed during order reconciliation: {error}"),
+            "client_order_id":client_order_id,"reconciliation_required":true
+        })));
+    }
     // Query the provider's authoritative order status by its durable broker order ID.
     // Never resend a real-money request from reconciliation.
     if adapter.supports_idempotency_key() {
@@ -4632,32 +4645,6 @@ pub(crate) async fn reconcile_live_order(
                                 "client_order_id":client_order_id,"reconciliation_required":true
                             })));
                         }
-                        if let Some(lifecycle) = lifecycle.as_ref() {
-                match register_confirmed_live_position_timing(
-                    &s, &owner_uid, &submission, &receipt, &durable_reports,
-                    lifecycle, adapter.as_ref(),
-                ).await {
-                    Ok(Some(association)) => tracing::info!(
-                        owner_uid=%owner_uid,
-                        broker_id=%receipt.broker_id,
-                        account_id=%receipt.account_id,
-                        position_id=association.get_str("provider_position_id").unwrap_or_default(),
-                        edge_id=association.get_str("opening_edge_id").unwrap_or_default(),
-                        "broker-confirmed Live position linked to its exact Adaptive Timing opening edge"
-                    ),
-                    Ok(None) => {},
-                    Err(error) => {
-                        tracing::error!(error=%error, owner_uid=%owner_uid,
-                            client_order_id=%client_order_id,
-                            "provider fill is reconciled but Adaptive Timing position association is not confirmed");
-                        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-                            "error":"provider fill is durable, but exact broker position timing association remains unconfirmed",
-                            "client_order_id":client_order_id,
-                            "reconciliation_required":true
-                        })));
-                    }
-                }
-            }
             if let Some(lifecycle) = lifecycle.as_ref() {
                 match register_confirmed_live_position_timing(
                     &s, &owner_uid, &submission, &receipt, &durable_reports,
