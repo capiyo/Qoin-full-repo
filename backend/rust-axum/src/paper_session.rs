@@ -296,7 +296,7 @@ impl PaperAccount {
         learner.observe_tick(schema, tick)
             .map_err(|error| format!("Poke relationship observation rejected: {error}"))?;
         self.adaptive_edge = Some(edge.clone());
-        self.adaptive_edge_history.push(edge);
+        self.adaptive_edge_history.push(edge.clone());
         if self.adaptive_edge_history.len() > 128 { self.adaptive_edge_history.remove(0); }
         self.latest_adaptive_decision = Some(decision.clone());
         self.latest_adaptive_summary = Some(PokeAdaptiveDecisionSummary {
