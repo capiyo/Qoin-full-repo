@@ -62,6 +62,7 @@ pub struct CycleSnapshot {
     pub config: CycleConfig,
     pub phase: &'static str,
     pub active: bool,
+    pub paused: bool,
     pub started_at_ms: Option<i64>,
     pub elapsed_seconds: u64,
     /// Remaining independent observations before evaluation begins.
@@ -94,6 +95,8 @@ pub struct OperatingCycle {
     #[serde(default)]
     paper_session_started_at_ms: Option<i64>,
     active: bool,
+    #[serde(default)]
+    paused: bool,
     observations: u64,
     signal_evaluations: u64,
     absolute_score_sum: f64,
@@ -117,6 +120,7 @@ impl Default for OperatingCycle {
             started_at_ms: None,
             paper_session_started_at_ms: None,
             active: false,
+            paused: false,
             observations: 0,
             signal_evaluations: 0,
             absolute_score_sum: 0.0,
@@ -148,6 +152,7 @@ impl OperatingCycle {
         self.started_at_ms = None;
         self.paper_session_started_at_ms = None;
         self.active = false;
+        self.paused = false;
         Ok(self.snapshot())
     }
 
@@ -155,6 +160,7 @@ impl OperatingCycle {
         self.started_at_ms = Some(now_ms());
         self.paper_session_started_at_ms = None;
         self.active = true;
+        self.paused = false;
         self.observations = 0;
         self.signal_evaluations = 0;
         self.absolute_score_sum = 0.0;
@@ -172,8 +178,19 @@ impl OperatingCycle {
         self.snapshot()
     }
 
+    pub fn pause(&mut self) -> CycleSnapshot {
+        if self.active { self.paused = true; }
+        self.snapshot()
+    }
+
+    pub fn resume(&mut self) -> CycleSnapshot {
+        if self.active { self.paused = false; }
+        self.snapshot()
+    }
+
     pub fn stop(&mut self) -> CycleSnapshot {
         self.active = false;
+        self.paused = false;
         self.snapshot()
     }
 
@@ -257,6 +274,8 @@ impl OperatingCycle {
             ("idle", 0)
         } else if !self.active {
             ("stopped", 0)
+        } else if self.paused {
+            ("paused", 0)
         } else if self.observations < self.config.minimum_observations {
             ("observation", 0)
         } else if self.signal_evaluations < self.config.minimum_signal_evaluations {
@@ -275,7 +294,8 @@ impl OperatingCycle {
         CycleSnapshot {
             config: self.config.clone(),
             phase,
-            active: self.active && phase != "completed",
+            active: self.active && phase != "completed" && !self.paused,
+            paused: self.active && self.paused,
             started_at_ms: self.started_at_ms,
             elapsed_seconds,
             observations_remaining,
@@ -365,6 +385,24 @@ mod tests {
         assert_eq!(paper.phase, "paper_session");
         assert_eq!(paper.signal_evaluations_remaining, 0);
         assert!(paper.phase_seconds_remaining > 0);
+    }
+
+    #[test]
+    fn pause_and_resume_preserve_cycle_evidence_without_advancing_phases() {
+        let mut cycle = OperatingCycle::default();
+        cycle.start();
+        cycle.record_observation();
+        let observations = cycle.snapshot().observations;
+        let paused = cycle.pause();
+        assert_eq!(paused.phase, "paused");
+        assert!(paused.paused);
+        assert!(!paused.active);
+        cycle.record_observation();
+        assert_eq!(cycle.snapshot().observations, observations);
+        let resumed = cycle.resume();
+        assert!(resumed.active);
+        assert!(!resumed.paused);
+        assert_eq!(resumed.observations, observations);
     }
 
     #[test]
