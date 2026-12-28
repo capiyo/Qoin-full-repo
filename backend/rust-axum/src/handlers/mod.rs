@@ -2601,7 +2601,7 @@ async fn register_confirmed_live_position_timing(
             "last_confirmed_at_ms": now_ms,
             "updated_at_ms": now_ms,
         },
-        "$inc": { "association_revision": 1_i64 }
+        "$inc": { "association_revision": 1_i64, "association_fencing_generation": 1_i64 }
     };
     associations.update_one(
         doc! {
@@ -2641,6 +2641,7 @@ async fn register_confirmed_live_position_timing(
 /// inventory. A missing provider position is never recreated from MongoDB alone.
 pub(crate) async fn restore_active_live_position_timing_associations(state: &AppState) -> Result<usize, String> {
     use futures_util::TryStreamExt;
+    use rust_decimal::prelude::ToPrimitive;
     let associations = state.database.collection::<Document>("live_position_timing_associations");
     let index = IndexModel::builder()
         .keys(doc! { "owner_uid": 1, "broker_id": 1, "account_id": 1, "provider_position_id": 1 })
@@ -2688,7 +2689,7 @@ pub(crate) async fn restore_active_live_position_timing_associations(state: &App
             ).await;
             continue;
         };
-        if position.side != if direction == "buy" { broker_contract::OrderSide::Buy } else { broker_contract::OrderSide::Sell } {
+        if position.side != (if direction == "buy" { broker_contract::OrderSide::Buy } else { broker_contract::OrderSide::Sell }) {
             continue;
         }
         let stop = position.stop_loss.and_then(|value| value.to_f64()).ok_or("confirmed stop conversion failed")?;
@@ -2714,7 +2715,7 @@ pub(crate) async fn restore_active_live_position_timing_associations(state: &App
                 "provider_position_snapshot": mongodb::bson::to_document(&position).map_err(|error| error.to_string())?,
                 "last_confirmed_at_ms": now_ms,
                 "updated_at_ms": now_ms,
-            }, "$inc": { "association_revision": 1_i64 } },
+            }, "$inc": { "association_revision": 1_i64, "association_fencing_generation": 1_i64 } },
             None,
         ).await;
         restored = restored.saturating_add(1);
