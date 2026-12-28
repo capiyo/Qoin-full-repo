@@ -772,7 +772,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
     let previous_cycle_id = active_paper.cycle_id_owned();
     if active_paper.is_active() || active_paper.is_paused() {
         active_paper.stop();
-        if let Err(error) = persist_new_paper_session(&s, &owner_uid, active_paper).await {
+        if let Err(error) = persist_paper_session(&s, &owner_uid, active_paper).await {
             tracing::error!(error=%error, "previous paper session stop persistence failed");
             return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"previous paper session could not be archived"})));
         }
@@ -782,7 +782,7 @@ pub(crate) async fn start_operating_cycle(State(s): State<AppState>, headers: He
         }
     }
     *active_paper = paper;
-    if let Err(error) = persist_paper_session(&s, &owner_uid, active_paper).await {
+    if let Err(error) = persist_new_paper_session(&s, &owner_uid, active_paper).await {
         tracing::error!(error=%error, "paper session start persistence failed");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"paper session persistence failed"})));
     }
