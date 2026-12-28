@@ -1954,6 +1954,7 @@ mod tests {
         let (schema, mut tick) = fixture();
         let learner = readiness_learner(&schema, 12);
         let before = learner.clone();
+        tick.event_time_cutoff_ms = learner.last_window_end_ms.unwrap_or(tick.event_time_cutoff_ms).saturating_add(1);
         tick.window_start_ms = tick.event_time_cutoff_ms - 250;
         let decision = evaluate_adaptive_tick(&schema, &learner, &tick,
             &AdaptiveMechanicsConfig::default()).unwrap();
