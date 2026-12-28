@@ -373,7 +373,16 @@ pub(crate) async fn persist_operating_cycle(s: &AppState, owner_uid: &str, cycle
     let mut filter = doc! {
         "owner_uid": owner_uid, "cycle_id": "active", "started_at_ms": &started_at_ms,
     };
-    if active { filter.insert("active", true); }
+    if active {
+        filter.insert("$or", [
+            doc! {"active": true},
+            doc! {"active": false, "paused": true},
+        ]);
+    } else if paused {
+        // A pause transition is valid only from a currently active cycle;
+        // stale pause requests cannot mutate a stopped generation.
+        filter.insert("active", true);
+    }
     let metadata = doc! {
         "owner_uid": owner_uid, "cycle_id": "active", "started_at_ms": started_at_ms,
         "config": document.get("config").cloned().unwrap_or(mongodb::bson::Bson::Null),
