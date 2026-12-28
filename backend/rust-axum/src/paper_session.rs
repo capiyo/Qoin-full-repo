@@ -899,7 +899,7 @@ mod tests {
     fn simulated_orders_fail_closed_on_engine_risk_rejection() {
         let mut session = PaperSession::start("cycle-risk-reject".into(), &[config()]).unwrap();
         let mut rejected = decision("buy");
-        rejected.reject_reason = Some(RejectReason::SpreadStale);
+        rejected.reject_reason = Some(qoin_vector_engine::RejectReason::SpreadStale);
         let (record, trade) = session.process_event(&event(1_000, Some(99.9), Some(100.1)), &rejected, "v1").unwrap();
         assert_eq!(record.execution, "rejected_risk_gate");
         assert_eq!(record.order.as_ref().unwrap().status, "rejected");
