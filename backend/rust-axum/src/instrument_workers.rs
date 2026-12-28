@@ -1112,13 +1112,18 @@ fn apply_provider_activity_event(
     }
     let Some(timing) = state.adaptive_timing.as_ref() else { return Ok(false); };
     let unit = timing.activity_unit;
-    let Some(price) = event.price.filter(|value| value.is_finite() && *value > 0.0) else {
-        return Ok(false);
-    };
+    let price = event.price.filter(|value| value.is_finite() && *value > 0.0)
+        .or_else(|| match (event.bid, event.ask) {
+            (Some(bid), Some(ask)) if bid.is_finite() && ask.is_finite() && bid > 0.0 && ask >= bid =>
+                Some((bid + ask) / 2.0),
+            _ => None,
+        });
+    let Some(price) = price else { return Ok(false); };
     let activity = match unit {
-        // Forex timing advances only on provider-confirmed executions or explicit
-        // provider ticks. Quotes, order books and mark prices are never trade ticks.
+        // Only provider executions/ticks create tick-count bars. A two-sided
+        // book quote advances the worker watermark and heartbeat, never a bar.
         ActivityUnit::Ticks if matches!(event.event_type.as_str(), "trade" | "tick") => 1.0,
+        ActivityUnit::Ticks if event.event_type == "book" => 0.0,
         ActivityUnit::Volume if event.event_type == "trade" => {
             let Some(volume) = event.size.filter(|value| value.is_finite() && *value > 0.0) else {
                 return Ok(false);
@@ -1143,7 +1148,8 @@ fn apply_provider_activity_event(
             .ok_or_else(|| "canonical provider activity threshold is unavailable".to_owned())?,
     };
     let completed_activity = match unit {
-        ActivityUnit::Ticks => Some(1.0),
+        ActivityUnit::Ticks if activity > 0.0 => Some(1.0),
+        ActivityUnit::Ticks => None,
         ActivityUnit::Volume => {
             next_accumulator += activity;
             if !next_accumulator.is_finite() {
@@ -1180,9 +1186,9 @@ fn apply_provider_activity_event(
     while cursor.recent_event_ids.len() > MAX_PROVIDER_EVENT_IDS {
         cursor.recent_event_ids.pop_front();
     }
-    // True means a unique, correctly scoped provider trade/tick was accepted.
-    // A volume event may be accepted without completing a bar; the caller checks
-    // the bar sequence before scoring any pending prediction.
+    // True means a unique, correctly scoped provider event was accepted.
+    // Book quotes refresh the compact watermark/heartbeat only; only actual
+    // trades/ticks advance tick bars and can mature timing predictions.
     Ok(true)
 }
 
