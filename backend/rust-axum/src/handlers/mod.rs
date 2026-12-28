@@ -3263,7 +3263,12 @@ pub(crate) async fn process_live_timing_exit_associations(
                             match adapter.order_status(&owner, &account, broker_order_id).await {
                                 Ok(order) => {
                                     let order_status = order.status.to_ascii_lowercase();
-                                    if matches!(order_status.as_str(), "rejected" | "cancelled" | "canceled" | "expired") {
+                                    if matches!(order_status.as_str(),
+                                        "rejected" | "cancelled" | "canceled" | "expired" | "filled"
+                                    ) {
+                                        // The previous close is terminal. The fresh inventory
+                                        // still contains the exact position, so a new key can
+                                        // safely close the residual without overlapping orders.
                                         let attempts = instruction.get_i64("attempts").unwrap_or(1);
                                         if attempts < 3 {
                                             let next_key = format!(
@@ -3293,17 +3298,6 @@ pub(crate) async fn process_live_timing_exit_associations(
                                                 None,
                                             ).await.map_err(|error| format!("Live timing exit terminal status persistence failed: {error}"))?;
                                         }
-                                    } else if order_status == "filled" {
-                                        instructions.update_one(
-                                            instruction_filter,
-                                            doc! { "$set": {
-                                                "status": "reconciliation_required",
-                                                "last_terminal_order_status": "filled",
-                                                "updated_at_ms": checked_at_ms,
-                                                "reconciliation": "provider_reports_filled_but_position_remains_open",
-                                            }},
-                                            None,
-                                        ).await.map_err(|error| format!("Live timing exit reconciliation state persistence failed: {error}"))?;
                                     }
                                 }
                                 Err(error) => tracing::debug!(
