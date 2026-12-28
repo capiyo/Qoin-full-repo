@@ -461,3 +461,21 @@ Do not mark Poke complete until the acceptance blockers above are implemented an
 6. Continue repository-wide cleanup of stale internal docs/config identifiers where they are not needed for deterministic replay or backward-compatible database migration.
 
 The user-facing Backtest product has been removed from the web/mobile/desktop UI and public gateway. Poke is not yet accepted as fully integrated until the adaptive learner/worker/order-lifecycle blockers above and their GitHub Actions evidence are complete.
+
+### Poke-owned adaptive execution integration
+
+- `PaperAccount` now owns a serialized adaptive schema, relationship learner, matured forward-outcome queue, edge lifecycle/history and latest adaptive decision for its exact owner/venue/symbol account.
+- The live event ingestion path now supplies each matching Poke account with the same accepted live tick data but calls its own learner independently of the shared Live learner. It advances the Poke edge lifecycle and timing calibration, records causal forward decisions, and matures outcomes only when later prices become available.
+- Poke simulated execution now consumes that account's Poke-owned adaptive decision. Missing or invalid Poke adaptive evidence is forced to neutral; the shared Live signal cannot be used as a Poke execution fallback.
+- Poke decision history now includes the Poke adaptive decision. Account snapshots expose edge lifecycle status, latest adaptive action and matured outcome count. Web and React Native display this learning status.
+- Startup restores active owner-scoped Poke session and operating-cycle documents from MongoDB before scanner startup, so an app/client disconnect or process restart does not require the client to reconnect before the server restores the session state.
+- Mechanics no longer exposes historical replay controls, timeline, replay execution outcome or a Backtest chart mode. Deterministic replay remains backend/internal infrastructure.
+- Added a Rust unit test for the production Poke fail-closed path when no independent adaptive decision exists. Existing ledger unit tests continue using their direct paper-ledger path.
+- Latest implementation commit before this handoff update: `32c0bd15e68a117fa13c9ed480fc1cf3b1d0c3c8` (master).
+
+### Verification at this checkpoint
+
+- Latest GitHub Actions set observed for commit `6d4156f49714513e1462dee668cf1b94e9c5dc79`: web, mobile, desktop, Rust, gateway and integration workflows were queued/pending; Netlify deploy workflow was skipped by its manual-dispatch gate. This commit was followed by additional Poke documentation and HANDOFF updates, so those queued runs are not proof for the current HEAD.
+- No local build/test command was run in this work session. No CI pass or deployment is claimed.
+- The adaptive learner/event integration and Mongo startup recovery still need a completed Rust workspace and Axum/Drogon/Mongo integration run before acceptance.
+- Instrument-worker lease lifecycle is not yet bound directly to Poke account lifecycle; Poke is currently fed by the shared live ingestion event path. The per-instrument adaptive timing inside Poke is distinct and persisted, but the separate worker actor's lease/heartbeat lifecycle remains a follow-up integration requirement.
