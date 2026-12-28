@@ -6,8 +6,9 @@
 
 use crate::{
     broker_contract::{
-        AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, DiscoveredBrokerAccount,
-        BrokerOrderReceipt, BrokerExecutionReport, BrokerPositionSnapshot, BrokerQuote, ContractError,
+        AssetClass, BrokerAccountSnapshot, BrokerAdapter, BrokerCapabilities, BrokerCommissionSchedule,
+        DiscoveredBrokerAccount, BrokerOrderReceipt, BrokerExecutionReport, BrokerPositionSnapshot,
+        BrokerQuote, ContractError,
         InstrumentSpec, NormalizedOrder, OrderSide, OrderType, QuantityUnit,
     },
     broker_env::BrokerEnvironment,
@@ -85,6 +86,21 @@ impl BinanceUsdmBrokerAdapter {
             .ok_or_else(|| ContractError::Broker(format!("Binance USD-M omitted {field}")))?;
         Decimal::from_str(raw)
             .map_err(|_| ContractError::Broker(format!("Binance USD-M returned invalid {field}")))
+    }
+
+    /// Binance publishes the account's taker commission as a decimal rate.
+    /// Qoin's market entry and market exit each pay taker commission, so return
+    /// the two-leg round-trip component in basis points.
+    fn round_trip_taker_commission_bps(payload: &Value) -> Result<Decimal, ContractError> {
+        let rate = Self::decimal(Some(payload), "takerCommissionRate")?;
+        if rate < Decimal::ZERO || rate > Decimal::ONE {
+            return Err(ContractError::Broker(
+                "Binance USD-M taker commission rate is outside the valid range".into(),
+            ));
+        }
+        rate.checked_mul(Decimal::from(20_000_i64)).ok_or_else(|| {
+            ContractError::Broker("Binance USD-M round-trip commission conversion overflowed".into())
+        })
     }
 
     fn provider_client_order_id(value: &str) -> Result<String, ContractError> {
@@ -756,7 +772,7 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             partial_close_positions: true,
             position_protection: true,
             execution_history: true,
-            commission_schedule: false,
+            commission_schedule: true,
             order_reconciliation: true,
             position_reconciliation: true,
             financing_costs: false,
@@ -768,6 +784,27 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
             wallet_to_broker_funding: false,
             broker_to_wallet_withdrawals: false,
         })
+    }
+
+    async fn commission_schedule(
+        &self,
+        owner_uid: &str,
+        account_id: &str,
+        instrument_id: &str,
+    ) -> Result<Option<BrokerCommissionSchedule>, ContractError> {
+        let _account_currency = self.authorize_account(owner_uid, account_id)?;
+        let instrument = self.instrument_spec(owner_uid, account_id, instrument_id).await?;
+        let payload = self.signed_get(
+            "/fapi/v1/commissionRate",
+            vec![("symbol".to_owned(), instrument.broker_symbol)],
+        ).await?;
+        let round_trip_taker_bps = Self::round_trip_taker_commission_bps(&payload)?;
+        Ok(Some(BrokerCommissionSchedule {
+            commission_type: "round_trip_taker_bps".to_owned(),
+            amount: round_trip_taker_bps,
+            currency: "bps".to_owned(),
+            observed_at_ms: chrono::Utc::now().timestamp_millis(),
+        }))
     }
 
     async fn discover_instruments(&self, owner_uid: &str, account_id: &str) -> Result<Vec<String>, ContractError> {
@@ -1278,6 +1315,28 @@ impl BrokerAdapter for BinanceUsdmBrokerAdapter {
 mod tests {
     use super::*;
     use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener, task::JoinHandle};
+
+    #[test]
+    fn account_taker_commission_is_normalized_to_two_leg_basis_points() {
+        assert_eq!(
+            BinanceUsdmBrokerAdapter::round_trip_taker_commission_bps(
+                &serde_json::json!({"takerCommissionRate":"0.0004"})
+            ).unwrap(),
+            Decimal::from(8_i64),
+        );
+        assert_eq!(
+            BinanceUsdmBrokerAdapter::round_trip_taker_commission_bps(
+                &serde_json::json!({"takerCommissionRate":"0"})
+            ).unwrap(),
+            Decimal::ZERO,
+        );
+        assert!(BinanceUsdmBrokerAdapter::round_trip_taker_commission_bps(
+            &serde_json::json!({"takerCommissionRate":"-0.01"})
+        ).is_err());
+        assert!(BinanceUsdmBrokerAdapter::round_trip_taker_commission_bps(
+            &serde_json::json!({})
+        ).is_err());
+    }
 
     async fn test_adapter(base_url: String) -> BinanceUsdmBrokerAdapter {
         let client = mongodb::Client::with_uri_str("mongodb://127.0.0.1:27017")
