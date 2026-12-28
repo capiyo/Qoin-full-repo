@@ -103,8 +103,9 @@ async fn cached_round_trip_commission_bps(
         {
             (true, value.amount.to_string().parse::<f64>().ok()?, value.observed_at_ms)
         }
-        Some(_) => return None,
-        None => (false, 0.0, now_ms),
+        // Unsupported provider commission units are negatively cached too;
+        // otherwise every market event would repeat the same unsupported lookup.
+        Some(_) | None => (false, 0.0, now_ms),
     };
     let update = doc! {
         "$set": {
