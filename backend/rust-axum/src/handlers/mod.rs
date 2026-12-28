@@ -141,7 +141,7 @@ pub(crate) fn spawn_poke_worker_reconciler(s: AppState) {
                 .map(|(owner_uid, paper)| (owner_uid.clone(), paper.clone()))
                 .collect::<Vec<_>>();
             for (owner_uid, paper) in sessions {
-                if !paper.is_active() && !paper.is_paused() { continue; }
+                if !paper.is_active() { continue; }
                 if let Err(error) = ensure_poke_worker_leases(&s, &owner_uid, &paper).await {
                     tracing::warn!(error=%error, owner_uid=%owner_uid,
                         "Poke worker lease reconciler will retry after the next heartbeat interval");
