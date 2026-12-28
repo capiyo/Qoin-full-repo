@@ -937,6 +937,7 @@ mod tests {
         ).unwrap();
         assert_eq!(record.action, "neutral");
         assert_eq!(record.execution, "no_action");
+        assert!(!session.snapshot().live_execution_enabled);
         assert!(trade.is_none());
         assert!(!session.snapshot().accounts[0].has_open_position);
     }
