@@ -616,7 +616,7 @@ impl InstrumentWorkerSupervisor {
             pattern_key, score, expected_move_bps, estimated_cost_bps, signal_is_fresh,
             broker_price_stop_confirmed, reply: tx,
         }).await.map_err(|_| "instrument worker channel is closed")?;
-        rx.await.map_err(|_| "instrument worker eligibility reply was lost")
+        rx.await.map_err(|_| "instrument worker eligibility reply was lost".to_owned())
     }
 
     /// The exit path is deliberately independent of validation and heartbeat.
@@ -628,7 +628,7 @@ impl InstrumentWorkerSupervisor {
         let (tx, rx) = oneshot::channel();
         worker.tx.send(WorkerCommand::TimingExitRequired { score, edge_invalidated, reply: tx }).await
             .map_err(|_| "instrument worker channel is closed")?;
-        rx.await.map_err(|_| "instrument worker exit reply was lost")
+        rx.await.map_err(|_| "instrument worker exit reply was lost".to_owned())
     }
 
     pub async fn update_trade_heartbeat(
@@ -639,7 +639,7 @@ impl InstrumentWorkerSupervisor {
         let (tx, rx) = oneshot::channel();
         worker.tx.send(WorkerCommand::SetTradeHeartbeat { heartbeat, reply: tx }).await
             .map_err(|_| "instrument worker channel is closed")?;
-        rx.await.map_err(|_| "instrument worker heartbeat reply was lost")
+        rx.await.map_err(|_| "instrument worker heartbeat reply was lost".to_owned())
     }
 
     /// Install the model and protective-stop snapshot only after a confirmed
@@ -663,7 +663,7 @@ impl InstrumentWorkerSupervisor {
         let (tx, rx) = oneshot::channel();
         worker.tx.send(WorkerCommand::TightenOpenTradeStop { proposed_stop, reply: tx }).await
             .map_err(|_| "instrument worker channel is closed")?;
-        rx.await.map_err(|_| "instrument worker stop update reply was lost")
+        rx.await.map_err(|_| "instrument worker stop update reply was lost".to_owned())
     }
 
     pub async fn snapshot(&self, key: &InstrumentWorkerKey) -> Result<WorkerSnapshot, &'static str> {
@@ -1739,6 +1739,7 @@ mod tests {
             pattern_key: "pattern-a".into(),
             relationship_fingerprint: "relationship-a".into(),
             model_version: "adaptive-mechanics-v1".into(),
+            mechanics_score: 0.5,
             decision_bar: 1,
             decision_ts_ms: 1_000,
             label_due_at_ms: 1_500,
@@ -1962,7 +1963,7 @@ mod tests {
         timing.record_prediction(TimingPrediction {
             prediction_id: "mechanics-p1".into(), edge_id: "edge-a".into(),
             pattern_key: "edge-a".into(), relationship_fingerprint: "relationship-a".into(),
-            model_version: "mechanics-existing-v17".into(), decision_bar: 1,
+            model_version: "mechanics-existing-v17".into(), mechanics_score: 0.5, decision_bar: 1,
             decision_ts_ms: 2_001, label_due_at_ms: 2_002, reference_price: 50_100.0,
             pass_id: 0, independence_key: "sample-1".into(), direction: 1,
             baseline_direction: 0, expected_move_bps: 10.0, transaction_cost_bps: 1.0,

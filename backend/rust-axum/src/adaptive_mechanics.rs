@@ -2200,7 +2200,7 @@ mod tests {
     #[test]
     fn learner_identity_fences_cross_instrument_state_even_if_fingerprint_is_reused() {
         let (schema, snapshot) = fixture();
-        let learner = AdaptiveRelationshipState::new(&schema).unwrap();
+        let mut learner = AdaptiveRelationshipState::new(&schema).unwrap();
 
         // Simulate a faulty caller that reuses a fingerprint while changing the
         // instrument metadata. The learner itself must still reject the state.
