@@ -89,7 +89,6 @@ type Instrument = {
 
 
 type Tab = "Archive" | "Explore";
-type InstrumentMode = "live";
 type ExploreComment = { id:string; author:string; body:string; createdAt:number };
 type ExploreSocialState = { liked:boolean; likes:number; comments:ExploreComment[] };
 
@@ -101,17 +100,6 @@ function buildExploreStockItems(registry: Instrument[]): Instrument[] {
 }
 
 function instrumentSlug(symbol: string): string { return symbol.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase(); }
-function instrumentRoute(item: Instrument): string { return `/app/instrument/${encodeURIComponent(instrumentSlug(item.symbol))}/vector`; }
-function loadCardModes(): Record<string, InstrumentMode> {
-  try {
-    const raw = window.localStorage.getItem("qoin:archive-card-modes");
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, InstrumentMode] => entry[1] === "live"));
-  } catch { return {}; }
-}
-
 type QoinNotification = { id: string; symbol: string; title: string; body: string; kind: "signal" | "liquidation"; createdAt: number; read: boolean; details: string };
 
 const QOIN_FEATURE_SHORT_NAMES: Record<string, string> = {
@@ -1100,7 +1088,7 @@ export default function App() {
       setSelected(item);
       return;
     }
-    const path = instrumentRoute(item);
+    const path = `/app/instrument/${encodeURIComponent(instrumentSlug(item.symbol))}/vector`;
     window.history.pushState({ qoinInstrument: item.symbol, mode: "live" }, "", path);
     setRoutePath(path);
     setSelected(item);
@@ -1789,9 +1777,9 @@ export default function App() {
             })}</div>
             <p className="account-page-status">{(tradingPreferences.selected_account_ids ?? []).length} exact subaccounts selected.</p>
           </section> : null}
-          {(["market_data", "backtest_data", "funding", "withdrawal", "portfolio_reporting"] as const).map(purpose => {
+          {(["market_data", "funding", "withdrawal", "portfolio_reporting"] as const).map(purpose => {
             const labels: Record<typeof purpose, string> = {
-              market_data: "Market data", backtest_data: "Backtest data", funding: "Funding",
+              market_data: "Market data", funding: "Funding",
               withdrawal: "Withdrawals", portfolio_reporting: "Portfolio reporting",
             };
             const livePurpose = purpose === "funding" || purpose === "withdrawal";
