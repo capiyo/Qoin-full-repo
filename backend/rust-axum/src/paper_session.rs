@@ -462,7 +462,10 @@ impl PaperAccount {
                         execution = if action.signal_ts_ms == event.ts_ms { "entered_long" } else { "filled_pending_buy" }.into();
                     }
                 } else if quantity <= 0.0 && available >= 0.0 {
-                    self.pending = Some(action.clone());
+                    self.pending = Some(PendingAction {
+                        action: "buy".into(), signal_ts_ms: action.signal_ts_ms,
+                        remaining_quantity: Some(desired_quantity),
+                    });
                     if let Some(context) = order_context.as_mut() { context.2 = "partially_filled".to_owned(); }
                     execution = "pending_buy_insufficient_depth".into();
                 } else {
@@ -532,7 +535,10 @@ impl PaperAccount {
                         }
                     } else {
                         self.position = Some(open);
-                        self.pending = Some(action.clone());
+                        self.pending = Some(PendingAction {
+                            action: "sell".into(), signal_ts_ms: action.signal_ts_ms,
+                            remaining_quantity: Some(desired_quantity),
+                        });
                         if let Some(context) = order_context.as_mut() { context.2 = "partially_filled".to_owned(); }
                         execution = "pending_sell_insufficient_depth".into();
                     }
