@@ -4723,6 +4723,7 @@ pub(crate) async fn ingest(
     // remain memory-only until merged into a completed-window checkpoint.
     let mut adaptive_tick_evaluation: Option<serde_json::Value> = None;
     let mut poke_adaptive_decisions: BTreeMap<String, crate::adaptive_mechanics::AdaptiveMechanicsDecision> = BTreeMap::new();
+    let mut poke_adaptive_checkpoints: Vec<(String, PaperSession)> = Vec::new();
     if config.window_ms == crate::adaptive_mechanics::ADAPTIVE_WINDOW_DURATION_MS {
         let cache_key = format!("{}:{}", event.venue, event.symbol);
         let cached_entry = s.adaptive_tick_cache.read().ok()
@@ -4910,6 +4911,11 @@ pub(crate) async fn ingest(
                             ) {
                                 Ok(Some(decision)) => {
                                     poke_adaptive_decisions.insert(owner_uid.clone(), decision);
+                                    if paper.adaptive_checkpoint_due(&event) {
+                                        let mut checkpoint = paper.clone();
+                                        checkpoint.mark_adaptive_checkpointed(&event);
+                                        poke_adaptive_checkpoints.push((owner_uid.clone(), checkpoint));
+                                    }
                                 }
                                 Ok(None) => {}
                                 Err(error) => tracing::warn!(
@@ -4917,6 +4923,20 @@ pub(crate) async fn ingest(
                                     "Poke-owned adaptive tick rejected; this event remains fail-closed"
                                 ),
                             }
+                        }
+                    }
+                    for (owner_uid, checkpoint) in poke_adaptive_checkpoints.drain(..) {
+                        if let Err(error) = persist_poke_adaptive_checkpoint(&s, &owner_uid, &checkpoint, &event).await {
+                            tracing::error!(error=%error, owner_uid=%owner_uid, symbol=%event.symbol,
+                                "Poke adaptive learner checkpoint persistence failed");
+                            return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
+                                "error":"Poke adaptive learner checkpoint persistence failed",
+                                "retryable":true
+                            })));
+                        }
+                        let mut sessions = s.active_paper_sessions.lock().await;
+                        if let Some(paper) = sessions.get_mut(&owner_uid) {
+                            paper.mark_adaptive_checkpointed(&event);
                         }
                     }
                     if let Ok(decision) = crate::adaptive_mechanics::evaluate_adaptive_tick_snapshot(
