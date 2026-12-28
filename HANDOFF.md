@@ -485,3 +485,14 @@ The user-facing Backtest product has been removed from the web/mobile/desktop UI
 - The per-event Poke decision history stores a compact adaptive evidence summary (instrument/schema identity, action/score, edge ID/status, evidence/warm-up readiness, matured outcome count and temporal eligibility/horizons) rather than serializing the full relationship matrix and attention tensors into every Mongo history row. The active session checkpoint retains the full latest learner state needed for restart recovery.
 - Latest master commit: `067a93166b73d55b82886c115725ba8ba98a5e1e`.
 - GitHub Actions triggered for this head: Rust workspace `52351637655`, Axum-Drogon-Mongo integration `52351637648`, live workspace `52351637698`, React Native `52351637807`, engine checks `52351637676`, vector quality `52351637656`, container `52351637750`, retired-reference check `52351637743`, and broker integration `52351637790`. All were queued/pending at the last poll; no test pass is asserted.
+
+
+### Poke instrument-worker lease integration
+
+- Added a dedicated virtual account namespace `poke:<cycle-id>` to the existing instrument-worker identity. It is separate from every funded broker account and scoped by owner, venue and instrument.
+- Poke start/resume establishes one durable worker actor per configured venue/instrument. Worker actors use the existing MongoDB lease acquisition, fencing generation, periodic heartbeat renewal and compact checkpoint path.
+- Startup recovery now reacquires worker leases for restored active or paused Poke sessions before market scanner startup.
+- Accepted provider events route to the matching Poke worker. Only native trade/tick events advance tick-count timing; quotes are not represented as trades.
+- Pause retains the server-side worker lease/heartbeat; stop releases only workers belonging to the stopped cycle. Replacing a prior session releases its prior worker set.
+- Added tests for virtual worker identity isolation, serialization recovery, idempotent actor startup, stop behavior and rejection of real-account identities.
+- These changes have not yet been validated by a passing GitHub Actions run. The simulated order engine still needs depth-aware partial fills and a complete persisted order-state ledger; parity/isolation still needs full multi-user Mongo/Axum integration evidence.
