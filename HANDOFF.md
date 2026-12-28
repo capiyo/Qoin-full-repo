@@ -324,3 +324,42 @@ This section supersedes earlier HANDOFF notes that describe timing drafts as ori
 - The current code head for this increment is `cec8843034cb702ddb8a6e58c046f873838ffdae`. Its Rust workspace run `52173825861`, engine checks `52173825876`, Axum/Drogon/MongoDB integration `52173825872`, retired-reference check `52173825889`, vector quality `52173825999`, container build `52173825894`, React Native `52173825871`, and broker integration `52173825922` were queued at the latest inspection. The docs-only head `d844defcf68c6927c299b4a4022eca2bee173e55` also had queued engine, React Native, retired-reference and Live workspace runs.
 - The Rust workspace workflow uses the valid `ubuntu-latest` hosted-runner label and has no workflow-level concurrency group. The earlier run successfully acquired a GitHub-hosted runner. Current queued jobs report no runner name and no steps started. GitHub's public status page reported no incident for December 27, 2026; the available repository access does not expose the account's Actions billing/concurrency usage, so the precise hosted-runner assignment cause cannot be confirmed. No queued runs were cancelled manually.
 - **No current-head formatting, cargo check, Clippy, workspace tests, MongoDB restart tests, Scanner tests or Live safety tests are verified.** All changes above remain **UNTESTED** until the exact current master head completes the required CI workflows successfully.
+
+## Poke integration execution log — 2026-12-28
+
+Work is being implemented directly on `master`. This section records verified repository changes without treating route aliases or UI labels as acceptance of the complete Poke workflow.
+
+### Changes committed
+
+- `fae4a7f6cc2cf571d435841e41ed46830fd59330` — exposed Poke-named TypeScript aliases for the existing simulated paper ledger.
+- `44d39e5f98d7ccadc759148718f2a79118466c71` — added authenticated Axum `/internal/poke` routes that reuse the existing paper-session and operating-cycle handlers.
+- `1835437d862ce8496d8189fa55582ed08db079ef` — added Drogon `/api/v1/poke` proxies for session status, config, start, stop, history and runs.
+- `53732ff6ef1aa9af96297ec319c3085bb049f6b3` — pointed the Poke TypeScript API functions at the Poke gateway routes and added config/start/stop methods.
+- `d1fa6d5f539e3fd5ddec6dce180d88b4ba31d81f` — switched the web paper-session controls to the Poke API and changed the panel's product-facing title and start/stop labels.
+
+### Verified from repository source
+
+- Axum Poke routes reuse the existing owner-authenticated handlers; no new execution engine or broker order path was introduced.
+- Drogon exposes matching Poke gateway routes.
+- Web Poke controls import and call the Poke client functions.
+- Existing paper execution contract continues to report `live_execution_enabled: false`.
+- Existing MongoDB persistence remains in the `paper_sessions` and `operating_cycles` collections. No SQLite was introduced.
+
+### Verification status
+
+- GitHub Actions run `52345110553` (Broker integration verification), head `d1fa6d5f539e3fd5ddec6dce180d88b4ba31d81f`, was observed as **queued** at 2026-12-28T17:13:57Z. No pass/fail result is claimed.
+- Source-level route/client string checks passed in the repository fetch used during this work. These are not substitutes for compilation or integration tests.
+- No deployment or real-money order was performed.
+
+### Remaining implementation work — not accepted as complete
+
+1. Replace/remove historical Backtest user workflows while retaining internal deterministic replay and recovery tools.
+2. Replace the bounded operating-cycle UX with durable Poke session lifecycle semantics, including pause/resume and restart recovery.
+3. Connect Poke decisions to the existing instrument-worker pipeline and ensure per-user/per-instrument learner isolation.
+4. Connect actual live provider events and existing scanner discovery/coverage to simulated execution, without using historical candles as live data.
+5. Extend the simulated execution contract for full order lifecycle, partial fills, pending orders, stops, trailing stops, and reconciliation where supported by observed market data.
+6. Implement edge outcome/timing evidence and versioned Poke-to-Live promotion eligibility without future leakage or replay-only validation.
+7. Complete Poke UI, mobile and Tauri integration, and multi-user monitoring.
+8. Add and run Poke/Live parity, recovery, ownership, learner-isolation and no-real-orders tests; record exact GitHub Actions job results here.
+
+The Poke route and UI foundation is partial integration only. Do not describe Poke as fully connected or verified until the remaining work and CI evidence above are complete.
