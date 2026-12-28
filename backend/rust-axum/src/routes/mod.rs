@@ -461,19 +461,38 @@ pub(crate) async fn refresh_broker_account_instrument_quotes(
             .filter_map(|value| value.as_str().map(str::to_owned)).collect::<Vec<_>>())
             .unwrap_or_default()
     } else {
+        let _catalogue_permit = match crate::scanner_catalogue::acquire_quote_permit(
+            &state.database, broker_id,
+        ).await {
+            Ok(permit) => permit,
+            Err(error) => {
+                tracing::debug!(owner_uid, broker_id, account_id, %error,
+                    "account catalogue discovery deferred by provider gate");
+                return (0, 0);
+            }
+        };
         match tokio::time::timeout(
             Duration::from_secs(15),
             adapter.discover_instruments(owner_uid, account_id),
         ).await {
-            Ok(Ok(values)) => values,
+            Ok(Ok(values)) => {
+                crate::scanner_catalogue::finish_quote_permit(&state.database, broker_id, Ok(())).await;
+                values
+            }
             Ok(Err(error)) => {
+                crate::scanner_catalogue::finish_quote_permit(
+                    &state.database, broker_id, Err(error.to_string()),
+                ).await;
                 tracing::debug!(owner_uid, broker_id, account_id, error=%error,
-                    "selected broker account does not expose a discoverable instrument catalogue");
+                    "selected broker account instrument catalogue discovery failed");
                 return (0, 0);
             }
-            Err(_) => {
+            Err(error) => {
+                crate::scanner_catalogue::finish_quote_permit(
+                    &state.database, broker_id, Err(error.to_string()),
+                ).await;
                 tracing::warn!(owner_uid, broker_id, account_id,
-                    "broker account instrument discovery timed out");
+                    error=%error, "broker account instrument discovery timed out");
                 return (0, 0);
             }
         }
