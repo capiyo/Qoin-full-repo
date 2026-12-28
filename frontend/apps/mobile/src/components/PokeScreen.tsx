@@ -136,7 +136,11 @@ export default function PokeScreen({ onAuthRequested }: Props) {
         await refresh(hydrateForm);
         if (active) setStatus("");
       } catch (error) {
-        if (active) setStatus(error instanceof Error ? error.message : "Poke status is unavailable.");
+        if (active) {
+          const message = error instanceof Error ? error.message : "Poke status is unavailable.";
+          setStatus(message);
+          if (/unauthori[sz]ed|sign.?in|session expired/i.test(message)) onAuthRequested();
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -278,6 +282,12 @@ export default function PokeScreen({ onAuthRequested }: Props) {
           {(["ticks", "volume"] as const).map(unit => (
             <Pressable key={unit} disabled={locked} onPress={() => change("activity_unit", unit)} style={[styles.segmentButton, form.activity_unit === unit && styles.segmentButtonActive, locked && styles.disabled]}>
               <Text style={[styles.segmentText, form.activity_unit === unit && styles.segmentTextActive]}>{unit.toUpperCase()}</Text>
+            </Pressable>
+          ))}
+          <Text style={[styles.fieldLabel, { marginLeft: 10 }]}>Reinvest profits</Text>
+          {([true, false] as const).map(value => (
+            <Pressable key={String(value)} disabled={locked} onPress={() => change("reinvest_profits", value)} style={[styles.segmentButton, form.reinvest_profits === value && styles.segmentButtonActive, locked && styles.disabled]}>
+              <Text style={[styles.segmentText, form.reinvest_profits === value && styles.segmentTextActive]}>{value ? "YES" : "NO"}</Text>
             </Pressable>
           ))}
         </View>
