@@ -18,7 +18,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-const DEFAULT_MAX_ACTIVE_INSTRUMENTS: usize = 5;
+const DEFAULT_MAX_ACTIVE_INSTRUMENTS: usize = 2_048;
 const DEFAULT_CPU_CONCURRENCY: usize = 2;
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
@@ -1687,6 +1687,13 @@ mod tests {
         assert_eq!(sb.state.revision, 0);
         supervisor.stop_worker(&a).await.unwrap();
         supervisor.stop_worker(&b).await.unwrap();
+    }
+
+    #[test]
+    fn default_supervisor_capacity_supports_thousands_of_instrument_workers() {
+        let supervisor = InstrumentWorkerSupervisor::new(None, None);
+        assert!(supervisor.max_active >= 2_000);
+        assert_eq!(supervisor.max_active, DEFAULT_MAX_ACTIVE_INSTRUMENTS);
     }
 
     #[tokio::test]
