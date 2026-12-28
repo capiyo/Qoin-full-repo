@@ -285,10 +285,19 @@ pub(crate) async fn persist_paper_account_checkpoint(
         .map_err(|error| format!("Poke account checkpoint serialization failed: {error}"))?;
     let account = serialized.get_document("accounts")
         .and_then(|accounts| accounts.get_document(&account_key))
-        .map_err(|error| format!("Poke account checkpoint is missing its exact instrument: {error}"))?
-        .clone();
+        .map_err(|error| format!("Poke account checkpoint is missing its exact instrument: {error}"))?;
+    let adaptive_fields = [
+        "adaptive_schema", "adaptive_learner", "adaptive_edge", "adaptive_edge_history",
+        "latest_adaptive_decision", "latest_adaptive_decision_ts_ms",
+        "last_adaptive_checkpoint_ts_ms", "last_adaptive_tick_event_time_ms",
+        "last_adaptive_price",
+    ];
     let mut fields = Document::new();
-    fields.insert(format!("accounts.{account_key}"), account);
+    for (field, value) in account.iter() {
+        if !adaptive_fields.contains(&field.as_str()) {
+            fields.insert(format!("accounts.{account_key}.{field}"), value.clone());
+        }
+    }
     let result = s.paper_sessions.update_one(
         doc! {"owner_uid": owner_uid, "session_key": "active",
             "cycle_id": &cycle_id, "active": true, "paused": false},
@@ -300,6 +309,44 @@ pub(crate) async fn persist_paper_account_checkpoint(
     }
     Ok(())
 }
+pub(crate) async fn persist_poke_adaptive_checkpoint(
+    s: &AppState,
+    owner_uid: &str,
+    session: &PaperSession,
+    event: &MarketEvent,
+) -> Result<(), String> {
+    let cycle_id = session.cycle_id_owned()
+        .ok_or_else(|| "Poke adaptive checkpoint has no cycle identity".to_owned())?;
+    let account_key = format!("{}::{}", event.venue, event.symbol);
+    let serialized = mongodb::bson::to_document(session)
+        .map_err(|error| format!("Poke adaptive checkpoint serialization failed: {error}"))?;
+    let account = serialized.get_document("accounts")
+        .and_then(|accounts| accounts.get_document(&account_key))
+        .map_err(|error| format!("Poke adaptive checkpoint is missing its exact instrument: {error}"))?;
+    let adaptive_fields = [
+        "adaptive_schema", "adaptive_learner", "adaptive_edge", "adaptive_edge_history",
+        "latest_adaptive_decision", "latest_adaptive_decision_ts_ms",
+        "last_adaptive_checkpoint_ts_ms", "last_adaptive_tick_event_time_ms",
+        "last_adaptive_price",
+    ];
+    let mut fields = Document::new();
+    for field in adaptive_fields {
+        if let Some(value) = account.get(field) {
+            fields.insert(format!("accounts.{account_key}.{field}"), value.clone());
+        }
+    }
+    let result = s.paper_sessions.update_one(
+        doc! {"owner_uid": owner_uid, "session_key": "active",
+            "cycle_id": &cycle_id, "active": true, "paused": false},
+        doc! {"$set": fields},
+        None,
+    ).await.map_err(|error| format!("Poke adaptive checkpoint persistence failed: {error}"))?;
+    if result.matched_count != 1 {
+        return Err("Poke adaptive checkpoint was fenced by a stop, pause or replacement".to_owned());
+    }
+    Ok(())
+}
+
 pub(crate) async fn archive_paper_session(
     s: &AppState,
     owner_uid: &str,
