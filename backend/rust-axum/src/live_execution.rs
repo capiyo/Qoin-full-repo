@@ -2349,6 +2349,38 @@ pub(crate) async fn dispatch_state_paced_order(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn protection_confirmation_requires_exact_fresh_provider_state_and_preserves_existing_stop() {
+        use crate::broker_contract::{BrokerPositionSnapshot,OrderSide};
+        let position=|stop_loss:Option<Decimal>,observed_at_ms:i64| BrokerPositionSnapshot {
+            broker_id:"broker-a".into(),account_id:"account-a".into(),position_id:"position-a".into(),
+            instrument_id:"EURUSD".into(),side:OrderSide::Buy,quantity:Decimal::ONE,
+            entry_price:Decimal::new(100,2),mark_price:Decimal::new(101,2),
+            unrealized_pnl:Decimal::ZERO,stop_loss,take_profit:None,observed_at_ms,
+        };
+        let before=position(Some(Decimal::new(99,2)),10_000);
+        assert!(broker_snapshot_confirms_protection(
+            &before,&position(Some(Decimal::new(100,2)),10_500),"broker-a","account-a",
+            Some(Decimal::new(100,2)),None,11_000,
+        ));
+        assert!(!broker_snapshot_confirms_protection(
+            &before,&position(None,10_500),"broker-a","account-a",
+            None,None,11_000,
+        ));
+        assert!(!broker_snapshot_confirms_protection(
+            &before,&position(Some(Decimal::new(98,2)),10_500),"broker-a","account-a",
+            None,None,11_000,
+        ));
+        assert!(!broker_snapshot_confirms_protection(
+            &before,&position(Some(Decimal::new(100,2)),1_000),"broker-a","account-a",
+            Some(Decimal::new(100,2)),None,11_000,
+        ));
+        assert!(!broker_snapshot_confirms_protection(
+            &before,&position(Some(Decimal::new(100,2)),10_500),"other-broker","account-a",
+            Some(Decimal::new(100,2)),None,11_000,
+        ));
+    }
+
+    #[test]
     fn protective_stop_must_strictly_tighten_in_position_direction() {
         use crate::broker_contract::OrderSide;
         assert!(protective_stop_tightens(&OrderSide::Buy,Some(Decimal::new(100,2)),Decimal::new(101,2)));
