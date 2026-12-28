@@ -618,4 +618,25 @@ jobs:
           curl -fsS "http://127.0.0.1:8080/api/v1/backtest/autonomous/$AUTONOMOUS_JOB_ID" -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/autonomous-after-restart.json
           jq -e '.job.status == "failed" and .job.total == 0 and (.children | length) == 0' /tmp/autonomous-after-restart.json
           echo "Autonomous parent persistence survived Axum and Drogon restarts."
+
+          # Cross-replica lifecycle: pause on replica A, resume on replica B.
+          # This proves the second process refreshes the authoritative session,
+          # reacquires the same virtual-account worker lease with a new fence,
+          # and continues processing after the original client/server is gone.
+          curl -fsS -X POST http://127.0.0.1:8081/internal/poke/pause -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-pause.json
+          curl -fsS -X POST http://127.0.0.1:8082/internal/poke/resume -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-resume.json
+          curl -fsS http://127.0.0.1:8082/internal/poke -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-recovered.json
+          jq -e '.active == true and .paused == false and .live_execution_enabled == false' /tmp/poke-failover-recovered.json
+          INITIAL_POKE_LEASE_OWNER=$(jq -er '.owner' /tmp/poke-failover-initial-lease.json)
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({owner:lease?.lease_owner??null,generation:lease?.fencing_generation??0,active:lease?.session_active===true}));" >/tmp/poke-failover-recovered-lease.json
+          jq -e --arg initial "$INITIAL_POKE_LEASE_OWNER" '.owner != null and .owner != $initial and .generation >= 2 and .active == true' /tmp/poke-failover-recovered-lease.json
+          POKE_FAILOVER_EVENT_TS=$(date +%s%3N)
+          curl -fsS -X POST http://127.0.0.1:8082/internal/events -H 'content-type: application/json' -H 'x-qoin-ledger-maintenance-token: ci-ledger-maintenance-token-for-tests' --data "{\"event_id\":\"poke-failover-$POKE_FAILOVER_EVENT_TS\",\"venue\":\"ci-poke\",\"symbol\":\"BTCUSDT\",\"event_type\":\"book\",\"ts_ms\":$POKE_FAILOVER_EVENT_TS,\"bid\":100,\"ask\":100.01,\"bid_size\":10,\"ask_size\":10}" >/tmp/poke-failover-event.json
+          jq -e '.status == "accepted" and .event_persisted == true' /tmp/poke-failover-event.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const paper=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); print(EJSON.stringify({events:paper?.accounts?.['ci-poke::BTCUSDT']?.events??0}));" >/tmp/poke-failover-events.json
+          jq -e '.events == 1' /tmp/poke-failover-events.json
+          curl -fsS -X POST http://127.0.0.1:8082/internal/poke/stop -H "authorization: Bearer $BACKTEST_AUTH_TOKEN" >/tmp/poke-failover-stop.json
+          docker exec "$MONGO_CONTAINER" mongosh "mongodb://127.0.0.1:27017/$QOIN_MONGODB_DATABASE" --quiet --eval "const paper=db.paper_sessions.findOne({owner_uid:'$BACKTEST_OWNER_UID',session_key:'active'}); const lease=db.instrument_worker_leases.findOne({owner_uid:'$BACKTEST_OWNER_UID',account_id:'poke:$POKE_FAILOVER_CYCLE',broker_id:'ci-poke',instrument_id:'BTCUSDT'}); print(EJSON.stringify({stopped:paper?.active===false,lease_stopped:lease?.session_active===false}));" >/tmp/poke-failover-stop.json
+          jq -e '.stopped == true and .lease_stopped == true' /tmp/poke-failover-stop.json
+          echo "Poke cross-replica resume, fencing generation, event continuity and terminal stop passed."
           echo "All Qoin Axum-Drogon integration assertions passed."
