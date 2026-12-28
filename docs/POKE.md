@@ -129,11 +129,13 @@ own order identity and are not silently merged into a prior entry order.
 
 ## Integration verification contract
 
-The Axum-Drogon-MongoDB integration workflow now exercises two authenticated Poke owners
-against one disposable MongoDB instance. It verifies separate virtual-account worker
-leases, provider-event fan-out into both owner-scoped paper ledgers, pause fencing for one
-owner while the other remains active, resume with a newer fencing generation, and terminal
-stop of both sessions. The assertions also verify that Poke snapshots continue to declare
+The Axum-Drogon-MongoDB integration workflow now runs two independent Axum
+replicas against one disposable MongoDB instance. It exercises two authenticated Poke
+owners, verifies separate virtual-account worker leases and provider-event fan-out into
+both owner-scoped paper ledgers, fences one owner's workers while the other remains active,
+and checks resume with a newer fencing generation. A third active cycle is kept across
+Axum restarts, paused on replica A, resumed on replica B, and fed a provider event on B
+before terminal stop. The assertions also verify that Poke snapshots continue to declare
 `live_execution_enabled=false`. The workflow disables all broker execution paths before
 starting Axum; no real broker orders are part of this test.
 
