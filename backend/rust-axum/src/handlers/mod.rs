@@ -610,10 +610,27 @@ pub(crate) async fn stop_operating_cycle(State(s): State<AppState>, headers: Hea
 }
 pub(crate) async fn get_paper_session(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let owner_uid = match authenticated_cycle_uid(&s, &headers).await { Ok(uid) => uid, Err(status) => return (status, Json(serde_json::json!({"error":"valid Qoin sign-in is required"}))) };
-    let sessions = s.active_paper_sessions.lock().await;
-    match sessions.get(&owner_uid) {
-        Some(session) => (StatusCode::OK, Json(serde_json::to_value(session.snapshot()).unwrap_or_default())),
-        None => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"paper session unavailable"}))),
+    match s.paper_sessions.find_one(
+        doc! {"owner_uid": &owner_uid, "session_key": "active"},
+        None,
+    ).await {
+        Ok(Some(mut document)) => {
+            document.remove("_id");
+            document.remove("owner_uid");
+            document.remove("session_key");
+            match mongodb::bson::from_document::<PaperSession>(document) {
+                Ok(session) => (StatusCode::OK, Json(serde_json::to_value(session.snapshot()).unwrap_or_default())),
+                Err(error) => {
+                    tracing::error!(error=%error, owner_uid=%owner_uid, "persisted Poke snapshot could not be decoded");
+                    (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke session snapshot is invalid"})))
+                }
+            }
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"error":"paper session unavailable"}))),
+        Err(error) => {
+            tracing::error!(error=%error, owner_uid=%owner_uid, "persisted Poke snapshot lookup failed");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({"error":"Poke session snapshot unavailable"})))
+        }
     }
 }
 pub(crate) async fn get_paper_session_history(Query(query): Query<PaperHistoryQuery>, State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
