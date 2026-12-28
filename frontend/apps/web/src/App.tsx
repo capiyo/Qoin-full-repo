@@ -20,7 +20,7 @@ import { clearQoinPrivateCache } from "@qoin/cache";
 import { normalizeHistoricalAssetClass, resolveHistoricalBacktestAdapter, historicalProviderSupportsAssetClass, type HistoricalBacktestInput, type HistoricalBacktestTimeframe, type QoinHistoricalBacktestProvider } from "./backtest/providers";
 
 import { type QoinUser, requestQoinEmailCode, verifyQoinEmailCode, signOutQoinUser, subscribeQoinAuth, getQoinBrokerSelections, saveQoinBrokerSelections } from "@qoin/core";
-import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, startQoinAutonomousBacktest, getQoinAutonomousBacktest, getQoinAutonomousBacktestChild, cancelQoinAutonomousBacktest, listQoinAutonomousBacktests, type QoinAutonomousBacktestChild, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinOperatingCycle, configureQoinOperatingCycle, startQoinOperatingCycle, stopQoinOperatingCycle, getQoinPaperSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
+import { isQoinBacktestSessionActive, qoinBacktestSessionSymbol, getQoinAlgorithmDecision, replayExecutionForDecision, getQoinAlgorithmSelections, saveQoinAlgorithmSelection, getQoinMarketState, getInstrumentVector, getInstrumentVectorHistory, getQoinInstruments, getQoinStocksInstruments, getQoinAlgorithmCatalogue, getQoinBrokerCatalogue, getQoinBrokerReadiness, getQoinBrokerAccounts, getQoinBrokerAccountInstruments, getQoinBrokerAccountPurposeSelections, putQoinBrokerAccountPurposeSelection, getQoinHistoricalBacktestProviders, getQoinTradingPreferences, saveQoinTradingPreferences, getQoinNotifications, getQoinNotificationPreferences, updateQoinNotificationPreferences, recordQoinNotification, markQoinNotificationsRead, startQoinBacktestSession, cancelQoinBacktestSession, getQoinBacktestSession, startQoinAutonomousBacktest, getQoinAutonomousBacktest, getQoinAutonomousBacktestChild, cancelQoinAutonomousBacktest, listQoinAutonomousBacktests, type QoinAutonomousBacktestChild, getActiveQoinBacktestSession, getQoinBacktestDecisions, getQoinBacktestDecision, startQoinBacktestWalkForward, getQoinBacktestWalkForwardStatus, runQoinBacktestFeeSweep, getQoinBacktestFeeSweepStatus, type QoinFeeSweepStatus, type QoinWalkForwardStatus, type QoinBacktestSession, getQoinPokeConfig, saveQoinPokeConfig, startQoinPoke, stopQoinPoke, getQoinPokeSession, getQoinScannerState, getQoinValidatedOpportunities, startQoinScanner, stopQoinScanner, type QoinScannerSnapshot, type QoinValidatedOpportunity, type QoinOperatingCycleConfig, type QoinOperatingCycleSnapshot, type QoinPaperSessionSnapshot, subscribeQoinStream, QOIN_FEATURE_NAMES, type QoinAlgorithmCatalogue, type QoinVectorDecision, type QoinVectorHistory, type QoinMarketState, type QoinInstrument, type QoinStreamUpdate, type QoinMarketEvent, type QoinStatePacedBacktestResult, type QoinStatePacedBacktestDecision, type QoinStatePacedExecutionSummary, type QoinReplayFrame, type ReplayExecutionFill, type QoinResearchExperiment, type QoinNotificationPreferences, type QoinBrokerAccount, type QoinTradingPreferences, type QoinBrokerAccountPurpose } from "@qoin/core";
 
 function getModalOwnerStyle(zone: "archive" | "mechanics"): Record<string, string> {
   if (typeof window === "undefined" || window.innerWidth < 1100) return {};
@@ -1095,7 +1095,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
   const loadedForUser = useRef<string | null>(null);
 
   const refresh = async () => {
-    const [nextCycle, nextPaper] = await Promise.all([getQoinOperatingCycle(), getQoinPaperSession()]);
+    const [nextCycle, nextPaper] = await Promise.all([getQoinPokeConfig(), getQoinPokeSession()]);
     setCycle(nextCycle); setPaper(nextPaper);
     setObservation(String(nextCycle.config.observation_minutes));
     setEvaluation(String(nextCycle.config.weight_evaluation_minutes));
@@ -1129,7 +1129,7 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
         }
         loadedForUser.current = accountKey;
       }
-    }).catch(error => { if (active) setStatus(error instanceof Error ? error.message : "Operating cycle unavailable."); });
+    }).catch(error => { if (active) setStatus(error instanceof Error ? error.message : "Poke status unavailable."); });
     void load();
     const timer = window.setInterval(() => { void load(); }, 5000);
     return () => { active = false; window.clearInterval(timer); };
@@ -1152,20 +1152,20 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     if (action === "configure" && !valid) { setStatus("Check the instrument, venue, currency, capital, notional and cost assumptions."); return; }
     setBusy(true); setStatus("");
     try {
-      if (action === "configure") await configureQoinOperatingCycle({
+      if (action === "configure") await saveQoinPokeConfig({
         observation_minutes: Number(observation), weight_evaluation_minutes: Number(evaluation),
         session_minutes: Number(session), mode: "paper", paper_accounts: [account],
       });
-      else if (action === "start") await startQoinOperatingCycle();
-      else await stopQoinOperatingCycle();
-      await refresh(); setStatus(action === "stop" ? "Cycle stopped." : action === "start" ? "Paper cycle started." : "Configuration saved.");
-    } catch (error) { setStatus(error instanceof Error ? error.message : "Operating cycle action failed."); }
+      else if (action === "start") await startQoinPoke();
+      else await stopQoinPoke();
+      await refresh(); setStatus(action === "stop" ? "Poke stopped." : action === "start" ? "Poke started." : "Configuration saved.");
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Poke action failed."); }
     finally { setBusy(false); }
   };
   const money = (value: number, code: string) => code + " " + value.toFixed(2);
-  return <section className="algorithm-catalogue operating-cycle-panel" aria-label="Operating cycle and paper session">
-    <div className="coverage-heading"><div><p className="eyebrow">RESEARCH OPERATIONS</p><h3>Operating cycle</h3><p>Observe → evaluate weights → run a bounded paper session.</p></div><span className="coverage-status">{cycle?.phase?.replaceAll("_"," ").toUpperCase() || "NOT LOADED"}</span></div>
-    {!authenticated ? <div className="empty-state"><p>Sign in to configure and monitor your private paper cycle.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div> : <>
+  return <section className="algorithm-catalogue operating-cycle-panel" aria-label="Poke simulated trading session">
+    <div className="coverage-heading"><div><p className="eyebrow">RESEARCH OPERATIONS</p><h3>Poke</h3><p>Live market observations and simulated execution using Qoin's existing engine.</p></div><span className="coverage-status">{cycle?.phase?.replaceAll("_"," ").toUpperCase() || "NOT LOADED"}</span></div>
+    {!authenticated ? <div className="empty-state"><p>Sign in to configure and monitor your private Poke session.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div> : <>
       <div className="backtest-controls">
         <label>Observation (minutes)<input type="number" min="1" max="120" value={observation} onChange={e=>setObservation(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
         <label>Weight evaluation (minutes)<input type="number" min="1" max="720" value={evaluation} onChange={e=>setEvaluation(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
@@ -1180,8 +1180,8 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
       </div>
       <div className="coverage-actions">
         <button className="secondary-button" disabled={busy || cycle?.active} onClick={()=>void act("configure")}>Save configuration</button>
-        <button className="primary-button" disabled={busy || Boolean(cycle?.active)} onClick={()=>void act("start")}>Start paper cycle</button>
-        <button className="secondary-button" disabled={busy || !cycle?.active} onClick={()=>void act("stop")}>Stop cycle</button>
+        <button className="primary-button" disabled={busy || Boolean(cycle?.active)} onClick={()=>void act("start")}>Start Poke</button>
+        <button className="secondary-button" disabled={busy || !cycle?.active} onClick={()=>void act("stop")}>Stop Poke</button>
       </div>
       <p className="disclaimer">Research and paper only. Live execution is disabled by the server contract. No broker orders are sent. Venue, contract multiplier and quantity step must match the provider instrument.</p>
       {cycle ? <div className="live-state-grid">
