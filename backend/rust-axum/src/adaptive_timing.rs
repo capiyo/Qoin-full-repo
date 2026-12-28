@@ -1044,7 +1044,7 @@ mod tests {
         complete_bar(&mut state, 3, ActivityUnit::Ticks);
         state.score_outcome("loss-2", 3, -3.0, &cfg).unwrap();
         assert_eq!(state.lifecycle, LearningLifecycle::Faded);
-        assert!(state.should_exit(0.95, false, &cfg));
+        assert!(state.should_exit_for_pattern("pattern-a", "mechanics-v1", "edge-a", 1, 3_000, 10_000, &cfg));
     }
 
     #[test]
@@ -1089,16 +1089,50 @@ mod tests {
     #[test]
     fn exit_is_never_blocked_by_unvalidated_state_or_heartbeat_loss() {
         let state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
-        assert!(state.should_exit(0.1, false, &config()));
+        assert!(state.should_exit_for_pattern("pattern-a", "mechanics-v1", "edge-a", 1, 10_000, 5_000, &config()));
         let heartbeat = TradeHeartbeat { trade_id: "trade-1".into(), last_heartbeat_at_ms: None, maximum_age_ms: 5_000 };
         assert_eq!(heartbeat.disposition(10_000), HeartbeatDisposition::BlockNewEntriesAndAlert);
         assert!(heartbeat.exits_remain_allowed());
     }
 
     #[test]
+    fn live_exit_uses_exact_opening_edge_and_fails_closed_on_stale_or_missing_evidence() {
+        let mut state = AdaptiveTimingState::new(scope("EURUSD"), ActivityUnit::Ticks).unwrap();
+        assert!(state.should_exit_for_pattern(
+            "pattern-a", "mechanics-v1", "edge-a", 1, 10_000, 5_000, &config(),
+        ));
+        for bar in 1..=30 {
+            complete_bar(&mut state, bar, ActivityUnit::Ticks);
+            if bar > 1 {
+                state.score_outcome(&format!("exit-p{}", bar - 1), bar, 5.0, &config()).unwrap();
+            }
+            state.record_prediction(prediction(
+                &format!("exit-p{bar}"), bar, ((bar - 1) % 3) as u8,
+                &format!("exit-sample-{bar}"),
+            )).unwrap();
+        }
+        complete_bar(&mut state, 31, ActivityUnit::Ticks);
+        state.score_outcome("exit-p30", 31, 5.0, &config()).unwrap();
+        assert!(!state.should_exit_for_pattern(
+            "pattern-a", "mechanics-v1", "edge-a", 1, 31_000, 1_000, &config(),
+        ));
+        assert!(state.should_exit_for_pattern(
+            "pattern-a", "wrong-model", "edge-a", 1, 31_000, 1_000, &config(),
+        ));
+        assert!(state.should_exit_for_pattern(
+            "pattern-a", "mechanics-v1", "wrong-edge", 1, 31_000, 1_000, &config(),
+        ));
+        assert!(state.should_exit_for_pattern(
+            "pattern-a", "mechanics-v1", "edge-a", 1, 33_000, 1_000, &config(),
+        ));
+    }
+
+    #[test]
     fn invalid_existing_stop_is_never_replaced_by_a_tighten_request() {
         let mut trade = OpenTradeTiming {
             trade_id: "trade".into(),
+            opening_pattern_key: "pattern".into(),
+            opening_edge_id: "edge".into(),
             opening_model_version: "model-v1".into(),
             direction: 1,
             protective_stop_price: 0.0,
@@ -1111,6 +1145,8 @@ mod tests {
     fn open_trade_keeps_opening_model_and_stop_never_widens() {
         let mut trade = OpenTradeTiming {
             trade_id: "trade-1".into(),
+            opening_pattern_key: "pattern-1".into(),
+            opening_edge_id: "edge-1".into(),
             opening_model_version: "mechanics-v7".into(),
             direction: 1,
             protective_stop_price: 90.0,
