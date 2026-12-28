@@ -58,7 +58,8 @@ pub(crate) async fn ensure_poke_worker_leases(
     for key in paper.instrument_worker_keys(owner_uid) {
         let unit = paper.instrument_activity_unit(&key)
             .ok_or_else(|| format!("Poke worker has no activity-unit configuration for {}", key.instrument))?;
-        match s.instrument_workers.ensure_poke_worker(key.clone(), unit).await {
+        let threshold = paper.instrument_activity_threshold(&key);
+        match s.instrument_workers.ensure_poke_worker(key.clone(), unit, threshold).await {
             Ok(was_started) => { if was_started { started.push(key); } }
             Err(error) => {
                 for key in started { let _ = s.instrument_workers.stop_worker(&key).await; }
