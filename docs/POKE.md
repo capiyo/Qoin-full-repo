@@ -39,10 +39,9 @@ Simulated execution currently supports observed two-sided market quotes, market 
 
 ## Integration boundary and outstanding acceptance work
 
-The current event-ingestion path forwards the existing engine signal to each matching owner-scoped Poke ledger. The durable Poke ledger is isolated per owner and per venue/symbol account, but Poke does not yet own a separate adaptive learner from Live. Its own worker-driven relationship network, directional weights, edge lifecycle, matured outcome/timing distributions and versioned promotion evidence are still required. Do not treat the existing shared adaptive runtime learner or historical replay as Poke-owned validation evidence.
+The live event-ingestion path evaluates a separate adaptive learner inside each matching owner-scoped Poke instrument account. The account owns its variable relationships, directional weights, forward-outcome queue, edge lifecycle, timing calibration and latest decision. Poke simulated entries/exits use only this Poke-owned decision; if its decision is absent, stale or not independently eligible, the execution action is neutral. The shared Live signal is never used as a Poke execution fallback. The same provider event is used as input, but mutable learning state is not shared. The durable account checkpoint includes this learner state, and startup restores active owner-scoped sessions before scanner startup.
 
 The complete Poke acceptance path still requires:
-- a Poke-owned, per-owner/per-instrument adaptive learner and edge lifecycle, separate from Live;
 - direct integration with instrument-worker leases, provider discovery/coverage and provider interruption recovery;
 - outcome-matured timing calibration with no future leakage and versioned Poke-to-Live promotion;
 - depth-aware partial fills, explicit rejects, execution latency and complete simulated order/position lifecycle;
