@@ -925,6 +925,16 @@ mod tests {
     }
 
     #[test]
+    fn paused_poke_session_does_not_expose_runnable_worker_keys() {
+        let mut session = PaperSession::start("cycle-pause-workers".into(), &[config()]).unwrap();
+        assert_eq!(session.instrument_worker_keys("owner").len(), 1);
+        session.pause();
+        assert!(session.instrument_worker_keys("owner").is_empty());
+        session.resume();
+        assert_eq!(session.instrument_worker_keys("owner").len(), 1);
+    }
+
+    #[test]
     fn poke_worker_identity_is_virtual_and_never_uses_a_real_broker_account() {
         let session = PaperSession::start("cycle-virtual".into(), &[config()]).unwrap();
         let key = session.instrument_worker_keys("owner").pop().unwrap();
