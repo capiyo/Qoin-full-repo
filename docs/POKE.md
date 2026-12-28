@@ -140,6 +140,7 @@ starting Axum; no real broker orders are part of this test.
 
 Poke worker timing units are selected per instrument with the optional `activity_unit`
 setting (`ticks` or `volume`); legacy configurations default to provider tick events.
-The selected unit is passed into the exact worker actor at lease acquisition and must
-match its persisted timing scope on recovery. This avoids assuming one timing unit for
-every venue/instrument while keeping the choice explicit and broker-neutral.
+Volume mode requires a finite positive `activity_threshold`, and configuration fails
+closed without it. The selected unit and threshold are passed into the exact worker actor
+at lease acquisition and persisted in its checkpoint. Recovery must match the configured
+timing scope, avoiding a fixed timing assumption across all venues/instruments.
