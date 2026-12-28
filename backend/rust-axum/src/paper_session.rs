@@ -715,6 +715,32 @@ mod tests {
         }
     }
     #[test]
+    fn poke_worker_identity_isolated_by_owner_and_session_and_survives_restore() {
+        let first = PaperSession::start("cycle-owner-a".into(), &[config()]).unwrap();
+        let second = PaperSession::start("cycle-owner-b".into(), &[config()]).unwrap();
+        let first_key = first.instrument_worker_keys("owner-a").pop().unwrap();
+        let second_key = second.instrument_worker_keys("owner-b").pop().unwrap();
+        assert_eq!(first_key.owner, "owner-a");
+        assert_eq!(first_key.broker, "venue-a");
+        assert_eq!(first_key.instrument, "BTCUSDT");
+        assert_eq!(first_key.account, "poke:cycle-owner-a");
+        assert_ne!(first_key, second_key);
+        let restored: PaperSession = serde_json::from_slice(
+            &serde_json::to_vec(&first).unwrap(),
+        ).unwrap();
+        assert_eq!(restored.instrument_worker_keys("owner-a"), vec![first_key]);
+    }
+
+    #[test]
+    fn poke_worker_identity_is_virtual_and_never_uses_a_real_broker_account() {
+        let session = PaperSession::start("cycle-virtual".into(), &[config()]).unwrap();
+        let key = session.instrument_worker_keys("owner").pop().unwrap();
+        assert!(key.account.starts_with("poke:"));
+        assert_ne!(key.account, "venue-a");
+        assert_eq!(key.owner, "owner");
+    }
+
+    #[test]
     fn production_poke_path_holds_neutral_without_its_own_adaptive_decision() {
         let mut session = PaperSession::start("cycle-poke-fail-closed".into(), &[config()]).unwrap();
         let (record, trade) = session.process_event_with_adaptive_decision(
