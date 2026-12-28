@@ -291,7 +291,7 @@ pub(crate) async fn persist_paper_account_checkpoint(
     fields.insert(format!("accounts.{account_key}"), account);
     let result = s.paper_sessions.update_one(
         doc! {"owner_uid": owner_uid, "session_key": "active",
-            "cycle_id": &cycle_id, "active": true},
+            "cycle_id": &cycle_id, "active": true, "paused": false},
         doc! {"$set": fields},
         None,
     ).await.map_err(|error| format!("Poke instrument checkpoint persistence failed: {error}"))?;
