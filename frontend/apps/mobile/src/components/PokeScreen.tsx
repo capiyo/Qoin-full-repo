@@ -109,6 +109,12 @@ export default function PokeScreen({ onAuthRequested }: Props) {
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
   const loaded = useRef(false);
+  const authRequested = useRef(false);
+  const requestAuth = useCallback(() => {
+    if (authRequested.current) return;
+    authRequested.current = true;
+    onAuthRequested();
+  }, [onAuthRequested]);
 
   const refresh = useCallback(async (hydrateForm: boolean) => {
     const [nextCycle, nextPaper, nextHistory] = await Promise.all([
@@ -134,12 +140,15 @@ export default function PokeScreen({ onAuthRequested }: Props) {
     const load = async (hydrateForm: boolean) => {
       try {
         await refresh(hydrateForm);
-        if (active) setStatus("");
+        if (active) {
+          authRequested.current = false;
+          setStatus("");
+        }
       } catch (error) {
         if (active) {
           const message = error instanceof Error ? error.message : "Poke status is unavailable.";
           setStatus(message);
-          if (/unauthori[sz]ed|sign.?in|session expired/i.test(message)) onAuthRequested();
+          if (/unauthori[sz]ed|sign.?in|session expired/i.test(message)) requestAuth();
         }
       } finally {
         if (active) setLoading(false);
@@ -148,7 +157,7 @@ export default function PokeScreen({ onAuthRequested }: Props) {
     void load(true);
     const timer = setInterval(() => { if (active) void load(false); }, 5000);
     return () => { active = false; clearInterval(timer); };
-  }, [refresh]);
+  }, [refresh, requestAuth]);
 
   const paused = Boolean(cycle?.paused);
   const running = Boolean(cycle?.active && !paused);
@@ -220,11 +229,12 @@ export default function PokeScreen({ onAuthRequested }: Props) {
       else if (action === "resume") await resumeQoinPoke();
       else await stopQoinPoke();
       await refresh(true);
+      authRequested.current = false;
       setStatus(action === "stop" ? "Poke stopped." : action === "start" ? "Poke started." : action === "pause" ? "Poke paused." : action === "resume" ? "Poke resumed." : "Poke configuration saved.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Poke action failed.";
       setStatus(message);
-      if (/unauthori[sz]ed|sign.?in|session expired/i.test(message)) onAuthRequested();
+      if (/unauthori[sz]ed|sign.?in|session expired/i.test(message)) requestAuth();
     } finally {
       setBusy(false);
     }
