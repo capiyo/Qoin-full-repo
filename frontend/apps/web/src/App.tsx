@@ -1170,20 +1170,20 @@ export function OperatingCyclePanel({ authenticated, accountKey, onRequireAuth }
     {!authenticated ? <div className="empty-state"><p>Sign in to configure and monitor your private Poke session.</p><button className="primary-button" onClick={onRequireAuth}>Sign in</button></div> : <>
       <div className="backtest-controls">
         <label>Observation (minutes)<input type="number" min="1" max="120" value={observation} onChange={e=>setObservation(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
-        <label>Weight evaluation (minutes)<input type="number" min="1" max="720" value={evaluation} onChange={e=>setEvaluation(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
-        <label>Session cap (minutes; 0 = continuous)<input type="number" min="0" max="1440" value={session} onChange={e=>setSession(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
-        <label>Engine symbol<input value={symbol} onChange={e=>setSymbol(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
-        <label>Venue ID<input value={venue} onChange={e=>setVenue(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
-        <label>Quote currency<input value={currency} onChange={e=>setCurrency(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
-        <label>Starting capital<input type="number" min="0.01" value={capital} onChange={e=>setCapital(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
-        <label>Entry notional<input type="number" min="0.01" value={notional} onChange={e=>setNotional(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
-        <label>Fee (bps)<input type="number" min="0" max="100" value={fee} onChange={e=>setFee(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
-        <label>Slippage (bps)<input type="number" min="0" max="100" value={slippage} onChange={e=>setSlippage(e.target.value)} disabled={Boolean(cycle?.active)} /></label>
+        <label>Weight evaluation (minutes)<input type="number" min="1" max="720" value={evaluation} onChange={e=>setEvaluation(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Session cap (minutes; 0 = continuous)<input type="number" min="0" max="1440" value={session} onChange={e=>setSession(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Engine symbol<input value={symbol} onChange={e=>setSymbol(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Venue ID<input value={venue} onChange={e=>setVenue(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Quote currency<input value={currency} onChange={e=>setCurrency(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Starting capital<input type="number" min="0.01" value={capital} onChange={e=>setCapital(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Entry notional<input type="number" min="0.01" value={notional} onChange={e=>setNotional(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Fee (bps)<input type="number" min="0" max="100" value={fee} onChange={e=>setFee(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
+        <label>Slippage (bps)<input type="number" min="0" max="100" value={slippage} onChange={e=>setSlippage(e.target.value)} disabled={Boolean(cycle?.active || cycle?.paused)} /></label>
       </div>
       <div className="coverage-actions">
         <button className="secondary-button" disabled={busy || cycle?.active || cycle?.paused} onClick={()=>void act("configure")}>Save configuration</button>
         <button className="primary-button" disabled={busy || Boolean(cycle?.active || cycle?.paused)} onClick={()=>void act("start")}>Start Poke</button>
-        <button className="secondary-button" {cycle?.active ? <button className="secondary-button" disabled={busy} onClick={()=>void act("pause")}>Pause Poke</button> : cycle?.paused ? <button className="secondary-button" disabled={busy} onClick={()=>void act("resume")}>Resume Poke</button> : null}
+        {cycle?.active ? <button className="secondary-button" disabled={busy} onClick={()=>void act("pause")}>Pause Poke</button> : cycle?.paused ? <button className="secondary-button" disabled={busy} onClick={()=>void act("resume")}>Resume Poke</button> : null}
         <button className="secondary-button" disabled={busy || (!cycle?.active && !cycle?.paused)} onClick={()=>void act("stop")}>Stop Poke</button>
       </div>
       <p className="disclaimer">Research and paper only. Live execution is disabled by the server contract. No broker orders are sent. Venue, contract multiplier and quantity step must match the provider instrument.</p>
