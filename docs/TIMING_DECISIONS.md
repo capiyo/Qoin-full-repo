@@ -806,3 +806,12 @@ The owner-scoped Archive promotion path now creates an idempotent `archive_event
 Scanner and Live account scopes are now persisted independently: scanner discovery uses the explicit read-only `market_data` purpose and its own broker/account keys; Live activation populates separate trading broker/account keys. The worker can scan without a Live account selection, while account-specific risk/cost approval and dispatch remain fail-closed without eligible trading accounts.
 
 The instrument pipeline now also defines deterministic execution identity, position-bound instruction validation/persistence, broker-submission and broker-confirmation states, and causally available timing outcome records. These primitives do not yet replace the current Live execution/position-management service; no claim is made that adaptive timing currently submits or closes broker positions.
+
+
+
+
+## Broker-confirmed protective stop boundary — 2026-12-28
+
+`modify_live_position_protection` now requires a fresh authoritative pre-change position snapshot before dispatch. A requested stop must strictly tighten the existing provider-confirmed stop in the position's direction; equality and widening are rejected. After the provider acknowledges the modification, the handler fetches the account's open-position inventory again and promotes the operation to `protection_confirmed` only when a fresh, identity-matched snapshot confirms the exact requested stop/take-profit levels and does not remove or widen an existing stop. A provider acknowledgement without matching inventory remains `accepted_unconfirmed`; idempotent replays preserve that non-confirmed state and do not return it as a successful active protection. Regression tests cover directional tightening, stale/mismatched snapshots and removal/widening of an existing stop.
+
+This does not yet register confirmed opening fills with `OpenTradeTiming`, persist a separate owner/account/position/edge association, run a durable position supervisor, or dispatch Adaptive Timing exit decisions through the reusable broker close service. Those lifecycle pieces remain outstanding; this commit must not be described as complete Adaptive Timing Live exit integration.

@@ -629,3 +629,13 @@ and a persisted order-state ledger is superseded by the implementation below:
 - `6c2a6a6ca379c40dc523e0b226b8145ca248e1ea` updates regression assertions to exercise opposite-trigger and decay exits with missing daily-loss evidence.
 - Daily-loss enforcement is still incomplete: a broker-confirmed, account-currency daily realized-loss denominator must be implemented before entries can be enabled. Missing evidence must remain an entry block.
 - **UNVERIFIED:** Rust formatting, workspace tests, MongoDB integration and final-head CI have not yet been observed passing for this change.
+
+
+## Live protective-stop confirmation — 2026-12-28
+
+- `acaffe1db8408e7bfc8a60847a16fdb3d3851006` adds provider-snapshot-confirmed protective-stop modification in `backend/rust-axum/src/live_execution.rs`.
+- The endpoint rejects a stop that does not strictly tighten the current broker-confirmed stop. It requires a fresh pre-change provider position snapshot, then performs a fresh post-acknowledgement inventory read and records `protection_confirmed` only when exact requested levels are visible and any prior stop is preserved or tightened.
+- Unconfirmed provider acknowledgements remain `accepted_unconfirmed`, including on idempotent replay. They are not exposed as active protection.
+- Added regression tests for buy/sell tightening direction, exact provider confirmation, stale snapshots, mismatched broker identity, and loss/widening of an existing stop.
+- **NOT COMPLETE:** no confirmed-fill-to-worker association, durable position/edge registry, independent Live position supervisor, or Adaptive Timing-driven broker close dispatch has been implemented in this slice.
+- **UNVERIFIED:** no local Rust formatting/build/test was run, and final-head GitHub Actions has not yet been observed passing.
