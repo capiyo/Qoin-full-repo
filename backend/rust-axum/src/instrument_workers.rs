@@ -666,6 +666,57 @@ impl InstrumentWorkerSupervisor {
         rx.await.map_err(|_| "instrument worker exit reply was lost".to_owned())
     }
 
+    /// Evaluate an open position from its durable worker checkpoint without
+    /// acquiring or depending on the instrument-worker lease. This is the
+    /// risk-reduction fallback used when an actor is unavailable or fenced.
+    /// Missing/corrupt timing state fails closed for an already-associated trade.
+    pub async fn timing_exit_required_from_checkpoint(
+        &self,
+        key: &InstrumentWorkerKey,
+        max_age_ms: i64,
+    ) -> Result<bool, String> {
+        if max_age_ms <= 0 {
+            return Err("durable timing exit maximum age must be positive".into());
+        }
+        let database = self.database.as_ref()
+            .ok_or_else(|| "durable timing exit checkpoint database is unavailable".to_owned())?;
+        let document = database.collection::<Document>("instrument_worker_checkpoints")
+            .find_one(worker_checkpoint_filter(key), None).await
+            .map_err(|error| format!("durable timing checkpoint lookup failed: {error}"))?;
+        let Some(document) = document else {
+            return Ok(true);
+        };
+        let state_document = document.get_document("state")
+            .map_err(|_| "durable timing checkpoint state is missing".to_owned())?.clone();
+        let state: InstrumentWorkerState = mongodb::bson::from_document(state_document)
+            .map_err(|_| "durable timing checkpoint state is corrupt".to_owned())?;
+        if state.open_trade.is_none() {
+            return Ok(true);
+        }
+        let Some(trade) = state.open_trade_timing.as_ref() else {
+            return Ok(true);
+        };
+        let Some(timing) = state.adaptive_timing.as_ref() else {
+            return Ok(true);
+        };
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        if state.heartbeat_at_ms <= 0
+            || state.heartbeat_at_ms > now_ms
+            || now_ms.saturating_sub(state.heartbeat_at_ms) > max_age_ms
+        {
+            return Ok(true);
+        }
+        Ok(timing.should_exit_for_pattern(
+            &trade.opening_pattern_key,
+            &trade.opening_model_version,
+            &trade.opening_edge_id,
+            trade.direction,
+            now_ms,
+            max_age_ms,
+            &state.timing_config,
+        ))
+    }
+
     pub async fn update_trade_heartbeat(
         &self, key: &InstrumentWorkerKey, heartbeat: TradeHeartbeat,
     ) -> Result<(), String> {
